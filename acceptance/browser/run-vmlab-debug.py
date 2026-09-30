@@ -19,8 +19,12 @@ parser.add_argument("--commit", required=True)
 parser.add_argument("--vm-id", default="")
 parser.add_argument("--configure-provider", action="store_true")
 parser.add_argument("--deploy-panel", default="")
+parser.add_argument("--deploy-executor", default="")
 parser.add_argument("--revision", type=int, default=24)
 parser.add_argument("--diagnose-runtime", action="store_true")
+parser.add_argument("--diagnose-network", action="store_true")
+parser.add_argument("--configure-vm-forwarding", action="store_true")
+parser.add_argument("--test-vmlab", default="")
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -31,11 +35,74 @@ secret = getpass.getpass("SSH password for root@192.168.64.126: ")
 ssh.connect("192.168.64.126", username="root", password=secret,
             look_for_keys=False, allow_agent=False, timeout=10)
 secret = ""
+if args.configure_vm_forwarding:
+    source = "deploy/vm/configure-nat-forwarding.sh"
+    remote = "/opt/server-panel/vmlab-debug-d952c0f6/configure-nat-forwarding.sh"
+    content = open(source, "rb").read().replace(b"\r\n", b"\n")
+    with ssh.open_sftp() as files:
+        with files.file(remote, "w") as script:
+            script.write(content)
+        files.chmod(remote, 0o700)
+    _, output, _ = ssh.exec_command("sha256sum " + remote)
+    if output.read().decode().split()[0] != hashlib.sha256(content).hexdigest():
+        raise RuntimeError("network prerequisite transfer hash mismatch")
+    _, output, errors = ssh.exec_command("sh " + remote)
+    message = output.read().decode() + errors.read().decode()
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("network prerequisite failed: " + message[:500])
+    print(message)
+if args.test_vmlab:
+    remote = "/opt/server-panel/vmlab-debug-d952c0f6/vmlab-forwarding-test-" + args.commit[:7]
+    with ssh.open_sftp() as files:
+        files.put(args.test_vmlab, remote)
+        files.chmod(remote, 0o700)
+    _, output, errors = ssh.exec_command(remote + " -test.run 'TestNATForwarding|TestExecutorErrorCodes|TestEnsureNetworkDoesNotDefine|TestStartDoesNotBoot' -test.v")
+    print(output.read().decode() + errors.read().decode())
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("Linux targeted VM tests failed")
+if args.diagnose_network:
+    _, output, _ = ssh.exec_command("virsh -c qemu:///system net-list --all; virsh -c qemu:///system net-dumpxml spvm-00e967256099; sysctl net.ipv4.ip_forward; ip -4 route; iptables -S FORWARD; iptables -S LIBVIRT_FWI; iptables -S LIBVIRT_FWO; iptables -t nat -S POSTROUTING; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7")
+    print(output.read().decode())
+    ssh.close()
+    raise SystemExit(0)
 if args.diagnose_runtime:
     _, output, _ = ssh.exec_command("curl -sS --max-time 10 http://127.0.0.1:3300/ready; systemctl show server-panel-vmlab-debug-d952c0f6-panel.service -p ActiveState -p ExecStart --no-pager; df -B1 /var/lib/server-panel/vm-lab-debug-d952c0f6/vm-data")
     print(output.read().decode())
     ssh.close()
     raise SystemExit(0)
+if args.deploy_executor:
+    if not args.deploy_panel or not 24 <= args.revision <= 99:
+        raise ValueError("executor update requires matching Panel update")
+    directory = "/opt/server-panel/vmlab-debug-d952c0f6/r" + str(args.revision) + "-" + args.commit[:7] + "-taskstage-route"
+    service = "server-panel-vmlab-debug-d952c0f6-executor.service"
+    override_dir = "/run/systemd/system/" + service + ".d"
+    override = override_dir + "/zzzzzzzz-vmlab-current-integration.conf"
+    _, output, _ = ssh.exec_command("mkdir -p " + directory + " " + override_dir)
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("executor debug staging creation failed")
+    with open(args.deploy_executor, "rb") as binary:
+        executor_hash = hashlib.sha256(binary.read()).hexdigest()
+    with ssh.open_sftp() as files:
+        try:
+            with files.file(override, "r") as config:
+                previous_executor = config.read()
+        except FileNotFoundError:
+            previous_executor = b"[Service]\n"
+        files.put(args.deploy_executor, directory + "/server-panel-vm-executor")
+        files.chmod(directory + "/server-panel-vm-executor", 0o755)
+        _, output, _ = ssh.exec_command("sha256sum " + directory + "/server-panel-vm-executor")
+        if output.read().decode().split()[0] != executor_hash:
+            raise RuntimeError("executor transfer hash mismatch")
+        with files.file(override, "w") as config:
+            config.write("[Service]\nExecStart=\nExecStart=" + directory + "/server-panel-vm-executor --socket=/run/server-panel-vmlab-debug-d952c0f6-executor-runtime/executor.sock --panel-user=server-panel --data-dir=/var/lib/server-panel/vm-lab-debug-d952c0f6/vm-data\n")
+    _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart " + service + " && systemctl is-active --quiet " + service)
+    if output.channel.recv_exit_status() != 0:
+        with ssh.open_sftp() as files:
+            with files.file(override, "w") as config:
+                config.write(previous_executor)
+        ssh.exec_command("systemctl daemon-reload && systemctl restart " + service)[1].channel.recv_exit_status()
+        raise RuntimeError("executor restart failed; previous override restored")
+    print("DEBUG_EXECUTOR_SHA256=" + executor_hash)
 if args.deploy_panel:
     if args.revision < 24 or args.revision > 99:
         raise ValueError("debug revision outside controlled range")

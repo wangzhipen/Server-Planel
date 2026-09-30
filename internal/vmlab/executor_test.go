@@ -18,6 +18,7 @@ func TestExecutorErrorCodesPreserveSafeFailureClasses(t *testing.T) {
 		err  error
 		code string
 	}{
+		{ErrNATForwarding, "nat_forwarding"},
 		{ErrNoCapacity, "capacity"},
 		{ErrCloudInitMedia, "cloud_init_media"},
 		{ErrDomainDefinition, "domain_definition"},

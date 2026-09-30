@@ -15,6 +15,7 @@ import (
 const ExecutorSocketPath = "/run/server-panel-vm-executor/executor.sock"
 
 var (
+	ErrNATForwarding             = errors.New("VM NAT requires host IPv4 forwarding; run the authorized VM executor network setup")
 	ErrExecutorUnavailable       = errors.New("controlled virtual machine executor is unavailable")
 	ErrImageNotImported          = errors.New("approved VM image has not been imported as a read-only base")
 	ErrCredentialNotUsable       = errors.New("VM login credential must contain a matching valid SSH private key")
@@ -171,6 +172,8 @@ type ExecutorResponse struct {
 
 func executorErrorCode(err error) string {
 	switch {
+	case errors.Is(err, ErrNATForwarding):
+		return "nat_forwarding"
 	case errors.Is(err, ErrNoCapacity):
 		return "capacity"
 	case errors.Is(err, ErrCloudInitMedia):
@@ -208,6 +211,8 @@ func executorErrorCode(err error) string {
 
 func executorErrorFromCode(code string) error {
 	switch code {
+	case "nat_forwarding":
+		return ErrNATForwarding
 	case "capacity":
 		return ErrNoCapacity
 	case "cloud_init_media":

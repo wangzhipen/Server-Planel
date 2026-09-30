@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { openGuestTerminal, runGuestTerminal } from "./vmlab-terminal-helpers.mjs";
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
 const base = process.env.PANEL_ACCEPTANCE_BASE_URL || "http://127.0.0.1:33001";
@@ -30,6 +31,61 @@ try {
     const vm = instances.instances.find((v) => v.id === process.env.PANEL_ACCEPTANCE_VM_ID);
     if (!vm) throw new Error("test instance missing");
     console.log("INSTANCE=" + JSON.stringify({ id: vm.id, name: vm.name, state: vm.state, hostId: vm.hostId }));
+    if (process.env.PANEL_ACCEPTANCE_WEBSITE === "1") {
+      const domain = "vm-delivery.example.test";
+      // Enter through the VM's real workspace route, avoiding the global
+      // route's intentional host-context transition during form interaction.
+      await page.goto(`${base}/app/hosts/${vm.hostId}/websites`);
+      await page.locator('input[placeholder="example.com"]').fill(domain);
+      await page.locator('input[placeholder="/var/www/example"]').fill("/home/ubuntu/www/vm-delivery");
+      await page.locator('input[type="number"]').fill("43127");
+      const operationPath = `/api/v8/hosts/${vm.hostId}/operations/website`;
+      const observed = [];
+      page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/operations/")) observed.push({ path:new URL(r.url()).pathname, action:r.postDataJSON()?.action }); });
+      const createResponse = page.waitForResponse((r) => new URL(r.url()).pathname === operationPath && r.request().method() === "POST" && r.request().postDataJSON()?.action === "update", { timeout: 30000 }).catch(() => null);
+      await page.getByRole("button", { name: /^(更新|update)$/i }).click();
+      await page.getByRole("dialog").getByRole("button", { name: /确认|confirm/i }).click();
+      const created = await createResponse;
+      if (!created) throw new Error("website request not observed: " + JSON.stringify({ observed, ui:(await page.locator("main").first().innerText()).slice(-1600) }));
+      const payload = await created.json();
+      if (!created.ok() || payload.success !== true) throw new Error("website create failed: " + (payload.message || payload.error || created.status()));
+      console.log("WEBSITE_CREATE_ACCEPTED=" + JSON.stringify({ domain, port:43127, taskId:payload.task?.id }));
+      await page.reload();
+      await page.locator('input[placeholder="example.com"]').fill(domain);
+      const configResponse = page.waitForResponse((r) => new URL(r.url()).pathname === operationPath && r.request().postDataJSON()?.action === "config");
+      await page.getByRole("button", { name: /查看配置|view.*configuration/i }).click();
+      const config = await configResponse;
+      const configured = await config.json();
+      if (!config.ok() || configured.success !== true || !JSON.stringify(configured).includes("43127")) throw new Error("website configuration not persisted");
+      await page.goto(`${base}/app/hosts/${vm.hostId}/files`);
+      await page.getByRole("button", { name: /连接|connect/i }).first().click();
+      await page.getByRole("row").filter({ hasText: "www" }).getByRole("button", { name: "www", exact:true }).click();
+      await page.getByRole("row").filter({ hasText: "vm-delivery" }).getByRole("button", { name: "vm-delivery", exact:true }).click();
+      const content = "VM delivery website real content 20260930\n";
+      await page.locator('input[type="file"]').first().setInputFiles({ name:"index.html", mimeType:"text/html", buffer:Buffer.from(content) });
+      await page.getByRole("row").filter({ hasText: "index.html" }).waitFor({ timeout:60000 });
+      console.log("WEBSITE_FILES_UPLOAD=PASS");
+      const terminal = await openGuestTerminal(page, base, vm.hostId);
+      const actual = await runGuestTerminal(page, terminal, "curl -f -sS --noproxy '*' --max-time 10 -H 'Host: vm-delivery.example.test' http://127.0.0.1:43127/");
+      if (actual.exitCode !== 0 || !actual.output.includes(content.trim())) throw new Error("website real HTTP response failed: " + JSON.stringify(actual));
+      console.log("WEBSITE_CONFIG_HTTP=PASS");
+    }
+    if (process.env.PANEL_ACCEPTANCE_GUEST_DIAGNOSTIC === "1") {
+      const terminal = await openGuestTerminal(page, base, vm.hostId);
+      const commands = [
+        "df -B1 /; free -m; ip -4 route show default",
+        "getent ahostsv4 archive.ubuntu.com | head -n 2; curl -4 -IL --connect-timeout 5 --max-time 12 https://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7",
+        "curl -4 -IL --connect-timeout 5 --max-time 12 http://archive.ubuntu.com/ubuntu/dists/noble/Release 2>&1 | tail -n 7",
+        "grep -h '^URIs:' /etc/apt/sources.list.d/ubuntu.sources; sudo -n true; printf 'sudo_status=%s\\n' \"$?\""
+      ];
+      for (let index = 0; index < commands.length; index++) console.log("GUEST_DIAGNOSTIC_" + index + "=" + JSON.stringify(await runGuestTerminal(page, terminal, commands[index], 30000)));
+    }
+    if (process.env.PANEL_ACCEPTANCE_DIAGNOSE_TASK) {
+      const taskId = process.env.PANEL_ACCEPTANCE_DIAGNOSE_TASK;
+      if (!/^[0-9a-f-]{36}$/.test(taskId)) throw new Error("invalid diagnostic Task id");
+      const result = await read(`/api/v8/software/tasks/${taskId}/logs`);
+      console.log("SOFTWARE_FAILURE_LOGS=" + JSON.stringify((result.logs || []).slice(-6).map((entry) => ({ stage: entry.stage, message: String(entry.message || entry.output || "").replace(/(password|token|secret|authorization|api[-_]?key)(\s*[:=]\s*)\S+/gi, "$1$2[REDACTED]").slice(-1400) }))));
+    }
     if (process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE) {
       const softwareId = process.env.PANEL_ACCEPTANCE_INSTALL_SOFTWARE;
       if (!["nginx", "mariadb", "postgresql", "docker", "docker-compose"].includes(softwareId)) throw new Error("software outside delivery prerequisite list");

@@ -85,6 +85,7 @@ const (
 	qemuImgPath  = "/usr/bin/qemu-img"
 	cloudISOPath = "/usr/bin/genisoimage"
 	ipPath       = "/usr/sbin/ip"
+	sysctlPath   = "/usr/sbin/sysctl"
 	libvirtURI   = "qemu:///system"
 )
 
@@ -230,6 +231,9 @@ func (b *LibvirtBackend) ImportImage(ctx context.Context, id string) error {
 
 func (b *LibvirtBackend) EnsureNetwork(ctx context.Context, network NetworkSpec) error {
 	if err := network.Validate(); err != nil {
+		return err
+	}
+	if err := b.requireNATForwarding(ctx); err != nil {
 		return err
 	}
 	if err := b.requireRuntime(ctx); err != nil {
@@ -566,6 +570,9 @@ func (b *LibvirtBackend) Start(ctx context.Context, id string) (ExecutorResponse
 	if err != nil {
 		return ExecutorResponse{}, err
 	}
+	if err := b.requireNATForwarding(ctx); err != nil {
+		return ExecutorResponse{}, err
+	}
 	if current.State == "running" {
 		return current, nil
 	}
@@ -573,6 +580,22 @@ func (b *LibvirtBackend) Start(ctx context.Context, id string) (ExecutorResponse
 		return ExecutorResponse{}, ErrExecutorUnavailable
 	}
 	return b.inspectDomain(ctx, id)
+}
+
+// Forwarding is a deployment prerequisite. The restricted executor may read
+// it but cannot broaden its own system privileges or rewrite host networking.
+func (b *LibvirtBackend) requireNATForwarding(ctx context.Context) error {
+	value, err := b.Runner.Run(ctx, sysctlPath, "-n", "net.ipv4.ip_forward")
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	if err != nil {
+		return ErrExecutorUnavailable
+	}
+	if strings.TrimSpace(value) != "1" {
+		return ErrNATForwarding
+	}
+	return nil
 }
 
 func (b *LibvirtBackend) Stop(ctx context.Context, id string) (ExecutorResponse, error) {

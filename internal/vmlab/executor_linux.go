@@ -268,6 +268,8 @@ func (h executorHandler) write(w http.ResponseWriter, status int, result Executo
 
 func safeExecutorError(err error) string {
 	switch {
+	case errors.Is(err, ErrNATForwarding):
+		return ErrNATForwarding.Error()
 	case errors.Is(err, ErrCloudInitMedia):
 		return "Cloud-init NoCloud media generation failed; VM readiness was not confirmed"
 	case errors.Is(err, ErrDomainDefinition):

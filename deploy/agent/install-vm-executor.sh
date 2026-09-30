@@ -26,6 +26,7 @@ command -v runuser >/dev/null 2>&1 || { echo "runuser is required to verify effe
 getent passwd "$PANEL_USER" >/dev/null 2>&1 || { echo "Panel service account is unavailable." >&2; exit 1; }
 getent group "$PANEL_GROUP" >/dev/null 2>&1 || { echo "Panel service group is unavailable." >&2; exit 1; }
 virsh -c qemu:///system list --all >/dev/null 2>&1 || { echo "libvirt system connection is unavailable; refusing to install." >&2; exit 1; }
+sh "$(dirname "$0")/../vm/configure-nat-forwarding.sh"
 
 [ -d "$DATA_PARENT" ] && [ ! -L "$DATA_PARENT" ] || { echo "VM data parent must be an existing real directory." >&2; exit 1; }
 if [ -L "$DATA_ROOT" ]; then

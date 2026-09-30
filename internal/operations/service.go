@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
@@ -342,8 +343,17 @@ func safeWebsiteDomain(value string) bool {
 
 func safeWebsiteRoot(value string) bool {
 	value = strings.TrimSpace(value)
-	if value == "" || !strings.HasPrefix(value, "/") || strings.ContainsAny(value, "\r\n;&|`$><") {
+	if value == "" || path.Clean(value) != value || len(value) > 512 {
 		return false
+	}
+	for _, char := range value {
+		if !(char == '/' || char == '.' || char == '-' || char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	if strings.HasPrefix(value, "/home/") {
+		parts := strings.Split(value, "/")
+		return len(parts) >= 5 && parts[2] != "" && parts[3] == "www"
 	}
 	return strings.HasPrefix(value, "/var/www/") || strings.HasPrefix(value, "/opt/server-panel/www/")
 }
@@ -516,6 +526,14 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 			content += "    root " + request.Root + ";\n    index index.html;\n"
 		}
 		content += "}\n"
+		prepareRoot := ""
+		if request.Proxy == "" {
+			prepareRoot = "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
+			if strings.HasPrefix(request.Root, "/home/") {
+				// Never elevate creation of paths controlled by the login user.
+				prepareRoot += "home=$(getent passwd \"$(id -u)\" | cut -d: -f6); case \"$root\" in \"$home/www/\"*) ;; *) echo 'website root is outside the authenticated home' >&2; exit 1 ;; esac; mkdir -p -- \"$root\"; test -d \"$root\"; "
+			}
+		}
 		tmp := "/tmp/server-panel-" + slug + ".$$.conf"
 		backup := "/tmp/server-panel-" + slug + ".$$.bak"
 		rollback := `if [ "$had" = 1 ]; then sudo -n cp -- "$backup" "$target"; else sudo -n rm -f -- "$target"; fi`
@@ -523,7 +541,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		// complete nginx configuration, and reload only after validation. Any
 		// validation or reload failure restores the previous site and removes
 		// this operation's staging files.
-		command := "set -eu; tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
+		command := "set -eu; " + prepareRoot + "tmp=" + shellQuote(tmp) + "; backup=" + shellQuote(backup) + "; target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
 		return "sudo -n test -f " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil

@@ -92,6 +92,9 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
 )
 
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
+mkdir -p "$OUT_POSIX/deploy/vm"
+cp "$SOURCE_POSIX/deploy/vm/configure-nat-forwarding.sh" "$OUT_POSIX/deploy/vm/"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/vm/configure-nat-forwarding.sh"
 cp "$SOURCE_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/upgrade.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/agent/install-docker-broker.sh" "$OUT_POSIX/deploy/agent/"
