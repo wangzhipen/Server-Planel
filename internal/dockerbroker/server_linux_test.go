@@ -174,6 +174,18 @@ func TestSafeDockerOperationFailureIsUsefulAndSecretFree(t *testing.T) {
 	}
 }
 
+func TestRegistryFailureDoesNotDiscloseUpstreamDetails(t *testing.T) {
+	for _, output := range []string{"failed to resolve reference: registry.example: connect: connection refused token=secret", "failed to resolve reference: i/o timeout password=secret"} {
+		got := safeDockerOperationFailure("project_up", output, errors.New("exit status 1"))
+		if got != "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image" {
+			t.Fatalf("unexpected error %q", got)
+		}
+	}
+	if got := safeDockerOperationFailure("project_up", "toomanyrequests: token=secret", errors.New("exit status 1")); got != "Container image registry rate limit exceeded; retry manually later or select an approved image" {
+		t.Fatalf("unexpected rate-limit error %q", got)
+	}
+}
+
 func TestRemoveStaleSocketRecoversAfterUncleanExit(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("stale socket ownership recovery requires root")

@@ -401,6 +401,10 @@ func readAcceptanceCompose(value string, ownerUID uint32) (string, []byte, error
 func safeDockerOperationFailure(action, output string, err error) string {
 	lower := strings.ToLower(output)
 	switch {
+	case (strings.Contains(lower, "failed to resolve reference") || strings.Contains(lower, "registry") || strings.Contains(lower, "pull")) && (strings.Contains(lower, "connection refused") || strings.Contains(lower, "timeout") || strings.Contains(lower, "timed out") || strings.Contains(lower, "no such host")):
+		return "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"
+	case strings.Contains(lower, "toomanyrequests") || strings.Contains(lower, "pull rate limit"):
+		return "Container image registry rate limit exceeded; retry manually later or select an approved image"
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "context deadline exceeded") || strings.Contains(lower, "timed out"):
 		return "Docker operation timed out"
 	case strings.Contains(lower, "no such container") || strings.Contains(lower, "container not found"):

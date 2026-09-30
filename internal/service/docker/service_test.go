@@ -135,6 +135,8 @@ func TestSafeDockerExecutionFailureAllowsOnlyClosedDiagnostics(t *testing.T) {
 		{name: "broker action denial", err: errors.New("Docker operation is not allowed by the restricted broker"), want: "Docker broker rejected the requested action"},
 		{name: "agent unavailable", err: errors.New("docker agent is unavailable"), want: "Docker Agent is unavailable"},
 		{name: "untrusted host error", err: errors.New("OCI runtime failed at /private/path token=secret"), want: "Docker operation failed"},
+		{name: "registry diagnostic", err: errors.New("Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"), want: "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"},
+		{name: "untrusted registry output", err: errors.New("registry.example token=secret connection refused"), want: "Docker operation failed"},
 		{name: "nil", err: nil, want: "Docker operation failed"},
 	}
 	for _, test := range cases {

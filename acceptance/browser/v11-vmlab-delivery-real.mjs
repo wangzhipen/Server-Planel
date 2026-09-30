@@ -180,12 +180,28 @@ try {
       await page.getByRole("row").filter({hasText:filename}).waitFor({timeout:60000});
       console.log("PRIVATE_ENTRY_1M_FILES_UPLOAD=PASS");
     }
+    if (process.env.PANEL_ACCEPTANCE_PROJECT_DIAGNOSTIC === "1") {
+      const terminal = await openGuestTerminal(page,base,vm.hostId);
+      for (const command of [
+        "curl -4 -I --connect-timeout 5 --max-time 12 https://public.ecr.aws/v2/",
+        "curl -4 -I --connect-timeout 5 --max-time 12 https://public.ecr.aws/v2/docker/library/busybox/manifests/1.36"
+      ]) {
+        const result = await runGuestTerminal(page,terminal,command);
+        console.log("PROJECT_DIAGNOSTIC="+JSON.stringify({exitCode:result.exitCode,output:result.output.slice(-6000)}));
+      }
+    }
+    if (process.env.PANEL_ACCEPTANCE_EXISTING_PROJECT_TASK) {
+      const result = await read(`/api/v8/tasks/${process.env.PANEL_ACCEPTANCE_EXISTING_PROJECT_TASK}`);
+      console.log("EXISTING_PROJECT_TASK="+JSON.stringify({id:result.task.id,status:result.task.status,message:result.task.message}));
+      if(result.task.status!=="success") throw new Error("existing project task did not pass; investigate before replay");
+    }
     if (process.env.PANEL_ACCEPTANCE_MANAGED_PROJECT === "1") {
       const project = "my-delivery-site";
+      const projectImage = process.env.PANEL_ACCEPTANCE_PROJECT_IMAGE || "busybox:1.36";
       const content = "Normal non-root Panel project persistent content 20260930";
       const source = `services:
   web:
-    image: busybox:1.36
+    image: ${projectImage}
     user: "1000:1000"
     command: [sh, -c, "cat /app/index.html > /data/index.html && echo project-file-ready && httpd -f -p 8080 -h /data"]
     cpus: 0.1
@@ -193,7 +209,7 @@ try {
     ports: ["0.0.0.0:43128:8080"]
     volumes: ["./files:/app:ro", "./data:/data:rw"]
   worker:
-    image: busybox:1.36
+    image: ${projectImage}
     user: "1000:1000"
     command: [sleep, "3600"]
     cpus: 0.1
@@ -217,7 +233,7 @@ try {
             if (task.hostId!==vm.hostId) throw new Error("project Task host mismatch");
             if (["failed","cancelled","interrupted"].includes(task.status)) throw new Error("project Task failed " + expectedAction + ": " + task.message);
             if (task.status==="success") {completed=true;break;}
-            await page.waitForTimeout(1500);
+            await page.waitForTimeout(5000);
           }
           if(!completed) throw new Error("existing project Task is still pending; no retry");
         }
@@ -226,8 +242,9 @@ try {
         console.log("MANAGED_PROJECT_ACTION="+JSON.stringify({action:expectedAction,taskId:result.task?.id,status:"verified"}));
         return result;
       };
+      if (process.env.PANEL_ACCEPTANCE_RESUME_PROJECT !== "1") {
       await page.locator("details summary").filter({hasText:"管理员镜像与资源策略"}).click();
-      await page.getByLabel("管理员镜像与资源策略",{exact:true}).fill(JSON.stringify({images:["busybox:1.36","alpine:3.20"],portMin:10240,portMax:60000,cpuMilli:500,memoryMiB:256}));
+      await page.getByLabel("管理员镜像与资源策略",{exact:true}).fill(JSON.stringify({images:[projectImage,"alpine:3.20"],portMin:10240,portMax:60000,cpuMilli:500,memoryMiB:256}));
       await action("保存策略","project_policy_set");
       await action("读取策略","project_policy_get");
       await action("保存项目","project_save");
@@ -237,6 +254,7 @@ try {
       await action("读取项目","project_read");
       if(await page.getByLabel("Compose 配置",{exact:true}).inputValue()!==source || !JSON.parse(await page.getByLabel("项目数据文件（JSON）",{exact:true}).inputValue())["index.html"].includes(content)) throw new Error("project source/files not persisted");
       await action("启动 Compose","project_up");
+      } else { await action("读取项目","project_read"); }
       const state=await action("查看状态","project_ps");
       if(!JSON.stringify(state).includes('running') || !JSON.stringify(state).includes('worker')) throw new Error("project service state incomplete");
       const logs=await action("项目日志","project_logs");

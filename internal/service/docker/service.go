@@ -340,6 +340,10 @@ func safeDockerExecutionFailure(err error) string {
 		return "Restricted Docker broker is unavailable"
 	case "docker operation timed out":
 		return "Docker operation timed out"
+	case "container image registry is unreachable; check dns and outbound https or select an approved reachable image":
+		return "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"
+	case "container image registry rate limit exceeded; retry manually later or select an approved image":
+		return "Container image registry rate limit exceeded; retry manually later or select an approved image"
 	case "docker host storage is full":
 		return "Docker host storage is full"
 	case "docker engine does not support a required container option":

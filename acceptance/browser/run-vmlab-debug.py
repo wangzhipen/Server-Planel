@@ -77,7 +77,7 @@ if args.test_operations:
     print(output.read().decode() + errors.read().decode())
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("Linux Website transaction/ACL tests failed")
-for local_binary, test_pattern, name in [(args.test_broker_projects, "TestProject|TestPolicyRejects", "broker-project-test"), (args.test_broker_installer, "TestBrokerInstaller", "broker-installer-test"), (args.test_software, "TestBroker", "broker-software-test")]:
+for local_binary, test_pattern, name in [(args.test_broker_projects, "TestProject|TestPolicyRejects|TestRegistryFailure|TestSafeDockerOperation", "broker-project-test"), (args.test_broker_installer, "TestBrokerInstaller", "broker-installer-test"), (args.test_software, "TestBroker", "broker-software-test")]:
     if local_binary:
         remote = "/opt/server-panel/vmlab-debug-d952c0f6/" + name + "-" + args.commit[:7]
         with ssh.open_sftp() as files:
