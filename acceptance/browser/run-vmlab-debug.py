@@ -8,6 +8,8 @@ import socketserver
 import subprocess
 import threading
 import re
+import json
+import time
 
 import paramiko
 
@@ -18,6 +20,7 @@ parser.add_argument("--vm-id", default="")
 parser.add_argument("--configure-provider", action="store_true")
 parser.add_argument("--deploy-panel", default="")
 parser.add_argument("--revision", type=int, default=24)
+parser.add_argument("--diagnose-runtime", action="store_true")
 args = parser.parse_args()
 if not re.fullmatch(r"[0-9a-f]{40}", args.commit):
     raise ValueError("full source commit required")
@@ -28,6 +31,11 @@ secret = getpass.getpass("SSH password for root@192.168.64.126: ")
 ssh.connect("192.168.64.126", username="root", password=secret,
             look_for_keys=False, allow_agent=False, timeout=10)
 secret = ""
+if args.diagnose_runtime:
+    _, output, _ = ssh.exec_command("curl -sS --max-time 10 http://127.0.0.1:3300/ready; systemctl show server-panel-vmlab-debug-d952c0f6-panel.service -p ActiveState -p ExecStart --no-pager; df -B1 /var/lib/server-panel/vm-lab-debug-d952c0f6/vm-data")
+    print(output.read().decode())
+    ssh.close()
+    raise SystemExit(0)
 if args.deploy_panel:
     if args.revision < 24 or args.revision > 99:
         raise ValueError("debug revision outside controlled range")
@@ -38,19 +46,42 @@ if args.deploy_panel:
     with open(args.deploy_panel, "rb") as binary:
         expected_hash = hashlib.file_digest(binary, "sha256").hexdigest() if hasattr(hashlib, "file_digest") else hashlib.sha256(binary.read()).hexdigest()
     sftp = ssh.open_sftp()
+    override = "/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzzz-vmlab-current-integration.conf"
+    # Preserve the exact previous integration override; no Release or database
+    # files are involved in this component-only update.
+    with sftp.file(override, "r") as config:
+        previous_override = config.read()
     try:
         sftp.put(args.deploy_panel, directory + "/server-panel")
         sftp.chmod(directory + "/server-panel", 0o755)
         _, output, _ = ssh.exec_command("sha256sum " + directory + "/server-panel")
         if output.read().decode().split()[0] != expected_hash:
             raise RuntimeError("uploaded Panel hash mismatch")
-        with sftp.file("/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzzz-vmlab-current-integration.conf", "w") as config:
+        with sftp.file(override, "w") as config:
             config.write("[Service]\nExecStart=\nExecStart=" + directory + "/server-panel\n")
     finally:
         sftp.close()
     _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
     if output.channel.recv_exit_status() != 0:
         raise RuntimeError("isolated Panel restart failed")
+    ready = False
+    for _ in range(10):
+        _, output, _ = ssh.exec_command("curl -sS --max-time 5 http://127.0.0.1:3300/ready")
+        try:
+            result = json.loads(output.read().decode())
+            ready = result.get("status") == "ready" and result.get("commit") == args.commit and all(result.get("checks", {}).values())
+        except (ValueError, UnicodeDecodeError):
+            ready = False
+        if ready:
+            break
+        time.sleep(1)
+    if not ready:
+        with ssh.open_sftp() as rollback_files:
+            with rollback_files.file(override, "w") as config:
+                config.write(previous_override)
+        _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+        restored = output.channel.recv_exit_status() == 0
+        raise RuntimeError("updated debug Panel not ready; previous component override restored=" + str(restored))
     print("DEBUG_PANEL_SHA256=" + expected_hash)
 
 

@@ -1,6 +1,6 @@
 {
-  "frontendVersion": "v1.1-vmlab-debug-r24",
-  "buildCommit": "80123f89eabd5f6da97e26398a890a50e06d1c63",
+  "frontendVersion": "v1.1-vmlab-debug-r26",
+  "buildCommit": "8e6e1ebaf4189bca5346c2a09e18af37144e4cb4",
   "apiContractHash": "53fbfc61f571175e88bc2b5889afb0cb9805053d6f45a765aad85579e8dc173f",
   "assetHash": "87b5666ca4ab1d4536323d4cedd559d1ac02417f8bbd1b4a179a929dfd7f0ca9",
   "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
