@@ -200,7 +200,7 @@ func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
 	case "backup":
 		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
+		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

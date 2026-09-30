@@ -53,7 +53,7 @@ func TestCommandForSupportsPostgresBackupAndRestoreWithoutSecrets(t *testing.T) 
 	restoreRequest.ExpectedSHA256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	restoreRequest.Confirm = true
 	restore, err := commandFor(restoreRequest)
-	if err != nil || !strings.Contains(restore, "psql") || !strings.Contains(restore, "--file=") || strings.Contains(restore, restoreRequest.AdminPassword) {
+	if err != nil || !strings.Contains(restore, "psql") || !strings.Contains(restore, "--no-psqlrc") || !strings.Contains(restore, "--set=ON_ERROR_STOP=1") || !strings.Contains(restore, "--single-transaction") || !strings.Contains(restore, "--file=") || strings.Contains(restore, restoreRequest.AdminPassword) {
 		t.Fatalf("postgres restore command=%q err=%v", restore, err)
 	}
 }

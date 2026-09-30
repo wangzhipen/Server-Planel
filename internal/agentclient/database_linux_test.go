@@ -15,7 +15,7 @@ func TestDatabaseArgsSupportPostgresDumpAndRestore(t *testing.T) {
 		t.Fatalf("postgres backup args=%v", backup)
 	}
 	restore := databaseArgs(protocol.DatabaseRequest{Action: "restore", Engine: "postgresql", Port: 5432, AdminUsername: "postgres", Database: "panel_test", RestoreDatabase: "panel_restore", BackupPath: "/var/lib/server-panel/data/backups/panel.sql"})
-	if len(restore) == 0 || restore[0] != "psql" || !strings.Contains(strings.Join(restore, " "), "--file=/var/lib/server-panel/data/backups/panel.sql") {
+	if len(restore) == 0 || restore[0] != "psql" || !strings.Contains(strings.Join(restore, " "), "--no-psqlrc") || !strings.Contains(strings.Join(restore, " "), "--set=ON_ERROR_STOP=1") || !strings.Contains(strings.Join(restore, " "), "--single-transaction") || !strings.Contains(strings.Join(restore, " "), "--file=/var/lib/server-panel/data/backups/panel.sql") {
 		t.Fatalf("postgres restore args=%v", restore)
 	}
 }

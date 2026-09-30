@@ -80,6 +80,7 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 		action := strings.ToLower(strings.TrimSpace(request.Action))
 		database := request.Database
 		if action == "restore" {
+			base = append(base, databaseservice.PostgresRestoreOptions()...)
 			return append(base, "--dbname="+request.RestoreDatabase, "--file="+request.BackupPath)
 		}
 		if action == "backup" {

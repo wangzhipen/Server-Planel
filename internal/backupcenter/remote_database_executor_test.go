@@ -22,7 +22,7 @@ func TestRemoteDatabaseCommandForPostgresDoesNotExposePassword(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(restore, "psql") || !strings.Contains(restore, "--file=") || strings.Contains(restore, request.AdminPassword) {
+	if !strings.Contains(restore, "psql") || !strings.Contains(restore, "--no-psqlrc") || !strings.Contains(restore, "--set=ON_ERROR_STOP=1") || !strings.Contains(restore, "--single-transaction") || !strings.Contains(restore, "--file=") || strings.Contains(restore, request.AdminPassword) {
 		t.Fatalf("postgres restore command = %q", restore)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/google/uuid"
@@ -376,7 +377,7 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 			if !validDatabaseIdentifier(request.RestoreDatabase) || !safeSHA256(request.ExpectedSHA256) {
 				return "", ErrInvalid
 			}
-			return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
+			return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(databaseservice.PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 		default:
 			return "", ErrInvalid
 		}
