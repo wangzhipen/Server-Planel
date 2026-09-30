@@ -33,7 +33,7 @@ import {
 } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
-import { hasCapability } from "@/api/capabilities";
+import { hostCapabilityReady } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -525,21 +525,10 @@ export function AIAssistantPage({
       ),
     [conversationId, visibleConversations],
   );
-  const hostReady = Boolean(
-    hostCapabilities.data &&
-    !hostCapabilities.error &&
-    (String(
-      hosts.data?.hosts.find((item) => item.id === selectedHostId)
-        ?.connectionMode || "agent",
-    ).toLowerCase() === "direct" ||
-      hostCapabilities.data.agent.status === "online") &&
-    (String(
-      hosts.data?.hosts.find((item) => item.id === selectedHostId)
-        ?.connectionMode || "agent",
-    ).toLowerCase() === "direct" ||
-      hasCapability(hostCapabilities.data.agent.capabilities, "monitoring")),
-  );
   const selectedHost = hosts.data?.hosts.find((item) => item.id === selectedHostId);
+  const hostReady = !hostCapabilities.error && hostCapabilityReady(
+    String(selectedHost?.connectionMode || "agent"), hostCapabilities.data, "monitoring",
+  );
   const availabilityState = resolveHostAvailability({
     hostsLoaded: Boolean(hosts.data),
     hostsCount: hosts.data?.hosts.length || 0,
@@ -553,7 +542,9 @@ export function AIAssistantPage({
   });
   const hostAvailabilityHint = hosts.loading || hostCapabilities.loading
     ? t("ai.checkingCapabilities")
-    : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
+    : hosts.error || hostCapabilities.error
+      ? errorMessage(hosts.error || hostCapabilities.error, t)
+      : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring" });
   const clampFloatingPosition = useCallback((candidate: WindowPosition, size?: { width: number; height: number }): WindowPosition => {
     if (typeof window === "undefined") return candidate;
     const panel = floatingWindowRef.current;

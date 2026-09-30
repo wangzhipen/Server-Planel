@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasCapability, hasCapabilityMatrix } from "@/api/capabilities";
+import { hasCapability, hasCapabilityMatrix, hostCapabilityReady } from "@/api/capabilities";
 
 describe("CapabilityFrontendContractTest", () => {
   it("accepts normalized business capabilities and Agent aliases", () => {
@@ -28,5 +28,18 @@ describe("CapabilityFrontendContractTest", () => {
       ),
     ).toBe(false);
     expect(hasCapabilityMatrix(undefined, "terminal")).toBe(false);
+  });
+});
+
+describe("AI host tools share the server capability decision", () => {
+  const supported = [{name:"monitoring",status:"SUPPORTED",source:"direct-ssh"}];
+  it("accepts supported Direct SSH without an Agent list", () => {
+    expect(hostCapabilityReady("direct",{agent:{status:"offline"},capabilityMatrix:supported},"monitoring")).toBe(true);
+  });
+  it("rejects unknown/denied Direct SSH and disconnected Agent instead of guessing", () => {
+    expect(hostCapabilityReady("direct",undefined,"monitoring")).toBe(false);
+    expect(hostCapabilityReady("direct",{agent:{status:"online"},capabilityMatrix:[{name:"monitoring",status:"PERMISSION_DENIED"}]},"monitoring")).toBe(false);
+    expect(hostCapabilityReady("agent",{agent:{status:"offline"},capabilityMatrix:supported},"monitoring")).toBe(false);
+    expect(hostCapabilityReady("agent",{agent:{status:"online"},capabilityMatrix:supported},"monitoring")).toBe(true);
   });
 });

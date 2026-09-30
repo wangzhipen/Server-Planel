@@ -60,3 +60,14 @@ export function hasCapabilityMatrix(
       ),
   );
 }
+
+// Direct SSH has no Agent capability list. Use the server capability matrix for
+// both transports; an unknown or denied probe must never enable a host tool.
+export function hostCapabilityReady(
+  connectionMode: string,
+  data: { agent: { status: string }; capabilityMatrix?: readonly CapabilityMatrixEntry[] } | undefined,
+  required: string,
+): boolean {
+  if (!data || !hasCapabilityMatrix(data.capabilityMatrix, required)) return false;
+  return connectionMode.toLowerCase() === "direct" || data.agent.status.toLowerCase() === "online";
+}

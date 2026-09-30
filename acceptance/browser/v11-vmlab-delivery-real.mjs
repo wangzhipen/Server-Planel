@@ -192,9 +192,28 @@ try {
       if(!bootBefore || !hashBefore) throw new Error("restart baseline not verified");
       await page.goto(base+"/app/vmlab");
       const row=page.locator("div.rounded-md.border.px-3.py-2").filter({hasText:vm.name});
-      const accepted=page.waitForResponse(r=>new URL(r.url()).pathname===`/api/v8/vmlab/instances/${vm.id}/restart` && r.request().method()==="POST");
+      const restartPath=`/api/v8/vmlab/instances/${vm.id}/restart`;
+      const lostResponse=process.env.PANEL_ACCEPTANCE_POWER_RESPONSE_LOSS === "1";
+      const requestKeys=[];let originalTaskId="";
+      page.on("request",request=>{if(new URL(request.url()).pathname===restartPath && request.method()==="POST") requestKeys.push(request.postDataJSON()?.idempotencyKey);});
+      if(lostResponse) await page.route("**"+restartPath,async route=>{
+        const upstream=await route.fetch(); const body=await upstream.json();
+        if(upstream.status()!==202 || !body.task?.id) throw new Error("fault injection prerequisite: restart not accepted");
+        originalTaskId=body.task.id;
+        await route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({success:false,message:"controlled response loss after acceptance"})});
+      },{times:1});
+      const accepted=page.waitForResponse(r=>new URL(r.url()).pathname===restartPath && r.request().method()==="POST");
       await row.getByRole("button",{name:"重启",exact:true}).click();
-      const response=await accepted, result=await response.json();
+      let response=await accepted, result=await response.json();
+      if(lostResponse) {
+        if(response.status()!==503 || !originalTaskId) throw new Error("controlled response loss not reproduced");
+        await page.reload();
+        const recovered=page.waitForResponse(r=>new URL(r.url()).pathname===restartPath && r.request().method()==="POST");
+        await page.getByRole("button",{name:"查询此前电源操作",exact:true}).click();
+        response=await recovered;result=await response.json();
+        if(result.task?.id!==originalTaskId || requestKeys.length!==2 || !requestKeys[0] || requestKeys[0]!==requestKeys[1]) throw new Error("unknown power result retry created another task or key");
+        console.log("POWER_RESPONSE_LOSS_RELOAD_SAME_KEY_SAME_TASK=PASS");
+      }
       if(response.status()!==202 || !result.success || !result.task?.id) throw new Error("product restart rejected: "+JSON.stringify({status:response.status(),message:result.message,error:result.error}));
       console.log("VM_RESTART_ACCEPTED="+JSON.stringify({taskId:result.task.id}));
       const deadline=Date.now()+360000;let success=false;
@@ -382,7 +401,7 @@ try {
       console.log("AI_CONTEXT_UI=" + (await panel.innerText()).slice(0, 1200));
       console.log("AI_HOST_SELECTOR=" + await panel.locator("select").first().inputValue());
       if (await panel.locator("select").first().inputValue() !== vm.hostId) throw new Error("AI host context mismatch");
-      if (providers.providers?.length) {
+      if (providers.providers?.length && process.env.PANEL_ACCEPTANCE_AI_CAPABILITY_ONLY !== "1") {
         await page.waitForTimeout(2500);
         const providerId = providers.providers[0].id;
         await panel.locator("select").nth(1).selectOption(providerId);
@@ -409,6 +428,12 @@ try {
         console.log("AI_RESPONSE_UI=" + reply);
         if (!tools.length || tools.some((tool) => tool.host !== vm.hostId || tool.status !== "success")) throw new Error("AI did not verify a successful tool query on current Host: " + JSON.stringify(tools));
         console.log("AI_UNICODE_CURRENT_HOST_READ_ONLY=PASS " + JSON.stringify({elapsedMs:Date.now()-started, tools}));
+      }
+      if(process.env.PANEL_ACCEPTANCE_AI_CAPABILITY_ONLY === "1") {
+        await page.waitForTimeout(3000);
+        const text=await panel.innerText();
+        if(/直连 SSH 不可用|Direct SSH is unavailable/.test(text)) throw new Error("supported direct monitoring was reported as SSH unavailable");
+        console.log("AI_CAPABILITY_CONTEXT_FEEDBACK=PASS");
       }
       await panel.getByRole("button", { name: /关闭.*窗|close.*window/i }).click();
       for (const module of ["database", "backups", "websites", "apps"]) {
