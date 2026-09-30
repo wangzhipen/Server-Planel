@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the SQLite fixture/migration schema contract. It
 // advances only when an explicit compatible migration is added.
-const CurrentSchemaVersion = 23
+const CurrentSchemaVersion = 24
 
 type Result struct {
 	Migrated                               bool
@@ -172,7 +172,7 @@ CREATE INDEX IF NOT EXISTS audit_events_user_created ON audit_events(user_id, cr
 	host_id TEXT NOT NULL,
 	host_name TEXT NOT NULL,
 	host_address TEXT NOT NULL,
-	operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'uninstall')),
+	operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'repair', 'uninstall')),
 	software TEXT NOT NULL,
 	version TEXT NOT NULL,
 	target_dir TEXT NOT NULL,
@@ -802,7 +802,7 @@ func (s *Service) ensureSoftwareTaskOperation(ctx context.Context) error {
 		}
 		return err
 	}
-	if strings.Contains(strings.ToLower(schema.String), "'upgrade'") {
+	if strings.Contains(strings.ToLower(schema.String), "'upgrade'") && strings.Contains(strings.ToLower(schema.String), "'repair'") {
 		return nil
 	}
 	tx, err := s.database.BeginTx(ctx, nil)
@@ -824,7 +824,7 @@ func (s *Service) ensureSoftwareTaskOperation(ctx context.Context) error {
  host_id TEXT NOT NULL,
  host_name TEXT NOT NULL,
  host_address TEXT NOT NULL,
- operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'uninstall')),
+ operation TEXT NOT NULL CHECK (operation IN ('install', 'upgrade', 'repair', 'uninstall')),
  software TEXT NOT NULL,
  version TEXT NOT NULL,
  target_dir TEXT NOT NULL,

@@ -69,7 +69,7 @@ DROP TABLE software_tasks_legacy;`)
 	if err := upgraded.Database().QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='software_tasks'`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.ToLower(schema), "'upgrade'") {
+	if !strings.Contains(strings.ToLower(schema), "'upgrade'") || !strings.Contains(strings.ToLower(schema), "'repair'") {
 		t.Fatalf("software task operation constraint was not upgraded: %s", schema)
 	}
 	var count int
@@ -79,4 +79,8 @@ DROP TABLE software_tasks_legacy;`)
 	if _, err := upgraded.Database().Exec(`INSERT INTO software_tasks (id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,created_at) VALUES ('new-upgrade','u','h','host','127.0.0.1','upgrade','nginx','system','/opt/server-panel/software','pending','queued','2026-09-09T00:00:00Z')`); err != nil {
 		t.Fatalf("upgrade operation still rejected: %v", err)
 	}
+	if _, err := upgraded.Database().Exec(`INSERT INTO software_tasks (id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,created_at) VALUES ('new-repair','u','h','host','127.0.0.1','repair','nginx','system','/opt/server-panel/software','pending','queued','2026-09-09T00:00:00Z')`); err != nil {
+		t.Fatalf("repair operation still rejected: %v", err)
+	}
+
 }
