@@ -216,6 +216,7 @@ func main() {
 		log.Fatalf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewPostgresStore(database))
+	operationService.Audit = auditService
 	softwareService.Audit = auditService
 	notificationService := notification.NewService(notification.NewPostgresStore(database))
 	softwareService.TaskCenter = taskCenterService

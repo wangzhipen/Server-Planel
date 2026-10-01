@@ -1,11 +1,43 @@
 package operations
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
+
+type operationAuditRecorder struct{ events []audit.Event }
+
+func (r *operationAuditRecorder) Record(_ context.Context, event audit.Event) error {
+	r.events = append(r.events, event)
+	return nil
+}
+
+func TestMutationAuditRecordsDomainActionWithoutSensitiveConfiguration(t *testing.T) {
+	recorder := &operationAuditRecorder{}
+	service := &Service{Audit: recorder}
+	request := protocol.OperationRequest{
+		Area: "website", Action: "create", Domain: "site.acceptance.invalid",
+		Root: "/home/ubuntu/www/site", Proxy: "http://127.0.0.1:9090", Confirm: true,
+	}
+	service.recordMutation(context.Background(), hosts.User{ID: "user-1", Role: "admin"}, "host-1", request, nil)
+	service.recordMutation(context.Background(), hosts.User{ID: "user-1", Role: "admin"}, "host-1", request, errors.New("private execution detail"))
+	service.recordMutation(context.Background(), hosts.User{ID: "user-1", Role: "admin"}, "host-1", protocol.OperationRequest{Area: "website", Action: "list"}, nil)
+	if len(recorder.events) != 2 {
+		t.Fatalf("audit event count = %d, want 2 mutation records", len(recorder.events))
+	}
+	if got := recorder.events[0]; got.Action != "host_operation.website.create" || got.HostID != "host-1" || got.Target != request.Domain || got.Outcome != "success" || strings.Contains(got.Message, request.Proxy) {
+		t.Fatalf("success event contains incomplete or sensitive data: %#v", got)
+	}
+	if got := recorder.events[1]; got.Action != recorder.events[0].Action || got.Target != request.Domain || got.Outcome != "failed" || strings.Contains(got.Message, "private execution detail") {
+		t.Fatalf("failure event contains incomplete or sensitive data: %#v", got)
+	}
+}
 
 func TestValidationRejectsArbitraryCommandsAndUnconfirmedMutations(t *testing.T) {
 	if err := validate(protocol.OperationRequest{Area: "services", Action: "status", Name: "nginx; rm -rf /"}); err != ErrInvalidRequest {

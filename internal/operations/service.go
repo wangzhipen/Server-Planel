@@ -14,6 +14,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"golang.org/x/crypto/ssh"
@@ -33,6 +34,7 @@ type Service struct {
 	HostKey  ssh.HostKeyCallback
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager
+	Audit    audit.Recorder
 }
 
 type Result struct {
@@ -58,10 +60,42 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	if user.Role != "admin" && IsMutatingOperation(request) {
 		return Result{}, hosts.ErrDenied
 	}
+	var result Result
 	if host.ConnectionMode == "agent" {
-		return s.runAgent(ctx, user, host, request)
+		result, err = s.runAgent(ctx, user, host, request)
+	} else {
+		result, err = s.runDirect(ctx, user, host, request)
 	}
-	return s.runDirect(ctx, user, host, request)
+	s.recordMutation(ctx, user, hostID, request, err)
+	return result, err
+}
+
+func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest, operationErr error) {
+	if s == nil || s.Audit == nil || !IsMutatingOperation(request) {
+		return
+	}
+	area := strings.ToLower(strings.TrimSpace(request.Area))
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	target := ""
+	switch area {
+	case "website", "cron", "services":
+		target = strings.TrimSpace(request.Domain)
+		if area != "website" {
+			target = strings.TrimSpace(request.Name)
+		}
+	case "processes":
+		target = strconv.Itoa(request.PID)
+	}
+	outcome := "success"
+	message := area + " " + action + " completed"
+	if operationErr != nil {
+		outcome = "failed"
+		message = area + " " + action + " failed"
+	}
+	audit.RecordBestEffort(ctx, s.Audit, audit.Event{
+		UserID: user.ID, Role: user.Role, Action: "host_operation." + area + "." + action,
+		HostID: hostID, Target: target, Outcome: outcome, Message: message,
+	})
 }
 
 // IsMutatingOperation is the single mutation predicate shared by validation,
