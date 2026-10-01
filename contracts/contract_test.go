@@ -59,3 +59,11 @@ func TestDeploymentContractIsEmbeddedAndCoversTaskLifecycle(t *testing.T) {
 		}
 	}
 }
+
+func TestContractHashIsIndependentOfCheckoutLineEndings(t *testing.T) {
+	lf := map[string][]byte{"host.yaml": []byte("routes:\n  - /api/v8/hosts\n")}
+	crlf := map[string][]byte{"host.yaml": []byte("routes:\r\n  - /api/v8/hosts\r\n")}
+	if hashSources(lf) != hashSources(crlf) {
+		t.Fatal("equivalent LF and CRLF contract sources produced different hashes")
+	}
+}

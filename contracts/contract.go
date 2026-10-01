@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -27,7 +28,13 @@ func Sources() map[string][]byte {
 }
 
 func Hash() string {
-	sources := Sources()
+	return hashSources(Sources())
+}
+
+// hashSources normalizes checkout line endings before hashing. Go embeds the
+// working-tree bytes, so Windows CRLF checkouts otherwise produce a different
+// API identity from Linux release archives of the same Git commit.
+func hashSources(sources map[string][]byte) string {
 	names := make([]string, 0, len(sources))
 	for name := range sources {
 		names = append(names, name)
@@ -37,9 +44,10 @@ func Hash() string {
 	for _, name := range names {
 		_, _ = hasher.Write([]byte(name))
 		_, _ = hasher.Write([]byte{0})
-		_, _ = hasher.Write(sources[name])
+		canonical := bytes.ReplaceAll(sources[name], []byte("\r\n"), []byte("\n"))
+		_, _ = hasher.Write(canonical)
 		_, _ = hasher.Write([]byte{0})
 	}
 	digest := hasher.Sum(nil)
-	return hex.EncodeToString(digest[:])
+	return hex.EncodeToString(digest)
 }
