@@ -10,6 +10,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
+// ErrAgentOnly is retained to identify older persisted deployment failures.
+// New deployment plans accept both Agent and Direct hosts.
 var ErrAgentOnly = errors.New("deployment requires an Agent-connected host")
 
 type Environment struct {
@@ -26,6 +28,7 @@ type Environment struct {
 	Capabilities     []string `json:"capabilities"`
 	Online           bool     `json:"online"`
 	OnlineKnown      bool     `json:"onlineKnown"`
+	DirectConnection bool     `json:"-"`
 	DiskBytes        int64    `json:"diskBytes"`
 	MemoryBytes      int64    `json:"memoryBytes"`
 	Ports            []int    `json:"ports"`
@@ -90,46 +93,57 @@ type AgentEnvironmentDetector struct {
 }
 
 func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, host hosts.Host) (Environment, error) {
-	if strings.ToLower(strings.TrimSpace(host.ConnectionMode)) != "agent" {
-		return Environment{}, ErrAgentOnly
+	mode := strings.ToLower(strings.TrimSpace(host.ConnectionMode))
+	if mode != "agent" && mode != "direct" {
+		return Environment{}, ErrUnsupportedMode
 	}
-	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS), Ports: []int{}, Capabilities: []string{}}
-	if d.Agents == nil {
-		return result, nil
-	}
-	record, err := d.Agents.ByHost(ctx, host.ID)
-	if err != nil {
-		return Environment{}, err
-	}
-	result.OnlineKnown = true
-	result.Online = strings.EqualFold(strings.TrimSpace(record.Status), "online")
-	if record.Identity.OS != "" {
-		result.OS = normalizeOS(record.Identity.OS)
-	}
-	if record.Identity.OSVersion != "" {
-		result.OSVersion = record.Identity.OSVersion
-	}
-	result.Architecture = strings.TrimSpace(record.Identity.Architecture)
-	result.PackageManager = packageManagerFor(result.OS)
-	for _, capability := range record.Identity.Capabilities {
-		capability = strings.TrimSpace(capability)
-		if capability != "" {
-			result.Capabilities = append(result.Capabilities, capability)
+	result := Environment{OS: normalizeOS(host.OS), OSVersion: "unknown", PackageManager: packageManagerFor(host.OS), Ports: []int{}, Capabilities: []string{}, DirectConnection: mode == "direct"}
+	if mode == "agent" {
+		if d.Agents == nil {
+			return result, nil
 		}
-		if strings.EqualFold(capability, "docker") || strings.EqualFold(capability, "docker_management") {
-			result.DockerInstalled = true
+		record, err := d.Agents.ByHost(ctx, host.ID)
+		if err != nil {
+			return Environment{}, err
 		}
-		if strings.EqualFold(capability, "docker_compose") {
-			result.ComposeAvailable = true
+		result.OnlineKnown = true
+		result.Online = strings.EqualFold(strings.TrimSpace(record.Status), "online")
+		if record.Identity.OS != "" {
+			result.OS = normalizeOS(record.Identity.OS)
 		}
-		if strings.EqualFold(capability, "systemd") {
-			result.Systemd = true
+		if record.Identity.OSVersion != "" {
+			result.OSVersion = record.Identity.OSVersion
+		}
+		result.Architecture = strings.TrimSpace(record.Identity.Architecture)
+		result.PackageManager = packageManagerFor(result.OS)
+		for _, capability := range record.Identity.Capabilities {
+			capability = strings.TrimSpace(capability)
+			if capability != "" {
+				result.Capabilities = append(result.Capabilities, capability)
+			}
+			if strings.EqualFold(capability, "docker") || strings.EqualFold(capability, "docker_management") {
+				result.DockerInstalled = true
+			}
+			if strings.EqualFold(capability, "docker_compose") {
+				result.ComposeAvailable = true
+			}
+			if strings.EqualFold(capability, "systemd") {
+				result.Systemd = true
+			}
 		}
 	}
 	if d.Docker != nil {
 		request := protocol.DockerRequest{Action: "status"}
 		if err := d.Docker.ValidateRequest(request); err == nil {
-			if response, err := d.Docker.Execute(ctx, user, host.ID, request); err == nil && response.Success && response.Status.Installed {
+			response, probeErr := executeDockerForHost(ctx, d.Docker, user, host, request)
+			if mode == "direct" {
+				// A live structured Docker status probe is also the Direct SSH
+				// connectivity check. This lets preflight distinguish an
+				// unreachable host from a reachable host without Docker.
+				result.OnlineKnown = true
+				result.Online = probeErr == nil
+			}
+			if probeErr == nil && response.Success && response.Status.Installed {
 				result.DockerInstalled = true
 				result.Capabilities = appendCapability(result.Capabilities, "docker_management")
 				result.DockerRunning = response.Status.Running

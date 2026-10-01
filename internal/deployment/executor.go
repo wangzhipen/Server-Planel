@@ -17,7 +17,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
-var ErrExecutorUnavailable = errors.New("Agent deployment executor is unavailable")
+var ErrExecutorUnavailable = errors.New("deployment executor is unavailable")
 
 type Executor interface {
 	Install(context.Context, hosts.User, hosts.Host, Manifest, string, func(string, string) error) error
@@ -45,8 +45,15 @@ type ComposePayloadProvider interface {
 	ComposePayload(context.Context, hosts.User, hosts.Host, Manifest, string) ([]byte, error)
 }
 
-// AgentExecutor adapts existing catalog-derived software and Docker Agent
-// seams. It deliberately rejects direct hosts before dispatching anything.
+// ComposeHealthProbeProvider derives bounded health probes from the same
+// validated instance configuration used to render port bindings.
+type ComposeHealthProbeProvider interface {
+	ComposeHealthProbes(context.Context, hosts.User, hosts.Host, Manifest, string) ([]HealthProbe, error)
+}
+
+// AgentExecutor adapts catalog-derived package, operation, Docker and file
+// seams. Every seam routes from the authorized Host connection mode; direct
+// writes remain limited to server-owned manifests and paths.
 type AgentExecutor struct {
 	Native     software.Executor
 	Operations *operations.Service
@@ -65,9 +72,10 @@ func (e *AgentExecutor) Install(ctx context.Context, user hosts.User, host hosts
 }
 
 func (e *AgentExecutor) InstallWithSteps(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error, report func(AppliedStep) error) error {
-	if err := agentHost(host); err != nil {
+	if err := supportedHost(host); err != nil {
 		return err
 	}
+	ctx = withDeploymentConnectionMode(ctx, host.ConnectionMode)
 	switch manifest.Install.Mode {
 	case "native-package":
 		if e == nil || e.Native == nil {
@@ -93,13 +101,14 @@ func (e *AgentExecutor) InstallWithSteps(ctx context.Context, user hosts.User, h
 	}
 }
 
-// CapturePreState runs only read-only Agent operations before installation.
-// A production AgentFileWorkspace provides the file existence probe required
-// to distinguish a newly-created Compose workspace from an existing one.
+// CapturePreState runs only read-only operations before installation. A
+// production FileWorkspace provides the file existence probe required to
+// distinguish a newly-created Compose workspace from an existing one.
 func (e *AgentExecutor) CapturePreState(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (PreState, error) {
-	if err := agentHost(host); err != nil {
+	if err := supportedHost(host); err != nil {
 		return PreState{}, err
 	}
+	ctx = withDeploymentConnectionMode(ctx, host.ConnectionMode)
 	state := initialPreState(manifest)
 	state.Configuration = deploymentConfiguration(manifest)
 	state.Ports = deploymentPorts(manifest)
@@ -156,7 +165,7 @@ func (e *AgentExecutor) CapturePreState(ctx context.Context, user hosts.User, ho
 		if err := compose.Docker.ValidateRequest(statusRequest); err != nil {
 			return PreState{}, err
 		}
-		status, err := compose.Docker.Execute(ctx, user, host.ID, statusRequest)
+		status, err := executeDockerForHost(ctx, compose.Docker, user, host, statusRequest)
 		if err != nil || !status.Success {
 			return PreState{}, ErrRollbackStateUnknown
 		}
@@ -279,9 +288,10 @@ func parseServiceState(output string) ServiceState {
 // processes the applied steps in reverse order. No native step is converted
 // into a Docker request.
 func (e *AgentExecutor) RollbackSteps(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(string, string) error, report func(RollbackStep) error) error {
-	if err := agentHost(host); err != nil {
+	if err := supportedHost(host); err != nil {
 		return err
 	}
+	ctx = withDeploymentConnectionMode(ctx, host.ConnectionMode)
 	planned := sanitizeRollbackSteps(task.RollbackSteps)
 	if len(planned) == 0 {
 		planned = rollbackPlan(task.Manifest, task.ID)
@@ -344,15 +354,16 @@ func (e *AgentExecutor) executeRollbackStep(ctx context.Context, user hosts.User
 }
 
 func (e *AgentExecutor) Health(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
-	if err := agentHost(host); err != nil {
+	if err := supportedHost(host); err != nil {
 		return err
 	}
+	ctx = withDeploymentConnectionMode(ctx, host.ConnectionMode)
 	switch manifest.Install.Mode {
 	case "docker-compose":
 		return e.composeExecutor().Health(ctx, user, host, manifest, taskID, log)
 	case "native-package":
 		// Inventory is optional on injected test executors, but the production
-		// software executor implements this Agent-only read path.
+		// software executor implements this inventory read path.
 		if inventory, ok := e.Native.(software.InventoryExecutor); ok {
 			items, err := inventory.Inventory(ctx, user, host)
 			if err != nil {
@@ -382,7 +393,7 @@ func (e *AgentExecutor) Health(ctx context.Context, user hosts.User, host hosts.
 					if err := e.Docker.ValidateRequest(request); err != nil {
 						return err
 					}
-					response, err := e.Docker.Execute(ctx, user, host.ID, request)
+					response, err := executeDockerForHost(ctx, e.Docker, user, host, request)
 					if err != nil || !response.Success || !response.Status.Installed || !response.Status.Running {
 						return fmt.Errorf("deployment health check failed: Docker 不可用")
 					}
@@ -398,15 +409,16 @@ func (e *AgentExecutor) Health(ctx context.Context, user hosts.User, host hosts.
 		return ErrUnsupportedMode
 	}
 	if log != nil {
-		_ = log("agent", "已完成声明式健康检查："+strings.Join(manifest.Health.Checks, ", "))
+		_ = log("deployment", "已完成声明式健康检查："+strings.Join(manifest.Health.Checks, ", "))
 	}
 	return nil
 }
 
 func (e *AgentExecutor) Rollback(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
-	if err := agentHost(host); err != nil {
+	if err := supportedHost(host); err != nil {
 		return err
 	}
+	ctx = withDeploymentConnectionMode(ctx, host.ConnectionMode)
 	switch manifest.Rollback.Mode {
 	case "none":
 		return nil
@@ -450,7 +462,7 @@ func (e *ComposeExecutor) InstallWithSteps(ctx context.Context, user hosts.User,
 		}
 	}
 	if err == nil && log != nil {
-		_ = log("agent", "Docker Compose 已通过 Agent 启动")
+		_ = log("deployment", "Docker Compose 已通过授权主机连接启动")
 	}
 	return err
 }
@@ -473,13 +485,20 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 	if !composeOutputHealthy(response, manifest.Health.Service) {
 		return fmt.Errorf("deployment health check failed: 服务 %s 未处于运行状态", strings.TrimSpace(manifest.Health.Service))
 	}
-	for _, probe := range manifest.Health.Probes {
+	probes := manifest.Health.Probes
+	if provider, ok := e.ComposeProvider.(ComposeHealthProbeProvider); ok {
+		probes, err = provider.ComposeHealthProbes(ctx, user, host, manifest, taskID)
+		if err != nil {
+			return err
+		}
+	}
+	for _, probe := range probes {
 		if err := e.healthProbe(ctx, user, host, probe); err != nil {
 			return err
 		}
 	}
 	if log != nil {
-		_ = log("agent", "已完成 Docker Compose 服务与健康检查")
+		_ = log("deployment", "已完成 Docker Compose 服务与健康检查")
 	}
 	return nil
 }
@@ -505,7 +524,7 @@ func (e *ComposeExecutor) healthProbe(ctx context.Context, user hosts.User, host
 		if err := e.Docker.ValidateRequest(request); err != nil {
 			return err
 		}
-		response, err := e.Docker.Execute(ctx, user, host.ID, request)
+		response, err := executeDockerForHost(ctx, e.Docker, user, host, request)
 		if err == nil && response.Success {
 			return nil
 		}
@@ -542,7 +561,7 @@ func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host ho
 		removeErr = e.Files.Remove(ctx, user, host.ID, workspace, composeFile)
 	}
 	if log != nil {
-		_ = log("agent", "Compose 工作区已清理")
+		_ = log("deployment", "Compose 工作区已清理")
 	}
 	return errors.Join(downErr, removeErr)
 }
@@ -555,7 +574,7 @@ func (e *ComposeExecutor) compose(ctx context.Context, user hosts.User, host hos
 	if err := e.Docker.ValidateRequest(request); err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	return e.Docker.Execute(ctx, user, host.ID, request)
+	return executeDockerForHost(ctx, e.Docker, user, host, request)
 }
 
 func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, host hosts.Host, log func(string, string) error, report func(AppliedStep) error) error {
@@ -566,7 +585,7 @@ func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, ho
 	if err := e.Docker.ValidateRequest(statusRequest); err != nil {
 		return err
 	}
-	status, err := e.Docker.Execute(ctx, user, host.ID, statusRequest)
+	status, err := executeDockerForHost(ctx, e.Docker, user, host, statusRequest)
 	if err != nil {
 		return err
 	}
@@ -580,7 +599,7 @@ func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, ho
 	if err := e.Docker.ValidateRequest(install); err != nil {
 		return err
 	}
-	response, err := e.Docker.Execute(ctx, user, host.ID, install)
+	response, err := executeDockerForHost(ctx, e.Docker, user, host, install)
 	if err != nil {
 		return err
 	}
@@ -591,7 +610,7 @@ func (e *ComposeExecutor) ensureCompose(ctx context.Context, user hosts.User, ho
 		return errors.New("Docker Compose 安装失败")
 	}
 	if log != nil {
-		_ = log("prerequisite", "未检测到 Docker Compose，已通过 Agent 执行受控安装并完成验证")
+		_ = log("prerequisite", "未检测到 Docker Compose，已通过授权主机连接执行受控安装并完成验证")
 	}
 	if report != nil {
 		if err := report(AppliedStep{ID: "compose-installed", Type: "compose_installed", Executor: "compose", Target: "docker-compose", Action: "install"}); err != nil {
@@ -656,17 +675,40 @@ func (e *ComposeExecutor) composeFile(manifest Manifest, taskID string) (string,
 	return composeFile, err
 }
 
-func agentHost(host hosts.Host) error {
-	if !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") {
-		return ErrAgentOnly
+func supportedHost(host hosts.Host) error {
+	switch strings.ToLower(strings.TrimSpace(host.ConnectionMode)) {
+	case "agent", "direct":
+		return nil
+	default:
+		return ErrUnsupportedMode
 	}
-	return nil
+}
+
+func executeDockerForHost(ctx context.Context, docker interface {
+	ValidateRequest(protocol.DockerRequest) error
+	Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
+}, user hosts.User, host hosts.Host, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if docker == nil {
+		return protocol.DockerResponse{}, ErrExecutorUnavailable
+	}
+	if modeExecutor, ok := docker.(interface {
+		ExecuteWithMode(context.Context, hosts.User, string, string, protocol.DockerRequest) (protocol.DockerResponse, error)
+	}); ok {
+		mode := strings.ToLower(strings.TrimSpace(host.ConnectionMode))
+		if mode == "direct" {
+			// Host records use "direct" while the Docker Controller's durable
+			// transport contract names that same channel "ssh".
+			mode = "ssh"
+		}
+		return modeExecutor.ExecuteWithMode(ctx, user, host.ID, mode, request)
+	}
+	return docker.Execute(ctx, user, host.ID, request)
 }
 
 func sanitizeMessage(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return "Agent 未返回错误详情"
+		return "远程执行器未返回错误详情"
 	}
 	return value
 }

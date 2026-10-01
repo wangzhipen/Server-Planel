@@ -15,11 +15,12 @@ import (
 )
 
 var (
-	ErrPermissionDenied = errors.New("deployment permission denied")
-	ErrUnavailable      = errors.New("deployment runtime is unavailable")
-	ErrConfirmation     = errors.New("deployment confirmation is required")
-	ErrPluginDisabled   = errors.New("deployment plugin is disabled")
-	ErrTaskConflict     = errors.New("deployment task changed concurrently")
+	ErrPermissionDenied      = errors.New("deployment permission denied")
+	ErrUnavailable           = errors.New("deployment runtime is unavailable")
+	ErrConfirmation          = errors.New("deployment confirmation is required")
+	ErrPluginDisabled        = errors.New("deployment plugin is disabled")
+	ErrTaskConflict          = errors.New("deployment task changed concurrently")
+	ErrConnectionModeChanged = errors.New("deployment host connection mode changed")
 )
 
 type HostReader interface {
@@ -88,12 +89,12 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, host
 		return Manifest{}, Environment{}, PrerequisiteResult{}, nil, nil, err
 	}
 	prerequisites := s.Prerequisites.Resolve(manifest, env)
-	steps := []string{"检查主机系统与 Agent 能力", "解析部署前置依赖"}
+	steps := []string{"检查授权主机连接和环境能力", "解析部署前置依赖"}
 	warnings := []string{}
 	if manifest.Install.Mode == "native-package" {
-		steps = append(steps, "通过 Agent 安装受控软件包", "执行服务健康检查")
+		steps = append(steps, "通过授权主机连接安装受控软件包", "执行服务健康检查")
 	} else {
-		steps = append(steps, "通过 Agent 启动 Docker Compose", "执行 Docker 健康检查")
+		steps = append(steps, "通过授权主机连接启动 Docker Compose", "执行 Docker 健康检查")
 	}
 	if !compatible(manifest, env) {
 		warnings = append(warnings, "当前主机环境不满足该部署的声明式要求")
@@ -106,7 +107,7 @@ func (s *Service) Plan(ctx context.Context, actor hosts.User, deploymentID, host
 		}
 	}
 	if env.PackageManager == "unknown" {
-		warnings = append(warnings, "未识别包管理器，执行前需要确认 Agent 能力")
+		warnings = append(warnings, "未识别包管理器，执行前需要确认主机连接能力")
 	}
 	s.record(ctx, actor, "deployment.plan", manifest.ID, "success")
 	return manifest, env, prerequisites, steps, warnings, nil
@@ -141,14 +142,21 @@ func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, ho
 	if err = s.requirePlugin(ctx); err != nil {
 		return Task{}, err
 	}
-	if _, err = s.authorizeHost(actor, hostID); err != nil {
+	host, err := s.authorizeHost(actor, hostID)
+	if err != nil {
 		return Task{}, err
+	}
+	connectionMode := strings.ToLower(strings.TrimSpace(host.ConnectionMode))
+	if connectionMode != "agent" && connectionMode != "direct" {
+		return Task{}, ErrUnsupportedMode
 	}
 	if s.Store == nil {
 		return Task{}, ErrUnavailable
 	}
 	now := s.now()
-	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, ApplicationInstanceID: applicationInstanceID, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: initialPreState(manifest), RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	preState := initialPreState(manifest)
+	preState.ConnectionMode = connectionMode
+	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, ApplicationInstanceID: applicationInstanceID, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: preState, RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		if mirrorErr := s.mirrorTask(ctx, created); mirrorErr != nil {
@@ -277,7 +285,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		return
 	}
 	if s.Detector == nil || s.Executor == nil {
-		s.fail(ctx, actor, task, errors.New("Agent deployment executor is unavailable"))
+		s.fail(ctx, actor, task, errors.New("deployment executor is unavailable"))
 		return
 	}
 	host, err := s.authorizeHost(actor, task.HostID)
@@ -288,6 +296,14 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 		}
 		s.fail(ctx, actor, task, err)
 		return
+	}
+	if err = requireTaskConnectionMode(task, host); err != nil {
+		s.fail(ctx, actor, task, err)
+		return
+	}
+	expectedMode := strings.ToLower(strings.TrimSpace(task.PreState.ConnectionMode))
+	if expectedMode == "" {
+		expectedMode = "agent"
 	}
 	env, err := s.Detector.Detect(ctx, actor, host)
 	if err != nil || !compatible(task.Manifest, env) {
@@ -308,6 +324,7 @@ func (s *Service) execute(ctx context.Context, actor hosts.User, task Task) {
 			s.fail(ctx, actor, task, captureErr)
 			return
 		}
+		preState.ConnectionMode = expectedMode
 		task.PreState = sanitizePreState(preState)
 		task.RollbackSteps = rollbackPlan(task.Manifest, task.ID)
 		task.UpdatedAt = s.now()
@@ -422,6 +439,9 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	if err != nil {
 		return Task{}, err
 	}
+	if err = requireTaskConnectionMode(task, host); err != nil {
+		return Task{}, err
+	}
 	task.Status, task.Phase, task.Progress, task.UpdatedAt = Rollback, "rollback", 90, s.now()
 	if updated, updateErr := s.updateTask(ctx, task); updateErr != nil {
 		return Task{}, updateErr
@@ -463,6 +483,13 @@ func (s *Service) retry(ctx context.Context, actor hosts.User, id, reservedID st
 	if err != nil {
 		return Task{}, err
 	}
+	host, err := s.authorizeHost(actor, previous.HostID)
+	if err != nil {
+		return Task{}, err
+	}
+	if err = requireTaskConnectionMode(previous, host); err != nil {
+		return Task{}, err
+	}
 	if previous.Status == Rollback || (previous.Status != Failed && previous.Status != Cancelled) {
 		return Task{}, ErrInvalidTask
 	}
@@ -473,7 +500,12 @@ func (s *Service) retry(ctx context.Context, actor hosts.User, id, reservedID st
 	// Keep the durable task owner stable across an administrator-triggered retry.
 	// The actor is recorded separately in the audit event below, so ownership
 	// filters continue to show the retried task to its original user.
-	task := Task{UserID: previous.UserID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, ApplicationInstanceID: previous.ApplicationInstanceID, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: initialPreState(previous.Manifest), RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	preState := initialPreState(previous.Manifest)
+	preState.ConnectionMode = strings.ToLower(strings.TrimSpace(previous.PreState.ConnectionMode))
+	if preState.ConnectionMode == "" {
+		preState.ConnectionMode = "agent"
+	}
+	task := Task{UserID: previous.UserID, DeploymentID: previous.DeploymentID, DeploymentName: previous.DeploymentName, ApplicationInstanceID: previous.ApplicationInstanceID, HostID: previous.HostID, Manifest: previous.Manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, RetryOf: previous.ID, Attempt: previous.Attempt + 1, PreState: preState, RollbackSteps: rollbackPlan(previous.Manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
 	if strings.TrimSpace(reservedID) != "" {
 		task.ID = strings.TrimSpace(reservedID)
 	}
@@ -486,6 +518,19 @@ func (s *Service) retry(ctx context.Context, actor hosts.User, id, reservedID st
 		s.record(ctx, actor, "deployment.retry", previous.DeploymentID, "success")
 	}
 	return created, err
+}
+
+func requireTaskConnectionMode(task Task, host hosts.Host) error {
+	expected := strings.ToLower(strings.TrimSpace(task.PreState.ConnectionMode))
+	if expected == "" {
+		// Existing deployment tasks predate mode persistence and were executable
+		// only on Agent hosts. Keep their recovery semantics fail-closed.
+		expected = "agent"
+	}
+	if !strings.EqualFold(expected, strings.TrimSpace(host.ConnectionMode)) {
+		return ErrConnectionModeChanged
+	}
+	return nil
 }
 
 func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (Task, error) {

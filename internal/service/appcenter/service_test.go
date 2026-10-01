@@ -72,6 +72,36 @@ func TestPreflightBlocksMissingCompose(t *testing.T) {
 	}
 }
 
+func TestPreflightAllowsLiveDirectSSHHostWithDockerCompose(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{
+		DirectConnection: true, OnlineKnown: true, Online: true,
+		DockerInstalled: true, DockerRunning: true, ComposeAvailable: true,
+		ComposeCommand: "docker compose", Architecture: "amd64",
+		DiskBytes: 8 << 30, MemoryBytes: 2 << 30,
+		Capabilities: []string{"docker_management", "docker_compose"},
+	}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.CanInstall || result.Status != "PASS" {
+		t.Fatalf("live Direct SSH host with Docker Compose should pass preflight: %+v", result)
+	}
+}
+
+func TestPreflightExplainsDirectSSHConnectivityFailure(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DirectConnection: true, OnlineKnown: true, Online: false}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CanInstall || result.Status != "BLOCKED" || len(result.Errors) == 0 || result.Errors[0] != "Direct SSH 主机当前无法连接" {
+		t.Fatalf("Direct SSH failure must remain blocked with an actionable reason: %+v", result)
+	}
+}
+
 func TestInstallStoresOnlySecretMetadata(t *testing.T) {
 	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose"}}
 	repository := coreapp.NewMemoryInstanceRepository()

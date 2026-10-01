@@ -153,7 +153,9 @@ type monitoringCollector interface {
 type appCenterDockerAdapter struct{ service *dockerv8service.Service }
 
 type appCenterDataAdapter struct {
-	workspace *deploymentruntime.AgentFileWorkspace
+	workspace interface {
+		RemoveTree(context.Context, hosts.User, string, string) error
+	}
 }
 
 func (a *appCenterDataAdapter) RemoveData(ctx context.Context, actor hosts.User, hostID, path string) error {
@@ -303,6 +305,20 @@ func NewServer(services Services) *Server {
 		services.AppCenter = appcenterv8service.NewService(appTemplates, appInstances, appVault, services.Hosts, nil, nil, services.Audit)
 	}
 	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
+	composeRoots := append([]string(nil), services.DockerComposeRoots...)
+	if len(composeRoots) == 0 {
+		composeRoots = append(composeRoots, dockerservice.DefaultComposeRoots...)
+	}
+	applicationRoots := append(append([]string(nil), composeRoots...), "/opt/server-panel/apps")
+	applicationFiles := &deploymentruntime.RoutedFileWorkspace{
+		Hosts: services.Hosts,
+		Agent: fileWorkspace,
+		Direct: &deploymentruntime.DirectFileWorkspace{
+			Connections: services.HostConnections,
+			HostKey:     services.HostKey,
+			Roots:       applicationRoots,
+		},
+	}
 	if services.HostMeta == nil {
 		services.HostMeta = hostmeta.NewPostgresService(services.Database)
 	}
@@ -322,7 +338,7 @@ func NewServer(services Services) *Server {
 		if len(composeRoots) == 0 {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: fileWorkspace, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: applicationFiles, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime, services.TaskCenter)
 		if services.TaskCenter != nil {
 			services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceDeployment, deploymentv8service.TaskCenterAdapter{Runtime: services.Deployment})
@@ -342,7 +358,7 @@ func NewServer(services Services) *Server {
 		services.AppCenter.Docker = &appCenterDockerAdapter{service: dockerv8service.NewService(services.DockerController, services.Hosts, services.TaskCenter, services.Audit)}
 	}
 	if services.AppCenter.Data == nil {
-		services.AppCenter.Data = &appCenterDataAdapter{workspace: fileWorkspace}
+		services.AppCenter.Data = &appCenterDataAdapter{workspace: applicationFiles}
 	}
 	if services.AIKnowledge == nil {
 		if services.Database != nil {

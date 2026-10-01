@@ -1,4 +1,4 @@
-// Package deployment contains the declarative, Agent-only deployment runtime.
+// Package deployment contains the declarative application deployment runtime.
 // A deployment manifest describes an allowlisted operation; it never contains
 // shell text, scripts, credentials, or executable plugin code.
 package deployment

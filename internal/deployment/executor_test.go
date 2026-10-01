@@ -17,6 +17,16 @@ type composeDockerFake struct {
 	healthCalls      int
 }
 
+type modeRecordingComposeDocker struct {
+	*composeDockerFake
+	modes []string
+}
+
+func (f *modeRecordingComposeDocker) ExecuteWithMode(ctx context.Context, user hosts.User, hostID, mode string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	f.modes = append(f.modes, mode)
+	return f.Execute(ctx, user, hostID, request)
+}
+
 func (f *composeDockerFake) ValidateRequest(request protocol.DockerRequest) error {
 	_ = request
 	return nil
@@ -137,6 +147,101 @@ func TestAgentExecutorUsesTaskScopedComposeLifecycle(t *testing.T) {
 	for i := range wantActions {
 		if actions[i] != wantActions[i] {
 			t.Fatalf("compose actions=%v, want %v", actions, wantActions)
+		}
+	}
+}
+
+func TestDirectComposeExecutorUsesDockerControllersSSHMode(t *testing.T) {
+	manifest, ok := Find("compose-demo-agent")
+	if !ok {
+		t.Fatal("compose manifest is missing")
+	}
+	docker := &modeRecordingComposeDocker{composeDockerFake: &composeDockerFake{composeAvailable: true}}
+	executor := &AgentExecutor{Docker: docker, Files: &composeFilesFake{}, ComposeRoots: []string{"/opt/server-panel/compose"}}
+	if err := executor.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-direct", ConnectionMode: "direct"}, manifest, "task-direct-mode", nil); err != nil {
+		t.Fatalf("direct Compose installation failed: %v", err)
+	}
+	if len(docker.modes) == 0 {
+		t.Fatal("Compose deployment bypassed the connection-mode-aware Docker controller")
+	}
+	for _, mode := range docker.modes {
+		if mode != "ssh" {
+			t.Fatalf("Direct Host must map to Docker Controller mode ssh, got %q in %v", mode, docker.modes)
+		}
+	}
+}
+
+type composeHealthProviderFake struct{ probes []HealthProbe }
+
+func (composeHealthProviderFake) ComposePayload(context.Context, hosts.User, hosts.Host, Manifest, string) ([]byte, error) {
+	return nil, nil
+}
+
+func (f composeHealthProviderFake) ComposeHealthProbes(context.Context, hosts.User, hosts.Host, Manifest, string) ([]HealthProbe, error) {
+	return f.probes, nil
+}
+
+func TestDirectComposeHealthUsesConfiguredProbeAndSSHMode(t *testing.T) {
+	manifest, ok := Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	docker := &modeRecordingComposeDocker{composeDockerFake: &composeDockerFake{composeAvailable: true}}
+	executor := &ComposeExecutor{
+		Docker: docker, ComposeRoots: []string{"/opt/server-panel/compose"},
+		ComposeProvider: composeHealthProviderFake{probes: []HealthProbe{{Type: "http", URL: "http://127.0.0.1:38127/", Method: "GET", ExpectedStatus: 200, Timeout: 5}}},
+	}
+	if err := executor.Health(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "host-direct", ConnectionMode: "direct"}, manifest, "task-health", nil); err != nil {
+		t.Fatalf("direct Nginx health verification failed: %v", err)
+	}
+	found := false
+	for _, request := range docker.requests {
+		if request.Action == "health_http" {
+			found = true
+			if request.HealthURL != "http://127.0.0.1:38127/" {
+				t.Fatalf("health request used the static manifest port: %+v", request)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("application health probe was not executed")
+	}
+	if len(docker.modes) == 0 {
+		t.Fatal("direct health probe bypassed the mode-aware Docker Controller")
+	}
+	for _, mode := range docker.modes {
+		if mode != "ssh" {
+			t.Fatalf("direct health probe mode = %q, want ssh", mode)
+		}
+	}
+}
+
+func TestDeploymentExecutorRunsStructuredComposeForDirectHost(t *testing.T) {
+	manifest, ok := Find("compose-demo-agent")
+	if !ok {
+		t.Fatal("compose manifest is missing")
+	}
+	docker := &composeDockerFake{composeAvailable: true}
+	files := &composeFilesFake{}
+	executor := &AgentExecutor{Docker: docker, Files: files, ComposeRoots: []string{"/opt/server-panel/compose"}}
+	user := hosts.User{ID: "admin", Role: "admin"}
+	host := hosts.Host{ID: "direct-host", ConnectionMode: "direct"}
+	if err := executor.Install(context.Background(), user, host, manifest, "direct-task", nil); err != nil {
+		t.Fatalf("direct structured deployment failed: %v", err)
+	}
+	if len(files.upload) != 1 || files.upload[0] != "/opt/server-panel/compose/deployments/direct-task/compose.yaml" {
+		t.Fatalf("direct deployment did not use the task-scoped file path: %+v", files)
+	}
+	for _, expected := range []string{"status", "compose_validate", "compose_up"} {
+		found := false
+		for _, request := range docker.requests {
+			if request.Action == expected {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("direct deployment did not use structured Docker action %q: %+v", expected, docker.requests)
 		}
 	}
 }

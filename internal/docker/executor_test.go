@@ -37,6 +37,29 @@ func TestDockerExecutorUsesClosedStructuredActions(t *testing.T) {
 	}
 }
 
+func TestDirectHealthProbeCommandsAreLoopbackBoundAndShellQuoted(t *testing.T) {
+	request := protocol.DockerRequest{Action: "health_http", HealthURL: "http://127.0.0.1:38080/?q=$(id);echo", HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 5}
+	command, err := directHealthProbeCommand(request)
+	if err != nil {
+		t.Fatalf("valid loopback health request rejected: %v", err)
+	}
+	if !strings.Contains(command, "--noproxy '*' ") || !strings.Contains(command, "--max-time 5") || !strings.Contains(command, "'http://127.0.0.1:38080/?q=$(id);echo'") || strings.Contains(command, "--location") {
+		t.Fatalf("health probe is not bounded, loopback-only, and quoted: %s", command)
+	}
+	for _, invalid := range []protocol.DockerRequest{
+		{Action: "health_http", HealthURL: "http://169.254.169.254/latest/meta-data", HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 5},
+		{Action: "health_tcp", HealthURL: "tcp://127.0.0.1:9/path", HealthTimeout: 5},
+	} {
+		if _, err := directHealthProbeCommand(invalid); !errors.Is(err, ErrInvalid) {
+			t.Errorf("unsafe probe %q accepted: %v", invalid.HealthURL, err)
+		}
+	}
+	tcpCommand, err := directHealthProbeCommand(protocol.DockerRequest{Action: "health_tcp", HealthURL: "tcp://[::1]:5432", HealthTimeout: 4})
+	if err != nil || !strings.Contains(tcpCommand, "timeout 4s bash -c") || !strings.Contains(tcpCommand, "exec 3<>/dev/tcp/::1/5432") {
+		t.Fatalf("IPv6 loopback TCP probe is not bounded: command=%q error=%v", tcpCommand, err)
+	}
+}
+
 func TestSSHExecutorInspectAndLogsRemainSecretFreeAndBounded(t *testing.T) {
 	inspect := SanitizeInspect(`{"Id":"abc","Name":"/web","Config":{"Image":"nginx","Env":["TOKEN=secret"]},"State":{"Status":"running"}}`)
 	if inspect == "" || !strings.Contains(inspect, `"image":"nginx"`) || strings.Contains(inspect, "TOKEN") || strings.Contains(inspect, "secret") {

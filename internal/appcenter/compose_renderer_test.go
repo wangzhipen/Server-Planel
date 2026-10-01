@@ -70,6 +70,26 @@ func TestComposeRendererRejectsTaskHostMismatch(t *testing.T) {
 	}
 }
 
+func TestComposeRendererHealthProbeUsesConfiguredHostPort(t *testing.T) {
+	ctx := context.Background()
+	instances := NewMemoryInstanceRepository()
+	if _, err := instances.Create(ctx, AppInstance{
+		ID: "app-instance-health", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "host-1",
+		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-health",
+		Ports: []PortBinding{{Name: "http", Protocol: "tcp", ContainerPort: 80, HostPort: 38127}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := coredeployment.Find("app-nginx")
+	probes, err := NewComposeRenderer(NewOfficialTemplateRepository(), instances, nil).ComposeHealthProbes(ctx, hosts.User{}, hosts.Host{ID: "host-1"}, manifest, "task-health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(probes) != 1 || probes[0].URL != "http://127.0.0.1:38127/" || probes[0].Type != "http" {
+		t.Fatalf("health probe ignored the instance's configured port: %+v", probes)
+	}
+}
+
 func TestComposeRendererKeepsComposeV1CompatibleDocument(t *testing.T) {
 	ctx := context.Background()
 	instances := NewMemoryInstanceRepository()

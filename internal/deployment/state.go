@@ -43,6 +43,7 @@ type ContainerState struct {
 // are deliberately not part of this model.
 type PreState struct {
 	DeploymentType     string           `json:"deploymentType"`
+	ConnectionMode     string           `json:"connectionMode,omitempty"`
 	Package            PackageState     `json:"package"`
 	Service            ServiceState     `json:"service"`
 	Compose            ComposeState     `json:"compose"`
@@ -148,6 +149,7 @@ func sanitizePayload(payload map[string]string) map[string]string {
 
 func sanitizePreState(state PreState) PreState {
 	state.DeploymentType = strings.TrimSpace(state.DeploymentType)
+	state.ConnectionMode = strings.ToLower(strings.TrimSpace(state.ConnectionMode))
 	state.Package.Version = safeStateValue(state.Package.Version)
 	state.Compose.Version = safeStateValue(state.Compose.Version)
 	state.Compose.Project = safeStateValue(state.Compose.Project)

@@ -196,14 +196,13 @@ async function cleanupIncompleteWebsite(domainToClean) {
     await directory.click();
     const file = page.getByRole("row").filter({ hasText: "index.html" });
     if (await file.count()) await removeSelectedFileItem("index.html");
-    await page.getByRole("button", { name: /向上|up/i }).click();
+    await page.getByRole("button", { name: /上一级|up/i }).click();
     await removeSelectedFileItem(leaf);
     note("previous incomplete Website file cleanup", "PASS", "removed only its index.html and now-empty unique directory through Files UI");
   } else {
     note("previous incomplete Website file cleanup", "PASS", "no unique site directory remained");
   }
 }
-
 try {
   await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 20000 });
   await page.locator('input[name="username"], input[autocomplete="username"], input[type="email"], input:not([type])').first().fill(username);
@@ -302,7 +301,7 @@ try {
   await page.getByRole("button", { name: "www", exact: true }).click();
   await page.getByRole("button", { name: rootLeaf, exact: true }).click();
   await removeSelectedFileItem("index.html");
-  await page.getByRole("button", { name: /向上|up/i }).click();
+  await page.getByRole("button", { name: /上一级|up/i }).click();
   await removeSelectedFileItem(rootLeaf);
   note("Website file fixture cleanup", "PASS", "only this run's file and empty directory removed through Files UI");
 
@@ -314,18 +313,21 @@ try {
 
   await page.goto(`${base}/app/apps`, { waitUntil: "domcontentloaded" });
   await page.getByText("Nginx", { exact: true }).first().waitFor({ state: "visible", timeout: 20000 });
-  await page.getByRole("button", { name: /详情|detail/i }).first().click();
-  await page.getByLabel(/选择主机|choose host/i).selectOption(hostId);
+  const templateCard = page.locator("main div.grid > div.rounded-xl").filter({ hasText: /\bNginx\b/i }).first();
+  await templateCard.getByRole("button", { name: /查看要求、配置和可用版本|review requirements|configuration and versions/i }).click();
+  await page.waitForURL(/\/app\/apps\/nginx\/?$/, { timeout: 10000 });
+  await page.getByRole("button", { name: /选择主机并预检|choose host and preflight/i }).click();
+  await page.getByLabel(/选择目标主机|choose a target host/i).selectOption(hostId);
   const preflightResponse = page.waitForResponse((response) => response.url().includes("/api/v8/apps/preflight") && response.request().method() === "POST", { timeout: 20000 });
   await page.getByRole("button", { name: /预检|preflight/i }).click();
   const preflightHTTP = await preflightResponse;
   const preflight = (await preflightHTTP.json()).preflight;
   if (preflightHTTP.status() !== 200 || !preflight) throw new Error(`Applications preflight returned HTTP ${preflightHTTP.status()}`);
   const connectionCheck = (preflight.checks || []).find((item) => item.key === "connection");
-  if (preflight.status !== "BLOCKED" || !connectionCheck || !String(connectionCheck.detail || "").toLowerCase().includes("agent")) {
-    throw new Error(`unexpected Applications preflight state ${preflight.status}`);
+  if (preflight.canInstall !== true || !connectionCheck) {
+    throw new Error(`unexpected Applications preflight state ${preflight.status}: ${connectionCheck?.detail || "connection check missing"}`);
   }
-  note("Applications preflight", "BLOCKED", "real page confirms Application Center currently requires an Agent host; no app instance or container was created");
+  note("Applications preflight", "PASS", "Direct SSH host accepted by live Application Center preflight; no app instance or container was created");
   console.log(JSON.stringify({ runtime: current.version, commit: current.commit, vmHostId: hostId, website: { domain, root, port, nginxInstalledByRun, aclInstalledByRun, createdEnabledDisabledDeleted: true, fileServed: true, audit: auditMatched }, applications: { status: preflight.status, reason: connectionCheck.detail, mutationSubmitted: false } }));
 } catch (error) {
   note("acceptance", "FAIL", String(error?.message || error));

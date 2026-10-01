@@ -136,6 +136,13 @@ func (s *Service) ComposePayload(ctx context.Context, user hosts.User, host host
 	return coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault).ComposePayload(ctx, user, host, manifest, taskID)
 }
 
+func (s *Service) ComposeHealthProbes(ctx context.Context, user hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]coredeployment.HealthProbe, error) {
+	if s == nil {
+		return nil, coreapp.ErrUnsupported
+	}
+	return coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault).ComposeHealthProbes(ctx, user, host, manifest, taskID)
+}
+
 func (s *Service) ListTemplates(ctx context.Context, query, category string) ([]coreapp.AppTemplate, error) {
 	if s == nil || s.Templates == nil {
 		return nil, coreapp.ErrUnsupported
@@ -175,7 +182,11 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 	}
 	result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "host", Status: "PASS", Detail: "主机已授权且可访问"})
 	if env.OnlineKnown && !env.Online {
-		result = blocked(&result, "connection", "Agent 主机当前离线", "恢复 Agent 连接后重试")
+		if env.DirectConnection {
+			result = blocked(&result, "connection", "Direct SSH 主机当前无法连接", "检查主机地址、SSH 凭据和已登记的主机密钥后重试")
+		} else {
+			result = blocked(&result, "connection", "Agent 主机当前离线", "恢复 Agent 连接后重试")
+		}
 	}
 	if !env.DockerInstalled || !env.DockerRunning {
 		result = blocked(&result, "docker", "Docker 未安装或未运行", "安装并启动 Docker 后重试")

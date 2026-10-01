@@ -147,6 +147,44 @@ func TestManifestCatalogIsDeclarative(t *testing.T) {
 	}
 }
 
+func TestQueuedDeploymentFailsClosedWhenHostConnectionModeChanges(t *testing.T) {
+	store := NewMemoryStore()
+	executor := &fakeExecutor{}
+	service := NewService(
+		fakeHostReader{host: hosts.Host{ID: "host-a", OS: "Ubuntu 24.04", ConnectionMode: "direct", Enabled: true}},
+		fakePluginReader{}, store,
+		StaticEnvironmentDetector{OS: "ubuntu", OSVersion: "24.04", PackageManager: "apt"},
+		executor, nil,
+	)
+	admin := hosts.User{ID: "admin", Role: "admin"}
+	task, err := service.Create(context.Background(), admin, "compose-demo-agent", "host-a", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.PreState.ConnectionMode != "direct" {
+		t.Fatalf("created task did not pin its authorized connection mode: %+v", task.PreState)
+	}
+	service.Hosts = fakeHostReader{host: hosts.Host{ID: "host-a", OS: "Ubuntu 24.04", ConnectionMode: "agent", Enabled: true}}
+	if _, err = service.Start(context.Background(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	finished := waitTask(t, store, task.ID)
+	installed, _ := executor.snapshot()
+	if finished.Status != Failed || installed {
+		t.Fatalf("deployment changed transport without failing closed: status=%s installed=%t error=%q", finished.Status, installed, finished.Error)
+	}
+}
+
+func TestLegacyDeploymentModeDefaultsToAgent(t *testing.T) {
+	legacy := Task{PreState: initialPreState(Manifest{})}
+	if err := requireTaskConnectionMode(legacy, hosts.Host{ConnectionMode: "direct"}); !errors.Is(err, ErrConnectionModeChanged) {
+		t.Fatalf("legacy task mode error = %v, want %v", err, ErrConnectionModeChanged)
+	}
+	if err := requireTaskConnectionMode(legacy, hosts.Host{ConnectionMode: "agent"}); err != nil {
+		t.Fatalf("legacy Agent task should retain its original route: %v", err)
+	}
+}
+
 func TestDeploymentRunsAndRecordsAudit(t *testing.T) {
 	recorder := &fakeAudit{}
 	executor := &fakeExecutor{}

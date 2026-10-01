@@ -3,6 +3,7 @@ package appcenter
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 
 	coredeployment "github.com/dapenginfo/server-panel-v4/internal/deployment"
@@ -89,6 +90,59 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 		return nil, ErrInvalidTemplate
 	}
 	return rendered, nil
+}
+
+// ComposeHealthProbes uses the instance's accepted host-port binding so a
+// customized external port does not accidentally probe the template default.
+func (r *ComposeRenderer) ComposeHealthProbes(ctx context.Context, _ hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]coredeployment.HealthProbe, error) {
+	if r == nil || r.Templates == nil || r.Instances == nil {
+		return nil, ErrUnsupported
+	}
+	instance, err := r.Instances.FindByDeploymentTask(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	if instance.HostID != host.ID || instance.Status == InstanceRemoved {
+		return nil, ErrConflict
+	}
+	template, err := r.Templates.Get(ctx, instance.TemplateID)
+	if err != nil {
+		return nil, err
+	}
+	version, ok := template.Version(instance.TemplateVersion)
+	if !ok || version.DeploymentID != manifest.ID || manifest.Install.Mode != "docker-compose" {
+		return nil, ErrInvalidTemplate
+	}
+	check := template.HealthCheck
+	if check.Type == "" {
+		return []coredeployment.HealthProbe{}, nil
+	}
+	hostPort := 0
+	for _, binding := range instance.Ports {
+		if binding.ContainerPort == check.Port {
+			hostPort = binding.HostPort
+			break
+		}
+	}
+	if hostPort < 1 || hostPort > 65535 {
+		return nil, ErrInvalidConfiguration
+	}
+	probe := coredeployment.HealthProbe{Method: "GET", ExpectedStatus: 200, Timeout: 5, Interval: 2, Retries: 2}
+	switch strings.ToLower(strings.TrimSpace(check.Type)) {
+	case "http":
+		probe.Type = "http"
+		probeURL := url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", hostPort), Path: check.Path}
+		if probeURL.Path == "" {
+			probeURL.Path = "/"
+		}
+		probe.URL = probeURL.String()
+	case "tcp":
+		probe.Type = "tcp"
+		probe.URL = fmt.Sprintf("tcp://127.0.0.1:%d", hostPort)
+	default:
+		return nil, ErrInvalidTemplate
+	}
+	return []coredeployment.HealthProbe{probe}, nil
 }
 
 type composeDocument struct {

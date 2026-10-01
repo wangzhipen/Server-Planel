@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -19,6 +20,8 @@ func (s environmentAgentSource) ByHost(context.Context, string) (agent.Record, e
 
 type environmentDockerSource struct {
 	request protocol.DockerRequest
+	result  protocol.DockerResponse
+	err     error
 }
 
 func (s *environmentDockerSource) ValidateRequest(request protocol.DockerRequest) error {
@@ -27,6 +30,12 @@ func (s *environmentDockerSource) ValidateRequest(request protocol.DockerRequest
 }
 
 func (s *environmentDockerSource) Execute(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if s.err != nil {
+		return protocol.DockerResponse{}, s.err
+	}
+	if s.result.Success {
+		return s.result, nil
+	}
 	return protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{Installed: true, Version: "1.13.1"}}, nil
 }
 
@@ -48,6 +57,66 @@ func TestAgentEnvironmentDetectorRecognizesDockerManagementCapability(t *testing
 	}
 	if docker.request.Action != "status" {
 		t.Fatalf("Docker probe action = %q, want status", docker.request.Action)
+	}
+}
+
+func TestEnvironmentDetectorReadsDirectDockerWithoutRequiringAgent(t *testing.T) {
+	docker := &environmentDockerSource{result: protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{
+		Installed: true, Running: true, Version: "27.1", ComposeVersion: "Docker Compose version v2.30.0",
+	}}}
+	detector := AgentEnvironmentDetector{Docker: docker}
+	environment, err := detector.Detect(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{
+		ID: "direct-host", OS: "Ubuntu 24.04", ConnectionMode: "direct",
+	})
+	if err != nil {
+		t.Fatalf("Detect() error = %v", err)
+	}
+	if !environment.DockerInstalled || !environment.DockerRunning || !environment.ComposeAvailable || environment.DockerVersion != "27.1" {
+		t.Fatalf("direct Docker status was not reflected: %+v", environment)
+	}
+	if !environment.OnlineKnown || !environment.Online || !environment.DirectConnection {
+		t.Fatalf("successful Direct status probe was not used as live connection evidence: %+v", environment)
+	}
+	if environment.OS != "ubuntu" || environment.PackageManager != "apt" {
+		t.Fatalf("direct host identity was not normalized: %+v", environment)
+	}
+	if docker.request.Action != "status" {
+		t.Fatalf("Docker probe action = %q, want status", docker.request.Action)
+	}
+}
+
+func TestDirectEnvironmentReportsUnreachableSSHSeparatelyFromDockerState(t *testing.T) {
+	detector := AgentEnvironmentDetector{Docker: &environmentDockerSource{err: errors.New("connection refused")}}
+	environment, err := detector.Detect(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{
+		ID: "direct-host", OS: "Ubuntu 24.04", ConnectionMode: "direct",
+	})
+	if err != nil {
+		t.Fatalf("Detect() should return structured availability, got error %v", err)
+	}
+	if !environment.OnlineKnown || environment.Online || environment.DockerInstalled {
+		t.Fatalf("unreachable Direct host was not represented accurately: %+v", environment)
+	}
+}
+
+func TestDirectFileWorkspaceAcceptsOnlyServerOwnedDescendantPaths(t *testing.T) {
+	workspace := &DirectFileWorkspace{Roots: []string{"/opt/server-panel/compose", "/opt/server-panel/apps"}}
+	for _, candidate := range []string{
+		"/opt/server-panel/compose/deployments/task-1/compose.yaml",
+		"/opt/server-panel/apps/nginx/data",
+	} {
+		if _, err := workspace.checkedPath(candidate, true); err != nil {
+			t.Errorf("checkedPath(%q): %v", candidate, err)
+		}
+	}
+	for _, candidate := range []string{
+		"/opt/server-panel/compose",
+		"/opt/server-panel/compose/../etc/passwd",
+		"/etc/passwd",
+		"relative/path",
+	} {
+		if _, err := workspace.checkedPath(candidate, true); err == nil {
+			t.Errorf("checkedPath(%q) unexpectedly accepted", candidate)
+		}
 	}
 }
 

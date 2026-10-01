@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -600,8 +601,53 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	return protocol.DockerResponse{Success: true, Output: output}, nil
 }
 
-func (e *SSHDockerExecutor) HealthProbe(context.Context, protocol.DockerRequest) (protocol.DockerResponse, error) {
-	return protocol.DockerResponse{}, ErrUnsupportedMode
+func (e *SSHDockerExecutor) HealthProbe(ctx context.Context, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	command, err := directHealthProbeCommand(request)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	if e == nil {
+		return protocol.DockerResponse{}, ErrSSHUnavailable
+	}
+	if _, err = e.run(ctx, command); err != nil {
+		return protocol.DockerResponse{Success: false, Error: "direct host health probe failed"}, errors.New("direct host health probe failed")
+	}
+	response := protocol.DockerResponse{Success: true}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "health_http") {
+		response.StatusCode = request.ExpectedStatus
+	}
+	return response, nil
+}
+
+func directHealthProbeCommand(request protocol.DockerRequest) (string, error) {
+	if err := ValidateRequestWithRoots(request, nil); err != nil {
+		return "", ErrInvalid
+	}
+	seconds := request.HealthTimeout
+	if seconds < 1 {
+		seconds = 5
+	}
+	switch strings.ToLower(strings.TrimSpace(request.Action)) {
+	case "health_http":
+		parsed, err := url.Parse(strings.TrimSpace(request.HealthURL))
+		if err != nil {
+			return "", ErrInvalid
+		}
+		method := strings.ToUpper(strings.TrimSpace(request.HealthMethod))
+		if method == "" {
+			method = "GET"
+		}
+		return "status=$(curl --disable --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --max-time " + strconv.Itoa(seconds) + " --request " + shellQuote(method) + " -- " + shellQuote(parsed.String()) + ") && test \"$status\" = " + shellQuote(strconv.Itoa(request.ExpectedStatus)), nil
+	case "health_tcp":
+		parsed, err := url.Parse(strings.TrimSpace(request.HealthURL))
+		if err != nil {
+			return "", ErrInvalid
+		}
+		probe := "exec 3<>/dev/tcp/" + parsed.Hostname() + "/" + parsed.Port()
+		return "timeout " + strconv.Itoa(seconds) + "s bash -c " + shellQuote(probe), nil
+	default:
+		return "", ErrInvalid
+	}
 }
 
 func (e *SSHDockerExecutor) resolveComposePath(ctx context.Context, composeFile string) (string, error) {

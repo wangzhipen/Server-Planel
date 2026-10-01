@@ -1,0 +1,189 @@
+import path from "node:path";
+import { createRequire } from "node:module";
+import process from "node:process";
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
+const base = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.126:3302").replace(/\/$/, "");
+const hostId = process.env.PANEL_ACCEPTANCE_VM_ID || "";
+const commit = process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT || "";
+const username = process.env.PANEL_ACCEPTANCE_ADMIN_USER || "";
+const password = process.env.PANEL_ACCEPTANCE_ADMIN_PASSWORD || "";
+if (!username || !password || !hostId || !/^[0-9a-f]{40}$/.test(commit)) throw new Error("acceptance inputs are incomplete");
+
+const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
+const context = await browser.newContext({ ignoreHTTPSErrors: true });
+const page = await context.newPage();
+const appMutationRequests = [];
+const appRequests = [];
+const pageErrors = [];
+page.on("request", request => {
+  if (request.url().includes("/api/v8/apps/")) appRequests.push({ method: request.method(), path: new URL(request.url()).pathname });
+  if (request.method() !== "GET" && /\/api\/v8\/apps\/(?:instances|install|upgrade|uninstall|config|rollback)/i.test(request.url())) {
+    appMutationRequests.push({ method: request.method(), path: new URL(request.url()).pathname });
+  }
+});
+page.on("pageerror", error => pageErrors.push(String(error.message || error).slice(0, 180)));
+function note(name, result, detail = "") { console.log(`${name}: ${result}${detail ? ` (${detail})` : ""}`); }
+function terminal(status) { return ["success", "succeeded", "completed", "failed", "cancelled", "canceled", "interrupted", "unverified"].includes(String(status || "").toLowerCase()); }
+async function api(pathname) {
+  return page.evaluate(async pathname => {
+    const response = await fetch(pathname, { credentials: "include" });
+    let body = {};
+    try { body = await response.json(); } catch { /* status is still reported */ }
+    return { status: response.status, body };
+  }, pathname);
+}
+
+try {
+  await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  await page.locator('input[name="username"], input[autocomplete="username"], input[type="email"], input:not([type])').first().fill(username);
+  await page.locator('input[type="password"]').first().fill(password);
+  await page.locator('button[type="submit"], button').filter({ hasText: /sign in|login|登录|登陆/i }).first().click();
+  await page.waitForURL(/\/app(?:\/|$)/, { timeout: 20000 });
+  note("isolated panel login", "PASS");
+
+  const runtime = await api("/api/v8/runtime");
+  const manifest = runtime.body.manifest || runtime.body.runtime || runtime.body.data || runtime.body;
+  if (runtime.status !== 200 || manifest.commit !== commit || !String(manifest.version || "").startsWith("v1.1-vmlab-debug-r")) throw new Error("runtime identity mismatch");
+  note("runtime identity", "PASS", `${manifest.version} ${String(manifest.commit).slice(0, 12)}`);
+  const selectedHost = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}`);
+  const host = selectedHost.body.host;
+  if (selectedHost.status !== 200 || host?.id !== hostId || host.enabled === false) throw new Error("selected VM Host is unavailable");
+  note("selected VM Host", "PASS", `${host.name || host.id}; ${host.connectionMode}`);
+  if (String(host.connectionMode).toLowerCase() !== "direct") throw new Error("this test is scoped to the retained Direct SSH VM Host");
+
+  const before = await api(`/api/v8/apps/instances?hostId=${encodeURIComponent(hostId)}`);
+  if (before.status !== 200) throw new Error(`cannot inspect existing application instances: HTTP ${before.status}`);
+  const existingInstances = before.body.instances || [];
+  const suffix = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
+  const port = 18300 + Math.floor(Math.random() * 500);
+  const dataPath = `/opt/server-panel/apps/server-panel-acceptance-${suffix}/html`;
+  if (existingInstances.some(instance => (instance.ports || []).some(binding => Number(binding.hostPort) === port) || (instance.volumes || []).some(binding => String(binding.hostPath || "") === dataPath))) {
+    throw new Error("generated acceptance port or data path collides with an existing app instance");
+  }
+
+  await page.goto(`${base}/app/apps`, { waitUntil: "domcontentloaded" });
+  const cards = page.locator("main div.grid > div.rounded-xl");
+  await page.getByText("Nginx", { exact: true }).first().waitFor({ state: "visible", timeout: 20000 });
+  let nginxCard;
+  for (let i = 0; i < await cards.count(); i += 1) {
+    const card = cards.nth(i);
+    if (/\bNginx\b/i.test(await card.innerText())) { nginxCard = card; break; }
+  }
+  if (!nginxCard) throw new Error("Nginx official template card is not present in Applications catalog");
+  await nginxCard.getByRole("button", { name: /查看要求、配置和可用版本|review requirements|configuration and versions/i }).click();
+  await page.waitForURL(/\/app\/apps\/nginx\/?$/, { timeout: 10000 });
+  await page.getByRole("button", { name: /选择主机并预检|choose host and preflight/i }).click();
+  const hostSelect = page.getByLabel(/选择目标主机|choose a target host/i);
+  await hostSelect.selectOption(hostId);
+  await page.getByText(/高级设置|advanced settings/i).click();
+  await page.getByLabel(/HTTP 服务端口|HTTP service port/i).fill(String(port));
+  await page.getByLabel(/^html$/i).fill(dataPath);
+  const preflightButton = page.getByRole("button", { name: /环境预检|preflight/i });
+  await preflightButton.waitFor({ state: "visible", timeout: 10000 });
+  for (let attempt = 0; attempt < 40 && !(await preflightButton.isEnabled()); attempt += 1) await page.waitForTimeout(100);
+  if (!(await preflightButton.isEnabled())) {
+    const selected = await hostSelect.inputValue();
+    const options = await hostSelect.locator("option").evaluateAll(items => items.map(option => ({ value: option.value, label: option.textContent?.trim() })));
+    const visible = (await page.locator("body").innerText().catch(() => "")).slice(0, 1400);
+    const buttonHTML = await preflightButton.evaluate(button => button.outerHTML).catch(() => "missing");
+    const selectHTML = await hostSelect.evaluate(select => select.outerHTML).catch(() => "missing");
+    throw new Error(`host selection did not enable preflight: url=${page.url()} selected=${selected} target=${hostId} options=${JSON.stringify(options)} button=${buttonHTML} select=${selectHTML} pageErrors=${JSON.stringify(pageErrors)} visible=${visible}`);
+  }
+  const responsePromise = page.waitForResponse(response => response.url().includes("/api/v8/apps/preflight") && response.request().method() === "POST", { timeout: 20000 }).then(value => ({ value }), error => ({ error }));
+  await preflightButton.click();
+  const result = await responsePromise;
+  if (result.error) {
+    const visible = (await page.locator("main").innerText().catch(() => "")).slice(0, 1200);
+    throw new Error(`preflight request did not reach the V8 endpoint: buttonEnabled=${await preflightButton.isEnabled()} requests=${JSON.stringify(appRequests)} pageErrors=${JSON.stringify(pageErrors)} visible=${visible} cause=${String(result.error?.message || result.error).slice(0, 200)}`);
+  }
+  const response = result.value;
+  let body;
+  try { body = await response.json(); } catch { body = {}; }
+  const preflight = body.preflight || {};
+  const connection = (preflight.checks || []).find(check => check.key === "connection");
+  if (response.status() !== 200 || preflight.canInstall !== true || !connection) {
+    throw new Error(`unexpected real preflight result: HTTP ${response.status()} ${JSON.stringify({ status: preflight.status, checks: preflight.checks, errors: preflight.errors })}`);
+  }
+  if (appMutationRequests.length) throw new Error("unexpected app mutation was submitted during read-only preflight");
+  note("Applications Direct SSH preflight", "PASS", String(connection.detail).slice(0, 160));
+
+  await page.getByRole("button", { name: /下一步|next/i }).click();
+  const openInstall = page.getByRole("button", { name: /安装应用|install application/i }).last();
+  await openInstall.click();
+  const dialog = page.getByRole("dialog");
+  const installResponsePromise = page.waitForResponse(r => r.url().includes("/api/v8/apps/install") && r.request().method() === "POST", { timeout: 20000 });
+  await dialog.getByRole("button", { name: /安装应用|install application/i }).click();
+  const installResponse = await installResponsePromise;
+  const installBody = await installResponse.json();
+  if (installResponse.status() !== 200 || installBody.success !== true || !installBody.instance?.id) {
+    throw new Error(`product install request failed: HTTP ${installResponse.status()} ${JSON.stringify(installBody).slice(0, 700)}`);
+  }
+  const instanceId = installBody.instance.id;
+  const taskId = installBody.instance.deploymentTaskId || installBody.deployment?.taskId;
+  if (!taskId) throw new Error("App Center response omitted its durable Deployment Task id");
+  await page.waitForURL(new RegExp(`/app/apps/instances/${instanceId}$`), { timeout: 15000 });
+  note("App Center install accepted", "PASS", `instance=${instanceId}; task=${taskId}`);
+
+  let task;
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    const response = await api(`/api/v8/tasks/${encodeURIComponent(taskId)}`);
+    if (response.status !== 200 || !response.body.task) throw new Error(`Task Center read failed: HTTP ${response.status}`);
+    task = response.body.task;
+    if (terminal(task.status)) break;
+    await page.waitForTimeout(2000);
+  }
+  if (!task || !["success", "succeeded", "completed"].includes(String(task.status).toLowerCase())) {
+    const logs = await api(`/api/v8/tasks/${encodeURIComponent(taskId)}/logs`);
+    throw new Error(`App Center deployment Task ${task?.status || "missing"}: ${JSON.stringify({ message: task?.message, error: task?.error, logs: logs.body.logs }).slice(0, 1200)}`);
+  }
+  const instanceResult = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}`);
+  if (instanceResult.status !== 200 || instanceResult.body.instance?.status !== "running" || instanceResult.body.instance?.health?.status !== "healthy") {
+    throw new Error(`instance/task state mismatch after install: ${JSON.stringify(instanceResult.body).slice(0, 900)}`);
+  }
+  const detail = instanceResult.body.instance;
+  if (detail.hostId !== hostId || !detail.composeProject || !detail.composeFile) throw new Error("installed instance lost host or Compose identity");
+  const logs = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}/logs?tail=100`);
+  if (logs.status !== 200) throw new Error(`application logs unavailable: HTTP ${logs.status}`);
+  const deployments = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}/deployments`);
+  if (deployments.status !== 200 || !(deployments.body.deployments || []).some(item => item.taskId === taskId && item.operation === "install")) {
+    throw new Error("App Center deployment history does not reference the successful Task Center task");
+  }
+  const docker = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+  const containers = docker.body.snapshot?.containers || docker.body.containers || [];
+  if (docker.status !== 200 || !containers.some(container => String(container.name || "").includes(detail.composeProject))) {
+    throw new Error(`independent Docker snapshot did not show the installed project: HTTP ${docker.status}`);
+  }
+  note("App Center install + Task + health + Docker refresh", "PASS", `${task.status}; ${detail.health.status}; port=${port}`);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const refreshed = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}`);
+  if (refreshed.status !== 200 || refreshed.body.instance?.status !== "running") throw new Error("App Center state did not persist after page reload");
+  note("App Center refreshed state", "PASS", detail.name);
+
+  await page.getByRole("button", { name: /卸载|uninstall/i }).click();
+  const uninstallDialog = page.getByRole("dialog");
+  await uninstallDialog.getByText(/删除持久化数据|delete persistent data/i).click();
+  const uninstallResponsePromise = page.waitForResponse(r => r.url().includes(`/api/v8/apps/instances/${instanceId}/uninstall`) && r.request().method() === "POST", { timeout: 20000 });
+  await uninstallDialog.getByRole("button", { name: /卸载|uninstall/i }).click();
+  const uninstallResponse = await uninstallResponsePromise;
+  const uninstallBody = await uninstallResponse.json();
+  if (uninstallResponse.status() !== 200 || uninstallBody.success !== true || uninstallBody.instance?.status !== "removed") {
+    throw new Error(`product uninstall failed: HTTP ${uninstallResponse.status()} ${JSON.stringify(uninstallBody).slice(0, 700)}`);
+  }
+  const removedDocker = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+  const removedContainers = removedDocker.body.snapshot?.containers || removedDocker.body.containers || [];
+  if (removedDocker.status !== 200 || removedContainers.some(container => String(container.name || "").includes(detail.composeProject))) {
+    throw new Error("Docker snapshot still contains the removed application project");
+  }
+  const finalInstance = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}`);
+  if (finalInstance.status !== 200 || finalInstance.body.instance?.status !== "removed") throw new Error("removed application status did not persist");
+  note("App Center product uninstall + Docker cleanup", "PASS", `dataPath=${dataPath}`);
+  console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, connectionMode: host.connectionMode, template: "nginx", preflightStatus: preflight.status, taskId, taskStatus: task.status, instanceId, instanceStatus: finalInstance.body.instance.status, healthStatus: detail.health.status, port, dataPath, appMutationRequests }));
+} catch (error) {
+  note("acceptance", "FAIL", String(error?.message || error));
+  process.exitCode = 1;
+} finally {
+  await context.close();
+  await browser.close();
+}
