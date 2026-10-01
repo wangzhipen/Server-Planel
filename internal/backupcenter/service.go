@@ -1815,14 +1815,15 @@ func storageWritable(root string) bool {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return false
 	}
-	probe := filepath.Join(root, ".v88-write-probe")
-	file, err := os.OpenFile(probe, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	// Every request owns its probe: list/preflight requests overlap, and an
+	// interrupted historical fixed-name probe must not block usable storage.
+	file, err := os.CreateTemp(root, ".v88-write-probe-*")
 	if err != nil {
 		return false
 	}
-	_ = file.Close()
-	_ = os.Remove(probe)
-	return true
+	closeErr := file.Close()
+	removeErr := os.Remove(file.Name())
+	return closeErr == nil && removeErr == nil
 }
 func actorCanRead(actor hosts.User) bool { return strings.TrimSpace(actor.ID) != "" }
 func actorCanWrite(actor hosts.User) bool {

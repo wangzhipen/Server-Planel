@@ -36,6 +36,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatNumber, formatTimestamp } from "@/lib/formatters";
 import { createRequestId } from "@/lib/request-id";
+import { backupArtifactIDFromPath } from "./backup-artifact-route";
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -58,10 +59,7 @@ export function BackupCenterPage({
   const policies = useV8Query((signal) => v8Api.listBackupPolicies({ signal }), [refresh], { passSignal: true, dedupKey: "v88-backup-policies" });
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "v88-backup-hosts" });
   const credentials = useV8Query((signal) => v8Api.listCredentials({ signal }), [], { passSignal: true, dedupKey: "v88-backup-credentials" });
-  const artifactIdFromPath = useMemo(() => {
-    const match = pathname.match(/\/backups\/artifacts\/([^/?]+)/);
-    return match ? decodeURIComponent(match[1]) : "";
-  }, [pathname]);
+  const artifactIdFromPath = useMemo(() => backupArtifactIDFromPath(pathname), [pathname]);
   const applicationInstanceId = useMemo(() => {
     const query = pathname.split("?", 2)[1] || "";
     return new URLSearchParams(query).get("applicationInstanceId") || "";
@@ -138,7 +136,7 @@ export function BackupCenterPage({
   }, [pathname]);
 
   useEffect(() => {
-    if (selected && !artifacts.data?.artifacts.some((item) => item.id === selected.id)) setSelected(undefined);
+    if (selected && artifacts.data && !artifacts.data.artifacts.some((item) => item.id === selected.id)) setSelected(undefined);
   }, [artifacts.data, selected]);
 
   useEffect(() => {
@@ -397,7 +395,7 @@ function Overview({ overview, artifacts, onNavigate }: { overview?: V8BackupOver
 }
 
 function Artifacts({ items, selected, setSelected, acting, verify, download, remove, onNavigate, setRestoreTarget }: { items: V8BackupArtifact[]; selected?: V8BackupArtifact; setSelected: (item?: V8BackupArtifact) => void; acting: boolean; verify: (item: V8BackupArtifact) => Promise<void>; download: (item: V8BackupArtifact) => Promise<void>; remove: (item: V8BackupArtifact) => Promise<void>; onNavigate: (path: string) => void; setRestoreTarget: (value: string) => void }) {
-  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />Artifact 清单</CardTitle><CardDescription>支持按来源、状态、校验状态筛选；删除会检查锁与引用。</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">名称</th><th className="p-3">来源</th><th className="p-3">大小</th><th className="p-3">校验</th><th className="p-3">状态</th><th className="p-3">操作</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{item.source.kind}</td><td className="p-3">{formatNumber(item.size)} B</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>详情</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />校验</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>下载</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate("/backups/restore"); }} disabled={item.verification !== "verified"}>恢复</Button><Button size="sm" variant="ghost" onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">暂无 Artifact</p>}</CardContent></Card>;
+  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />Artifact 清单</CardTitle><CardDescription>支持按来源、状态、校验状态筛选；删除会检查锁与引用。</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">名称</th><th className="p-3">来源</th><th className="p-3">大小</th><th className="p-3">校验</th><th className="p-3">状态</th><th className="p-3">操作</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{item.source.kind}</td><td className="p-3">{formatNumber(item.size)} B</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>详情</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />校验</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>下载</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate(`/backups/restore?artifactId=${encodeURIComponent(item.id)}`); }} disabled={item.verification !== "verified"}>恢复</Button><Button size="sm" variant="ghost" onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">暂无 Artifact</p>}</CardContent></Card>;
 }
 
 function Policies({ policies, draft, setDraft, save, acting }: { policies: Array<Record<string, unknown>>; draft: V8BackupPolicy; setDraft: (value: V8BackupPolicy) => void; save: () => Promise<void>; acting: boolean }) {

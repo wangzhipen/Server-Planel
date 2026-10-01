@@ -5,6 +5,7 @@ import { openGuestTerminal, runGuestTerminal } from "./vmlab-terminal-helpers.mj
 // Backup Center plans/tasks. SQL initialization runs in the official image;
 // no host shell installs, privilege grants or direct database state patching.
 export async function verifyPostgresFixture(page,base,vm,read) {
+  if(process.env.PANEL_ACCEPTANCE_POSTGRES_SKIP_PROJECT === "1" && process.env.PANEL_ACCEPTANCE_POSTGRES_RESUME !== "1") throw new Error("skip project requires existing fixture resume; no writes performed");
   const project="vm-database-project";
   const image="public.ecr.aws/docker/library/postgres:16-alpine";
   let secret=randomUUID().replaceAll("-","")+randomUUID().replaceAll("-","");
@@ -28,10 +29,39 @@ export async function verifyPostgresFixture(page,base,vm,read) {
     const pending=page.waitForResponse(r=>new URL(r.url()).pathname===url && r.request().method()==="POST" && (!action || r.request().postDataJSON()?.action===action),{timeout:180000});
     await page.getByRole("button",{name:label,exact:true}).click();
     const response=await pending; const result=await response.json();
-    if(!response.ok() || result.success===false) throw new Error("product database fixture action rejected HTTP"+response.status()+" at "+url);
+    if(!response.ok() || result.success===false) {
+      const checks=(result.checks||[]).map(c=>({key:c.key,status:c.status,detail:c.detail}));
+      console.log("DATABASE_FIXTURE_REJECTION="+JSON.stringify({status:result.status,checks}));
+      throw new Error("product database fixture action rejected HTTP"+response.status()+" at "+url);
+    }
     await task(result); await page.waitForTimeout(1200); return result;
   };
   const dockerPath=`/api/v8/hosts/${vm.hostId}/docker`;
+  if(process.env.PANEL_ACCEPTANCE_POSTGRES_RESTORE_ONLY === "1") {
+    if(!resume || process.env.PANEL_ACCEPTANCE_POSTGRES_SKIP_PROJECT !== "1") throw new Error("restore-only requires retained project resume mode");
+    const artifacts=(await read("/api/v8/backups/artifacts")).artifacts||[];
+    const matches=artifacts.filter(item=>item.name==="vm-postgres-restore-fixture" && item.verification==="verified");
+    if(matches.length!==1) throw new Error("one checksum-verified retained fixture artifact required");
+    const artifact=matches[0];
+    await page.goto(base+"/app/backups/artifacts");
+    await page.getByRole("row").filter({hasText:artifact.name}).waitFor({timeout:30000});
+    const openRestore=await page.evaluate(name=>{const rows=[...document.querySelectorAll("tr")].filter(row=>row.innerText.includes(name));if(rows.length!==1)return "row-count="+rows.length;const button=[...rows[0].querySelectorAll("button")].find(value=>value.innerText.trim()==="恢复");if(!button)return "restore-button-missing";if(button.disabled)return "restore-button-disabled";button.click();return "clicked";},artifact.name);
+    if(openRestore!=="clicked") throw new Error("restore entry unavailable: "+openRestore);
+    await page.getByPlaceholder("目标数据库名，例如 app_restore").fill("panel_vm_restore");
+    const restorePlan=await click("生成恢复计划","/api/v8/backups/restore-plans");
+    if(!restorePlan.plan?.canExecute) throw new Error("isolated PostgreSQL target restore plan blocked");
+    page.once("dialog",dialog=>dialog.accept());
+    await click("确认恢复",`/api/v8/backups/artifacts/${artifact.id}/restore`);
+    await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
+    await page.getByLabel("项目名称",{exact:true}).fill(project);
+    const logs=await click("项目日志",dockerPath,"project_logs");
+    if(!JSON.stringify(logs).includes("vm-restore-structure-data-verified")) throw new Error("restored structure and row were not independently observed by PostgreSQL");
+    console.log("POSTGRES_PRODUCT_RESTORE_STRUCTURE_DATA=PASS");
+    await click("停止 Compose",dockerPath,"project_down");
+    console.log("POSTGRES_FIXTURE_CONTAINERS_REMOVED_DATA_RETAINED=PASS");
+    return;
+  }
+  if(process.env.PANEL_ACCEPTANCE_POSTGRES_SKIP_PROJECT !== "1") {
   await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
   await page.getByLabel("项目名称",{exact:true}).fill(project);
   if(resume) {
@@ -81,6 +111,37 @@ wait "$server"
   await click("查看状态",dockerPath,"project_ps");
   console.log("POSTGRES_PROJECT_STARTED=PASS");
 
+  }
+
+  if(process.env.PANEL_ACCEPTANCE_POSTGRES_VERIFY_ONLY === "1") {
+    if(!resume || process.env.PANEL_ACCEPTANCE_POSTGRES_SKIP_PROJECT !== "1") throw new Error("verify-only requires retained project resume mode");
+    const items=(await read("/api/v8/backups/artifacts")).artifacts||[];
+    const matches=items.filter(x=>x.name==="vm-postgres-restore-fixture");
+    if(matches.length!==1) throw new Error("expected one retained PostgreSQL fixture artifact; found="+matches.length);
+    const item=matches[0];
+    console.log("POSTGRES_ARTIFACT_CURRENT_STATE="+JSON.stringify({id:item.id,state:item.state,verification:item.verification,size:item.size,checksum:item.checksum}));
+    if(item.verification!=="verified") {
+      await page.goto(base+"/app/backups/artifacts");
+      await page.getByRole("row").filter({hasText:item.name}).waitFor({timeout:30000});
+      const row=page.getByRole("row").filter({hasText:item.name}).first();
+      const button=row.getByRole("button",{name:"校验",exact:true});
+      if(await button.isDisabled()) throw new Error("artifact verification action is disabled; inspect refreshed artifact state before retry");
+      const verifyRequests=[];
+      const recordRequest=request=>{if(request.url().includes(item.id) && request.url().includes("verify")) verifyRequests.push({method:request.method(),path:new URL(request.url()).pathname});};
+      page.on("request",recordRequest);
+      const clicked=await page.evaluate(name=>{const rows=[...document.querySelectorAll("tr")].filter(row=>row.innerText.includes(name));if(rows.length!==1)return "row-count="+rows.length;const target=[...rows[0].querySelectorAll("button")].find(button=>button.innerText.trim()==="校验");if(!target)return "verify-button-missing";if(target.disabled)return "verify-button-disabled";target.click();return "clicked";},item.name);
+      if(clicked!=="clicked") throw new Error("artifact verification UI action unavailable: "+clicked);
+      await page.waitForTimeout(3000);
+      page.off("request",recordRequest);
+      const stateAfterClick=(await read(`/api/v8/backups/artifacts/${item.id}`)).artifact;
+      if(stateAfterClick?.verification!=="verified") throw new Error("artifact verification click did not persist verified state; request="+JSON.stringify(verifyRequests));
+      console.log("POSTGRES_VERIFY_REQUEST="+JSON.stringify(verifyRequests));
+    }
+    const verified=(await read(`/api/v8/backups/artifacts/${item.id}`)).artifact;
+    if(verified?.verification!=="verified") throw new Error("artifact verification state was not persisted");
+    console.log("POSTGRES_BACKUP_CHECKSUM_VERIFIED=PASS");
+    return;
+  }
   let credentialId;
   if(resume) {
     const saved=(await read("/api/v8/credentials")).credentials.filter(c=>c.displayName==="panel_vm_dbadmin");

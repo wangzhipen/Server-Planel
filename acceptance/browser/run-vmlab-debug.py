@@ -25,6 +25,7 @@ parser.add_argument("--deploy-broker", default="")
 parser.add_argument("--deploy-admin", default="")
 parser.add_argument("--revision", type=int, default=24)
 parser.add_argument("--diagnose-runtime", action="store_true")
+parser.add_argument("--configure-backup-storage", action="store_true")
 parser.add_argument("--diagnose-network", action="store_true")
 parser.add_argument("--diagnose-ai", action="store_true")
 parser.add_argument("--configure-vm-forwarding", action="store_true")
@@ -43,6 +44,80 @@ secret = getpass.getpass("SSH password for root@192.168.64.126: ")
 ssh.connect("192.168.64.126", username="root", password=secret,
             look_for_keys=False, allow_agent=False, timeout=10)
 secret = ""
+if args.configure_backup_storage:
+    # Persistent, isolated storage only; never relocate existing artifacts.
+    backup_root = "/var/lib/server-panel/vm-lab-debug-d952c0f6/backups"
+    _, output, errors = ssh.exec_command("runuser -u postgres -- psql -d server_panel_vmlab_debug_d952c0f6 -Atc \"SELECT root FROM v88_backup_storage WHERE id='local'; SELECT count(*) FROM v88_backup_artifacts;\"")
+    rows = output.read().decode().strip().splitlines()
+    if output.channel.recv_exit_status() != 0 or len(rows) != 2:
+        raise RuntimeError("isolated backup storage identity unavailable")
+    if rows[0] != backup_root and (rows[0] != "data/v8-backups" or rows[1] != "0"):
+        raise RuntimeError("existing backup storage requires explicit preservation; no relocation performed")
+    with ssh.open_sftp() as files:
+        import stat
+        for path in ["/var", "/var/lib", "/var/lib/server-panel", "/var/lib/server-panel/vm-lab-debug-d952c0f6"]:
+            if not stat.S_ISDIR(files.lstat(path).st_mode):
+                raise RuntimeError("isolated backup parent is not a real directory")
+        try:
+            if not stat.S_ISDIR(files.lstat(backup_root).st_mode):
+                raise RuntimeError("isolated backup root is not a real directory")
+        except FileNotFoundError:
+            pass
+    _, output, _ = ssh.exec_command("install -d -o server-panel -g server-panel -m 0700 " + backup_root)
+    if output.channel.recv_exit_status() != 0:
+        raise RuntimeError("isolated backup directory provisioning failed")
+    override = "/run/systemd/system/server-panel-vmlab-debug-d952c0f6-panel.service.d/zzzzzz-backup-storage.conf"
+    environment_file = "/run/server-panel-vmlab-debug-d952c0f6/backup-storage.env"
+    with ssh.open_sftp() as files:
+        originals = {}
+        for path in [override, environment_file]:
+            try:
+                with files.file(path, "r") as config:
+                    originals[path] = config.read()
+            except FileNotFoundError:
+                originals[path] = b"[Service]\n" if path == override else b"# no prior backup storage override\n"
+    restart_attempted = False
+    try:
+        with ssh.open_sftp() as files:
+            with files.file(environment_file, "w") as config:
+                config.write("PANEL_V8_BACKUP_DIR=" + backup_root + "\n")
+            files.chmod(environment_file, 0o600)
+            with files.file(override, "w") as config:
+                config.write("[Service]\nEnvironmentFile=" + environment_file + "\nReadWriteDirectories=" + backup_root + "\n")
+        restart_attempted = True
+        _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+        if output.channel.recv_exit_status() != 0:
+            raise RuntimeError("isolated backup service restart failed")
+        healthy = False
+        for _ in range(10):
+            _, output, _ = ssh.exec_command("curl -sS --max-time 5 http://127.0.0.1:3300/ready")
+            try:
+                result = json.loads(output.read().decode())
+                healthy = result.get("status") == "ready" and result.get("commit") == args.commit and all(result.get("checks", {}).values())
+            except (ValueError, UnicodeDecodeError):
+                healthy = False
+            if healthy:
+                break
+            time.sleep(1)
+        if not healthy:
+            raise RuntimeError("configured isolated backup service identity/ready failed")
+    except Exception as err:
+        if restart_attempted:
+            # Panel startup can persist the absolute storage root in PostgreSQL.
+            # Keep the matching env and sandbox allowlist so rollback binaries
+            # remain able to write the now-canonical root.
+            _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+            recovered = output.channel.recv_exit_status() == 0
+            raise RuntimeError("backup path may now be persisted; matching write policy retained, service restarted=" + str(recovered)) from None
+        with ssh.open_sftp() as files:
+            for path, content in originals.items():
+                with files.file(path, "w") as config:
+                    config.write(content)
+            files.chmod(environment_file, 0o600)
+        _, output, _ = ssh.exec_command("systemctl daemon-reload && systemctl restart server-panel-vmlab-debug-d952c0f6-panel.service")
+        restored = output.channel.recv_exit_status() == 0
+        raise RuntimeError("backup storage setup failed before startup; previous config restored, service active=" + str(restored)) from None
+    print("ISOLATED_BACKUP_STORAGE_CONFIGURED=PASS")
 if args.configure_vm_forwarding:
     source = "deploy/vm/configure-nat-forwarding.sh"
     remote = "/opt/server-panel/vmlab-debug-d952c0f6/configure-nat-forwarding.sh"
