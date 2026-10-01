@@ -215,8 +215,20 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 		}
 	}
 	listCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "list"})
-	if err != nil || !strings.Contains(listCommand, "/etc/nginx/conf.d") {
+	if err != nil || !strings.Contains(listCommand, "/etc/nginx/conf.d") || !strings.Contains(listCommand, "server-panel-*.conf.disabled") {
 		t.Fatalf("website list command=%q err=%v", listCommand, err)
+	}
+	enableCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "enable", Domain: "example.test", Confirm: true})
+	if err != nil || !strings.Contains(enableCommand, `sudo -n mv -- "$disabled" "$target"`) || !strings.Contains(enableCommand, `sudo -n mv -- "$target" "$disabled"`) || !strings.Contains(enableCommand, "website enable rollback reload failed") {
+		t.Fatalf("website enable must restore the disabled config transactionally: command=%q err=%v", enableCommand, err)
+	}
+	disableCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "disable", Domain: "example.test", Confirm: true})
+	if err != nil || !strings.Contains(disableCommand, `sudo -n mv -- "$target" "$disabled"`) || !strings.Contains(disableCommand, `sudo -n mv -- "$disabled" "$target"`) || !strings.Contains(disableCommand, "website disable rollback reload failed") {
+		t.Fatalf("website disable must restore the active config on failure: command=%q err=%v", disableCommand, err)
+	}
+	deleteCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "delete", Domain: "example.test", Confirm: true})
+	if err != nil || !strings.Contains(deleteCommand, `sudo -n test -e "$target"`) || !strings.Contains(deleteCommand, `sudo -n test -e "$disabled"`) || !strings.Contains(deleteCommand, "website") || !strings.Contains(deleteCommand, ".delete.XXXXXX") || !strings.Contains(deleteCommand, "committed=1") {
+		t.Fatalf("website delete must cover either state and retain rollback config: command=%q err=%v", deleteCommand, err)
 	}
 	statusCommand, err := commandFor("linux", protocol.OperationRequest{Area: "website", Action: "status"})
 	if err != nil || !strings.Contains(statusCommand, "sudo -n nginx -t") {

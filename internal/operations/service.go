@@ -540,7 +540,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 	fileName := "/etc/nginx/conf.d/server-panel-" + slug + ".conf"
 	switch action {
 	case "list":
-		return "(find /etc/nginx/conf.d -maxdepth 1 -type f -name 'server-panel-*.conf' -printf '%f\\n' 2>/dev/null || true)", nil
+		return "(find /etc/nginx/conf.d -maxdepth 1 -type f \\( -name 'server-panel-*.conf' -o -name 'server-panel-*.conf.disabled' \\) -printf '%f\\n' 2>/dev/null || true)", nil
 	case "status":
 		return "sudo -n nginx -t", nil
 	case "access_logs":
@@ -583,12 +583,15 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
-		return "sudo -n test -f " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
+		disabled := fileName + ".disabled"
+		return "set -eu; target=" + shellQuote(fileName) + "; disabled=" + shellQuote(disabled) + "; if sudo -n test -f \"$disabled\"; then if sudo -n test -e \"$target\"; then echo 'conflicting enabled and disabled website configs' >&2; exit 1; fi; sudo -n mv -- \"$disabled\" \"$target\"; if ! sudo -n nginx -t; then sudo -n mv -- \"$target\" \"$disabled\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then sudo -n mv -- \"$target\" \"$disabled\"; sudo -n systemctl reload nginx || echo 'website enable rollback reload failed' >&2; exit 1; fi; else sudo -n test -f \"$target\" && sudo -n nginx -t && sudo -n systemctl reload nginx; fi", nil
 	case "disable":
 		disabled := fileName + ".disabled"
-		return "set -eu; if sudo -n test -f " + shellQuote(fileName) + "; then sudo -n mv -- " + shellQuote(fileName) + " " + shellQuote(disabled) + "; fi; if ! sudo -n nginx -t; then if sudo -n test -f " + shellQuote(disabled) + "; then sudo -n mv -- " + shellQuote(disabled) + " " + shellQuote(fileName) + "; fi; exit 1; fi; sudo -n systemctl reload nginx", nil
+		return "set -eu; target=" + shellQuote(fileName) + "; disabled=" + shellQuote(disabled) + "; if sudo -n test -f \"$disabled\"; then if sudo -n test -e \"$target\"; then echo 'conflicting enabled and disabled website configs' >&2; exit 1; fi; sudo -n nginx -t && sudo -n systemctl reload nginx; exit; fi; sudo -n test -f \"$target\"; sudo -n mv -- \"$target\" \"$disabled\"; if ! sudo -n nginx -t; then sudo -n mv -- \"$disabled\" \"$target\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then sudo -n mv -- \"$disabled\" \"$target\"; sudo -n systemctl reload nginx || echo 'website disable rollback reload failed' >&2; exit 1; fi", nil
 	case "delete":
-		return "sudo -n rm -f -- " + shellQuote(fileName) + " && sudo -n nginx -t && sudo -n systemctl reload nginx", nil
+		disabled := fileName + ".disabled"
+		backupPattern := "/tmp/server-panel-" + slug + ".delete.XXXXXX"
+		return "set -eu; target=" + shellQuote(fileName) + "; disabled=" + shellQuote(disabled) + "; backup=; state=; committed=0; cleanup() { rc=$?; trap - EXIT; if [ \"$committed\" != 1 ] && [ -n \"$backup\" ] && sudo -n test -e \"$backup\"; then if [ \"$state\" = enabled ] && ! sudo -n test -e \"$target\"; then sudo -n mv -- \"$backup\" \"$target\" || rc=1; elif [ \"$state\" = disabled ] && ! sudo -n test -e \"$disabled\"; then sudo -n mv -- \"$backup\" \"$disabled\" || rc=1; else sudo -n rm -f -- \"$backup\" || rc=1; fi; sudo -n systemctl reload nginx || rc=1; elif [ -n \"$backup\" ]; then sudo -n rm -f -- \"$backup\" || rc=1; fi; exit \"$rc\"; }; trap cleanup EXIT; if sudo -n test -e \"$target\" && sudo -n test -e \"$disabled\"; then echo 'conflicting enabled and disabled website configs' >&2; exit 1; fi; backup=$(sudo -n mktemp " + shellQuote(backupPattern) + "); if sudo -n test -e \"$target\"; then state=enabled; sudo -n mv -- \"$target\" \"$backup\"; elif sudo -n test -e \"$disabled\"; then state=disabled; sudo -n mv -- \"$disabled\" \"$backup\"; else committed=1; exit 0; fi; if ! sudo -n nginx -t; then exit 1; fi; if ! sudo -n systemctl reload nginx; then exit 1; fi; committed=1", nil
 	default:
 		return "", ErrInvalidRequest
 	}

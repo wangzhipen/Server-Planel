@@ -8,20 +8,23 @@ const { chromium } = require(require.resolve("playwright", { paths: [path.resolv
 const base = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.126:3302").replace(/\/$/, "");
 const hostId = process.env.PANEL_ACCEPTANCE_VM_ID || "";
 const commit = process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT || "";
-const credentialFile = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.TEMP || "", "vmlab-schema25-admin");
-const credentialLines = (await fs.readFile(credentialFile, "utf8")).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-if (credentialLines.length < 2 || !hostId || !/^[0-9a-f]{40}$/.test(commit)) throw new Error("acceptance inputs are incomplete");
+let username = process.env.PANEL_ACCEPTANCE_ADMIN_USER || "";
+let password = process.env.PANEL_ACCEPTANCE_ADMIN_PASSWORD || "";
+if (!username || !password) {
+  const credentialFile = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.TEMP || "", "vmlab-schema25-admin");
+  const credentialLines = (await fs.readFile(credentialFile, "utf8")).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  [username, password] = credentialLines;
+}
+if (!username || !password || !hostId || !/^[0-9a-f]{40}$/.test(commit)) throw new Error("acceptance inputs are incomplete");
 
 const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
-const [username, password] = credentialLines;
 const domain = `vm-acceptance-${Date.now().toString(36)}.invalid`;
 const rootLeaf = domain.replaceAll(".", "-");
-const port = 43128;
+const port = 30000 + Math.floor(Math.random() * 30000);
 const marker = `server-panel-website-${Date.now().toString(36)}`;
 let websiteCreated = false;
-let fileSocket;
 let home = "";
 let nginxInstalledByRun = false;
 let aclInstalledByRun = false;
@@ -92,14 +95,31 @@ async function installSoftware(softwareId) {
   return { present: false, version, taskId };
 }
 async function websiteAction(action) {
-  const post = page.waitForResponse((response) => response.url().includes(`/api/v8/hosts/${hostId}/operations/website`) && response.request().method() === "POST", { timeout: 30000 });
-  if (action === "create") {
-    await page.getByRole("button", { name: /^创建$/ }).first().click();
-  } else {
-    await page.getByRole("button", { name: action === "delete" ? /删除/ : action === "enable" ? /启用/ : /禁用/ }).first().click();
+  const websiteButton = () => {
+    if (action === "create") return page.getByRole("button", { name: /^创建$/ }).first();
+    return page.getByRole("button", { name: action === "delete" ? /删除/ : action === "enable" ? /启用|enable/i : /停用|禁用|disable/i }).first();
+  };
+  const domain = await page.getByPlaceholder("example.com").inputValue();
+  let actionButton = websiteButton();
+  await actionButton.waitFor({ state: "visible", timeout: 20000 });
+  for (let attempt = 0; attempt < 80 && !(await actionButton.isEnabled()); attempt += 1) await page.waitForTimeout(250);
+  if (!(await actionButton.isEnabled())) {
+    const capabilities = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/capabilities`);
+    const detail = String(capabilities.body.message || capabilities.body.error || capabilities.body.status || "").slice(0, 160);
+    if (capabilities.status === 429) {
+      note("API rate limit", "WAIT", "readiness check was throttled; waiting for the configured window before retrying an unsubmitted action");
+      await page.waitForTimeout(65000);
+      await page.goto(`${base}/app/hosts/${encodeURIComponent(hostId)}/websites`, { waitUntil: "domcontentloaded" });
+      await page.getByPlaceholder("example.com").fill(domain);
+      actionButton = websiteButton();
+      for (let attempt = 0; attempt < 120 && !(await actionButton.isEnabled()); attempt += 1) await page.waitForTimeout(250);
+    }
+    if (!(await actionButton.isEnabled())) throw new Error(`Website ${action} action remained disabled; capabilities HTTP ${capabilities.status}${detail ? ` (${detail})` : ""}`);
   }
+  await actionButton.click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: 10000 });
+  const post = page.waitForResponse((response) => response.url().includes(`/api/v8/hosts/${hostId}/operations/website`) && response.request().method() === "POST", { timeout: 30000 });
   await dialog.getByRole("button", { name: /确认|confirm/i }).click();
   const response = await post;
   const body = await response.json();
@@ -122,14 +142,22 @@ async function terminalCommand(command) {
   await opened;
   const output = page.getByRole("application", { name: /终端输出|terminal output/i });
   await output.waitFor({ timeout: 25000 });
+  await page.waitForFunction(() => /\[(?:已连接|connected)\]/i.test(document.querySelector(".xterm-rows")?.innerText || ""), { timeout: 20000 });
+  await page.waitForTimeout(500);
   const token = `__WEBSITE_RESULT_${Date.now().toString(36)}__`;
   await output.click();
   await page.keyboard.type(`${command}; __rc=$?; printf '\\n${token}:%s\\n' "$__rc"`, { delay: 1 });
   await page.keyboard.press("Enter");
-  const result = await page.waitForFunction((token) => {
-    const lines = (document.querySelector(".xterm-rows")?.innerText || "").split(/\r?\n/);
-    return lines.map((line) => line.trim()).find((line) => new RegExp("^" + token + ":[0-9]+$").test(line));
-  }, token, { timeout: 30000 });
+  let result;
+  try {
+    result = await page.waitForFunction((token) => {
+      const lines = (document.querySelector(".xterm-rows")?.innerText || "").split(/\r?\n/);
+      return lines.map((line) => line.trim()).find((line) => new RegExp("^" + token + ":[0-9]+$").test(line));
+    }, token, { timeout: 30000 });
+  } catch {
+    const tail = await page.locator(".xterm-rows").innerText().catch(() => "");
+    throw new Error(`terminal command returned no exit marker; terminal output tail: ${tail.split(/\r?\n/).slice(-8).join(" | ").slice(-1000)}`);
+  }
   const line = await result.jsonValue();
   return { code: Number(line.slice(token.length + 1)), text: await page.locator(".xterm-rows").innerText() };
 }
@@ -139,12 +167,10 @@ async function discoverHome() {
     const url = new URL(socket.url()); return url.pathname === "/ws/v8/files" && url.searchParams.get("hostId") === hostId;
   } });
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
-  fileSocket = await opened;
+  await opened;
   await page.waitForFunction(() => [...document.querySelectorAll("p")].some((item) => /^\/home\/[^/]+$/.test((item.textContent || "").trim())), { timeout: 25000 });
   home = await page.evaluate(() => [...document.querySelectorAll("p")].map((item) => (item.textContent || "").trim()).find((value) => /^\/home\/[^/]+$/.test(value)) || "");
   if (!home) throw new Error("File Manager did not expose the current user home root");
-  fileSocket.close();
-  fileSocket = undefined;
   return home;
 }
 async function removeSelectedFileItem(name) {
@@ -157,6 +183,26 @@ async function removeSelectedFileItem(name) {
   await dialog.getByRole("button", { name: /删除|移除|remove/i }).click();
   await row.waitFor({ state: "detached", timeout: 15000 });
 }
+async function cleanupIncompleteWebsite(domainToClean) {
+  const leaf = domainToClean.replaceAll(".", "-");
+  await page.goto(`${base}/app/hosts/${encodeURIComponent(hostId)}/websites`, { waitUntil: "domcontentloaded" });
+  await page.getByPlaceholder("example.com").fill(domainToClean);
+  await websiteAction("delete");
+  note("previous incomplete Website cleanup", "PASS", "deleted the exact site created by the preceding failed acceptance run");
+  await discoverHome();
+  await page.getByRole("button", { name: "www", exact: true }).click();
+  const directory = page.getByRole("button", { name: leaf, exact: true });
+  if (await directory.count()) {
+    await directory.click();
+    const file = page.getByRole("row").filter({ hasText: "index.html" });
+    if (await file.count()) await removeSelectedFileItem("index.html");
+    await page.getByRole("button", { name: /向上|up/i }).click();
+    await removeSelectedFileItem(leaf);
+    note("previous incomplete Website file cleanup", "PASS", "removed only its index.html and now-empty unique directory through Files UI");
+  } else {
+    note("previous incomplete Website file cleanup", "PASS", "no unique site directory remained");
+  }
+}
 
 try {
   await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 20000 });
@@ -167,13 +213,16 @@ try {
   note("isolated panel login", "PASS");
 
   const runtime = await api("/api/v8/runtime");
-  const current = runtime.body.runtime || runtime.body.data || runtime.body;
-  if (runtime.status !== 200 || String(current.commit || "") !== commit || !String(current.version || "").startsWith("v1.1-vmlab-debug-r")) throw new Error("runtime identity does not match the expected isolated V1.1 debug candidate");
+  const current = runtime.body.manifest || runtime.body.runtime || runtime.body.data || runtime.body;
+  if (runtime.status !== 200 || String(current.commit || "") !== commit || !String(current.version || "").startsWith("v1.1-vmlab-debug-r")) {
+    throw new Error(`runtime identity does not match the expected isolated V1.1 debug candidate: ${JSON.stringify({ status: runtime.status, version: current.version, commit: current.commit, versionExpected: "v1.1-vmlab-debug-r*", commitExpected: commit })}`);
+  }
   note("runtime", "PASS", `${current.version} ${String(current.commit).slice(0, 12)}`);
   const hostResult = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}`);
   const host = hostResult.body.host;
   if (hostResult.status !== 200 || !host || host.id !== hostId || String(host.connectionMode || "").toLowerCase() !== "direct" || host.enabled === false) throw new Error("selected VM Host is not the expected enabled Direct host");
   note("selected VM Host", "PASS", `${host.name || hostId}; ${host.address}`);
+  if (process.env.PANEL_ACCEPTANCE_CLEANUP_DOMAIN) await cleanupIncompleteWebsite(process.env.PANEL_ACCEPTANCE_CLEANUP_DOMAIN);
   await discoverHome();
 
   await installSoftware("nginx");
@@ -208,7 +257,7 @@ try {
     const url = new URL(socket.url()); return url.pathname === "/ws/v8/files" && url.searchParams.get("hostId") === hostId;
   } });
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
-  fileSocket = await fileSocketOpened;
+  await fileSocketOpened;
   await page.waitForFunction(() => [...document.querySelectorAll("p")].some((item) => /^\/home\/[^/]+$/.test((item.textContent || "").trim())), { timeout: 25000 });
   home = await page.evaluate(() => [...document.querySelectorAll("p")].map((item) => (item.textContent || "").trim()).find((value) => /^\/home\/[^/]+$/.test(value)) || "");
   if (!home) throw new Error("File Manager did not expose the current user home root");
@@ -216,7 +265,7 @@ try {
   await page.getByRole("button", { name: rootLeaf, exact: true }).click();
   const content = `<!doctype html><html><head><title>VM Website Acceptance</title></head><body><h1>${marker}</h1></body></html>`;
   await page.locator('input[type="file"]').first().setInputFiles({ name: "index.html", mimeType: "text/html", buffer: Buffer.from(content) });
-  await page.getByText(/100%|上传完成|uploaded/i).waitFor({ state: "visible", timeout: 20000 });
+  await page.getByText(/^(已完成|Completed)$/i).waitFor({ state: "visible", timeout: 20000 });
   await page.getByRole("button", { name: /刷新|refresh/i }).click();
   await page.getByRole("row").filter({ hasText: "index.html" }).waitFor({ state: "visible", timeout: 15000 });
   note("Files upload", "PASS", "index.html in this run's isolated site root");
@@ -249,7 +298,7 @@ try {
     const url = new URL(socket.url()); return url.pathname === "/ws/v8/files" && url.searchParams.get("hostId") === hostId;
   } });
   await page.getByRole("button", { name: /连接|connect/i }).first().click();
-  fileSocket = await cleanupSocket;
+  await cleanupSocket;
   await page.getByRole("button", { name: "www", exact: true }).click();
   await page.getByRole("button", { name: rootLeaf, exact: true }).click();
   await removeSelectedFileItem("index.html");
@@ -282,7 +331,6 @@ try {
   note("acceptance", "FAIL", String(error?.message || error));
   process.exitCode = 1;
 } finally {
-  try { fileSocket?.close(); } catch {}
   if (websiteCreated) note("website cleanup", "REQUIRED", `this run may have left ${domain}; it was not removed after an uncertain lifecycle result`);
   if (nginxInstalledByRun || aclInstalledByRun) note("software cleanup", "RETAINED", "new package left installed to avoid removing a dependency after an incomplete website action");
   await context.close();

@@ -265,17 +265,23 @@ if args.deploy_panel:
         restored = rollback_output.channel.recv_exit_status() == 0
         raise RuntimeError("isolated Panel restart failed; previous override restored=" + str(restored))
     ready = False
+    last_ready_response = None
     for _ in range(10):
         _, output, _ = ssh.exec_command("curl -sS --max-time 5 http://127.0.0.1:3300/ready")
         try:
             result = json.loads(output.read().decode())
+            last_ready_response = result
             ready = result.get("status") == "ready" and result.get("commit") == args.commit and all(result.get("checks", {}).values())
         except (ValueError, UnicodeDecodeError):
+            last_ready_response = {"response": "unparseable"}
             ready = False
         if ready:
             break
         time.sleep(1)
     if not ready:
+        # Keep failed isolated updates diagnosable without dumping service logs
+        # or any configuration that may contain credentials.
+        print("UPDATED_DEBUG_READY_LAST_RESPONSE=" + json.dumps(last_ready_response, sort_keys=True))
         with ssh.open_sftp() as rollback_files:
             with rollback_files.file(override, "w") as config:
                 config.write(previous_override)
