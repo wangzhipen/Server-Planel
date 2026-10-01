@@ -161,7 +161,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := ValidateRequest(request); err != nil {
-		writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"})
+		message := "Docker operation is not allowed by the restricted broker"
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.Action)), "compose_") && !safeAcceptanceComposePath(request.ComposeFile) {
+			message = "Path-based Compose is restricted to acceptance fixtures; use a managed Compose project request"
+		}
+		writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: message})
 		return
 	}
 	timeout := 30 * time.Second

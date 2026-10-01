@@ -62,8 +62,24 @@ func Request(ctx context.Context, socket string, request protocol.DockerRequest)
 		return protocol.DockerResponse{Error: "restricted Docker broker response is invalid"}, true
 	}
 	var result protocol.DockerResponse
-	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &result) != nil {
+	if json.Unmarshal(data, &result) != nil {
+		return protocol.DockerResponse{Error: "restricted Docker broker rejected the request"}, true
+	}
+	if response.StatusCode != http.StatusOK {
+		if response.StatusCode == http.StatusForbidden && safePolicyRejection(result.Error) {
+			return result, true
+		}
 		return protocol.DockerResponse{Error: "restricted Docker broker rejected the request"}, true
 	}
 	return result, true
+}
+
+func safePolicyRejection(message string) bool {
+	switch strings.TrimSpace(message) {
+	case "Docker operation is not allowed by the restricted broker",
+		"Path-based Compose is restricted to acceptance fixtures; use a managed Compose project request":
+		return true
+	default:
+		return false
+	}
 }

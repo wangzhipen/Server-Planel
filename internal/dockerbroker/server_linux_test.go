@@ -261,3 +261,23 @@ func TestProjectPrivilegeNotInheritedFromAgentSocketAccess(t *testing.T) {
 		t.Fatalf("unprivileged peer may change policy: %d", w.Code)
 	}
 }
+
+func TestComposeBrokerExplainsDirectHostPathRejection(t *testing.T) {
+	request := protocol.DockerRequest{Action: "compose_up", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/apps/compose.yml", Confirm: true}
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &handler{uid: 1001, runner: &fakeRunner{}}
+	req := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(body)))
+	req = req.WithContext(context.WithValue(req.Context(), peerUIDKey{}, uint32(1001)))
+	recorder := httptest.NewRecorder()
+	h.ServeHTTP(recorder, req)
+	var response protocol.DockerResponse
+	if recorder.Code != http.StatusForbidden || json.Unmarshal(recorder.Body.Bytes(), &response) != nil {
+		t.Fatalf("response status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	if response.Error != "Path-based Compose is restricted to acceptance fixtures; use a managed Compose project request" {
+		t.Fatalf("unexpected policy feedback: %+v", response)
+	}
+}

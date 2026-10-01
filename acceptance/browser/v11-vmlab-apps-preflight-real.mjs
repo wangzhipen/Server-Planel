@@ -91,8 +91,8 @@ try {
     throw new Error("READ_ONLY_PROBE_COMPLETE");
   }
   const port = 18300 + Math.floor(Math.random() * 500);
-  const terminal = await openGuestTerminal(page, base, hostId);
-  const homeProbe = await runGuestTerminal(page, terminal, `printf '%s\n' "$HOME"`, 30000);
+  const terminalPane = await openGuestTerminal(page, base, hostId);
+  const homeProbe = await runGuestTerminal(page, terminalPane, `printf '%s\n' "$HOME"`, 30000);
   const home = homeProbe.output.split(/\r?\n/).map(line => line.trim()).find(line => /^\/[^\s]*$/.test(line));
   if (homeProbe.exitCode !== 0 || !home || home === "/") throw new Error("could not resolve the Direct SSH user's home through product Terminal");
   if (existingInstances.some(instance => (instance.ports || []).some(binding => Number(binding.hostPort) === port))) {
