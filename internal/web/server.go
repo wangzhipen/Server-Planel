@@ -155,6 +155,8 @@ type appCenterDockerAdapter struct{ service *dockerv8service.Service }
 type appCenterDataAdapter struct {
 	workspace interface {
 		RemoveTree(context.Context, hosts.User, string, string) error
+		Mkdir(context.Context, hosts.User, string, string) error
+		ManagedRoots(context.Context, hosts.User, string) (deploymentruntime.HostManagedRoots, error)
 	}
 }
 
@@ -163,6 +165,20 @@ func (a *appCenterDataAdapter) RemoveData(ctx context.Context, actor hosts.User,
 		return deploymentruntime.ErrExecutorUnavailable
 	}
 	return a.workspace.RemoveTree(ctx, actor, hostID, path)
+}
+
+func (a *appCenterDataAdapter) EnsureDirectory(ctx context.Context, actor hosts.User, hostID, path string) error {
+	if a == nil || a.workspace == nil {
+		return deploymentruntime.ErrExecutorUnavailable
+	}
+	return a.workspace.Mkdir(ctx, actor, hostID, path)
+}
+
+func (a *appCenterDataAdapter) ManagedRoots(ctx context.Context, actor hosts.User, hostID string) (deploymentruntime.HostManagedRoots, error) {
+	if a == nil || a.workspace == nil {
+		return deploymentruntime.HostManagedRoots{}, deploymentruntime.ErrExecutorUnavailable
+	}
+	return a.workspace.ManagedRoots(ctx, actor, hostID)
 }
 
 func (a *appCenterDockerAdapter) Snapshot(ctx context.Context, actor hosts.User, hostID string) (appcenterv8service.DockerSnapshot, error) {

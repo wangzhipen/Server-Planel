@@ -266,6 +266,9 @@ function TemplateView({
     passSignal: true,
     dedupKey: "app-hosts",
   });
+  const selectedHost = hosts.data?.hosts.find((host) => host.id === hostId);
+  const directHost =
+    String(selectedHost?.connectionMode || "").toLowerCase() === "direct";
   const item = template.data?.template;
   const fields = [...(item?.variables || []), ...(item?.secrets || [])].map(
     record,
@@ -289,15 +292,17 @@ function TemplateView({
       ];
     }),
   );
-  const volumePayload = Object.fromEntries(
-    (item?.volumes || []).map((volume) => {
-      const value = record(volume);
-      return [
-        text(value.name),
-        volumes[text(value.name)] || text(value.defaultPath),
-      ];
-    }),
-  );
+  const volumePayload = directHost
+    ? {}
+    : Object.fromEntries(
+        (item?.volumes || []).map((volume) => {
+          const value = record(volume);
+          return [
+            text(value.name),
+            volumes[text(value.name)] || text(value.defaultPath),
+          ];
+        }),
+      );
   async function runPreflight() {
     if (!item || !hostId) return;
     setBusy(true);
@@ -433,6 +438,7 @@ function TemplateView({
                 value={hostId}
                 onChange={(event) => {
                   setHostId(event.target.value);
+                  setVolumes({});
                   setPreflight(undefined);
                 }}
                 className="h-10 w-full rounded-md border bg-background px-3 text-sm"
@@ -506,7 +512,11 @@ function TemplateView({
                         <input inputMode="numeric" value={ports[key] || ""} placeholder={text(value.defaultPort)} onChange={(event) => { setPorts((current) => ({ ...current, [key]: event.target.value })); setPreflight(undefined); }} className="h-10 w-full rounded-md border bg-background px-3 text-sm" />
                       </label>;
                     })}
-                    {item.volumes.map((volume) => {
+                    {directHost ? (
+                      <p className="text-sm text-muted-foreground sm:col-span-2">
+                        {t("apps.directManagedData")}
+                      </p>
+                    ) : item.volumes.map((volume) => {
                       const value = record(volume);
                       const key = text(value.name);
                       return <label key={key} className="block space-y-1.5">

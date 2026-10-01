@@ -60,6 +60,25 @@ func (s appDockerStub) Action(context.Context, hosts.User, string, protocol.Dock
 	return protocol.DockerResponse{Success: true}, nil
 }
 
+type appManagedWorkspaceStub struct {
+	roots []coredeployment.HostManagedRoots
+	dirs  []string
+}
+
+func (s *appManagedWorkspaceStub) RemoveData(context.Context, hosts.User, string, string) error {
+	return nil
+}
+func (s *appManagedWorkspaceStub) ManagedRoots(context.Context, hosts.User, string) (coredeployment.HostManagedRoots, error) {
+	if len(s.roots) == 0 {
+		return coredeployment.HostManagedRoots{}, nil
+	}
+	return s.roots[0], nil
+}
+func (s *appManagedWorkspaceStub) EnsureDirectory(_ context.Context, _ hosts.User, _ string, name string) error {
+	s.dirs = append(s.dirs, name)
+	return nil
+}
+
 func TestPreflightBlocksMissingCompose(t *testing.T) {
 	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: false}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
@@ -138,6 +157,28 @@ func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
 	}
 	if templateCount != 1 || versionCount != 1 {
 		t.Fatalf("server-owned catalog registration template=%d version=%d, want one each", templateCount, versionCount)
+	}
+}
+
+func TestDirectInstallUsesPerInstanceHomeDataDirectory(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DirectConnection: true, OnlineKnown: true, Online: true}}
+	workspace := &appManagedWorkspaceStub{roots: []coredeployment.HostManagedRoots{{Compose: "/home/ubuntu/.local/share/server-panel/compose", Applications: "/home/ubuntu/.local/share/server-panel/apps"}}}
+	repository := coreapp.NewMemoryInstanceRepository()
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
+	service.Data = workspace
+	instance, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "direct-host", InstanceID: "acceptance-one", Confirm: true})
+	if err != nil {
+		t.Fatalf("Direct SSH install was rejected: %v", err)
+	}
+	want := "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one/html"
+	if len(instance.Volumes) != 1 || instance.Volumes[0].HostPath != want {
+		t.Fatalf("Direct application volume=%+v, want %q", instance.Volumes, want)
+	}
+	if len(workspace.dirs) != 1 || workspace.dirs[0] != want {
+		t.Fatalf("authenticated Direct workspace did not create the owned data directory: %v", workspace.dirs)
+	}
+	if _, _, err := bindingsWithManagedRoot(coreapp.AppTemplate{ID: "nginx", Ports: []coreapp.PortSpec{{Name: "http", Protocol: "tcp", ContainerPort: 80, DefaultPort: 38080, Mutable: true}}, Volumes: []coreapp.VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}}}, nil, map[string]string{"html": "/home/ubuntu/.local/share/server-panel/apps/nginx/other/html"}, "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one"); err == nil {
+		t.Fatal("Direct volume binding crossed into another instance's data directory")
 	}
 }
 

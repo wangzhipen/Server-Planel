@@ -90,11 +90,13 @@ try {
     console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, reconciled }));
     throw new Error("READ_ONLY_PROBE_COMPLETE");
   }
-  const suffix = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
   const port = 18300 + Math.floor(Math.random() * 500);
-  const dataPath = `/opt/server-panel/apps/server-panel-acceptance-${suffix}/html`;
-  if (existingInstances.some(instance => (instance.ports || []).some(binding => Number(binding.hostPort) === port) || (instance.volumes || []).some(binding => String(binding.hostPath || "") === dataPath))) {
-    throw new Error("generated acceptance port or data path collides with an existing app instance");
+  const terminal = await openGuestTerminal(page, base, hostId);
+  const homeProbe = await runGuestTerminal(page, terminal, `printf '%s\n' "$HOME"`, 30000);
+  const home = homeProbe.output.split(/\r?\n/).map(line => line.trim()).find(line => /^\/[^\s]*$/.test(line));
+  if (homeProbe.exitCode !== 0 || !home || home === "/") throw new Error("could not resolve the Direct SSH user's home through product Terminal");
+  if (existingInstances.some(instance => (instance.ports || []).some(binding => Number(binding.hostPort) === port))) {
+    throw new Error("generated acceptance port collides with an existing app instance");
   }
 
   await page.goto(`${base}/app/apps`, { waitUntil: "domcontentloaded" });
@@ -113,7 +115,6 @@ try {
   await hostSelect.selectOption(hostId);
   await page.getByText(/高级设置|advanced settings/i).click();
   await page.getByLabel(/HTTP 服务端口|HTTP service port/i).fill(String(port));
-  await page.getByLabel(/^html$/i).fill(dataPath);
   const preflightButton = page.getByRole("button", { name: /环境预检|preflight/i });
   await preflightButton.waitFor({ state: "visible", timeout: 10000 });
   for (let attempt = 0; attempt < 40 && !(await preflightButton.isEnabled()); attempt += 1) await page.waitForTimeout(100);
@@ -180,6 +181,9 @@ try {
   }
   const detail = instanceResult.body.instance;
   if (detail.hostId !== hostId || !detail.composeProject || !detail.composeFile) throw new Error("installed instance lost host or Compose identity");
+  const dataPath = (detail.volumes || []).find(volume => volume.name === "html")?.hostPath;
+  const expectedDataPrefix = `${home}/.local/share/server-panel/apps/nginx/${instanceId}/`;
+  if (!dataPath || !String(dataPath).startsWith(expectedDataPrefix)) throw new Error(`Direct application data was not isolated beneath this instance: ${dataPath || "missing"}`);
   const logs = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}/logs?tail=100`);
   if (logs.status !== 200) throw new Error(`application logs unavailable: HTTP ${logs.status}`);
   const deployments = await api(`/api/v8/apps/instances/${encodeURIComponent(instanceId)}/deployments`);

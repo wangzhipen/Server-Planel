@@ -70,6 +70,45 @@ func TestComposeRendererRejectsTaskHostMismatch(t *testing.T) {
 	}
 }
 
+func TestComposeRendererAllowsOnlyTheDirectInstanceHomeDataRoot(t *testing.T) {
+	ctx := context.Background()
+	instances := NewMemoryInstanceRepository()
+	if _, err := instances.Create(ctx, AppInstance{
+		ID: "acceptance-one", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-direct",
+		Volumes: []VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", HostPath: "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one/html", Persistent: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := coredeployment.Find("app-nginx")
+	renderer := NewComposeRenderer(NewOfficialTemplateRepository(), instances, nil)
+	renderer.ManagedApplicationRoot = func(_ context.Context, user hosts.User, host hosts.Host, templateID, instanceID string) (string, error) {
+		if user.ID != "admin" || host.ID != "direct-host" || templateID != "nginx" || instanceID != "acceptance-one" {
+			t.Fatalf("managed-root resolver received wrong scope: %q %+v %q %q", user.ID, host, templateID, instanceID)
+		}
+		return "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one", nil
+	}
+	rendered, err := renderer.ComposePayload(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, "task-direct")
+	if err != nil {
+		t.Fatalf("per-instance authenticated home root rejected: %v", err)
+	}
+	if !strings.Contains(string(rendered), "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one/html:/usr/share/nginx/html") {
+		t.Fatalf("rendered compose lost the per-instance data path:\n%s", rendered)
+	}
+
+	instance, err := instances.Get(ctx, "acceptance-one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance.Volumes[0].HostPath = "/home/ubuntu/.local/share/server-panel/apps/nginx/other-instance/html"
+	if _, err = instances.Update(ctx, instance); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = renderer.ComposePayload(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, "task-direct"); err == nil {
+		t.Fatal("renderer accepted another instance's home data directory")
+	}
+}
+
 func TestComposeRendererHealthProbeUsesConfiguredHostPort(t *testing.T) {
 	ctx := context.Background()
 	instances := NewMemoryInstanceRepository()

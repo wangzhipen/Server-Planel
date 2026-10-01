@@ -329,6 +329,7 @@ export const enUS: TranslationTree = {
     next: "Next",
     noHosts: "No usable hosts are available. Add and authorize a host first.",
     volumeSafety: "Data paths must stay under the safe roots declared by the template.",
+    directManagedData: "The Panel creates a separate application-instance data directory under the Direct SSH user's home.",
     instances: "Instances",
     status: "Instance status",
     healthStatus: "Health status",

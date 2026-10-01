@@ -16,16 +16,17 @@ import (
 // time; the rendered bytes are sent directly to the Deployment Engine and are
 // never stored in a task or returned by an API.
 type ComposeRenderer struct {
-	Templates TemplateRepository
-	Instances InstanceRepository
-	Vault     SecretVault
+	Templates              TemplateRepository
+	Instances              InstanceRepository
+	Vault                  SecretVault
+	ManagedApplicationRoot func(context.Context, hosts.User, hosts.Host, string, string) (string, error)
 }
 
 func NewComposeRenderer(templates TemplateRepository, instances InstanceRepository, vault SecretVault) *ComposeRenderer {
 	return &ComposeRenderer{Templates: templates, Instances: instances, Vault: vault}
 }
 
-func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]byte, error) {
+func (r *ComposeRenderer) ComposePayload(ctx context.Context, user hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]byte, error) {
 	if r == nil || r.Templates == nil || r.Instances == nil {
 		return nil, ErrUnsupported
 	}
@@ -60,7 +61,14 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, _ hosts.User, host
 	if !ok {
 		return nil, ErrInvalidTemplate
 	}
-	if err = r.applyBindings(template, instance, &service); err != nil {
+	managedRoot := ""
+	if r.ManagedApplicationRoot != nil && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		managedRoot, err = r.ManagedApplicationRoot(ctx, user, host, instance.TemplateID, instance.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err = r.applyBindings(template, instance, &service, managedRoot); err != nil {
 		return nil, err
 	}
 	if err = r.applyConfiguration(ctx, template, instance, &service); err != nil {
@@ -164,7 +172,7 @@ type composeService struct {
 	Labels      map[string]string `yaml:"labels,omitempty"`
 }
 
-func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstance, service *composeService) error {
+func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstance, service *composeService, managedRoot string) error {
 	if service == nil {
 		return ErrInvalidTemplate
 	}
@@ -177,7 +185,11 @@ func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstan
 	}
 	for _, binding := range instance.Volumes {
 		volume, ok := templateVolume(template, binding.Name)
-		if !ok || binding.ContainerPath != volume.ContainerPath || !PathAllowed(binding.HostPath, volume.AllowedRoots) {
+		pathAllowed := PathAllowed(binding.HostPath, volume.AllowedRoots)
+		if !pathAllowed && managedRoot != "" {
+			pathAllowed = PathAllowed(binding.HostPath, []string{managedRoot}) && strings.TrimSpace(binding.HostPath) != strings.TrimSpace(managedRoot)
+		}
+		if !ok || binding.ContainerPath != volume.ContainerPath || !pathAllowed {
 			return ErrInvalidConfiguration
 		}
 		service.Volumes = replaceVolume(service.Volumes, binding.HostPath, binding.ContainerPath)

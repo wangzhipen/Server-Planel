@@ -294,6 +294,7 @@ export const zhCN = {
     next: "下一步",
     noHosts: "当前没有可用主机，请先添加并授权主机。",
     volumeSafety: "数据目录必须位于模板声明的安全目录根下。",
+    directManagedData: "Direct SSH 主机的数据目录由面板按应用实例在登录用户家目录下创建并隔离。",
     instances: "实例",
     status: "实例状态",
     healthStatus: "健康状态",

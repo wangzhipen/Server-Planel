@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -56,6 +57,15 @@ type DockerRuntime interface {
 // paths that were already validated against the template's AllowedRoots.
 type DataRemover interface {
 	RemoveData(context.Context, hosts.User, string, string) error
+}
+
+type ManagedDataWorkspace interface {
+	DataRemover
+	ManagedRoots(context.Context, hosts.User, string) (coredeployment.HostManagedRoots, error)
+}
+
+type ManagedDirectoryCreator interface {
+	EnsureDirectory(context.Context, hosts.User, string, string) error
 }
 
 // DockerSnapshot is the small read-only shape needed for port preflight. The
@@ -133,7 +143,9 @@ func (s *Service) ComposePayload(ctx context.Context, user hosts.User, host host
 	if s == nil {
 		return nil, coreapp.ErrUnsupported
 	}
-	return coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault).ComposePayload(ctx, user, host, manifest, taskID)
+	renderer := coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault)
+	renderer.ManagedApplicationRoot = s.managedApplicationRoot
+	return renderer.ComposePayload(ctx, user, host, manifest, taskID)
 }
 
 func (s *Service) ComposeHealthProbes(ctx context.Context, user hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) ([]coredeployment.HealthProbe, error) {
@@ -141,6 +153,34 @@ func (s *Service) ComposeHealthProbes(ctx context.Context, user hosts.User, host
 		return nil, coreapp.ErrUnsupported
 	}
 	return coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault).ComposeHealthProbes(ctx, user, host, manifest, taskID)
+}
+
+func (s *Service) managedApplicationRoot(ctx context.Context, actor hosts.User, host hosts.Host, templateID, instanceID string) (string, error) {
+	if !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		return "", nil
+	}
+	if !safeInstanceIdentifier(templateID) || !safeInstanceIdentifier(instanceID) {
+		return "", coreapp.ErrInvalidConfiguration
+	}
+	workspace, ok := s.Data.(ManagedDataWorkspace)
+	if !ok {
+		// Keep fixture and Agent behavior unchanged when no direct SFTP workspace
+		// is configured. NewServer always wires the authenticated workspace.
+		return "", nil
+	}
+	roots, err := workspace.ManagedRoots(ctx, actor, host.ID)
+	if err != nil {
+		return "", err
+	}
+	applicationsRoot := path.Clean(strings.TrimSpace(roots.Applications))
+	if !path.IsAbs(applicationsRoot) || applicationsRoot == "/" {
+		return "", coreapp.ErrInvalidConfiguration
+	}
+	instanceRoot := path.Join(applicationsRoot, templateID, instanceID)
+	if !strictManagedChild(applicationsRoot, instanceRoot) {
+		return "", coreapp.ErrInvalidConfiguration
+	}
+	return instanceRoot, nil
 }
 
 func (s *Service) ListTemplates(ctx context.Context, query, category string) ([]coreapp.AppTemplate, error) {
@@ -169,6 +209,18 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 		return coreapp.PreflightResult{}, err
 	}
 	result := coreapp.PreflightResult{TemplateID: template.ID, HostID: hostID, Status: "PASS", CanInstall: true, Checks: []coreapp.PreflightCheck{}, PortConflicts: []coreapp.PortConflict{}, Warnings: []string{}, Errors: []string{}}
+	if host, hostErr := s.Hosts.AuthorizeHost(actor, hostID); hostErr == nil && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		if workspace, ok := s.Data.(ManagedDataWorkspace); ok {
+			roots, rootErr := workspace.ManagedRoots(ctx, actor, hostID)
+			if rootErr != nil {
+				result = blocked(&result, "storage", "Direct SSH 主机的应用数据目录不可访问", "检查登录用户家目录权限和主机连接后重试")
+			} else if applicationsRoot := path.Clean(strings.TrimSpace(roots.Applications)); !path.IsAbs(applicationsRoot) || applicationsRoot == "/" {
+				result = blocked(&result, "storage", "Direct SSH 主机未提供受控应用数据目录", "使用受支持的 Direct SSH/SFTP 主机配置")
+			} else {
+				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "storage", Status: "PASS", Detail: "应用持久化数据将保存于登录用户家目录下的独立实例目录"})
+			}
+		}
+	}
 	if s.Deployment == nil {
 		return blocked(&result, "deployment", "Deployment Engine 不可用", "检查服务配置"), nil
 	}
@@ -282,7 +334,19 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	ports, volumes, err := bindings(template, input.Ports, input.Volumes)
+	instanceID := strings.TrimSpace(input.InstanceID)
+	if instanceID == "" {
+		instanceID = uuid.NewString()
+	}
+	host, err := s.Hosts.AuthorizeHost(actor, input.HostID)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	managedRoot, err := s.managedApplicationRoot(ctx, actor, host, template.ID, instanceID)
+	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	ports, volumes, err := bindingsWithManagedRoot(template, input.Ports, input.Volumes, managedRoot)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
@@ -295,10 +359,6 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		name = template.Name
-	}
-	instanceID := strings.TrimSpace(input.InstanceID)
-	if instanceID == "" {
-		instanceID = uuid.NewString()
 	}
 	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
 	if s.Instances == nil {
@@ -317,6 +377,15 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 		return s.failInstall(ctx, instance, lockErr)
 	}
 	defer release()
+	if managedRoot != "" {
+		if creator, ok := s.Data.(ManagedDirectoryCreator); ok {
+			for _, volume := range volumes {
+				if err = creator.EnsureDirectory(ctx, actor, input.HostID, volume.HostPath); err != nil {
+					return s.failInstall(ctx, instance, fmt.Errorf("create application data directory: %w", err))
+				}
+			}
+		}
+	}
 	for key, value := range configuration.Values {
 		if err = s.Instances.SaveConfig(ctx, instance.ID, key, value, false); err != nil {
 			return s.failInstall(ctx, instance, err)
@@ -649,14 +718,26 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 		nextPorts[name] = hostPort
 	}
 	nextVolumes := volumeMap(item.Volumes)
+	host, err := s.Hosts.AuthorizeHost(actor, item.HostID)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	managedRoot, err := s.managedApplicationRoot(ctx, actor, host, template.ID, item.ID)
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
 	for name, hostPath := range input.Volumes {
 		spec, ok := findTemplateVolume(template, name)
-		if !ok || !spec.Mutable || !coreapp.PathAllowed(hostPath, spec.AllowedRoots) {
+		pathAllowed := coreapp.PathAllowed(hostPath, spec.AllowedRoots)
+		if managedRoot != "" {
+			pathAllowed = strictManagedChild(managedRoot, hostPath)
+		}
+		if !ok || !spec.Mutable || !pathAllowed {
 			return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
 		}
 		nextVolumes[name] = hostPath
 	}
-	ports, volumes, err := bindings(template, nextPorts, nextVolumes)
+	ports, volumes, err := bindingsWithManagedRoot(template, nextPorts, nextVolumes, managedRoot)
 	if err != nil {
 		return coreapp.AppInstance{}, err
 	}
@@ -998,9 +1079,21 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 		if templateErr != nil {
 			return coreapp.AppInstance{}, coreapp.AppDeployment{}, templateErr
 		}
+		host, hostErr := s.Hosts.AuthorizeHost(actor, item.HostID)
+		if hostErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, hostErr
+		}
+		managedRoot, rootErr := s.managedApplicationRoot(ctx, actor, host, item.TemplateID, item.ID)
+		if rootErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, rootErr
+		}
 		for _, volume := range item.Volumes {
 			spec, ok := findTemplateVolume(template, volume.Name)
-			if !ok || !volume.Persistent || !coreapp.PathAllowed(volume.HostPath, spec.AllowedRoots) {
+			pathAllowed := coreapp.PathAllowed(volume.HostPath, spec.AllowedRoots)
+			if !pathAllowed && managedRoot != "" {
+				pathAllowed = strictManagedChild(managedRoot, volume.HostPath)
+			}
+			if !ok || !volume.Persistent || !pathAllowed {
 				return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidConfiguration
 			}
 			if err = s.Data.RemoveData(ctx, actor, item.HostID, volume.HostPath); err != nil {
@@ -1232,6 +1325,14 @@ func parseResourceBytes(value string) (int64, bool) {
 }
 
 func bindings(template coreapp.AppTemplate, requestedPorts map[string]int, requestedVolumes map[string]string) ([]coreapp.PortBinding, []coreapp.VolumeBinding, error) {
+	return bindingsWithManagedRoot(template, requestedPorts, requestedVolumes, "")
+}
+
+func bindingsWithManagedRoot(template coreapp.AppTemplate, requestedPorts map[string]int, requestedVolumes map[string]string, managedRoot string) ([]coreapp.PortBinding, []coreapp.VolumeBinding, error) {
+	managedRoot = path.Clean(strings.TrimSpace(managedRoot))
+	if managedRoot == "." {
+		managedRoot = ""
+	}
 	for name, host := range requestedPorts {
 		spec, ok := findTemplatePort(template, name)
 		if !ok || host < 1 || host > 65535 || (!spec.Mutable && host != spec.DefaultPort) {
@@ -1251,22 +1352,48 @@ func bindings(template coreapp.AppTemplate, requestedPorts map[string]int, reque
 	}
 	for name, host := range requestedVolumes {
 		spec, ok := findTemplateVolume(template, name)
-		if !ok || (!spec.Mutable && strings.TrimSpace(host) != spec.DefaultPath) || !coreapp.PathAllowed(host, spec.AllowedRoots) {
+		pathAllowed := coreapp.PathAllowed(host, spec.AllowedRoots)
+		if managedRoot != "" {
+			pathAllowed = strictManagedChild(managedRoot, host)
+		}
+		if !ok || (!spec.Mutable && strings.TrimSpace(host) != spec.DefaultPath) || !pathAllowed {
 			return nil, nil, coreapp.ErrInvalidConfiguration
 		}
 	}
 	volumes := []coreapp.VolumeBinding{}
 	for _, spec := range template.Volumes {
 		host := spec.DefaultPath
+		if managedRoot != "" {
+			host = path.Join(managedRoot, spec.Name)
+		}
 		if requestedVolumes != nil && strings.TrimSpace(requestedVolumes[spec.Name]) != "" {
 			host = requestedVolumes[spec.Name]
 		}
-		if !coreapp.PathAllowed(host, spec.AllowedRoots) {
+		pathAllowed := coreapp.PathAllowed(host, spec.AllowedRoots)
+		if managedRoot != "" {
+			pathAllowed = strictManagedChild(managedRoot, host)
+		}
+		if !pathAllowed {
 			return nil, nil, coreapp.ErrInvalidConfiguration
 		}
 		volumes = append(volumes, coreapp.VolumeBinding{Name: spec.Name, ContainerPath: spec.ContainerPath, HostPath: host, Persistent: spec.Persistent})
 	}
 	return ports, volumes, nil
+}
+
+func strictManagedChild(root, candidate string) bool {
+	root = path.Clean(strings.TrimSpace(strings.ReplaceAll(root, "\\", "/")))
+	candidate = strings.TrimSpace(strings.ReplaceAll(candidate, "\\", "/"))
+	if !path.IsAbs(root) || !path.IsAbs(candidate) || root == "/" || strings.ContainsRune(candidate, '\x00') {
+		return false
+	}
+	for _, segment := range strings.Split(candidate, "/") {
+		if segment == ".." {
+			return false
+		}
+	}
+	candidate = path.Clean(candidate)
+	return candidate != root && strings.HasPrefix(candidate, root+"/")
 }
 
 func findTemplatePort(template coreapp.AppTemplate, name string) (coreapp.PortSpec, bool) {
