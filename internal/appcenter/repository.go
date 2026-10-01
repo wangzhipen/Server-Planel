@@ -290,7 +290,10 @@ func (r *memoryInstanceRepository) UpdateDeploymentStatus(_ context.Context, ins
 	return nil
 }
 
-type SQLiteInstanceRepository struct{ db *sql.DB }
+type SQLiteInstanceRepository struct {
+	db       *sql.DB
+	postgres bool
+}
 
 func NewSQLiteInstanceRepository(db *sql.DB) InstanceRepository {
 	return &SQLiteInstanceRepository{db: db}
@@ -364,7 +367,7 @@ func (r *SQLiteInstanceRepository) Create(ctx context.Context, item AppInstance)
 	if err != nil {
 		return AppInstance{}, err
 	}
-	_, err = r.db.ExecContext(ctx, `INSERT INTO app_instances (id,template_id,template_version,name,host_id,deployment_task_id,status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.TemplateID, item.TemplateVersion, item.Name, item.HostID, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, item.Health.CheckedAt, item.CreatedAt, item.UpdatedAt)
+	_, err = r.db.ExecContext(ctx, `INSERT INTO app_instances (id,template_id,template_version,name,host_id,deployment_task_id,status,runtime_type,compose_project,compose_file,ports_json,volumes_json,health_status,health_reason,health_checked_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, item.ID, item.TemplateID, item.TemplateVersion, item.Name, item.HostID, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, r.healthTimestamp(item.Health.CheckedAt), item.CreatedAt, item.UpdatedAt)
 	if err != nil {
 		return AppInstance{}, err
 	}
@@ -425,7 +428,7 @@ func (r *SQLiteInstanceRepository) Update(ctx context.Context, item AppInstance)
 	if item.UpdatedAt == "" {
 		item.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	result, err := r.db.ExecContext(ctx, `UPDATE app_instances SET template_version=?,name=?,deployment_task_id=?,status=?,runtime_type=?,compose_project=?,compose_file=?,ports_json=?,volumes_json=?,health_status=?,health_reason=?,health_checked_at=?,updated_at=? WHERE id=?`, item.TemplateVersion, item.Name, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, item.Health.CheckedAt, item.UpdatedAt, item.ID)
+	result, err := r.db.ExecContext(ctx, `UPDATE app_instances SET template_version=?,name=?,deployment_task_id=?,status=?,runtime_type=?,compose_project=?,compose_file=?,ports_json=?,volumes_json=?,health_status=?,health_reason=?,health_checked_at=?,updated_at=? WHERE id=?`, item.TemplateVersion, item.Name, nullIfEmpty(item.DeploymentTaskID), item.Status, item.RuntimeType, item.ComposeProject, item.ComposeFile, string(ports), string(volumes), item.Health.Status, item.Health.Reason, r.healthTimestamp(item.Health.CheckedAt), item.UpdatedAt, item.ID)
 	if err != nil {
 		return AppInstance{}, err
 	}
@@ -434,6 +437,15 @@ func (r *SQLiteInstanceRepository) Update(ctx context.Context, item AppInstance)
 		return AppInstance{}, ErrInstanceNotFound
 	}
 	return item, nil
+}
+
+func (r *SQLiteInstanceRepository) healthTimestamp(value string) any {
+	if r != nil && r.postgres {
+		return nullIfEmpty(value)
+	}
+	// The SQLite fixture schema predates nullable health timestamps and stores
+	// an empty text value. PostgreSQL stores the same unknown state as NULL.
+	return strings.TrimSpace(value)
 }
 
 func (r *SQLiteInstanceRepository) Delete(ctx context.Context, id string) error {
@@ -559,17 +571,82 @@ func (r *SQLiteInstanceRepository) UpdateDeploymentStatus(ctx context.Context, i
 
 type rowScanner interface{ Scan(...any) error }
 
+// nullableAppTimestamp accepts PostgreSQL timestamptz NULL/time.Time values as
+// well as the text representation used by the SQLite fixture repository.
+// Empty SQLite strings are treated as the same absent value as PostgreSQL NULL.
+type nullableAppTimestamp struct {
+	Time  time.Time
+	Valid bool
+}
+
+func (timestamp *nullableAppTimestamp) Scan(source any) error {
+	if timestamp == nil {
+		return errors.New("cannot scan application timestamp into nil receiver")
+	}
+	if source == nil {
+		timestamp.Time, timestamp.Valid = time.Time{}, false
+		return nil
+	}
+	var parsed time.Time
+	switch value := source.(type) {
+	case time.Time:
+		parsed = value
+	case string:
+		if strings.TrimSpace(value) == "" {
+			timestamp.Time, timestamp.Valid = time.Time{}, false
+			return nil
+		}
+		var err error
+		parsed, err = parseAppTimestamp(value)
+		if err != nil {
+			return err
+		}
+	case []byte:
+		if len(strings.TrimSpace(string(value))) == 0 {
+			timestamp.Time, timestamp.Valid = time.Time{}, false
+			return nil
+		}
+		var err error
+		parsed, err = parseAppTimestamp(string(value))
+		if err != nil {
+			return err
+		}
+	default:
+		return errors.New("unsupported application timestamp value")
+	}
+	timestamp.Time, timestamp.Valid = parsed, true
+	return nil
+}
+
+func parseAppTimestamp(value string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, strings.TrimSpace(value)); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, errors.New("invalid application timestamp")
+}
+
 func scanInstance(row rowScanner) (AppInstance, error) {
 	var item AppInstance
-	var taskID, ports, volumes, healthStatus, healthReason, checked string
-	if err := row.Scan(&item.ID, &item.TemplateID, &item.TemplateVersion, &item.Name, &item.HostID, &taskID, &item.Status, &item.RuntimeType, &item.ComposeProject, &item.ComposeFile, &ports, &volumes, &healthStatus, &healthReason, &checked, &item.CreatedAt, &item.UpdatedAt); err != nil {
+	var taskID, ports, volumes, healthStatus, healthReason string
+	var checkedAt, createdAt, updatedAt nullableAppTimestamp
+	if err := row.Scan(&item.ID, &item.TemplateID, &item.TemplateVersion, &item.Name, &item.HostID, &taskID, &item.Status, &item.RuntimeType, &item.ComposeProject, &item.ComposeFile, &ports, &volumes, &healthStatus, &healthReason, &checkedAt, &createdAt, &updatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return AppInstance{}, ErrInstanceNotFound
 		}
 		return AppInstance{}, err
 	}
+	if !createdAt.Valid || !updatedAt.Valid {
+		return AppInstance{}, errors.New("application instance timestamp is missing")
+	}
 	item.DeploymentTaskID = taskID
-	item.Health = AppHealth{Status: healthStatus, Reason: healthReason, CheckedAt: checked}
+	item.Health = AppHealth{Status: healthStatus, Reason: healthReason}
+	if checkedAt.Valid {
+		item.Health.CheckedAt = checkedAt.Time.UTC().Format(time.RFC3339Nano)
+	}
+	item.CreatedAt = createdAt.Time.UTC().Format(time.RFC3339Nano)
+	item.UpdatedAt = updatedAt.Time.UTC().Format(time.RFC3339Nano)
 	if err := json.Unmarshal([]byte(ports), &item.Ports); err != nil {
 		return AppInstance{}, err
 	}

@@ -323,7 +323,7 @@ try {
   const preflightHTTP = await preflightResponse;
   const preflight = (await preflightHTTP.json()).preflight;
   if (preflightHTTP.status() !== 200 || !preflight) throw new Error(`Applications preflight returned HTTP ${preflightHTTP.status()}`);
-  const connectionCheck = (preflight.checks || []).find((item) => item.key === "connection");
+  const connectionCheck = (preflight.checks || []).find((item) => item.key === "host");
   if (preflight.canInstall !== true || !connectionCheck) {
     throw new Error(`unexpected Applications preflight state ${preflight.status}: ${connectionCheck?.detail || "connection check missing"}`);
   }

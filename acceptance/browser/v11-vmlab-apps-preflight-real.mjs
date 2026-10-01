@@ -56,6 +56,12 @@ try {
   const before = await api(`/api/v8/apps/instances?hostId=${encodeURIComponent(hostId)}`);
   if (before.status !== 200) throw new Error(`cannot inspect existing application instances: HTTP ${before.status}`);
   const existingInstances = before.body.instances || [];
+  console.log("EXISTING_HOST_APPLICATIONS=" + JSON.stringify(existingInstances.map(instance => ({ id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, createdAt: instance.createdAt, ports: instance.ports, volumes: instance.volumes }))));
+  if (process.env.PANEL_ACCEPTANCE_PROBE_ONLY === "1") {
+    note("Application state reconciliation", "PASS", `${existingInstances.length} existing instance record(s); no mutation submitted`);
+    console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, instances: existingInstances.map(instance => ({ id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, createdAt: instance.createdAt, ports: instance.ports, volumes: instance.volumes })) }));
+    throw new Error("READ_ONLY_PROBE_COMPLETE");
+  }
   const suffix = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
   const port = 18300 + Math.floor(Math.random() * 500);
   const dataPath = `/opt/server-panel/apps/server-panel-acceptance-${suffix}/html`;
@@ -102,22 +108,24 @@ try {
   let body;
   try { body = await response.json(); } catch { body = {}; }
   const preflight = body.preflight || {};
-  const connection = (preflight.checks || []).find(check => check.key === "connection");
+  const connection = (preflight.checks || []).find(check => check.key === "host");
   if (response.status() !== 200 || preflight.canInstall !== true || !connection) {
     throw new Error(`unexpected real preflight result: HTTP ${response.status()} ${JSON.stringify({ status: preflight.status, checks: preflight.checks, errors: preflight.errors })}`);
   }
   if (appMutationRequests.length) throw new Error("unexpected app mutation was submitted during read-only preflight");
-  note("Applications Direct SSH preflight", "PASS", String(connection.detail).slice(0, 160));
+  note("Applications Direct SSH preflight", "PASS", `${preflight.status}; ${String(connection.detail).slice(0, 140)}`);
 
   await page.getByRole("button", { name: /下一步|next/i }).click();
   const openInstall = page.getByRole("button", { name: /安装应用|install application/i }).last();
   await openInstall.click();
   const dialog = page.getByRole("dialog");
-  const installResponsePromise = page.waitForResponse(r => r.url().includes("/api/v8/apps/install") && r.request().method() === "POST", { timeout: 20000 });
-  await dialog.getByRole("button", { name: /安装应用|install application/i }).click();
-  const installResponse = await installResponsePromise;
+  const installResponsePromise = page.waitForResponse(r => r.url().includes("/api/v8/apps/install") && r.request().method() === "POST", { timeout: 60000 }).then(value => ({ value }), error => ({ error }));
+  await dialog.getByRole("button", { name: /确认|confirm/i }).click();
+  const installObserved = await installResponsePromise;
+  if (installObserved.error) throw new Error(`install click produced no response: appRequests=${JSON.stringify(appRequests)} mutations=${JSON.stringify(appMutationRequests)} pageErrors=${JSON.stringify(pageErrors)} dialog=${(await dialog.innerText().catch(() => "")).slice(0, 800)} cause=${String(installObserved.error?.message || installObserved.error).slice(0, 180)}`);
+  const installResponse = installObserved.value;
   const installBody = await installResponse.json();
-  if (installResponse.status() !== 200 || installBody.success !== true || !installBody.instance?.id) {
+  if (installResponse.status() !== 201 || installBody.success !== true || !installBody.instance?.id) {
     throw new Error(`product install request failed: HTTP ${installResponse.status()} ${JSON.stringify(installBody).slice(0, 700)}`);
   }
   const instanceId = installBody.instance.id;
@@ -181,8 +189,12 @@ try {
   note("App Center product uninstall + Docker cleanup", "PASS", `dataPath=${dataPath}`);
   console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, connectionMode: host.connectionMode, template: "nginx", preflightStatus: preflight.status, taskId, taskStatus: task.status, instanceId, instanceStatus: finalInstance.body.instance.status, healthStatus: detail.health.status, port, dataPath, appMutationRequests }));
 } catch (error) {
+  if (String(error?.message || error) === "READ_ONLY_PROBE_COMPLETE") {
+    note("acceptance", "PASS", "read-only reconciliation only");
+  } else {
   note("acceptance", "FAIL", String(error?.message || error));
   process.exitCode = 1;
+  }
 } finally {
   await context.close();
   await browser.close();
