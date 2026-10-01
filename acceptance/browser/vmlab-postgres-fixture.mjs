@@ -54,6 +54,10 @@ export async function verifyPostgresFixture(page,base,vm,read) {
     await click("确认恢复",`/api/v8/backups/artifacts/${artifact.id}/restore`);
     await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
     await page.getByLabel("项目名称",{exact:true}).fill(project);
+    // The fixture's one-hour startup observer may have exited before restore.
+    // Restart it through the product so it checks the restored database now.
+    await click("停止服务",dockerPath,"project_stop");
+    await click("启动 Compose",dockerPath,"project_up");
     const logs=await click("项目日志",dockerPath,"project_logs");
     if(!JSON.stringify(logs).includes("vm-restore-structure-data-verified")) throw new Error("restored structure and row were not independently observed by PostgreSQL");
     console.log("POSTGRES_PRODUCT_RESTORE_STRUCTURE_DATA=PASS");
@@ -193,6 +197,9 @@ wait "$server"
   await click("确认恢复",`/api/v8/backups/artifacts/${artifactId}/restore`);
   await page.goto(`${base}/app/hosts/${vm.hostId}/compose`);
   await page.getByLabel("项目名称",{exact:true}).fill(project);
+  // Refresh the bounded observer after restore; old container logs may be stale.
+  await click("停止服务",dockerPath,"project_stop");
+  await click("启动 Compose",dockerPath,"project_up");
   const logs=await click("项目日志",dockerPath,"project_logs");
   if(!JSON.stringify(logs).includes("vm-restore-structure-data-verified")) throw new Error("restored data/structure not independently observed by guest PostgreSQL");
   console.log("POSTGRES_PRODUCT_RESTORE_STRUCTURE_DATA=PASS");
