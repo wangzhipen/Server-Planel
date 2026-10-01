@@ -129,6 +129,16 @@ func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
 	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "host-1", Confirm: true}); err != nil {
 		t.Fatalf("durable SQLite install failed before deployment: %v", err)
 	}
+	var templateCount, versionCount int
+	if err := database.Database().QueryRow(`SELECT count(*) FROM app_templates WHERE id='nginx'`).Scan(&templateCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Database().QueryRow(`SELECT count(*) FROM app_template_versions WHERE template_id='nginx' AND version='1.27.1'`).Scan(&versionCount); err != nil {
+		t.Fatal(err)
+	}
+	if templateCount != 1 || versionCount != 1 {
+		t.Fatalf("server-owned catalog registration template=%d version=%d, want one each", templateCount, versionCount)
+	}
 }
 
 func TestActionRequiresConfirmation(t *testing.T) {

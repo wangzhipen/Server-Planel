@@ -286,6 +286,11 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
+	if registrar, ok := s.Instances.(coreapp.TemplateRegistrar); ok {
+		if err = registrar.RegisterTemplate(ctx, template); err != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("register trusted application template: %w", err)
+		}
+	}
 	now := s.now().UTC().Format(time.RFC3339Nano)
 	name := strings.TrimSpace(input.Name)
 	if name == "" {

@@ -29,6 +29,13 @@ type InstanceRepository interface {
 	ListDeployments(context.Context, string) ([]AppDeployment, error)
 }
 
+// TemplateRegistrar materializes the server-owned catalog row required by
+// durable instance foreign keys. Callers can only register templates already
+// returned by the trusted TemplateRepository; user input never reaches here.
+type TemplateRegistrar interface {
+	RegisterTemplate(context.Context, AppTemplate) error
+}
+
 // DeploymentStatusUpdater is optional so older injected repositories remain
 // source compatible while durable repositories can reconcile task outcomes
 // into the application deployment history.
@@ -297,6 +304,36 @@ type SQLiteInstanceRepository struct {
 
 func NewSQLiteInstanceRepository(db *sql.DB) InstanceRepository {
 	return &SQLiteInstanceRepository{db: db}
+}
+
+func (r *SQLiteInstanceRepository) RegisterTemplate(ctx context.Context, template AppTemplate) error {
+	if r == nil || r.db == nil || strings.TrimSpace(template.ID) == "" || strings.TrimSpace(template.Slug) == "" || strings.TrimSpace(template.Name) == "" || strings.TrimSpace(template.RuntimeType) == "" {
+		return ErrInvalidTemplate
+	}
+	metadata, err := json.Marshal(template)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `INSERT INTO app_templates (id,slug,name,description,category,publisher,official,runtime_type,metadata_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,name=excluded.name,description=excluded.description,category=excluded.category,publisher=excluded.publisher,official=excluded.official,runtime_type=excluded.runtime_type,metadata_json=excluded.metadata_json,updated_at=excluded.updated_at`, template.ID, template.Slug, template.Name, template.Description, template.Category, template.Publisher, template.Official, template.RuntimeType, string(metadata), now, now)
+	if err != nil {
+		return err
+	}
+	for _, version := range template.Versions {
+		if strings.TrimSpace(version.Version) == "" || strings.TrimSpace(version.DeploymentID) == "" {
+			return ErrInvalidTemplate
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO app_template_versions (template_id,version,release_notes,deployment_id,created_at) VALUES (?,?,?,?,?) ON CONFLICT(template_id,version) DO UPDATE SET release_notes=excluded.release_notes,deployment_id=excluded.deployment_id`, template.ID, version.Version, version.ReleaseNotes, version.DeploymentID, now)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r *SQLiteInstanceRepository) ClaimOperation(ctx context.Context, instanceID, owner, operation string, now time.Time, ttl time.Duration) (int64, error) {
