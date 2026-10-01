@@ -26,13 +26,14 @@ type Controller struct {
 	Agents interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
-	Sessions     *agentsession.Manager
-	Tunnel       *agenttunnel.Manager
-	Store        *Service
-	ComposeRoots []string
-	Direct       *remote.DirectResolver
-	SSH          *remote.SSHClient
-	HostKey      ssh.HostKeyCallback
+	Sessions            *agentsession.Manager
+	Tunnel              *agenttunnel.Manager
+	Store               *Service
+	ComposeRoots        []string
+	ComposeRootResolver func(context.Context, hosts.User, string) (string, error)
+	Direct              *remote.DirectResolver
+	SSH                 *remote.SSHClient
+	HostKey             ssh.HostKeyCallback
 }
 
 func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
@@ -40,6 +41,21 @@ func (c *Controller) ValidateRequest(request protocol.DockerRequest) error {
 		return ErrAgentUnavailable
 	}
 	return ValidateRequestWithRoots(request, c.ComposeRoots)
+}
+
+func (c *Controller) ValidateRequestForHost(ctx context.Context, user hosts.User, hostID string, request protocol.DockerRequest) error {
+	if c == nil || c.Hosts == nil {
+		return ErrAgentUnavailable
+	}
+	host, err := c.Hosts.AuthorizeHost(user, hostID)
+	if err != nil || !host.Enabled {
+		return ErrDenied
+	}
+	roots, err := c.composeRootsForHost(ctx, user, host, request)
+	if err != nil {
+		return err
+	}
+	return ValidateRequestWithRoots(request, roots)
 }
 
 func (c *Controller) Execute(ctx context.Context, user hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
@@ -57,9 +73,6 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 	if c == nil || c.Hosts == nil {
 		return protocol.DockerResponse{}, ErrUnavailable
 	}
-	if c.ValidateRequest(request) != nil {
-		return protocol.DockerResponse{}, ErrInvalid
-	}
 	if strings.HasPrefix(request.Action, "project_") {
 		if strings.HasPrefix(request.Action, "project_policy_") && user.Role != "admin" {
 			return protocol.DockerResponse{}, ErrDenied
@@ -72,6 +85,13 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 	}
 	if expectedMode != "" && expectedMode != hostAccessMode(host) {
 		return protocol.DockerResponse{}, ErrAccessModeChanged
+	}
+	roots, err := c.composeRootsForHost(ctx, user, host, request)
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	if ValidateRequestWithRoots(request, roots) != nil {
+		return protocol.DockerResponse{}, ErrInvalid
 	}
 	if requiresContainer(request.Action) && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "agent") && c.Store != nil {
 		snapshot, snapshotErr := c.Store.Snapshot(ctx, hostID)
@@ -88,7 +108,7 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 			return protocol.DockerResponse{}, ErrDenied
 		}
 	}
-	executor, host, err := c.executor(ctx, user, hostID)
+	executor, err := c.executorForHost(ctx, user, host, roots)
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -207,28 +227,48 @@ func (c *Controller) executor(ctx context.Context, user hosts.User, hostID strin
 	if err != nil || !host.Enabled {
 		return nil, hosts.Host{}, ErrDenied
 	}
+	executor, err := c.executorForHost(ctx, user, host, c.ComposeRoots)
+	return executor, host, err
+}
+
+func (c *Controller) executorForHost(ctx context.Context, user hosts.User, host hosts.Host, composeRoots []string) (DockerExecutor, error) {
 	switch hostAccessMode(host) {
 	case "agent":
 		if c.Agents == nil || c.Sessions == nil || c.Tunnel == nil {
-			return nil, hosts.Host{}, ErrAgentUnavailable
+			return nil, ErrAgentUnavailable
 		}
-		record, recordErr := c.Agents.ByHost(ctx, hostID)
+		record, recordErr := c.Agents.ByHost(ctx, host.ID)
 		if recordErr != nil || !linuxIdentity(host.OS, record.Identity.OS) || !hasCapability(record.Identity.Capabilities, Capability) {
-			return nil, hosts.Host{}, ErrAgentUnavailable
+			return nil, ErrAgentUnavailable
 		}
-		return &AgentDockerExecutor{Sessions: c.Sessions, Tunnel: c.Tunnel, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil
+		return &AgentDockerExecutor{Sessions: c.Sessions, Tunnel: c.Tunnel, User: user, HostID: host.ID, ComposeRoots: composeRoots}, nil
 	case "ssh":
 		// Hosts created through the V8 form may legitimately have an
 		// unknown OS until the first direct capability probe. A direct SSH
 		// Docker request can safely perform the same remote command probe;
 		// keep an explicit non-Linux value fail-closed.
 		if !linuxIdentity(host.OS, "") && !strings.EqualFold(strings.TrimSpace(host.OS), "unknown") && strings.TrimSpace(host.OS) != "" {
-			return nil, hosts.Host{}, ErrUnavailable
+			return nil, ErrUnavailable
 		}
-		return &SSHDockerExecutor{Direct: c.Direct, SSH: c.SSH, HostKey: c.HostKey, User: user, HostID: hostID, ComposeRoots: c.ComposeRoots}, host, nil
+		return &SSHDockerExecutor{Direct: c.Direct, SSH: c.SSH, HostKey: c.HostKey, User: user, HostID: host.ID, ComposeRoots: composeRoots}, nil
 	default:
-		return nil, hosts.Host{}, ErrUnsupportedMode
+		return nil, ErrUnsupportedMode
 	}
+}
+
+func (c *Controller) composeRootsForHost(ctx context.Context, user hosts.User, host hosts.Host, request protocol.DockerRequest) ([]string, error) {
+	roots := append([]string(nil), c.ComposeRoots...)
+	if !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") || strings.TrimSpace(request.ComposeFile) == "" || c.ComposeRootResolver == nil {
+		return roots, nil
+	}
+	root, err := c.ComposeRootResolver(ctx, user, host.ID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(root) != "" {
+		roots = append(roots, root)
+	}
+	return roots, nil
 }
 
 func hostAccessMode(host hosts.Host) string {

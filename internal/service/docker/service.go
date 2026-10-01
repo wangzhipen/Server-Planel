@@ -87,10 +87,25 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, r
 	if _, err := s.authorize(actor, hostID); err != nil {
 		return protocol.DockerResponse{}, err
 	}
-	if err := s.controller.ValidateRequest(request); err != nil {
+	if err := validateRequestForHost(ctx, s.controller, actor, hostID, request); err != nil {
 		return protocol.DockerResponse{}, core.ErrInvalid
 	}
 	return s.controller.Execute(ctx, actor, hostID, request)
+}
+
+// hostRequestValidator lets controllers apply the same host-specific
+// allowlist during service preflight and execution. Direct SSH paths can be
+// derived from the authenticated SFTP home instead of relying on a root-owned
+// host path that the SSH account cannot create.
+type hostRequestValidator interface {
+	ValidateRequestForHost(context.Context, hosts.User, string, protocol.DockerRequest) error
+}
+
+func validateRequestForHost(ctx context.Context, controller Controller, actor hosts.User, hostID string, request protocol.DockerRequest) error {
+	if validator, ok := controller.(hostRequestValidator); ok {
+		return validator.ValidateRequestForHost(ctx, actor, hostID, request)
+	}
+	return controller.ValidateRequest(request)
 }
 
 // IsTrackedMutation identifies operations that change Docker state and must
@@ -118,7 +133,7 @@ func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID s
 	if err != nil {
 		return taskcenter.Task{}, err
 	}
-	if err = s.controller.ValidateRequest(request); err != nil {
+	if err = validateRequestForHost(ctx, s.controller, actor, hostID, request); err != nil {
 		return taskcenter.Task{}, core.ErrInvalid
 	}
 	if s.tasks == nil {

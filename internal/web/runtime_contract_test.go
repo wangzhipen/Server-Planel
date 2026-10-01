@@ -19,6 +19,7 @@ func TestNewServerUsesMaxAppliedSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	database.SetMaxOpenConns(1)
 	defer database.Close()
 	if _, err = database.Exec(`CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version(version) VALUES (18), (19), (20), (21), (22), (23)`); err != nil {
 		t.Fatal(err)

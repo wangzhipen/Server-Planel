@@ -120,6 +120,29 @@ func TestDirectFileWorkspaceAcceptsOnlyServerOwnedDescendantPaths(t *testing.T) 
 	}
 }
 
+func TestManagedRootsFromHomeUsesOnlyAuthenticatedHomeAndRejectsTraversal(t *testing.T) {
+	roots, err := managedRootsFromHome("/home/ubuntu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roots.Compose != "/home/ubuntu/.local/share/server-panel/compose" || roots.Applications != "/home/ubuntu/.local/share/server-panel/apps" {
+		t.Fatalf("managed roots = %+v", roots)
+	}
+	for _, home := range []string{"/", "relative/home", "/home/../etc", "/home/user/.."} {
+		if _, err := managedRootsFromHome(home); err == nil {
+			t.Errorf("managedRootsFromHome(%q) accepted an unsafe home", home)
+		}
+	}
+	if _, err := checkedDirectPath(roots.Compose+"/deployments/task/compose.yaml", true, []string{roots.Compose}); err != nil {
+		t.Fatalf("managed compose descendant rejected: %v", err)
+	}
+	for _, candidate := range []string{roots.Compose, roots.Compose + "/../apps/secret.yml", "/home/ubuntu/.ssh/authorized_keys"} {
+		if _, err := checkedDirectPath(candidate, true, []string{roots.Compose}); err == nil {
+			t.Errorf("checkedDirectPath(%q) accepted an unsafe path", candidate)
+		}
+	}
+}
+
 func TestDeploymentPrerequisiteResolverMarksComposeInstallable(t *testing.T) {
 	manifest, ok := Find("compose-demo-agent")
 	if !ok {

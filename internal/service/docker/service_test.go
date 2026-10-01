@@ -20,6 +20,18 @@ type fakeController struct {
 	response  protocol.DockerResponse
 }
 
+type hostAwareFakeController struct {
+	*fakeController
+	hostValidated bool
+	validatedHost string
+}
+
+func (f *hostAwareFakeController) ValidateRequestForHost(_ context.Context, _ hosts.User, hostID string, _ protocol.DockerRequest) error {
+	f.hostValidated = true
+	f.validatedHost = hostID
+	return nil
+}
+
 func (f *fakeController) ValidateRequest(protocol.DockerRequest) error {
 	f.validated = true
 	return nil
@@ -63,6 +75,18 @@ func TestServiceKeepsAuthorizationAndControllerBehindSmallInterface(t *testing.T
 	}
 	if !controller.refreshed || !controller.validated || !controller.acted {
 		t.Fatalf("service did not use the controller seam: %+v", controller)
+	}
+}
+
+func TestServiceUsesHostAwareComposeValidationWhenAvailable(t *testing.T) {
+	controller := &hostAwareFakeController{fakeController: &fakeController{}}
+	service := NewService(controller, fakeAccess{}, nil, nil)
+	request := protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/demo/compose.yaml"}
+	if _, err := service.Action(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "host-1", request); err != nil {
+		t.Fatalf("host-aware Docker action error: %v", err)
+	}
+	if !controller.hostValidated || controller.validatedHost != "host-1" || controller.fakeController.validated {
+		t.Fatalf("service did not use host-aware validation: %+v", controller)
 	}
 }
 

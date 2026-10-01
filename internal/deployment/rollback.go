@@ -164,7 +164,7 @@ func (e *FileRollbackExecutor) Execute(ctx context.Context, user hosts.User, hos
 	if e == nil || e.Files == nil {
 		return ErrExecutorUnavailable
 	}
-	workspace, composeFile, err := (&ComposeExecutor{ComposeRoots: e.ComposeRoots}).workspace(manifest, taskID)
+	workspace, composeFile, err := (&ComposeExecutor{Files: e.Files, ComposeRoots: e.ComposeRoots}).workspaceForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
 	}

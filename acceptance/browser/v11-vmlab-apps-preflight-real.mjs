@@ -1,6 +1,7 @@
 import path from "node:path";
 import { createRequire } from "node:module";
 import process from "node:process";
+import { openGuestTerminal, runGuestTerminal } from "./vmlab-terminal-helpers.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
@@ -53,13 +54,40 @@ try {
   note("selected VM Host", "PASS", `${host.name || host.id}; ${host.connectionMode}`);
   if (String(host.connectionMode).toLowerCase() !== "direct") throw new Error("this test is scoped to the retained Direct SSH VM Host");
 
+  if (process.env.PANEL_ACCEPTANCE_DIAGNOSE_COMPOSE_ACCESS === "1") {
+    const terminal = await openGuestTerminal(page, base, hostId);
+    const result = await runGuestTerminal(page, terminal, `id; printf 'home=%s\\n' "$HOME"; for p in /opt /opt/server-panel /opt/server-panel/compose /opt/server-panel/apps "$HOME" "$HOME/.local" "$HOME/.local/share"; do if [ -e "$p" ]; then stat -c '%A %U:%G %n' "$p"; else printf 'missing=%s\\n' "$p"; fi; done; printf 'compose_root_writable='; test -w /opt/server-panel/compose; echo $?`, 30000);
+    console.log("DIRECT_COMPOSE_ACCESS_DIAGNOSTIC=" + JSON.stringify(result));
+    if (result.exitCode !== 0 || !result.output.includes("compose_root_writable=")) throw new Error("product Terminal path diagnostic did not complete");
+    throw new Error("READ_ONLY_HOST_PATH_DIAG_COMPLETE");
+  }
+
   const before = await api(`/api/v8/apps/instances?hostId=${encodeURIComponent(hostId)}`);
   if (before.status !== 200) throw new Error(`cannot inspect existing application instances: HTTP ${before.status}`);
   const existingInstances = before.body.instances || [];
   console.log("EXISTING_HOST_APPLICATIONS=" + JSON.stringify(existingInstances.map(instance => ({ id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, createdAt: instance.createdAt, ports: instance.ports, volumes: instance.volumes }))));
   if (process.env.PANEL_ACCEPTANCE_PROBE_ONLY === "1") {
     note("Application state reconciliation", "PASS", `${existingInstances.length} existing instance record(s); no mutation submitted`);
-    console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, instances: existingInstances.map(instance => ({ id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, createdAt: instance.createdAt, ports: instance.ports, volumes: instance.volumes })) }));
+    const reconciled = [];
+    for (const instance of existingInstances) {
+      const taskResponse = instance.deploymentTaskId ? await api(`/api/v8/tasks/${encodeURIComponent(instance.deploymentTaskId)}`) : undefined;
+      const taskLogs = instance.deploymentTaskId ? await api(`/api/v8/tasks/${encodeURIComponent(instance.deploymentTaskId)}/logs`) : undefined;
+      const detailResponse = await api(`/api/v8/apps/instances/${encodeURIComponent(instance.id)}`);
+      const historyResponse = await api(`/api/v8/apps/instances/${encodeURIComponent(instance.id)}/deployments`);
+      const dockerResponse = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+      const containers = dockerResponse.body.snapshot?.containers || dockerResponse.body.containers || [];
+      const task = taskResponse?.body?.task;
+      const error = String(task?.error || task?.message || "").replace(/(password|token|secret|authorization)\s*[:=]\s*[^\s,]+/gi, "$1=[redacted]").slice(0, 420);
+      reconciled.push({
+        instance: { id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, composeProject: instance.composeProject },
+        detail: { httpStatus: detailResponse.status, health: detailResponse.body.instance?.health },
+        task: task ? { httpStatus: taskResponse.status, fields: Object.keys(task), id: task.id, status: task.status, stage: task.stage, progress: task.progress, failureCode: task.failureCode, failureStage: task.failureStage, failureCategory: task.failureCategory, error } : { httpStatus: taskResponse?.status, missing: true },
+        taskLogs: { httpStatus: taskLogs?.status, count: (taskLogs?.body?.logs || []).length },
+        deployments: { httpStatus: historyResponse.status, items: (historyResponse.body.deployments || []).map(item => ({ operation: item.operation, status: item.status, error: String(item.error || "").replace(/(password|token|secret|authorization)\s*[:=]\s*[^\s,]+/gi, "$1=[redacted]").slice(0, 300) })) },
+        docker: { httpStatus: dockerResponse.status, matchingContainers: containers.filter(container => String(container.name || "").includes(instance.composeProject)).map(container => ({ name: container.name, state: container.state, status: container.status })) },
+      });
+    }
+    console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, reconciled }));
     throw new Error("READ_ONLY_PROBE_COMPLETE");
   }
   const suffix = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
@@ -189,7 +217,7 @@ try {
   note("App Center product uninstall + Docker cleanup", "PASS", `dataPath=${dataPath}`);
   console.log(JSON.stringify({ version: manifest.version, commit: manifest.commit, hostId, connectionMode: host.connectionMode, template: "nginx", preflightStatus: preflight.status, taskId, taskStatus: task.status, instanceId, instanceStatus: finalInstance.body.instance.status, healthStatus: detail.health.status, port, dataPath, appMutationRequests }));
 } catch (error) {
-  if (String(error?.message || error) === "READ_ONLY_PROBE_COMPLETE") {
+  if (["READ_ONLY_PROBE_COMPLETE", "READ_ONLY_HOST_PATH_DIAG_COMPLETE"].includes(String(error?.message || error))) {
     note("acceptance", "PASS", "read-only reconciliation only");
   } else {
   note("acceptance", "FAIL", String(error?.message || error));

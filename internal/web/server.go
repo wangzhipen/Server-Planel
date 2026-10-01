@@ -319,6 +319,12 @@ func NewServer(services Services) *Server {
 			Roots:       applicationRoots,
 		},
 	}
+	if services.DockerController != nil && services.DockerController.ComposeRootResolver == nil {
+		services.DockerController.ComposeRootResolver = func(ctx context.Context, actor hosts.User, hostID string) (string, error) {
+			roots, err := applicationFiles.ManagedRoots(ctx, actor, hostID)
+			return roots.Compose, err
+		}
+	}
 	if services.HostMeta == nil {
 		services.HostMeta = hostmeta.NewPostgresService(services.Database)
 	}

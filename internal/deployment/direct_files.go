@@ -44,6 +44,14 @@ type DirectFileWorkspace struct {
 	Roots       []string
 }
 
+// HostManagedRoots are private, non-privileged storage locations beneath the
+// authenticated SSH user's home. They are derived from that session, never
+// supplied by a browser or inferred from a username.
+type HostManagedRoots struct {
+	Compose      string
+	Applications string
+}
+
 func (w *DirectFileWorkspace) withClient(ctx context.Context, user hosts.User, hostID string, fn func(*sftp.Client) error) error {
 	if w == nil || w.Connections == nil || w.HostKey == nil {
 		return ErrExecutorUnavailable
@@ -62,6 +70,10 @@ func (w *DirectFileWorkspace) withClient(ctx context.Context, user hosts.User, h
 }
 
 func (w *DirectFileWorkspace) checkedPath(remotePath string, strictChild bool) (string, error) {
+	return checkedDirectPath(remotePath, strictChild, w.Roots)
+}
+
+func checkedDirectPath(remotePath string, strictChild bool, roots []string) (string, error) {
 	remotePath = strings.TrimSpace(remotePath)
 	if remotePath == "" || !path.IsAbs(remotePath) || strings.ContainsRune(remotePath, '\x00') {
 		return "", errDirectDeploymentPath
@@ -72,7 +84,7 @@ func (w *DirectFileWorkspace) checkedPath(remotePath string, strictChild bool) (
 		}
 	}
 	candidate := path.Clean(remotePath)
-	for _, configuredRoot := range w.Roots {
+	for _, configuredRoot := range roots {
 		root := path.Clean(strings.TrimSpace(configuredRoot))
 		if root == "." || !path.IsAbs(root) || root == "/" || !pathWithin(root, candidate) {
 			continue
@@ -83,6 +95,67 @@ func (w *DirectFileWorkspace) checkedPath(remotePath string, strictChild bool) (
 		return candidate, nil
 	}
 	return "", errDirectDeploymentPath
+}
+
+func managedRootsFromSFTP(client *sftp.Client) (HostManagedRoots, error) {
+	if client == nil {
+		return HostManagedRoots{}, ErrExecutorUnavailable
+	}
+	home, err := client.Getwd()
+	if err != nil {
+		return HostManagedRoots{}, err
+	}
+	roots, err := managedRootsFromHome(home)
+	if err != nil {
+		return HostManagedRoots{}, errDirectDeploymentPath
+	}
+	home = path.Dir(path.Dir(path.Dir(path.Dir(roots.Compose))))
+	info, err := client.Lstat(home)
+	if err != nil {
+		return HostManagedRoots{}, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return HostManagedRoots{}, errDirectDeploymentPath
+	}
+	if err := checkNoSymlink(client, home); err != nil {
+		return HostManagedRoots{}, err
+	}
+	return roots, nil
+}
+
+func managedRootsFromHome(home string) (HostManagedRoots, error) {
+	home = strings.TrimSpace(strings.ReplaceAll(home, "\\", "/"))
+	for _, segment := range strings.Split(home, "/") {
+		if segment == ".." {
+			return HostManagedRoots{}, errDirectDeploymentPath
+		}
+	}
+	home = path.Clean(home)
+	if !path.IsAbs(home) || home == "/" {
+		return HostManagedRoots{}, errDirectDeploymentPath
+	}
+	base := path.Join(home, ".local", "share", "server-panel")
+	return HostManagedRoots{Compose: path.Join(base, "compose"), Applications: path.Join(base, "apps")}, nil
+}
+
+func (w *DirectFileWorkspace) ManagedRoots(ctx context.Context, user hosts.User, hostID string) (roots HostManagedRoots, err error) {
+	err = w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		var rootErr error
+		roots, rootErr = managedRootsFromSFTP(client)
+		return rootErr
+	})
+	return roots, err
+}
+
+func (w *DirectFileWorkspace) checkedPathForClient(client *sftp.Client, remotePath string, strictChild bool) (string, error) {
+	if candidate, err := checkedDirectPath(remotePath, strictChild, w.Roots); err == nil {
+		return candidate, nil
+	}
+	managed, err := managedRootsFromSFTP(client)
+	if err != nil {
+		return "", err
+	}
+	return checkedDirectPath(remotePath, strictChild, append(append([]string(nil), w.Roots...), managed.Compose, managed.Applications))
 }
 
 // checkNoSymlink walks every existing component from / to the candidate.
@@ -111,11 +184,11 @@ func checkNoSymlink(client *sftp.Client, candidate string) error {
 }
 
 func (w *DirectFileWorkspace) Mkdir(ctx context.Context, user hosts.User, hostID, remotePath string) error {
-	candidate, err := w.checkedPath(remotePath, false)
-	if err != nil {
-		return err
-	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, false)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, candidate); err != nil {
 			return err
 		}
@@ -127,11 +200,14 @@ func (w *DirectFileWorkspace) Mkdir(ctx context.Context, user hosts.User, hostID
 }
 
 func (w *DirectFileWorkspace) Upload(ctx context.Context, user hosts.User, hostID, remotePath string, data []byte) error {
-	candidate, err := w.checkedPath(remotePath, true)
-	if err != nil || len(data) == 0 || len(data) > maxComposeFileSize {
+	if len(data) == 0 || len(data) > maxComposeFileSize {
 		return ErrInvalidManifest
 	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, true)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, path.Dir(candidate)); err != nil {
 			return err
 		}
@@ -171,15 +247,16 @@ func (w *DirectFileWorkspace) Upload(ctx context.Context, user hosts.User, hostI
 }
 
 func (w *DirectFileWorkspace) Remove(ctx context.Context, user hosts.User, hostID, workspace, composeFile string) error {
-	workspace, err := w.checkedPath(workspace, true)
-	if err != nil {
-		return err
-	}
-	composeFile, err = w.checkedPath(composeFile, true)
-	if err != nil || path.Dir(composeFile) != workspace {
-		return errDirectDeploymentPath
-	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		var err error
+		workspace, err = w.checkedPathForClient(client, workspace, true)
+		if err != nil {
+			return err
+		}
+		composeFile, err = w.checkedPathForClient(client, composeFile, true)
+		if err != nil || path.Dir(composeFile) != workspace {
+			return errDirectDeploymentPath
+		}
 		if err := checkNoSymlink(client, workspace); err != nil {
 			return err
 		}
@@ -191,12 +268,12 @@ func (w *DirectFileWorkspace) Remove(ctx context.Context, user hosts.User, hostI
 }
 
 func (w *DirectFileWorkspace) Exists(ctx context.Context, user hosts.User, hostID, remotePath string) (bool, error) {
-	candidate, err := w.checkedPath(remotePath, false)
-	if err != nil {
-		return false, err
-	}
 	var exists bool
-	err = w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+	err := w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, false)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, candidate); err != nil {
 			return err
 		}
@@ -214,11 +291,11 @@ func (w *DirectFileWorkspace) Exists(ctx context.Context, user hosts.User, hostI
 }
 
 func (w *DirectFileWorkspace) RemoveFile(ctx context.Context, user hosts.User, hostID, remotePath string) error {
-	candidate, err := w.checkedPath(remotePath, true)
-	if err != nil {
-		return err
-	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, true)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, path.Dir(candidate)); err != nil {
 			return err
 		}
@@ -241,11 +318,11 @@ func removeRegularFile(client *sftp.Client, candidate string) error {
 }
 
 func (w *DirectFileWorkspace) RemoveDirectory(ctx context.Context, user hosts.User, hostID, remotePath string) error {
-	candidate, err := w.checkedPath(remotePath, true)
-	if err != nil {
-		return err
-	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, true)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, path.Dir(candidate)); err != nil {
 			return err
 		}
@@ -268,11 +345,11 @@ func removeEmptyDirectory(client *sftp.Client, candidate string) error {
 }
 
 func (w *DirectFileWorkspace) RemoveTree(ctx context.Context, user hosts.User, hostID, remotePath string) error {
-	candidate, err := w.checkedPath(remotePath, true)
-	if err != nil {
-		return err
-	}
 	return w.withClient(ctx, user, hostID, func(client *sftp.Client) error {
+		candidate, err := w.checkedPathForClient(client, remotePath, true)
+		if err != nil {
+			return err
+		}
 		if err := checkNoSymlink(client, path.Dir(candidate)); err != nil {
 			return err
 		}
@@ -323,6 +400,17 @@ type RoutedFileWorkspace struct {
 	}
 	Agent  *AgentFileWorkspace
 	Direct *DirectFileWorkspace
+}
+
+func (w *RoutedFileWorkspace) ManagedRoots(ctx context.Context, user hosts.User, hostID string) (HostManagedRoots, error) {
+	selected, err := w.selectWorkspace(ctx, user, hostID)
+	if err != nil {
+		return HostManagedRoots{}, err
+	}
+	if direct, ok := selected.(*DirectFileWorkspace); ok {
+		return direct.ManagedRoots(ctx, user, hostID)
+	}
+	return HostManagedRoots{}, nil
 }
 
 func (w *RoutedFileWorkspace) selectWorkspace(ctx context.Context, user hosts.User, hostID string) (FileWorkspace, error) {

@@ -152,7 +152,7 @@ func (e *AgentExecutor) CapturePreState(ctx context.Context, user hosts.User, ho
 		return sanitizePreState(state), nil
 	case "docker-compose":
 		compose := e.composeExecutor()
-		workspace, composeFile, err := compose.workspace(manifest, taskID)
+		workspace, composeFile, err := compose.workspaceForHost(ctx, user, host, manifest, taskID)
 		if err != nil {
 			return PreState{}, err
 		}
@@ -471,7 +471,7 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 	// Health is read-only with respect to the deployment workspace. The file
 	// was created during InstallWithSteps; probing must not recreate or
 	// overwrite it without an AppliedStep.
-	composeFile, err := e.composeFile(manifest, taskID)
+	composeFile, err := e.composeFileForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
 	}
@@ -547,14 +547,14 @@ func (e *ComposeExecutor) healthProbe(ctx context.Context, user hosts.User, host
 }
 
 func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
-	composeFile, err := e.composeFile(manifest, taskID)
+	composeFile, err := e.composeFileForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
 	}
 	_, downErr := e.compose(ctx, user, host, composeFile, "compose_down", true)
 	var removeErr error
 	if e.Files != nil {
-		workspace, _, pathErr := e.workspace(manifest, taskID)
+		workspace, _, pathErr := e.workspaceForHost(ctx, user, host, manifest, taskID)
 		if pathErr != nil {
 			return pathErr
 		}
@@ -571,7 +571,7 @@ func (e *ComposeExecutor) compose(ctx context.Context, user hosts.User, host hos
 		return protocol.DockerResponse{}, ErrExecutorUnavailable
 	}
 	request := protocol.DockerRequest{Action: action, ComposeFile: composeFile, Confirm: confirm}
-	if err := e.Docker.ValidateRequest(request); err != nil {
+	if err := validateDockerRequestForHost(ctx, e.Docker, user, host, request); err != nil {
 		return protocol.DockerResponse{}, err
 	}
 	return executeDockerForHost(ctx, e.Docker, user, host, request)
@@ -635,7 +635,7 @@ func (e *ComposeExecutor) prepareComposeWithReport(ctx context.Context, user hos
 	if err != nil {
 		return "", err
 	}
-	workspace, composeFile, err := e.workspace(manifest, taskID)
+	workspace, composeFile, err := e.workspaceForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return "", err
 	}
@@ -668,6 +668,47 @@ func (e *ComposeExecutor) workspace(manifest Manifest, taskID string) (string, s
 	}
 	fileName := filepath.Base(filepath.ToSlash(strings.TrimSpace(manifest.Install.ComposeFile)))
 	return composeWorkspacePath(root, taskID, fileName)
+}
+
+func (e *ComposeExecutor) workspaceForHost(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (string, string, error) {
+	root := ""
+	if e != nil && len(e.ComposeRoots) > 0 {
+		root = e.ComposeRoots[0]
+	}
+	if strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") && e != nil && e.Files != nil {
+		if provider, ok := e.Files.(interface {
+			ManagedRoots(context.Context, hosts.User, string) (HostManagedRoots, error)
+		}); ok {
+			managed, err := provider.ManagedRoots(ctx, user, host.ID)
+			if err != nil {
+				return "", "", fmt.Errorf("resolve direct host application workspace: %w", err)
+			}
+			if strings.TrimSpace(managed.Compose) != "" {
+				root = managed.Compose
+			}
+		}
+	}
+	if root == "" {
+		root = coreDocker.DefaultComposeRoots[0]
+	}
+	fileName := filepath.Base(filepath.ToSlash(strings.TrimSpace(manifest.Install.ComposeFile)))
+	return composeWorkspacePath(root, taskID, fileName)
+}
+
+func (e *ComposeExecutor) composeFileForHost(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (string, error) {
+	_, composeFile, err := e.workspaceForHost(ctx, user, host, manifest, taskID)
+	return composeFile, err
+}
+
+func validateDockerRequestForHost(ctx context.Context, docker interface {
+	ValidateRequest(protocol.DockerRequest) error
+}, user hosts.User, host hosts.Host, request protocol.DockerRequest) error {
+	if validator, ok := docker.(interface {
+		ValidateRequestForHost(context.Context, hosts.User, string, protocol.DockerRequest) error
+	}); ok {
+		return validator.ValidateRequestForHost(ctx, user, host.ID, request)
+	}
+	return docker.ValidateRequest(request)
 }
 
 func (e *ComposeExecutor) composeFile(manifest Manifest, taskID string) (string, error) {

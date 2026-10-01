@@ -73,6 +73,34 @@ func TestControllerAllowsUnknownOSForDirectSSHHost(t *testing.T) {
 	}
 }
 
+func TestControllerValidatesDirectComposeAgainstAuthenticatedHomeRoot(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct", Name: "Direct", ConnectionMode: "direct", OS: "linux", Enabled: true})
+	resolver := hosts.NewAccessResolver(repository, nil)
+	controller := &Controller{
+		Hosts:        resolver,
+		ComposeRoots: []string{"/opt/server-panel/compose"},
+		ComposeRootResolver: func(_ context.Context, _ hosts.User, hostID string) (string, error) {
+			if hostID != "direct" {
+				t.Fatalf("resolver received unexpected host %q", hostID)
+			}
+			return "/home/ubuntu/.local/share/server-panel/compose", nil
+		},
+	}
+	user := hosts.User{ID: "admin", Role: "admin"}
+	request := protocol.DockerRequest{Action: "compose_up", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/deployments/task/compose.yaml", Confirm: true}
+	if err := controller.ValidateRequestForHost(context.Background(), user, "direct", request); err != nil {
+		t.Fatalf("authenticated home compose path rejected: %v", err)
+	}
+	request.ComposeFile = "/home/ubuntu/.local/share/server-panel/compose/../.ssh/authorized_keys"
+	if err := controller.ValidateRequestForHost(context.Background(), user, "direct", request); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("traversal compose path error = %v, want ErrInvalid", err)
+	}
+	request.ComposeFile = "/home/ubuntu/.ssh/authorized_keys"
+	if err := controller.ValidateRequestForHost(context.Background(), user, "direct", request); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("outside managed root error = %v, want ErrInvalid", err)
+	}
+}
+
 func TestControllerRejectsDockerTaskWhenAccessModeDrifts(t *testing.T) {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "direct", Name: "Direct", ConnectionMode: "direct", OS: "linux", Enabled: true})
 	resolver := hosts.NewAccessResolver(repository, nil)
