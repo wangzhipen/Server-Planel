@@ -53,7 +53,8 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, user hosts.User, h
 	if err = yaml.Unmarshal(data, &document); err != nil || len(document.Services) == 0 {
 		return nil, ErrInvalidTemplate
 	}
-	if strings.TrimSpace(document.Version) == "" {
+	brokerManaged := brokerManagedInstance(instance)
+	if !brokerManaged && strings.TrimSpace(document.Version) == "" {
 		document.Version = "3.3"
 	}
 	serviceName := composeServiceName(instance.TemplateID)
@@ -85,19 +86,38 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, user hosts.User, h
 	// top-level `name` key. The project remains represented by the trusted
 	// instance metadata and labels; the CLI derives its project name from the
 	// task workspace directory, so the file stays valid across Compose v1/v2.
-	if service.Labels == nil {
-		service.Labels = map[string]string{}
+	if brokerManaged {
+		// The privileged broker owns project labels and rejects arbitrary labels
+		// and legacy Compose top-level fields. It injects ownership labels only
+		// after validating this reduced service document.
+		service.Labels = nil
+	} else {
+		if service.Labels == nil {
+			service.Labels = map[string]string{}
+		}
+		service.Labels["com.serverpanel.managed-by"] = "server-panel"
+		service.Labels["com.serverpanel.app-instance-id"] = instance.ID
+		service.Labels["com.serverpanel.template-id"] = instance.TemplateID
+		service.Labels["com.serverpanel.template-version"] = instance.TemplateVersion
 	}
-	service.Labels["com.serverpanel.managed-by"] = "server-panel"
-	service.Labels["com.serverpanel.app-instance-id"] = instance.ID
-	service.Labels["com.serverpanel.template-id"] = instance.TemplateID
-	service.Labels["com.serverpanel.template-version"] = instance.TemplateVersion
 	document.Services[serviceName] = service
 	rendered, err := yaml.Marshal(document)
 	if err != nil || len(rendered) == 0 || len(rendered) > 256<<10 {
 		return nil, ErrInvalidTemplate
 	}
 	return rendered, nil
+}
+
+func brokerManagedInstance(instance AppInstance) bool {
+	if len(instance.Volumes) == 0 {
+		return false
+	}
+	for _, volume := range instance.Volumes {
+		if volume.StorageMode != VolumeStorageBrokerProject {
+			return false
+		}
+	}
+	return true
 }
 
 // ComposeHealthProbes uses the instance's accepted host-port binding so a

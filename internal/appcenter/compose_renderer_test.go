@@ -155,6 +155,9 @@ func TestComposeRendererPreservesBrokerProjectResourceBounds(t *testing.T) {
 			t.Fatalf("broker-managed Nginx payload omitted the bounded resource or data contract %q:\n%s", expected, rendered)
 		}
 	}
+	if strings.Contains(string(rendered), "version:") || strings.Contains(string(rendered), "labels:") {
+		t.Fatalf("broker-managed payload included fields owned or rejected by the broker:\n%s", rendered)
+	}
 }
 
 func TestComposeRendererHealthProbeUsesConfiguredHostPort(t *testing.T) {
