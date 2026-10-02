@@ -266,7 +266,11 @@ func templateVolume(template AppTemplate, name string) (VolumeSpec, bool) {
 }
 
 func replaceContainerPort(existing []string, hostPort, containerPort int, protocol string) []string {
-	value := fmt.Sprintf("%d:%d", hostPort, containerPort)
+	// Managed projects are validated by the root-owned Docker broker, which
+	// requires an explicit, approved host address. Compose's shorthand port
+	// form defaults to the same 0.0.0.0 binding, but is intentionally rejected
+	// by that strict parser.
+	value := fmt.Sprintf("0.0.0.0:%d:%d", hostPort, containerPort)
 	if protocol != "tcp" {
 		value += "/" + protocol
 	}

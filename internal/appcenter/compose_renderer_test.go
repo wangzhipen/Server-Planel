@@ -137,6 +137,7 @@ func TestComposeRendererPreservesBrokerProjectResourceBounds(t *testing.T) {
 	if _, err := instances.Create(ctx, AppInstance{
 		ID: "instance-broker-resource-bounds", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
 		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-broker-resource-bounds",
+		Ports:   []PortBinding{{Name: "http", Protocol: "tcp", ContainerPort: 80, HostPort: 38442}},
 		Volumes: []VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: VolumeStorageBrokerProject}},
 	}); err != nil {
 		t.Fatal(err)
@@ -149,7 +150,7 @@ func TestComposeRendererPreservesBrokerProjectResourceBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"cpus: 0.2", "mem_limit: 128m", "./data:/usr/share/nginx/html"} {
+	for _, expected := range []string{"cpus: 0.2", "mem_limit: 128m", "0.0.0.0:38442:80", "./data:/usr/share/nginx/html"} {
 		if !strings.Contains(string(rendered), expected) {
 			t.Fatalf("broker-managed Nginx payload omitted the bounded resource or data contract %q:\n%s", expected, rendered)
 		}

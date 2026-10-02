@@ -30,7 +30,7 @@ func TestProjectsDoNotRequireAcceptanceNamesAndRemainUserScoped(t *testing.T) {
 	if err != nil || !strings.Contains(string(canonical), "/managed/"+a+"/data") {
 		t.Fatalf("normal project: %s %v", canonical, err)
 	}
-	for _, bad := range []string{strings.Replace(safe, "busybox:1.36", "unapproved:1", 1), strings.Replace(safe, "./data", "/etc", 1), strings.Replace(safe, "43128", "22", 1), strings.Replace(safe, "    cpus: 0.1", "    cpus: 2", 1), strings.Replace(safe, "    cpus: 0.1", "    privileged: true\n    cpus: 0.1", 1), strings.Replace(safe, "    cpus: 0.1", "    network_mode: host\n    cpus: 0.1", 1), strings.Replace(safe, "/app:ro", "/proc:ro", 1)} {
+	for _, bad := range []string{strings.Replace(safe, "busybox:1.36", "unapproved:1", 1), strings.Replace(safe, "./data", "/etc", 1), strings.Replace(safe, "43128", "22", 1), strings.Replace(safe, "0.0.0.0:43128:8080", "43128:8080", 1), strings.Replace(safe, "    cpus: 0.1", "    cpus: 2", 1), strings.Replace(safe, "    cpus: 0.1", "    privileged: true\n    cpus: 0.1", 1), strings.Replace(safe, "    cpus: 0.1", "    network_mode: host\n    cpus: 0.1", 1), strings.Replace(safe, "/app:ro", "/proc:ro", 1)} {
 		if _, err := CanonicalizeProject([]byte(bad), a, "/managed/"+a, p); err == nil {
 			t.Fatal("dangerous configuration accepted")
 		}
