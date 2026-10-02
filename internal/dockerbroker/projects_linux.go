@@ -8,13 +8,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 )
 
 const projectRoot = "/var/lib/server-panel-docker-broker"
@@ -146,6 +147,28 @@ func prepareProjectData(path string) error {
 		return ErrDenied
 	}
 	return os.Chmod(path, os.ModeSticky|0777)
+}
+
+// protectedProjectDataDirectory accepts the one intentionally writable
+// directory in a managed project. Its ancestors and owner remain protected;
+// the root-owned sticky bit prevents one container identity from removing
+// another identity's files while allowing approved containers to persist data.
+func protectedProjectDataDirectory(path string) error {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return ErrDenied
+	}
+	if err := protectedProjectPath(filepath.Dir(path)); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != 0 || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeSticky == 0 || info.Mode().Perm() != 0777 {
+		return ErrDenied
+	}
+	return nil
 }
 
 func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) protocol.DockerResponse {
@@ -315,8 +338,7 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 	source := []byte(stored.Source)
 	content := []byte(stored.Canonical)
 	if r.Action == "project_read" {
-		dataInfo, dataErr := os.Lstat(dir + "/data")
-		if dataErr != nil || !dataInfo.IsDir() || dataInfo.Mode()&os.ModeSymlink != 0 || protectedProjectPath(dir+"/data") != nil {
+		if protectedProjectDataDirectory(dir+"/data") != nil {
 			return failure("Managed project data directory could not be verified")
 		}
 		actualFiles := map[string]string{}

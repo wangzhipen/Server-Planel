@@ -106,6 +106,64 @@ func TestProjectRuntimePermissionsDoNotExposeMetadata(t *testing.T) {
 	}
 }
 
+func TestProtectedProjectDataDirectoryAllowsOnlyRootOwnedStickyData(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires isolated root-owned filesystem fixture")
+	}
+	root, err := os.MkdirTemp("/root", "server-panel-project-data-check-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	project := filepath.Join(root, "sp-test-project")
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(project, "data")
+	if err := os.Mkdir(data, 01777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(data, os.ModeSticky|0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := protectedProjectDataDirectory(data); err != nil {
+		t.Fatalf("root-owned sticky project data should be readable: %v", err)
+	}
+	if err := os.Chmod(data, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := protectedProjectDataDirectory(data); err == nil {
+		t.Fatal("world-writable data without the sticky bit was accepted")
+	}
+	if err := os.Chmod(data, 01777); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(project, "linked-data")
+	if err := os.Symlink(data, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := protectedProjectDataDirectory(link); err == nil {
+		t.Fatal("symlinked data directory was accepted")
+	}
+	unsafeParent := filepath.Join(root, "unsafe-parent")
+	if err := os.Mkdir(unsafeParent, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unsafeParent, 0777); err != nil {
+		t.Fatal(err)
+	}
+	unsafeData := filepath.Join(unsafeParent, "data")
+	if err := os.Mkdir(unsafeData, 01777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(unsafeData, os.ModeSticky|0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := protectedProjectDataDirectory(unsafeData); err == nil {
+		t.Fatal("data beneath a writable ancestor was accepted")
+	}
+}
+
 func TestDeleteManagedProjectIsScopedAndRequiresNoContainers(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("requires isolated root-owned filesystem fixture")
