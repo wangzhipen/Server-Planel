@@ -62,6 +62,39 @@ INSERT INTO user_host_access VALUES ('u1','h1','2026-01-01');`)
 	}
 }
 
+func TestSQLiteSchemaUpgradePreservesLegacyCredentialsAsAdminOwned(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-credentials.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+INSERT INTO credentials VALUES ('legacy','legacy','ssh','root',NULL,'ciphertext',2,'2026-01-01','2026-01-01');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	service, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	var owner sql.NullString
+	var privateKey string
+	if err := service.Database().QueryRow(`SELECT owner_id, encrypted_private_key FROM credentials WHERE id='legacy'`).Scan(&owner, &privateKey); err != nil {
+		t.Fatal(err)
+	}
+	if owner.Valid || privateKey != "ciphertext" {
+		t.Fatalf("legacy credential changed during owner migration: owner=%#v keyPreserved=%t", owner, privateKey == "ciphertext")
+	}
+	var version int
+	if err := service.Database().QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil || version != CurrentSchemaVersion {
+		t.Fatalf("SQLite schema version=%d err=%v want=%d", version, err, CurrentSchemaVersion)
+	}
+}
+
 func TestSchemaIncludesSecretFreeAuditEvents(t *testing.T) {
 	service, err := Open(filepath.Join(t.TempDir(), "v4-panel.db"))
 	if err != nil {

@@ -91,6 +91,38 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	}
 }
 
+func TestManagedProjectRestartAndDeleteValidation(t *testing.T) {
+	base := protocol.DockerRequest{ProjectName: "user-app", Confirm: true}
+	for _, action := range []string{"project_restart", "project_delete", "project_uninstall"} {
+		request := base
+		request.Action = action
+		if err := ValidateRequest(request); err != nil {
+			t.Fatalf("confirmed %s was rejected: %v", action, err)
+		}
+		request.Confirm = false
+		if err := ValidateRequest(request); err == nil {
+			t.Fatalf("%s without confirmation was accepted", action)
+		}
+	}
+	uninstall := base
+	uninstall.Action = "project_uninstall"
+	uninstall.DeleteData = true
+	if err := ValidateRequest(uninstall); err != nil {
+		t.Fatalf("confirmed project data deletion was rejected: %v", err)
+	}
+	unsafe := uninstall
+	unsafe.Action = "project_down"
+	if err := ValidateRequest(unsafe); err == nil {
+		t.Fatal("deleteData was accepted outside project_uninstall")
+	}
+	read := base
+	read.Action = "project_exists"
+	read.Confirm = false
+	if err := ValidateRequest(read); err != nil {
+		t.Fatalf("read-only project existence probe was rejected: %v", err)
+	}
+}
+
 func TestAcceptanceCreateAllowsOnlyExactCachedMirrorImage(t *testing.T) {
 	base := protocol.DockerRequest{
 		Action: "create", Confirm: true, ContainerName: AcceptanceContainerPrefix + "fixture",

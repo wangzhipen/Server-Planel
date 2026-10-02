@@ -160,7 +160,13 @@ type VolumeBinding struct {
 	ContainerPath string `json:"containerPath"`
 	HostPath      string `json:"hostPath"`
 	Persistent    bool   `json:"persistent"`
+	// StorageMode is empty for the legacy validated host-path storage. The
+	// broker_project mode keeps application data below the root-owned managed
+	// project store and deliberately has no host path exposed to File APIs.
+	StorageMode string `json:"storageMode,omitempty"`
 }
+
+const VolumeStorageBrokerProject = "broker_project"
 
 type AppHealth struct {
 	Status    string `json:"status"`

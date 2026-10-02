@@ -386,7 +386,6 @@ export function ComposePage({
             >
               {t("compose.stop")}
             </Button>
-            {!managedProject && <>
             <Button
               variant="outline"
               disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}
@@ -394,7 +393,6 @@ export function ComposePage({
             >
               {t("compose.restart")}
             </Button>
-            </>}
             <Button
               variant="destructive"
               disabled={!hostReady || !(managedProject ? projectName : composeFile).trim() || acting || Boolean(acceptedTask.current)}

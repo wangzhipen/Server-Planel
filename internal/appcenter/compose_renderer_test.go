@@ -109,6 +109,28 @@ func TestComposeRendererAllowsOnlyTheDirectInstanceHomeDataRoot(t *testing.T) {
 	}
 }
 
+func TestComposeRendererUsesBrokerPrivateDataMountWithoutHostPath(t *testing.T) {
+	ctx := context.Background()
+	instances := NewMemoryInstanceRepository()
+	if _, err := instances.Create(ctx, AppInstance{
+		ID: "instance-broker-data", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-broker-data",
+		Volumes: []VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: VolumeStorageBrokerProject}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := coredeployment.Find("app-nginx")
+	renderer := NewComposeRenderer(NewOfficialTemplateRepository(), instances, nil)
+	rendered, err := renderer.ComposePayload(ctx, hosts.User{}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, "task-broker-data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(rendered)
+	if !strings.Contains(text, "./data:/usr/share/nginx/html") || strings.Contains(text, "/home/") || strings.Contains(text, "/opt/server-panel/apps/") {
+		t.Fatalf("broker project leaked or omitted its private data mount:\n%s", text)
+	}
+}
+
 func TestComposeRendererHealthProbeUsesConfiguredHostPort(t *testing.T) {
 	ctx := context.Background()
 	instances := NewMemoryInstanceRepository()

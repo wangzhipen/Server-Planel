@@ -2,7 +2,11 @@ package appcenter
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -48,7 +52,46 @@ func (s *appDeploymentStub) Rollback(context.Context, hosts.User, string, bool) 
 	return s.task, nil
 }
 
-type appDockerStub struct{ snapshot DockerSnapshot }
+type appDockerStub struct {
+	snapshot  DockerSnapshot
+	requests  *[]protocol.DockerRequest
+	responses map[string][]protocol.DockerResponse
+	errors    map[string][]error
+}
+
+type dockerTaskRuntimeStub struct {
+	appDockerStub
+	tasks    map[string]DockerMutationTask
+	requests []protocol.DockerRequest
+	nextTask string
+}
+
+func (s *dockerTaskRuntimeStub) SubmitDockerMutation(_ context.Context, actor hosts.User, hostID string, request protocol.DockerRequest, accepted func(DockerMutationTask) error) (DockerMutationTask, error) {
+	request.ProjectOwner = actor.ID
+	s.requests = append(s.requests, request)
+	if s.nextTask == "" {
+		s.nextTask = "docker-task-1"
+	}
+	task := DockerMutationTask{ID: s.nextTask, UserID: actor.ID, HostID: hostID, Source: "docker", Status: "queued"}
+	if accepted != nil {
+		if err := accepted(task); err != nil {
+			return task, err
+		}
+	}
+	if s.tasks == nil {
+		s.tasks = map[string]DockerMutationTask{}
+	}
+	s.tasks[task.ID] = task
+	return task, nil
+}
+
+func (s *dockerTaskRuntimeStub) GetDockerTask(_ context.Context, _ hosts.User, id string) (DockerMutationTask, error) {
+	task, ok := s.tasks[id]
+	if !ok {
+		return DockerMutationTask{}, coreapp.ErrInstanceNotFound
+	}
+	return task, nil
+}
 
 func (s appDockerStub) Snapshot(context.Context, hosts.User, string) (DockerSnapshot, error) {
 	return s.snapshot, nil
@@ -56,7 +99,27 @@ func (s appDockerStub) Snapshot(context.Context, hosts.User, string) (DockerSnap
 func (s appDockerStub) Logs(context.Context, hosts.User, string, string, int) ([]string, error) {
 	return []string{"safe log"}, nil
 }
-func (s appDockerStub) Action(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error) {
+func (s appDockerStub) Action(_ context.Context, _ hosts.User, _ string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if s.requests != nil {
+		*s.requests = append(*s.requests, request)
+	}
+	if queue := s.errors[request.Action]; len(queue) > 0 {
+		err := queue[0]
+		s.errors[request.Action] = queue[1:]
+		return protocol.DockerResponse{}, err
+	}
+	if queue := s.responses[request.Action]; len(queue) > 0 {
+		response := queue[0]
+		s.responses[request.Action] = queue[1:]
+		return response, nil
+	}
+	if request.Action == "project_policy_get" {
+		policy, _ := json.Marshal(managedProjectPolicyProbe{Images: []string{"nginx:1.27.1", "redis:7.4", "postgres:16"}, PortMin: 1024, PortMax: 60000, CPUMilli: 500, MemoryMiB: 1024})
+		return protocol.DockerResponse{Success: true, Output: string(policy)}, nil
+	}
+	if request.Action == "project_exists" {
+		return protocol.DockerResponse{Success: true, Output: `{"exists":false}`}, nil
+	}
 	return protocol.DockerResponse{Success: true}, nil
 }
 
@@ -160,7 +223,7 @@ func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
 	}
 }
 
-func TestDirectInstallUsesPerInstanceHomeDataDirectory(t *testing.T) {
+func TestDirectInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
 	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DirectConnection: true, OnlineKnown: true, Online: true}}
 	workspace := &appManagedWorkspaceStub{roots: []coredeployment.HostManagedRoots{{Compose: "/home/ubuntu/.local/share/server-panel/compose", Applications: "/home/ubuntu/.local/share/server-panel/apps"}}}
 	repository := coreapp.NewMemoryInstanceRepository()
@@ -170,15 +233,254 @@ func TestDirectInstallUsesPerInstanceHomeDataDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Direct SSH install was rejected: %v", err)
 	}
-	want := "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one/html"
-	if len(instance.Volumes) != 1 || instance.Volumes[0].HostPath != want {
-		t.Fatalf("Direct application volume=%+v, want %q", instance.Volumes, want)
+	if len(instance.Volumes) != 1 || instance.Volumes[0].StorageMode != coreapp.VolumeStorageBrokerProject || instance.Volumes[0].HostPath != "" {
+		t.Fatalf("Direct application volume must be private to the managed broker project: %+v", instance.Volumes)
 	}
-	if len(workspace.dirs) != 1 || workspace.dirs[0] != want {
-		t.Fatalf("authenticated Direct workspace did not create the owned data directory: %v", workspace.dirs)
+	if !regexp.MustCompile(`^app-[a-f0-9]{28}$`).MatchString(instance.ComposeProject) {
+		t.Fatalf("Direct app project name is not a stable broker-safe identifier: %q", instance.ComposeProject)
+	}
+	if len(workspace.dirs) != 0 {
+		t.Fatalf("broker-managed app data must not create a parallel SFTP data directory: %v", workspace.dirs)
+	}
+	manifest, ok := coredeployment.Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	payload, enabled, err := service.ManagedComposeProject(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, instance.DeploymentTaskID)
+	if err != nil || !enabled {
+		t.Fatalf("managed broker payload enabled=%v err=%v", enabled, err)
+	}
+	if payload.Name != instance.ComposeProject || !strings.Contains(string(payload.Content), "./data:/usr/share/nginx/html") || strings.Contains(string(payload.Content), "/home/") {
+		t.Fatalf("application payload did not use its stable private broker project: %+v\n%s", payload, payload.Content)
 	}
 	if _, _, err := bindingsWithManagedRoot(coreapp.AppTemplate{ID: "nginx", Ports: []coreapp.PortSpec{{Name: "http", Protocol: "tcp", ContainerPort: 80, DefaultPort: 38080, Mutable: true}}, Volumes: []coreapp.VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}}}, nil, map[string]string{"html": "/home/ubuntu/.local/share/server-panel/apps/nginx/other/html"}, "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one"); err == nil {
 		t.Fatal("Direct volume binding crossed into another instance's data directory")
+	}
+}
+
+func TestDirectBrokerUninstallDeleteDataIsOneRetryableTask(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "direct-app-delete", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("direct-app-delete"),
+		Volumes:          []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+		DeploymentTaskID: "install-task",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "delete-data-first-attempt"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{task: coredeployment.Task{ID: "install-task", Status: coredeployment.Completed}}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	_, first, err := service.Uninstall(context.Background(), actor, instance.ID, true, true, true)
+	if err != nil {
+		t.Fatalf("first uninstall submit failed: %v", err)
+	}
+	if first.TaskID != "delete-data-first-attempt" || !docker.requests[0].DeleteData {
+		t.Fatalf("delete-data intent was not attached to durable task: deployment=%+v request=%+v", first, docker.requests)
+	}
+	failed := docker.tasks[first.TaskID]
+	failed.Status, failed.Error = "failed", "Managed project data could not be removed"
+	docker.tasks[failed.ID] = failed
+	item, getErr := service.GetInstance(context.Background(), actor, instance.ID)
+	if getErr != nil || item.Status != coreapp.InstanceDegraded {
+		t.Fatalf("failed deletion task was not surfaced for retry: item=%+v err=%v", item, getErr)
+	}
+	docker.nextTask = "delete-data-retry"
+	_, retry, err := service.Uninstall(context.Background(), actor, instance.ID, true, true, true)
+	if err != nil || retry.TaskID != docker.nextTask {
+		t.Fatalf("failed data deletion could not be retried as a new task: deployment=%+v err=%v", retry, err)
+	}
+	if len(docker.requests) != 2 || docker.requests[0].Action != "project_uninstall" || docker.requests[1].Action != "project_uninstall" || !docker.requests[1].DeleteData {
+		t.Fatalf("retry did not preserve the structured idempotent uninstall request: %+v", docker.requests)
+	}
+}
+
+func TestDirectBrokerActionsUseTaskCenterAndProjectStateFollowsTask(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "direct-action-task", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceStopped, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("direct-action-task"),
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "project-start-task"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+
+	accepted, deployment, err := service.Action(context.Background(), actor, instance.ID, ActionInput{Action: "start", Confirm: true})
+	if err != nil {
+		t.Fatalf("Action() error=%v", err)
+	}
+	if accepted.Status != coreapp.InstanceStopped || deployment.TaskID != "project-start-task" || deployment.Status != "queued" {
+		t.Fatalf("accepted action was projected as complete: instance=%+v deployment=%+v", accepted, deployment)
+	}
+	if len(docker.requests) != 1 || docker.requests[0].Action != "project_up" || docker.requests[0].ProjectOwner != actor.ID {
+		t.Fatalf("expected one owner-scoped task submission, got %+v", docker.requests)
+	}
+	if _, _, err = service.Action(context.Background(), actor, instance.ID, ActionInput{Action: "restart", Confirm: true}); !errors.Is(err, coreapp.ErrConflict) {
+		t.Fatalf("second action while task is queued should conflict, got %v", err)
+	}
+	if len(docker.requests) != 1 {
+		t.Fatalf("conflicting operation submitted a second mutation: %+v", docker.requests)
+	}
+
+	completed := docker.tasks[deployment.TaskID]
+	completed.Status = "success"
+	docker.tasks[deployment.TaskID] = completed
+	projected, err := service.GetInstance(context.Background(), actor, instance.ID)
+	if err != nil || projected.Status != coreapp.InstanceRunning {
+		t.Fatalf("successful Task Center completion was not reconciled: instance=%+v err=%v", projected, err)
+	}
+	history, err := repository.ListDeployments(context.Background(), instance.ID)
+	if err != nil || len(history) != 1 || history[0].Status != "success" {
+		t.Fatalf("deployment projection did not follow authoritative task: history=%+v err=%v", history, err)
+	}
+}
+
+func TestDirectBrokerActionFailureCannotProjectRunning(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "direct-action-failed", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceStopped, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("direct-action-failed"),
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "project-start-failed"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	if _, deployment, submitErr := service.Action(context.Background(), actor, instance.ID, ActionInput{Action: "start", Confirm: true}); submitErr != nil || deployment.TaskID == "" {
+		t.Fatalf("accepted mutation task=%+v err=%v", deployment, submitErr)
+	}
+	failed := docker.tasks["project-start-failed"]
+	failed.Status, failed.Error = "failed", "Docker verification failed"
+	docker.tasks[failed.ID] = failed
+	projected, err := service.GetInstance(context.Background(), actor, instance.ID)
+	if err != nil || projected.Status != coreapp.InstanceDegraded || projected.Health.Status != "unhealthy" {
+		t.Fatalf("failed task was reported as running: instance=%+v err=%v", projected, err)
+	}
+}
+
+func TestManagedApplicationUninstallUsesTaskCenterAndWaitsForVerifiedTask(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "managed-app-uninstall", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("managed-app-uninstall"),
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "app-uninstall-task"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+
+	accepted, deployment, err := service.Uninstall(context.Background(), actor, instance.ID, true, true, true)
+	if err != nil {
+		t.Fatalf("Uninstall() error=%v", err)
+	}
+	if accepted.Status != coreapp.InstanceUninstalling || deployment.Operation != "uninstall_delete_data" || deployment.TaskID != "app-uninstall-task" || deployment.Status != "queued" {
+		t.Fatalf("uninstall was not represented by one pending task: item=%+v deployment=%+v", accepted, deployment)
+	}
+	if len(docker.requests) != 1 || docker.requests[0].Action != "project_uninstall" || !docker.requests[0].DeleteData || docker.requests[0].ProjectOwner != actor.ID {
+		t.Fatalf("uninstall did not submit the owner-scoped structured task: %+v", docker.requests)
+	}
+	if _, _, err = service.Uninstall(context.Background(), actor, instance.ID, true, true, true); !errors.Is(err, coreapp.ErrConflict) {
+		t.Fatalf("duplicate uninstall should be blocked while task is active, got %v", err)
+	}
+
+	task := docker.tasks[deployment.TaskID]
+	task.Status = "success"
+	docker.tasks[task.ID] = task
+	removed, err := service.GetInstance(context.Background(), actor, instance.ID)
+	if err != nil || removed.Status != coreapp.InstanceRemoved || removed.Health.Reason != "应用与受管数据已删除并核验" {
+		t.Fatalf("verified Task Center success was not reconciled to removed: item=%+v err=%v", removed, err)
+	}
+	history, err := repository.ListDeployments(context.Background(), instance.ID)
+	if err != nil || len(history) != 1 || history[0].Status != "success" {
+		t.Fatalf("uninstall history did not follow Task Center: history=%+v err=%v", history, err)
+	}
+}
+
+func TestManagedApplicationUninstallFailureRemainsRetryable(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "managed-app-uninstall-failed", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("managed-app-uninstall-failed"),
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "app-uninstall-failed-task"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	_, deployment, err := service.Uninstall(context.Background(), actor, instance.ID, true, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := docker.tasks[deployment.TaskID]
+	task.Status, task.Error = "failed", "Docker state verification failed"
+	docker.tasks[task.ID] = task
+	degraded, err := service.GetInstance(context.Background(), actor, instance.ID)
+	if err != nil || degraded.Status != coreapp.InstanceDegraded {
+		t.Fatalf("failed uninstall task was projected as success: item=%+v err=%v", degraded, err)
+	}
+	docker.nextTask = "app-uninstall-retry-task"
+	if _, _, err = service.Uninstall(context.Background(), actor, instance.ID, true, false, false); err != nil {
+		t.Fatalf("terminal failed uninstall should be manually retryable: %v", err)
+	}
+	if len(docker.requests) != 2 {
+		t.Fatalf("retry did not create a new explicit uninstall task: %+v", docker.requests)
+	}
+}
+
+func TestComposeApplicationActionAlsoUsesTaskCenter(t *testing.T) {
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
+		ID: "compose-action-task", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "agent-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/app/compose.yaml",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{nextTask: "compose-restart-task"}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "agent-host", Enabled: true}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	accepted, deployment, err := service.Action(context.Background(), actor, instance.ID, ActionInput{Action: "restart", Confirm: true})
+	if err != nil || deployment.TaskID != "compose-restart-task" || deployment.Status != "queued" || accepted.Status != coreapp.InstanceRunning {
+		t.Fatalf("Compose action was not durably accepted: instance=%+v deployment=%+v err=%v", accepted, deployment, err)
+	}
+	if len(docker.requests) != 1 || docker.requests[0].Action != "compose_restart" || docker.requests[0].ComposeFile != instance.ComposeFile {
+		t.Fatalf("Compose restart bypassed the shared task executor: %+v", docker.requests)
+	}
+}
+
+func TestOlderAppActionTaskDoesNotOverrideNewerLifecycle(t *testing.T) {
+	ctx := context.Background()
+	repository := coreapp.NewMemoryInstanceRepository()
+	item, err := repository.Create(ctx, coreapp.AppInstance{
+		ID: "compose-newer-lifecycle", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "agent-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/app/compose.yaml",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: item.ID, TaskID: "old-action", Operation: "restart", Status: "success", CreatedAt: "2026-09-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: item.ID, TaskID: "new-upgrade", Operation: "upgrade", Status: "running", CreatedAt: "2026-10-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	docker := &dockerTaskRuntimeStub{tasks: map[string]DockerMutationTask{"old-action": {ID: "old-action", UserID: "admin", HostID: "agent-host", Source: "docker", Status: "success"}}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "agent-host", Enabled: true}}, &appDeploymentStub{}, docker, nil)
+	updated, err := service.syncDockerActionTask(ctx, hosts.User{ID: "admin", Role: "admin"}, item)
+	if err != nil || updated.Status != coreapp.InstanceRunning {
+		t.Fatalf("stale action task overwrote newer app lifecycle: instance=%+v err=%v", updated, err)
 	}
 }
 

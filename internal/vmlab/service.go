@@ -30,6 +30,7 @@ type Service struct {
 	Audit       audit.Recorder
 	Credentials interface {
 		Resolve(string) (credentials.Secret, error)
+		ResolveForUser(string, string, string) (credentials.Secret, error)
 		EncryptSecret(string) (string, error)
 		DecryptSecret(string) (string, error)
 	}
@@ -271,10 +272,7 @@ func (s *Service) StartCreate(ctx context.Context, actor hosts.User, request Cre
 	if s == nil || s.Repository == nil || s.Tasks == nil || s.Executor == nil || s.Images == nil || s.initErr != nil || strings.TrimSpace(actor.ID) == "" {
 		return taskcenter.Task{}, Instance{}, ErrUnavailable
 	}
-	// Credentials are currently admin-managed and have no per-user ownership
-	// column. Keep VM creation admin-only until user-owned credential scoping is
-	// available instead of allowing a caller to borrow another user's secret.
-	if actor.Role != "admin" {
+	if actor.Role != "admin" && actor.Role != "member" {
 		return taskcenter.Task{}, Instance{}, hosts.ErrDenied
 	}
 	request.UserID = actor.ID
@@ -302,7 +300,7 @@ func (s *Service) StartCreate(ctx context.Context, actor hosts.User, request Cre
 	if s.Credentials == nil || s.HostManager == nil || s.HostGrants == nil || s.GuestVerifier == nil {
 		return taskcenter.Task{}, Instance{}, ErrUnavailable
 	}
-	secret, err := s.Credentials.Resolve(request.CredentialID)
+	secret, err := s.Credentials.ResolveForUser(request.CredentialID, actor.ID, actor.Role)
 	if err != nil || secret.PrivateKey == "" || secret.Username != request.Username {
 		return taskcenter.Task{}, Instance{}, ErrCredentialNotUsable
 	}
@@ -442,7 +440,7 @@ func (s *Service) StartPowerOperation(ctx context.Context, actor hosts.User, ins
 		if s.Credentials == nil {
 			return taskcenter.Task{}, Instance{}, ErrCredentialNotUsable
 		}
-		secret, resolveErr := s.Credentials.Resolve(instance.CredentialID)
+		secret, resolveErr := s.Credentials.ResolveForUser(instance.CredentialID, instance.UserID, actor.Role)
 		if resolveErr != nil || secret.Username != instance.Username || secret.PrivateKey == "" {
 			return taskcenter.Task{}, Instance{}, ErrCredentialNotUsable
 		}
@@ -531,7 +529,7 @@ func (s *Service) ReconcilePowerOperation(ctx context.Context, actor hosts.User,
 		outcome = PowerStopped
 	case strings.EqualFold(actual.State, "running"):
 		if s.Credentials != nil && s.GuestVerifier != nil {
-			secret, credentialErr := s.Credentials.Resolve(instance.CredentialID)
+			secret, credentialErr := s.Credentials.ResolveForUser(instance.CredentialID, instance.UserID, actor.Role)
 			if credentialErr == nil && secret.Username == instance.Username && secret.PrivateKey != "" {
 				verifyCtx, verifyCancel := context.WithTimeout(ctx, 8*time.Second)
 				verifyErr := s.GuestVerifier.VerifyGuest(verifyCtx, instance.IPv4, 22, instance.Username, secret.PrivateKey)

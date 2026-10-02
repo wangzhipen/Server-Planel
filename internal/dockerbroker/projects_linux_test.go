@@ -3,6 +3,8 @@
 package dockerbroker
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +103,85 @@ func TestProjectRuntimePermissionsDoNotExposeMetadata(t *testing.T) {
 	}
 	if err := prepareProjectData(link); err == nil {
 		t.Fatal("symlink data accepted")
+	}
+}
+
+func TestDeleteManagedProjectIsScopedAndRequiresNoContainers(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires isolated root-owned filesystem fixture")
+	}
+	root, err := os.MkdirTemp("/root", "server-panel-project-delete-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	name, err := ProjectRuntimeName("user-1", "my-site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, name)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "data"), 01777); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "project.json"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	busy := &fakeRunner{output: map[string]string{"ps -aq --filter label=com.docker.compose.project=" + name: "container-id"}}
+	if err := deleteManagedProject(context.Background(), root, name, busy); err == nil {
+		t.Fatal("project with containers was deleted")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "project.json")); err != nil {
+		t.Fatal("refused deletion changed project data", err)
+	}
+
+	failedProbe := &fakeRunner{err: map[string]error{"ps -aq --filter label=com.docker.compose.project=" + name: errors.New("docker unavailable")}}
+	if err := deleteManagedProject(context.Background(), root, name, failedProbe); err == nil {
+		t.Fatal("project deleted when container state could not be verified")
+	}
+
+	empty := &fakeRunner{output: map[string]string{"ps -aq --filter label=com.docker.compose.project=" + name: ""}}
+	if err := deleteManagedProject(context.Background(), root, name, empty); err != nil {
+		t.Fatalf("safe project deletion failed: %v", err)
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("managed project still exists after deletion: %v", err)
+	}
+	if err := deleteManagedProject(context.Background(), root, name, empty); err != nil {
+		t.Fatalf("idempotent retry failed: %v", err)
+	}
+}
+
+func TestDeleteManagedProjectRejectsSymlinkedProjectRoot(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("requires isolated root-owned filesystem fixture")
+	}
+	root, err := os.MkdirTemp("/root", "server-panel-project-delete-link-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	name, _ := ProjectRuntimeName("user-1", "my-site")
+	target := filepath.Join(root, "outside")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "keep.txt"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+		t.Fatal(err)
+	}
+	runner := &fakeRunner{}
+	if err := deleteManagedProject(context.Background(), root, name, runner); err == nil {
+		t.Fatal("symlinked project directory was accepted")
+	}
+	if len(runner.calls) != 0 {
+		t.Fatal("docker was queried before storage identity was proven")
+	}
+	if _, err := os.Stat(filepath.Join(target, "keep.txt")); err != nil {
+		t.Fatal("symlink target was modified", err)
 	}
 }

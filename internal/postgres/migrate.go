@@ -66,7 +66,7 @@ var CoreTableOrder = []string{
 
 var migrationColumns = map[string][]string{
 	"users":                         {"id", "username", "role", "password_salt", "password_hash", "enabled", "status", "deleted_at", "password_reset_required", "password_reset_expires_at", "last_login_at", "created_at", "updated_at"},
-	"credentials":                   {"id", "name", "type", "username", "encrypted_password", "encrypted_private_key", "encryption_version", "created_at", "updated_at"},
+	"credentials":                   {"id", "name", "type", "username", "encrypted_password", "encrypted_private_key", "encryption_version", "owner_id", "created_at", "updated_at"},
 	"hosts":                         {"id", "name", "address", "ssh_port", "rdp_port", "os", "environment", "monitor_type", "connection_mode", "credential_id", "enabled", "migration_source_id", "created_at", "updated_at"},
 	"host_groups":                   {"id", "name", "description", "created_at", "updated_at"},
 	"host_group_bindings":           {"host_id", "group_id", "updated_at"},

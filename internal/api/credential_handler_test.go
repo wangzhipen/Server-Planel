@@ -20,9 +20,9 @@ func (s credentialReferenceStub) CredentialUsage(string) (int, error) { return s
 
 func (credentialReaderStub) Public() ([]credentials.Public, error) {
 	return []credentials.Public{{
-		ID:          "database-prod",
-		Username:    "db-admin",
-		HasPassword: true,
+		ID:            "database-prod",
+		Username:      "db-admin",
+		HasPassword:   true,
 		HasPrivateKey: true,
 	}}, nil
 }
@@ -30,7 +30,12 @@ func (credentialReaderStub) Public() ([]credentials.Public, error) {
 func TestCredentialHandlerReturnsMetadataWithoutSecrets(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
-	RegisterCredentialRoutes(engine.Group("/api/v8"), NewCredentialHandler(credentialReaderStub{}))
+	group := engine.Group("/api/v8")
+	group.Use(func(c *gin.Context) {
+		c.Set("server.panel.principal", server.Principal{ID: "admin-1", Role: "admin"})
+		c.Next()
+	})
+	RegisterCredentialRoutes(group, NewCredentialHandler(credentialReaderStub{}))
 	record := httptest.NewRecorder()
 	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/credentials", nil))
 	body := record.Body.String()
@@ -112,12 +117,20 @@ func TestCredentialHandlerStoresAndDeletesSecretsOnlyForAdmin(t *testing.T) {
 	}
 }
 
-func TestCredentialHandlerRejectsMemberWrites(t *testing.T) {
+func TestCredentialHandlerMemberCanCreateOwnedCredentialWithoutSeeingOtherUsers(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	resolver, err := credentials.NewResolver(
 		credentials.NewMemoryRepository(),
 		base64.StdEncoding.EncodeToString(make([]byte, 32)),
 	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminCredential, err := resolver.Store("global", "root", "", "admin-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCredential, err := resolver.StoreOwned("member-2", "other", "ubuntu", "", "other-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,11 +142,34 @@ func TestCredentialHandlerRejectsMemberWrites(t *testing.T) {
 	})
 	RegisterCredentialRoutes(group, NewCredentialHandler(resolver, resolver))
 	record := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/v8/credentials", strings.NewReader(`{"username":"root","password":"secret"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/v8/credentials", strings.NewReader(`{"username":"ubuntu","privateKey":"member-private-key"}`))
 	request.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(record, request)
-	if record.Code != http.StatusForbidden || !strings.Contains(record.Body.String(), "admin access required") {
-		t.Fatalf("member credential write response=%d %s", record.Code, record.Body.String())
+	if record.Code != http.StatusCreated || strings.Contains(record.Body.String(), "member-private-key") {
+		t.Fatalf("member credential create response=%d %s", record.Code, record.Body.String())
+	}
+	items, err := resolver.PublicFor("member-1", "member")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("member owned credentials=%#v err=%v", items, err)
+	}
+	secret, err := resolver.ResolveForUser(items[0].ID, "member-1", "member")
+	if err != nil || secret.PrivateKey != "member-private-key" {
+		t.Fatalf("member secret was not privately persisted: %#v err=%v", secret, err)
+	}
+	record = httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodGet, "/api/v8/credentials", nil))
+	if record.Code != http.StatusOK || strings.Contains(record.Body.String(), "global") || strings.Contains(record.Body.String(), otherCredential.ID) || !strings.Contains(record.Body.String(), items[0].ID) {
+		t.Fatalf("member credential list leaked another owner: %d %s", record.Code, record.Body.String())
+	}
+	record = httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodDelete, "/api/v8/credentials/"+adminCredential.ID, nil))
+	if record.Code != http.StatusNotFound {
+		t.Fatalf("member delete of global credential status=%d body=%s", record.Code, record.Body.String())
+	}
+	record = httptest.NewRecorder()
+	engine.ServeHTTP(record, httptest.NewRequest(http.MethodDelete, "/api/v8/credentials/"+otherCredential.ID, nil))
+	if record.Code != http.StatusNotFound {
+		t.Fatalf("member delete of another user's credential status=%d body=%s", record.Code, record.Body.String())
 	}
 }
 

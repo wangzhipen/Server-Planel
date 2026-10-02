@@ -5,6 +5,9 @@ package appcenter
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -50,6 +53,18 @@ type DockerRuntime interface {
 	Snapshot(context.Context, hosts.User, string) (DockerSnapshot, error)
 	Logs(context.Context, hosts.User, string, string, int) ([]string, error)
 	Action(context.Context, hosts.User, string, protocol.DockerRequest) (protocol.DockerResponse, error)
+}
+
+// DockerMutationTask is the minimal Task Center projection required by
+// Application Center. Task Center remains authoritative; AppDeployment only
+// stores the task identity so the application page can link to that lifecycle.
+type DockerMutationTask struct {
+	ID, UserID, HostID, Source, Status, Error string
+}
+
+type DockerTaskRuntime interface {
+	SubmitDockerMutation(context.Context, hosts.User, string, protocol.DockerRequest, func(DockerMutationTask) error) (DockerMutationTask, error)
+	GetDockerTask(context.Context, hosts.User, string) (DockerMutationTask, error)
 }
 
 // DataRemover is deliberately narrower than the general file manager. It is
@@ -144,7 +159,18 @@ func (s *Service) ComposePayload(ctx context.Context, user hosts.User, host host
 		return nil, coreapp.ErrUnsupported
 	}
 	renderer := coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault)
-	renderer.ManagedApplicationRoot = s.managedApplicationRoot
+	renderer.ManagedApplicationRoot = func(ctx context.Context, actor hosts.User, host hosts.Host, templateID, instanceID string) (string, error) {
+		if s.Instances != nil {
+			instance, err := s.Instances.Get(ctx, instanceID)
+			if err != nil {
+				return "", err
+			}
+			if isBrokerManagedProject(instance) {
+				return "", nil
+			}
+		}
+		return s.managedApplicationRoot(ctx, actor, host, templateID, instanceID)
+	}
 	return renderer.ComposePayload(ctx, user, host, manifest, taskID)
 }
 
@@ -183,6 +209,89 @@ func (s *Service) managedApplicationRoot(ctx context.Context, actor hosts.User, 
 	return instanceRoot, nil
 }
 
+type managedProjectPolicyProbe struct {
+	Images    []string `json:"images"`
+	PortMin   int      `json:"portMin"`
+	PortMax   int      `json:"portMax"`
+	CPUMilli  int      `json:"cpuMilli"`
+	MemoryMiB int      `json:"memoryMiB"`
+}
+
+// managedProjectPolicy is a read-only capability probe. A successful Docker
+// status alone is insufficient: the Direct host must expose the structured,
+// root-owned project channel before App Center relies on its private storage.
+func (s *Service) managedProjectPolicy(ctx context.Context, actor hosts.User, hostID string) (managedProjectPolicyProbe, bool) {
+	if s == nil || s.Docker == nil {
+		return managedProjectPolicyProbe{}, false
+	}
+	response, err := s.Docker.Action(ctx, actor, hostID, protocol.DockerRequest{Action: "project_policy_get"})
+	if err != nil || !response.Success {
+		return managedProjectPolicyProbe{}, false
+	}
+	var policy managedProjectPolicyProbe
+	if json.Unmarshal([]byte(response.Output), &policy) != nil || len(policy.Images) == 0 || policy.PortMin < 1024 || policy.PortMax > 65535 || policy.PortMin > policy.PortMax || policy.CPUMilli < 50 || policy.MemoryMiB < 32 {
+		return managedProjectPolicyProbe{}, false
+	}
+	return policy, true
+}
+
+func appTemplateImage(template coreapp.AppTemplate) string {
+	switch template.ID {
+	case "nginx":
+		return "nginx:" + template.CurrentVersion().Version
+	case "redis":
+		return "redis:" + template.CurrentVersion().Version
+	case "postgresql":
+		return "postgres:" + template.CurrentVersion().Version
+	default:
+		return ""
+	}
+}
+
+func brokerProjectName(instanceID string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(instanceID)))
+	return "app-" + hex.EncodeToString(sum[:])[:28]
+}
+
+func isBrokerManagedProject(item coreapp.AppInstance) bool {
+	if !regexp.MustCompile(`^app-[a-f0-9]{28}$`).MatchString(strings.TrimSpace(item.ComposeProject)) || strings.TrimSpace(item.ComposeFile) != "" || len(item.Volumes) == 0 {
+		return false
+	}
+	for _, volume := range item.Volumes {
+		if volume.StorageMode != coreapp.VolumeStorageBrokerProject || strings.TrimSpace(volume.HostPath) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// ManagedComposeProject supplies the Application Center's trusted Compose
+// payload directly to the root-owned broker. The broker, not SSH/SFTP, owns
+// the Compose document and persistent data directory for these instances.
+func (s *Service) ManagedComposeProject(ctx context.Context, actor hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) (coredeployment.ManagedComposeProject, bool, error) {
+	if s == nil || s.Instances == nil || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") || manifest.Install.Mode != "docker-compose" {
+		return coredeployment.ManagedComposeProject{}, false, nil
+	}
+	instance, err := s.Instances.FindByDeploymentTask(ctx, taskID)
+	if err != nil {
+		return coredeployment.ManagedComposeProject{}, false, err
+	}
+	if instance.HostID != host.ID || instance.Status == coreapp.InstanceRemoved {
+		return coredeployment.ManagedComposeProject{}, false, coreapp.ErrConflict
+	}
+	if !isBrokerManagedProject(instance) {
+		return coredeployment.ManagedComposeProject{}, false, nil
+	}
+	content, err := s.ComposePayload(ctx, actor, host, manifest, taskID)
+	if err != nil {
+		return coredeployment.ManagedComposeProject{}, false, err
+	}
+	return coredeployment.ManagedComposeProject{
+		Name: instance.ComposeProject, Content: content,
+		ExpectedExisting: instance.Status != coreapp.InstanceInstalling,
+	}, true, nil
+}
+
 func (s *Service) ListTemplates(ctx context.Context, query, category string) ([]coreapp.AppTemplate, error) {
 	if s == nil || s.Templates == nil {
 		return nil, coreapp.ErrUnsupported
@@ -202,22 +311,32 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 	if err != nil {
 		return coreapp.PreflightResult{}, err
 	}
-	if _, _, err = bindings(template, requestedPorts, nil); err != nil {
-		return coreapp.PreflightResult{}, err
+	requestedPortBindings, _, bindingErr := bindings(template, requestedPorts, nil)
+	if bindingErr != nil {
+		return coreapp.PreflightResult{}, bindingErr
 	}
 	if err = s.authorize(actor, hostID); err != nil {
 		return coreapp.PreflightResult{}, err
 	}
 	result := coreapp.PreflightResult{TemplateID: template.ID, HostID: hostID, Status: "PASS", CanInstall: true, Checks: []coreapp.PreflightCheck{}, PortConflicts: []coreapp.PortConflict{}, Warnings: []string{}, Errors: []string{}}
-	if host, hostErr := s.Hosts.AuthorizeHost(actor, hostID); hostErr == nil && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
-		if workspace, ok := s.Data.(ManagedDataWorkspace); ok {
-			roots, rootErr := workspace.ManagedRoots(ctx, actor, hostID)
-			if rootErr != nil {
-				result = blocked(&result, "storage", "Direct SSH 主机的应用数据目录不可访问", "检查登录用户家目录权限和主机连接后重试")
-			} else if applicationsRoot := path.Clean(strings.TrimSpace(roots.Applications)); !path.IsAbs(applicationsRoot) || applicationsRoot == "/" {
-				result = blocked(&result, "storage", "Direct SSH 主机未提供受控应用数据目录", "使用受支持的 Direct SSH/SFTP 主机配置")
-			} else {
-				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "storage", Status: "PASS", Detail: "应用持久化数据将保存于登录用户家目录下的独立实例目录"})
+	host, hostErr := s.Hosts.AuthorizeHost(actor, hostID)
+	if hostErr == nil && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		policy, ready := s.managedProjectPolicy(ctx, actor, hostID)
+		if !ready {
+			result = blocked(&result, "managed_project", "受限 Docker 项目代理不可用", "检查目标主机的受限 broker 服务与访问授权")
+		} else {
+			image := appTemplateImage(template)
+			if image == "" || !containsFold(policy.Images, image) {
+				result = blocked(&result, "managed_project_image", "Docker 管理策略未批准此官方应用镜像", "由管理员在受限 Docker 项目策略中批准该固定版本镜像")
+			}
+			for _, binding := range requestedPortBindings {
+				if binding.HostPort < policy.PortMin || binding.HostPort > policy.PortMax {
+					result = blocked(&result, "managed_project_port", "应用端口不在受限 Docker 策略范围内", fmt.Sprintf("选择 %d 到 %d 之间未占用的端口", policy.PortMin, policy.PortMax))
+					break
+				}
+			}
+			if result.CanInstall {
+				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "managed_project", Status: "PASS", Detail: "应用将通过受限 broker 的稳定项目身份与私有数据目录部署"})
 			}
 		}
 	}
@@ -342,13 +461,31 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	managedRoot, err := s.managedApplicationRoot(ctx, actor, host, template.ID, instanceID)
-	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	brokerManaged := strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct")
+	if brokerManaged {
+		if _, ready := s.managedProjectPolicy(ctx, actor, host.ID); !ready {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+		if len(input.Volumes) > 0 {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+	}
+	managedRoot := ""
+	if !brokerManaged {
+		managedRoot, err = s.managedApplicationRoot(ctx, actor, host, template.ID, instanceID)
+		if err != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		}
 	}
 	ports, volumes, err := bindingsWithManagedRoot(template, input.Ports, input.Volumes, managedRoot)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if brokerManaged {
+		for index := range volumes {
+			volumes[index].HostPath = ""
+			volumes[index].StorageMode = coreapp.VolumeStorageBrokerProject
+		}
 	}
 	if registrar, ok := s.Instances.(coreapp.TemplateRegistrar); ok {
 		if err = registrar.RegisterTemplate(ctx, template); err != nil {
@@ -360,7 +497,11 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if name == "" {
 		name = template.Name
 	}
-	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: template.Deployment.ProjectPrefix + "-" + instanceID, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
+	composeProject := template.Deployment.ProjectPrefix + "-" + instanceID
+	if brokerManaged {
+		composeProject = brokerProjectName(instanceID)
+	}
+	instance := coreapp.AppInstance{ID: instanceID, TemplateID: template.ID, TemplateVersion: template.CurrentVersion().Version, Name: name, HostID: input.HostID, Status: coreapp.InstanceInstalling, RuntimeType: template.RuntimeType, ComposeProject: composeProject, Ports: ports, Volumes: volumes, Configuration: configuration, Health: coreapp.AppHealth{Status: "unknown"}, CreatedAt: now, UpdatedAt: now}
 	if s.Instances == nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
 	}
@@ -476,6 +617,10 @@ func (s *Service) ListInstances(ctx context.Context, actor hosts.User, hostID, s
 				return nil, err
 			}
 		}
+		item, err = s.syncDockerActionTask(ctx, actor, item)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, item)
 	}
 	return result, nil
@@ -501,6 +646,10 @@ func (s *Service) GetInstance(ctx context.Context, actor hosts.User, id string) 
 		if err != nil {
 			return coreapp.AppInstance{}, err
 		}
+	}
+	item, err = s.syncDockerActionTask(ctx, actor, item)
+	if err != nil {
+		return coreapp.AppInstance{}, err
 	}
 	return item, nil
 }
@@ -580,19 +729,96 @@ func (s *Service) Quiesce(ctx context.Context, actor hosts.User, id string) (fun
 	if item.Status != coreapp.InstanceRunning && item.Status != coreapp.InstanceDegraded {
 		return nil, coreapp.ErrConflict
 	}
-	if _, _, err = s.Action(ctx, actor, id, ActionInput{Action: "stop", Confirm: true}); err != nil {
+	stopped, err := s.runActionAndWait(ctx, actor, id, "stop")
+	if err != nil {
 		return nil, err
 	}
+	if stopped.Status != coreapp.InstanceStopped {
+		return nil, coreapp.ErrConflict
+	}
 	return func() error {
-		_, _, resumeErr := s.Action(context.Background(), actor, id, ActionInput{Action: "start", Confirm: true})
-		return resumeErr
+		resumeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		started, resumeErr := s.runActionAndWait(resumeCtx, actor, id, "start")
+		if resumeErr != nil {
+			return resumeErr
+		}
+		if started.Status != coreapp.InstanceRunning {
+			return coreapp.ErrConflict
+		}
+		return nil
 	}, nil
+}
+
+func (s *Service) runActionAndWait(ctx context.Context, actor hosts.User, id, action string) (coreapp.AppInstance, error) {
+	accepted, deployment, err := s.Action(ctx, actor, id, ActionInput{Action: action, Confirm: true})
+	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	if deployment.TaskID == "" {
+		return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
+	}
+	runtime, ok := s.Docker.(DockerTaskRuntime)
+	if !ok {
+		return coreapp.AppInstance{}, coreapp.ErrUnsupported
+	}
+	deadlineCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		task, taskErr := runtime.GetDockerTask(deadlineCtx, actor, deployment.TaskID)
+		if taskErr != nil {
+			return coreapp.AppInstance{}, taskErr
+		}
+		if task.ID != deployment.TaskID || task.UserID != actor.ID || task.HostID != accepted.HostID || task.Source != "docker" {
+			return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
+		}
+		switch task.Status {
+		case "success":
+			item, getErr := s.GetInstance(deadlineCtx, actor, id)
+			return item, getErr
+		case "failed", "cancelled", "interrupted":
+			if strings.TrimSpace(task.Error) == "" {
+				return coreapp.AppInstance{}, coreapp.ErrConflict
+			}
+			return coreapp.AppInstance{}, fmt.Errorf("application action %s: %s", action, redact(task.Error))
+		}
+		select {
+		case <-deadlineCtx.Done():
+			return coreapp.AppInstance{}, deadlineCtx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Service) Logs(ctx context.Context, actor hosts.User, id string, tail int) ([]string, error) {
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
 		return nil, err
+	}
+	if isBrokerManagedProject(item) {
+		if s.Docker == nil {
+			return nil, coreapp.ErrUnsupported
+		}
+		response, actionErr := s.Docker.Action(ctx, actor, item.HostID, protocol.DockerRequest{Action: "project_logs", ProjectName: item.ComposeProject, Tail: tail})
+		if actionErr != nil {
+			return nil, actionErr
+		}
+		if !response.Success {
+			return nil, fmt.Errorf("managed application logs failed: %s", redact(response.Error))
+		}
+		lines := strings.Split(strings.TrimRight(response.Output, "\r\n"), "\n")
+		if len(lines) == 1 && lines[0] == "" {
+			return []string{}, nil
+		}
+		if tail > 0 && len(lines) > tail {
+			lines = lines[len(lines)-tail:]
+		}
+		for index := range lines {
+			lines[index] = redact(lines[index])
+		}
+		return lines, nil
 	}
 	if item.DeploymentTaskID != "" && s.Deployment != nil {
 		logs, logErr := s.Deployment.Logs(ctx, actor, item.DeploymentTaskID)
@@ -634,34 +860,43 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, id string, input
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	if s.Docker == nil || strings.TrimSpace(item.ComposeFile) == "" {
+	if item.Status == coreapp.InstanceRemoved || item.Status == coreapp.InstanceUninstalling || item.Status == coreapp.InstanceInstalling || item.Status == coreapp.InstanceUpdating || item.Status == coreapp.InstanceRollingBack {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrConflict
+	}
+	if s.Docker == nil || (strings.TrimSpace(item.ComposeFile) == "" && !isBrokerManagedProject(item)) {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, errMissingComposeFile
 	}
-	response, err := s.Docker.Action(ctx, actor, item.HostID, protocol.DockerRequest{Action: "compose_" + action, ComposeFile: item.ComposeFile, Confirm: true})
-	if err != nil {
+	request := protocol.DockerRequest{Action: "compose_" + action, ComposeFile: item.ComposeFile, Confirm: true}
+	if isBrokerManagedProject(item) {
+		request.Action = map[string]string{"start": "project_up", "stop": "project_stop", "restart": "project_restart"}[action]
+		request.ProjectName = item.ComposeProject
+	}
+	runtime, ok := s.Docker.(DockerTaskRuntime)
+	if !ok {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+	}
+	if err = s.ensureNoActiveAppAction(ctx, actor, item, runtime); err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	if !response.Success {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("%w: %s", coreapp.ErrConflict, redact(response.Error))
+	var deployment coreapp.AppDeployment
+	task, submitErr := runtime.SubmitDockerMutation(ctx, actor, item.HostID, request, func(task DockerMutationTask) error {
+		if task.ID == "" || task.UserID != actor.ID || task.HostID != item.HostID || task.Source != "docker" || task.Status == "" {
+			return coreapp.ErrInvalidConfiguration
+		}
+		now := s.now().UTC().Format(time.RFC3339Nano)
+		deployment, err = s.Instances.AddDeployment(ctx, coreapp.AppDeployment{
+			InstanceID: item.ID, TaskID: task.ID, Operation: action, Status: task.Status,
+			ToVersion: item.TemplateVersion, CreatedAt: now, UpdatedAt: now,
+		})
+		return err
+	})
+	if submitErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, submitErr
 	}
-	if action == "start" || action == "restart" {
-		item.Status = coreapp.InstanceRunning
-	} else {
-		item.Status = coreapp.InstanceStopped
+	if task.ID == "" || task.UserID != actor.ID || task.HostID != item.HostID || task.Source != "docker" || deployment.TaskID == "" {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidConfiguration
 	}
-	item.Health = coreapp.AppHealth{Status: "unknown", Reason: "等待健康检查"}
-	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-	item, err = s.Instances.Update(ctx, item)
-	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
-	}
-	deployment := coreapp.AppDeployment{InstanceID: item.ID, Operation: action, Status: "completed", ToVersion: item.TemplateVersion, CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt}
-	deployment, err = s.Instances.AddDeployment(ctx, deployment)
-	if err != nil {
-		s.record(ctx, actor, "app."+action+".state_sync", item.ID, item.HostID, "failed")
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("application %s history sync failed: %w", action, err)
-	}
-	s.record(ctx, actor, "app."+action, item.ID, item.HostID, "success")
+	s.record(ctx, actor, "app."+action+".accepted", item.ID, item.HostID, string(task.Status))
 	return item, deployment, nil
 }
 
@@ -679,6 +914,10 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
+		return coreapp.AppInstance{}, err
+	}
+	brokerManaged := isBrokerManagedProject(item)
+	if err = s.ensureNoActiveAppAction(ctx, actor, item, nil); err != nil {
 		return coreapp.AppInstance{}, err
 	}
 	previousItem := item
@@ -718,13 +957,19 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 		nextPorts[name] = hostPort
 	}
 	nextVolumes := volumeMap(item.Volumes)
+	if brokerManaged && len(input.Volumes) > 0 {
+		return coreapp.AppInstance{}, coreapp.ErrInvalidConfiguration
+	}
 	host, err := s.Hosts.AuthorizeHost(actor, item.HostID)
 	if err != nil {
 		return coreapp.AppInstance{}, err
 	}
-	managedRoot, err := s.managedApplicationRoot(ctx, actor, host, template.ID, item.ID)
-	if err != nil {
-		return coreapp.AppInstance{}, err
+	managedRoot := ""
+	if !brokerManaged {
+		managedRoot, err = s.managedApplicationRoot(ctx, actor, host, template.ID, item.ID)
+		if err != nil {
+			return coreapp.AppInstance{}, err
+		}
 	}
 	for name, hostPath := range input.Volumes {
 		spec, ok := findTemplateVolume(template, name)
@@ -737,7 +982,14 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 		}
 		nextVolumes[name] = hostPath
 	}
-	ports, volumes, err := bindingsWithManagedRoot(template, nextPorts, nextVolumes, managedRoot)
+	var ports []coreapp.PortBinding
+	var volumes []coreapp.VolumeBinding
+	if brokerManaged {
+		ports, _, err = bindingsWithManagedRoot(template, nextPorts, nil, "")
+		volumes = append([]coreapp.VolumeBinding(nil), item.Volumes...)
+	} else {
+		ports, volumes, err = bindingsWithManagedRoot(template, nextPorts, nextVolumes, managedRoot)
+	}
 	if err != nil {
 		return coreapp.AppInstance{}, err
 	}
@@ -878,6 +1130,9 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
+	if err = s.ensureNoActiveAppAction(ctx, actor, item, nil); err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
 	template, err := s.GetTemplate(ctx, item.TemplateID)
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
@@ -947,6 +1202,9 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 	defer release()
 	item, err := s.GetInstance(ctx, actor, id)
 	if err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if err = s.ensureNoActiveAppAction(ctx, actor, item, nil); err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
 	if item.DeploymentTaskID == "" || s.Deployment == nil {
@@ -1061,12 +1319,64 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	if s.Docker == nil || item.ComposeFile == "" {
+	brokerManaged := isBrokerManagedProject(item)
+	if err = s.ensureNoActiveAppAction(ctx, actor, item, nil); err != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	}
+	if s.Docker == nil || (item.ComposeFile == "" && !brokerManaged) {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, errMissingComposeFile
 	}
-	response, err := s.Docker.Action(ctx, actor, item.HostID, protocol.DockerRequest{Action: "compose_down", ComposeFile: item.ComposeFile, Confirm: true})
-	if err != nil {
-		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+	if brokerManaged {
+		runtime, ok := s.Docker.(DockerTaskRuntime)
+		if !ok {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
+		}
+		if err = s.ensureNoActiveAppAction(ctx, actor, item, runtime); err != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		}
+		request := protocol.DockerRequest{Action: "project_uninstall", ProjectName: item.ComposeProject, DeleteData: deleteData, Confirm: true}
+		operation := "uninstall"
+		if deleteData {
+			operation = "uninstall_delete_data"
+		}
+		var deployment coreapp.AppDeployment
+		task, submitErr := runtime.SubmitDockerMutation(ctx, actor, item.HostID, request, func(task DockerMutationTask) error {
+			if task.ID == "" || task.UserID != actor.ID || task.HostID != item.HostID || task.Source != "docker" || task.Status == "" {
+				return coreapp.ErrInvalidConfiguration
+			}
+			now := s.now().UTC().Format(time.RFC3339Nano)
+			deployment, err = s.Instances.AddDeployment(ctx, coreapp.AppDeployment{
+				InstanceID: item.ID, TaskID: task.ID, Operation: operation, Status: task.Status,
+				FromVersion: item.TemplateVersion, CreatedAt: now, UpdatedAt: now,
+			})
+			if err != nil {
+				return err
+			}
+			item.Status = coreapp.InstanceUninstalling
+			reason := "容器停止任务已排队；数据将保留"
+			if deleteData {
+				reason = "容器与受管数据删除任务已排队"
+			}
+			item.Health = coreapp.AppHealth{Status: "unknown", Reason: reason}
+			item.UpdatedAt = now
+			_, err = s.Instances.Update(ctx, item)
+			return err
+		})
+		if submitErr != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, submitErr
+		}
+		if task.ID == "" || task.UserID != actor.ID || task.HostID != item.HostID || task.Source != "docker" || deployment.TaskID != task.ID {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrInvalidConfiguration
+		}
+		s.record(ctx, actor, "app.uninstall.accepted", item.ID, item.HostID, string(task.Status))
+		return item, deployment, nil
+	}
+	request := protocol.DockerRequest{Action: "compose_down", ComposeFile: item.ComposeFile, Confirm: true}
+	// Older path-based installations retain the existing synchronous cleanup
+	// flow. Newly installed managed projects use the durable task path above.
+	response, actionErr := s.Docker.Action(ctx, actor, item.HostID, request)
+	if actionErr != nil {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, actionErr
 	}
 	if !response.Success {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, fmt.Errorf("%w: %s", coreapp.ErrConflict, redact(response.Error))
@@ -1216,6 +1526,164 @@ func (s *Service) syncTask(ctx context.Context, actor hosts.User, item coreapp.A
 		}
 	}
 	return item, nil
+}
+
+func managedProjectAction(operation string) bool {
+	switch operation {
+	case "start", "stop", "restart", "uninstall", "uninstall_delete_data":
+		return true
+	default:
+		return false
+	}
+}
+
+func managedProjectTaskActive(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "queued", "running", "paused", "cancelling":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Service) latestAppAction(ctx context.Context, item coreapp.AppInstance) (coreapp.AppDeployment, bool, error) {
+	if s == nil || s.Instances == nil {
+		return coreapp.AppDeployment{}, false, nil
+	}
+	deployments, err := s.Instances.ListDeployments(ctx, item.ID)
+	if err != nil {
+		return coreapp.AppDeployment{}, false, err
+	}
+	for _, deployment := range deployments {
+		if strings.TrimSpace(deployment.TaskID) == "" {
+			continue
+		}
+		if managedProjectAction(deployment.Operation) {
+			return deployment, true, nil
+		}
+		// A newer install/upgrade/rollback lifecycle supersedes an older
+		// task-backed Docker lifecycle projection for the same instance.
+		return coreapp.AppDeployment{}, false, nil
+	}
+	return coreapp.AppDeployment{}, false, nil
+}
+
+func (s *Service) ensureNoActiveAppAction(ctx context.Context, actor hosts.User, item coreapp.AppInstance, runtime DockerTaskRuntime) error {
+	deployment, found, err := s.latestAppAction(ctx, item)
+	if err != nil || !found {
+		return err
+	}
+	if runtime == nil {
+		runtime, _ = s.Docker.(DockerTaskRuntime)
+	}
+	if runtime == nil {
+		if managedProjectTaskActive(deployment.Status) {
+			return coreapp.ErrConflict
+		}
+		return nil
+	}
+	task, err := runtime.GetDockerTask(ctx, actor, deployment.TaskID)
+	if err != nil {
+		return err
+	}
+	if task.ID != deployment.TaskID || task.HostID != item.HostID || task.Source != "docker" {
+		return coreapp.ErrInvalidConfiguration
+	}
+	if managedProjectTaskActive(task.Status) {
+		return coreapp.ErrConflict
+	}
+	return nil
+}
+
+func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, item coreapp.AppInstance) (coreapp.AppInstance, error) {
+	runtime, ok := s.Docker.(DockerTaskRuntime)
+	if !ok {
+		return item, nil
+	}
+	if item.Status == coreapp.InstanceInstalling || item.Status == coreapp.InstanceUpdating || item.Status == coreapp.InstanceRollingBack {
+		return item, nil
+	}
+	deployment, found, err := s.latestAppAction(ctx, item)
+	if err != nil || !found {
+		return item, err
+	}
+	task, err := runtime.GetDockerTask(ctx, actor, deployment.TaskID)
+	if err != nil {
+		return item, err
+	}
+	if task.ID != deployment.TaskID || task.HostID != item.HostID || task.Source != "docker" {
+		return item, coreapp.ErrInvalidConfiguration
+	}
+	if updater, ok := s.Instances.(coreapp.DeploymentStatusUpdater); ok && (deployment.Status != task.Status || deployment.Error != task.Error) {
+		if err = updater.UpdateDeploymentStatus(ctx, item.ID, task.ID, task.Status, task.Error); err != nil && !errors.Is(err, coreapp.ErrInstanceNotFound) {
+			return item, err
+		}
+	}
+	if managedProjectTaskActive(task.Status) {
+		return item, nil
+	}
+	if !isAppActionTaskTerminal(task.Status) {
+		return item, nil
+	}
+	if task.Status == "success" {
+		expected := coreapp.InstanceStopped
+		if deployment.Operation == "start" || deployment.Operation == "restart" {
+			expected = coreapp.InstanceRunning
+		} else if strings.HasPrefix(deployment.Operation, "uninstall") {
+			expected = coreapp.InstanceRemoved
+		}
+		if deployment.Status == task.Status && item.Status == expected && item.Health.Status == "unknown" {
+			if strings.HasPrefix(deployment.Operation, "uninstall") && s.Vault != nil {
+				if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
+					return item, fmt.Errorf("application secret cleanup failed: %w", vaultErr)
+				}
+			}
+			return item, nil
+		}
+	} else if deployment.Status == task.Status && item.Status == coreapp.InstanceDegraded {
+		return item, nil
+	}
+	switch task.Status {
+	case "success":
+		if deployment.Operation == "start" || deployment.Operation == "restart" {
+			item.Status = coreapp.InstanceRunning
+		} else if strings.HasPrefix(deployment.Operation, "uninstall") {
+			item.Status = coreapp.InstanceRemoved
+			item.Health.Status = "unknown"
+			if deployment.Operation == "uninstall_delete_data" {
+				item.Health.Reason = "应用与受管数据已删除并核验"
+			} else {
+				item.Health.Reason = "应用已卸载；受管数据已保留并核验"
+			}
+		} else {
+			item.Status = coreapp.InstanceStopped
+			item.Health = coreapp.AppHealth{Status: "unknown", Reason: "等待健康检查"}
+		}
+	default:
+		item.Status = coreapp.InstanceDegraded
+		item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: "应用操作未完成；请查看对应任务详情"}
+	}
+	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+	updated, updateErr := s.Instances.Update(ctx, item)
+	if updateErr != nil {
+		return item, updateErr
+	}
+	s.record(ctx, actor, "app."+deployment.Operation+".task_sync", item.ID, item.HostID, task.Status)
+	if task.Status == "success" && strings.HasPrefix(deployment.Operation, "uninstall") && s.Vault != nil {
+		if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
+			return updated, fmt.Errorf("application secret cleanup failed: %w", vaultErr)
+		}
+	}
+	return updated, nil
+}
+
+func isAppActionTaskTerminal(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "success", "failed", "cancelled", "interrupted":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *Service) addPortConflicts(ctx context.Context, actor hosts.User, hostID string, template coreapp.AppTemplate, requested map[string]int) ([]coreapp.PortConflict, error) {

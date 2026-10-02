@@ -74,14 +74,17 @@ func ValidateProjectEnvelope(r protocol.DockerRequest) error {
 		}
 		_, err := DecodeProjectPolicy(r.BrokerPolicy)
 		return err
-	case "project_save", "project_read", "project_validate", "project_up", "project_ps", "project_logs", "project_stop", "project_down":
+	case "project_save", "project_read", "project_exists", "project_validate", "project_up", "project_ps", "project_logs", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall":
 		if _, err := ProjectRuntimeName(r.ProjectOwner, r.ProjectName); err != nil {
 			return err
 		}
 		if r.ComposeFile != "" {
 			return ErrDenied
 		}
-		if (r.Action == "project_save" || r.Action == "project_up" || r.Action == "project_stop" || r.Action == "project_down") && !r.Confirm {
+		if (r.Action == "project_save" || r.Action == "project_up" || r.Action == "project_stop" || r.Action == "project_restart" || r.Action == "project_down" || r.Action == "project_delete" || r.Action == "project_uninstall") && !r.Confirm {
+			return ErrDenied
+		}
+		if r.DeleteData && r.Action != "project_uninstall" {
 			return ErrDenied
 		}
 		if len(r.ComposeContent) > 32768 || len(r.ProjectFiles) > 16 {

@@ -114,7 +114,7 @@ func validateRequestForHost(ctx context.Context, controller Controller, actor ho
 // HTTP disconnect cannot erase their lifecycle or verification result.
 func IsTrackedMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "project_save", "project_policy_set", "project_up", "project_stop", "project_down", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_save", "project_policy_set", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
@@ -126,6 +126,13 @@ func IsTrackedMutation(action string) bool {
 // authoritative for queued/running/success/failed state; callers must not
 // infer completion merely from this accepted response.
 func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (taskcenter.Task, error) {
+	return s.SubmitMutationWithAccepted(ctx, actor, hostID, request, nil)
+}
+
+// SubmitMutationWithAccepted lets a domain service persist its projection of
+// the durable task before the worker can begin. If the callback fails, the
+// operation is marked failed and is never executed.
+func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest, accepted func(taskcenter.Task) error) (taskcenter.Task, error) {
 	if !IsTrackedMutation(request.Action) {
 		return taskcenter.Task{}, core.ErrInvalid
 	}
@@ -158,6 +165,14 @@ func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID s
 	if err != nil {
 		return taskcenter.Task{}, err
 	}
+	if accepted != nil {
+		if err = accepted(task); err != nil {
+			persistCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_, _ = s.tasks.Transition(persistCtx, task.UserID, "admin", task.ID, taskcenter.Failed, "Docker task linkage could not be persisted")
+			return task, err
+		}
+	}
 	if err = s.tasks.Run(ctx, task, func(workCtx context.Context) error {
 		return s.executeAndVerify(workCtx, actor, task, mode, request)
 	}); err != nil {
@@ -167,6 +182,49 @@ func (s *Service) SubmitMutation(ctx context.Context, actor hosts.User, hostID s
 		return taskcenter.Task{}, err
 	}
 	return task, nil
+}
+
+func (s *Service) GetTask(ctx context.Context, actor hosts.User, id string) (taskcenter.Task, error) {
+	if s == nil || s.tasks == nil {
+		return taskcenter.Task{}, core.ErrUnavailable
+	}
+	return s.tasks.Get(ctx, actor.ID, actor.Role, id)
+}
+
+// RunRetry starts an already reserved Docker retry Task through the exact same
+// executor and live-state verification path as the original mutation. This
+// prevents retries of project operations from succeeding after only a generic
+// host refresh.
+func (s *Service) RunRetry(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
+	if s == nil || s.tasks == nil || s.controller == nil || task.ID == "" || task.Source != taskcenter.SourceDocker || task.UserID != actor.ID || task.Status != taskcenter.Queued {
+		return taskcenter.Task{}, core.ErrInvalid
+	}
+	source, err := taskcenter.DecodeDockerSource(task.SourceID)
+	if err != nil || source.HostID != task.HostID || source.HostID == "" {
+		return taskcenter.Task{}, core.ErrInvalid
+	}
+	host, err := s.authorize(actor, task.HostID)
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	request := source.Request
+	request.ProjectOwner = actor.ID
+	if !IsTrackedMutation(request.Action) || validateRequestForHost(ctx, s.controller, actor, task.HostID, request) != nil {
+		return taskcenter.Task{}, core.ErrInvalid
+	}
+	mode := source.AccessMode
+	if mode == "" {
+		mode = dockerAccessMode(host)
+	}
+	if mode != "ssh" && mode != "agent" {
+		return taskcenter.Task{}, core.ErrInvalid
+	}
+	if err = s.tasks.Run(ctx, task, func(workCtx context.Context) error {
+		return s.executeAndVerify(workCtx, actor, task, mode, request)
+	}); err != nil {
+		return taskcenter.Task{}, err
+	}
+	return s.GetTask(ctx, actor, task.ID)
 }
 
 func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task taskcenter.Task, mode string, request protocol.DockerRequest) error {
@@ -201,6 +259,15 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 		switch request.Action {
 		case "project_save":
 			verifyRequest.Action = "project_read"
+		case "project_delete":
+			verifyRequest.Action = "project_exists"
+		case "project_uninstall":
+			verifyRequest.DeleteData = false
+			if request.DeleteData {
+				verifyRequest.Action = "project_exists"
+			} else {
+				verifyRequest.Action = "project_ps"
+			}
 		case "project_policy_set":
 			verifyRequest.Action = "project_policy_get"
 		default:
@@ -211,7 +278,7 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 		if err == nil && !observed.Success {
 			err = errors.New("Project state refresh failed")
 		}
-		if err == nil && (request.Action == "project_up" || request.Action == "project_stop") {
+		if err == nil && (request.Action == "project_up" || request.Action == "project_stop" || request.Action == "project_restart") {
 			read := request
 			read.Action = "project_read"
 			var configuration protocol.DockerResponse
@@ -226,6 +293,20 @@ func (s *Service) executeAndVerify(ctx context.Context, actor hosts.User, task t
 		}
 		if err == nil {
 			err = VerifyProjectMutation(request, observed.Output)
+		}
+		if err == nil && request.Action == "project_uninstall" && !request.DeleteData {
+			read := request
+			read.Action = "project_read"
+			read.DeleteData = false
+			var configuration protocol.DockerResponse
+			configuration, err = s.controller.ExecuteWithMode(ctx, actor, task.HostID, mode, read)
+			var saved struct {
+				ComposeContent string `json:"composeContent"`
+				DataRetained   bool   `json:"dataRetained"`
+			}
+			if err == nil && (!configuration.Success || json.Unmarshal([]byte(configuration.Output), &saved) != nil || saved.ComposeContent == "" || !saved.DataRetained) {
+				err = errors.New("Project data retention could not be verified")
+			}
 		}
 	}
 	if err != nil {
@@ -392,6 +473,11 @@ func dockerTaskName(request protocol.DockerRequest) string {
 		target = strings.TrimSpace(request.ImageID)
 	}
 	if target == "" {
+		if strings.HasPrefix(request.Action, "project_") {
+			target = strings.TrimSpace(request.ProjectName)
+		}
+	}
+	if target == "" {
 		return "Docker " + strings.ToLower(strings.TrimSpace(request.Action))
 	}
 	return "Docker " + strings.ToLower(strings.TrimSpace(request.Action)) + " " + target
@@ -494,7 +580,29 @@ func VerifyProjectMutation(r protocol.DockerRequest, output string) error {
 		if string(x) != string(y) {
 			return errors.New("Project policy does not match")
 		}
-	case "project_up", "project_stop", "project_down":
+	case "project_delete":
+		var state struct {
+			Exists *bool `json:"exists"`
+		}
+		if json.Unmarshal([]byte(output), &state) != nil || state.Exists == nil || *state.Exists {
+			return errors.New("Project data remains after removal")
+		}
+	case "project_uninstall":
+		var state struct {
+			Exists *bool `json:"exists"`
+		}
+		if r.DeleteData {
+			if json.Unmarshal([]byte(output), &state) != nil || state.Exists == nil || *state.Exists {
+				return errors.New("Project data remains after uninstall")
+			}
+		} else {
+			legacy := r
+			legacy.Action = "project_down"
+			if err := VerifyProjectMutation(legacy, output); err != nil {
+				return err
+			}
+		}
+	case "project_up", "project_stop", "project_restart", "project_down":
 		// Compose project names include the authenticated user's stable hash.
 		runtimeName, err := dockerbroker.ProjectRuntimeName(r.ProjectOwner, r.ProjectName)
 		if err != nil {

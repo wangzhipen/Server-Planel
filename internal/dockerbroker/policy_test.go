@@ -40,6 +40,30 @@ func TestPolicyLimitsWritesToManagedAcceptanceContainers(t *testing.T) {
 	}
 }
 
+func TestManagedProjectUninstallRequiresConfirmationAndScopesDataDeletion(t *testing.T) {
+	request := protocol.DockerRequest{Action: "project_uninstall", ProjectOwner: "user-1", ProjectName: "demo", Confirm: true, DeleteData: true}
+	if err := ValidateProjectEnvelope(request); err != nil {
+		t.Fatalf("confirmed owner-scoped uninstall was rejected: %v", err)
+	}
+	if !IsMutation(request.Action) {
+		t.Fatal("project uninstall was not classified as a mutation")
+	}
+	request.Confirm = false
+	if err := ValidateProjectEnvelope(request); err == nil {
+		t.Fatal("unconfirmed project uninstall was accepted")
+	}
+	request.Confirm = true
+	request.Action = "project_down"
+	if err := ValidateProjectEnvelope(request); err == nil {
+		t.Fatal("deleteData flag was accepted on project_down")
+	}
+	request.Action = "project_uninstall"
+	request.ProjectOwner = ""
+	if err := ValidateProjectEnvelope(request); err == nil {
+		t.Fatal("uninstall without server-owned principal was accepted")
+	}
+}
+
 func TestComposeDocumentRequiresOnlyBoundedPanelAcceptanceServices(t *testing.T) {
 	project := "server-panel-acceptance-compose-smoke"
 	safe := []byte(`version: "3.8"

@@ -120,9 +120,10 @@ func rollbackPlan(manifest Manifest, taskID string) []RollbackStep {
 	case "docker-compose":
 		steps = append(steps,
 			RollbackStep{ID: "compose-down", Type: "compose_started", Executor: "compose", Target: strings.TrimSpace(manifest.Install.ComposeFile), Action: "compose_down", Order: 1, Status: StepPending},
-			RollbackStep{ID: "compose-file", Type: "compose_created", Executor: "file", Target: strings.TrimSpace(taskID), Action: "remove_file", Order: 2, Status: StepPending},
-			RollbackStep{ID: "compose-directory", Type: "directory_created", Executor: "file", Target: strings.TrimSpace(taskID), Action: "remove_workspace", Order: 3, Status: StepPending},
-			RollbackStep{ID: "compose-prerequisite", Type: "compose_installed", Executor: "compose", Target: "docker-compose", Action: "compose_uninstall_if_new", Order: 4, Status: StepPending},
+			RollbackStep{ID: "managed-project-down", Type: "managed_project_saved", Executor: "compose", Target: strings.TrimSpace(taskID), Action: "managed_project_down", Order: 2, Status: StepPending},
+			RollbackStep{ID: "compose-file", Type: "compose_created", Executor: "file", Target: strings.TrimSpace(taskID), Action: "remove_file", Order: 3, Status: StepPending},
+			RollbackStep{ID: "compose-directory", Type: "directory_created", Executor: "file", Target: strings.TrimSpace(taskID), Action: "remove_workspace", Order: 4, Status: StepPending},
+			RollbackStep{ID: "compose-prerequisite", Type: "compose_installed", Executor: "compose", Target: "docker-compose", Action: "compose_uninstall_if_new", Order: 5, Status: StepPending},
 		)
 	}
 	return steps

@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -52,7 +53,7 @@ func (f *composeDockerFake) Execute(_ context.Context, _ hosts.User, _ string, r
 		f.composeAvailable = false
 		return protocol.DockerResponse{Success: true}, nil
 	}
-	if request.Action == "compose_ps" {
+	if request.Action == "compose_ps" || request.Action == "project_ps" {
 		output := f.composeOutput
 		if output == "" {
 			output = "Name Command State Ports\ncompose-demo_1 nginx Up 0.0.0.0:8088->80/tcp"
@@ -179,6 +180,75 @@ func (composeHealthProviderFake) ComposePayload(context.Context, hosts.User, hos
 
 func (f composeHealthProviderFake) ComposeHealthProbes(context.Context, hosts.User, hosts.Host, Manifest, string) ([]HealthProbe, error) {
 	return f.probes, nil
+}
+
+type managedProjectProviderFake struct {
+	payload ManagedComposeProject
+	probes  []HealthProbe
+}
+
+func (f managedProjectProviderFake) ComposePayload(context.Context, hosts.User, hosts.Host, Manifest, string) ([]byte, error) {
+	return nil, nil
+}
+func (f managedProjectProviderFake) ManagedComposeProject(context.Context, hosts.User, hosts.Host, Manifest, string) (ManagedComposeProject, bool, error) {
+	return f.payload, true, nil
+}
+func (f managedProjectProviderFake) ComposeHealthProbes(context.Context, hosts.User, hosts.Host, Manifest, string) ([]HealthProbe, error) {
+	return f.probes, nil
+}
+
+func TestDirectApplicationDeploymentUsesManagedBrokerProject(t *testing.T) {
+	manifest, ok := Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	project := managedProjectProviderFake{payload: ManagedComposeProject{Name: "app-0123456789abcdef0123456789ab", Content: []byte("services:\n  nginx:\n    image: nginx:1.27.1\n"), ExpectedExisting: false}}
+	docker := &composeDockerFake{composeAvailable: true, composeOutput: "Name State\nnginx Up 10 seconds"}
+	files := &composeFilesFake{}
+	executor := &AgentExecutor{Docker: docker, Files: files, ComposeRoots: []string{"/opt/server-panel/compose"}, ComposeProvider: project}
+	user := hosts.User{ID: "admin", Role: "admin"}
+	host := hosts.Host{ID: "host-direct", ConnectionMode: "direct"}
+
+	pre, err := executor.CapturePreState(context.Background(), user, host, manifest, "app-task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pre.Compose.Known || pre.Compose.Project != project.payload.Name || pre.Compose.File != "" || pre.Compose.Existed {
+		t.Fatalf("managed pre-state=%+v", pre.Compose)
+	}
+	if err = executor.Install(context.Background(), user, host, manifest, "app-task", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = executor.Health(context.Background(), user, host, manifest, "app-task", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err = executor.Rollback(context.Background(), user, host, manifest, "app-task", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(files.mkdir) != 0 || len(files.upload) != 0 || len(files.remove) != 0 {
+		t.Fatalf("managed project must not use a parallel SFTP Compose workspace: %+v", files)
+	}
+	var actions []string
+	for _, request := range docker.requests {
+		if strings.HasPrefix(request.Action, "project_") {
+			actions = append(actions, request.Action)
+			if request.ProjectName != project.payload.Name {
+				t.Fatalf("project request lost the stable instance identity: %+v", request)
+			}
+			if request.Action == "project_save" && string(request.ComposeContent) != string(project.payload.Content) {
+				t.Fatalf("broker received a different Compose payload: %+v", request)
+			}
+		}
+	}
+	want := []string{"project_save", "project_validate", "project_up", "project_ps", "project_down"}
+	if len(actions) != len(want) {
+		t.Fatalf("managed project actions=%v, want %v", actions, want)
+	}
+	for index := range want {
+		if actions[index] != want[index] {
+			t.Fatalf("managed project actions=%v, want %v", actions, want)
+		}
+	}
 }
 
 func TestDirectComposeHealthUsesConfiguredProbeAndSSHMode(t *testing.T) {

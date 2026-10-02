@@ -193,17 +193,62 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 	if !ok {
 		return failure("Structured project execution is unavailable")
 	}
-	if r.Action == "project_save" {
-		if _, err := os.Lstat(dir); err == nil {
-			output, runErr := h.runner.Run(ctx, "ps", "-aq", "--filter", "label=com.docker.compose.project="+name)
-			if runErr != nil || strings.TrimSpace(output) != "" {
-				return failure("Remove the existing project containers before updating files")
-			}
+	if r.Action == "project_exists" {
+		exists, existsErr := managedProjectExists(dir)
+		if existsErr != nil {
+			return failure("Managed project storage could not be verified")
 		}
+		data, _ := json.Marshal(map[string]bool{"exists": exists})
+		return protocol.DockerResponse{Success: true, Output: string(data)}
+	}
+	if r.Action == "project_delete" {
+		if deleteErr := deleteManagedProject(ctx, projectRoot, name, h.runner); deleteErr != nil {
+			return failure("Managed project data could not be removed")
+		}
+		return protocol.DockerResponse{Success: true, Output: `{"deleted":true}`}
+	}
+	if r.Action == "project_uninstall" && r.DeleteData {
+		exists, existsErr := managedProjectExists(dir)
+		if existsErr != nil {
+			return failure("Managed project storage could not be verified")
+		}
+		if !exists {
+			return protocol.DockerResponse{Success: true, Output: `{"exists":false}`}
+		}
+	}
+	if r.Action == "project_save" {
 		filesJSON, _ := json.Marshal(r.ProjectFiles)
 		filesHash := sha256.Sum256(filesJSON)
 		generation := "files-" + hex.EncodeToString(filesHash[:])
 		filesDir := dir + "/" + generation
+		if _, statErr := os.Lstat(dir); statErr == nil {
+			if protectedProjectPath(dir) != nil {
+				return failure("Managed project storage is unprotected")
+			}
+			storedBytes, readErr := readProjectFile(dir + "/project.json")
+			if readErr == nil {
+				var stored projectRecord
+				if json.Unmarshal(storedBytes, &stored) != nil || stored.Canonical == "" || !regexp.MustCompile(`^files-[a-f0-9]{64}$`).MatchString(stored.Generation) {
+					return failure("Existing managed project configuration is invalid")
+				}
+				output, runErr := h.runner.Run(ctx, "ps", "-aq", "--filter", "label=com.docker.compose.project="+name)
+				if runErr != nil {
+					return failure("Existing managed project containers could not be verified")
+				}
+				if strings.TrimSpace(output) != "" {
+					if requireErr := h.requireComposeOwnedContainers(ctx, runner, []byte(stored.Canonical), name); requireErr != nil {
+						return failure("Existing project contains containers outside its managed ownership")
+					}
+					if !equalProjectFiles(stored.Files, r.ProjectFiles) {
+						return failure("Stop the managed project before changing its uploaded files")
+					}
+				}
+			} else if !errors.Is(readErr, os.ErrNotExist) {
+				return failure("Existing managed project configuration could not be verified")
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return failure("Managed project storage could not be inspected")
+		}
 		canonical, err := canonicalizeProjectWithFiles([]byte(r.ComposeContent), name, dir, filesDir, p)
 		if err != nil {
 			return failure("Project configuration exceeds the approved image, resource, port or mount policy")
@@ -270,6 +315,10 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 	source := []byte(stored.Source)
 	content := []byte(stored.Canonical)
 	if r.Action == "project_read" {
+		dataInfo, dataErr := os.Lstat(dir + "/data")
+		if dataErr != nil || !dataInfo.IsDir() || dataInfo.Mode()&os.ModeSymlink != 0 || protectedProjectPath(dir+"/data") != nil {
+			return failure("Managed project data directory could not be verified")
+		}
 		actualFiles := map[string]string{}
 		if !regexp.MustCompile(`^files-[a-f0-9]{64}$`).MatchString(stored.Generation) {
 			return failure("Project file generation is invalid")
@@ -301,7 +350,7 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 	if err := h.requireComposeOwnedContainers(ctx, runner, content, name); err != nil {
 		return failure("Project contains unmanaged containers")
 	}
-	verb := map[string][]string{"project_validate": {"config", "--quiet"}, "project_ps": {"ps", "--all", "--format", "json"}, "project_logs": {"logs", "--no-color", "--tail", "100"}, "project_up": {"up", "-d"}, "project_stop": {"stop", "--timeout", "20"}, "project_down": {"down", "--timeout", "20"}}[r.Action]
+	verb := map[string][]string{"project_validate": {"config", "--quiet"}, "project_ps": {"ps", "--all", "--format", "json"}, "project_logs": {"logs", "--no-color", "--tail", "100"}, "project_up": {"up", "-d"}, "project_stop": {"stop", "--timeout", "20"}, "project_restart": {"restart", "--timeout", "20"}, "project_down": {"down", "--timeout", "20"}, "project_uninstall": {"down", "--timeout", "20"}}[r.Action]
 	if len(verb) == 0 {
 		return failure("Project action is invalid")
 	}
@@ -310,7 +359,76 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 	if err != nil {
 		return failure(safeDockerOperationFailure(r.Action, output, err))
 	}
+	if r.Action == "project_uninstall" {
+		if r.DeleteData {
+			if deleteErr := deleteManagedProject(ctx, projectRoot, name, h.runner); deleteErr != nil {
+				return failure("Managed project data could not be removed")
+			}
+			return protocol.DockerResponse{Success: true, Output: `{"exists":false}`}
+		}
+		return protocol.DockerResponse{Success: true, Output: `{"exists":true}`}
+	}
 	return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+}
+
+func managedProjectExists(dir string) (bool, error) {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return false, ErrDenied
+	}
+	if err := protectedProjectPath(dir); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func deleteManagedProject(ctx context.Context, root, name string, runner Runner) error {
+	if runner == nil || !regexp.MustCompile(`^sp-[a-f0-9]{12}-[a-z][a-z0-9-]{0,31}$`).MatchString(name) {
+		return ErrDenied
+	}
+	dir := filepath.Join(root, name)
+	if err := protectedProjectPath(root); err != nil {
+		return err
+	}
+	exists, err := managedProjectExists(dir)
+	if err != nil || !exists {
+		return err
+	}
+	containers, err := runner.Run(ctx, "ps", "-aq", "--filter", "label=com.docker.compose.project="+name)
+	if err != nil {
+		return errors.New("project container state could not be verified")
+	}
+	if strings.TrimSpace(containers) != "" {
+		return errors.New("project containers remain")
+	}
+	if err = os.RemoveAll(dir); err != nil {
+		return err
+	}
+	parent, err := os.Open(root)
+	if err != nil {
+		return err
+	}
+	syncErr := parent.Sync()
+	closeErr := parent.Close()
+	return errors.Join(syncErr, closeErr)
+}
+
+func equalProjectFiles(left, right map[string]string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for name, content := range left {
+		if right[name] != content {
+			return false
+		}
+	}
+	return true
 }
 
 type projectRecord struct {

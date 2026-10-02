@@ -17,7 +17,7 @@ func validateProjectRequest(r protocol.DockerRequest) error {
 			return ErrInvalid
 		}
 		return nil
-	case "project_save", "project_read", "project_validate", "project_up", "project_ps", "project_logs", "project_stop", "project_down":
+	case "project_save", "project_read", "project_exists", "project_validate", "project_up", "project_ps", "project_logs", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall":
 		if !projectNamePattern.MatchString(r.ProjectName) || r.ComposeFile != "" {
 			return ErrInvalid
 		}
@@ -36,7 +36,10 @@ func validateProjectRequest(r protocol.DockerRequest) error {
 				return ErrInvalid
 			}
 		}
-		if (r.Action == "project_up" || r.Action == "project_stop" || r.Action == "project_down") && !r.Confirm {
+		if (r.Action == "project_up" || r.Action == "project_stop" || r.Action == "project_restart" || r.Action == "project_down" || r.Action == "project_delete" || r.Action == "project_uninstall") && !r.Confirm {
+			return ErrInvalid
+		}
+		if r.DeleteData && r.Action != "project_uninstall" {
 			return ErrInvalid
 		}
 		return nil

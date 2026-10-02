@@ -232,6 +232,7 @@ type DockerRequest struct {
 	ComposeFile    string            `json:"composeFile,omitempty"`
 	ProjectName    string            `json:"projectName,omitempty"`
 	ProjectOwner   string            `json:"projectOwner,omitempty"`
+	DeleteData     bool              `json:"deleteData,omitempty"`
 	ComposeContent string            `json:"composeContent,omitempty"`
 	ProjectFiles   map[string]string `json:"projectFiles,omitempty"`
 	BrokerPolicy   string            `json:"brokerPolicy,omitempty"`

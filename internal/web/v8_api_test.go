@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
@@ -216,7 +218,19 @@ func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
 		hosts.Host{ID: "host-b", Name: "B", Address: "192.0.2.11", Enabled: true},
 	)
 	taskStore := &matrixTaskStore{task: taskcenter.Task{ID: "task-b", UserID: "member-b", Source: taskcenter.SourceOperations, HostID: "host-b", Name: "host-b task", Status: taskcenter.Queued}}
-	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member-a": {"host-a"}, "member-b": {"host-b"}}), HostManager: hosts.NewService(repository), TaskCenter: taskcenter.NewService(taskStore), Terminal: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), DirectFiles: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), StaticDir: filepath.Join("web", "static")}
+	credentialResolver, err := credentials.NewResolver(credentials.NewMemoryRepository(), base64.StdEncoding.EncodeToString(make([]byte, 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminCredential, err := credentialResolver.Store("admin-global", "root", "", "admin-private-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCredential, err := credentialResolver.StoreOwned("member-b", "member-b-private", "ubuntu", "", "member-b-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := Services{Auth: auth.NewService(store, time.Hour), Hosts: hosts.NewAccessResolver(repository, map[string][]string{"member-a": {"host-a"}, "member-b": {"host-b"}}), HostManager: hosts.NewService(repository), Credentials: credentialResolver, TaskCenter: taskcenter.NewService(taskStore), Terminal: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), DirectFiles: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusSwitchingProtocols) }), StaticDir: filepath.Join("web", "static")}
 	server := NewServer(services)
 	memberSession, _, err := services.Auth.Login(context.Background(), "member-a", "member-password")
 	if err != nil {
@@ -269,8 +283,22 @@ func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
 			t.Fatalf("member cross-host body entry %s status=%d", item.path, code)
 		}
 	}
-	if code := request(http.MethodPost, "/api/v8/credentials", memberSession); code != http.StatusForbidden {
-		t.Fatalf("member admin credential entry status=%d", code)
+	if code := requestBody(http.MethodPost, "/api/v8/credentials", memberSession, `{"username":"ubuntu","privateKey":"member-a-key"}`); code != http.StatusCreated {
+		t.Fatalf("member personal credential creation status=%d", code)
+	}
+	memberCredentials, err := credentialResolver.PublicFor("member-a", "member")
+	if err != nil || len(memberCredentials) != 1 {
+		t.Fatalf("member A credentials=%#v err=%v", memberCredentials, err)
+	}
+	visibleRecord := httptest.NewRecorder()
+	visibleRequest := httptest.NewRequest(http.MethodGet, "/api/v8/credentials", nil)
+	visibleRequest.AddCookie(&http.Cookie{Name: sessionCookie, Value: memberSession.Token})
+	server.ServeHTTP(visibleRecord, visibleRequest)
+	if visibleRecord.Code != http.StatusOK || strings.Contains(visibleRecord.Body.String(), adminCredential.ID) || strings.Contains(visibleRecord.Body.String(), otherCredential.ID) || !strings.Contains(visibleRecord.Body.String(), memberCredentials[0].ID) {
+		t.Fatalf("member credential list did not isolate ownership: %d %s", visibleRecord.Code, visibleRecord.Body.String())
+	}
+	if code := request(http.MethodDelete, "/api/v8/credentials/"+otherCredential.ID, memberSession); code != http.StatusNotFound {
+		t.Fatalf("member cross-owner credential deletion status=%d", code)
 	}
 	memberBSession, _, err := services.Auth.Login(context.Background(), "member-b", "member-password")
 	if err != nil {

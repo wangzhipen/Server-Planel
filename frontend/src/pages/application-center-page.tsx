@@ -814,14 +814,50 @@ function InstanceView({
     [id],
     { passSignal: true, dedupKey: `app-deployments:${id}` },
   );
+  const latestAction = history.data?.deployments?.find((entry) =>
+    ["start", "stop", "restart", "uninstall", "uninstall_delete_data"].includes(text(record(entry).operation)),
+  );
+  const actionTaskId = text(record(latestAction).taskId);
+  const actionTask = useV8Query(
+    (signal) =>
+      actionTaskId
+        ? v8Api.getTask(actionTaskId, { signal })
+        : Promise.resolve(undefined),
+    [actionTaskId],
+    {
+      enabled: Boolean(actionTaskId),
+      passSignal: true,
+      dedupKey: actionTaskId ? `app-action-task:${actionTaskId}` : undefined,
+    },
+  );
+  const actionTaskStatus = text(actionTask.data?.task?.status).toLowerCase();
+  const actionTaskPending = ["queued", "running", "paused", "cancelling"].includes(
+    actionTaskStatus,
+  );
+  const installTaskStatus = text(task.data?.task?.status).toLowerCase();
+  const installTaskPending = [
+    "pending",
+    "queued",
+    "checking",
+    "running",
+    "paused",
+    "rollback",
+    "cancelling",
+  ].includes(installTaskStatus);
   useEffect(() => {
-    if (!item || ["removed", "failed"].includes(item.status)) return;
+    if (!item) return;
+    const instancePending = ["installing", "updating", "rolling_back", "uninstalling"].includes(
+      item.status,
+    );
+    if (!instancePending && !installTaskPending && !actionTaskPending) return;
     const timer = window.setInterval(() => {
       void instance.reload();
       if (item.deploymentTaskId) void task.reload();
+      if (actionTaskId) void actionTask.reload();
+      void history.reload();
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [item?.status, item?.deploymentTaskId]);
+  }, [item?.status, item?.deploymentTaskId, actionTaskId, installTaskPending, actionTaskPending]);
   async function action(value: string) {
     if (!item) return;
     setActionBusy(value);
@@ -833,11 +869,13 @@ function InstanceView({
       if (response.success !== true) throw new Error(t("core.operationFailed"));
       toast(t("common.actionSubmitted"), t("apps.actions"));
       await instance.reload();
+      await history.reload();
     } catch (error) {
       toast(
         errorMessage(error, t),
         t("apps.actions"),
       );
+      await instance.reload();
     } finally {
       setActionBusy("");
     }
@@ -968,7 +1006,7 @@ function InstanceView({
             <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => setPendingAction("start")}
               >
                 <Play className="h-4 w-4" />
@@ -977,7 +1015,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => setPendingAction("restart")}
               >
                 <RotateCw className="h-4 w-4" />
@@ -986,7 +1024,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => setPendingAction("stop")}
               >
                 <Square className="h-4 w-4" />
@@ -999,7 +1037,7 @@ function InstanceView({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={Boolean(actionBusy)}
+                  disabled={Boolean(actionBusy) || actionTaskPending}
                   onClick={() => setPendingAction("upgrade")}
                 >
                   <RefreshCw className="h-4 w-4" />
@@ -1009,7 +1047,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => setPendingAction("rollback")}
               >
                 <RotateCw className="h-4 w-4" />
@@ -1018,7 +1056,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="destructive"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => setUninstallOpen(true)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -1027,7 +1065,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy)}
+                disabled={Boolean(actionBusy) || actionTaskPending}
                 onClick={() => onNavigate(`/backups?applicationInstanceId=${encodeURIComponent(item.id)}`)}
               >
                 <ArchiveRestore className="h-4 w-4" />
@@ -1048,6 +1086,20 @@ function InstanceView({
                 </span>
               </div>
               <Progress value={progress} />
+            </div>
+          )}
+          {actionTask.data?.task && (
+            <div className="mt-4 space-y-2 rounded-md border p-3">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span>{t("apps.actions")} · {text(actionTask.data.task.status)}</span>
+                <span className="text-muted-foreground">{actionTaskId}</span>
+              </div>
+              {Number.isFinite(Number(actionTask.data.task.progress)) && (
+                <Progress value={normalizeTaskProgress(actionTask.data.task.progress)} />
+              )}
+              {text(actionTask.data.task.errorMessage) && (
+                <p className="text-sm text-destructive">{text(actionTask.data.task.errorMessage)}</p>
+              )}
             </div>
           )}
         </CardContent>

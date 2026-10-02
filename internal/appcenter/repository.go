@@ -288,13 +288,14 @@ func (r *memoryInstanceRepository) UpdateDeploymentStatus(_ context.Context, ins
 		return ErrInstanceNotFound
 	}
 	for index := range r.deployments[instanceID] {
-		if r.deployments[instanceID][index].TaskID == taskID {
+		if r.deployments[instanceID][index].TaskID == strings.TrimSpace(taskID) {
 			r.deployments[instanceID][index].Status = status
 			r.deployments[instanceID][index].Error = taskError
 			r.deployments[instanceID][index].UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			return nil
 		}
 	}
-	return nil
+	return ErrInstanceNotFound
 }
 
 type SQLiteInstanceRepository struct {

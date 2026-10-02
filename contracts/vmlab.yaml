@@ -37,7 +37,7 @@ routes:
     path: /api/v8/vmlab/instances
     request: V8VMLabCreateRequest
     response: V8VMLabCreateResult
-    permission: admin
+    permission: authenticated
   - name: vmlab.instance.start
     method: POST
     path: /api/v8/vmlab/instances/{instanceId}/start

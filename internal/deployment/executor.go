@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,23 @@ type ComposeExecutor struct {
 // Compose executor, so rendered secrets never enter task persistence or logs.
 type ComposePayloadProvider interface {
 	ComposePayload(context.Context, hosts.User, hosts.Host, Manifest, string) ([]byte, error)
+}
+
+// ManagedComposeProject is a closed project payload for the root-owned Docker
+// broker. It replaces path-based Compose only for providers that can prove the
+// stable project identity and render the trusted document in memory.
+type ManagedComposeProject struct {
+	Name             string
+	Content          []byte
+	Files            map[string]string
+	ExpectedExisting bool
+}
+
+// ManagedComposeProjectProvider exposes a structured broker project payload.
+// The provider owns the application/task lookup; callers cannot supply a
+// project name, Compose document, or host path through the browser.
+type ManagedComposeProjectProvider interface {
+	ManagedComposeProject(context.Context, hosts.User, hosts.Host, Manifest, string) (ManagedComposeProject, bool, error)
 }
 
 // ComposeHealthProbeProvider derives bounded health probes from the same
@@ -152,6 +170,37 @@ func (e *AgentExecutor) CapturePreState(ctx context.Context, user hosts.User, ho
 		return sanitizePreState(state), nil
 	case "docker-compose":
 		compose := e.composeExecutor()
+		managedProject, useManagedProject, projectErr := compose.managedProject(ctx, user, host, manifest, taskID)
+		if projectErr != nil {
+			return PreState{}, projectErr
+		}
+		if useManagedProject {
+			state.Compose.Project = managedProject.Name
+			if compose.Docker == nil {
+				return PreState{}, ErrRollbackStateUnknown
+			}
+			statusRequest := protocol.DockerRequest{Action: "status"}
+			if err := compose.Docker.ValidateRequest(statusRequest); err != nil {
+				return PreState{}, err
+			}
+			status, err := executeDockerForHost(ctx, compose.Docker, user, host, statusRequest)
+			if err != nil || !status.Success {
+				return PreState{}, ErrRollbackStateUnknown
+			}
+			state.Compose.Installed = strings.TrimSpace(status.Status.ComposeVersion) != ""
+			state.Compose.Version = strings.TrimSpace(status.Status.ComposeVersion)
+			state.Compose.Known = true
+			if managedProject.ExpectedExisting {
+				request := protocol.DockerRequest{Action: "project_read", ProjectName: managedProject.Name}
+				response, err := compose.managedProjectAction(ctx, user, host, request)
+				if err != nil || !response.Success {
+					return PreState{}, ErrRollbackStateUnknown
+				}
+				state.Compose.Existed = true
+				state.Compose.WorkspaceExisted = true
+			}
+			return sanitizePreState(state), nil
+		}
 		workspace, composeFile, err := compose.workspaceForHost(ctx, user, host, manifest, taskID)
 		if err != nil {
 			return PreState{}, err
@@ -451,6 +500,33 @@ func (e *ComposeExecutor) InstallWithSteps(ctx context.Context, user hosts.User,
 	if err := e.ensureCompose(ctx, user, host, log, report); err != nil {
 		return err
 	}
+	project, managed, err := e.managedProject(ctx, user, host, manifest, taskID)
+	if err != nil {
+		return err
+	}
+	if managed {
+		if _, err = e.managedProjectAction(ctx, user, host, protocol.DockerRequest{
+			Action: "project_save", ProjectName: project.Name, ComposeContent: string(project.Content),
+			ProjectFiles: project.Files, Confirm: true,
+		}); err != nil {
+			return err
+		}
+		if report != nil {
+			if err = report(AppliedStep{ID: "managed-project-saved", Type: "managed_project_saved", Executor: "compose", Target: project.Name, Action: "project_save"}); err != nil {
+				return err
+			}
+		}
+		if _, err = e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_validate", ProjectName: project.Name}); err == nil {
+			_, err = e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_up", ProjectName: project.Name, Confirm: true})
+		}
+		if err == nil && report != nil {
+			err = report(AppliedStep{ID: "managed-project-started", Type: "compose_started", Executor: "compose", Target: project.Name, Action: "project_up"})
+		}
+		if err == nil && log != nil {
+			_ = log("deployment", "Docker managed project 已通过受限代理启动")
+		}
+		return err
+	}
 	composeFile, err := e.prepareComposeWithReport(ctx, user, host, manifest, taskID, report)
 	if err != nil {
 		return err
@@ -471,11 +547,20 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 	// Health is read-only with respect to the deployment workspace. The file
 	// was created during InstallWithSteps; probing must not recreate or
 	// overwrite it without an AppliedStep.
-	composeFile, err := e.composeFileForHost(ctx, user, host, manifest, taskID)
+	project, managed, err := e.managedProject(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
 	}
-	response, err := e.compose(ctx, user, host, composeFile, "compose_ps", false)
+	var response protocol.DockerResponse
+	if managed {
+		response, err = e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_ps", ProjectName: project.Name})
+	} else {
+		var composeFile string
+		composeFile, err = e.composeFileForHost(ctx, user, host, manifest, taskID)
+		if err == nil {
+			response, err = e.compose(ctx, user, host, composeFile, "compose_ps", false)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -547,6 +632,20 @@ func (e *ComposeExecutor) healthProbe(ctx context.Context, user hosts.User, host
 }
 
 func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, log func(string, string) error) error {
+	project, managed, err := e.managedProject(ctx, user, host, manifest, taskID)
+	if err != nil {
+		return err
+	}
+	if managed {
+		response, downErr := e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_down", ProjectName: project.Name, Confirm: true})
+		if downErr == nil && !response.Success {
+			downErr = errors.New(sanitizeMessage(response.Error))
+		}
+		if log != nil && downErr == nil {
+			_ = log("rollback", "受限 Docker managed project 已停止，持久数据保留")
+		}
+		return downErr
+	}
 	composeFile, err := e.composeFileForHost(ctx, user, host, manifest, taskID)
 	if err != nil {
 		return err
@@ -564,6 +663,41 @@ func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host ho
 		_ = log("deployment", "Compose 工作区已清理")
 	}
 	return errors.Join(downErr, removeErr)
+}
+
+func (e *ComposeExecutor) managedProject(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (ManagedComposeProject, bool, error) {
+	provider, ok := e.ComposeProvider.(ManagedComposeProjectProvider)
+	if !ok || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+		return ManagedComposeProject{}, false, nil
+	}
+	project, enabled, err := provider.ManagedComposeProject(ctx, user, host, manifest, taskID)
+	if err != nil || !enabled {
+		return project, enabled, err
+	}
+	if !regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`).MatchString(project.Name) || len(project.Content) == 0 || len(project.Content) > 32768 || len(project.Files) > 16 {
+		return ManagedComposeProject{}, false, ErrInvalidManifest
+	}
+	return project, true, nil
+}
+
+func (e *ComposeExecutor) managedProjectAction(ctx context.Context, user hosts.User, host hosts.Host, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	if e == nil || e.Docker == nil {
+		return protocol.DockerResponse{}, ErrExecutorUnavailable
+	}
+	if err := validateDockerRequestForHost(ctx, e.Docker, user, host, request); err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	response, err := executeDockerForHost(ctx, e.Docker, user, host, request)
+	if err != nil {
+		return response, err
+	}
+	if !response.Success {
+		if response.Error != "" {
+			return response, errors.New(sanitizeMessage(response.Error))
+		}
+		return response, errors.New("managed Docker project operation failed")
+	}
+	return response, nil
 }
 
 func (e *ComposeExecutor) compose(ctx context.Context, user hosts.User, host hosts.Host, composeFile, action string, confirm bool) (protocol.DockerResponse, error) {

@@ -10,6 +10,16 @@ id "$WORKER" >/dev/null 2>&1 || WORKER=nobody
 id "$WORKER" >/dev/null
 ROOT=/etc/server-panel/vmlab-private-entry
 UNIT=/etc/systemd/system/server-panel-vmlab-private-entry.service
+UPSTREAM_PORT=${PANEL_UPSTREAM_PORT:-3000}
+case "$UPSTREAM_PORT" in
+  ''|*[!0-9]*) echo 'PANEL_UPSTREAM_PORT must be a loopback TCP port.' >&2; exit 1 ;;
+esac
+[ "$UPSTREAM_PORT" -ge 1 ] && [ "$UPSTREAM_PORT" -le 65535 ] || { echo 'PANEL_UPSTREAM_PORT is outside the valid range.' >&2; exit 1; }
+command -v curl >/dev/null
+curl --silent --show-error --fail --max-time 5 "http://127.0.0.1:$UPSTREAM_PORT/health" >/dev/null || {
+  echo "Panel health check failed at 127.0.0.1:$UPSTREAM_PORT; private entry was not changed." >&2
+  exit 1
+}
 for parent in /etc/server-panel "$ROOT" "$UNIT"; do
   [ ! -L "$parent" ] || { echo 'Entry path contains a symlink.' >&2; exit 1; }
   if [ -e "$parent" ]; then
@@ -41,7 +51,7 @@ http {
     deny all;
     client_max_body_size 128m;
     location / {
-      proxy_pass http://127.0.0.1:3300;
+      proxy_pass http://127.0.0.1:@UPSTREAM_PORT@;
       proxy_http_version 1.1;
       proxy_set_header Host $http_host;
       proxy_set_header X-Forwarded-For $remote_addr;
@@ -58,8 +68,8 @@ cat > "$ROOT/entry.service.new" <<'UNITFILE'
 # server-panel-vmlab-private-entry-v1
 [Unit]
 Description=Server Panel isolated private LAN entry
-After=network-online.target server-panel-vmlab-debug-d952c0f6-panel.service
-Wants=network-online.target
+After=network-online.target server-panel.service
+Wants=network-online.target server-panel.service
 [Service]
 Type=simple
 RuntimeDirectory=server-panel-vmlab-private-entry
@@ -75,7 +85,7 @@ ExecStartPre=/usr/bin/install -d -m 0700 -o @WORKER@ /run/server-panel-vmlab-pri
 [Install]
 WantedBy=multi-user.target
 UNITFILE
-sed -i "s/@WORKER@/$WORKER/g" "$ROOT/entry.service.new"
+sed -i "s/@WORKER@/$WORKER/g; s/@UPSTREAM_PORT@/$UPSTREAM_PORT/g" "$ROOT/nginx.conf.new" "$ROOT/entry.service.new"
 mkdir -p /run/server-panel-vmlab-private-entry/body /run/server-panel-vmlab-private-entry/proxy
 chown "$WORKER" /run/server-panel-vmlab-private-entry/body /run/server-panel-vmlab-private-entry/proxy
 chmod 0700 /run/server-panel-vmlab-private-entry/body /run/server-panel-vmlab-private-entry/proxy

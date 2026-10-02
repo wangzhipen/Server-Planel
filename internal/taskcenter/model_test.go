@@ -48,6 +48,14 @@ func TestDockerSourceRoundTripIsClosedAndDurable(t *testing.T) {
 	}
 }
 
+func TestDockerSourcePreservesManagedProjectDeletionChoiceForRetry(t *testing.T) {
+	original := protocol.DockerRequest{Action: "project_uninstall", ProjectName: "my-project", ProjectOwner: "user-1", Confirm: true, DeleteData: true}
+	decoded, err := DecodeDockerSource(EncodeDockerSourceWithMode("host-1", "ssh", original))
+	if err != nil || !reflect.DeepEqual(decoded.Request, original) {
+		t.Fatalf("retry source lost the data deletion choice: decoded=%+v err=%v", decoded, err)
+	}
+}
+
 func TestBackupSourceRoundTripSupportsVerification(t *testing.T) {
 	for _, original := range []BackupSource{
 		{Operation: "backup", SourceID: "source-1"},

@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the SQLite fixture/migration schema contract. It
 // advances only when an explicit compatible migration is added.
-const CurrentSchemaVersion = 25
+const CurrentSchemaVersion = 26
 
 type Result struct {
 	Migrated                               bool
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS v4_schema_migrations (version INTEGER PRIMARY KEY, na
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS v4_data_migrations (name TEXT PRIMARY KEY, source_path TEXT NOT NULL, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, role TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS credentials (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, username TEXT NOT NULL, encrypted_password TEXT, encrypted_private_key TEXT, encryption_version INTEGER NOT NULL, owner_id TEXT REFERENCES users(id) ON DELETE RESTRICT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, ssh_port INTEGER NOT NULL, rdp_port INTEGER NOT NULL, os TEXT NOT NULL, environment TEXT NOT NULL, monitor_type TEXT NOT NULL, connection_mode TEXT NOT NULL, credential_id TEXT, enabled INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, migration_source_id TEXT);
 CREATE TABLE IF NOT EXISTS host_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS host_group_bindings (host_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (host_id) REFERENCES hosts(id) ON DELETE CASCADE, FOREIGN KEY (group_id) REFERENCES host_groups(id) ON DELETE CASCADE);
@@ -82,6 +82,9 @@ CREATE INDEX IF NOT EXISTS docker_images_host_repository ON docker_images(host_i
 CREATE TABLE IF NOT EXISTS user_host_access (user_id TEXT NOT NULL, host_id TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, host_id), FOREIGN KEY (user_id) REFERENCES users(id), FOREIGN KEY (host_id) REFERENCES hosts(id));
 CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, selected_host_id TEXT, expires_at TEXT NOT NULL, created_at TEXT NOT NULL, FOREIGN KEY (user_id) REFERENCES users(id));`)
 	if err != nil {
+		return err
+	}
+	if err = s.ensureCredentialOwnerSchema(ctx); err != nil {
 		return err
 	}
 	var existingVersion sql.NullInt64
@@ -572,6 +575,39 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	} else {
 		_, err = s.database.ExecContext(ctx, `INSERT INTO schema_version(version, applied_at) VALUES (?, ?)`, CurrentSchemaVersion, now)
 	}
+	return err
+}
+
+func (s *Service) ensureCredentialOwnerSchema(ctx context.Context) error {
+	rows, err := s.database.QueryContext(ctx, `PRAGMA table_info(credentials)`)
+	if err != nil {
+		return err
+	}
+	ownerPresent := false
+	for rows.Next() {
+		var cid int
+		var name, dataType string
+		var notNull, primaryKey int
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			rows.Close()
+			return err
+		}
+		ownerPresent = ownerPresent || strings.EqualFold(name, "owner_id")
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !ownerPresent {
+		if _, err := s.database.ExecContext(ctx, `ALTER TABLE credentials ADD COLUMN owner_id TEXT REFERENCES users(id) ON DELETE RESTRICT`); err != nil {
+			return err
+		}
+	}
+	_, err = s.database.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS credentials_owner_id ON credentials(owner_id)`)
 	return err
 }
 
@@ -1401,7 +1437,7 @@ func copyCredentials(ctx context.Context, target *sql.Tx, source *sql.DB, result
 		if err = rows.Scan(&id, &name, &kind, &username, &password, &key, &version, &created, &updated); err != nil {
 			return err
 		}
-		if _, err = target.ExecContext(ctx, "INSERT INTO credentials VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", id, name, kind, username, password, key, version, created, updated); err != nil {
+		if _, err = target.ExecContext(ctx, "INSERT INTO credentials (id,name,type,username,encrypted_password,encrypted_private_key,encryption_version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)", id, name, kind, username, password, key, version, created, updated); err != nil {
 			return err
 		}
 		result.Credentials++

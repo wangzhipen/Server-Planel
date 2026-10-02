@@ -82,7 +82,7 @@ func (s *Service) RestoreWorkspaceHostRecord(ctx context.Context, actor hosts.Us
 	if instance.HostID != "" || instance.State != StateRunning && instance.State != StateReady {
 		return Instance{}, ErrConflict
 	}
-	secret, err := s.Credentials.Resolve(instance.CredentialID)
+	secret, err := s.Credentials.ResolveForUser(instance.CredentialID, instance.UserID, actor.Role)
 	if err != nil || secret.Username != instance.Username || secret.PrivateKey == "" {
 		return Instance{}, ErrCredentialNotUsable
 	}

@@ -65,6 +65,8 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const [taskAction, setTaskAction] = useState<"cancel" | "retry">();
   const [taskError, setTaskError] = useState<string>();
   const [creating, setCreating] = useState(false);
+  const [savingCredential, setSavingCredential] = useState(false);
+  const [credentialForm, setCredentialForm] = useState({ username: "ubuntu", privateKey: "" });
   const [createForm, setCreateForm] = useState({ name: "vm-lab-1", imageId: "", vCpu: "2", memoryGiB: "2", systemDiskGiB: "20", networkId: "", ipv4: "", credentialId: "", username: "ubuntu" });
   const [dataDisks, setDataDisks] = useState<Array<{ sizeGiB: string; filesystem: "ext4" | "xfs"; mountPoint: string }>>([]);
   const [networkForm, setNetworkForm] = useState({ id: "lab-private", cidr: "10.254.0.0/24", gateway: "10.254.0.1", poolStart: "10.254.0.100", poolEnd: "10.254.0.220" });
@@ -274,7 +276,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     event.preventDefault();
     if (creating) return;
     const selectedImage = imageItems.find((image) => image.id === createForm.imageId);
-    if (!selectedImage?.imported || !capacity.data?.executorReady || !isAdmin) {
+    if (!selectedImage?.imported || !capacity.data?.executorReady || !canCreateVM) {
       setTaskError(t("vmlab.createUnavailable"));
       return;
     }
@@ -308,6 +310,26 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
       setTaskError(errorMessage(error, t));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const createOwnedCredential = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (savingCredential || !canCreateVM) return;
+    setSavingCredential(true);
+    setTaskError(undefined);
+    try {
+      const result = requireSuccess(await v8Api.createCredential({ username: credentialForm.username.trim(), privateKey: credentialForm.privateKey }), t("vmlab.operationFailed"));
+      const credential = result.credential;
+      if (!credential?.id || !credential.hasPrivateKey) throw new Error(t("vmlab.credentialSaveFailed"));
+      setCredentialForm((current) => ({ ...current, privateKey: "" }));
+      setCreateForm((current) => ({ ...current, credentialId: credential.id, username: credentialForm.username.trim() }));
+      await credentials.reload();
+      toast(t("vmlab.credentialSaved"), credential.displayName);
+    } catch (error) {
+      setTaskError(errorMessage(error, t));
+    } finally {
+      setSavingCredential(false);
     }
   };
 
@@ -419,6 +441,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const networkItems: V8VMLabNetwork[] = networks.data?.networks || [];
   const credentialItems: V8CredentialPublic[] = credentials.data?.credentials || [];
   const isAdmin = String(record(session.data?.user).role || "") === "admin";
+  const canCreateVM = isAdmin || String(record(session.data?.user).role || "") === "member";
   const usableImages = imageItems.filter((image) => image.imported);
   const usableNetworks = networkItems.filter((network) => network.state !== "disabled");
   const usableCredentials = credentialItems.filter((credential) => credential.configured && credential.hasPrivateKey);
@@ -448,7 +471,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
           <CardDescription>{t("vmlab.createDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          {!isAdmin && <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{t("vmlab.adminOnly")}</p>}
+          {!canCreateVM && <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{t("vmlab.createPermissionRequired")}</p>}
           {networks.error && <p role="alert" className="text-sm text-destructive">{errorMessage(networks.error, t)}</p>}
           {credentials.error && <p role="alert" className="text-sm text-destructive">{errorMessage(credentials.error, t)}</p>}
           <form onSubmit={(event) => void createInstance(event)} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -471,9 +494,18 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
               </div>)}
               <p className="text-xs text-muted-foreground">{t("vmlab.dataDiskNote")}</p>
             </div>
-            <div className="flex items-end md:col-span-2 xl:col-span-2"><Button type="submit" disabled={!isAdmin || creating || !capacity.data?.executorReady || usableImages.length === 0 || usableNetworks.length === 0 || usableCredentials.length === 0}>{creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{creating ? t("vmlab.submitting") : t("vmlab.create")}</Button></div>
+            <div className="flex items-end md:col-span-2 xl:col-span-2"><Button type="submit" disabled={!canCreateVM || creating || !capacity.data?.executorReady || usableImages.length === 0 || usableNetworks.length === 0 || usableCredentials.length === 0}>{creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{creating ? t("vmlab.submitting") : t("vmlab.create")}</Button></div>
           </form>
-          {isAdmin && !usableCredentials.length && <p className="text-xs text-muted-foreground">{t("vmlab.sshKeyRequired")}</p>}
+          {!usableCredentials.length && <p className="text-xs text-muted-foreground">{t("vmlab.sshKeyRequired")}</p>}
+          {canCreateVM && <details className="rounded-md border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">{t("vmlab.addOwnCredential")}</summary>
+            <form onSubmit={(event) => void createOwnedCredential(event)} className="mt-3 grid gap-3 md:grid-cols-2">
+              <label className="space-y-1 text-sm"><span>{t("vmlab.loginUsername")}</span><input required pattern="[A-Za-z_][A-Za-z0-9_-]{0,31}" maxLength={32} value={credentialForm.username} onChange={(event) => setCredentialForm((current) => ({ ...current, username: event.target.value }))} className="h-9 w-full rounded-md border bg-background px-3" /></label>
+              <label className="space-y-1 text-sm md:col-span-2"><span>{t("vmlab.privateKey")}</span><textarea required rows={5} autoComplete="off" spellCheck={false} value={credentialForm.privateKey} onChange={(event) => setCredentialForm((current) => ({ ...current, privateKey: event.target.value }))} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" /></label>
+              <p className="text-xs text-muted-foreground md:col-span-2">{t("vmlab.credentialOwnershipNote")}</p>
+              <div><Button type="submit" disabled={savingCredential || !credentialForm.privateKey.trim()}>{savingCredential ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{savingCredential ? t("vmlab.submitting") : t("vmlab.saveCredential")}</Button></div>
+            </form>
+          </details>}
           {isAdmin && <details className="rounded-md border px-3 py-2">
             <summary className="cursor-pointer text-sm font-medium">{t("vmlab.networkSettings")}</summary>
             <form onSubmit={(event) => void createNetwork(event)} className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-5">

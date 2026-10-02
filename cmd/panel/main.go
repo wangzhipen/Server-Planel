@@ -295,44 +295,13 @@ func main() {
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceSoftware, SourceID: created.ID, HostID: created.HostID, Name: created.Operation + " " + created.Software, RetryOf: previous.ID, Attempt: previous.Attempt + 1})
 		case taskcenter.SourceDocker:
-			dockerSource, err := taskcenter.DecodeDockerSource(previous.SourceID)
-			if err != nil {
-				return taskcenter.Task{}, err
-			}
 			owner, ownerErr := authService.User(ctx, previous.UserID)
 			if ownerErr != nil {
 				return taskcenter.Task{}, ownerErr
 			}
 			actor := hosts.User{ID: owner.ID, Role: owner.Role}
-			mode := dockerSource.AccessMode
-			if mode == "" {
-				mode = "auto"
-			}
-			created, err := taskCenterService.Get(ctx, previous.UserID, "admin", reserved.ID)
-			if err != nil {
-				return taskcenter.Task{}, err
-			}
-			created, err = taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Running, "Docker 操作执行中 (mode="+mode+")")
-			if err != nil {
-				return taskcenter.Task{}, err
-			}
-			if _, runErr := dockerController.ExecuteWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode, dockerSource.Request); runErr != nil {
-				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作失败 (mode="+mode+")")
-				if transitionErr != nil {
-					return taskcenter.Task{}, transitionErr
-				}
-				return failed, nil
-			}
-			snapshot, refreshErr := dockerController.RefreshWithMode(ctx, actor, dockerSource.HostID, dockerSource.AccessMode)
-			if refreshErr != nil || dockerv8service.VerifyMutation(snapshot, dockerSource.Request) != nil {
-				_ = taskCenterService.AddLog(ctx, actor.ID, actor.Role, created.ID, "error", "Docker 操作执行后无法刷新验证状态 (mode="+mode+")")
-				failed, transitionErr := taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Failed, "Docker 操作结果无法验证 (mode="+mode+")")
-				if transitionErr != nil {
-					return taskcenter.Task{}, transitionErr
-				}
-				return failed, nil
-			}
-			return taskCenterService.Transition(ctx, actor.ID, actor.Role, created.ID, taskcenter.Success, "Docker 操作完成 (mode="+mode+")")
+			runtime := dockerv8service.NewService(dockerController, hostResolver, taskCenterService, auditService)
+			return runtime.RunRetry(ctx, actor, reserved)
 		case taskcenter.SourceOperations:
 			operation, err := taskcenter.DecodeOperationSource(previous.SourceID)
 			if err != nil {

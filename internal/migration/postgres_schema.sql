@@ -5,7 +5,14 @@
 BEGIN;
 CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY, username text NOT NULL UNIQUE, role text NOT NULL, password_salt text NOT NULL, password_hash text NOT NULL, enabled boolean NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (token_hash text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, selected_host_id text, expires_at timestamptz NOT NULL, created_at timestamptz NOT NULL);
-CREATE TABLE IF NOT EXISTS credentials (id text PRIMARY KEY, name text NOT NULL, type text NOT NULL, username text NOT NULL, encrypted_password text, encrypted_private_key text, encryption_version integer NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS credentials (id text PRIMARY KEY, name text NOT NULL, type text NOT NULL, username text NOT NULL, encrypted_password text, encrypted_private_key text, encryption_version integer NOT NULL, owner_id text, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
+ALTER TABLE credentials ADD COLUMN IF NOT EXISTS owner_id text;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='credentials_owner_id_fkey' AND conrelid='credentials'::regclass) THEN
+  ALTER TABLE credentials ADD CONSTRAINT credentials_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE RESTRICT;
+ END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS credentials_owner_id ON credentials(owner_id);
 CREATE TABLE IF NOT EXISTS hosts (id text PRIMARY KEY, name text NOT NULL, address text NOT NULL, ssh_port integer NOT NULL, rdp_port integer NOT NULL, os text NOT NULL, environment text NOT NULL, monitor_type text NOT NULL, connection_mode text NOT NULL, credential_id text REFERENCES credentials(id), enabled boolean NOT NULL, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS user_host_access (user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, created_at timestamptz NOT NULL, PRIMARY KEY(user_id,host_id));
 -- V1.1 user-management uses the richer grant table. Keep the legacy access
@@ -39,7 +46,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (25, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (26, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -527,6 +534,6 @@ BEGIN
        AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
   END IF;
 END $$;
-INSERT INTO schema_version(version, applied_at) VALUES (25, now())
+INSERT INTO schema_version(version, applied_at) VALUES (26, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -240,3 +240,28 @@ func TestVMLabRestartIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestCredentialOwnershipIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
+	for _, file := range []string{"../migration/postgres_schema.sql", "../migration/postgres_25_to_26.sql"} {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schema := string(body)
+		if !strings.Contains(schema, "owner_id text") || !strings.Contains(schema, "credentials_owner_id_fkey") || !strings.Contains(schema, "credentials_owner_id") {
+			t.Fatalf("credential owner schema is incomplete in %s", file)
+		}
+	}
+	if !strings.Contains(string(mustRead(t, "../../internal/migration/postgres_schema.sql")), "INSERT INTO schema_version(version, applied_at) VALUES (26, now())") {
+		t.Fatal("fresh schema does not advertise version 26")
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}

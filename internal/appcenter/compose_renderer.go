@@ -185,6 +185,16 @@ func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstan
 	}
 	for _, binding := range instance.Volumes {
 		volume, ok := templateVolume(template, binding.Name)
+		if binding.StorageMode == VolumeStorageBrokerProject {
+			if !ok || !binding.Persistent || strings.TrimSpace(binding.HostPath) != "" || binding.ContainerPath != volume.ContainerPath {
+				return ErrInvalidConfiguration
+			}
+			service.Volumes = replaceVolume(service.Volumes, "./data", binding.ContainerPath)
+			continue
+		}
+		if binding.StorageMode != "" {
+			return ErrInvalidConfiguration
+		}
 		pathAllowed := PathAllowed(binding.HostPath, volume.AllowedRoots)
 		if !pathAllowed && managedRoot != "" {
 			pathAllowed = PathAllowed(binding.HostPath, []string{managedRoot}) && strings.TrimSpace(binding.HostPath) != strings.TrimSpace(managedRoot)

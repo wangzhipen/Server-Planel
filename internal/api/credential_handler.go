@@ -7,6 +7,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
@@ -17,8 +18,14 @@ type CredentialReader interface {
 
 type CredentialWriter interface {
 	Store(string, string, string, string) (credentials.Public, error)
+	StoreOwned(string, string, string, string, string) (credentials.Public, error)
 	Update(string, string, string, string) (credentials.Public, error)
 	Delete(string) error
+	DeleteOwned(string, string) error
+}
+
+type scopedCredentialReader interface {
+	PublicFor(string, string) ([]credentials.Public, error)
 }
 
 type CredentialReferenceChecker interface {
@@ -58,7 +65,20 @@ func (h *CredentialHandler) List(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential listing unavailable"})
 		return
 	}
-	items, err := h.reader.Public()
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	var items []credentials.Public
+	var err error
+	if principal.Role == "admin" {
+		items, err = h.reader.Public()
+	} else if scoped, supported := h.reader.(scopedCredentialReader); supported {
+		items, err = scoped.PublicFor(principal.ID, principal.Role)
+	} else {
+		err = errors.New("credential ownership listing unavailable")
+	}
 	if err != nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential listing unavailable"})
 		return
@@ -84,7 +104,17 @@ func (h *CredentialHandler) Update(c *gin.Context) {
 }
 
 func (h *CredentialHandler) save(c *gin.Context, pathID string) {
-	if !requireAdmin(c) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if pathID != "" && principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if principal.Role != "admin" && principal.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "credential access denied"})
 		return
 	}
 	if h == nil || h.writer == nil {
@@ -100,7 +130,11 @@ func (h *CredentialHandler) save(c *gin.Context, pathID string) {
 	if id == "" {
 		id = strings.TrimSpace(input.ID)
 	}
-	if id == "" {
+	if principal.Role == "member" {
+		// User-owned credentials always receive a server-generated identifier;
+		// client-selected IDs cannot overwrite global or another user's row.
+		id = "credential-" + uuid.NewString()
+	} else if id == "" {
 		id = "credential-" + uuid.NewString()
 	}
 	store := h.writer.Store
@@ -110,7 +144,13 @@ func (h *CredentialHandler) save(c *gin.Context, pathID string) {
 		store = h.writer.Update
 		status = http.StatusOK
 	}
-	public, err := store(id, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
+	var public credentials.Public
+	var err error
+	if principal.Role == "member" {
+		public, err = h.writer.StoreOwned(principal.ID, id, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
+	} else {
+		public, err = store(id, strings.TrimSpace(input.Username), input.Password, input.PrivateKey)
+	}
 	if err != nil {
 		if pathID != "" && errors.Is(err, credentials.ErrNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})
@@ -123,7 +163,13 @@ func (h *CredentialHandler) save(c *gin.Context, pathID string) {
 }
 
 func (h *CredentialHandler) Delete(c *gin.Context) {
-	if !requireAdmin(c) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return
+	}
+	if principal.Role != "admin" && principal.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "credential access denied"})
 		return
 	}
 	if h == nil || h.writer == nil {
@@ -134,6 +180,26 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 	if id == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "credential id is required"})
 		return
+	}
+	if principal.Role == "member" {
+		scoped, supported := h.reader.(scopedCredentialReader)
+		if !supported {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential ownership check unavailable"})
+			return
+		}
+		items, err := scoped.PublicFor(principal.ID, principal.Role)
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential ownership check unavailable"})
+			return
+		}
+		owned := false
+		for _, item := range items {
+			owned = owned || item.ID == id
+		}
+		if !owned {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})
+			return
+		}
 	}
 	if h.references != nil {
 		usageCount, err := h.references.CredentialUsage(id)
@@ -146,8 +212,18 @@ func (h *CredentialHandler) Delete(c *gin.Context) {
 			return
 		}
 	}
-	if err := h.writer.Delete(id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})
+	var deleteErr error
+	if principal.Role == "member" {
+		deleteErr = h.writer.DeleteOwned(id, principal.ID)
+	} else {
+		deleteErr = h.writer.Delete(id)
+	}
+	if deleteErr != nil {
+		if errors.Is(deleteErr, credentials.ErrNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "credential not found"})
+		} else {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "credential could not be removed"})
+		}
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})

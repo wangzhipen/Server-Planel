@@ -210,6 +210,37 @@ func (a *appCenterDockerAdapter) Action(ctx context.Context, actor hosts.User, h
 	return a.service.Action(ctx, actor, hostID, request)
 }
 
+func appCenterTask(task taskcenter.Task) appcenterv8service.DockerMutationTask {
+	return appcenterv8service.DockerMutationTask{
+		ID: task.ID, UserID: task.UserID, HostID: task.HostID,
+		Source: string(task.Source), Status: string(task.Status), Error: task.ErrorMessage,
+	}
+}
+
+func (a *appCenterDockerAdapter) SubmitDockerMutation(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest, accepted func(appcenterv8service.DockerMutationTask) error) (appcenterv8service.DockerMutationTask, error) {
+	if a == nil || a.service == nil {
+		return appcenterv8service.DockerMutationTask{}, dockerservice.ErrUnavailable
+	}
+	task, err := a.service.SubmitMutationWithAccepted(ctx, actor, hostID, request, func(task taskcenter.Task) error {
+		if accepted == nil {
+			return nil
+		}
+		return accepted(appCenterTask(task))
+	})
+	return appCenterTask(task), err
+}
+
+func (a *appCenterDockerAdapter) GetDockerTask(ctx context.Context, actor hosts.User, id string) (appcenterv8service.DockerMutationTask, error) {
+	if a == nil || a.service == nil {
+		return appcenterv8service.DockerMutationTask{}, dockerservice.ErrUnavailable
+	}
+	task, err := a.service.GetTask(ctx, actor, id)
+	if err != nil {
+		return appcenterv8service.DockerMutationTask{}, err
+	}
+	return appCenterTask(task), nil
+}
+
 type Server struct {
 	services            Services
 	mux                 *http.ServeMux
@@ -965,8 +996,11 @@ func v8RoutePermission(path, method string) (string, bool) {
 		if method == http.MethodGet {
 			return "authenticated", true
 		}
-		if method == http.MethodPost && (path == "/api/v8/vmlab/instances" || path == "/api/v8/vmlab/networks") {
+		if method == http.MethodPost && path == "/api/v8/vmlab/networks" {
 			return "admin", true
+		}
+		if method == http.MethodPost && path == "/api/v8/vmlab/instances" {
+			return "authenticated", true
 		}
 		return "authenticated", false
 	}
@@ -1094,13 +1128,16 @@ func v8RoutePermission(path, method string) (string, bool) {
 		case http.MethodGet:
 			return "authenticated", true
 		case http.MethodPost:
-			return "admin", true
+			return "authenticated", true
 		}
 	}
 	if strings.HasPrefix(path, "/api/v8/credentials/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/credentials/"), "/")
-		if len(parts) == 1 && parts[0] != "" && (method == http.MethodPatch || method == http.MethodDelete) {
+		if len(parts) == 1 && parts[0] != "" && method == http.MethodPatch {
 			return "admin", true
+		}
+		if len(parts) == 1 && parts[0] != "" && method == http.MethodDelete {
+			return "authenticated", true
 		}
 	}
 	if path == "/api/v8/dashboard/operations" && method == http.MethodGet {

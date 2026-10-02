@@ -98,6 +98,21 @@ type ComposeRollbackExecutor struct {
 }
 
 func (e *ComposeRollbackExecutor) Execute(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string, state ComposeState, step RollbackStep, log func(string, string) error) error {
+	if step.Type == "managed_project_saved" || step.Action == "managed_project_down" {
+		if !state.Known {
+			return ErrRollbackStateUnknown
+		}
+		if state.Existed {
+			if log != nil {
+				_ = log("rollback", "原 managed project 已存在，跳过清理")
+			}
+			return nil
+		}
+		if e == nil || e.Compose == nil {
+			return ErrExecutorUnavailable
+		}
+		return e.Compose.Rollback(ctx, user, host, manifest, taskID, log)
+	}
 	if step.Action == "compose_uninstall_if_new" {
 		if state.Installed {
 			if log != nil {

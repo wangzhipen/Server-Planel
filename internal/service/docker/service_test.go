@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	core "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerbroker"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 type fakeController struct {
@@ -24,6 +28,27 @@ type hostAwareFakeController struct {
 	*fakeController
 	hostValidated bool
 	validatedHost string
+}
+
+type projectRetryController struct {
+	*fakeController
+	projectName  string
+	owner        string
+	serviceState string
+}
+
+func (f *projectRetryController) ExecuteWithMode(_ context.Context, _ hosts.User, _ string, _ string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
+	f.request = request
+	f.acted = true
+	switch request.Action {
+	case "project_read":
+		return protocol.DockerResponse{Success: true, Output: `{"composeContent":"services:\n  web: {}\n  worker: {}\n"}`}, nil
+	case "project_ps":
+		name, _ := dockerbroker.ProjectRuntimeName(f.owner, f.projectName)
+		return protocol.DockerResponse{Success: true, Output: fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":%q},{"Name":"worker-1","Service":"worker","Project":%q,"State":"running"}]`, name, f.serviceState, name)}, nil
+	default:
+		return protocol.DockerResponse{Success: true}, nil
+	}
 }
 
 func (f *hostAwareFakeController) ValidateRequestForHost(_ context.Context, _ hosts.User, hostID string, _ protocol.DockerRequest) error {
@@ -144,6 +169,135 @@ func TestVerifyComposeMutationRequiresObservedProjectLifecycle(t *testing.T) {
 				t.Fatalf("VerifyComposeMutation() error = %v, wantErr %v", err, test.wantErr)
 			}
 		})
+	}
+}
+
+func TestManagedProjectRestartIsTrackedAndVerified(t *testing.T) {
+	if !IsTrackedMutation("project_restart") {
+		t.Fatal("managed project restart must have a durable Task Center record")
+	}
+	request := protocol.DockerRequest{
+		Action: "project_restart", ProjectOwner: "u1", ProjectName: "site",
+		ComposeContent: "services:\n  web: {}\n  worker: {}\n",
+	}
+	runtimeName, err := dockerbroker.ProjectRuntimeName(request.ProjectOwner, request.ProjectName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allRunning := fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":"running"},{"Name":"worker-1","Service":"worker","Project":%q,"State":"running"}]`, runtimeName, runtimeName)
+	if err := VerifyProjectMutation(request, allRunning); err != nil {
+		t.Fatalf("verified restart was rejected: %v", err)
+	}
+	for _, output := range []string{
+		`[]`,
+		fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":"running"}]`, runtimeName),
+		fmt.Sprintf(`[{"Name":"web-1","Service":"web","Project":%q,"State":"exited"},{"Name":"worker-1","Service":"worker","Project":%q,"State":"running"}]`, runtimeName, runtimeName),
+	} {
+		if err := VerifyProjectMutation(request, output); err == nil {
+			t.Fatalf("unverified restart state was accepted: %s", output)
+		}
+	}
+}
+
+func TestDockerRetryUsesProjectLifecycleVerification(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		serviceState string
+		want         taskcenter.Status
+	}{
+		{name: "running services succeed", serviceState: "running", want: taskcenter.Success},
+		{name: "stopped service fails", serviceState: "exited", want: taskcenter.Failed},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctx := context.Background()
+			db, err := migration.Open(filepath.Join(t.TempDir(), "tasks.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err = db.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('app-owner','app-owner','admin','salt','hash',1,'now','now')`); err != nil {
+				t.Fatal(err)
+			}
+			tasks := taskcenter.NewService(taskcenter.NewSQLiteStore(db.Database()))
+			request := protocol.DockerRequest{Action: "project_restart", ProjectName: "app-site", Confirm: true}
+			sourceID := taskcenter.EncodeDockerSourceWithMode("host-1", "ssh", request)
+			previous, err := tasks.Create(ctx, taskcenter.Task{UserID: "app-owner", Source: taskcenter.SourceDocker, SourceID: sourceID, HostID: "host-1", Name: "Application restart"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = tasks.Transition(ctx, "app-owner", "admin", previous.ID, taskcenter.Running, "started"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = tasks.Transition(ctx, "app-owner", "admin", previous.ID, taskcenter.Failed, "previous verification failed"); err != nil {
+				t.Fatal(err)
+			}
+			controller := &projectRetryController{fakeController: &fakeController{}, projectName: request.ProjectName, owner: "app-owner", serviceState: test.serviceState}
+			runtime := NewService(controller, fakeAccess{}, tasks, nil)
+			tasks.RetrySource = func(retryCtx context.Context, _ taskcenter.Task, reserved taskcenter.Task) (taskcenter.Task, error) {
+				return runtime.RunRetry(retryCtx, hosts.User{ID: "app-owner", Role: "admin"}, reserved)
+			}
+			retried, err := tasks.Retry(ctx, "app-owner", "admin", previous.ID)
+			if err != nil {
+				t.Fatalf("Retry() error=%v", err)
+			}
+			deadline := time.Now().Add(3 * time.Second)
+			for time.Now().Before(deadline) {
+				retried, err = tasks.Get(ctx, "app-owner", "admin", retried.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if retried.Terminal() {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if retried.Status != test.want {
+				t.Fatalf("retry status=%s want=%s task=%+v", retried.Status, test.want, retried)
+			}
+			if !controller.acted || controller.request.Action != "project_read" {
+				t.Fatalf("retry did not use the verified project execution path: %+v", controller)
+			}
+		})
+	}
+}
+
+func TestManagedProjectDeleteRequiresVerifiedAbsence(t *testing.T) {
+	if !IsTrackedMutation("project_delete") {
+		t.Fatal("managed project data deletion must have a durable Task Center record")
+	}
+	request := protocol.DockerRequest{Action: "project_delete", ProjectOwner: "u1", ProjectName: "site", Confirm: true}
+	if err := VerifyProjectMutation(request, `{"exists":false}`); err != nil {
+		t.Fatalf("verified absence was rejected: %v", err)
+	}
+	for _, output := range []string{`{"exists":true}`, `{}`, `not-json`, ""} {
+		if err := VerifyProjectMutation(request, output); err == nil {
+			t.Fatalf("unverified deletion was accepted: %s", output)
+		}
+	}
+}
+
+func TestManagedProjectUninstallRequiresTheRequestedFinalState(t *testing.T) {
+	if !IsTrackedMutation("project_uninstall") {
+		t.Fatal("managed project uninstall must have a durable Task Center record")
+	}
+	request := protocol.DockerRequest{Action: "project_uninstall", ProjectOwner: "u1", ProjectName: "site", Confirm: true, DeleteData: true}
+	if err := VerifyProjectMutation(request, `{"exists":false}`); err != nil {
+		t.Fatalf("deleted project state was rejected: %v", err)
+	}
+	for _, output := range []string{`{"exists":true}`, `{}`, `not-json`, ""} {
+		if VerifyProjectMutation(request, output) == nil {
+			t.Fatalf("data deletion was accepted without verified absence: %s", output)
+		}
+	}
+
+	request.DeleteData = false
+	if err := VerifyProjectMutation(request, `[]`); err != nil {
+		t.Fatalf("containers-down state was rejected: %v", err)
+	}
+	for _, output := range []string{`[{"Name":"worker","Project":"server-panel-managed","State":"running"}]`, `not-json`, `{}`} {
+		if VerifyProjectMutation(request, output) == nil {
+			t.Fatalf("uninstall with running or unknown containers was accepted: %s", output)
+		}
 	}
 }
 
