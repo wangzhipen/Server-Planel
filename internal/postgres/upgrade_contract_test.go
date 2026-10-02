@@ -20,14 +20,16 @@ func TestReleaseUpgradeMigratesBeforeStartingAndRestoresBackupBeforeRollback(t *
 	phase := script[phaseIndex:]
 	stop := strings.Index(phase, "systemctl stop server-panel.service")
 	migrate := strings.Index(phase, "--schema \"$REL_DIR/internal/migration/postgres_schema.sql\"")
+	executorInstall := strings.Index(phase, "\"$REL_DIR/deploy/agent/install-vm-executor.sh\" \"$REL_DIR/server-panel-vm-executor\"")
+	executorRestart := strings.Index(phase, "systemctl restart \"$VM_EXECUTOR_SERVICE\"")
 	start := strings.Index(phase, "systemctl start server-panel.service")
 	rollback := strings.Index(script, "rollback_release() {")
 	restore := strings.Index(script, "--restore-input \"$BACKUP_DIR/server-panel.postgres.dump\"")
-	if backup < 0 || stop < 0 || migrate < 0 || start < 0 || rollback < 0 || restore < 0 {
-		t.Fatalf("upgrade script must back up PostgreSQL, apply the candidate schema, and restore the snapshot on rollback: backup=%d stop=%d migrate=%d start=%d rollback=%d restore=%d", backup, stop, migrate, start, rollback, restore)
+	if backup < 0 || stop < 0 || migrate < 0 || executorInstall < 0 || executorRestart < 0 || start < 0 || rollback < 0 || restore < 0 {
+		t.Fatalf("upgrade script must back up PostgreSQL, apply the candidate schema, prepare the active VM executor before Panel startup, and restore the snapshot on rollback: backup=%d stop=%d migrate=%d executorInstall=%d executorRestart=%d start=%d rollback=%d restore=%d", backup, stop, migrate, executorInstall, executorRestart, start, rollback, restore)
 	}
-	if !(backup < phaseIndex && stop < migrate && migrate < start) {
-		t.Fatalf("PostgreSQL backup, service stop, schema migration and candidate startup are out of order: backup=%d phase=%d stop=%d migrate=%d start=%d", backup, phaseIndex, stop, migrate, start)
+	if !(backup < phaseIndex && stop < migrate && migrate < executorInstall && executorInstall < executorRestart && executorRestart < start) {
+		t.Fatalf("PostgreSQL backup, service stop, schema migration, VM storage preparation and candidate startup are out of order: backup=%d phase=%d stop=%d migrate=%d executorInstall=%d executorRestart=%d start=%d", backup, phaseIndex, stop, migrate, executorInstall, executorRestart, start)
 	}
 	rollbackBody := script[rollback:]
 	restoreInRollback := strings.Index(rollbackBody, "--restore-input \"$BACKUP_DIR/server-panel.postgres.dump\"")

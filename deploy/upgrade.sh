@@ -298,6 +298,36 @@ if ! ln -sfn "$REL_DIR" "$BASE/current"; then
   if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   exit 1
 fi
+
+# Prepare the active VM executor before starting Panel. The installer applies
+# the managed vm-data ownership/mode and verifies QEMU traversal access; Panel
+# initializes VMLab storage once at startup, so running this afterward leaves
+# the VMLab API unavailable until an additional manual Panel restart.
+if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
+  candidate_vm_executor_hash=$(sha256sum "$REL_DIR/server-panel-vm-executor" | awk '{print $1}')
+  installed_vm_executor_hash=$(sha256sum "$VM_EXECUTOR_BIN_PATH" 2>/dev/null | awk '{print $1}' || true)
+  vm_executor_pid=$(systemctl show -p MainPID "$VM_EXECUTOR_SERVICE" 2>/dev/null | sed -n 's/^MainPID=//p' | head -n 1)
+  case "$vm_executor_pid" in (''|*[!0-9]*|0) vm_executor_pid='' ;; esac
+  running_vm_executor_hash=""
+  if [ -n "$vm_executor_pid" ]; then
+    running_vm_executor_hash=$(sha256sum "/proc/$vm_executor_pid/exe" 2>/dev/null | awk '{print $1}' || true)
+  fi
+  candidate_vm_executor_unit_hash=$(sha256sum "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" | awk '{print $1}')
+  installed_vm_executor_unit_hash=$(sha256sum "$VM_EXECUTOR_UNIT_PATH" 2>/dev/null | awk '{print $1}' || true)
+  if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ] || [ "$candidate_vm_executor_unit_hash" != "$installed_vm_executor_unit_hash" ]; then
+    if ! VM_EXECUTOR_INSTALL_PATH="$VM_EXECUTOR_BIN_PATH" VM_EXECUTOR_UNIT_PATH="$VM_EXECUTOR_UNIT_PATH" VM_EXECUTOR_SERVICE="$VM_EXECUTOR_SERVICE" "$REL_DIR/deploy/agent/install-vm-executor.sh" "$REL_DIR/server-panel-vm-executor"; then
+      echo "failed to install VM executor and verify its managed storage access - rolling back" >&2
+      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+      exit 1
+    fi
+    if ! systemctl restart "$VM_EXECUTOR_SERVICE"; then
+      echo "VM executor restart failed - rolling back" >&2
+      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+      exit 1
+    fi
+  fi
+fi
+
 if ! systemctl start server-panel.service; then
   echo "candidate Panel failed to start - rolling back" >&2
   if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
@@ -351,34 +381,6 @@ if [ "$candidate_broker_hash" != "$installed_broker_hash" ] || [ "$candidate_bro
     echo "Docker broker restart failed - rolling back" >&2
     if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
     exit 1
-  fi
-fi
-
-# VM Lab remains opt-in on hosts with KVM/libvirt. If the restricted executor
-# is already installed and active, keep its code aligned with this release;
-# otherwise ship the candidate binary and installer without enabling it.
-if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
-  candidate_vm_executor_hash=$(sha256sum "$REL_DIR/server-panel-vm-executor" | awk '{print $1}')
-  installed_vm_executor_hash=$(sha256sum "$VM_EXECUTOR_BIN_PATH" 2>/dev/null | awk '{print $1}' || true)
-  vm_executor_pid=$(systemctl show -p MainPID "$VM_EXECUTOR_SERVICE" 2>/dev/null | sed -n 's/^MainPID=//p' | head -n 1)
-  case "$vm_executor_pid" in (''|*[!0-9]*|0) vm_executor_pid='' ;; esac
-  running_vm_executor_hash=""
-  if [ -n "$vm_executor_pid" ]; then
-    running_vm_executor_hash=$(sha256sum "/proc/$vm_executor_pid/exe" 2>/dev/null | awk '{print $1}' || true)
-  fi
-  candidate_vm_executor_unit_hash=$(sha256sum "$REL_DIR/deploy/systemd/server-panel-vm-executor.service" | awk '{print $1}')
-  installed_vm_executor_unit_hash=$(sha256sum "$VM_EXECUTOR_UNIT_PATH" 2>/dev/null | awk '{print $1}' || true)
-  if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ] || [ "$candidate_vm_executor_unit_hash" != "$installed_vm_executor_unit_hash" ]; then
-    if ! VM_EXECUTOR_INSTALL_PATH="$VM_EXECUTOR_BIN_PATH" VM_EXECUTOR_UNIT_PATH="$VM_EXECUTOR_UNIT_PATH" VM_EXECUTOR_SERVICE="$VM_EXECUTOR_SERVICE" "$REL_DIR/deploy/agent/install-vm-executor.sh" "$REL_DIR/server-panel-vm-executor"; then
-      echo "failed to install VM executor and verify its managed storage access - rolling back" >&2
-      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
-      exit 1
-    fi
-    if ! systemctl restart "$VM_EXECUTOR_SERVICE"; then
-      echo "VM executor restart failed - rolling back" >&2
-      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
-      exit 1
-    fi
   fi
 fi
 
