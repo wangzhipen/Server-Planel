@@ -9,10 +9,15 @@ const { chromium } = require(require.resolve("playwright", { paths: [path.resolv
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const hostId = process.env.PANEL_ACCEPTANCE_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";
 const expectedHostAddress = process.env.PANEL_ACCEPTANCE_DOCKER_EXPECTED_HOST || "192.168.64.125";
+const expectedConnectionMode = String(process.env.PANEL_ACCEPTANCE_DOCKER_MODE || "agent").toLowerCase();
 const credPath = process.env.PANEL_ACCEPTANCE_CREDENTIAL_FILE || path.join(process.env.LOCALAPPDATA || "", "Temp", "v11_acceptance_admin.txt");
-const lines = (await fs.readFile(credPath, "utf8")).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-if (lines.length < 2) throw new Error("acceptance credentials are missing");
-const [username, password] = lines;
+let username = process.env.PANEL_ACCEPTANCE_ADMIN_USER || "";
+let password = process.env.PANEL_ACCEPTANCE_ADMIN_PASSWORD || "";
+if (!username || !password) {
+  const lines = (await fs.readFile(credPath, "utf8")).split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  if (lines.length < 2) throw new Error("acceptance credentials are missing");
+  [username, password] = lines;
+}
 const browserPath = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
 const browser = await chromium.launch({ headless: true, executablePath: browserPath });
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -20,10 +25,12 @@ const page = await context.newPage();
 const result = { steps: [], tasks: [], containerId: "" };
 const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
 const name = `server-panel-acceptance-${suffix}`;
-const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "redis:7-alpine";
+const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "docker.m.daocloud.io/library/nginx:1.13.12-alpine";
+const useProductUI = process.env.PANEL_ACCEPTANCE_DOCKER_UI === "1";
 const preCleanupId = process.env.PANEL_ACCEPTANCE_DOCKER_PRE_CLEANUP_ID || "";
 let creationAttempted = false;
 let pendingTaskId = "";
+let activeContainerName = "";
 function note(step, status, detail = "") { result.steps.push({ step, status, detail }); console.log(`${step}: ${status}${detail ? ` (${detail})` : ""}`); }
 const safeFailureHints = [
   "Docker host access was denied",
@@ -80,6 +87,50 @@ async function dockerSnapshot(label) {
   return r.body;
 }
 async function action(label, payload) {
+  if (useProductUI) {
+    const route = `/app/hosts/${encodeURIComponent(hostId)}/docker`;
+    await page.goto(`${baseURL}${route}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    let buttonName;
+    let row;
+    if (payload.action === "create") {
+      await page.getByLabel("验收容器名称").fill(payload.containerName);
+      await page.getByLabel("验收容器镜像").selectOption(payload.imageRef);
+      await page.getByLabel("CPU 毫核").fill(String(payload.cpuMilli));
+      await page.getByLabel("内存 MiB").fill(String(payload.memoryMiB));
+      buttonName = "创建验收容器";
+      activeContainerName = payload.containerName;
+    } else {
+      row = page.getByRole("row").filter({ hasText: activeContainerName });
+      buttonName = ({ start: "启动", restart: "重启", stop: "停止", remove: "删除" })[payload.action];
+      if (!buttonName || !(await row.count())) throw new Error(`${label} product row is unavailable`);
+      await row.getByRole("button", { name: buttonName, exact: true }).click();
+    }
+    const responsePromise = page.waitForResponse((response) => {
+      const request = response.request();
+      return new URL(response.url()).pathname === `/api/v8/hosts/${hostId}/docker` &&
+        request.method() === "POST" && request.postDataJSON()?.action === payload.action;
+    }, { timeout: 30000 });
+    if (payload.action === "create") await page.getByRole("button", { name: buttonName, exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "确认", exact: true }).click();
+    const response = await responsePromise;
+    const body = await response.json();
+    if (![200, 202].includes(response.status()) || body?.success !== true) throw new Error(`${label} product UI rejected action (${response.status()})`);
+    const taskId = body.task?.id || body.task?.taskId;
+    if (!taskId) throw new Error(`${label} product UI returned no Task`);
+    pendingTaskId = taskId;
+    note(`${label} product UI`, "PASS", String(taskId));
+    await waitTask(taskId, label);
+    pendingTaskId = "";
+    await page.goto(`${baseURL}${route}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    const refreshedRow = page.getByRole("row").filter({ hasText: activeContainerName });
+    if (payload.action === "remove") {
+      await refreshedRow.waitFor({ state: "detached", timeout: 15000 });
+    } else {
+      await refreshedRow.waitFor({ state: "visible", timeout: 15000 });
+    }
+    note(`${label} page refresh`, "PASS");
+    return;
+  }
   const r = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`, { method: "POST", body: JSON.stringify(payload) });
   if (![200, 202].includes(r.status) || !r.body?.success) throw new Error(`${label} HTTP ${r.status}`);
   const task = r.body.task || {};
@@ -104,10 +155,11 @@ try {
   note("login", "PASS");
   const hostInventory = await json("/api/v8/hosts");
   const selectedHost = (hostInventory.body?.hosts || hostInventory.body?.items || []).find((item) => item.id === hostId);
-  if (hostInventory.status !== 200 || !selectedHost || selectedHost.address !== expectedHostAddress || String(selectedHost.connectionMode || "").toLowerCase() !== "agent") {
-    throw new Error("refusing Docker acceptance: selected host must be the expected Agent host");
+  if (hostInventory.status !== 200 || !selectedHost || selectedHost.address !== expectedHostAddress || String(selectedHost.connectionMode || "").toLowerCase() !== expectedConnectionMode) {
+    throw new Error(`refusing Docker acceptance: selected host must match the expected ${expectedConnectionMode} connection and address`);
   }
   note("target host", "PASS", `${selectedHost.name} ${selectedHost.address} (${selectedHost.connectionMode})`);
+  if (useProductUI) await page.goto(`${baseURL}/app/hosts/${encodeURIComponent(hostId)}/docker`, { waitUntil: "domcontentloaded", timeout: 20000 });
   if (preCleanupId) {
     const beforeCleanup = await dockerSnapshot("pre-cleanup snapshot");
     if (!/^[a-f0-9]{12,64}$/i.test(preCleanupId)) throw new Error("pre-cleanup container ID must be a 12-64 character Docker ID");
@@ -155,6 +207,11 @@ try {
   note("start verify", "PASS", container.status);
   const logs = await json(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker/logs?containerId=${encodeURIComponent(result.containerId)}&tail=100`);
   if (logs.status !== 200 || !logs.body?.success) throw new Error(`logs HTTP ${logs.status}`);
+  if (useProductUI) {
+    const row = page.getByRole("row").filter({ hasText: activeContainerName });
+    await row.getByRole("button", { name: "日志", exact: true }).click();
+    await page.getByText(/容器日志/).waitFor({ timeout: 10000 });
+  }
   note("logs", "PASS");
   await action("restart", { action: "restart", containerId: result.containerId, confirm: true });
   snap = await dockerSnapshot("restart final snapshot");

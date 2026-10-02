@@ -113,7 +113,7 @@ export function DockerPage({
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
   const [acceptanceName, setAcceptanceName] = useState("");
-  const [acceptanceImage, setAcceptanceImage] = useState("alpine:3.20");
+	const [acceptanceImage, setAcceptanceImage] = useState("docker.m.daocloud.io/library/nginx:1.13.12-alpine");
   const [acceptanceCPU, setAcceptanceCPU] = useState(100);
   const [acceptanceMemory, setAcceptanceMemory] = useState(64);
   const [activeTaskId, setActiveTaskId] = useState("");
@@ -462,6 +462,7 @@ export function DockerPage({
 			<div className="grid gap-2 md:grid-cols-4">
 			  <input aria-label={t("docker.acceptanceName")} value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="server-panel-acceptance-docker" className="h-10 rounded-md border bg-background px-3 text-sm" />
 			  <select aria-label={t("docker.acceptanceImage")} value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+				<option value="docker.m.daocloud.io/library/nginx:1.13.12-alpine">nginx:1.13.12-alpine · 可达镜像源</option>
 				<option value="alpine:3.20">alpine:3.20</option>
 				<option value="busybox:1.36">busybox:1.36</option>
 			  </select>
