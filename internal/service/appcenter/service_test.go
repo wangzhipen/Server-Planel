@@ -25,6 +25,24 @@ func (a appHostAccess) AuthorizeHost(_ hosts.User, id string) (hosts.Host, error
 	return a.host, nil
 }
 
+func TestNginxAppTemplateUsesPinnedVerifiedOfficialRegistryImage(t *testing.T) {
+	template, err := coreapp.NewOfficialTemplateRepository().Get(context.Background(), "nginx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expected = "public.ecr.aws/nginx/nginx:1.27.1"
+	if got := appTemplateImage(template); got != expected {
+		t.Fatalf("App Center preflight image=%q, want %q", got, expected)
+	}
+	manifest, err := coredeployment.ComposeFile(template.CurrentVersion().DeploymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(manifest), "image: "+expected) {
+		t.Fatalf("Nginx App Center manifest does not use the same pinned official image %q:\n%s", expected, manifest)
+	}
+}
+
 type appDeploymentStub struct {
 	env  coredeployment.Environment
 	task coredeployment.Task
@@ -114,7 +132,7 @@ func (s appDockerStub) Action(_ context.Context, _ hosts.User, _ string, request
 		return response, nil
 	}
 	if request.Action == "project_policy_get" {
-		policy, _ := json.Marshal(managedProjectPolicyProbe{Images: []string{"nginx:1.27.1", "redis:7.4", "postgres:16"}, PortMin: 1024, PortMax: 60000, CPUMilli: 500, MemoryMiB: 1024})
+		policy, _ := json.Marshal(managedProjectPolicyProbe{Images: []string{"public.ecr.aws/nginx/nginx:1.27.1", "redis:7.4", "postgres:16"}, PortMin: 1024, PortMax: 60000, CPUMilli: 500, MemoryMiB: 1024})
 		return protocol.DockerResponse{Success: true, Output: string(policy)}, nil
 	}
 	if request.Action == "project_exists" {
@@ -181,7 +199,7 @@ func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBounds(t *te
 		Capabilities: []string{"docker_management", "docker_compose"},
 	}}
 	docker := appDockerStub{responses: map[string][]protocol.DockerResponse{
-		"project_policy_get": {{Success: true, Output: `{"images":["nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
+		"project_policy_get": {{Success: true, Output: `{"images":["public.ecr.aws/nginx/nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
 	}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, docker, nil)
 	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})

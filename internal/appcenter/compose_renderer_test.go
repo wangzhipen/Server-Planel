@@ -150,7 +150,7 @@ func TestComposeRendererPreservesBrokerProjectResourceBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"cpus: 0.2", "mem_limit: 128m", "0.0.0.0:38442:80", "./data:/usr/share/nginx/html"} {
+	for _, expected := range []string{"public.ecr.aws/nginx/nginx:1.27.1", "cpus: 0.2", "mem_limit: 128m", "0.0.0.0:38442:80", "./data:/usr/share/nginx/html"} {
 		if !strings.Contains(string(rendered), expected) {
 			t.Fatalf("broker-managed Nginx payload omitted the bounded resource or data contract %q:\n%s", expected, rendered)
 		}

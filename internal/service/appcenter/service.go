@@ -238,7 +238,7 @@ func (s *Service) managedProjectPolicy(ctx context.Context, actor hosts.User, ho
 func appTemplateImage(template coreapp.AppTemplate) string {
 	switch template.ID {
 	case "nginx":
-		return "nginx:" + template.CurrentVersion().Version
+		return "public.ecr.aws/nginx/nginx:" + template.CurrentVersion().Version
 	case "redis":
 		return "redis:" + template.CurrentVersion().Version
 	case "postgresql":
