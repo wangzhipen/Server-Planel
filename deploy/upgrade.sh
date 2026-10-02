@@ -153,12 +153,11 @@ PG_VERSIONED_BIN_DIR=""
 for candidate in $(
   for candidate in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin; do
     [ -x "$candidate/pg_dump" ] && [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ] || continue
-    case "$candidate" in
-      /usr/pgsql-*) version=${candidate#/usr/pgsql-}; version=${version%/bin} ;;
-      /usr/lib/postgresql/*/bin) version=${candidate#/usr/lib/postgresql/}; version=${version%/bin} ;;
-      /opt/rh/rh-postgresql*/root/usr/bin) version=${candidate#/opt/rh/rh-postgresql}; version=${version%/root/usr/bin} ;;
-    esac
-    case "$version" in (*[!0-9.]*|'') continue ;; esac
+    version=$(printf '%s\n' "$candidate" | sed -E \
+      -e 's#^/usr/pgsql-([0-9.]+)/bin$#\1#' \
+      -e 's#^/usr/lib/postgresql/([0-9.]+)/bin$#\1#' \
+      -e 's#^/opt/rh/rh-postgresql([0-9.]+)/root/usr/bin$#\1#')
+    printf '%s\n' "$version" | grep -Eq '^[0-9]+([.][0-9]+)*$' || continue
     printf '%s\t%s\n' "$version" "$candidate"
   done | sort -Vr | cut -f2-
 ); do
