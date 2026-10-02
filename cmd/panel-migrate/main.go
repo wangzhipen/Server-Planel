@@ -31,6 +31,10 @@ func main() {
 	bootstrapSSLMode := flag.String("bootstrap-sslmode", "disable", "bootstrap sslmode")
 	bootstrapAllowRemote := flag.Bool("bootstrap-allow-remote", false, "allow a non-loopback bootstrap host")
 	bootstrapOnly := flag.Bool("bootstrap-only", false, "generate/bootstrap and exit without applying schema")
+	backupOutput := flag.String("backup-output", "", "create a custom-format PostgreSQL backup at this absolute path")
+	restoreInput := flag.String("restore-input", "", "restore a custom-format PostgreSQL backup from this absolute path")
+	pgDumpBin := flag.String("pg-dump", "", "pg_dump executable used for --backup-output")
+	pgRestoreBin := flag.String("pg-restore", "", "pg_restore executable used for --restore-input")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
@@ -61,6 +65,28 @@ func main() {
 	}
 	if err := postgres.ValidateDSN(dsn, postgres.PoolOptions{AllowSuperuser: true, AllowRemote: true}); err != nil {
 		fatal(err)
+	}
+	if strings.TrimSpace(*backupOutput) != "" && strings.TrimSpace(*restoreInput) != "" {
+		fatal(errors.New("--backup-output and --restore-input cannot be used together"))
+	}
+	if strings.TrimSpace(*backupOutput) != "" || strings.TrimSpace(*restoreInput) != "" {
+		if strings.TrimSpace(*source) != "" || strings.TrimSpace(*reportPath) != "" || strings.TrimSpace(*bootstrapEnv) != "" {
+			fatal(errors.New("PostgreSQL backup and restore modes cannot be combined with schema or bootstrap options"))
+		}
+	}
+	if strings.TrimSpace(*backupOutput) != "" {
+		if err := createPostgresBackup(ctx, dsn, *backupOutput, *pgDumpBin); err != nil {
+			fatal(err)
+		}
+		fmt.Println("PostgreSQL backup created and closed successfully")
+		return
+	}
+	if strings.TrimSpace(*restoreInput) != "" {
+		if err := restorePostgresBackup(ctx, dsn, *restoreInput, *pgRestoreBin); err != nil {
+			fatal(err)
+		}
+		fmt.Println("PostgreSQL backup restored successfully")
+		return
 	}
 	*schema = postgres.NormalizeSchemaPath(*schema)
 	if _, err := os.Stat(*schema); err != nil {
@@ -136,6 +162,7 @@ type postgresConnection struct {
 	User     string
 	Password string
 	SSLMode  string
+	Options  map[string]string
 }
 
 func parseConnection(raw string) (postgresConnection, error) {
@@ -143,17 +170,49 @@ func parseConnection(raw string) (postgresConnection, error) {
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
 		return postgresConnection{}, errors.New("invalid PostgreSQL DSN")
 	}
+	query := parsed.Query()
 	database := strings.TrimPrefix(parsed.Path, "/")
 	if database == "" {
-		database = parsed.Query().Get("dbname")
+		database = query.Get("dbname")
 	}
 	if database == "" {
 		return postgresConnection{}, errors.New("PostgreSQL DSN database is required")
 	}
-	connection := postgresConnection{Database: database, Host: parsed.Hostname(), Port: parsed.Port(), SSLMode: parsed.Query().Get("sslmode")}
+	connection := postgresConnection{Database: database, Host: parsed.Hostname(), Port: parsed.Port(), SSLMode: query.Get("sslmode"), Options: map[string]string{}}
+	if connection.Host == "" {
+		connection.Host = query.Get("host")
+	}
+	if connection.Port == "" {
+		connection.Port = query.Get("port")
+	}
 	if parsed.User != nil {
 		connection.User = parsed.User.Username()
 		connection.Password, _ = parsed.User.Password()
+	}
+	if connection.User == "" {
+		connection.User = query.Get("user")
+	}
+	if connection.Password == "" {
+		connection.Password = query.Get("password")
+	}
+	queryEnvironment := map[string]string{
+		"application_name": "PGAPPNAME", "channel_binding": "PGCHANNELBINDING", "client_encoding": "PGCLIENTENCODING",
+		"connect_timeout": "PGCONNECT_TIMEOUT", "gssencmode": "PGGSSENCMODE", "hostaddr": "PGHOSTADDR",
+		"keepalives": "PGKEEPALIVES", "keepalives_count": "PGKEEPALIVES_COUNT", "keepalives_idle": "PGKEEPALIVES_IDLE",
+		"keepalives_interval": "PGKEEPALIVES_INTERVAL", "options": "PGOPTIONS",
+		"sslcert": "PGSSLCERT", "sslcrl": "PGSSLCRL", "sslcrldir": "PGSSLCRLDIR", "sslkey": "PGSSLKEY",
+		"sslpassword": "PGSSLPASSWORD", "sslrootcert": "PGSSLROOTCERT",
+		"target_session_attrs": "PGTARGETSESSIONATTRS", "tcp_user_timeout": "PGTCP_USER_TIMEOUT",
+	}
+	for name, values := range query {
+		if name == "dbname" || name == "host" || name == "port" || name == "user" || name == "password" || name == "sslmode" {
+			continue
+		}
+		environmentName, supported := queryEnvironment[name]
+		if !supported || len(values) != 1 {
+			return postgresConnection{}, errors.New("PostgreSQL URI contains an option that cannot be safely forwarded to backup tools")
+		}
+		connection.Options[environmentName] = values[0]
 	}
 	return connection, nil
 }
@@ -161,7 +220,8 @@ func parseConnection(raw string) (postgresConnection, error) {
 func (c postgresConnection) Environment() []string {
 	environment := make([]string, 0, len(os.Environ())+6)
 	for _, item := range os.Environ() {
-		if strings.HasPrefix(item, "PANEL_DATABASE_URL=") || strings.HasPrefix(item, "PGPASSWORD=") || strings.HasPrefix(item, "PGHOST=") || strings.HasPrefix(item, "PGPORT=") || strings.HasPrefix(item, "PGUSER=") || strings.HasPrefix(item, "PGDATABASE=") || strings.HasPrefix(item, "PGSSLMODE=") {
+		name, _, _ := strings.Cut(item, "=")
+		if strings.HasPrefix(name, "PANEL_DATABASE_URL") || strings.HasPrefix(name, "PG") {
 			continue
 		}
 		environment = append(environment, item)
@@ -180,6 +240,9 @@ func (c postgresConnection) Environment() []string {
 	}
 	if c.SSLMode != "" {
 		environment = append(environment, "PGSSLMODE="+c.SSLMode)
+	}
+	for name, value := range c.Options {
+		environment = append(environment, name+"="+value)
 	}
 	return environment
 }

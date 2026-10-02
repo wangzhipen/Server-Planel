@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -19,6 +21,26 @@ func TestParseConnectionKeepsCredentialsOutOfDatabaseName(t *testing.T) {
 		if strings.HasPrefix(item, "PANEL_DATABASE_URL=") {
 			t.Fatal("raw DSN leaked into child environment")
 		}
+	}
+}
+
+func TestPostgresBackupToolsKeepDSNCredentialsOutOfArguments(t *testing.T) {
+	dsn := "postgresql://panel_user:s3cret%40key@127.0.0.1:5432/server_panel?sslmode=disable"
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := postgresToolCommand(context.Background(), dsn, executable, "pg_dump", "--format=custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := strings.Join(command.Args, " ")
+	if strings.Contains(arguments, dsn) || strings.Contains(arguments, "s3cret") {
+		t.Fatalf("PostgreSQL secret leaked in child argv: %q", arguments)
+	}
+	environment := strings.Join(command.Env, "\n")
+	if !strings.Contains(environment, "PGPASSWORD=s3cret@key") || strings.Contains(environment, "PANEL_DATABASE_URL=") {
+		t.Fatal("PostgreSQL connection was not passed through parsed libpq environment")
 	}
 }
 

@@ -22,8 +22,10 @@ VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
 VM_EXECUTOR_UNIT=${VM_EXECUTOR_UNIT:-./deploy/systemd/server-panel-vm-executor.service}
 VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
+PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
 WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
+RELEASE_CHECKSUMS=${RELEASE_CHECKSUMS:-./SHA256SUMS}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 SCHEMA_VERSION=${SCHEMA_VERSION:-}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
@@ -36,6 +38,8 @@ VM_EXECUTOR_SERVICE=${VM_EXECUTOR_SERVICE:-server-panel-vm-executor.service}
 VM_EXECUTOR_BIN_PATH=${VM_EXECUTOR_BIN_PATH:-/usr/local/sbin/server-panel-vm-executor}
 VM_EXECUTOR_UNIT_PATH=${VM_EXECUTOR_UNIT_PATH:-/etc/systemd/system/server-panel-vm-executor.service}
 PG_DUMP_BIN=${PG_DUMP_BIN:-}
+PG_RESTORE_BIN=${PG_RESTORE_BIN:-}
+DB_MIGRATION_ATTEMPTED=0
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
@@ -43,10 +47,13 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
 [ -f "$RELEASE_MANIFEST" ] || { echo "candidate release manifest missing: $RELEASE_MANIFEST" >&2; exit 1; }
+[ -f "$RELEASE_CHECKSUMS" ] || { echo "candidate release checksums missing: $RELEASE_CHECKSUMS" >&2; exit 1; }
 [ -f "$POSTGRES_SCHEMA" ] || { echo "candidate PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
 [ -x "$VM_EXECUTOR_BIN" ] || { echo "candidate VM executor binary missing" >&2; exit 1; }
+[ -x "$PANEL_MIGRATE_BIN" ] || { echo "candidate PostgreSQL migrator binary missing" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_UNIT" ] || { echo "candidate VM executor unit missing" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "candidate VM executor installer missing" >&2; exit 1; }
+sha256sum -c "$RELEASE_CHECKSUMS"
 
 manifest_string() {
   sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$RELEASE_MANIFEST" | head -n 1
@@ -141,10 +148,17 @@ if [ -z "$PG_DUMP_BIN" ]; then
   fi
 fi
 [ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required to protect the PostgreSQL database" >&2; exit 1; }
-# PGDATABASE accepts a database name, not a libpq URI. Pass the configured URI
-# using pg_dump's --dbname option so the pre-migration snapshot connects to the
-# same PostgreSQL endpoint as the running Panel.
-"$PG_DUMP_BIN" --dbname="$DATABASE_URL" --format=custom --no-owner --no-privileges --file="$BACKUP_DIR/server-panel.postgres.dump"
+if [ -z "$PG_RESTORE_BIN" ]; then
+  if [ -x /usr/pgsql-15/bin/pg_restore ]; then
+    PG_RESTORE_BIN=/usr/pgsql-15/bin/pg_restore
+  else
+    PG_RESTORE_BIN=$(command -v pg_restore || true)
+  fi
+fi
+[ -n "$PG_RESTORE_BIN" ] && [ -x "$PG_RESTORE_BIN" ] || { echo "pg_restore is required for a verified database rollback" >&2; exit 1; }
+# The migration helper parses the DSN and forwards libpq connection values in
+# the child environment. Database credentials never appear in pg_dump argv.
+PANEL_DATABASE_URL="$DATABASE_URL" "$PANEL_MIGRATE_BIN" --timeout=10m --backup-output "$BACKUP_DIR/server-panel.postgres.dump" --pg-dump "$PG_DUMP_BIN"
 [ -s "$BACKUP_DIR/server-panel.postgres.dump" ] || { echo "PostgreSQL backup is empty; refusing to continue" >&2; exit 1; }
 if [ -f "$AGENT_HELPER" ]; then
   cp -p "$AGENT_HELPER" "$BACKUP_DIR/server-panel-agent"
@@ -162,6 +176,14 @@ echo "backup written to $BACKUP_DIR"
 
 rollback_release() {
   systemctl stop server-panel.service || true
+  if [ "$DB_MIGRATION_ATTEMPTED" = 1 ]; then
+    echo "restoring the verified pre-upgrade PostgreSQL snapshot" >&2
+    if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --restore-input "$BACKUP_DIR/server-panel.postgres.dump" --pg-restore "$PG_RESTORE_BIN"; then
+      echo "PostgreSQL restore failed; leaving the Panel stopped for recovery" >&2
+      return 1
+    fi
+    DB_MIGRATION_ATTEMPTED=0
+  fi
   if [ -n "$PREV_LINK" ]; then
     ln -sfn "$PREV_LINK" "$BASE/current"
   else
@@ -209,6 +231,7 @@ install -m 644 "$DOCKER_BROKER_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-doc
 install -m 755 "$VM_EXECUTOR_INSTALLER" "$STAGE_DIR/deploy/agent/install-vm-executor.sh"
 install -m 644 "$VM_EXECUTOR_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-vm-executor.service"
 install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
+install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
 # failed release could leave the old Panel pointing at a new helper.
@@ -244,8 +267,27 @@ mv "$STAGE_DIR" "$REL_DIR"
 
 # --- 3. switch + restart ----------------------------------------------------
 systemctl stop server-panel.service || true
-ln -sfn "$REL_DIR" "$BASE/current"
-systemctl start server-panel.service
+if systemctl is-active --quiet server-panel.service; then
+  echo "Server Panel did not stop; refusing to migrate its live database" >&2
+  rollback_release || true
+  exit 1
+fi
+DB_MIGRATION_ATTEMPTED=1
+if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --schema "$REL_DIR/internal/migration/postgres_schema.sql"; then
+  echo "PostgreSQL schema migration failed - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+  exit 1
+fi
+if ! ln -sfn "$REL_DIR" "$BASE/current"; then
+  echo "could not switch the current Release - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+  exit 1
+fi
+if ! systemctl start server-panel.service; then
+  echo "candidate Panel failed to start - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+  exit 1
+fi
 
 # --- 4. health check --------------------------------------------------------
 ok=""
@@ -256,7 +298,7 @@ done
 
 if [ -z "$ok" ]; then
   echo "health check failed - rolling back" >&2
-  rollback_release
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   echo "rolled back to ${PREV_LINK:-previous release}" >&2
   exit 1
 fi
@@ -266,7 +308,7 @@ fi
 # helper so the previous release remains executable.
 if ! install -o root -g root -m 755 "$REL_DIR/server-panel-agent" "$AGENT_HELPER"; then
   echo "failed to publish Agent helper - rolling back" >&2
-  rollback_release
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   exit 1
 fi
 
@@ -287,12 +329,12 @@ fi
 if [ "$candidate_broker_hash" != "$installed_broker_hash" ] || [ "$candidate_broker_hash" != "$running_broker_hash" ]; then
   if ! install -o root -g root -m 755 "$REL_DIR/server-panel-docker-broker" "$BROKER_BIN_PATH"; then
     echo "failed to publish Docker broker - rolling back" >&2
-    rollback_release
+    if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
     exit 1
   fi
   if [ "$BROKER_WAS_ACTIVE" = 1 ] && ! systemctl restart "$BROKER_SERVICE"; then
     echo "Docker broker restart failed - rolling back" >&2
-    rollback_release
+    if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
     exit 1
   fi
 fi
@@ -314,12 +356,12 @@ if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
   if [ "$candidate_vm_executor_hash" != "$installed_vm_executor_hash" ] || [ "$candidate_vm_executor_hash" != "$running_vm_executor_hash" ] || [ "$candidate_vm_executor_unit_hash" != "$installed_vm_executor_unit_hash" ]; then
     if ! VM_EXECUTOR_INSTALL_PATH="$VM_EXECUTOR_BIN_PATH" VM_EXECUTOR_UNIT_PATH="$VM_EXECUTOR_UNIT_PATH" VM_EXECUTOR_SERVICE="$VM_EXECUTOR_SERVICE" "$REL_DIR/deploy/agent/install-vm-executor.sh" "$REL_DIR/server-panel-vm-executor"; then
       echo "failed to install VM executor and verify its managed storage access - rolling back" >&2
-      rollback_release
+      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
       exit 1
     fi
     if ! systemctl restart "$VM_EXECUTOR_SERVICE"; then
       echo "VM executor restart failed - rolling back" >&2
-      rollback_release
+      if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
       exit 1
     fi
   fi
@@ -327,8 +369,9 @@ fi
 
 if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
   echo "Agent restart failed - rolling back" >&2
-  rollback_release
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   exit 1
 fi
 
+DB_MIGRATION_ATTEMPTED=0
 echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="
