@@ -310,6 +310,7 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cp "$RELEASE_MANIFEST" "$STAGE_DIR/release-manifest.json"
+install -m 644 "$RELEASE_CHECKSUMS" "$STAGE_DIR/SHA256SUMS"
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R root:root "$STAGE_DIR"
 chmod -R go-w "$STAGE_DIR"

@@ -21,8 +21,10 @@ LOG=/var/log/server-panel
 ENV_FILE=/etc/server-panel.env
 PANEL_BIN=${PANEL_BIN:-./server-panel}
 AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
+DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
+RELEASE_CHECKSUMS=${RELEASE_CHECKSUMS:-./SHA256SUMS}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
 VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
@@ -39,6 +41,9 @@ PG_DUMP_BIN=${PG_DUMP_BIN:-}
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
 [ -x "$PANEL_MIGRATE_BIN" ] || { echo "PostgreSQL schema migrator missing or not executable: $PANEL_MIGRATE_BIN" >&2; exit 1; }
+[ -x "$DOCKER_BROKER_BIN" ] || { echo "restricted Docker broker missing or not executable: $DOCKER_BROKER_BIN" >&2; exit 1; }
+[ -f "$RELEASE_CHECKSUMS" ] || { echo "release checksums missing: $RELEASE_CHECKSUMS" >&2; exit 1; }
+sha256sum -c "$RELEASE_CHECKSUMS"
 [ -f "$POSTGRES_SCHEMA" ] || { echo "PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
 case "$INSTALL_VM_EXECUTOR" in 0|1) ;; *) echo "INSTALL_VM_EXECUTOR must be 0 or 1" >&2; exit 1;; esac
 if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
@@ -113,6 +118,8 @@ REL_DIR="$BASE/releases/$RELEASE"
 install -d -m 755 "$REL_DIR"
 install -m 755 "$PANEL_BIN" "$REL_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$REL_DIR/server-panel-agent"
+install -m 755 "$DOCKER_BROKER_BIN" "$REL_DIR/server-panel-docker-broker"
+install -m 644 "$RELEASE_CHECKSUMS" "$REL_DIR/SHA256SUMS"
 install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"
 if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then

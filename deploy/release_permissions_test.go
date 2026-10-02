@@ -21,6 +21,8 @@ func TestInstallAndUpgradeKeepReleaseBundleOutsideServiceWriteBoundary(t *testin
 				`chmod 755 "$BASE" "$BASE/releases"`,
 				`chown -R root:root`,
 				`chmod -R go-w`,
+				`server-panel-docker-broker`,
+				`SHA256SUMS`,
 			} {
 				if !strings.Contains(script, required) {
 					t.Errorf("%s is missing release protection invariant %q", name, required)
