@@ -41,3 +41,19 @@ func TestReleaseUpgradeMigratesBeforeStartingAndRestoresBackupBeforeRollback(t *
 		t.Fatal("release stage must include the NAT helper required by the VM executor installer")
 	}
 }
+
+func TestReleaseUpgradePrefersVersionedPostgresClientBundleBeforePathFallback(t *testing.T) {
+	body, err := os.ReadFile("../../deploy/upgrade.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(body)
+	selection := strings.Index(script, "sort -Vr")
+	dump := strings.Index(script, "$candidate/pg_dump")
+	restore := strings.Index(script, "$candidate/pg_restore")
+	psql := strings.Index(script, "$candidate/psql")
+	fallback := strings.Index(script, "command -v pg_dump")
+	if selection < 0 || dump < selection || restore < selection || psql < selection || fallback < selection {
+		t.Fatalf("upgrade must prefer one versioned PostgreSQL tool directory before PATH fallback: sort=%d dump=%d restore=%d psql=%d fallback=%d", selection, dump, restore, psql, fallback)
+	}
+}

@@ -145,28 +145,33 @@ case "$DATABASE_URL" in
   postgres://*|postgresql://*) ;;
   *) echo "PANEL_DATABASE_URL must be configured before upgrading" >&2; exit 1 ;;
 esac
-if [ -z "$PG_DUMP_BIN" ]; then
-  if [ -x /usr/pgsql-15/bin/pg_dump ]; then
-    PG_DUMP_BIN=/usr/pgsql-15/bin/pg_dump
-  else
-    PG_DUMP_BIN=$(command -v pg_dump || true)
+# Prefer a complete, versioned PostgreSQL client bundle over PATH. Some older
+# hosts keep a 9.x client in /usr/bin alongside the active 12+ server packages;
+# selecting only a hard-coded 15.x path then falling back to PATH makes the
+# required pre-upgrade database backup fail before the upgrade can proceed.
+PG_VERSIONED_BIN_DIR=""
+for candidate in $(printf '%s\n' /usr/pgsql-*/bin /usr/lib/postgresql/*/bin | sort -Vr); do
+  [ -d "$candidate" ] || continue
+  if [ -x "$candidate/pg_dump" ] && [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ]; then
+    PG_VERSIONED_BIN_DIR=$candidate
+    break
   fi
+done
+if [ -n "$PG_VERSIONED_BIN_DIR" ]; then
+  PG_DUMP_BIN=${PG_DUMP_BIN:-$PG_VERSIONED_BIN_DIR/pg_dump}
+  PG_RESTORE_BIN=${PG_RESTORE_BIN:-$PG_VERSIONED_BIN_DIR/pg_restore}
+  PSQL_BIN=${PSQL_BIN:-$PG_VERSIONED_BIN_DIR/psql}
+fi
+if [ -z "$PG_DUMP_BIN" ]; then
+  PG_DUMP_BIN=$(command -v pg_dump || true)
 fi
 [ -n "$PG_DUMP_BIN" ] && [ -x "$PG_DUMP_BIN" ] || { echo "pg_dump is required to protect the PostgreSQL database" >&2; exit 1; }
 if [ -z "$PG_RESTORE_BIN" ]; then
-  if [ -x /usr/pgsql-15/bin/pg_restore ]; then
-    PG_RESTORE_BIN=/usr/pgsql-15/bin/pg_restore
-  else
-    PG_RESTORE_BIN=$(command -v pg_restore || true)
-  fi
+  PG_RESTORE_BIN=$(command -v pg_restore || true)
 fi
 [ -n "$PG_RESTORE_BIN" ] && [ -x "$PG_RESTORE_BIN" ] || { echo "pg_restore is required for a verified database rollback" >&2; exit 1; }
 if [ -z "$PSQL_BIN" ]; then
-  if [ -x /usr/pgsql-15/bin/psql ]; then
-    PSQL_BIN=/usr/pgsql-15/bin/psql
-  else
-    PSQL_BIN=$(command -v psql || true)
-  fi
+  PSQL_BIN=$(command -v psql || true)
 fi
 [ -n "$PSQL_BIN" ] && [ -x "$PSQL_BIN" ] || { echo "psql is required for an atomic database rollback" >&2; exit 1; }
 # The migration helper parses the DSN and forwards libpq connection values in
