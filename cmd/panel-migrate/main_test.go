@@ -39,7 +39,7 @@ func TestPostgresBackupToolsKeepDSNCredentialsOutOfArguments(t *testing.T) {
 		t.Fatalf("PostgreSQL secret leaked in child argv: %q", arguments)
 	}
 	environment := strings.Join(command.Env, "\n")
-	if !strings.Contains(environment, "PGPASSWORD=s3cret@key") || strings.Contains(environment, "PANEL_DATABASE_URL=") {
+	if !strings.Contains(environment, "PGPASSWORD=s3cret@key") || !strings.Contains(environment, "PGDATABASE=server_panel") || strings.Contains(environment, "PANEL_DATABASE_URL=") {
 		t.Fatal("PostgreSQL connection was not passed through parsed libpq environment")
 	}
 }

@@ -218,7 +218,7 @@ func parseConnection(raw string) (postgresConnection, error) {
 }
 
 func (c postgresConnection) Environment() []string {
-	environment := make([]string, 0, len(os.Environ())+6)
+	environment := make([]string, 0, len(os.Environ())+7)
 	for _, item := range os.Environ() {
 		name, _, _ := strings.Cut(item, "=")
 		if strings.HasPrefix(name, "PANEL_DATABASE_URL") || strings.HasPrefix(name, "PG") {
@@ -228,6 +228,9 @@ func (c postgresConnection) Environment() []string {
 	}
 	if c.Host != "" {
 		environment = append(environment, "PGHOST="+c.Host)
+	}
+	if c.Database != "" {
+		environment = append(environment, "PGDATABASE="+c.Database)
 	}
 	if c.Port != "" {
 		environment = append(environment, "PGPORT="+c.Port)
