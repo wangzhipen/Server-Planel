@@ -46,6 +46,17 @@ DB_MIGRATION_ATTEMPTED=0
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
+
+# Releases contain privileged helpers consumed by the Panel (for example the
+# guest Docker broker installer). Keep the immutable code tree outside the
+# service account's write boundary. Persistent state belongs under DATA, not
+# under BASE. Refuse symlinked roots so this hardening cannot be redirected.
+for release_root in "$BASE" "$BASE/releases"; do
+  [ ! -L "$release_root" ] || { echo "release root must not be a symlink: $release_root" >&2; exit 1; }
+done
+install -d -o root -g root -m 755 "$BASE" "$BASE/releases"
+chown root:root "$BASE" "$BASE/releases"
+chmod 755 "$BASE" "$BASE/releases"
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
@@ -300,7 +311,8 @@ contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/st
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
 cp "$RELEASE_MANIFEST" "$STAGE_DIR/release-manifest.json"
 chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
-chown -R server-panel:server-panel "$STAGE_DIR"
+chown -R root:root "$STAGE_DIR"
+chmod -R go-w "$STAGE_DIR"
 mv "$STAGE_DIR" "$REL_DIR"
 
 # --- 3. switch + restart ----------------------------------------------------

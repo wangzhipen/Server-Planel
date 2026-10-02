@@ -76,7 +76,12 @@ id -u server-panel      >/dev/null 2>&1 || useradd --system --no-create-home --s
 id -u server-panel-agent >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin server-panel-agent
 
 # --- directory skeleton ----------------------------------------------------
-install -d -m 755 "$BASE" "$BASE/releases" "$BASE/backup" "$BASE/config"
+for release_root in "$BASE" "$BASE/releases"; do
+  [ ! -L "$release_root" ] || { echo "release root must not be a symlink: $release_root" >&2; exit 1; }
+done
+install -d -o root -g root -m 755 "$BASE" "$BASE/releases" "$BASE/backup" "$BASE/config"
+chown root:root "$BASE" "$BASE/releases"
+chmod 755 "$BASE" "$BASE/releases"
 install -d -o server-panel -g server-panel -m 750 "$DATA" "$DATA/data" "$LOG"
 
 # Preserve an existing data file when an installation is being re-run.
@@ -125,7 +130,8 @@ install -d -m 755 "$REL_DIR/web"
 cp -r "$WEB_DIR/." "$REL_DIR/web/"
 printf '%s\n' "$RELEASE" > "$REL_DIR/VERSION"
 chmod 644 "$REL_DIR/VERSION"
-chown -R server-panel:server-panel "$REL_DIR"
+chown -R root:root "$REL_DIR"
+chmod -R go-w "$REL_DIR"
 
 # --- secrets env (generated once, never overwritten on upgrade) -------------
 if [ ! -f "$ENV_FILE" ]; then
