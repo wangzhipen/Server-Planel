@@ -60,4 +60,9 @@ func TestReleaseUpgradePrefersVersionedPostgresClientBundleBeforePathFallback(t 
 	if !strings.Contains(script, "/opt/rh/rh-postgresql*/root/usr/bin") {
 		t.Fatal("upgrade must discover PostgreSQL clients installed by the RHEL Software Collections package layout")
 	}
+	librarySetup := strings.Index(script, `LD_LIBRARY_PATH="$PG_VERSIONED_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"`)
+	backup := strings.Index(script, `PANEL_DATABASE_URL="$DATABASE_URL" "$PANEL_MIGRATE_BIN" --timeout=10m --backup-output`)
+	if librarySetup < 0 || backup < librarySetup || !strings.Contains(script, `PG_VERSIONED_LIB_DIR=${PG_VERSIONED_BIN_DIR%/bin}/lib64`) {
+		t.Fatalf("SCL PostgreSQL library path must be exported before the protected database backup: library=%d backup=%d", librarySetup, backup)
+	}
 }

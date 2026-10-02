@@ -169,6 +169,17 @@ if [ -n "$PG_VERSIONED_BIN_DIR" ]; then
   PG_DUMP_BIN=${PG_DUMP_BIN:-$PG_VERSIONED_BIN_DIR/pg_dump}
   PG_RESTORE_BIN=${PG_RESTORE_BIN:-$PG_VERSIONED_BIN_DIR/pg_restore}
   PSQL_BIN=${PSQL_BIN:-$PG_VERSIONED_BIN_DIR/psql}
+  case "$PG_VERSIONED_BIN_DIR" in
+    /opt/rh/rh-postgresql*/root/usr/bin)
+      # RHEL Software Collections binaries need their private libpq directory
+      # on the runtime loader path as well as the versioned client executable.
+      PG_VERSIONED_LIB_DIR=${PG_VERSIONED_BIN_DIR%/bin}/lib64
+      if [ -d "$PG_VERSIONED_LIB_DIR" ]; then
+        LD_LIBRARY_PATH="$PG_VERSIONED_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        export LD_LIBRARY_PATH
+      fi
+      ;;
+  esac
 fi
 if [ -z "$PG_DUMP_BIN" ]; then
   PG_DUMP_BIN=$(command -v pg_dump || true)
