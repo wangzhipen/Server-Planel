@@ -48,12 +48,16 @@ func TestReleaseUpgradePrefersVersionedPostgresClientBundleBeforePathFallback(t 
 		t.Fatal(err)
 	}
 	script := string(body)
+	versionedPaths := strings.Index(script, "/usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin")
 	selection := strings.Index(script, "sort -Vr")
 	dump := strings.Index(script, "$candidate/pg_dump")
 	restore := strings.Index(script, "$candidate/pg_restore")
 	psql := strings.Index(script, "$candidate/psql")
 	fallback := strings.Index(script, "command -v pg_dump")
-	if selection < 0 || dump < selection || restore < selection || psql < selection || fallback < selection {
-		t.Fatalf("upgrade must prefer one versioned PostgreSQL tool directory before PATH fallback: sort=%d dump=%d restore=%d psql=%d fallback=%d", selection, dump, restore, psql, fallback)
+	if versionedPaths < 0 || dump < versionedPaths || restore < versionedPaths || psql < versionedPaths || selection < dump || selection < restore || selection < psql || fallback < selection {
+		t.Fatalf("upgrade must scan complete versioned PostgreSQL tool directories before PATH fallback: paths=%d dump=%d restore=%d psql=%d sort=%d fallback=%d", versionedPaths, dump, restore, psql, selection, fallback)
+	}
+	if !strings.Contains(script, "/opt/rh/rh-postgresql*/root/usr/bin") {
+		t.Fatal("upgrade must discover PostgreSQL clients installed by the RHEL Software Collections package layout")
 	}
 }

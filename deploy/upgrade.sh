@@ -150,12 +150,20 @@ esac
 # selecting only a hard-coded 15.x path then falling back to PATH makes the
 # required pre-upgrade database backup fail before the upgrade can proceed.
 PG_VERSIONED_BIN_DIR=""
-for candidate in $(printf '%s\n' /usr/pgsql-*/bin /usr/lib/postgresql/*/bin | sort -Vr); do
-  [ -d "$candidate" ] || continue
-  if [ -x "$candidate/pg_dump" ] && [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ]; then
-    PG_VERSIONED_BIN_DIR=$candidate
-    break
-  fi
+for candidate in $(
+  for candidate in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin; do
+    [ -x "$candidate/pg_dump" ] && [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ] || continue
+    case "$candidate" in
+      /usr/pgsql-*) version=${candidate#/usr/pgsql-}; version=${version%/bin} ;;
+      /usr/lib/postgresql/*/bin) version=${candidate#/usr/lib/postgresql/}; version=${version%/bin} ;;
+      /opt/rh/rh-postgresql*/root/usr/bin) version=${candidate#/opt/rh/rh-postgresql}; version=${version%/root/usr/bin} ;;
+    esac
+    case "$version" in (*[!0-9.]*|'') continue ;; esac
+    printf '%s\t%s\n' "$version" "$candidate"
+  done | sort -Vr | cut -f2-
+); do
+  PG_VERSIONED_BIN_DIR=$candidate
+  break
 done
 if [ -n "$PG_VERSIONED_BIN_DIR" ]; then
   PG_DUMP_BIN=${PG_DUMP_BIN:-$PG_VERSIONED_BIN_DIR/pg_dump}
