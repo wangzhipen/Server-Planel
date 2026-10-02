@@ -35,4 +35,7 @@ func TestReleaseUpgradeMigratesBeforeStartingAndRestoresBackupBeforeRollback(t *
 	if restoreInRollback < 0 || startInRollback < 0 || restoreInRollback > startInRollback {
 		t.Fatalf("rollback must restore the PostgreSQL snapshot before restarting the previous Panel: restore=%d start=%d", restoreInRollback, startInRollback)
 	}
+	if !strings.Contains(script, `install -m 755 "$VM_NAT_CONFIG" "$STAGE_DIR/deploy/vm/configure-nat-forwarding.sh"`) {
+		t.Fatal("release stage must include the NAT helper required by the VM executor installer")
+	}
 }

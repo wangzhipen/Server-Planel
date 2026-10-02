@@ -35,6 +35,7 @@ func main() {
 	restoreInput := flag.String("restore-input", "", "restore a custom-format PostgreSQL backup from this absolute path")
 	pgDumpBin := flag.String("pg-dump", "", "pg_dump executable used for --backup-output")
 	pgRestoreBin := flag.String("pg-restore", "", "pg_restore executable used for --restore-input")
+	psqlBin := flag.String("psql", "", "psql executable used for transactional --restore-input")
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
@@ -82,7 +83,7 @@ func main() {
 		return
 	}
 	if strings.TrimSpace(*restoreInput) != "" {
-		if err := restorePostgresBackup(ctx, dsn, *restoreInput, *pgRestoreBin); err != nil {
+		if err := restorePostgresBackup(ctx, dsn, *restoreInput, *pgRestoreBin, *psqlBin); err != nil {
 			fatal(err)
 		}
 		fmt.Println("PostgreSQL backup restored successfully")

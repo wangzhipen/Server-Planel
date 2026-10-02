@@ -27,6 +27,8 @@ WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
 RELEASE_CHECKSUMS=${RELEASE_CHECKSUMS:-./SHA256SUMS}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
+VM_NAT_CONFIG=${VM_NAT_CONFIG:-./deploy/vm/configure-nat-forwarding.sh}
+VM_PRIVATE_ENTRY_INSTALLER=${VM_PRIVATE_ENTRY_INSTALLER:-./deploy/vm/install-private-panel-entry.sh}
 SCHEMA_VERSION=${SCHEMA_VERSION:-}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:3000/health}
 READY_URL=${READY_URL:-http://127.0.0.1:3000/ready}
@@ -39,6 +41,7 @@ VM_EXECUTOR_BIN_PATH=${VM_EXECUTOR_BIN_PATH:-/usr/local/sbin/server-panel-vm-exe
 VM_EXECUTOR_UNIT_PATH=${VM_EXECUTOR_UNIT_PATH:-/etc/systemd/system/server-panel-vm-executor.service}
 PG_DUMP_BIN=${PG_DUMP_BIN:-}
 PG_RESTORE_BIN=${PG_RESTORE_BIN:-}
+PSQL_BIN=${PSQL_BIN:-}
 DB_MIGRATION_ATTEMPTED=0
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
@@ -53,6 +56,8 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 [ -x "$PANEL_MIGRATE_BIN" ] || { echo "candidate PostgreSQL migrator binary missing" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_UNIT" ] || { echo "candidate VM executor unit missing" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "candidate VM executor installer missing" >&2; exit 1; }
+[ -f "$VM_NAT_CONFIG" ] || { echo "candidate VM NAT helper missing" >&2; exit 1; }
+[ -f "$VM_PRIVATE_ENTRY_INSTALLER" ] || { echo "candidate private entry installer missing" >&2; exit 1; }
 sha256sum -c "$RELEASE_CHECKSUMS"
 
 manifest_string() {
@@ -156,6 +161,14 @@ if [ -z "$PG_RESTORE_BIN" ]; then
   fi
 fi
 [ -n "$PG_RESTORE_BIN" ] && [ -x "$PG_RESTORE_BIN" ] || { echo "pg_restore is required for a verified database rollback" >&2; exit 1; }
+if [ -z "$PSQL_BIN" ]; then
+  if [ -x /usr/pgsql-15/bin/psql ]; then
+    PSQL_BIN=/usr/pgsql-15/bin/psql
+  else
+    PSQL_BIN=$(command -v psql || true)
+  fi
+fi
+[ -n "$PSQL_BIN" ] && [ -x "$PSQL_BIN" ] || { echo "psql is required for an atomic database rollback" >&2; exit 1; }
 # The migration helper parses the DSN and forwards libpq connection values in
 # the child environment. Database credentials never appear in pg_dump argv.
 PANEL_DATABASE_URL="$DATABASE_URL" "$PANEL_MIGRATE_BIN" --timeout=10m --backup-output "$BACKUP_DIR/server-panel.postgres.dump" --pg-dump "$PG_DUMP_BIN"
@@ -178,7 +191,7 @@ rollback_release() {
   systemctl stop server-panel.service || true
   if [ "$DB_MIGRATION_ATTEMPTED" = 1 ]; then
     echo "restoring the verified pre-upgrade PostgreSQL snapshot" >&2
-    if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --restore-input "$BACKUP_DIR/server-panel.postgres.dump" --pg-restore "$PG_RESTORE_BIN"; then
+    if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --restore-input "$BACKUP_DIR/server-panel.postgres.dump" --pg-restore "$PG_RESTORE_BIN" --psql "$PSQL_BIN"; then
       echo "PostgreSQL restore failed; leaving the Panel stopped for recovery" >&2
       return 1
     fi
@@ -225,11 +238,13 @@ install -m 755 "$PANEL_BIN" "$STAGE_DIR/server-panel"
 install -m 755 "$AGENT_BIN" "$STAGE_DIR/server-panel-agent"
 install -m 755 "$DOCKER_BROKER_BIN" "$STAGE_DIR/server-panel-docker-broker"
 install -m 755 "$VM_EXECUTOR_BIN" "$STAGE_DIR/server-panel-vm-executor"
-install -d -m 755 "$STAGE_DIR/deploy/agent" "$STAGE_DIR/deploy/systemd"
+install -d -m 755 "$STAGE_DIR/deploy/agent" "$STAGE_DIR/deploy/systemd" "$STAGE_DIR/deploy/vm"
 install -m 755 "$DOCKER_BROKER_INSTALLER" "$STAGE_DIR/deploy/agent/install-docker-broker.sh"
 install -m 644 "$DOCKER_BROKER_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-docker-broker.service"
 install -m 755 "$VM_EXECUTOR_INSTALLER" "$STAGE_DIR/deploy/agent/install-vm-executor.sh"
 install -m 644 "$VM_EXECUTOR_UNIT" "$STAGE_DIR/deploy/systemd/server-panel-vm-executor.service"
+install -m 755 "$VM_NAT_CONFIG" "$STAGE_DIR/deploy/vm/configure-nat-forwarding.sh"
+install -m 755 "$VM_PRIVATE_ENTRY_INSTALLER" "$STAGE_DIR/deploy/vm/install-private-panel-entry.sh"
 install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # Keep the root-owned helper target stable across atomic release switches. Do

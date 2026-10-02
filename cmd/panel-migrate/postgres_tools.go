@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
 
 func postgresToolCommand(ctx context.Context, dsn, binary, defaultBinary string, args ...string) (*exec.Cmd, error) {
@@ -74,22 +76,15 @@ func createPostgresBackup(ctx context.Context, dsn, destination, pgDump string) 
 	return nil
 }
 
-func restorePostgresBackup(ctx context.Context, dsn, source, pgRestore string) error {
+func restorePostgresBackup(ctx context.Context, dsn, source, pgRestore, psql string) error {
 	source, err := absoluteRegularPath(source, true)
 	if err != nil {
 		return fmt.Errorf("PostgreSQL backup source is invalid: %w", err)
 	}
-	command, err := postgresToolCommand(ctx, dsn, pgRestore, "pg_restore",
-		"--clean", "--if-exists", "--exit-on-error", "--no-owner", "--no-privileges", "--single-transaction", source)
-	if err != nil {
-		return err
-	}
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	if err := command.Run(); err != nil {
-		return fmt.Errorf("pg_restore failed: %w", err)
-	}
-	return nil
+	return postgres.RunRestoreWithOptions(ctx, dsn, source, postgres.RestoreOptions{
+		PGRestoreExecutable: pgRestore,
+		PSQLExecutable:      psql,
+	})
 }
 
 func absoluteRegularPath(value string, mustExist bool) (string, error) {

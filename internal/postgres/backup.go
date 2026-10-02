@@ -31,6 +31,11 @@ type BackupOptions struct {
 	SchemaVersion int
 }
 
+type RestoreOptions struct {
+	PGRestoreExecutable string
+	PSQLExecutable      string
+}
+
 func BuildDumpArgs(options BackupOptions) ([]string, error) {
 	if strings.TrimSpace(options.Output) == "" {
 		return nil, errors.New("backup output path is required")
@@ -133,6 +138,14 @@ func VerifyBackup(path, expectedSHA string, expectedSize int64) error {
 }
 
 func RunRestore(ctx context.Context, dsn, backupPath string) error {
+	return RunRestoreWithOptions(ctx, dsn, backupPath, RestoreOptions{})
+}
+
+// RunRestoreWithOptions restores a custom-format snapshot inside a single
+// PostgreSQL transaction. It first drops current foreign keys so additive
+// constraints introduced after the snapshot do not block pg_restore's clean
+// phase; any restore error rolls the entire operation back.
+func RunRestoreWithOptions(ctx context.Context, dsn, backupPath string, options RestoreOptions) error {
 	if strings.TrimSpace(backupPath) == "" {
 		return errors.New("backup path is required")
 	}
@@ -145,20 +158,114 @@ func RunRestore(ctx context.Context, dsn, backupPath string) error {
 	if database == "" {
 		database = parsed.Query().Get("dbname")
 	}
-	cmd := exec.CommandContext(ctx, "pg_restore", "--clean", "--if-exists", "--no-owner", "--no-privileges", "--dbname", database, backupPath)
-	cmd.Env = append(filteredPGEnvironment(), env...)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		_ = output
-		return fmt.Errorf("pg_restore failed: %w", err)
+	if database == "" {
+		return ErrInvalidDSN
+	}
+	pgRestore := strings.TrimSpace(options.PGRestoreExecutable)
+	if pgRestore == "" {
+		pgRestore = "pg_restore"
+	}
+	psql := strings.TrimSpace(options.PSQLExecutable)
+	if psql == "" {
+		psql = "psql"
+	}
+
+	restoreCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	restoreCmd := exec.CommandContext(restoreCtx, pgRestore, restorePGArgs(backupPath)...)
+	restoreCmd.Env = append(filteredPGEnvironment(), env...)
+	restoreStdout, err := restoreCmd.StdoutPipe()
+	if err != nil {
+		return errors.New("could not prepare PostgreSQL restore stream")
+	}
+	restoreCmd.Stderr = io.Discard
+
+	psqlCmd := exec.CommandContext(restoreCtx, psql, restorePSQLArgs(database)...)
+	psqlCmd.Env = append(filteredPGEnvironment(), env...)
+	psqlCmd.Stdout = io.Discard
+	psqlCmd.Stderr = io.Discard
+	psqlInput, err := psqlCmd.StdinPipe()
+	if err != nil {
+		return errors.New("could not prepare PostgreSQL restore transaction")
+	}
+	if err := psqlCmd.Start(); err != nil {
+		_ = psqlInput.Close()
+		return errors.New("could not start PostgreSQL restore transaction")
+	}
+	if err := restoreCmd.Start(); err != nil {
+		_ = psqlInput.Close()
+		_ = psqlCmd.Wait()
+		return errors.New("could not start PostgreSQL restore utility")
+	}
+
+	type restoreResult struct {
+		copyErr    error
+		restoreErr error
+		closeErr   error
+	}
+	streamDone := make(chan restoreResult, 1)
+	go func() {
+		result := restoreResult{}
+		if _, result.copyErr = io.WriteString(psqlInput, restoreForeignKeyResetSQL); result.copyErr == nil {
+			_, result.copyErr = io.Copy(psqlInput, restoreStdout)
+		}
+		result.restoreErr = restoreCmd.Wait()
+		if result.restoreErr != nil && result.copyErr == nil {
+			// Keep stdin open until the archive reader has exited. An invalid
+			// statement then forces psql's --single-transaction to roll back.
+			_, result.copyErr = io.WriteString(psqlInput, "\nSELECT 1/0;\n")
+		}
+		if result.copyErr != nil {
+			cancel()
+		}
+		result.closeErr = psqlInput.Close()
+		streamDone <- result
+	}()
+
+	psqlErr := psqlCmd.Wait()
+	if psqlErr != nil {
+		cancel()
+	}
+	streamResult := <-streamDone
+	if psqlErr != nil || streamResult.copyErr != nil || streamResult.restoreErr != nil || streamResult.closeErr != nil {
+		return errors.New("PostgreSQL restore failed; the transaction was rolled back")
 	}
 	return nil
 }
 
+func restorePGArgs(backupPath string) []string {
+	return []string{"--clean", "--if-exists", "--exit-on-error", "--no-owner", "--no-privileges", backupPath}
+}
+
+func restorePSQLArgs(database string) []string {
+	return []string{"--no-psqlrc", "--set=ON_ERROR_STOP=1", "--single-transaction", "--dbname", database}
+}
+
+const restoreForeignKeyResetSQL = `DO $panel_snapshot_restore$
+DECLARE item record;
+BEGIN
+  FOR item IN
+    SELECT n.nspname, r.relname, c.conname
+      FROM pg_constraint c
+      JOIN pg_class r ON r.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = r.relnamespace
+     WHERE c.contype = 'f'
+       AND n.nspname NOT LIKE 'pg_%'
+       AND n.nspname <> 'information_schema'
+     ORDER BY n.nspname, r.relname, c.conname
+  LOOP
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', item.nspname, item.relname, item.conname);
+  END LOOP;
+END
+$panel_snapshot_restore$;
+`
+
 func filteredPGEnvironment() []string {
 	result := make([]string, 0, len(os.Environ())+6)
 	for _, item := range os.Environ() {
-		upper := strings.ToUpper(item)
-		if strings.HasPrefix(upper, "PGHOST=") || strings.HasPrefix(upper, "PGPORT=") || strings.HasPrefix(upper, "PGDATABASE=") || strings.HasPrefix(upper, "PGUSER=") || strings.HasPrefix(upper, "PGPASSWORD=") || strings.HasPrefix(upper, "PGSSLMODE=") || strings.HasPrefix(upper, "PANEL_DATABASE_URL=") {
+		name, _, _ := strings.Cut(item, "=")
+		upper := strings.ToUpper(name)
+		if strings.HasPrefix(upper, "PG") || strings.HasPrefix(upper, "PANEL_DATABASE_URL") {
 			continue
 		}
 		result = append(result, item)

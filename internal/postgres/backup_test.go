@@ -19,9 +19,45 @@ func TestBackupArgumentsNeverContainDSN(t *testing.T) {
 
 func TestFilteredPGEnvironmentRemovesInheritedCredentials(t *testing.T) {
 	for _, item := range filteredPGEnvironment() {
-		if strings.HasPrefix(item, "PGPASSWORD=") || strings.HasPrefix(item, "PANEL_DATABASE_URL=") {
+		name, _, _ := strings.Cut(item, "=")
+		if strings.HasPrefix(strings.ToUpper(name), "PG") || strings.HasPrefix(strings.ToUpper(name), "PANEL_DATABASE_URL") {
 			t.Fatalf("inherited credential leaked to pg command: %q", item)
 		}
+	}
+}
+
+func TestPostgresEnvironmentPassesDatabaseNameWithoutUsingDSNAsArgument(t *testing.T) {
+	environment, err := pgEnvFromDSN("postgresql://panel_user:s3cret%40key@127.0.0.1:5432/server_panel?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(environment, "\n")
+	if !strings.Contains(joined, "PGDATABASE=server_panel") || !strings.Contains(joined, "PGPASSWORD=s3cret@key") {
+		t.Fatalf("parsed PostgreSQL environment missing database or password fields")
+	}
+	if strings.Contains(joined, "postgresql://") {
+		t.Fatal("raw PostgreSQL DSN was forwarded to a child process")
+	}
+}
+
+func TestSnapshotRestoreResetsForeignKeysWithinPSQLTransaction(t *testing.T) {
+	for _, expected := range []string{
+		"c.contype = 'f'",
+		"n.nspname NOT LIKE 'pg_%'",
+		"ALTER TABLE %I.%I DROP CONSTRAINT %I",
+	} {
+		if !strings.Contains(restoreForeignKeyResetSQL, expected) {
+			t.Fatalf("snapshot rollback contract missing %q", expected)
+		}
+	}
+	if !strings.Contains(strings.Join(restorePSQLArgs("server_panel"), " "), "--single-transaction") {
+		t.Fatal("snapshot restore must run in a single PostgreSQL transaction")
+	}
+	if !strings.Contains(strings.Join(restorePSQLArgs("server_panel"), " "), "--set=ON_ERROR_STOP=1") {
+		t.Fatal("snapshot restore must stop on the first SQL error")
+	}
+	if strings.Contains(strings.Join(restorePGArgs("panel.dump"), " "), "postgresql://") {
+		t.Fatal("snapshot path arguments must not contain database credentials")
 	}
 }
 
