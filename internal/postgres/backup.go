@@ -234,7 +234,7 @@ func RunRestoreWithOptions(ctx context.Context, dsn, backupPath string, options 
 }
 
 func restorePGArgs(backupPath string) []string {
-	return []string{"--clean", "--if-exists", "--exit-on-error", "--no-owner", "--no-privileges", backupPath}
+	return []string{"--clean", "--if-exists", "--exit-on-error", "--no-owner", "--no-privileges", "--file=-", backupPath}
 }
 
 func restorePSQLArgs(database string) []string {

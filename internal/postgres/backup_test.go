@@ -56,8 +56,12 @@ func TestSnapshotRestoreResetsForeignKeysWithinPSQLTransaction(t *testing.T) {
 	if !strings.Contains(strings.Join(restorePSQLArgs("server_panel"), " "), "--set=ON_ERROR_STOP=1") {
 		t.Fatal("snapshot restore must stop on the first SQL error")
 	}
-	if strings.Contains(strings.Join(restorePGArgs("panel.dump"), " "), "postgresql://") {
+	pgArgs := strings.Join(restorePGArgs("panel.dump"), " ")
+	if strings.Contains(pgArgs, "postgresql://") {
 		t.Fatal("snapshot path arguments must not contain database credentials")
+	}
+	if !strings.Contains(pgArgs, "--file=-") {
+		t.Fatal("pg_restore must stream generated SQL to standard output")
 	}
 }
 
