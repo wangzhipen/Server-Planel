@@ -43,8 +43,20 @@ func TestDirectHealthProbeCommandsAreLoopbackBoundAndShellQuoted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("valid loopback health request rejected: %v", err)
 	}
-	if !strings.Contains(command, "--noproxy '*' ") || !strings.Contains(command, "--max-time 5") || !strings.Contains(command, "'http://127.0.0.1:38080/?q=$(id);echo'") || strings.Contains(command, "--location") {
+	if !strings.Contains(command, "--noproxy '*' ") || !strings.Contains(command, "--max-time 5") || !strings.Contains(command, "'http://127.0.0.1:38080/?q=$(id);echo'") || !strings.Contains(command, directHTTPProbeStatusMarker) || !strings.Contains(command, "|| true") || strings.Contains(command, "--location") {
 		t.Fatalf("health probe is not bounded, loopback-only, and quoted: %s", command)
+	}
+	for _, test := range []struct {
+		output string
+		want   string
+	}{
+		{output: directHTTPProbeStatusMarker + "000", want: "direct host health probe could not connect (HTTP 000)"},
+		{output: directHTTPProbeStatusMarker + "502", want: "direct host health probe returned HTTP 502; expected 200"},
+		{output: "unstructured output", want: "direct host health probe failed"},
+	} {
+		if got := directHealthProbeFailure("health_http", test.output, 200); got != test.want {
+			t.Errorf("health probe diagnostic for %q = %q, want %q", test.output, got, test.want)
+		}
 	}
 	for _, invalid := range []protocol.DockerRequest{
 		{Action: "health_http", HealthURL: "http://169.254.169.254/latest/meta-data", HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 5},

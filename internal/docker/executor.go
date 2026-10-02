@@ -28,6 +28,7 @@ var (
 )
 
 const directDockerBrokerPath = "/usr/local/sbin/server-panel-docker-broker"
+const directHTTPProbeStatusMarker = "__PANEL_HEALTH_HTTP__"
 
 type directBrokerResult struct {
 	Handled  bool                    `json:"handled"`
@@ -609,14 +610,42 @@ func (e *SSHDockerExecutor) HealthProbe(ctx context.Context, request protocol.Do
 	if e == nil {
 		return protocol.DockerResponse{}, ErrSSHUnavailable
 	}
-	if _, err = e.run(ctx, command); err != nil {
-		return protocol.DockerResponse{Success: false, Error: "direct host health probe failed"}, errors.New("direct host health probe failed")
+	output, runErr := e.run(ctx, command)
+	if runErr != nil {
+		message := directHealthProbeFailure(request.Action, output, request.ExpectedStatus)
+		return protocol.DockerResponse{Success: false, Error: message}, errors.New(message)
 	}
 	response := protocol.DockerResponse{Success: true}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "health_http") {
 		response.StatusCode = request.ExpectedStatus
 	}
 	return response, nil
+}
+
+func directHealthProbeFailure(action, output string, expectedStatus int) string {
+	if strings.EqualFold(strings.TrimSpace(action), "health_http") {
+		for _, line := range strings.Split(output, "\n") {
+			status := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), directHTTPProbeStatusMarker))
+			if len(status) != 3 || strings.TrimSpace(line) == status {
+				continue
+			}
+			valid := true
+			for _, character := range status {
+				if character < '0' || character > '9' {
+					valid = false
+					break
+				}
+			}
+			if !valid {
+				continue
+			}
+			if status == "000" {
+				return "direct host health probe could not connect (HTTP 000)"
+			}
+			return fmt.Sprintf("direct host health probe returned HTTP %s; expected %d", status, expectedStatus)
+		}
+	}
+	return "direct host health probe failed"
 }
 
 func directHealthProbeCommand(request protocol.DockerRequest) (string, error) {
@@ -637,7 +666,7 @@ func directHealthProbeCommand(request protocol.DockerRequest) (string, error) {
 		if method == "" {
 			method = "GET"
 		}
-		return "status=$(curl --disable --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --max-time " + strconv.Itoa(seconds) + " --request " + shellQuote(method) + " -- " + shellQuote(parsed.String()) + ") && test \"$status\" = " + shellQuote(strconv.Itoa(request.ExpectedStatus)), nil
+		return "status=$(curl --disable --noproxy '*' --silent --output /dev/null --write-out '%{http_code}' --max-time " + strconv.Itoa(seconds) + " --request " + shellQuote(method) + " -- " + shellQuote(parsed.String()) + " 2>/dev/null || true); printf '" + directHTTPProbeStatusMarker + "%s\\n' \"$status\"; test \"$status\" = " + shellQuote(strconv.Itoa(request.ExpectedStatus)), nil
 	case "health_tcp":
 		parsed, err := url.Parse(strings.TrimSpace(request.HealthURL))
 		if err != nil {
