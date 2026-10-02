@@ -1,6 +1,8 @@
 services:
   postgres:
     image: postgres:16
+    cpus: 0.5
+    mem_limit: 512m
     restart: unless-stopped
     environment:
       POSTGRES_DB: app

@@ -248,6 +248,23 @@ func appTemplateImage(template coreapp.AppTemplate) string {
 	}
 }
 
+// appTemplateBrokerResources is the bounded per-service envelope used by the
+// trusted Application Center manifests on Direct SSH hosts. Keep these values
+// aligned with each embedded Compose manifest; the broker independently
+// enforces the host administrator's policy at execution time.
+func appTemplateBrokerResources(templateID string) (cpuMilli, memoryMiB int) {
+	switch strings.ToLower(strings.TrimSpace(templateID)) {
+	case "nginx":
+		return 200, 128
+	case "redis":
+		return 300, 256
+	case "postgresql":
+		return 500, 512
+	default:
+		return 0, 0
+	}
+}
+
 func brokerProjectName(instanceID string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(instanceID)))
 	return "app-" + hex.EncodeToString(sum[:])[:28]
@@ -328,6 +345,12 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 			image := appTemplateImage(template)
 			if image == "" || !containsFold(policy.Images, image) {
 				result = blocked(&result, "managed_project_image", "Docker 管理策略未批准此官方应用镜像", "由管理员在受限 Docker 项目策略中批准该固定版本镜像")
+			}
+			if result.CanInstall {
+				cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
+				if cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
+					result = blocked(&result, "managed_project_resources", "Docker 管理策略资源上限低于此应用所需限制", fmt.Sprintf("管理员需为此应用批准至少 %d 毫核 CPU 和 %d MiB 内存", cpuMilli, memoryMiB))
+				}
 			}
 			for _, binding := range requestedPortBindings {
 				if binding.HostPort < policy.PortMin || binding.HostPort > policy.PortMax {

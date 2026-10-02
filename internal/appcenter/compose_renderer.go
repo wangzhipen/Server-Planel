@@ -164,6 +164,8 @@ type composeDocument struct {
 
 type composeService struct {
 	Image       string            `yaml:"image,omitempty"`
+	CPUs        float64           `yaml:"cpus,omitempty"`
+	MemLimit    string            `yaml:"mem_limit,omitempty"`
 	Restart     string            `yaml:"restart,omitempty"`
 	Command     []string          `yaml:"command,omitempty"`
 	Ports       []string          `yaml:"ports,omitempty"`

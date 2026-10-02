@@ -1,6 +1,8 @@
 services:
   redis:
     image: redis:7.4
+    cpus: 0.3
+    mem_limit: 256m
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:

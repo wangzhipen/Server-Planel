@@ -1,6 +1,8 @@
 services:
   nginx:
     image: nginx:1.27.1
+    cpus: 0.2
+    mem_limit: 128m
     restart: unless-stopped
     ports:
       - "8080:80"

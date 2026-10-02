@@ -172,6 +172,27 @@ func TestPreflightAllowsLiveDirectSSHHostWithDockerCompose(t *testing.T) {
 	}
 }
 
+func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBounds(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{
+		DirectConnection: true, OnlineKnown: true, Online: true,
+		DockerInstalled: true, DockerRunning: true, ComposeAvailable: true,
+		ComposeCommand: "docker compose", Architecture: "amd64",
+		DiskBytes: 8 << 30, MemoryBytes: 2 << 30,
+		Capabilities: []string{"docker_management", "docker_compose"},
+	}}
+	docker := appDockerStub{responses: map[string][]protocol.DockerResponse{
+		"project_policy_get": {{Success: true, Output: `{"images":["nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
+	}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, docker, nil)
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CanInstall || result.Status != "BLOCKED" || !containsString(result.Errors, "Docker 管理策略资源上限低于此应用所需限制") {
+		t.Fatalf("preflight did not explain the insufficient broker resource policy: %+v", result)
+	}
+}
+
 func TestPreflightExplainsDirectSSHConnectivityFailure(t *testing.T) {
 	deployment := &appDeploymentStub{env: coredeployment.Environment{DirectConnection: true, OnlineKnown: true, Online: false}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
