@@ -61,7 +61,7 @@ func nginxTemplate() AppTemplate {
 		RuntimeType: "docker-compose", Architecture: []string{"amd64", "arm64"}, SupportedOS: []string{"ubuntu", "debian", "centos"}, RequiredCapabilities: []string{"docker_management", "docker_compose"},
 		MinimumResources: ResourceRequirements{CPU: "1 core", Memory: "256 MiB", Disk: "512 MiB"},
 		Ports:            []PortSpec{{Name: "http", Protocol: "tcp", ContainerPort: 80, DefaultPort: 8080, Mutable: true, Description: "HTTP 服务端口"}},
-		Volumes:          []VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}},
+		Volumes:          []VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true, BrokerProjectSource: "files"}},
 		HealthCheck:      HealthCheckSpec{Type: "http", Path: "/", Port: 80, Service: "nginx", Interval: 30},
 		BackupSpec:       BackupSpec{IncludeCompose: true, IncludeConfiguration: true, VolumeNames: []string{"html"}, RequiresQuiesce: true},
 		Versions:         []AppTemplateVersion{{Version: "1.27.1", ReleaseNotes: "稳定版 Nginx 镜像。", DeploymentID: "app-nginx"}},

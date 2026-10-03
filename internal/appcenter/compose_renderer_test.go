@@ -126,8 +126,8 @@ func TestComposeRendererUsesBrokerPrivateDataMountWithoutHostPath(t *testing.T) 
 		t.Fatal(err)
 	}
 	text := string(rendered)
-	if !strings.Contains(text, "./data:/usr/share/nginx/html") || strings.Contains(text, "/home/") || strings.Contains(text, "/opt/server-panel/apps/") {
-		t.Fatalf("broker project leaked or omitted its private data mount:\n%s", text)
+	if !strings.Contains(text, "./files:/usr/share/nginx/html:ro") || strings.Contains(text, "./data:/usr/share/nginx/html") || strings.Contains(text, "/home/") || strings.Contains(text, "/opt/server-panel/apps/") {
+		t.Fatalf("broker project did not mount immutable website files read-only:\n%s", text)
 	}
 }
 
@@ -150,7 +150,7 @@ func TestComposeRendererPreservesBrokerProjectResourceBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"public.ecr.aws/nginx/nginx:1.27.1", "cpus: 0.2", "mem_limit: 128m", "0.0.0.0:38442:80", "./data:/usr/share/nginx/html", "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"} {
+	for _, expected := range []string{"public.ecr.aws/nginx/nginx:1.27.1", "cpus: 0.2", "mem_limit: 128m", "0.0.0.0:38442:80", "./files:/usr/share/nginx/html:ro", "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"} {
 		if !strings.Contains(string(rendered), expected) {
 			t.Fatalf("broker-managed Nginx payload omitted the bounded resource or data contract %q:\n%s", expected, rendered)
 		}

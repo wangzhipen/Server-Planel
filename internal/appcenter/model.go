@@ -97,6 +97,9 @@ type VolumeSpec struct {
 	AllowedRoots  []string `json:"allowedRoots"`
 	Persistent    bool     `json:"persistent"`
 	Mutable       bool     `json:"mutable"`
+	// BrokerProjectSource selects a closed broker-owned source directory. The
+	// value is internal template metadata and is never returned by the API.
+	BrokerProjectSource string `json:"-"`
 }
 
 type ConfigField struct {

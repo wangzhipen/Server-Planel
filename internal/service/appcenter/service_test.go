@@ -289,7 +289,7 @@ func TestDirectInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
 	if err != nil || !enabled {
 		t.Fatalf("managed broker payload enabled=%v err=%v", enabled, err)
 	}
-	if payload.Name != instance.ComposeProject || !strings.Contains(string(payload.Content), "./data:/usr/share/nginx/html") || strings.Contains(string(payload.Content), "/home/") {
+	if payload.Name != instance.ComposeProject || !strings.Contains(string(payload.Content), "./files:/usr/share/nginx/html:ro") || strings.Contains(string(payload.Content), "/home/") {
 		t.Fatalf("application payload did not use its stable private broker project: %+v\n%s", payload, payload.Content)
 	}
 	if payload.ExpectedExisting || payload.Files["index.html"] == "" || !strings.Contains(payload.Files["index.html"], "Server Panel") {

@@ -212,7 +212,15 @@ func (r *ComposeRenderer) applyBindings(template AppTemplate, instance AppInstan
 			if !ok || !binding.Persistent || strings.TrimSpace(binding.HostPath) != "" || binding.ContainerPath != volume.ContainerPath {
 				return ErrInvalidConfiguration
 			}
-			service.Volumes = replaceVolume(service.Volumes, "./data", binding.ContainerPath)
+			source := "./data"
+			switch volume.BrokerProjectSource {
+			case "", "data":
+			case "files":
+				source = "./files"
+			default:
+				return ErrInvalidTemplate
+			}
+			service.Volumes = replaceVolume(service.Volumes, source, binding.ContainerPath)
 			continue
 		}
 		if binding.StorageMode != "" {
