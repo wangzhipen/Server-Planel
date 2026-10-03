@@ -266,7 +266,7 @@ function useV8Hosts(preferredHostId?: string) {
           }),
         ),
     [],
-    { passSignal: true, dedupKey: "core-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const session = useV8Query(
     (signal) =>
@@ -481,10 +481,12 @@ export function HostWorkspacePage({
   hostId,
   section = "overview",
   onNavigate,
+  compact = false,
 }: {
   hostId: string;
   section?: string;
   onNavigate: (path: string) => void;
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const { setSelectedHostId } = useAppStore();
@@ -602,10 +604,9 @@ export function HostWorkspacePage({
     ? (section as WorkspaceSection)
     : "overview";
   const primaryCurrent = workspaceSectionAliases[current] || "overview";
-  useEffect(
-    () => setSelectedHostId(hostId, { syncUrl: false }),
-    [hostId, setSelectedHostId],
-  );
+  useEffect(() => {
+    if (!compact) setSelectedHostId(hostId, { syncUrl: false });
+  }, [compact, hostId, setSelectedHostId]);
   const tabs: Array<[WorkspacePrimarySection, string]> = [
     ["overview", "core.overview"],
     ["terminal", "core.terminal"],
@@ -619,8 +620,8 @@ export function HostWorkspacePage({
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
-    <div className="space-y-6">
-      <PageHeader
+    <div className="space-y-6" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
+      {!compact && <PageHeader
         title={host?.name || host?.address || t("core.workspace")}
         description={t("core.workspaceDescription")}
         actions={
@@ -634,8 +635,8 @@ export function HostWorkspacePage({
             </Button>
           </>
         }
-      />
-      <div className="rounded-xl border bg-card/70 p-4">
+      />}
+      {!compact && <div className="rounded-xl border bg-card/70 p-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-sm font-semibold">{host?.name || host?.address || t("core.workspace")}</span>
           <span className="text-xs text-muted-foreground">{host?.address || "—"}{host?.sshPort ? `:${host.sshPort}` : ""}</span>
@@ -643,8 +644,8 @@ export function HostWorkspacePage({
           <span className="text-xs text-muted-foreground">{connectionMode === "direct" ? "SSH 直连" : "安全连接"}</span>
           <span className="text-xs text-muted-foreground">{agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")}: ${formatTimestamp(agent.lastHeartbeat)}` : t("core.connectionChecking")}</span>
         </div>
-      </div>
-      <div className="flex gap-2 overflow-x-auto pb-1">
+      </div>}
+      {!compact && <div className="flex gap-2 overflow-x-auto pb-1">
         {tabs.map(([key, label]) => (
           <Button
             key={key}
@@ -656,7 +657,7 @@ export function HostWorkspacePage({
             {t(label)}
           </Button>
         ))}
-      </div>
+      </div>}
       {!hostReadyBase && (
         <HostAvailabilityNotice
           state={availabilityState}
@@ -696,6 +697,7 @@ export function HostWorkspacePage({
           hostId={hostId}
           hostReady={sectionReady("monitoring")}
           hostReadyMessage={readinessMessage("monitoring")}
+          compact
         />
       )}
       {current === "terminal" && (
@@ -703,6 +705,7 @@ export function HostWorkspacePage({
           hostId={hostId}
           hostReady={sectionReady("terminal")}
           hostReadyMessage={readinessMessage("terminal")}
+          compact
         />
       )}
       {current === "files" && (
@@ -710,6 +713,7 @@ export function HostWorkspacePage({
           hostId={hostId}
           hostReady={sectionReady("files")}
           hostReadyMessage={readinessMessage("files")}
+          compact
         />
       )}
       {current === "transfers" && (
@@ -1030,7 +1034,8 @@ export function MonitoringPage({
   hostReady: requestedHostReady,
   hostReadyMessage: requestedHostReadyMessage,
   global = false,
-}: HostReadyProps & { global?: boolean } = {}) {
+  compact = false,
+}: HostReadyProps & { global?: boolean; compact?: boolean } = {}) {
   if (global) return <GlobalMonitoringPage />;
   const { t } = useI18n();
   const {
@@ -1099,7 +1104,7 @@ export function MonitoringPage({
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
   return (
     <div className="space-y-6">
-      <PageHeader
+      {!compact ? <PageHeader
         title={t("nav.monitor.label")}
         description={t("nav.monitor.description")}
         actions={
@@ -1121,7 +1126,7 @@ export function MonitoringPage({
             </Button>
           </>
         }
-      />
+      /> : <div className="flex justify-end"><Button size="sm" variant="outline" onClick={current.reload} disabled={!hostReady}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button></div>}
       {!hostReady && (
         <ReadinessNotice
           state={hostAvailabilityState}
@@ -2341,7 +2346,7 @@ export function AuditPage() {
 export function UsersPage() {
   const { t } = useI18n();
   const users = useV8Query(() => v8Api.listUsers(), []);
-  const hosts = useV8Query(() => v8Api.listHosts(), []);
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("member");

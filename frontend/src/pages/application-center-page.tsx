@@ -264,7 +264,7 @@ function TemplateView({
   );
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], {
     passSignal: true,
-    dedupKey: "app-hosts",
+    dedupKey: "hosts-list",
   });
   const selectedHost = hosts.data?.hosts.find((host) => host.id === hostId);
   const directHost =
@@ -658,7 +658,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [category, setCategory] = useState("");
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], {
     passSignal: true,
-    dedupKey: "app-installed-hosts",
+    dedupKey: "hosts-list",
   });
   const query = new URLSearchParams();
   if (hostId) query.set("hostId", hostId);

@@ -112,7 +112,7 @@ export function DiagnosticPage({
     [],
     {
       passSignal: true,
-      dedupKey: "diagnostic-hosts",
+      dedupKey: "hosts-list",
     },
   );
   const hostCapabilities = useV8Query(
@@ -132,7 +132,7 @@ export function DiagnosticPage({
       ),
       passSignal: true,
       dedupKey: activeHostId
-        ? `diagnostic-capabilities:${activeHostId}`
+        ? `host-capabilities:${activeHostId}`
         : undefined,
       cacheTtlMs: 5000,
     },

@@ -149,7 +149,7 @@ function useFileHost(preferredHostId?: string) {
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "files-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
   useEffect(() => {
@@ -172,7 +172,7 @@ function useFileHost(preferredHostId?: string) {
     {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
-      dedupKey: hostId ? "files-capabilities-" + hostId : undefined,
+      dedupKey: hostId ? `host-capabilities:${hostId}` : undefined,
       cacheTtlMs: 5000,
     },
   );
@@ -221,7 +221,8 @@ export function FileManagerPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
   hostReadyMessage: requestedMessage,
-}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+  compact = false,
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const host = useFileHost(preferredHostId);
@@ -812,14 +813,14 @@ export function FileManagerPage({
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
+        {!compact && <div>
           <p className="text-2xl font-semibold tracking-tight">
             {t("nav.files.label")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("core.filesDescription")}
           </p>
-        </div>
+        </div>}
         <div className="flex flex-wrap gap-2">
           {!preferredHostId && (
             <select
@@ -973,7 +974,7 @@ export function FileManagerPage({
                 {path || t("core.disconnected")}
               </CardDescription>
             </div>
-            <Badge variant={socket ? "success" : "secondary"}>
+            <Badge data-testid="files-connection-status" variant={socket ? "success" : "secondary"}>
               {socket ? t("core.connected") : t("core.disconnected")}
             </Badge>
           </div>

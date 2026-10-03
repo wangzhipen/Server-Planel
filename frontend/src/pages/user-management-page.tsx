@@ -95,7 +95,7 @@ export function UserManagementPage() {
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "user-management-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

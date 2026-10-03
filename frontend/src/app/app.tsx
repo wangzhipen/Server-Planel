@@ -4,7 +4,6 @@ import {
   APP_ROUTES,
   appPath,
   appRelativePath,
-  aiContextFromPath,
   hostIdFromPath,
   routeFromPath,
   routeMetadata,
@@ -52,6 +51,8 @@ import { I18nProvider, useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useRuntimeEvents } from "@/hooks/use-runtime-events";
+import { addWorkbenchPath, clampWorkbenchSplitRatio, closeWorkbenchPath, focusWorkbenchPath, reorderWorkbenchPaths } from "@/layouts/workbench-state";
+import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
 // fetched only when their route or floating assistant is actually opened.
@@ -213,11 +214,10 @@ function AppContent() {
   const { t } = useI18n();
   useRuntimeEvents();
   const [pathname, setPathname] = useState(browserPath);
-  const [hostRevision, setHostRevision] = useState(0);
-  const [globalAI, setGlobalAI] = useState<{
-    context: RouteKey;
-    source: string;
-  } | null>(null);
+  const [openPaths, setOpenPaths] = useState<string[]>(() => [browserPath()]);
+  const [splitPath, setSplitPath] = useState("");
+  const [splitDirection, setSplitDirection] = useState<"columns" | "rows">("columns");
+  const [splitRatio, setSplitRatio] = useState(0.5);
   const route = routeFromPath(pathname);
   const metadata = routeMetadata(
     APP_ROUTES.find((item) => item.key === route) || APP_ROUTES[0],
@@ -255,53 +255,96 @@ function AppContent() {
       setPathname(nextPath);
       return;
     }
-    const onPopState = () => setPathname(browserPath());
+    const onPopState = () => {
+      const nextPath = browserPath();
+      setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
+      setPathname(nextPath);
+    };
     const onAppNavigate = (event: Event) => {
       const path = (event as CustomEvent<{ path?: string }>).detail?.path;
       if (path) setPathname(path);
     };
     window.addEventListener("popstate", onPopState);
     window.addEventListener("server-panel:navigate", onAppNavigate);
-    const onHostReset = () => setHostRevision((value) => value + 1);
-    window.addEventListener("server-panel:host-context-reset", onHostReset);
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("server-panel:navigate", onAppNavigate);
-      window.removeEventListener(
-        "server-panel:host-context-reset",
-        onHostReset,
-      );
     };
   }, [pathname, pathWithoutQuery]);
 
   useEffect(() => {
-    if (!globalAI) return;
-    setGlobalAI((current) =>
-      current
-        ? {
-            context: aiContextFromPath(pathname, route),
-            source: pathname.slice(0, 240),
-          }
-        : current,
-    );
-  }, [pathname, route]);
+    setOpenPaths((current) => addWorkbenchPath(current, pathname));
+  }, [pathname]);
 
   function navigate(path: string) {
     const nextPath = appPath(path);
+    if (nextPath === pathname) return;
+    setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
     window.history.pushState({}, "", nextPath);
     setPathname(nextPath);
+    setOpenPaths((current) => addWorkbenchPath(current, nextPath));
   }
 
-  const page = workspaceMatch ? (
-    <HostWorkspacePage
-      key={workspaceMatch[1] + ":" + (workspaceMatch[2] || "overview")}
-      hostId={decodeURIComponent(workspaceMatch[1])}
-      section={workspaceMatch[2]}
-      onNavigate={navigate}
-    />
-  ) : (
-    pageFor(route, navigate, pathname)
-  );
+  function activateTab(path: string) {
+    setOpenPaths((current) => addWorkbenchPath(current, path));
+    if (path === pathname) return;
+    setSplitPath((current) => focusWorkbenchPath(pathname, current, path).splitPath);
+    window.history.pushState({}, "", path);
+    setPathname(path);
+  }
+
+  function closeTab(path: string) {
+    const result = closeWorkbenchPath(openPaths, path, pathname);
+    const nextPaths = result.paths.map((item) => item === "/" ? appPath("/") : item);
+    const nextActive = result.nextActive === "/" ? appPath("/") : result.nextActive;
+    setOpenPaths(nextPaths);
+    if (splitPath === path || path === pathname) setSplitPath("");
+    if (path === pathname && nextActive !== pathname) {
+      window.history.pushState({}, "", nextActive);
+      setPathname(nextActive);
+    }
+  }
+
+  const tabs: WorkbenchTab[] = openPaths.map((path) => {
+    const tabRoute = routeFromPath(path);
+    const relative = appRelativePath(path).split("?", 1)[0] || "/";
+    const match = relative.match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
+    const module = match?.[2] || "overview";
+    const routeKey = module === "overview" ? "hosts" : module === "monitoring" ? "monitor" : module === "remote-desktop" ? "desktop" : (module as RouteKey);
+    const tabMetadata = routeMetadata(APP_ROUTES.find((item) => item.key === routeKey) || APP_ROUTES[0], path);
+    const hostId = match?.[1] ? decodeURIComponent(match[1]) : hostIdFromPath(path);
+    const content = match ? (
+      <HostWorkspacePage
+        key={`${decodeURIComponent(match[1])}:${module}`}
+        hostId={decodeURIComponent(match[1])}
+        section={module}
+        onNavigate={navigate}
+        compact
+      />
+    ) : pageFor(tabRoute, navigate, path);
+    return {
+      path,
+      route: tabRoute,
+      title: t(tabMetadata.titleKey || tabMetadata.labelKey),
+      hostId,
+      content: (
+        <RouteErrorBoundary
+          // Each tab carries its own route/host context. Switching active hosts
+          // must not remount unrelated workspaces or drop terminal/file state.
+          key={path}
+          title={t("errors.pageTitle")}
+          description={t("errors.pageDescription")}
+          reloadLabel={t("actions.reload")}
+          homeLabel={t("nav.dashboard.label")}
+          onHome={() => navigate("/")}
+        >
+          <Suspense fallback={<div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
+            {content}
+          </Suspense>
+        </RouteErrorBoundary>
+      ),
+    };
+  });
   return (
     <ThemeProvider>
       <AppStoreProvider>
@@ -310,40 +353,26 @@ function AppContent() {
           <HostAccessNotice />
           <MainLayout
             activeRoute={route}
+            activePath={pathname}
             title={t(headerMetadata.titleKey || headerMetadata.labelKey)}
             description={t(headerMetadata.descriptionKey)}
+            tabs={tabs}
+            splitPath={splitPath}
+            splitDirection={splitDirection}
+            splitRatio={splitRatio}
             onNavigate={navigate}
-            onOpenAI={(context, source) => setGlobalAI({ context, source })}
-          >
-            <RouteErrorBoundary
-              key={`${route}:${hostRevision}`}
-              title={t("errors.pageTitle")}
-              description={t("errors.pageDescription")}
-              reloadLabel={t("actions.reload")}
-              homeLabel={t("nav.dashboard.label")}
-              onHome={() => navigate("/")}
-            >
-              <Suspense
-                fallback={
-                  <div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">
-                    Loading…
-                  </div>
-                }
-              >
-                {page}
-              </Suspense>
-            </RouteErrorBoundary>
-          </MainLayout>
-          {globalAI && route !== "ai" && (
-            <Suspense fallback={null}>
-              <AIAssistantPage
-                mode="floating"
-                initialContext={globalAI.context}
-                initialSource={globalAI.source}
-                onClose={() => setGlobalAI(null)}
-              />
-            </Suspense>
-          )}
+            onActivateTab={activateTab}
+            onCloseTab={closeTab}
+            onReorderTabs={(source, target) => setOpenPaths((current) => reorderWorkbenchPaths(current, source, target))}
+            onToggleSplit={() => setSplitPath((current) => {
+              if (current) return "";
+              const next = openPaths.find((path) => path !== pathname);
+              return next || "";
+            })}
+            onSplitRatioChange={(value) => setSplitRatio(clampWorkbenchSplitRatio(value))}
+            onSplitDirectionChange={setSplitDirection}
+            onSplitPathChange={setSplitPath}
+          />
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

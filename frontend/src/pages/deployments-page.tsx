@@ -255,7 +255,7 @@ export function DeploymentsPage() {
     [t],
     {
       passSignal: true,
-      dedupKey: "deployment-hosts",
+      dedupKey: "hosts-list",
     },
   );
   const tasks = useV8Query<V8DeploymentTaskList>(

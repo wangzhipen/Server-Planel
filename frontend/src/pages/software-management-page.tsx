@@ -91,7 +91,7 @@ function useSoftwareHost(preferredHostId?: string) {
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "software-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Menu, Moon, Search, Sun } from "lucide-react";
+import { Bot, Bell, ListTodo, Menu, Moon, Search, Sun } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -31,11 +31,21 @@ export function Header({
   description,
   onNavigate,
   onOpenNavigation,
+  hideHostSelector = false,
+  onToggleAI,
+  aiOpen = false,
+  onToggleTasks,
+  tasksOpen = false,
 }: {
   title: string;
   description: string;
   onNavigate: (path: string) => void;
   onOpenNavigation?: () => void;
+  hideHostSelector?: boolean;
+  onToggleAI?: () => void;
+  aiOpen?: boolean;
+  onToggleTasks?: () => void;
+  tasksOpen?: boolean;
 }) {
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage, t } = useI18n();
@@ -108,7 +118,7 @@ export function Header({
         <PageHeader title={title} description={description} level="h1" />
       </div>
       <div className="flex items-center gap-2">
-        <select
+        {!hideHostSelector && <select
           aria-label={t("common.selectHost")}
           value={selectedHostId}
           onChange={(event) => setSelectedHostId(event.target.value)}
@@ -120,7 +130,7 @@ export function Header({
               {host.name || host.address}
             </option>
           ))}
-        </select>
+        </select>}
         <Button
           variant="ghost"
           size="icon"
@@ -137,6 +147,8 @@ export function Header({
         >
           <Bell className="h-4 w-4" />
         </Button>
+        {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
+        {onToggleAI && <Button data-testid="workbench-toggle-ai" aria-pressed={aiOpen} variant={aiOpen ? "secondary" : "ghost"} size="icon" aria-label={t("ai.title")} title={t("ai.title")} onClick={onToggleAI}><Bot className="h-4 w-4" /></Button>}
         <Button
           variant="ghost"
           size="icon"

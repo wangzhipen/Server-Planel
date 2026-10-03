@@ -86,7 +86,7 @@ export function DockerPage({
     [],
     {
       passSignal: true,
-      dedupKey: "docker-hosts",
+      dedupKey: "hosts-list",
     },
   );
   useEffect(() => {

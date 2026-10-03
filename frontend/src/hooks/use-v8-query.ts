@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAsync, type AsyncState, type UseAsyncOptions } from "./use-async";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 
 export { invalidateAsyncCache, setAsyncCacheNamespace } from "./use-async";
 
@@ -33,6 +34,7 @@ export function useV8Query<T>(
   dependenciesOrOptions: readonly unknown[] | V8QueryOptions<T> = [],
   canonicalOptions: V8QueryOptions<T> = {},
 ): AsyncState<T> & { reload: () => void } {
+  const workbenchVisible = useWorkbenchVisible();
   const canonical = typeof keyOrFactory === "string";
   const legacyOptions = canonical
     ? undefined
@@ -49,6 +51,7 @@ export function useV8Query<T>(
   ) as V8QueryOptions<T>;
   return useAsync(factory, dependencies, {
     ...options,
+    enabled: options.enabled !== false && workbenchVisible,
     passSignal: true,
     dedupKey: key,
     cacheTtlMs: options.cacheTtlMs ?? 2_000,

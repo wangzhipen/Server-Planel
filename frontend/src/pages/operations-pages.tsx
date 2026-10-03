@@ -132,7 +132,7 @@ function useOperationHost(
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "operations-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
   useEffect(() => {
@@ -155,7 +155,7 @@ function useOperationHost(
     {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
-      dedupKey: hostId ? `operations-capabilities:${hostId}` : undefined,
+      dedupKey: hostId ? `host-capabilities:${hostId}` : undefined,
       cacheTtlMs: 5000,
     },
   );

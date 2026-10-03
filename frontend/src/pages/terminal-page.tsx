@@ -55,7 +55,8 @@ export function TerminalPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
   hostReadyMessage: requestedMessage,
-}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+  compact = false,
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
@@ -67,7 +68,7 @@ export function TerminalPage({
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "terminal-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
@@ -84,7 +85,7 @@ export function TerminalPage({
     {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
-      dedupKey: hostId ? `terminal-capabilities:${hostId}` : undefined,
+      dedupKey: hostId ? `host-capabilities:${hostId}` : undefined,
       cacheTtlMs: 5000,
     },
   );
@@ -264,7 +265,7 @@ export function TerminalPage({
   useEffect(() => () => disconnect(), []);
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+      {!compact && <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
             {t("nav.terminal.label")}
@@ -301,7 +302,7 @@ export function TerminalPage({
             {t("core.disconnect")}
           </Button>
         </div>
-      </div>
+      </div>}
       {!ready && (
         <HostAvailabilityNotice state={availabilityState} message={message} />
       )}
@@ -325,9 +326,21 @@ export function TerminalPage({
                 安全连接通道
               </CardDescription>
             </div>
-            <Badge variant={connected ? "success" : "secondary"}>
-              {connected ? t("core.connected") : t("core.disconnected")}
-            </Badge>
+            <div className="flex shrink-0 items-center gap-2">
+              {compact && <>
+                <Button size="sm" onClick={connect} disabled={!ready || connected || connecting}>
+                  {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wifi className="h-4 w-4" />}
+                  {connecting ? t("core.loading") : connected ? t("core.connected") : t("core.connect")}
+                </Button>
+                <Button size="sm" variant="outline" onClick={disconnect} disabled={!connected}>
+                  <XCircle className="h-4 w-4" />
+                  {t("core.disconnect")}
+                </Button>
+              </>}
+              <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>
+                {connected ? t("core.connected") : t("core.disconnected")}
+              </Badge>
+            </div>
           </div>
         </CardHeader>
         <CardContent>

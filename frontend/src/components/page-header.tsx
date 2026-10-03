@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useWorkbenchEmbedded } from "@/layouts/workbench-context";
 
 export function PageHeader({
   title,
@@ -11,12 +12,13 @@ export function PageHeader({
   actions?: ReactNode;
   level?: "h1" | "h2";
 }) {
+  const embedded = useWorkbenchEmbedded();
   const Heading = level;
   return (
     <div className="min-w-0">
-      <Heading className="truncate text-lg font-semibold tracking-tight">{title}</Heading>
-      {description && <p className="mt-0.5 line-clamp-2 text-sm text-muted-foreground">{description}</p>}
-      {actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
+      <Heading className={`truncate font-semibold tracking-tight ${embedded ? "text-sm" : "text-lg"}`}>{title}</Heading>
+      {description && <p className={`mt-0.5 text-muted-foreground ${embedded ? "truncate text-xs" : "line-clamp-2 text-sm"}`}>{description}</p>}
+      {actions && <div className={`${embedded ? "mt-2" : "mt-3"} flex flex-wrap gap-2`}>{actions}</div>}
     </div>
   );
 }

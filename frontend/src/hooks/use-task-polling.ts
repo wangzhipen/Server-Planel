@@ -4,6 +4,7 @@ import {
   runtimeEventsConnected,
   type RuntimeEvent,
 } from "./use-runtime-events";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 
 export function useTaskPolling({
   enabled,
@@ -20,6 +21,8 @@ export function useTaskPolling({
   hostId?: string;
   eventTypes?: readonly string[];
 }) {
+  const workbenchVisible = useWorkbenchVisible();
+  const shouldPoll = enabled && workbenchVisible;
   const callback = useRef(onPoll);
   callback.current = onPoll;
   const eventTypesKey = JSON.stringify(eventTypes || []);
@@ -41,7 +44,7 @@ export function useTaskPolling({
       );
   }, []);
   useEffect(() => {
-    if (!enabled) return;
+    if (!shouldPoll) return;
     const types = JSON.parse(eventTypesKey) as string[];
     const scheduler = eventRefreshScheduler(clock.current, intervalMs, () => void callback.current());
     const onEvent = (event: Event) => {
@@ -65,13 +68,13 @@ export function useTaskPolling({
       scheduler.dispose();
       window.removeEventListener("server-panel:runtime-event", onEvent);
     };
-  }, [enabled, taskId, hostId, eventTypesKey, intervalMs]);
+  }, [shouldPoll, taskId, hostId, eventTypesKey, intervalMs]);
   useEffect(() => {
     // SSE is the authoritative update path. Poll only while the single
     // global stream is unavailable, preserving a bounded fallback for old
     // deployments and transient reconnects.
-    if (!enabled || connected) return;
+    if (!shouldPoll || connected) return;
     const timer = window.setInterval(() => void callback.current(), intervalMs);
     return () => window.clearInterval(timer);
-  }, [enabled, connected, intervalMs]);
+  }, [shouldPoll, connected, intervalMs]);
 }

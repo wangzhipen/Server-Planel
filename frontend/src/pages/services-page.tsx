@@ -97,7 +97,7 @@ export function ServicesPage({
     [],
     {
       passSignal: true,
-      dedupKey: "services-hosts",
+      dedupKey: "hosts-list",
     },
   );
   useEffect(() => {
@@ -137,7 +137,7 @@ export function ServicesPage({
       enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId
-        ? `services-capabilities:${activeHostId}`
+        ? `host-capabilities:${activeHostId}`
         : undefined,
       cacheTtlMs: 5000,
     },

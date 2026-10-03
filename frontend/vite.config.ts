@@ -89,6 +89,9 @@ export default defineConfig(({ mode }) => {
       // page can even load. Vite still resolves and transforms dependencies
       // on demand from their native ESM entry points.
       noDiscovery: true,
+      // Keep React's CommonJS-backed client entry on Vite's optimized ESM
+      // path even when automatic dependency discovery is disabled.
+      include: ["react", "react-dom/client", "@xterm/xterm", "@xterm/addon-fit"],
       // Vite 6 resolves the dependency target separately from
       // optimizeDeps.esbuildOptions. Keep that resolved target at ESNext so
       // noVNC's native top-level await is accepted by the scanner.
@@ -110,6 +113,11 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         "/api": backendUrl,
+        // The Panel's existing session form is server-rendered. Proxy it during
+        // frontend workbench acceptance so login cookies remain scoped to the
+        // local Vite origin and subsequent V8 calls use the same browser session.
+        "/login": backendUrl,
+        "/logout": backendUrl,
         "/ws": {
           target: backendUrl,
           ws: true,

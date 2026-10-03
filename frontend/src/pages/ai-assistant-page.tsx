@@ -266,7 +266,7 @@ async function readStream(
 }
 
 export interface AIAssistantPageProps {
-  mode?: "page" | "floating";
+  mode?: "page" | "floating" | "docked";
   initialContext?: RouteKey;
   initialSource?: string;
   onClose?: () => void;
@@ -278,7 +278,8 @@ export function AIAssistantPage({
   initialSource = "",
   onClose,
 }: AIAssistantPageProps) {
-  const floatingOnly = mode === "floating";
+  const dockedOnly = mode === "docked";
+  const floatingOnly = mode === "floating" || dockedOnly;
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const { toast } = useToast();
@@ -298,7 +299,7 @@ export function AIAssistantPage({
     [],
     {
       passSignal: true,
-      dedupKey: "ai-hosts",
+      dedupKey: "hosts-list",
     },
   );
   const hostCapabilities = useV8Query(
@@ -315,8 +316,10 @@ export function AIAssistantPage({
           hosts.data?.hosts.some((host) => host.id === selectedHostId),
       ),
       passSignal: true,
+      // Share the workbench's host capability query so the persistent AI dock
+      // does not issue a duplicate probe for the active workspace host.
       dedupKey: selectedHostId
-        ? `ai-host-capabilities:${selectedHostId}`
+        ? `host-capabilities:${selectedHostId}`
         : undefined,
       cacheTtlMs: 5000,
     },
@@ -1119,7 +1122,7 @@ export function AIAssistantPage({
   }
 
   return (
-    <div className="relative min-h-[calc(100vh-13rem)]">
+    <div className={dockedOnly ? "relative flex h-full min-h-0 flex-col" : "relative min-h-[calc(100vh-13rem)]"}>
       {!floatingOpen && !floatingOnly ? (
         <div
           className="fixed z-50"
@@ -1163,21 +1166,21 @@ export function AIAssistantPage({
           ref={floatingWindowRef}
           role="dialog"
           aria-label={t("ai.floatingWindow")}
-          className="fixed z-50 flex h-[min(520px,calc(100vh-96px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"
-          style={{ left: floatingPosition.x, top: floatingPosition.y }}
+          className={dockedOnly ? "relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-background" : "fixed z-50 flex h-[min(520px,calc(100vh-96px))] w-[min(400px,calc(100vw-24px))] flex-col overflow-hidden rounded-2xl border bg-background/95 shadow-2xl backdrop-blur supports-[backdrop-filter]:bg-background/85"}
+          style={dockedOnly ? undefined : { left: floatingPosition.x, top: floatingPosition.y }}
         >
           <div
             className={`flex shrink-0 items-center justify-between gap-2 border-b bg-muted/70 px-3 py-2.5 select-none ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
-            onPointerDown={handleFloatingPointerDown}
-            onPointerMove={handleFloatingPointerMove}
-            onPointerUp={stopFloatingDrag}
-            onPointerCancel={stopFloatingDrag}
-            onKeyDown={handleFloatingKeyDown}
-            tabIndex={0}
+            onPointerDown={dockedOnly ? undefined : handleFloatingPointerDown}
+            onPointerMove={dockedOnly ? undefined : handleFloatingPointerMove}
+            onPointerUp={dockedOnly ? undefined : stopFloatingDrag}
+            onPointerCancel={dockedOnly ? undefined : stopFloatingDrag}
+            onKeyDown={dockedOnly ? undefined : handleFloatingKeyDown}
+            tabIndex={dockedOnly ? undefined : 0}
             aria-label={t("ai.dragWindow")}
           >
             <div className="flex min-w-0 items-center gap-2">
-              <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              {!dockedOnly && <GripVertical className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
               <div className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
                 <Bot className="h-4 w-4" />
               </div>
@@ -1190,7 +1193,7 @@ export function AIAssistantPage({
               </Badge>
             </div>
             <div className="flex shrink-0 items-center gap-1" onPointerDown={(event) => event.stopPropagation()}>
-              <Button
+              {!dockedOnly && <Button
                 type="button"
                 size="icon"
                 variant="ghost"
@@ -1199,8 +1202,8 @@ export function AIAssistantPage({
                 onClick={() => setFloatingPosition(clampFloatingPosition({ x: 24, y: 88 }))}
               >
                 <RotateCcw className="h-4 w-4" />
-              </Button>
-              <Button
+              </Button>}
+              {!dockedOnly && <Button
                 type="button"
                 size="icon"
                 variant="ghost"
@@ -1209,7 +1212,7 @@ export function AIAssistantPage({
                 onClick={() => setFloatingMinimized((value) => !value)}
               >
                 <Minimize2 className="h-4 w-4" />
-              </Button>
+              </Button>}
               <Button
                 type="button"
                 size="icon"
@@ -1239,7 +1242,7 @@ export function AIAssistantPage({
               </Button>
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-hidden p-3">
+            <div className={dockedOnly ? "min-h-0 flex-1 overflow-y-auto p-2" : "min-h-0 flex-1 overflow-hidden p-3"}>
       <div className="mb-3 flex flex-col justify-between gap-2">
         <p className={floatingOpen ? "hidden" : "text-sm text-muted-foreground"}>{t("ai.description")}</p>
         <div className="flex min-w-0 items-center gap-2 rounded-lg border bg-primary/5 px-3 py-2 text-xs text-muted-foreground" aria-live="polite">
@@ -1315,7 +1318,7 @@ export function AIAssistantPage({
         </div>
       </div>
       <section className={floatingOpen ? "flex min-h-0 flex-col gap-3" : "grid gap-3"}>
-        <Card className={floatingOpen ? "flex h-[min(380px,calc(100vh-220px))] min-h-0 flex-col" : "min-h-[420px]"}>
+        <Card className={dockedOnly ? "flex h-[min(440px,65vh)] min-h-[300px] shrink-0 flex-col" : floatingOpen ? "flex h-[min(380px,calc(100vh-220px))] min-h-0 flex-col" : "min-h-[420px]"}>
           <CardHeader className={floatingOpen ? "shrink-0 px-3 py-3" : undefined}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">

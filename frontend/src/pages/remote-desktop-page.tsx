@@ -49,7 +49,7 @@ function statusTone(status: V8RemoteDesktopStatus | undefined): "ready" | "offli
 export function RemoteDesktopPage() {
   const { t } = useI18n();
   const { selectedHostId } = useAppStore();
-  const hosts = useV8Query("desktop-hosts", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true, retry: 0 });
+  const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true, retry: 0 });
   const hostId = selectedHostId || "";
   const [targetMode, setTargetMode] = useState<"local" | "lan">("local");
   const [targetHost, setTargetHost] = useState("");

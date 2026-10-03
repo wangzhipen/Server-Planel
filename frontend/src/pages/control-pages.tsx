@@ -99,7 +99,7 @@ export function taskDetailView(
   return "content" as const;
 }
 
-export function ProductTransfersPage() {
+export function ProductTransfersPage({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const hosts = useV8Query(
@@ -110,7 +110,7 @@ export function ProductTransfersPage() {
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "transfers-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const transfers = useV8Query(
     (signal) =>
@@ -233,16 +233,16 @@ export function ProductTransfersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={compact ? "space-y-3" : "space-y-6"}>
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
+        {!compact && <div>
           <p className="text-2xl font-semibold tracking-tight">
             {t("nav.transfers.label")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("core.transferDescription")}
           </p>
-        </div>
+        </div>}
         <div className="flex gap-2">
           <select
             aria-label={t("core.transferStatusFilter")}
@@ -563,7 +563,7 @@ function Detail({ label, value: content }: { label: string; value: string }) {
     </div>
   );
 }
-export function ProductTasksPage() {
+export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const tasks = useV8Query(
@@ -643,8 +643,8 @@ export function ProductTasksPage() {
     }
   }
   return (
-    <div className="space-y-6">
-      <div className="flex items-end justify-between gap-4">
+    <div className={compact ? "space-y-3" : "space-y-6"}>
+      {!compact && <div className="flex items-end justify-between gap-4">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
             {t("nav.tasks.label")}
@@ -657,7 +657,7 @@ export function ProductTasksPage() {
           <RefreshCw className="h-4 w-4" />
           {t("common.refresh")}
         </Button>
-      </div>
+      </div>}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
           <CardHeader>
@@ -892,7 +892,7 @@ export function ProductUsersPage() {
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "users-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

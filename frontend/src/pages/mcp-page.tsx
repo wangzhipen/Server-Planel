@@ -93,7 +93,7 @@ export function MCPPage() {
         .listHosts({ signal })
         .then((response) => requireSuccess(response, t("mcp.invokeFailed"))),
     [],
-    { passSignal: true, dedupKey: "mcp-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const tools = useV8Query<V8MCPToolList>(
     (signal) =>

@@ -57,7 +57,7 @@ export function ComposePage({
     [],
     {
       passSignal: true,
-      dedupKey: "compose-hosts",
+      dedupKey: "hosts-list",
     },
   );
   const selectedHost = hosts.data?.hosts.find(
@@ -77,7 +77,7 @@ export function ComposePage({
       enabled: Boolean(activeHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: activeHostId
-        ? `compose-capabilities:${activeHostId}`
+        ? `host-capabilities:${activeHostId}`
         : undefined,
       cacheTtlMs: 5000,
     },

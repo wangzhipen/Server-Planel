@@ -125,7 +125,7 @@ export function HostsPage({
       enabled: Boolean(selectedHostId && hosts.data && selectedHost),
       passSignal: true,
       dedupKey: selectedHostId
-        ? "host-capabilities-" + selectedHostId
+        ? `host-capabilities:${selectedHostId}`
         : undefined,
       cacheTtlMs: 5000,
     },

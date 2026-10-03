@@ -8,7 +8,7 @@ import { useI18n } from "@/i18n";
 
 export function PenetrationPage() {
   const { t } = useI18n();
-  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "penetration-hosts" });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const items = hosts.data?.hosts || [];
   return <div className="space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-3">

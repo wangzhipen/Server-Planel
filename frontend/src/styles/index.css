@@ -18,7 +18,7 @@
   --border: 214 32% 91%;
   --input: 214 32% 91%;
   --ring: 221 83% 53%;
-  --radius: 0.9rem;
+  --radius: 0.68rem;
 }
 
 .dark {
@@ -86,4 +86,93 @@ textarea {
 
 ::selection {
   background: hsl(var(--primary) / 0.18);
+}
+
+.workbench-frame {
+  --radius: 0.62rem;
+}
+
+.workbench-frame button {
+  min-height: 0;
+}
+
+.workbench-page {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.workbench-page > * {
+  min-width: 0;
+}
+
+.workbench-page h1,
+.workbench-page h2 {
+  font-size: clamp(1rem, 1.4vw, 1.35rem);
+  line-height: 1.4;
+}
+
+.workbench-page .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+  margin-block-start: 0.9rem;
+}
+
+.workbench-page .space-y-5 > :not([hidden]) ~ :not([hidden]) {
+  margin-block-start: 0.8rem;
+}
+
+.workbench-page .p-5,
+.workbench-page .p-6 {
+  padding: 0.95rem;
+}
+
+.workbench-page .rounded-xl {
+  border-radius: 0.68rem;
+}
+
+.workbench-bottom-content > * {
+  gap: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .workbench-tree,
+  .workbench-frame > button[aria-label="展开主机资源树"] {
+    display: none !important;
+  }
+
+  .workbench-ai[data-open="true"] {
+    position: absolute;
+    inset: 3.75rem 0.5rem 3rem auto;
+    z-index: 45;
+    width: min(360px, calc(100vw - 4rem)) !important;
+    min-width: min(290px, calc(100vw - 4rem)) !important;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.75rem;
+    box-shadow: 0 18px 50px hsl(222 47% 11% / 0.28);
+  }
+
+  .workbench-ai[data-open="false"] {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .workbench-frame > aside:first-child {
+    width: 2.75rem;
+  }
+
+  .workbench-frame > div.min-w-0.flex-1 > div.min-h-0.flex-1 {
+    padding: 0.25rem;
+  }
+
+  .workbench-frame .workbench-page {
+    padding: 0.65rem;
+  }
+
+  .workbench-page h1,
+  .workbench-page h2 {
+    font-size: 1.05rem;
+  }
+
+  .workbench-frame .workbench-bottom-content .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

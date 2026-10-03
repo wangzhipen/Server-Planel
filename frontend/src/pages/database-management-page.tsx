@@ -126,7 +126,7 @@ export function DatabaseManagementPage({
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "database-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const hostId = preferredHostId || selectedHostId;
   const host = hosts.data?.hosts.find((item) => item.id === hostId);
@@ -143,7 +143,7 @@ export function DatabaseManagementPage({
     {
       enabled: Boolean(hostId && hosts.data && host),
       passSignal: true,
-      dedupKey: hostId ? "database-capabilities-" + hostId : undefined,
+      dedupKey: hostId ? `host-capabilities:${hostId}` : undefined,
       cacheTtlMs: 5000,
     },
   );
