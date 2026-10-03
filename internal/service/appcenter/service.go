@@ -708,12 +708,23 @@ func (s *Service) VerifyHealth(ctx context.Context, actor hosts.User, id string)
 	if err != nil {
 		return err
 	}
+	if item.Status == coreapp.InstanceRunning && item.Health.Status == "healthy" && item.Health.CheckedAt != "" {
+		return nil
+	}
+	_, err = s.verifyHealthForInstance(ctx, actor, item)
+	return err
+}
+
+func (s *Service) verifyHealthForInstance(ctx context.Context, actor hosts.User, item coreapp.AppInstance) (coreapp.AppInstance, error) {
+	if item.Status != coreapp.InstanceRunning {
+		return item, coreapp.ErrConflict
+	}
 	template, err := s.GetTemplate(ctx, item.TemplateID)
 	if err != nil {
-		return err
+		return item, err
 	}
 	if s.Docker == nil {
-		return coreapp.ErrUnsupported
+		return item, coreapp.ErrUnsupported
 	}
 	hostPort := 0
 	for _, binding := range item.Ports {
@@ -723,7 +734,7 @@ func (s *Service) VerifyHealth(ctx context.Context, actor hosts.User, id string)
 		}
 	}
 	if hostPort < 1 || hostPort > 65535 {
-		return coreapp.ErrInvalidConfiguration
+		return item, coreapp.ErrInvalidConfiguration
 	}
 	request := protocol.DockerRequest{HealthMethod: "GET", ExpectedStatus: 200, HealthTimeout: 10}
 	switch template.HealthCheck.Type {
@@ -734,19 +745,23 @@ func (s *Service) VerifyHealth(ctx context.Context, actor hosts.User, id string)
 		request.Action = "health_tcp"
 		request.HealthURL = fmt.Sprintf("tcp://127.0.0.1:%d", hostPort)
 	default:
-		return coreapp.ErrUnsupported
+		return item, coreapp.ErrUnsupported
 	}
 	response, err := s.Docker.Action(ctx, actor, item.HostID, request)
 	if err != nil {
-		return err
+		return item, err
 	}
 	if !response.Success {
-		return fmt.Errorf("application health check failed")
+		detail := redact(strings.TrimSpace(response.Error))
+		if detail == "" {
+			detail = "remote probe returned unsuccessful status"
+		}
+		return item, fmt.Errorf("application health check failed: %s", detail)
 	}
 	item.Health = coreapp.AppHealth{Status: "healthy", CheckedAt: s.now().UTC().Format(time.RFC3339Nano)}
 	item.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
-	_, err = s.Instances.Update(ctx, item)
-	return err
+	updated, err := s.Instances.Update(ctx, item)
+	return updated, err
 }
 
 // RestoreConfiguration is the application-facing restore seam used by
@@ -1678,13 +1693,21 @@ func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, it
 		} else if strings.HasPrefix(deployment.Operation, "uninstall") {
 			expected = coreapp.InstanceRemoved
 		}
-		if deployment.Status == task.Status && item.Status == expected && item.Health.Status == "unknown" {
-			if strings.HasPrefix(deployment.Operation, "uninstall") && s.Vault != nil {
-				if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
-					return item, fmt.Errorf("application secret cleanup failed: %w", vaultErr)
+		if deployment.Status == task.Status {
+			if strings.HasPrefix(deployment.Operation, "uninstall") && item.Status == expected && item.Health.Status == "unknown" {
+				if s.Vault != nil {
+					if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
+						return item, fmt.Errorf("application secret cleanup failed: %w", vaultErr)
+					}
 				}
+				return item, nil
 			}
-			return item, nil
+			if deployment.Operation == "stop" && item.Status == expected && item.Health.Status == "unknown" {
+				return item, nil
+			}
+			if (deployment.Operation == "start" || deployment.Operation == "restart") && ((item.Status == coreapp.InstanceRunning && item.Health.Status == "healthy") || (item.Status == coreapp.InstanceDegraded && item.Health.Status == "unhealthy")) {
+				return item, nil
+			}
 		}
 	} else if deployment.Status == task.Status && item.Status == coreapp.InstanceDegraded {
 		return item, nil
@@ -1693,6 +1716,7 @@ func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, it
 	case "success":
 		if deployment.Operation == "start" || deployment.Operation == "restart" {
 			item.Status = coreapp.InstanceRunning
+			item.Health = coreapp.AppHealth{Status: "unknown", Reason: "等待健康检查"}
 		} else if strings.HasPrefix(deployment.Operation, "uninstall") {
 			item.Status = coreapp.InstanceRemoved
 			item.Health.Status = "unknown"
@@ -1703,7 +1727,7 @@ func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, it
 			}
 		} else {
 			item.Status = coreapp.InstanceStopped
-			item.Health = coreapp.AppHealth{Status: "unknown", Reason: "等待健康检查"}
+			item.Health = coreapp.AppHealth{Status: "unknown", Reason: "应用已停止"}
 		}
 	default:
 		item.Status = coreapp.InstanceDegraded
@@ -1715,6 +1739,19 @@ func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, it
 		return item, updateErr
 	}
 	s.record(ctx, actor, "app."+deployment.Operation+".task_sync", item.ID, item.HostID, task.Status)
+	if task.Status == "success" && (deployment.Operation == "start" || deployment.Operation == "restart") {
+		verified, healthErr := s.verifyHealthForInstance(ctx, actor, updated)
+		if healthErr == nil {
+			s.record(ctx, actor, "app.health.verify", item.ID, item.HostID, "success")
+			return verified, nil
+		}
+		updated.Status = coreapp.InstanceDegraded
+		updated.Health = coreapp.AppHealth{Status: "unhealthy", Reason: "启动后健康检查失败：" + redact(healthErr.Error()), CheckedAt: s.now().UTC().Format(time.RFC3339Nano)}
+		updated.UpdatedAt = s.now().UTC().Format(time.RFC3339Nano)
+		verified, updateErr = s.Instances.Update(ctx, updated)
+		s.record(ctx, actor, "app.health.verify", item.ID, item.HostID, "failed")
+		return verified, updateErr
+	}
 	if task.Status == "success" && strings.HasPrefix(deployment.Operation, "uninstall") && s.Vault != nil {
 		if vaultErr := s.Vault.Delete(ctx, item.ID); vaultErr != nil {
 			return updated, fmt.Errorf("application secret cleanup failed: %w", vaultErr)

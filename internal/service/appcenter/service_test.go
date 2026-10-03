@@ -384,12 +384,15 @@ func TestDirectBrokerActionsUseTaskCenterAndProjectStateFollowsTask(t *testing.T
 	instance, err := repository.Create(context.Background(), coreapp.AppInstance{
 		ID: "direct-action-task", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
 		Status: coreapp.InstanceStopped, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("direct-action-task"),
+		Ports:   []coreapp.PortBinding{{Name: "http", Protocol: "tcp", ContainerPort: 80, HostPort: 18361}},
 		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+	var healthRequests []protocol.DockerRequest
 	docker := &dockerTaskRuntimeStub{nextTask: "project-start-task"}
+	docker.appDockerStub.requests = &healthRequests
 	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
 	actor := hosts.User{ID: "admin", Role: "admin"}
 
@@ -414,12 +417,52 @@ func TestDirectBrokerActionsUseTaskCenterAndProjectStateFollowsTask(t *testing.T
 	completed.Status = "success"
 	docker.tasks[deployment.TaskID] = completed
 	projected, err := service.GetInstance(context.Background(), actor, instance.ID)
-	if err != nil || projected.Status != coreapp.InstanceRunning {
-		t.Fatalf("successful Task Center completion was not reconciled: instance=%+v err=%v", projected, err)
+	if err != nil || projected.Status != coreapp.InstanceRunning || projected.Health.Status != "healthy" || projected.Health.CheckedAt == "" {
+		t.Fatalf("successful Task Center completion was not health-verified: instance=%+v err=%v", projected, err)
+	}
+	if len(healthRequests) != 1 || healthRequests[0].Action != "health_http" || healthRequests[0].HealthURL != "http://127.0.0.1:18361/" {
+		t.Fatalf("application start did not perform its configured real health probe: %+v", healthRequests)
+	}
+	if again, getErr := service.GetInstance(context.Background(), actor, instance.ID); getErr != nil || again.Health.Status != "healthy" || len(healthRequests) != 1 {
+		t.Fatalf("verified healthy state was not stable across refresh: instance=%+v probes=%d err=%v", again, len(healthRequests), getErr)
 	}
 	history, err := repository.ListDeployments(context.Background(), instance.ID)
 	if err != nil || len(history) != 1 || history[0].Status != "success" {
 		t.Fatalf("deployment projection did not follow authoritative task: history=%+v err=%v", history, err)
+	}
+}
+
+func TestManagedApplicationStartHealthFailureProjectsDegradedOnce(t *testing.T) {
+	ctx := context.Background()
+	repository := coreapp.NewMemoryInstanceRepository()
+	instance, err := repository.Create(ctx, coreapp.AppInstance{
+		ID: "direct-action-health-failed", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceStopped, RuntimeType: "docker-compose", ComposeProject: brokerProjectName("direct-action-health-failed"),
+		Ports:   []coreapp.PortBinding{{Name: "http", Protocol: "tcp", ContainerPort: 80, HostPort: 18362}},
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = repository.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: instance.ID, TaskID: "project-start-health-task", Operation: "start", Status: "queued"}); err != nil {
+		t.Fatal(err)
+	}
+	var healthRequests []protocol.DockerRequest
+	docker := &dockerTaskRuntimeStub{appDockerStub: appDockerStub{
+		requests:  &healthRequests,
+		responses: map[string][]protocol.DockerResponse{"health_http": {{Success: false, StatusCode: 503, Error: "upstream returned 503"}}},
+	}, tasks: map[string]DockerMutationTask{"project-start-health-task": {ID: "project-start-health-task", UserID: "admin", HostID: "direct-host", Source: "docker", Status: "success"}}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	projected, err := service.GetInstance(ctx, actor, instance.ID)
+	if err != nil || projected.Status != coreapp.InstanceDegraded || projected.Health.Status != "unhealthy" {
+		t.Fatalf("failed post-start health probe was reported ready: instance=%+v err=%v", projected, err)
+	}
+	if len(healthRequests) != 1 || healthRequests[0].Action != "health_http" {
+		t.Fatalf("expected one bounded HTTP health probe, got %+v", healthRequests)
+	}
+	if again, getErr := service.GetInstance(ctx, actor, instance.ID); getErr != nil || again.Status != coreapp.InstanceDegraded || len(healthRequests) != 1 {
+		t.Fatalf("failed health result was retried on each read: instance=%+v probes=%d err=%v", again, len(healthRequests), getErr)
 	}
 }
 
