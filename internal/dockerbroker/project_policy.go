@@ -284,11 +284,11 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		service["labels"] = map[string]any{ManagedLabel: ManagedValue, OwnerLabel: OwnerValue, "com.server-panel.project": runtimeName}
 		service["cap_drop"] = []any{"ALL"}
 		if nginxReadOnlyTmpfsProfile {
-			// The official Nginx master chowns its bounded cache directories to
-			// worker UID 101 during startup. Keep the root filesystem read-only,
-			// retain the full capability drop, and restore only CHOWN for this
-			// exact image-scoped /run+cache tmpfs profile.
-			service["cap_add"] = []any{"CHOWN"}
+			// The official Nginx master prepares the bounded cache as worker UID
+			// 101, then switches worker processes to GID 101. Keep the root
+			// filesystem read-only, retain the full capability drop, and restore
+			// only the capabilities required by this exact image-scoped profile.
+			service["cap_add"] = []any{"CHOWN", "SETGID"}
 		}
 		service["security_opt"] = []any{"no-new-privileges:true"}
 		service["pids_limit"] = 128

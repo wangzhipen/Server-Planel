@@ -155,8 +155,9 @@ func TestManagedProjectAllowsOnlyBoundedNginxRuntimeAndCacheTmpfs(t *testing.T) 
 	if !ok {
 		t.Fatalf("canonical Nginx service has unexpected type: %T", services["nginx"])
 	}
-	if !composeStringListExactly(nginx["cap_drop"], "ALL") || !composeStringListExactly(nginx["cap_add"], "CHOWN") {
-		t.Fatalf("Nginx capability envelope = drop %v, add %v; want only CHOWN after dropping ALL", nginx["cap_drop"], nginx["cap_add"])
+	capAdd, capAddOK := nginx["cap_add"].([]any)
+	if !composeStringListExactly(nginx["cap_drop"], "ALL") || !capAddOK || len(capAdd) != 2 || capAdd[0] != "CHOWN" || capAdd[1] != "SETGID" {
+		t.Fatalf("Nginx capability envelope = drop %v, add %v; want only CHOWN and SETGID after dropping ALL", nginx["cap_drop"], nginx["cap_add"])
 	}
 	for _, mount := range []string{`"/run:rw,nosuid,nodev,noexec,size=1m"`, `"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"`} {
 		if !strings.Contains(string(canonical), mount) {
@@ -186,6 +187,7 @@ func TestManagedProjectAllowsOnlyBoundedNginxRuntimeAndCacheTmpfs(t *testing.T) 
 
 	unsafe := []string{
 		strings.Replace(base, "    tmpfs:", "    cap_add: [\"CHOWN\"]\n    tmpfs:", 1),
+		strings.Replace(base, "    tmpfs:", "    cap_add: [\"SETGID\"]\n    tmpfs:", 1),
 		strings.Replace(base, "    tmpfs:", "    cap_add: [\"SYS_ADMIN\"]\n    tmpfs:", 1),
 		strings.Replace(base, "/run:rw,nosuid,nodev,noexec,size=1m", "/etc:rw,size=16m", 1),
 		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/var/cache/nginx:rw,size=512m", 1),
