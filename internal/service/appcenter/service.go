@@ -303,9 +303,32 @@ func (s *Service) ManagedComposeProject(ctx context.Context, actor hosts.User, h
 	if err != nil {
 		return coredeployment.ManagedComposeProject{}, false, err
 	}
+	expectedExisting := instance.Status != coreapp.InstanceInstalling
+	projectFiles := map[string]string{}
+	if expectedExisting {
+		if s.Docker == nil {
+			return coredeployment.ManagedComposeProject{}, false, coreapp.ErrUnsupported
+		}
+		response, readErr := s.Docker.Action(ctx, actor, host.ID, protocol.DockerRequest{Action: "project_read", ProjectName: instance.ComposeProject})
+		if readErr != nil || !response.Success {
+			return coredeployment.ManagedComposeProject{}, false, coreapp.ErrUnsupported
+		}
+		var stored struct {
+			ComposeContent string            `json:"composeContent"`
+			ProjectFiles   map[string]string `json:"projectFiles"`
+		}
+		if json.Unmarshal([]byte(response.Output), &stored) != nil || strings.TrimSpace(stored.ComposeContent) == "" {
+			return coredeployment.ManagedComposeProject{}, false, coreapp.ErrUnsupported
+		}
+		if stored.ProjectFiles != nil {
+			projectFiles = stored.ProjectFiles
+		}
+	} else if strings.EqualFold(strings.TrimSpace(instance.TemplateID), "nginx") {
+		projectFiles["index.html"] = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>Server Panel App</title><body><main><h1>It works</h1><p>Managed by Server Panel Application Center.</p></main></body></html>\n"
+	}
 	return coredeployment.ManagedComposeProject{
-		Name: instance.ComposeProject, Content: content,
-		ExpectedExisting: instance.Status != coreapp.InstanceInstalling,
+		Name: instance.ComposeProject, Content: content, Files: projectFiles,
+		ExpectedExisting: expectedExisting,
 	}, true, nil
 }
 

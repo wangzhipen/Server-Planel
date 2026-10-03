@@ -292,8 +292,52 @@ func TestDirectInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
 	if payload.Name != instance.ComposeProject || !strings.Contains(string(payload.Content), "./data:/usr/share/nginx/html") || strings.Contains(string(payload.Content), "/home/") {
 		t.Fatalf("application payload did not use its stable private broker project: %+v\n%s", payload, payload.Content)
 	}
+	if payload.ExpectedExisting || payload.Files["index.html"] == "" || !strings.Contains(payload.Files["index.html"], "Server Panel") {
+		t.Fatalf("fresh Nginx project must seed its private document root with a safe welcome page: %+v", payload)
+	}
 	if _, _, err := bindingsWithManagedRoot(coreapp.AppTemplate{ID: "nginx", Ports: []coreapp.PortSpec{{Name: "http", Protocol: "tcp", ContainerPort: 80, DefaultPort: 38080, Mutable: true}}, Volumes: []coreapp.VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}}}, nil, map[string]string{"html": "/home/ubuntu/.local/share/server-panel/apps/nginx/other/html"}, "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one"); err == nil {
 		t.Fatal("Direct volume binding crossed into another instance's data directory")
+	}
+}
+
+func TestDirectManagedComposeProjectPreservesBrokerOwnedFilesForExistingApp(t *testing.T) {
+	ctx := context.Background()
+	repository := coreapp.NewMemoryInstanceRepository()
+	project := brokerProjectName("existing-nginx-app")
+	instance, err := repository.Create(ctx, coreapp.AppInstance{
+		ID: "existing-nginx-app", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", DeploymentTaskID: "existing-nginx-task", ComposeProject: project,
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	userFiles := map[string]string{"index.html": "user managed content"}
+	readOutput, err := json.Marshal(map[string]any{"composeContent": "services:\n  nginx:\n    image: public.ecr.aws/nginx/nginx:1.27.1\n", "projectFiles": userFiles})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := []protocol.DockerRequest{}
+	docker := appDockerStub{requests: &requests, responses: map[string][]protocol.DockerResponse{
+		"project_read": {{Success: true, Output: string(readOutput)}},
+	}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, &appDeploymentStub{}, docker, nil)
+	manifest, ok := coredeployment.Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	payload, enabled, err := service.ManagedComposeProject(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, instance.DeploymentTaskID)
+	if err != nil || !enabled {
+		t.Fatalf("existing managed broker project enabled=%v err=%v", enabled, err)
+	}
+	if !payload.ExpectedExisting || payload.Files["index.html"] != userFiles["index.html"] {
+		t.Fatalf("existing broker-owned project files were not preserved: %+v", payload)
+	}
+	if len(requests) != 1 || requests[0].Action != "project_read" || requests[0].ProjectName != project {
+		t.Fatalf("existing project files were not read through the authorized broker action: %+v", requests)
+	}
+	if _, enabled, readErr := service.ManagedComposeProject(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "direct"}, manifest, instance.DeploymentTaskID); enabled || readErr == nil {
+		t.Fatalf("an unreadable existing project must fail closed instead of replacing its files: enabled=%v err=%v", enabled, readErr)
 	}
 }
 
