@@ -93,6 +93,23 @@ CANDIDATE_COMMIT=$(manifest_string commit)
 [ "$(manifest_number schemaVersion)" = "$SCHEMA_VERSION" ] || { echo "candidate schema version does not match requested schema version" >&2; exit 1; }
 [ "$(manifest_string agentProtocol)" = "v8" ] || { echo "candidate agent protocol is not V8" >&2; exit 1; }
 
+# Frontend manifests are versioned artifacts too. Matching only asset hashes
+# allowed an RC to start with a previous candidate's static directory when
+# the assets happened to be byte-identical. Validate both manifests against
+# the selected release before touching the database or switching `current`.
+frontend_manifest="$WEB_DIR/static/frontend-manifest.json"
+react_manifest="$WEB_DIR/static/react/frontend-manifest.json"
+[ -f "$frontend_manifest" ] || { echo "candidate frontend manifest missing" >&2; exit 1; }
+[ -f "$react_manifest" ] || { echo "candidate React manifest missing" >&2; exit 1; }
+frontend_version=$(sed -n 's/.*"frontendVersion":[[:space:]]*"\([^"]*\)".*/\1/p' "$frontend_manifest" | head -n 1)
+frontend_commit=$(sed -n 's/.*"buildCommit":[[:space:]]*"\([^"]*\)".*/\1/p' "$frontend_manifest" | head -n 1)
+react_frontend_version=$(sed -n 's/.*"frontendVersion":[[:space:]]*"\([^"]*\)".*/\1/p' "$react_manifest" | head -n 1)
+react_build_commit=$(sed -n 's/.*"buildCommit":[[:space:]]*"\([^"]*\)".*/\1/p' "$react_manifest" | head -n 1)
+[ "$frontend_version" = "$RUNTIME_VERSION" ] || { echo "candidate frontend version does not match selected Release" >&2; exit 1; }
+[ "$frontend_commit" = "$CANDIDATE_COMMIT" ] || { echo "candidate frontend commit does not match selected Release" >&2; exit 1; }
+[ "$react_frontend_version" = "$RUNTIME_VERSION" ] || { echo "candidate React asset version does not match selected Release" >&2; exit 1; }
+[ "$react_build_commit" = "$CANDIDATE_COMMIT" ] || { echo "candidate React asset commit does not match selected Release" >&2; exit 1; }
+
 PREV_LINK=$(readlink -f "$BASE/current" 2>/dev/null || true)
 AGENT_WAS_ACTIVE=0
 if systemctl is-active --quiet "$AGENT_SERVICE"; then
@@ -306,6 +323,9 @@ feature_hash=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$STAGE_D
 [ "$contract_hash" = "$(manifest_string contractHash)" ] || { echo "candidate contract hash does not match release manifest" >&2; exit 1; }
 [ "$feature_hash" = "$(manifest_string featureManifestHash)" ] || { echo "candidate feature manifest hash does not match release manifest" >&2; exit 1; }
 [ -n "$frontend_hash" ] && [ -n "$contract_hash" ] && [ -n "$feature_hash" ] || { echo "frontend manifest is incomplete" >&2; exit 1; }
+[ "$(sed -n 's/.*"assetHash":[[:space:]]*"\([^"]*\)".*/\1/p' "$frontend_manifest" | head -n 1)" = "$frontend_hash" ] || { echo "candidate frontend manifest asset hash is inconsistent" >&2; exit 1; }
+[ "$(sed -n 's/.*"frontendHash":[[:space:]]*"\([^"]*\)".*/\1/p' "$react_manifest" | head -n 1)" = "$frontend_hash" ] || { echo "candidate React asset manifest hash is inconsistent" >&2; exit 1; }
+[ "$(sed -n 's/.*"apiContractHash":[[:space:]]*"\([^"]*\)".*/\1/p' "$react_manifest" | head -n 1)" = "$contract_hash" ] || { echo "candidate React contract hash is inconsistent" >&2; exit 1; }
 [ -n "$(manifest_string binaryHash)" ] && [ -n "$(manifest_string agentBinaryHash)" ] && [ -n "$(manifest_string dockerBrokerHash)" ] && [ -n "$(manifest_string vmExecutorHash)" ] || { echo "candidate binary hashes are missing from release manifest" >&2; exit 1; }
 contract_version=$(sed -n 's/.*version:\"\([^\"]*\)\".*/\1/p' "$STAGE_DIR/web/static/generated/api-contract.js")
 [ -n "$contract_version" ] || { echo "contract version unavailable" >&2; exit 1; }
@@ -315,6 +335,55 @@ chmod 644 "$STAGE_DIR/VERSION" "$STAGE_DIR/release-manifest.json"
 chown -R root:root "$STAGE_DIR"
 chmod -R go-w "$STAGE_DIR"
 mv "$STAGE_DIR" "$REL_DIR"
+
+# Keep the Panel's static root attached to the atomic `current` pointer. A
+# lingering isolated-candidate EnvironmentFile can otherwise override the
+# unit's static path and make a new binary serve an older RC's manifest. The
+# managed file contains no secrets and is loaded after older drop-ins.
+STATIC_RUNTIME_ENV=/etc/server-panel-release.env
+STATIC_RUNTIME_DROPIN_DIR=/etc/systemd/system/server-panel.service.d
+STATIC_RUNTIME_DROPIN="$STATIC_RUNTIME_DROPIN_DIR/zzzzzzzz-server-panel-selected-release.conf"
+if [ -L "$STATIC_RUNTIME_ENV" ]; then
+  echo "refusing symlink for managed runtime static environment: $STATIC_RUNTIME_ENV" >&2
+  exit 1
+fi
+if [ -L "$STATIC_RUNTIME_DROPIN_DIR" ]; then
+  echo "refusing symlink for managed systemd drop-in directory: $STATIC_RUNTIME_DROPIN_DIR" >&2
+  exit 1
+fi
+if [ -L "$STATIC_RUNTIME_DROPIN" ]; then
+  echo "refusing symlink for managed systemd drop-in: $STATIC_RUNTIME_DROPIN" >&2
+  exit 1
+fi
+if [ -e "$STATIC_RUNTIME_ENV" ]; then
+  grep -q '^# Managed by deploy/upgrade.sh; selected static assets follow BASE/current\.$' "$STATIC_RUNTIME_ENV" || { echo "refusing to overwrite unmanaged runtime static environment: $STATIC_RUNTIME_ENV" >&2; exit 1; }
+fi
+if [ -e "$STATIC_RUNTIME_DROPIN" ]; then
+  grep -q '^# Managed by deploy/upgrade.sh; keep after candidate-specific environment files\.$' "$STATIC_RUNTIME_DROPIN" || { echo "refusing to overwrite unmanaged systemd drop-in: $STATIC_RUNTIME_DROPIN" >&2; exit 1; }
+fi
+for existing_dropin in "$STATIC_RUNTIME_DROPIN_DIR"/*.conf; do
+  [ -e "$existing_dropin" ] || continue
+  [ "$existing_dropin" = "$STATIC_RUNTIME_DROPIN" ] && continue
+  existing_name=${existing_dropin##*/}
+  target_name=${STATIC_RUNTIME_DROPIN##*/}
+  if [[ "$existing_name" > "$target_name" ]]; then
+    echo "a later server-panel systemd drop-in would override selected Release runtime config: $existing_name" >&2
+    exit 1
+  fi
+done
+install -d -o root -g root -m 755 "$STATIC_RUNTIME_DROPIN_DIR"
+cat > "$STATIC_RUNTIME_ENV" <<EOF
+# Managed by deploy/upgrade.sh; selected static assets follow BASE/current.
+PANEL_V4_STATIC_DIR=$BASE/current/web/static
+EOF
+cat > "$STATIC_RUNTIME_DROPIN" <<EOF
+# Managed by deploy/upgrade.sh; keep after candidate-specific environment files.
+[Service]
+EnvironmentFile=$STATIC_RUNTIME_ENV
+EOF
+chown root:root "$STATIC_RUNTIME_ENV" "$STATIC_RUNTIME_DROPIN"
+chmod 644 "$STATIC_RUNTIME_ENV" "$STATIC_RUNTIME_DROPIN"
+systemctl daemon-reload
 
 # --- 3. switch + restart ----------------------------------------------------
 systemctl stop server-panel.service || true
@@ -381,6 +450,28 @@ if [ -z "$ok" ]; then
   echo "health check failed - rolling back" >&2
   if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   echo "rolled back to ${PREV_LINK:-previous release}" >&2
+  exit 1
+fi
+
+# Confirm that both the executable and static assets used by the live process
+# resolve to this exact candidate. Health alone cannot detect a mixed RC.
+PANEL_PID=$(systemctl show -p MainPID server-panel.service 2>/dev/null | sed -n 's/^MainPID=//p' | head -n 1)
+case "$PANEL_PID" in (''|*[!0-9]*|0) PANEL_PID='' ;; esac
+if [ -z "$PANEL_PID" ]; then
+  echo "candidate Panel has no live process after health check - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+  exit 1
+fi
+running_panel_hash=$(sha256sum "/proc/$PANEL_PID/exe" 2>/dev/null | awk '{print $1}' || true)
+if [ "$running_panel_hash" != "$binary_hash" ]; then
+  echo "running Panel binary does not match selected Release - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+  exit 1
+fi
+running_static_dir=$(tr '\0' '\n' < "/proc/$PANEL_PID/environ" | sed -n 's/^PANEL_V4_STATIC_DIR=//p' | tail -n 1)
+if [ "$running_static_dir" != "$BASE/current/web/static" ] || [ "$(readlink -f "$running_static_dir" 2>/dev/null || true)" != "$REL_DIR/web/static" ]; then
+  echo "running Panel static directory does not resolve to the selected Release - rolling back" >&2
+  if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
   exit 1
 fi
 
