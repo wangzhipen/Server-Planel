@@ -127,6 +127,44 @@ services:
 	}
 }
 
+func TestManagedProjectAllowsOnlyBoundedNginxCacheTmpfs(t *testing.T) {
+	policy := ProjectPolicy{Images: []string{"public.ecr.aws/nginx/nginx:1.27.1", "alpine:3.20"}, PortMin: 10240, PortMax: 60000, CPUMilli: 500, MemoryMiB: 256}
+	base := `services:
+  nginx:
+    image: public.ecr.aws/nginx/nginx:1.27.1
+    cpus: 0.2
+    mem_limit: 128m
+    ports: ["0.0.0.0:18310:80"]
+    volumes: ["./data:/usr/share/nginx/html:rw"]
+    tmpfs: ["/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"]
+`
+	canonical, err := canonicalizeProjectWithFiles([]byte(base), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy)
+	if err != nil {
+		t.Fatalf("bounded Nginx cache tmpfs was rejected: %v", err)
+	}
+	if !strings.Contains(string(canonical), `"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"`) {
+		t.Fatalf("canonical project dropped the approved cache mount: %s", canonical)
+	}
+
+	unsafe := []string{
+		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/etc:rw,size=16m", 1),
+		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/var/cache/nginx:rw,size=512m", 1),
+	}
+	for index, document := range unsafe {
+		if _, err := canonicalizeProjectWithFiles([]byte(document), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy); err == nil {
+			t.Errorf("unsafe tmpfs profile %d was accepted", index+1)
+		}
+	}
+	readOnlyOverride := strings.Replace(base, "    tmpfs:", "    read_only: false\n    tmpfs:", 1)
+	if _, err := canonicalizeProjectWithFiles([]byte(readOnlyOverride), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy); err == nil {
+		t.Fatal("read_only=false override was accepted")
+	}
+	otherImage := strings.Replace(base, "public.ecr.aws/nginx/nginx:1.27.1", "alpine:3.20", 1)
+	if _, err := canonicalizeProjectWithFiles([]byte(otherImage), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy); err == nil {
+		t.Fatal("Nginx cache tmpfs profile was accepted for another image")
+	}
+}
+
 func TestComposeBrokerAllowsOnlyAcceptanceProjectActions(t *testing.T) {
 	allowedPath := "/opt/server-panel/compose/server-panel-acceptance-compose-smoke/compose.yml"
 	for _, action := range []string{"compose_validate", "compose_services", "compose_ps", "compose_up", "compose_pull", "compose_start", "compose_stop", "compose_restart", "compose_down"} {

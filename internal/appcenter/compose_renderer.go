@@ -190,6 +190,7 @@ type composeService struct {
 	Command     []string          `yaml:"command,omitempty"`
 	Ports       []string          `yaml:"ports,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
+	Tmpfs       []string          `yaml:"tmpfs,omitempty"`
 	Environment map[string]string `yaml:"environment,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty"`
 }

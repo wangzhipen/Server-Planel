@@ -138,7 +138,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		}
 		for key := range service {
 			switch key {
-			case "image", "command", "ports", "volumes", "cpus", "mem_limit", "pids_limit", "read_only", "restart", "user", "environment":
+			case "image", "command", "ports", "volumes", "tmpfs", "cpus", "mem_limit", "pids_limit", "read_only", "restart", "user", "environment":
 			default:
 				return nil, fmt.Errorf("unsupported service field: %w", ErrDenied)
 			}
@@ -146,6 +146,15 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		image, ok := service["image"].(string)
 		if !ok || !approved[image] {
 			return nil, fmt.Errorf("image is not approved: %w", ErrDenied)
+		}
+		if value, exists := service["tmpfs"]; exists {
+			// Keep the only allowed ephemeral mount closed to the Nginx cache.
+			// It is bounded and cannot shadow host or container system paths.
+			list, ok := value.([]any)
+			if image != "public.ecr.aws/nginx/nginx:1.27.1" || !ok || len(list) != 1 || list[0] != "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m" {
+				return nil, fmt.Errorf("unsupported project tmpfs profile: %w", ErrDenied)
+			}
+			service["tmpfs"] = []any{"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"}
 		}
 		cpu, ok := composeNumber(service["cpus"])
 		if !ok || cpu < 0.05 || cpu > float64(p.CPUMilli)/1000 {
@@ -270,8 +279,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		service["pids_limit"] = 128
 		if _, ok := service["read_only"]; !ok {
 			service["read_only"] = true
-		}
-		if _, ok := service["read_only"].(bool); !ok {
+		} else if readOnly, ok := service["read_only"].(bool); !ok || !readOnly {
 			return nil, ErrDenied
 		}
 	}
