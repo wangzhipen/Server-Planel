@@ -1,6 +1,7 @@
 package dockerbroker
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -142,13 +143,50 @@ func TestManagedProjectAllowsOnlyBoundedNginxRuntimeAndCacheTmpfs(t *testing.T) 
 	if err != nil {
 		t.Fatalf("bounded Nginx runtime/cache tmpfs was rejected: %v", err)
 	}
+	var canonicalDoc map[string]any
+	if err := json.Unmarshal(canonical, &canonicalDoc); err != nil {
+		t.Fatalf("canonical project is invalid JSON: %v", err)
+	}
+	services, ok := canonicalDoc["services"].(map[string]any)
+	if !ok {
+		t.Fatalf("canonical project services have unexpected type: %T", canonicalDoc["services"])
+	}
+	nginx, ok := services["nginx"].(map[string]any)
+	if !ok {
+		t.Fatalf("canonical Nginx service has unexpected type: %T", services["nginx"])
+	}
+	if !composeStringListExactly(nginx["cap_drop"], "ALL") || !composeStringListExactly(nginx["cap_add"], "CHOWN") {
+		t.Fatalf("Nginx capability envelope = drop %v, add %v; want only CHOWN after dropping ALL", nginx["cap_drop"], nginx["cap_add"])
+	}
 	for _, mount := range []string{`"/run:rw,nosuid,nodev,noexec,size=1m"`, `"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"`} {
 		if !strings.Contains(string(canonical), mount) {
 			t.Fatalf("canonical project dropped approved Nginx tmpfs %s: %s", mount, canonical)
 		}
 	}
+	generic := []byte(`services:
+  worker:
+    image: alpine:3.20
+    command: ["sleep", "3600"]
+    cpus: 0.1
+    mem_limit: 64m
+    volumes: ["./data:/data:ro"]
+`)
+	genericCanonical, err := canonicalizeProjectWithFiles(generic, "sp-0123456789ab-worker", "/var/lib/server-panel-docker-broker/sp-0123456789ab-worker", "/var/lib/server-panel-docker-broker/sp-0123456789ab-worker/files", policy)
+	if err != nil {
+		t.Fatalf("generic unprivileged project was rejected: %v", err)
+	}
+	var genericDoc map[string]any
+	if err := json.Unmarshal(genericCanonical, &genericDoc); err != nil {
+		t.Fatalf("canonical generic project is invalid JSON: %v", err)
+	}
+	genericService := genericDoc["services"].(map[string]any)["worker"].(map[string]any)
+	if _, exists := genericService["cap_add"]; exists {
+		t.Fatalf("generic project received Nginx-only capability: %v", genericService["cap_add"])
+	}
 
 	unsafe := []string{
+		strings.Replace(base, "    tmpfs:", "    cap_add: [\"CHOWN\"]\n    tmpfs:", 1),
+		strings.Replace(base, "    tmpfs:", "    cap_add: [\"SYS_ADMIN\"]\n    tmpfs:", 1),
 		strings.Replace(base, "/run:rw,nosuid,nodev,noexec,size=1m", "/etc:rw,size=16m", 1),
 		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/var/cache/nginx:rw,size=512m", 1),
 		strings.Replace(base, "/run:rw,nosuid,nodev,noexec,size=1m", "/run:rw,nosuid,nodev,noexec,size=512m", 1),

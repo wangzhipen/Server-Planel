@@ -147,6 +147,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		if !ok || !approved[image] {
 			return nil, fmt.Errorf("image is not approved: %w", ErrDenied)
 		}
+		nginxReadOnlyTmpfsProfile := false
 		if value, exists := service["tmpfs"]; exists {
 			// Nginx's read-only-root profile needs only its runtime PID directory
 			// and bounded cache directory writable. Keep both exact, small, and
@@ -161,6 +162,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 				"/run:rw,nosuid,nodev,noexec,size=1m",
 				"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m",
 			}
+			nginxReadOnlyTmpfsProfile = true
 		}
 		cpu, ok := composeNumber(service["cpus"])
 		if !ok || cpu < 0.05 || cpu > float64(p.CPUMilli)/1000 {
@@ -281,6 +283,13 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		}
 		service["labels"] = map[string]any{ManagedLabel: ManagedValue, OwnerLabel: OwnerValue, "com.server-panel.project": runtimeName}
 		service["cap_drop"] = []any{"ALL"}
+		if nginxReadOnlyTmpfsProfile {
+			// The official Nginx master chowns its bounded cache directories to
+			// worker UID 101 during startup. Keep the root filesystem read-only,
+			// retain the full capability drop, and restore only CHOWN for this
+			// exact image-scoped /run+cache tmpfs profile.
+			service["cap_add"] = []any{"CHOWN"}
+		}
 		service["security_opt"] = []any{"no-new-privileges:true"}
 		service["pids_limit"] = 128
 		if _, ok := service["read_only"]; !ok {
