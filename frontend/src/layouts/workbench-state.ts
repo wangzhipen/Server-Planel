@@ -1,9 +1,3 @@
-export interface WorkbenchSplitState {
-  path: string;
-  direction: "columns" | "rows";
-  ratio: number;
-}
-
 export function addWorkbenchPath(paths: readonly string[], path: string) {
   return paths.includes(path) ? [...paths] : [...paths, path];
 }

@@ -15,6 +15,7 @@ const business = process.argv.includes("--business");
 const checks = [];
 const errors = [];
 const hostRequestErrors = new Map();
+let aiMemoryReads = 0;
 const browser = await chromium.launch({ headless: true, executablePath: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
 await context.addInitScript(() => {
@@ -33,6 +34,9 @@ page.on("response", (response) => {
     const request = `${response.status()} ${new URL(response.url()).pathname}`;
     hostRequestErrors.set(request, (hostRequestErrors.get(request) || 0) + 1);
   }
+});
+page.on("request", (request) => {
+  if (new URL(request.url()).pathname === "/api/v8/ai/memory") aiMemoryReads += 1;
 });
 
 function check(name, detail = "") { checks.push({ name, status: "PASS_REAL", detail }); console.log(`PASS_REAL ${name}${detail ? ` — ${detail}` : ""}`); }
@@ -215,8 +219,28 @@ try {
     const aiToggle = page.getByTestId("workbench-toggle-ai");
     await aiToggle.click();
     if (await page.locator(".workbench-ai").getAttribute("data-open") !== "false") fail("AI dock collapse", "dock stayed open");
+    const hiddenDockRejectsFocus = await page.locator(".workbench-ai").evaluate((node) => {
+      node.querySelector("button")?.focus();
+      return !node.contains(document.activeElement);
+    });
+    if (!hiddenDockRejectsFocus) fail("collapsed AI dock focus isolation", "a hidden assistant control remained keyboard-focusable");
+    check("collapsed AI dock removes hidden controls from keyboard focus");
+    if (otherHost) {
+      const beforeHiddenHostSwitch = aiMemoryReads;
+      await page.locator(`[data-workbench-tab="${monitorPath}"]`).getByRole("button").first().click();
+      await page.waitForURL((url) => url.pathname === monitorPath, { timeout: 10_000 });
+      await page.waitForTimeout(750);
+      if (aiMemoryReads !== beforeHiddenHostSwitch) fail("collapsed AI dock pauses host reads", `memory reads changed ${beforeHiddenHostSwitch}→${aiMemoryReads}`);
+      check("collapsed AI dock pauses host-scoped reads", `host changed to ${otherHost.id}; no hidden memory request`);
+    }
     await aiToggle.click();
     if (await page.locator(".workbench-ai").getAttribute("data-open") !== "true") fail("AI dock restore", "dock did not restore");
+    if (otherHost) {
+      await page.waitForFunction((expected) => {
+        const select = document.querySelector(".workbench-ai select");
+        return select instanceof HTMLSelectElement && select.value === expected;
+      }, otherHost.id, { timeout: 10_000 }).catch(() => fail("AI context restore", `dock did not follow ${otherHost.id} after restore`));
+    }
     check("AI dock collapse and restore");
     await aiToggle.click();
 

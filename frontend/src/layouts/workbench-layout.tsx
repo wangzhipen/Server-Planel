@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Bot, ChevronDown, ChevronLeft, ChevronRight, Columns2, FolderTree, ListTodo, Plus, Rows2, Search, Server, X } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
@@ -18,24 +18,26 @@ import { ProductTasksPage, ProductTransfersPage } from "@/pages/control-pages";
 const AIAssistantPage = lazy(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
 
 const layoutStorageKey = "server-panel-workbench-layout-v1";
-const workspaceModules: Array<{ section: string; route: RouteKey; group: string }> = [
-  { section: "overview", route: "hosts", group: "主机" },
-  { section: "monitoring", route: "monitor", group: "运行" },
-  { section: "terminal", route: "terminal", group: "运行" },
-  { section: "files", route: "files", group: "运行" },
-  { section: "services", route: "services", group: "运行" },
-  { section: "processes", route: "processes", group: "运行" },
-  { section: "ports", route: "ports", group: "运行" },
-  { section: "network", route: "network", group: "运行" },
-  { section: "software", route: "software", group: "软件与容器" },
-  { section: "docker", route: "docker", group: "软件与容器" },
-  { section: "compose", route: "compose", group: "软件与容器" },
-  { section: "apps", route: "apps", group: "软件与容器" },
-  { section: "websites", route: "websites", group: "数据与发布" },
-  { section: "database", route: "database", group: "数据与发布" },
-  { section: "backups", route: "backups", group: "数据与发布" },
-  { section: "remote-desktop", route: "desktop", group: "连接" },
+const workspaceModules: Array<{ section: string; route: RouteKey }> = [
+  { section: "overview", route: "hosts" },
+  { section: "monitoring", route: "monitor" },
+  { section: "terminal", route: "terminal" },
+  { section: "files", route: "files" },
+  { section: "services", route: "services" },
+  { section: "processes", route: "processes" },
+  { section: "ports", route: "ports" },
+  { section: "network", route: "network" },
+  { section: "software", route: "software" },
+  { section: "docker", route: "docker" },
+  { section: "compose", route: "compose" },
+  { section: "apps", route: "apps" },
+  { section: "websites", route: "websites" },
+  { section: "database", route: "database" },
+  { section: "backups", route: "backups" },
+  { section: "remote-desktop", route: "desktop" },
 ];
+const globalRouteKeys: RouteKey[] = ["ai", "search", "notifications", "deployments", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
+const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
 export interface WorkbenchTab {
   path: string;
@@ -94,7 +96,10 @@ function HostResourceTree({
   activeHostStatus,
   activePath,
   query,
+  loading,
+  error,
   onQuery,
+  onRetry,
   onOpen,
   onCollapse,
 }: {
@@ -103,7 +108,10 @@ function HostResourceTree({
   activeHostStatus: string;
   activePath: string;
   query: string;
+  loading: boolean;
+  error?: Error;
   onQuery: (value: string) => void;
+  onRetry: () => void;
   onOpen: (path: string) => void;
   onCollapse: () => void;
 }) {
@@ -114,12 +122,11 @@ function HostResourceTree({
     if (activeHostId) setExpanded((current) => new Set(current).add(activeHostId));
   }, [activeHostId]);
   const needle = query.trim().toLowerCase();
-  const visibleHosts = hosts.filter((host) => `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle) || workspaceModules.some((module) => { const item = APP_ROUTES.find((route) => route.key === module.route); return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle); }));
+  const visibleHosts = hosts.filter((host) => `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle) || workspaceModules.some((module) => { const item = routeByKey.get(module.route); return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle); }));
   const openHost = (hostId: string, section: string) => {
     setSelectedHostId(hostId, { syncUrl: false });
     onOpen(`/hosts/${encodeURIComponent(hostId)}/${section}`);
   };
-  const globalRoutes: RouteKey[] = ["ai", "search", "notifications", "deployments", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
   return (
     <div data-testid="workbench-host-tree" className="flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
@@ -137,7 +144,7 @@ function HostResourceTree({
           const selected = activeHostId === host.id;
           const sections = workspaceModules.filter((module) => {
             if (!needle) return true;
-            const item = APP_ROUTES.find((route) => route.key === module.route);
+            const item = routeByKey.get(module.route);
             return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);
           });
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
@@ -151,7 +158,7 @@ function HostResourceTree({
             </div>
             {isExpanded && <div className="ml-4 border-l pl-2">
               {sections.map((module) => {
-                const item = APP_ROUTES.find((route) => route.key === module.route);
+                const item = routeByKey.get(module.route);
                 if (!item) return null;
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
                 const isActive = pathHostId(activePath) === host.id && appRelativePath(activePath).split("?", 1)[0].endsWith(`/${module.section}`);
@@ -161,15 +168,18 @@ function HostResourceTree({
             </div>}
           </div>;
         })}
-        {!hosts.length && <p className="px-2 py-3 text-xs text-muted-foreground">尚未添加主机。<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>添加主机</button></p>}
+        {loading && <p role="status" className="px-2 py-3 text-xs text-muted-foreground">正在加载主机…</p>}
+        {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">主机列表加载失败：{error.message}</p><button type="button" className="mt-1 text-primary underline" onClick={onRetry}>重试</button></div>}
+        {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">尚未添加主机。<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>添加主机</button></p>}
+        {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的主机或模块。</p>}
         {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1 flex h-8 w-full items-center gap-2 rounded px-2 text-xs text-muted-foreground hover:bg-muted"><Plus className="h-3.5 w-3.5" />添加或管理主机</button>}
         <div className="my-3 border-t" />
         <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">全局工具</p>
-        {globalRoutes.filter((key) => {
-          const item = APP_ROUTES.find((route) => route.key === key);
+        {globalRouteKeys.filter((key) => {
+          const item = routeByKey.get(key);
           return !needle || (item && t(item.labelKey).toLowerCase().includes(needle));
         }).map((key) => {
-          const item = APP_ROUTES.find((route) => route.key === key);
+          const item = routeByKey.get(key);
           if (!item) return null;
           const Icon = item.icon;
           const active = activePath === item.path;
@@ -230,6 +240,7 @@ export function WorkbenchLayout({
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [dragging, setDragging] = useState<"tree" | "bottom" | "split" | null>(null);
   const dragOrigin = useRef<{ x: number; y: number; value: number } | null>(null);
+  const aiDockRef = useRef<HTMLElement>(null);
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
@@ -249,6 +260,9 @@ export function WorkbenchLayout({
   useEffect(() => {
     try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed: true })); } catch { /* Layout preference storage is optional. */ }
   }, [treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen]);
+  useLayoutEffect(() => {
+    if (aiDockRef.current) aiDockRef.current.inert = !aiOpen;
+  }, [aiOpen]);
   useEffect(() => {
     if (!dragging) return;
     const move = (event: PointerEvent) => {
@@ -277,27 +291,28 @@ export function WorkbenchLayout({
     event.preventDefault(); setDragging("bottom"); dragOrigin.current = { x: event.clientX, y: event.clientY, value: bottomHeight };
   };
   const visiblePaths = splitPath && splitPath !== activePath ? [activePath, splitPath] : [activePath];
-  const activeGlobalRoute = PRIMARY_NAV_KEYS.includes(activeRoute as (typeof PRIMARY_NAV_KEYS)[number]) ? activeRoute : activeRoute === "ai" || activeRoute === "notifications" || activeRoute === "audit" || activeRoute === "users" || activeRoute === "plugins" || activeRoute === "vmlab" || activeRoute === "deployments" ? activeRoute : "hosts";
+  const isPrimaryRoute = (PRIMARY_NAV_KEYS as readonly RouteKey[]).includes(activeRoute);
+  const activeGlobalRoute: RouteKey = isPrimaryRoute || globalRouteKeys.includes(activeRoute) ? activeRoute : "hosts";
   const openDefaultTerminal = () => activeHostId && onNavigate(`/hosts/${encodeURIComponent(activeHostId)}/terminal`);
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
       <Sidebar compact activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r bg-card/55 transition-[width] duration-150 ${treeCollapsed ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed ? undefined : { width: treeWidth }}>
-        <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} onQuery={setTreeSearch} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
+        <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label="调整主机资源树宽度" tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
       {treeCollapsed && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r text-muted-foreground hover:bg-muted md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header title={activeLabel} description={activeHost ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
-        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] border bg-background shadow-xl md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} onQuery={setTreeSearch} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
+        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] border bg-background shadow-xl md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1 p-2 md:p-3">
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-card/30">
             <RuntimeContractBanner />
             <div className="flex h-10 shrink-0 items-stretch gap-1 overflow-x-auto border-b bg-muted/25 px-1">
               {tabs.map((tab) => {
                 const active = activePath === tab.path;
-                const Icon = APP_ROUTES.find((route) => route.key === tab.route)?.icon || Server;
+                const Icon = routeByKey.get(tab.route)?.icon || Server;
                 const host = tab.hostId ? hosts.find((item) => item.id === tab.hostId) : undefined;
                 const label = host ? `${host.name || host.address} · ${tab.title}` : tab.title;
                 return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group flex max-w-56 min-w-28 shrink-0 items-center border-b-2 ${active ? "border-primary bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70"}`}>
@@ -351,8 +366,8 @@ export function WorkbenchLayout({
           </div>
         </div>
       </div>
-      <aside data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l bg-card/45 transition-[width] duration-150 ${aiOpen ? "w-[min(340px,32vw)] min-w-[290px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
-        <div className="h-full min-w-[290px] p-2"><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("core.loading")}</div>}><AIAssistantPage mode="docked" initialContext={aiContextFromPath(activePath, activeRoute)} initialSource={activePath} onClose={() => setAiOpen(false)} /></Suspense></div>
+      <aside ref={aiDockRef} data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l bg-card/45 transition-[width] duration-150 ${aiOpen ? "w-[min(340px,32vw)] min-w-[290px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
+        <WorkbenchVisibilityProvider active={aiOpen}><div className="h-full min-w-[290px] p-2"><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("core.loading")}</div>}><AIAssistantPage mode="docked" initialContext={aiContextFromPath(activePath, activeRoute)} initialSource={activePath} onClose={() => setAiOpen(false)} /></Suspense></div></WorkbenchVisibilityProvider>
       </aside>
       {!aiOpen && <button type="button" className="hidden w-8 shrink-0 place-items-center border-l text-muted-foreground hover:bg-muted xl:grid" title="展开 AI 助手" aria-label="展开 AI 助手" onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
       <div className="sr-only" aria-live="polite">{activeHost ? `当前主机 ${activeHost.name || activeHost.address}` : "未选择主机"}</div>
