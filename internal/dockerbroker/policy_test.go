@@ -127,7 +127,7 @@ services:
 	}
 }
 
-func TestManagedProjectAllowsOnlyBoundedNginxCacheTmpfs(t *testing.T) {
+func TestManagedProjectAllowsOnlyBoundedNginxRuntimeAndCacheTmpfs(t *testing.T) {
 	policy := ProjectPolicy{Images: []string{"public.ecr.aws/nginx/nginx:1.27.1", "alpine:3.20"}, PortMin: 10240, PortMax: 60000, CPUMilli: 500, MemoryMiB: 256}
 	base := `services:
   nginx:
@@ -136,23 +136,27 @@ func TestManagedProjectAllowsOnlyBoundedNginxCacheTmpfs(t *testing.T) {
     mem_limit: 128m
     ports: ["0.0.0.0:18310:80"]
     volumes: ["./data:/usr/share/nginx/html:rw"]
-    tmpfs: ["/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"]
+    tmpfs: ["/run:rw,nosuid,nodev,noexec,size=1m", "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"]
 `
 	canonical, err := canonicalizeProjectWithFiles([]byte(base), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy)
 	if err != nil {
-		t.Fatalf("bounded Nginx cache tmpfs was rejected: %v", err)
+		t.Fatalf("bounded Nginx runtime/cache tmpfs was rejected: %v", err)
 	}
-	if !strings.Contains(string(canonical), `"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"`) {
-		t.Fatalf("canonical project dropped the approved cache mount: %s", canonical)
+	for _, mount := range []string{`"/run:rw,nosuid,nodev,noexec,size=1m"`, `"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"`} {
+		if !strings.Contains(string(canonical), mount) {
+			t.Fatalf("canonical project dropped approved Nginx tmpfs %s: %s", mount, canonical)
+		}
 	}
 
 	unsafe := []string{
-		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/etc:rw,size=16m", 1),
+		strings.Replace(base, "/run:rw,nosuid,nodev,noexec,size=1m", "/etc:rw,size=16m", 1),
 		strings.Replace(base, "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m", "/var/cache/nginx:rw,size=512m", 1),
+		strings.Replace(base, "/run:rw,nosuid,nodev,noexec,size=1m", "/run:rw,nosuid,nodev,noexec,size=512m", 1),
+		strings.Replace(base, ", \"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m\"", "", 1),
 	}
 	for index, document := range unsafe {
 		if _, err := canonicalizeProjectWithFiles([]byte(document), "sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx", "/var/lib/server-panel-docker-broker/sp-0123456789ab-nginx/files", policy); err == nil {
-			t.Errorf("unsafe tmpfs profile %d was accepted", index+1)
+			t.Errorf("unsafe or incomplete tmpfs profile %d was accepted", index+1)
 		}
 	}
 	readOnlyOverride := strings.Replace(base, "    tmpfs:", "    read_only: false\n    tmpfs:", 1)

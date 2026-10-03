@@ -148,13 +148,19 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 			return nil, fmt.Errorf("image is not approved: %w", ErrDenied)
 		}
 		if value, exists := service["tmpfs"]; exists {
-			// Keep the only allowed ephemeral mount closed to the Nginx cache.
-			// It is bounded and cannot shadow host or container system paths.
+			// Nginx's read-only-root profile needs only its runtime PID directory
+			// and bounded cache directory writable. Keep both exact, small, and
+			// image-scoped; do not turn tmpfs into a general-purpose escape hatch.
 			list, ok := value.([]any)
-			if image != "public.ecr.aws/nginx/nginx:1.27.1" || !ok || len(list) != 1 || list[0] != "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m" {
+			if image != "public.ecr.aws/nginx/nginx:1.27.1" || !ok || len(list) != 2 ||
+				list[0] != "/run:rw,nosuid,nodev,noexec,size=1m" ||
+				list[1] != "/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m" {
 				return nil, fmt.Errorf("unsupported project tmpfs profile: %w", ErrDenied)
 			}
-			service["tmpfs"] = []any{"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m"}
+			service["tmpfs"] = []any{
+				"/run:rw,nosuid,nodev,noexec,size=1m",
+				"/var/cache/nginx:rw,nosuid,nodev,noexec,size=16m",
+			}
 		}
 		cpu, ok := composeNumber(service["cpus"])
 		if !ok || cpu < 0.05 || cpu > float64(p.CPUMilli)/1000 {
