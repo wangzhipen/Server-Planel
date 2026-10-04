@@ -9,6 +9,7 @@ const { chromium } = require(require.resolve("playwright", { paths: [path.resolv
 const baseURL = (process.env.PANEL_ACCEPTANCE_BASE_URL || "http://192.168.64.125:3000").replace(/\/$/, "");
 const username = process.env.PANEL_ACCEPTANCE_ADMIN_USERNAME || "";
 const password = process.env.PANEL_ACCEPTANCE_ADMIN_PASSWORD || "";
+const expectedCommit = process.env.PANEL_ACCEPTANCE_EXPECT_COMMIT || "";
 const evidenceDir = process.env.PANEL_WORKBENCH_EVIDENCE_DIR || path.join(os.tmpdir(), "server-panel-workbench-ui");
 const beforeOnly = process.argv.includes("--before");
 const business = process.argv.includes("--business");
@@ -61,10 +62,46 @@ async function signIn() {
   await page.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded", timeout: 20_000 });
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
+  await page.waitForFunction(() => {
+    const image = document.querySelector("#captcha-image");
+    const id = document.querySelector("#captcha-challenge")?.value;
+    return Boolean(id && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0);
+  }, { timeout: 15_000 });
+  const captchaImage = page.locator("#captcha-image");
+  const captchaStyle = await captchaImage.getAttribute("style");
+  await captchaImage.evaluate((image) => { image.style.width = "520px"; image.style.height = "152px"; image.style.maxWidth = "none"; image.style.objectFit = "fill"; });
+  await captchaImage.screenshot({ path: path.join(evidenceDir, "captcha-input-workbench.png") });
+  if (captchaStyle === null) await captchaImage.evaluate((image) => image.removeAttribute("style"));
+  else await captchaImage.evaluate((image, style) => { image.setAttribute("style", style); }, captchaStyle);
+  if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") throw new Error("captcha entry requires an interactive hidden-input terminal");
+  process.stdout.write("Enter the five letters shown in the web01 login captcha (input hidden): ");
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  process.stdin.setEncoding("utf8");
+  const captcha = await new Promise((resolve, reject) => {
+    let value = "";
+    const restore = () => { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off("data", onData); };
+    const onData = chunk => {
+      for (const character of chunk) {
+        if (character === "\u0003") { restore(); reject(new Error("captcha entry cancelled")); return; }
+        if (character === "\r" || character === "\n") { restore(); process.stdout.write("\n"); resolve(value.trim()); return; }
+        if (character === "\u007f" || character === "\b") value = value.slice(0, -1);
+        else value += character;
+      }
+    };
+    process.stdin.on("data", onData);
+  });
+  if (!/^[a-zA-Z]{5}$/.test(captcha)) throw new Error("captcha response must contain exactly five letters");
+  await page.locator("#captcha-answer").fill(captcha);
   await page.getByRole("button", { name: /登录|sign in/i }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 20_000 });
   const session = await api("/api/v8/session");
   if (session.status !== 200 || session.body?.success !== true) fail("normal login", `session API returned ${session.status}`);
+  if (expectedCommit) {
+    const runtime = await api("/api/v8/runtime");
+    const manifest = runtime.body?.manifest || runtime.body?.runtime || runtime.body?.data || runtime.body;
+    if (runtime.status !== 200 || manifest?.commit !== expectedCommit) fail("workbench runtime identity", `expected ${expectedCommit}, got ${manifest?.commit || runtime.status}`);
+  }
   check("normal product login", String(session.body.user?.role || "authenticated"));
 }
 

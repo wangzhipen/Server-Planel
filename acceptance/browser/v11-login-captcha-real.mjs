@@ -20,6 +20,13 @@ if (!username || !password) throw new Error("acceptance credentials must be supp
 
 function note(label, status) { console.log(`${label}: ${status}`); }
 function fail(message) { throw new Error(message); }
+async function assertCaptchaAspect(page) {
+  const ratios = await page.locator("#captcha-image").evaluate((image) => {
+    const rect = image.getBoundingClientRect();
+    return { rendered: rect.width / rect.height, source: image.naturalWidth / image.naturalHeight };
+  });
+  if (Math.abs(ratios.rendered - ratios.source) > 0.12) fail("captcha image is cropped or distorted", JSON.stringify(ratios));
+}
 async function waitForCaptcha(page) {
   await page.waitForFunction(() => {
     const image = document.querySelector("#captcha-image");
@@ -27,9 +34,14 @@ async function waitForCaptcha(page) {
     return Boolean(id && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0);
   }, { timeout: 15000 });
 }
+async function captureScreenshot(page, filename) {
+  const captcha = page.locator("#captcha-image");
+  const mask = await captcha.count() ? [captcha] : [];
+  await page.screenshot({ path: path.join(screenshotDir, filename), fullPage: true, mask, maskColor: "#748198" });
+}
 function readCaptchaWithoutEcho(label) {
   if (!stdin.isTTY || typeof stdin.setRawMode !== "function") fail("captcha entry requires an interactive hidden-input terminal");
-  stdout.write(`Read the five letters in captcha-${label}.png and enter them (input hidden): `);
+  stdout.write(`Read the five letters in captcha-input-${label}.png and enter them (input hidden): `);
   stdin.setRawMode(true);
   stdin.resume();
   stdin.setEncoding("utf8");
@@ -49,7 +61,14 @@ function readCaptchaWithoutEcho(label) {
 }
 async function solveCaptcha(page, label) {
   await waitForCaptcha(page);
-  await page.screenshot({ path: path.join(screenshotDir, `captcha-${label}.png`), fullPage: true });
+  // This private, ignored acceptance artifact is only for the operator to read
+  // the live challenge. Published evidence uses captureScreenshot(), which masks it.
+  const image = page.locator("#captcha-image");
+  const previousStyle = await image.getAttribute("style");
+  await image.evaluate((element) => { element.style.width = "520px"; element.style.height = "152px"; element.style.maxWidth = "none"; element.style.objectFit = "fill"; });
+  await image.screenshot({ path: path.join(screenshotDir, `captcha-input-${label}.png`) });
+  if (previousStyle === null) await image.evaluate((element) => element.removeAttribute("style"));
+  else await image.evaluate((element, style) => { element.setAttribute("style", style); }, previousStyle);
   const value = await readCaptchaWithoutEcho(label);
   if (!/^[a-zA-Z]{5}$/.test(value)) fail("captcha response must contain exactly five letters");
   await page.locator("#captcha-answer").fill(value);
@@ -90,13 +109,14 @@ try {
 
   await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 20000 });
   await waitForCaptcha(page);
+  await assertCaptchaAspect(page);
   for (const [selector, expected] of [["#username", "username"], ["#password", "current-password"]]) {
     if (await page.locator(selector).getAttribute("autocomplete") !== expected) fail("login autocomplete contract is missing");
   }
   if ((await page.locator("#password").inputValue()) !== "") fail("password was pre-filled in a fresh login page");
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) fail("desktop login page has horizontal overflow");
   if (await page.locator("a").count()) fail("login page contains a non-functional link");
-  await page.screenshot({ path: path.join(screenshotDir, "login-desktop-light.png"), fullPage: true });
+  await captureScreenshot(page, "login-desktop-light.png");
   note("desktop light layout and image challenge", "PASS");
   await page.keyboard.press("Tab");
   if (await page.evaluate(() => document.activeElement?.id) !== "username") fail("keyboard tab order does not start at username");
@@ -123,34 +143,39 @@ try {
   const badCaptchaResponse = await badCaptchaNavigation;
   if (badCaptchaResponse?.status() !== 401 || !page.url().endsWith("/login") || !(await page.locator("#captcha-error").innerText()).includes("验证码错误")) fail("malformed captcha was not rejected with field feedback");
   if ((await page.locator("#username").inputValue()) !== username || (await page.locator("#password").inputValue()) !== "") fail("failed captcha did not preserve only the username");
-  await page.screenshot({ path: path.join(screenshotDir, "login-captcha-error.png"), fullPage: true });
+  await captureScreenshot(page, "login-captcha-error.png");
   note("invalid captcha feedback and refresh", "PASS");
 
   await page.locator("#username").fill(username);
   await submitAndCheckLogin(page, "credential-error", "invalid-password", "用户名或密码错误");
-  await page.screenshot({ path: path.join(screenshotDir, "login-credentials-error.png"), fullPage: true });
+  await captureScreenshot(page, "login-credentials-error.png");
   note("wrong credentials feedback", "PASS");
 
   await submitAndCheckLogin(page, "normal-login", password);
   await page.waitForTimeout(1200);
-  await page.screenshot({ path: path.join(screenshotDir, "workbench-after-login.png"), fullPage: true });
+  await captureScreenshot(page, "workbench-after-login.png");
   note("normal login and authenticated V8 session", "PASS");
 
   await page.goto(`${base}/logout`, { waitUntil: "domcontentloaded", timeout: 15000 });
   if (!page.url().endsWith("/login")) fail("logout did not return to login");
   await waitForCaptcha(page);
   note("logout", "PASS");
-  await submitAndCheckLogin(page, "login-after-logout", password);
-  note("login after logout", "PASS");
+  if (process.env.PANEL_ACCEPTANCE_SKIP_RELOGIN === "1") {
+    note("login after logout", "deferred to the separately rotated one-time acceptance session");
+  } else {
+    await submitAndCheckLogin(page, "login-after-logout", password);
+    note("login after logout", "PASS");
+  }
 
   await page.goto(`${base}/logout`, { waitUntil: "domcontentloaded", timeout: 15000 });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto(`${base}/login`, { waitUntil: "domcontentloaded", timeout: 15000 });
   await waitForCaptcha(page);
+  await assertCaptchaAspect(page);
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) fail("mobile dark login page has horizontal overflow");
   if (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim()) !== "#141e2d") fail("dark color scheme was not applied");
-  await page.screenshot({ path: path.join(screenshotDir, "login-mobile-dark.png"), fullPage: true });
+  await captureScreenshot(page, "login-mobile-dark.png");
   note("mobile dark layout", "PASS");
   note("screenshots", path.relative(process.cwd(), screenshotDir));
 } finally {
