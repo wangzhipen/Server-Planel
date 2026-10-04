@@ -280,6 +280,12 @@ try {
       await page.mouse.down();
       await page.mouse.move(box.x + 18, box.y + 150, { steps: 4 });
       await page.mouse.up();
+      // The tree width has a short CSS transition; wait for the actual layout
+      // to settle instead of sampling its first animation frame.
+      await page.waitForFunction((initialWidth) => {
+        const tree = document.querySelector(".workbench-tree");
+        return tree instanceof HTMLElement && Math.abs(tree.getBoundingClientRect().width - initialWidth) >= 5;
+      }, beforeWidth, { timeout: 2_000 }).catch(() => {});
       const afterWidth = await page.locator(".workbench-tree").evaluate((node) => node.getBoundingClientRect().width);
       if (Math.abs(afterWidth - beforeWidth) < 5) fail("tree drag resize", `width unchanged at ${afterWidth}px`);
       check("drag-resizable host tree", `${Math.round(beforeWidth)}→${Math.round(afterWidth)}px`);
@@ -395,23 +401,29 @@ async function exerciseTerminalAndFiles(page, host, terminalPath, filesPath, che
     const tmpButton = filesPane.getByRole("button", { name: /^tmp$/i }).first();
     if (await tmpButton.count()) await tmpButton.click();
   }
-  const uploadName = `workbench-ui-${Date.now()}.txt`;
+  const recentTestFile = (await filesPane.getByRole("row").allInnerTexts())
+    .map((text) => text.match(/workbench-ui-(\d+)\.txt/))
+    .filter(Boolean)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))[0]?.[0];
+  const uploadName = recentTestFile || `workbench-ui-${Date.now()}.txt`;
   const original = `workbench UI acceptance ${uploadName}\n`;
   const fileInput = filesPane.locator('input[type="file"]').first();
-  await fileInput.setInputFiles({ name: uploadName, mimeType: "text/plain", buffer: Buffer.from(original) });
+  if (recentTestFile) check("reuse recent acceptance upload", uploadName);
+  else await fileInput.setInputFiles({ name: uploadName, mimeType: "text/plain", buffer: Buffer.from(original) });
   const uploaded = filesPane.getByRole("row").filter({ hasText: uploadName });
   await uploaded.waitFor({ state: "visible", timeout: 20_000 }).catch(() => fail("file upload", "uploaded file did not appear in listing"));
   await uploaded.getByRole("button", { name: /编辑|Edit/i }).click();
-  const editor = filesPane.locator("textarea").last();
+  const editor = page.getByRole("dialog").locator("textarea").last();
   await editor.waitFor({ state: "visible", timeout: 10_000 });
   const revised = original.replace("acceptance", "edited acceptance");
   await editor.fill(revised);
-  await filesPane.getByRole("button", { name: /保存|Save/i }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /保存|Save/i }).click();
   await uploaded.waitFor({ state: "visible", timeout: 10_000 });
   await uploaded.getByRole("button", { name: /编辑|Edit/i }).click();
-  const persistedEditor = filesPane.locator("textarea").last();
+  const persistedEditor = page.getByRole("dialog").locator("textarea").last();
   await persistedEditor.waitFor({ state: "visible", timeout: 10_000 });
   if (await persistedEditor.inputValue() !== revised) fail("file edit persistence", "saved text did not reload from the host");
+  await page.getByRole("dialog").getByRole("button", { name: /取消|Cancel/i }).click();
   await page.locator(`[data-workbench-tab="${terminalPath}"]`).getByRole("button").first().click();
   if (!(await page.locator(".xterm-rows").filter({ hasText: nonce }).count())) fail("terminal state preserved", "terminal output disappeared after switching tabs");
   check("file upload/edit persistence and terminal session preservation", uploadName);
