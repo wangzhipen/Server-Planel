@@ -37,3 +37,24 @@ table used by the V1.1 log center. Schema is advanced to 27, the fresh schema
 and `postgres_26_to_27.sql` both create the table and indexes, and the release
 builder now includes the upgrade script. The full-snapshot import must be
 repeated against the new schema before the candidate can proceed.
+
+## Current production SQLite snapshot preflight
+
+The active production V1.0 service uses `/var/lib/server-panel/data/v8-panel.db`
+(SQLite schema 14), not the older `v4-panel.db` copy retained in the earlier
+pre-cutover backup. A fresh online SQLite backup was created at
+`/opt/server-panel/backup/v1.1-precutover-live-20261004T105836Z/v8-panel.db`;
+the snapshot is 356,560,896 bytes, its SHA-256 was recorded during the backup,
+and `PRAGMA integrity_check` returned `ok`. The snapshot contains 247 users,
+8 hosts, 25 tasks, 161,043 audit events and 166 agent enrollment rows. The
+source database and running V1.0 service were not changed.
+
+Candidate `0ecff11` applied schema 27 in a new isolated PostgreSQL database,
+then its full snapshot import stopped at the `plugins` table because one legacy
+`permissions` value is comma-delimited text rather than JSON. A schema-driven
+read-only scan found this was the only invalid value among all PostgreSQL JSONB
+columns in the snapshot. The plugin reader already interprets these legacy
+permission strings as comma-separated arrays; the migrator is being aligned to
+serialize those entries as a JSON array while preserving valid JSON and
+letting malformed object payloads fail closed. Full import and row/ownership
+verification remain pending; production has not been switched.

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -523,13 +524,26 @@ func normalizeValue(column string, value any) any {
 		if text, ok := value.(string); ok {
 			text = strings.TrimSpace(text)
 			if text == "" {
-				if strings.Contains(column, "steps") || strings.Contains(column, "ports") || strings.Contains(column, "volumes") || strings.Contains(column, "features") {
+				if isStringArrayJSONColumn(column) || strings.Contains(column, "steps") || strings.Contains(column, "ports") || strings.Contains(column, "volumes") || strings.Contains(column, "features") {
 					return "[]"
 				}
 				return "{}"
 			}
-			if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") || text == "null" || text == "true" || text == "false" {
+			if json.Valid([]byte(text)) {
 				return text
+			}
+			if isStringArrayJSONColumn(column) {
+				items := strings.Split(text, ",")
+				normalized := make([]string, 0, len(items))
+				for _, item := range items {
+					if item = strings.TrimSpace(item); item != "" {
+						normalized = append(normalized, item)
+					}
+				}
+				encoded, err := json.Marshal(normalized)
+				if err == nil {
+					return string(encoded)
+				}
 			}
 		}
 	}
@@ -577,6 +591,15 @@ func isJSONColumn(column string) bool {
 	}
 	switch column {
 	case "payload", "metadata", "pre_state", "applied_steps", "rollback_steps", "actions", "manifest", "features", "capabilities", "permissions", "mcp_tools", "contract_json":
+		return true
+	default:
+		return false
+	}
+}
+
+func isStringArrayJSONColumn(column string) bool {
+	switch column {
+	case "capabilities", "features", "permissions":
 		return true
 	default:
 		return false

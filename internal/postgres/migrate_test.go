@@ -22,6 +22,18 @@ func TestMigrationNormalizationHandlesSchemaTypedValues(t *testing.T) {
 	if normalizeValue("identity_json", "") != "{}" {
 		t.Fatal("empty JSON object was not normalized")
 	}
+	if got := normalizeValue("permissions", "host.read, host.write"); got != `["host.read","host.write"]` {
+		t.Fatalf("legacy comma-delimited permissions were not preserved as a JSON array: %#v", got)
+	}
+	if got := normalizeValue("capabilities", "docker.read"); got != `["docker.read"]` {
+		t.Fatalf("legacy scalar capability was not normalized to a JSON array: %#v", got)
+	}
+	if got := normalizeValue("permissions", `["host.read"]`); got != `["host.read"]` {
+		t.Fatalf("valid JSON array changed during migration: %#v", got)
+	}
+	if got := normalizeValue("contract_json", "not-json"); got != "not-json" {
+		t.Fatalf("malformed object payload should fail closed rather than be coerced: %#v", got)
+	}
 	if !isTimestampColumn("worker_heartbeat_at") || !isTimestampColumn("lease_until") {
 		t.Fatal("schema timestamps are not recognized")
 	}
