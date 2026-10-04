@@ -724,6 +724,7 @@ export const enUS: TranslationTree = {
     refresh: "Refresh hosts",
     listTitle: "Host list",
     connectedCount: "{count} connected hosts",
+    listLoadFailed: "Could not load hosts: {message}",
     enabled: "Enabled",
     disabled: "Disabled",
     systemUnknown: "Unknown system",

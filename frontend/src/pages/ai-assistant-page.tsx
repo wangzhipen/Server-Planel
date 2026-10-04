@@ -518,6 +518,9 @@ export function AIAssistantPage({
     [conversations.data, selectedHostId],
   );
   const activeModel = modelOverride || providerModel(provider);
+  const activeProviderLabel = String(provider?.name || providerID(provider) || t("ai.provider"));
+  const activeModelLabel = activeModel || t("ai.model");
+  const providerModelLabel = `${activeProviderLabel} · ${activeModelLabel}`;
   const pageContextRoute = APP_ROUTES.find((item) => item.key === pageContext);
   const pageContextLabel = pageContextRoute ? t(pageContextRoute.labelKey) : t("ai.title");
   const contextNeedsHost = hostBoundAIContexts.has(pageContext);
@@ -1186,11 +1189,10 @@ export function AIAssistantPage({
               </div>
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold">{t("ai.title")}</p>
-                <p className="truncate text-xs text-muted-foreground">{t("ai.description")}</p>
+                <p className="truncate text-xs text-muted-foreground" title={dockedOnly ? providerModelLabel : t("ai.description")}>
+                  {dockedOnly ? providerModelLabel : t("ai.description")}
+                </p>
               </div>
-              <Badge variant={provider ? "success" : "warning"} className="hidden shrink-0 sm:inline-flex">
-                {provider ? t("ai.connected") : t("ai.waitingProvider")}
-              </Badge>
             </div>
             <div className="flex shrink-0 items-center gap-1" onPointerDown={(event) => event.stopPropagation()}>
               {!dockedOnly && <Button
@@ -1253,6 +1255,7 @@ export function AIAssistantPage({
         <div className="flex flex-wrap gap-2">
           <select
             aria-label={t("common.selectHost")}
+            title={selectedHost?.name || selectedHost?.address || t("common.selectHost")}
             value={selectedHostId}
             onChange={(event) => setSelectedHostId(event.target.value)}
             className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
@@ -1266,6 +1269,7 @@ export function AIAssistantPage({
           </select>
           <select
             aria-label={t("ai.provider")}
+            title={provider ? activeProviderLabel : t("ai.waitingProvider")}
             value={selectedProviderId}
             onChange={(event) => {
               setSelectedProviderId(event.target.value);
@@ -1287,6 +1291,7 @@ export function AIAssistantPage({
           </select>
           <select
             aria-label={t("ai.model")}
+            title={activeModelLabel}
             value={activeModel}
             onChange={(event) => setModelOverride(event.target.value)}
             className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"

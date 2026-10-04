@@ -677,6 +677,7 @@ export const zhCN = {
     refresh: "刷新主机",
     listTitle: "主机列表",
     connectedCount: "{count} 台已接入主机",
+    listLoadFailed: "主机列表加载失败：{message}",
     enabled: "已启用",
     disabled: "已停用",
     systemUnknown: "未知系统",

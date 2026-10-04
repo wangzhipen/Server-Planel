@@ -186,6 +186,7 @@ try {
   await waitForCaptcha(page);
   await assertCaptchaAspect(page);
   if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) fail("mobile dark login page has horizontal overflow");
+  if (await page.locator(".terminal-art").isVisible()) fail("mobile login page retains the oversized terminal decoration");
   if (await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim()) !== "#141e2d") fail("dark color scheme was not applied");
   await captureScreenshot(page, "login-mobile-dark.png");
   note("mobile dark layout", "PASS");

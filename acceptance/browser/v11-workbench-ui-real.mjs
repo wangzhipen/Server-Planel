@@ -292,6 +292,19 @@ try {
     }
 
     const aiToggle = page.getByTestId("workbench-toggle-ai");
+    const aiStatus = page.locator(".workbench-ai").getByText(/^(AI 服务已连接|等待 AI 服务|AI service configured|Waiting for AI service)$/);
+    await aiStatus.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => fail("AI connection status", "the dock never rendered its provider status"));
+    if (await aiStatus.count() !== 1) fail("AI connection status", "the dock must render exactly one provider status");
+    const providerSelect = page.locator(".workbench-ai select").nth(1);
+    const modelSelect = page.locator(".workbench-ai select").nth(2);
+    const selectedProviderId = await providerSelect.inputValue();
+    const selectedModel = await modelSelect.inputValue();
+    const providerOption = (await providerSelect.locator("option:checked").textContent())?.trim();
+    const modelOption = (await modelSelect.locator("option:checked").textContent())?.trim();
+    const selectedProviderEnabled = selectedProviderId && !(await providerSelect.locator("option:checked").isDisabled());
+    if (selectedProviderEnabled && providerOption && (await providerSelect.getAttribute("title")) !== providerOption) fail("AI provider label", "full provider name is not available on the selector");
+    if (selectedModel && modelOption && (await modelSelect.getAttribute("title")) !== modelOption) fail("AI model label", "full model name is not available on the selector");
+    check("AI status is singular and selected provider/model labels are inspectable");
     await aiToggle.click();
     if (await page.locator(".workbench-ai").getAttribute("data-open") !== "false") fail("AI dock collapse", "dock stayed open");
     const hiddenDockRejectsFocus = await page.locator(".workbench-ai").evaluate((node) => {

@@ -326,11 +326,15 @@ export function HostsPage({
         </div>
       </div>
       {hosts.error && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {t("hosts.capabilitiesUnavailable", {
-              message: errorMessage(hosts.error, t),
-            })}
+        <Card role="alert" className="border-destructive/30 bg-destructive/5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5 text-sm">
+            <p className="text-destructive">
+              {t("hosts.listLoadFailed", { message: errorMessage(hosts.error, t) })}
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={hosts.reload}>
+              <RefreshCw className="h-4 w-4" />
+              {t("common.retry")}
+            </Button>
           </CardContent>
         </Card>
       )}
@@ -341,7 +345,9 @@ export function HostsPage({
             <CardDescription>
               {hosts.loading
                 ? t("core.loading")
-                : t("hosts.connectedCount", {
+                : hosts.error
+                  ? t("common.unavailable")
+                  : t("hosts.connectedCount", {
                     count: hosts.data?.hosts.length || 0,
                   })}
             </CardDescription>
@@ -542,7 +548,7 @@ export function HostsPage({
                 </div>
               </div>
             ))}
-            {!hosts.loading && !hosts.data?.hosts.length && (
+            {!hosts.loading && !hosts.error && !hosts.data?.hosts.length && (
               <HostAvailabilityNotice
                 state={availabilityState}
                 message={hostAvailabilityMessage(availabilityState, t, { isAdmin: true })}
