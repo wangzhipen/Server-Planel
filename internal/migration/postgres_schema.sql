@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (26, now()) ON CONFLICT (version) DO NOTHING;
+INSERT INTO schema_version(version, applied_at) VALUES (27, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -262,6 +262,19 @@ CREATE TABLE IF NOT EXISTS health_checks (
  status text NOT NULL CHECK(status IN ('normal','warning','critical')), items_json jsonb NOT NULL DEFAULT '[]'::jsonb,
  created_at timestamptz NOT NULL
 );
+CREATE TABLE IF NOT EXISTS system_logs (
+ id text PRIMARY KEY,
+ source text NOT NULL,
+ level text NOT NULL CHECK (level IN ('info','warn','error')),
+ user_id text,
+ host_id text,
+ task_id text,
+ message text NOT NULL,
+ created_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS system_logs_created ON system_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS system_logs_host_created ON system_logs(host_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS system_logs_source_created ON system_logs(source, created_at DESC);
 CREATE TABLE IF NOT EXISTS monitoring_configs (
  id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL,
  enabled boolean NOT NULL DEFAULT true, updated_at timestamptz NOT NULL
@@ -534,6 +547,6 @@ BEGIN
        AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
   END IF;
 END $$;
-INSERT INTO schema_version(version, applied_at) VALUES (26, now())
+INSERT INTO schema_version(version, applied_at) VALUES (27, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

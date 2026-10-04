@@ -252,8 +252,17 @@ func TestCredentialOwnershipIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
 			t.Fatalf("credential owner schema is incomplete in %s", file)
 		}
 	}
-	if !strings.Contains(string(mustRead(t, "../../internal/migration/postgres_schema.sql")), "INSERT INTO schema_version(version, applied_at) VALUES (26, now())") {
-		t.Fatal("fresh schema does not advertise version 26")
+	if !strings.Contains(string(mustRead(t, "../../internal/migration/postgres_schema.sql")), "INSERT INTO schema_version(version, applied_at) VALUES (27, now())") {
+		t.Fatal("fresh schema does not advertise version 27")
+	}
+}
+
+func TestSystemLogsExistInFreshAndUpgradedPostgresSchemas(t *testing.T) {
+	for _, file := range []string{"../migration/postgres_schema.sql", "../migration/postgres_26_to_27.sql"} {
+		schema := string(mustRead(t, file))
+		if !strings.Contains(schema, "CREATE TABLE IF NOT EXISTS system_logs") || !strings.Contains(schema, "system_logs_created") {
+			t.Fatalf("system_logs table/index missing from %s", file)
+		}
 	}
 }
 
