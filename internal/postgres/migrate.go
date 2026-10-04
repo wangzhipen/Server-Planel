@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -426,7 +428,17 @@ func normalizeValue(column string, value any) any {
 		}
 	}
 	if isTimestampColumn(column) {
-		if text, ok := value.(string); ok {
+		switch timestamp := value.(type) {
+		case int64:
+			return time.Unix(timestamp, 0).UTC()
+		case int:
+			return time.Unix(int64(timestamp), 0).UTC()
+		case float64:
+			if parsed, ok := unixSeconds(timestamp); ok {
+				return parsed
+			}
+		case string:
+			text := strings.TrimSpace(timestamp)
 			if strings.TrimSpace(text) == "" {
 				return nil
 			}
@@ -435,9 +447,22 @@ func normalizeValue(column string, value any) any {
 					return parsed
 				}
 			}
+			if seconds, err := strconv.ParseFloat(text, 64); err == nil {
+				if parsed, ok := unixSeconds(seconds); ok {
+					return parsed
+				}
+			}
 		}
 	}
 	return value
+}
+
+func unixSeconds(seconds float64) (time.Time, bool) {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < float64(math.MinInt64) || seconds >= float64(math.MaxInt64) {
+		return time.Time{}, false
+	}
+	whole, fraction := math.Modf(seconds)
+	return time.Unix(int64(whole), int64(math.Round(fraction*1e9))).UTC(), true
 }
 
 func isJSONColumn(column string) bool {

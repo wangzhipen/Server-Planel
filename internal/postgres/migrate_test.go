@@ -39,9 +39,26 @@ func TestMigrationNormalizationHandlesSchemaTypedValues(t *testing.T) {
 	if got := normalizeValue("updated_at", "2026-10-04T08:09:15Z"); got != time.Date(2026, 10, 4, 8, 9, 15, 0, time.UTC) {
 		t.Errorf("valid timestamp was not parsed: %#v", got)
 	}
+	wantEpoch := time.Unix(1788332364, 445060000).UTC()
+	for _, input := range []any{"1788332364.44506", float64(1788332364.44506)} {
+		got, ok := normalizeValue("updated_at", input).(time.Time)
+		if !ok || got.Unix() != wantEpoch.Unix() || abs(got.Nanosecond()-wantEpoch.Nanosecond()) > 1000 {
+			t.Errorf("Unix-seconds timestamp %v was not normalized: %#v", input, got)
+		}
+	}
+	if got := normalizeValue("captured_at", int64(1787806987)); got != time.Unix(1787806987, 0).UTC() {
+		t.Errorf("integer Unix-seconds timestamp was not normalized: %#v", got)
+	}
 	if got := normalizeValue("description", ""); got != "" {
 		t.Errorf("non-timestamp blank string changed: %#v", got)
 	}
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func TestJoinIdentifiersRejectsUnsafeNames(t *testing.T) {
