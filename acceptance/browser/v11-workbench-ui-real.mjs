@@ -68,11 +68,14 @@ async function signIn() {
     return Boolean(id && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0);
   }, { timeout: 15_000 });
   const captchaImage = page.locator("#captcha-image");
-  const captchaStyle = await captchaImage.getAttribute("style");
-  await captchaImage.evaluate((image) => { image.style.width = "520px"; image.style.height = "152px"; image.style.maxWidth = "none"; image.style.objectFit = "fill"; });
-  await captchaImage.screenshot({ path: path.join(evidenceDir, "captcha-input-workbench.png") });
-  if (captchaStyle === null) await captchaImage.evaluate((image) => image.removeAttribute("style"));
-  else await captchaImage.evaluate((image, style) => { image.setAttribute("style", style); }, captchaStyle);
+  const captchaSource = await captchaImage.getAttribute("src");
+  if (!captchaSource) throw new Error("login captcha image source is missing");
+  const captchaURL = new URL(captchaSource, baseURL);
+  const challengeID = await page.locator("#captcha-challenge").inputValue();
+  if (captchaURL.searchParams.get("id") !== challengeID) throw new Error("login captcha image and challenge are out of sync");
+  const captchaResponse = await context.request.get(captchaURL.toString(), { timeout: 10000 });
+  if (!captchaResponse.ok() || !captchaResponse.headers()["content-type"]?.startsWith("image/png")) throw new Error("login captcha image could not be read for manual acceptance");
+  await fs.writeFile(path.join(evidenceDir, "captcha-input-workbench.png"), await captchaResponse.body());
   if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") throw new Error("captcha entry requires an interactive hidden-input terminal");
   process.stdout.write("Enter the five letters shown in the web01 login captcha (input hidden): ");
   process.stdin.setRawMode(true);
@@ -94,7 +97,14 @@ async function signIn() {
   if (!/^[a-zA-Z]{5}$/.test(captcha)) throw new Error("captcha response must contain exactly five letters");
   await page.locator("#captcha-answer").fill(captcha);
   await page.getByRole("button", { name: /登录|sign in/i }).click();
-  await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 20_000 });
+  try {
+    await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 20_000 });
+  } catch {
+    const captchaError = await page.locator("#captcha-error").innerText().catch(() => "");
+    const passwordError = await page.locator("#password-error").innerText().catch(() => "");
+    await page.screenshot({ path: path.join(evidenceDir, "login-rejected.png"), fullPage: true }).catch(() => {});
+    throw new Error(`normal product login was rejected (captcha=${captchaError}; password=${passwordError})`);
+  }
   const session = await api("/api/v8/session");
   if (session.status !== 200 || session.body?.success !== true) fail("normal login", `session API returned ${session.status}`);
   if (expectedCommit) {
@@ -176,11 +186,33 @@ try {
     if (tabPaths.length > 1) {
       const sourcePath = tabPaths[1];
       const targetPath = tabPaths.at(-1);
+      await page.evaluate(() => {
+        window.__workbenchDragTrace = [];
+        document.addEventListener("dragstart", (event) => window.__workbenchDragTrace.push({ type: "dragstart", tab: event.target.closest("[data-workbench-tab]")?.getAttribute("data-workbench-tab"), types: Array.from(event.dataTransfer?.types || []) }));
+        document.addEventListener("drop", (event) => window.__workbenchDragTrace.push({ type: "drop", tab: event.target.closest("[data-workbench-tab]")?.getAttribute("data-workbench-tab"), types: Array.from(event.dataTransfer?.types || []), path: event.dataTransfer?.getData("text/workbench-tab") }));
+      });
       const sourceTab = page.locator(`[data-workbench-tab="${sourcePath}"]`);
       const targetTab = page.locator(`[data-workbench-tab="${targetPath}"]`);
-      await sourceTab.getByRole("button").first().dragTo(targetTab.getByRole("button").first());
+      const sourceButton = sourceTab.getByRole("button").first();
+      const targetButton = targetTab.getByRole("button").first();
+      await sourceButton.scrollIntoViewIfNeeded();
+      await targetButton.scrollIntoViewIfNeeded();
+      const sourceBox = await sourceButton.boundingBox();
+      const targetBox = await targetButton.boundingBox();
+      if (!sourceBox || !targetBox) fail("tab drag reorder", "source or target tab has no visible bounds");
+      const sourceIdentity = await sourceButton.evaluate((button) => ({ tab: button.closest("[data-workbench-tab]")?.getAttribute("data-workbench-tab"), text: button.innerText, draggable: button.draggable }));
+      const targetIdentity = await targetButton.evaluate((button) => ({ tab: button.closest("[data-workbench-tab]")?.getAttribute("data-workbench-tab"), text: button.innerText }));
+      await page.mouse.move(sourceBox.x + sourceBox.width / 2, sourceBox.y + sourceBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(sourceBox.x + sourceBox.width / 2 + 4, sourceBox.y + sourceBox.height / 2, { steps: 3 });
+      await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, { steps: 14 });
+      await page.mouse.up();
       const reorderedPaths = await page.locator("[data-workbench-tab]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-workbench-tab")));
-      if (reorderedPaths.indexOf(sourcePath) <= reorderedPaths.indexOf(targetPath)) fail("tab drag reorder", `dragged tab did not move after the target: ${JSON.stringify({ before: tabPaths, after: reorderedPaths })}`);
+      if (reorderedPaths.indexOf(sourcePath) <= reorderedPaths.indexOf(targetPath)) {
+        const trace = await page.evaluate(() => window.__workbenchDragTrace || []);
+        await page.screenshot({ path: path.join(evidenceDir, "tab-drag-failure.png"), fullPage: true }).catch(() => {});
+        fail("tab drag reorder", `dragged tab did not move after the target: ${JSON.stringify({ before: tabPaths, after: reorderedPaths, sourcePath, targetPath, sourceIdentity, targetIdentity, trace })}`);
+      }
       check("tab drag reorder", reorderedPaths.join(" | "));
     }
 

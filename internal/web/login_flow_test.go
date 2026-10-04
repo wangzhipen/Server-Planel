@@ -131,7 +131,7 @@ func TestLoginPageHasAccessibleResponsiveFormAndNoPasswordPersistence(t *testing
 	server.ServeHTTP(response, request)
 	body, _ := io.ReadAll(response.Result().Body)
 	text := string(body)
-	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `aria-label="刷新验证码"`, `prefers-color-scheme:dark`, `@media(max-width:680px)`, `name="captcha_challenge"`, `name="captcha_answer"`, `.captcha-image{display:block;width:150px;height:44px;object-fit:fill`, `grid-template-columns:minmax(88px,1fr) 116px 36px`} {
+	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `aria-label="刷新验证码"`, `prefers-color-scheme:dark`, `@media(max-width:680px)`, `name="captcha_challenge"`, `name="captcha_answer"`, `.captcha-image{display:block;width:150px;height:44px;object-fit:fill`, `.captcha-unavailable[hidden]{display:none}`, `grid-template-columns:minmax(88px,1fr) 116px 36px`} {
 		if !strings.Contains(text, expected) {
 			t.Errorf("login page missing %q", expected)
 		}

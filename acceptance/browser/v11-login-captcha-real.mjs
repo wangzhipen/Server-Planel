@@ -63,12 +63,14 @@ async function solveCaptcha(page, label) {
   await waitForCaptcha(page);
   // This private, ignored acceptance artifact is only for the operator to read
   // the live challenge. Published evidence uses captureScreenshot(), which masks it.
-  const image = page.locator("#captcha-image");
-  const previousStyle = await image.getAttribute("style");
-  await image.evaluate((element) => { element.style.width = "520px"; element.style.height = "152px"; element.style.maxWidth = "none"; element.style.objectFit = "fill"; });
-  await image.screenshot({ path: path.join(screenshotDir, `captcha-input-${label}.png`) });
-  if (previousStyle === null) await image.evaluate((element) => element.removeAttribute("style"));
-  else await image.evaluate((element, style) => { element.setAttribute("style", style); }, previousStyle);
+  const source = await page.locator("#captcha-image").getAttribute("src");
+  if (!source) fail("captcha image source is missing");
+  const sourceURL = new URL(source, base);
+  const challengeID = await page.locator("#captcha-challenge").inputValue();
+  if (sourceURL.searchParams.get("id") !== challengeID) fail("captcha image and submitted challenge are out of sync");
+  const response = await context.request.get(sourceURL.toString(), { timeout: 10000 });
+  if (!response.ok() || !response.headers()["content-type"]?.startsWith("image/png")) fail("captcha image could not be read for manual acceptance");
+  await fs.writeFile(path.join(screenshotDir, `captcha-input-${label}.png`), await response.body());
   const value = await readCaptchaWithoutEcho(label);
   if (!/^[a-zA-Z]{5}$/.test(value)) fail("captcha response must contain exactly five letters");
   await page.locator("#captcha-answer").fill(value);
@@ -82,12 +84,22 @@ async function submitAndCheckLogin(page, label, submittedPassword, expectedFailu
   if (!response) fail(`${label}: form navigation returned no response`);
   if (expectedFailure) {
     if (response.status() !== 401 || !page.url().endsWith("/login")) fail(`${label}: expected a rejected login form`);
-    if (!(await page.getByText(expectedFailure, { exact: false }).isVisible())) fail(`${label}: expected the documented field error`);
+    if (!(await page.getByText(expectedFailure, { exact: false }).isVisible())) {
+      const captchaError = await page.locator("#captcha-error").innerText().catch(() => "");
+      const passwordError = await page.locator("#password-error").innerText().catch(() => "");
+      await captureScreenshot(page, `${label}-unexpected-error.png`);
+      fail(`${label}: expected the documented field error (HTTP ${response.status()}; captcha=${captchaError}; password=${passwordError})`);
+    }
     if ((await page.locator("#username").inputValue()) !== username) fail(`${label}: username was not preserved`);
     if ((await page.locator("#password").inputValue()) !== "") fail(`${label}: password was echoed back`);
     return;
   }
-  if (page.url().endsWith("/login")) fail(`${label}: valid login did not enter the panel`);
+  if (page.url().endsWith("/login")) {
+    const captchaError = await page.locator("#captcha-error").innerText().catch(() => "");
+    const credentialError = await page.locator("#credential-error").innerText().catch(() => "");
+    await captureScreenshot(page, `${label}-rejected.png`);
+    fail(`${label}: valid login did not enter the panel (HTTP ${response.status()}; captcha=${captchaError}; credentials=${credentialError})`);
+  }
   const session = await page.evaluate(async () => {
     const response = await fetch("/api/v8/session", { credentials: "same-origin", cache: "no-store" });
     return { status: response.status, body: await response.json().catch(() => ({})) };
@@ -158,7 +170,7 @@ try {
 
   await page.goto(`${base}/logout`, { waitUntil: "domcontentloaded", timeout: 15000 });
   if (!page.url().endsWith("/login")) fail("logout did not return to login");
-  await waitForCaptcha(page);
+  await page.locator("#username").waitFor({ state: "visible", timeout: 10000 });
   note("logout", "PASS");
   if (process.env.PANEL_ACCEPTANCE_SKIP_RELOGIN === "1") {
     note("login after logout", "deferred to the separately rotated one-time acceptance session");
