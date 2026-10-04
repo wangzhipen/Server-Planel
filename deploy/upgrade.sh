@@ -13,6 +13,7 @@ RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
 DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
+STATIC_RUNTIME_ENV=/etc/server-panel-release.env
 PANEL_BIN=${PANEL_BIN:-./server-panel}
 AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
 DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
@@ -44,6 +45,32 @@ PG_RESTORE_BIN=${PG_RESTORE_BIN:-}
 PSQL_BIN=${PSQL_BIN:-}
 DB_MIGRATION_ATTEMPTED=0
 
+# Persist release storage outside the system partition when an external data
+# volume is configured. The managed environment file is intentionally limited
+# to non-secret deployment paths and is validated before it is read.
+configured_releases_dir=""
+configured_releases_mount=""
+if [ -L "$STATIC_RUNTIME_ENV" ]; then
+  echo "refusing symlink for managed runtime static environment: $STATIC_RUNTIME_ENV" >&2
+  exit 1
+fi
+if [ -e "$STATIC_RUNTIME_ENV" ]; then
+  grep -q '^# Managed by deploy/upgrade.sh; selected static assets follow BASE/current\.$' "$STATIC_RUNTIME_ENV" || { echo "refusing to read unmanaged runtime environment: $STATIC_RUNTIME_ENV" >&2; exit 1; }
+  configured_releases_dir=$(sed -n 's/^PANEL_RELEASES_DIR=//p' "$STATIC_RUNTIME_ENV" | tail -n 1)
+  configured_releases_mount=$(sed -n 's/^PANEL_RELEASES_MOUNT=//p' "$STATIC_RUNTIME_ENV" | tail -n 1)
+fi
+RELEASES_DIR=${PANEL_RELEASES_DIR:-${configured_releases_dir:-$BASE/releases}}
+RELEASES_MOUNT=${PANEL_RELEASES_MOUNT:-$configured_releases_mount}
+[ "${RELEASES_DIR#/}" != "$RELEASES_DIR" ] || { echo "release storage directory must be an absolute path" >&2; exit 1; }
+if [ -n "$RELEASES_MOUNT" ]; then
+  [ "${RELEASES_MOUNT#/}" != "$RELEASES_MOUNT" ] || { echo "release storage mount must be an absolute path" >&2; exit 1; }
+  [ ! -L "$RELEASES_MOUNT" ] || { echo "release storage mount must not be a symlink: $RELEASES_MOUNT" >&2; exit 1; }
+  mountpoint -q "$RELEASES_MOUNT" || { echo "release storage mount is not mounted: $RELEASES_MOUNT" >&2; exit 1; }
+  releases_real=$(realpath -m "$RELEASES_DIR")
+  mount_real=$(realpath -e "$RELEASES_MOUNT")
+  case "$releases_real/" in "$mount_real/"*) ;; *) echo "release storage is outside its required mount: $RELEASES_DIR" >&2; exit 1;; esac
+fi
+
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 1;; esac
 
@@ -51,12 +78,12 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 # guest Docker broker installer). Keep the immutable code tree outside the
 # service account's write boundary. Persistent state belongs under DATA, not
 # under BASE. Refuse symlinked roots so this hardening cannot be redirected.
-for release_root in "$BASE" "$BASE/releases"; do
+for release_root in "$BASE" "$BASE/releases" "$RELEASES_DIR"; do
   [ ! -L "$release_root" ] || { echo "release root must not be a symlink: $release_root" >&2; exit 1; }
 done
-install -d -o root -g root -m 755 "$BASE" "$BASE/releases"
-chown root:root "$BASE" "$BASE/releases"
-chmod 755 "$BASE" "$BASE/releases"
+install -d -o root -g root -m 755 "$BASE" "$BASE/releases" "$RELEASES_DIR"
+chown root:root "$BASE" "$BASE/releases" "$RELEASES_DIR"
+chmod 755 "$BASE" "$BASE/releases" "$RELEASES_DIR"
 [ -d "$WEB_DIR" ] || { echo "web directory not found: $WEB_DIR" >&2; exit 1; }
 [ -f "$WEB_DIR/static/react/index.html" ] || { echo "React frontend missing: $WEB_DIR/static/react/index.html" >&2; exit 1; }
 [ -f "$WEB_DIR/static/generated/api-contract.js" ] || { echo "generated API contract missing" >&2; exit 1; }
@@ -143,9 +170,9 @@ if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ] && [ "$VM_EXECUTOR_UNIT_WAS_PRESENT" = 0 ];
   exit 1
 fi
 STAMP=$(date +%Y%m%d-%H%M%S)
-REL_DIR="$BASE/releases/$RELEASE"
+REL_DIR="$RELEASES_DIR/$RELEASE"
 BACKUP_DIR="$BASE/backup/$STAMP"
-STAGE_DIR="$BASE/releases/.${RELEASE}.staging-${STAMP}"
+STAGE_DIR="$RELEASES_DIR/.${RELEASE}.staging-${STAMP}"
 
 [ ! -e "$REL_DIR" ] || { echo "release already exists: $REL_DIR" >&2; exit 1; }
 
@@ -340,7 +367,6 @@ mv "$STAGE_DIR" "$REL_DIR"
 # lingering isolated-candidate EnvironmentFile can otherwise override the
 # unit's static path and make a new binary serve an older RC's manifest. The
 # managed file contains no secrets and is loaded after older drop-ins.
-STATIC_RUNTIME_ENV=/etc/server-panel-release.env
 STATIC_RUNTIME_DROPIN_DIR=/etc/systemd/system/server-panel.service.d
 STATIC_RUNTIME_DROPIN="$STATIC_RUNTIME_DROPIN_DIR/zzzzzzzz-server-panel-selected-release.conf"
 if [ -L "$STATIC_RUNTIME_ENV" ]; then
@@ -375,6 +401,8 @@ install -d -o root -g root -m 755 "$STATIC_RUNTIME_DROPIN_DIR"
 cat > "$STATIC_RUNTIME_ENV" <<EOF
 # Managed by deploy/upgrade.sh; selected static assets follow BASE/current.
 PANEL_V4_STATIC_DIR=$BASE/current/web/static
+PANEL_RELEASES_DIR=$RELEASES_DIR
+PANEL_RELEASES_MOUNT=$RELEASES_MOUNT
 EOF
 cat > "$STATIC_RUNTIME_DROPIN" <<EOF
 # Managed by deploy/upgrade.sh; keep after candidate-specific environment files.

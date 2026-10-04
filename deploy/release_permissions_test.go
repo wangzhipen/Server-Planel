@@ -62,3 +62,25 @@ func TestUpgradeRejectsMixedCandidateFrontendAndRuntimePaths(t *testing.T) {
 		}
 	}
 }
+
+func TestUpgradeSupportsPersistentReleaseStorageOnRequiredMount(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(".", "upgrade.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(data)
+	for _, required := range []string{
+		`configured_releases_dir=$(sed -n 's/^PANEL_RELEASES_DIR=//p' "$STATIC_RUNTIME_ENV" | tail -n 1)`,
+		`RELEASES_DIR=${PANEL_RELEASES_DIR:-${configured_releases_dir:-$BASE/releases}}`,
+		`mountpoint -q "$RELEASES_MOUNT"`,
+		`case "$releases_real/" in "$mount_real/"*)`,
+		`REL_DIR="$RELEASES_DIR/$RELEASE"`,
+		`STAGE_DIR="$RELEASES_DIR/.${RELEASE}.staging-${STAMP}"`,
+		`PANEL_RELEASES_DIR=$RELEASES_DIR`,
+		`PANEL_RELEASES_MOUNT=$RELEASES_MOUNT`,
+	} {
+		if ! strings.Contains(script, required) {
+			t.Errorf("upgrade.sh is missing persistent release storage invariant %q", required)
+		}
+	}
+}
