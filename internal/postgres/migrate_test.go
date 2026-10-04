@@ -46,8 +46,8 @@ func TestMigrationNormalizationHandlesSchemaTypedValues(t *testing.T) {
 			t.Errorf("Unix-seconds timestamp %v was not normalized: %#v", input, got)
 		}
 	}
-	if got := normalizeValue("captured_at", int64(1787806987)); got != time.Unix(1787806987, 0).UTC() {
-		t.Errorf("integer Unix-seconds timestamp was not normalized: %#v", got)
+	if got := normalizeValue("captured_at", int64(1787806987)); got != int64(1787806987) {
+		t.Errorf("monitoring Unix-seconds key must remain BIGINT: %#v", got)
 	}
 	if got := normalizeValue("description", ""); got != "" {
 		t.Errorf("non-timestamp blank string changed: %#v", got)

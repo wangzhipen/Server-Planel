@@ -405,6 +405,11 @@ func normalizeValue(column string, value any) any {
 	if value == nil {
 		return nil
 	}
+	// The monitoring history contract stores captured_at as Unix seconds in
+	// both SQLite and PostgreSQL (BIGINT), unlike the other *_at columns.
+	if column == "captured_at" {
+		return value
+	}
 	if isBooleanColumn(column) {
 		switch number := value.(type) {
 		case int64:
