@@ -19,5 +19,10 @@ text fields remain unchanged. Regression tests cover these cases.
 Validation completed: targeted PostgreSQL migrator tests, vet, and build passed.
 The full-snapshot import exposed a type distinction: `captured_at` is a BIGINT,
 not a PostgreSQL timestamp. The conversion now preserves that exact schema
-contract. A further snapshot migration retest, the full release gate, candidate
-browser acceptance, and production cutover remain pending.
+contract. The next read-only integrity check found nine enrollment rows whose
+creator accounts no longer exist; all nine are expired or consumed. Migration
+now omits only those unusable orphan tokens, counts them as `omittedRows` with
+an explicit reason in the JSON migration report, and continues to reject any
+active orphan token. The original SQLite snapshot remains available in the
+protected pre-cutover backup. Final snapshot migration retest, the full release
+gate, candidate browser acceptance, and production cutover remain pending.

@@ -69,3 +69,38 @@ func TestJoinIdentifiersRejectsUnsafeNames(t *testing.T) {
 	}()
 	_ = joinIdentifiers([]string{"safe", "bad;drop table users"})
 }
+
+func TestStaleOrphanAgentEnrollmentsAreTheOnlyOmittedEnrollmentRows(t *testing.T) {
+	now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)
+	columns := []string{"token_hash", "expires_at", "used_at", "created_by"}
+	row := func(expires, used any) []any { return []any{"hashed-token", expires, used, "deleted-user"} }
+	tests := []struct {
+		name          string
+		values        []any
+		creatorExists bool
+		wantOmit      bool
+	}{
+		{name: "expired orphan", values: row("2026-10-04T11:00:00Z", nil), wantOmit: true},
+		{name: "consumed orphan", values: row("2026-10-04T13:00:00Z", "2026-10-04T11:30:00Z"), wantOmit: true},
+		{name: "active orphan", values: row("2026-10-04T13:00:00Z", nil), wantOmit: false},
+		{name: "owned but expired", values: row("2026-10-04T11:00:00Z", nil), creatorExists: true, wantOmit: false},
+		{name: "unknown expiry", values: row("invalid", nil), wantOmit: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			creatorIndex := 3
+			creator := "deleted-user"
+			if test.creatorExists {
+				creator = "existing-user"
+			}
+			test.values[creatorIndex] = creator
+			got, reason := shouldOmitStaleOrphanEnrollmentRow(columns, test.values, test.creatorExists, now)
+			if got != test.wantOmit {
+				t.Fatalf("omit=%v, want %v", got, test.wantOmit)
+			}
+			if got && reason != staleOrphanEnrollmentOmissionReason {
+				t.Fatalf("omission reason=%q", reason)
+			}
+		})
+	}
+}

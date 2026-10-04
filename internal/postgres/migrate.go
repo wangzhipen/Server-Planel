@@ -43,6 +43,8 @@ type TableMigration struct {
 	TargetRowsAfter  int    `json:"targetRowsAfter"`
 	InsertedRows     int    `json:"insertedRows"`
 	Conflicts        int    `json:"conflicts"`
+	OmittedRows      int    `json:"omittedRows,omitempty"`
+	OmissionReason   string `json:"omissionReason,omitempty"`
 	Skipped          bool   `json:"skipped"`
 	Verified         bool   `json:"verified"`
 }
@@ -331,6 +333,16 @@ func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) 
 		if err := rows.Scan(pointers...); err != nil {
 			return result, err
 		}
+		result.SourceRows++
+		omit, reason, omitErr := shouldOmitStaleOrphanEnrollment(ctx, tx, table, columns, values, time.Now().UTC())
+		if omitErr != nil {
+			return result, fmt.Errorf("check historical %s row: %w", table, omitErr)
+		}
+		if omit {
+			result.OmittedRows++
+			result.OmissionReason = reason
+			continue
+		}
 		for i, column := range columns {
 			values[i] = normalizeValue(column, values[i])
 		}
@@ -343,7 +355,6 @@ func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) 
 		} else {
 			result.Conflicts++
 		}
-		result.SourceRows++
 	}
 	if err := rows.Err(); err != nil {
 		return result, err
@@ -352,14 +363,63 @@ func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) 
 		return result, err
 	}
 	result.TargetRows = result.TargetRowsAfter
-	result.Verified = result.TargetRowsAfter >= result.SourceRows && result.InsertedRows+result.Conflicts == result.SourceRows
-	if result.TargetRowsBefore == 0 && result.InsertedRows != result.SourceRows {
-		result.Verified = false
-	}
+	result.Verified = result.InsertedRows+result.Conflicts+result.OmittedRows == result.SourceRows && result.TargetRowsAfter == result.TargetRowsBefore+result.InsertedRows
 	if !result.Verified {
-		return result, fmt.Errorf("migration verification failed for %s: source=%d inserted=%d conflicts=%d targetBefore=%d targetAfter=%d", table, result.SourceRows, result.InsertedRows, result.Conflicts, result.TargetRowsBefore, result.TargetRowsAfter)
+		return result, fmt.Errorf("migration verification failed for %s: source=%d inserted=%d conflicts=%d omitted=%d targetBefore=%d targetAfter=%d", table, result.SourceRows, result.InsertedRows, result.Conflicts, result.OmittedRows, result.TargetRowsBefore, result.TargetRowsAfter)
 	}
 	return result, nil
+}
+
+const staleOrphanEnrollmentOmissionReason = "expired_or_consumed_enrollment_with_deleted_creator"
+
+func shouldOmitStaleOrphanEnrollment(ctx context.Context, tx pgx.Tx, table string, columns []string, values []any, now time.Time) (bool, string, error) {
+	if table != "agent_enrollments" {
+		return false, "", nil
+	}
+	indexes := make(map[string]int, len(columns))
+	for i, column := range columns {
+		indexes[column] = i
+	}
+	creatorIndex, hasCreator := indexes["created_by"]
+	expiresIndex, hasExpiry := indexes["expires_at"]
+	usedIndex, hasUsed := indexes["used_at"]
+	if !hasCreator || !hasExpiry || !hasUsed || creatorIndex >= len(values) || expiresIndex >= len(values) || usedIndex >= len(values) || values[creatorIndex] == nil {
+		return false, "", nil
+	}
+	creator := strings.TrimSpace(fmt.Sprint(values[creatorIndex]))
+	if creator == "" {
+		return false, "", nil
+	}
+	var creatorExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)`, creator).Scan(&creatorExists); err != nil {
+		return false, "", err
+	}
+	omit, reason := shouldOmitStaleOrphanEnrollmentRow(columns, values, creatorExists, now)
+	return omit, reason, nil
+}
+
+func shouldOmitStaleOrphanEnrollmentRow(columns []string, values []any, creatorExists bool, now time.Time) (bool, string) {
+	if creatorExists {
+		return false, ""
+	}
+	indexes := make(map[string]int, len(columns))
+	for i, column := range columns {
+		indexes[column] = i
+	}
+	expiresIndex, hasExpiry := indexes["expires_at"]
+	usedIndex, hasUsed := indexes["used_at"]
+	if !hasExpiry || !hasUsed || expiresIndex >= len(values) || usedIndex >= len(values) {
+		return false, ""
+	}
+	used := normalizeValue("used_at", values[usedIndex])
+	if used != nil && strings.TrimSpace(fmt.Sprint(used)) != "" {
+		return true, staleOrphanEnrollmentOmissionReason
+	}
+	expires, ok := normalizeValue("expires_at", values[expiresIndex]).(time.Time)
+	if ok && !expires.After(now) {
+		return true, staleOrphanEnrollmentOmissionReason
+	}
+	return false, ""
 }
 
 func sqliteColumns(ctx context.Context, db *sql.DB, table string) (map[string]bool, error) {
