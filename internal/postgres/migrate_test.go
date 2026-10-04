@@ -1,6 +1,9 @@
 package postgres
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestMigrationColumnIntersectionAndValueNormalization(t *testing.T) {
 	columns := intersectColumns([]string{"id", "enabled", "missing", "created_at"}, map[string]bool{"id": true, "enabled": true, "created_at": true})
@@ -24,6 +27,20 @@ func TestMigrationNormalizationHandlesSchemaTypedValues(t *testing.T) {
 	}
 	if normalizeValue("supports_tools", int64(1)) != true || normalizeValue("supports_tools", int64(0)) != false {
 		t.Fatal("provider capability boolean normalization failed")
+	}
+	for _, column := range []string{"deleted_at", "last_login_at", "password_reset_expires_at"} {
+		if got := normalizeValue(column, ""); got != nil {
+			t.Errorf("blank %s should map to NULL, got %#v", column, got)
+		}
+		if got := normalizeValue(column, " \t"); got != nil {
+			t.Errorf("whitespace-only %s should map to NULL, got %#v", column, got)
+		}
+	}
+	if got := normalizeValue("updated_at", "2026-10-04T08:09:15Z"); got != time.Date(2026, 10, 4, 8, 9, 15, 0, time.UTC) {
+		t.Errorf("valid timestamp was not parsed: %#v", got)
+	}
+	if got := normalizeValue("description", ""); got != "" {
+		t.Errorf("non-timestamp blank string changed: %#v", got)
 	}
 }
 

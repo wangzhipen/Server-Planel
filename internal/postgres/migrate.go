@@ -427,6 +427,9 @@ func normalizeValue(column string, value any) any {
 	}
 	if isTimestampColumn(column) {
 		if text, ok := value.(string); ok {
+			if strings.TrimSpace(text) == "" {
+				return nil
+			}
 			for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05.999999999-07:00", "2006-01-02 15:04:05"} {
 				if parsed, err := time.Parse(layout, text); err == nil {
 					return parsed
