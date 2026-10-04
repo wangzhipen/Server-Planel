@@ -334,7 +334,7 @@ func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) 
 			return result, err
 		}
 		result.SourceRows++
-		omit, reason, omitErr := shouldOmitStaleOrphanEnrollment(ctx, tx, table, columns, values, time.Now().UTC())
+		omit, reason, omitErr := shouldOmitHistoricalOrphan(ctx, tx, table, columns, values, time.Now().UTC())
 		if omitErr != nil {
 			return result, fmt.Errorf("check historical %s row: %w", table, omitErr)
 		}
@@ -371,11 +371,20 @@ func migrateTable(ctx context.Context, source *sql.DB, tx pgx.Tx, table string) 
 }
 
 const staleOrphanEnrollmentOmissionReason = "expired_or_consumed_enrollment_with_deleted_creator"
+const historicalHealthCheckOmissionReason = "health_check_with_deleted_user_or_host"
 
-func shouldOmitStaleOrphanEnrollment(ctx context.Context, tx pgx.Tx, table string, columns []string, values []any, now time.Time) (bool, string, error) {
-	if table != "agent_enrollments" {
+func shouldOmitHistoricalOrphan(ctx context.Context, tx pgx.Tx, table string, columns []string, values []any, now time.Time) (bool, string, error) {
+	switch table {
+	case "agent_enrollments":
+		return shouldOmitStaleOrphanEnrollment(ctx, tx, columns, values, now)
+	case "health_checks":
+		return shouldOmitOrphanHealthCheck(ctx, tx, columns, values)
+	default:
 		return false, "", nil
 	}
+}
+
+func shouldOmitStaleOrphanEnrollment(ctx context.Context, tx pgx.Tx, columns []string, values []any, now time.Time) (bool, string, error) {
 	indexes := make(map[string]int, len(columns))
 	for i, column := range columns {
 		indexes[column] = i
@@ -396,6 +405,38 @@ func shouldOmitStaleOrphanEnrollment(ctx context.Context, tx pgx.Tx, table strin
 	}
 	omit, reason := shouldOmitStaleOrphanEnrollmentRow(columns, values, creatorExists, now)
 	return omit, reason, nil
+}
+
+func shouldOmitOrphanHealthCheck(ctx context.Context, tx pgx.Tx, columns []string, values []any) (bool, string, error) {
+	indexes := make(map[string]int, len(columns))
+	for i, column := range columns {
+		indexes[column] = i
+	}
+	userIndex, hasUser := indexes["user_id"]
+	hostIndex, hasHost := indexes["host_id"]
+	if !hasUser || !hasHost || userIndex >= len(values) || hostIndex >= len(values) || values[userIndex] == nil || values[hostIndex] == nil {
+		return false, "", nil
+	}
+	var userExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1)`, fmt.Sprint(values[userIndex])).Scan(&userExists); err != nil {
+		return false, "", err
+	}
+	if !userExists {
+		return true, historicalHealthCheckOmissionReason, nil
+	}
+	var hostExists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM hosts WHERE id=$1)`, fmt.Sprint(values[hostIndex])).Scan(&hostExists); err != nil {
+		return false, "", err
+	}
+	omit, reason := shouldOmitOrphanHealthCheckRow(userExists, hostExists)
+	return omit, reason, nil
+}
+
+func shouldOmitOrphanHealthCheckRow(userExists, hostExists bool) (bool, string) {
+	if !userExists || !hostExists {
+		return true, historicalHealthCheckOmissionReason
+	}
+	return false, ""
 }
 
 func shouldOmitStaleOrphanEnrollmentRow(columns []string, values []any, creatorExists bool, now time.Time) (bool, string) {
@@ -548,7 +589,7 @@ func isTimestampColumn(column string) bool {
 
 func ownershipColumnCount(table string) int {
 	switch table {
-	case "users", "tasks", "audit_events", "notifications", "ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_execution_plans", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs", "vmlab_instances":
+	case "users", "tasks", "notifications", "ai_conversations", "ai_conversation_summaries", "ai_messages", "ai_usage_records", "ai_memory_entries", "ai_tool_runs", "ai_execution_plans", "user_host_access", "user_host_permissions", "sessions", "provider_capability_overrides", "software_tasks", "deployment_tasks", "health_checks", "automation_runs", "v88_backup_jobs", "vmlab_instances":
 		return 1
 	default:
 		return 0
@@ -560,7 +601,6 @@ var ownershipQueries = map[string]string{
 	"user_host_permissions":         `SELECT COUNT(*) FROM user_host_permissions a LEFT JOIN users u ON u.id=a.user_id LEFT JOIN hosts h ON h.id=a.host_id WHERE u.id IS NULL OR h.id IS NULL`,
 	"sessions":                      `SELECT COUNT(*) FROM sessions s LEFT JOIN users u ON u.id=s.user_id WHERE u.id IS NULL`,
 	"tasks":                         `SELECT COUNT(*) FROM tasks t LEFT JOIN users u ON u.id=t.user_id WHERE u.id IS NULL`,
-	"audit_events":                  `SELECT COUNT(*) FROM audit_events a LEFT JOIN users u ON u.id=a.user_id WHERE u.id IS NULL`,
 	"notifications":                 `SELECT COUNT(*) FROM notifications n LEFT JOIN users u ON u.id=n.user_id WHERE u.id IS NULL`,
 	"ai_conversations":              `SELECT COUNT(*) FROM ai_conversations c LEFT JOIN users u ON u.id=c.user_id WHERE u.id IS NULL`,
 	"ai_conversation_summaries":     `SELECT COUNT(*) FROM ai_conversation_summaries s LEFT JOIN users u ON u.id=s.user_id LEFT JOIN ai_conversations c ON c.id=s.conversation_id WHERE u.id IS NULL OR c.id IS NULL`,

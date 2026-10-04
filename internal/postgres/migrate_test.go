@@ -103,4 +103,32 @@ func TestStaleOrphanAgentEnrollmentsAreTheOnlyOmittedEnrollmentRows(t *testing.T
 			}
 		})
 	}
+	if ownershipColumnCount("audit_events") != 0 {
+		t.Fatal("historical audit actor IDs must not require a live user row")
+	}
+}
+
+func TestHistoricalHealthChecksWithoutLiveOwnershipAreOmitted(t *testing.T) {
+	tests := []struct {
+		name       string
+		userExists bool
+		hostExists bool
+		wantOmit   bool
+	}{
+		{name: "orphan user", userExists: false, hostExists: true, wantOmit: true},
+		{name: "orphan host", userExists: true, hostExists: false, wantOmit: true},
+		{name: "both orphaned", userExists: false, hostExists: false, wantOmit: true},
+		{name: "valid association", userExists: true, hostExists: true, wantOmit: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, reason := shouldOmitOrphanHealthCheckRow(test.userExists, test.hostExists)
+			if got != test.wantOmit {
+				t.Fatalf("omit=%v, want %v", got, test.wantOmit)
+			}
+			if got && reason != historicalHealthCheckOmissionReason {
+				t.Fatalf("omission reason=%q", reason)
+			}
+		})
+	}
 }

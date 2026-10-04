@@ -23,6 +23,11 @@ contract. The next read-only integrity check found nine enrollment rows whose
 creator accounts no longer exist; all nine are expired or consumed. Migration
 now omits only those unusable orphan tokens, counts them as `omittedRows` with
 an explicit reason in the JSON migration report, and continues to reject any
-active orphan token. The original SQLite snapshot remains available in the
-protected pre-cutover backup. Final snapshot migration retest, the full release
-gate, candidate browser acceptance, and production cutover remain pending.
+active orphan token. The same snapshot has 108,467 audit records whose actor
+account was deleted; audit actor IDs are historical snapshots without a user
+foreign key, so those events remain preserved. It also has 889 health-check
+snapshots for deleted users; these cannot be authorized to a live user and are
+omitted with explicit reason `health_check_with_deleted_user_or_host`. The
+original SQLite snapshot remains available in the protected pre-cutover
+backup. Final snapshot migration retest, the full release gate, candidate
+browser acceptance, and production cutover remain pending.
