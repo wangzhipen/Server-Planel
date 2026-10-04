@@ -86,6 +86,7 @@ type Services struct {
 	Database     *sql.DB
 	DatabasePath string
 	Auth         *auth.Service
+	LoginCaptcha LoginCaptchaService
 	Credentials  *credentials.Resolver
 	SSH          *remote.SSHClient
 	HostKey      ssh.HostKeyCallback
@@ -251,6 +252,7 @@ type Server struct {
 	runtimeShutdownOnce sync.Once
 	frontendManifestOK  bool
 	v8Gateway           *v8server.Gateway
+	loginCaptcha        LoginCaptchaService
 	v8WSRateLimit       *v8server.RateLimiter
 	v8AgentRateLimit    *v8server.RateLimiter
 	moduleReadiness     *aireadiness.Registry
@@ -304,6 +306,9 @@ func directCapabilityNames(services Services) []string {
 }
 
 func NewServer(services Services) *Server {
+	if services.LoginCaptcha == nil {
+		services.LoginCaptcha, _ = newSecureLoginCaptchaManager()
+	}
 	if services.VMLab == nil && services.Database != nil {
 		services.VMLab = newVMLabService(services.Database, services.TaskCenter, services.Audit)
 	}
@@ -653,7 +658,7 @@ func NewServer(services Services) *Server {
 	if manifestFS == nil && strings.TrimSpace(services.StaticDir) != "" {
 		manifestFS = os.DirFS(services.StaticDir)
 	}
-	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness, agentCapabilities: agentCapabilities, notificationSlots: make(chan struct{}, 8)}
+	server := &Server{services: services, mux: http.NewServeMux(), staticFS: staticFS, runtimeMeta: meta, runtimeEvents: runtimecontract.NewBroker(), runtimeShutdown: make(chan struct{}), v8WSRateLimit: v8server.NewRateLimiter(120, time.Minute), v8AgentRateLimit: v8server.NewRateLimiter(240, time.Minute), frontendManifestOK: validateFrontendManifest(manifestFS, meta), moduleReadiness: readiness, agentCapabilities: agentCapabilities, notificationSlots: make(chan struct{}, 8), loginCaptcha: services.LoginCaptcha}
 	if services.TaskCenter != nil {
 		services.TaskCenter.OnEvent = func(ctx context.Context, event taskcenter.LifecycleEvent) {
 			eventType := runtimecontract.RuntimeEventTaskProgress
@@ -697,6 +702,17 @@ func NewServer(services Services) *Server {
 	server.routes()
 	server.v8Gateway = server.newV8Gateway()
 	return server
+}
+
+// StartLoginCaptchaCleanup releases expired challenges and rate-limit windows
+// while the panel is running. The process lifecycle context stops the worker.
+func (s *Server) StartLoginCaptchaCleanup(ctx context.Context) {
+	if s == nil || ctx == nil {
+		return
+	}
+	if manager, ok := s.loginCaptcha.(*loginCaptchaManager); ok {
+		manager.StartCleanup(ctx)
+	}
 }
 
 func newVMLabService(db *sql.DB, tasks *taskcenter.Service, recorder audit.Recorder) *vmlab.Service {
@@ -1742,6 +1758,8 @@ func (s *Server) routes() {
 		s.mux.Handle("/metrics", s.services.Metrics.Handler())
 	}
 	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc("/login/captcha", s.loginCaptchaImage)
+	s.mux.HandleFunc("/login/captcha/new", s.newLoginCaptcha)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
@@ -2413,7 +2431,13 @@ func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
 }
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodGet {
-		renderLogin(writer, "")
+		if cookie, err := request.Cookie(sessionCookie); err == nil {
+			if _, userErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value); userErr == nil {
+				http.Redirect(writer, request, "/servers", http.StatusFound)
+				return
+			}
+		}
+		s.renderLoginPage(writer, request, http.StatusOK, "", "", "")
 		return
 	}
 	if request.Method != http.MethodPost {
@@ -2425,10 +2449,26 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		http.Error(writer, "登录请求无效", http.StatusBadRequest)
 		return
 	}
-	session, _, err := s.services.Auth.Login(request.Context(), request.FormValue("username"), request.FormValue("password"))
+	username := request.FormValue("username")
+	client := s.services.ProxyPolicy.ClientAddress(request)
+	if s.loginCaptcha == nil {
+		s.renderLoginPage(writer, request, http.StatusServiceUnavailable, username, "", "验证码服务暂不可用，请稍后重试。")
+		return
+	}
+	if err := s.loginCaptcha.Verify(client, request.FormValue("captcha_challenge"), request.FormValue("captcha_answer")); err != nil {
+		status, message := http.StatusUnauthorized, "验证码错误、过期或已使用，请重新输入。"
+		if errors.Is(err, errLoginCaptchaLimited) {
+			status, message = http.StatusTooManyRequests, "验证码操作过于频繁，请稍后刷新重试。"
+		} else if !errors.Is(err, errLoginCaptchaInvalid) {
+			status, message = http.StatusServiceUnavailable, "验证码服务暂不可用，请稍后重试。"
+		}
+		s.renderLoginPage(writer, request, status, username, "", message)
+		return
+	}
+	session, _, err := s.services.Auth.Login(request.Context(), username, request.FormValue("password"))
 	if err != nil {
-		s.recordAudit(request.Context(), auth.User{ID: "unknown", Username: request.FormValue("username"), Role: "unknown"}, "auth.login", "", "", "failed", "authentication failed")
-		renderLogin(writer, "用户名或密码错误")
+		s.recordAudit(request.Context(), auth.User{ID: "unknown", Username: username, Role: "unknown"}, "auth.login", "", "", "failed", "authentication failed")
+		s.renderLoginPage(writer, request, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。", "")
 		return
 	}
 	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
@@ -2436,6 +2476,90 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	}
 	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
+}
+
+func (s *Server) loginCaptchaImage(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if s.loginCaptcha == nil {
+		http.Error(writer, "验证码暂不可用", http.StatusServiceUnavailable)
+		return
+	}
+	imageBytes, err := s.loginCaptcha.Image(s.services.ProxyPolicy.ClientAddress(request), request.URL.Query().Get("id"))
+	if err != nil {
+		http.Error(writer, "验证码已过期或不可用，请刷新页面", http.StatusNotFound)
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	writer.Header().Set("Pragma", "no-cache")
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	writer.Header().Set("Content-Type", "image/png")
+	writer.WriteHeader(http.StatusOK)
+	_, _ = writer.Write(imageBytes)
+}
+
+func (s *Server) newLoginCaptcha(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	if s.loginCaptcha == nil {
+		http.Error(writer, "验证码暂不可用，请稍后重试", http.StatusServiceUnavailable)
+		return
+	}
+	client := s.services.ProxyPolicy.ClientAddress(request)
+	challenge, err := s.loginCaptcha.Issue(client)
+	if err != nil {
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, errLoginCaptchaLimited) {
+			status = http.StatusTooManyRequests
+		}
+		http.Error(writer, "验证码暂不可用，请稍后重试", status)
+		return
+	}
+	imageBytes, err := s.loginCaptcha.Image(client, challenge.ID)
+	if err != nil {
+		http.Error(writer, "验证码暂不可用，请稍后重试", http.StatusServiceUnavailable)
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+	writer.Header().Set("Pragma", "no-cache")
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	writer.Header().Set("X-Captcha-Challenge", challenge.ID)
+	writer.Header().Set("Content-Type", "image/png")
+	writer.WriteHeader(http.StatusOK)
+	_, _ = writer.Write(imageBytes)
+}
+
+type loginPageData struct {
+	Username         string
+	CredentialError  string
+	CaptchaError     string
+	CaptchaID        string
+	CaptchaAvailable bool
+}
+
+func (s *Server) renderLoginPage(writer http.ResponseWriter, request *http.Request, status int, username, credentialError, captchaError string) {
+	page := loginPageData{Username: username, CredentialError: credentialError, CaptchaError: captchaError}
+	if s.loginCaptcha != nil {
+		challenge, err := s.loginCaptcha.Issue(s.services.ProxyPolicy.ClientAddress(request))
+		if err == nil {
+			page.CaptchaID = challenge.ID
+			page.CaptchaAvailable = true
+		} else if errors.Is(err, errLoginCaptchaLimited) {
+			status = http.StatusTooManyRequests
+			page.CaptchaError = "验证码请求过于频繁，请稍后刷新重试。"
+		} else {
+			status = http.StatusServiceUnavailable
+			page.CaptchaError = "验证码服务暂不可用，请稍后重试。"
+		}
+	} else {
+		status = http.StatusServiceUnavailable
+		page.CaptchaError = "验证码服务暂不可用，请稍后重试。"
+	}
+	renderLogin(writer, status, page)
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 	if cookie, err := request.Cookie(sessionCookie); err == nil {
@@ -2484,8 +2608,12 @@ func ValidateStaticDir(path string) error {
 	}
 	return nil
 }
-func renderLogin(writer http.ResponseWriter, message string) {
+func renderLogin(writer http.ResponseWriter, status int, page loginPageData) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")
-	_ = template.Must(template.New("v8-login").Parse(v8LoginTemplate)).Execute(writer, map[string]string{"Message": message})
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	writer.Header().Set("Referrer-Policy", "same-origin")
+	writer.Header().Set("X-Frame-Options", "DENY")
+	writer.WriteHeader(status)
+	_ = template.Must(template.New("v8-login").Parse(v8LoginTemplate)).Execute(writer, page)
 }

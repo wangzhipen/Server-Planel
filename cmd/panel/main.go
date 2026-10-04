@@ -558,6 +558,7 @@ func main() {
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
+	panelHandler.StartLoginCaptchaCleanup(schedulerContext)
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)
 	defer monitorService.StopSampler()
 	defer connectionPool.Close()

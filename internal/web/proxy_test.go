@@ -2,12 +2,33 @@ package web
 
 import (
 	"crypto/tls"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 )
+
+var captchaChallengePattern = regexp.MustCompile(`name="captcha_challenge" value="([a-f0-9]+)"`)
+
+func validLoginForm(t *testing.T, server http.Handler, remoteAddr, forwardedFor string) url.Values {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, "/login", nil)
+	request.RemoteAddr = remoteAddr
+	if forwardedFor != "" {
+		request.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	body, _ := io.ReadAll(response.Result().Body)
+	match := captchaChallengePattern.FindSubmatch(body)
+	if response.Code != http.StatusOK || len(match) != 2 {
+		t.Fatalf("login form did not contain a usable captcha: status=%d body=%s", response.Code, body)
+	}
+	return url.Values{"username": {"admin"}, "password": {"correct-password"}, "captcha_challenge": {string(match[1])}, "captcha_answer": {"ABCDE"}}
+}
 
 func TestTrustedProxyPolicyRejectsInvalidEntries(t *testing.T) {
 	if _, err := ParseTrustedProxyPolicy("proxy.example.test"); err == nil {
@@ -41,8 +62,6 @@ func TestLoginUsesForwardedHTTPSOnlyFromTrustedProxy(t *testing.T) {
 	}
 	services.ProxyPolicy = policy
 	server := NewServer(services)
-	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
-
 	for _, test := range []struct {
 		name       string
 		remoteAddr string
@@ -54,15 +73,18 @@ func TestLoginUsesForwardedHTTPSOnlyFromTrustedProxy(t *testing.T) {
 		{name: "untrusted caller", remoteAddr: "198.51.100.20:1234", proto: "https", secure: false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			form := validLoginForm(t, server, test.remoteAddr, "198.51.100.45, 10.8.0.2")
 			request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			request.RemoteAddr = test.remoteAddr
+			request.Header.Set("X-Forwarded-For", "198.51.100.45, 10.8.0.2")
 			request.Header.Set("X-Forwarded-Proto", test.proto)
 			response := httptest.NewRecorder()
 			server.ServeHTTP(response, request)
 			cookies := response.Result().Cookies()
 			if response.Code != http.StatusFound || len(cookies) != 1 || cookies[0].Secure != test.secure {
-				t.Fatalf("login cookie secure=%v want=%v: response %d, cookies %#v", cookies[0].Secure, test.secure, response.Code, cookies)
+				secure := len(cookies) == 1 && cookies[0].Secure
+				t.Fatalf("login cookie secure=%v want=%v: response %d, cookies %#v body=%s", secure, test.secure, response.Code, cookies, response.Body.String())
 			}
 		})
 	}
@@ -70,7 +92,7 @@ func TestLoginUsesForwardedHTTPSOnlyFromTrustedProxy(t *testing.T) {
 
 func TestLoginUsesSecureCookieForDirectTLS(t *testing.T) {
 	server := NewServer(NewTestServices())
-	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
+	form := validLoginForm(t, server, "192.0.2.1:1234", "")
 	request := httptest.NewRequest(http.MethodPost, "https://panel.example/login", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.TLS = &tls.ConnectionState{}
