@@ -60,50 +60,18 @@ async function api(url) {
 async function signIn() {
   if (!username || !password) throw new Error("temporary acceptance login environment variables are missing");
   await page.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded", timeout: 20_000 });
+  for (const [selector, expected] of [["input[name=\"username\"]", "username"], ["input[name=\"password\"]", "current-password"]]) {
+    if (await page.locator(selector).getAttribute("autocomplete") !== expected) throw new Error("login autocomplete contract is missing");
+  }
   await page.locator('input[name="username"]').fill(username);
   await page.locator('input[name="password"]').fill(password);
-  await page.waitForFunction(() => {
-    const image = document.querySelector("#captcha-image");
-    const id = document.querySelector("#captcha-challenge")?.value;
-    return Boolean(id && image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0);
-  }, { timeout: 15_000 });
-  const captchaImage = page.locator("#captcha-image");
-  const captchaSource = await captchaImage.getAttribute("src");
-  if (!captchaSource) throw new Error("login captcha image source is missing");
-  const captchaURL = new URL(captchaSource, baseURL);
-  const challengeID = await page.locator("#captcha-challenge").inputValue();
-  if (captchaURL.searchParams.get("id") !== challengeID) throw new Error("login captcha image and challenge are out of sync");
-  const captchaResponse = await context.request.get(captchaURL.toString(), { timeout: 10000 });
-  if (!captchaResponse.ok() || !captchaResponse.headers()["content-type"]?.startsWith("image/png")) throw new Error("login captcha image could not be read for manual acceptance");
-  await fs.writeFile(path.join(evidenceDir, "captcha-input-workbench.png"), await captchaResponse.body());
-  if (!process.stdin.isTTY || typeof process.stdin.setRawMode !== "function") throw new Error("captcha entry requires an interactive hidden-input terminal");
-  process.stdout.write("Enter the five letters shown in the web01 login captcha (input hidden): ");
-  process.stdin.setRawMode(true);
-  process.stdin.resume();
-  process.stdin.setEncoding("utf8");
-  const captcha = await new Promise((resolve, reject) => {
-    let value = "";
-    const restore = () => { process.stdin.setRawMode(false); process.stdin.pause(); process.stdin.off("data", onData); };
-    const onData = chunk => {
-      for (const character of chunk) {
-        if (character === "\u0003") { restore(); reject(new Error("captcha entry cancelled")); return; }
-        if (character === "\r" || character === "\n") { restore(); process.stdout.write("\n"); resolve(value.trim()); return; }
-        if (character === "\u007f" || character === "\b") value = value.slice(0, -1);
-        else value += character;
-      }
-    };
-    process.stdin.on("data", onData);
-  });
-  if (!/^[a-zA-Z]{5}$/.test(captcha)) throw new Error("captcha response must contain exactly five letters");
-  await page.locator("#captcha-answer").fill(captcha);
+  const responsePromise = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 20_000 });
   await page.getByRole("button", { name: /登录|sign in/i }).click();
-  try {
-    await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 20_000 });
-  } catch {
-    const captchaError = await page.locator("#captcha-error").innerText().catch(() => "");
+  const response = await responsePromise;
+  if (!response || response.status() >= 400 || new URL(page.url()).pathname.endsWith("/login")) {
     const passwordError = await page.locator("#password-error").innerText().catch(() => "");
     await page.screenshot({ path: path.join(evidenceDir, "login-rejected.png"), fullPage: true }).catch(() => {});
-    throw new Error(`normal product login was rejected (captcha=${captchaError}; password=${passwordError})`);
+    throw new Error(`normal product login was rejected (HTTP ${response?.status() || "no response"}; password=${passwordError})`);
   }
   const session = await api("/api/v8/session");
   if (session.status !== 200 || session.body?.success !== true) fail("normal login", `session API returned ${session.status}`);
@@ -112,9 +80,8 @@ async function signIn() {
     const manifest = runtime.body?.manifest || runtime.body?.runtime || runtime.body?.data || runtime.body;
     if (runtime.status !== 200 || manifest?.commit !== expectedCommit) fail("workbench runtime identity", `expected ${expectedCommit}, got ${manifest?.commit || runtime.status}`);
   }
-  check("normal product login", String(session.body.user?.role || "authenticated"));
+  check("normal username/password product login", String(session.body.user?.role || "authenticated"));
 }
-
 async function openHostModule(tree, host, section) {
   const label = host.name || host.address;
   const hostNode = tree.locator(`[data-workbench-host="${host.id}"]`);

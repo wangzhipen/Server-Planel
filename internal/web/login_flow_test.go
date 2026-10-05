@@ -1,52 +1,26 @@
 package web
 
 import (
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-type failingLoginCaptcha struct{}
-
-func (failingLoginCaptcha) Issue(string) (LoginCaptchaChallenge, error) {
-	return LoginCaptchaChallenge{}, errors.New("captcha backing service failed")
-}
-func (failingLoginCaptcha) Image(string, string) ([]byte, error) {
-	return nil, errors.New("captcha backing service failed")
-}
-func (failingLoginCaptcha) Verify(string, string, string) error {
-	return errors.New("captcha backing service failed")
-}
-
-func TestLoginRequiresServerIssuedSingleUseCaptchaBeforeAuthentication(t *testing.T) {
+func TestLoginRequiresOnlyUsernameAndPasswordAndSessionLifecycle(t *testing.T) {
 	server := NewServer(NewTestServices())
-	form := validLoginForm(t, server, "198.51.100.25:1234", "")
-	form.Del("captcha_challenge")
-	form.Del("captcha_answer")
-	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	request.RemoteAddr = "198.51.100.25:1234"
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response := httptest.NewRecorder()
-	server.ServeHTTP(response, request)
-	if response.Code != http.StatusUnauthorized || len(response.Result().Cookies()) != 0 || !strings.Contains(response.Body.String(), "验证码错误") {
-		t.Fatalf("login without captcha was not rejected: status=%d cookies=%v body=%s", response.Code, response.Result().Cookies(), response.Body.String())
-	}
-}
-
-func TestLoginSuccessConsumesCaptchaAndExistingSessionSkipsChallenge(t *testing.T) {
-	server := NewServer(NewTestServices())
-	form := validLoginForm(t, server, "198.51.100.25:1234", "")
+	form := url.Values{"username": {"admin"}, "password": {"correct-password"}}
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	request.RemoteAddr = "198.51.100.25:1234"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
 	server.ServeHTTP(response, request)
 	if response.Code != http.StatusFound || response.Header().Get("Location") != "/servers" || len(response.Result().Cookies()) != 1 {
-		t.Fatalf("valid login failed: status=%d location=%q cookies=%v body=%s", response.Code, response.Header().Get("Location"), response.Result().Cookies(), response.Body.String())
+		t.Fatalf("valid username/password login failed without captcha: status=%d location=%q cookies=%v body=%s", response.Code, response.Header().Get("Location"), response.Result().Cookies(), response.Body.String())
 	}
 
 	loggedIn := httptest.NewRequest(http.MethodGet, "/login", nil)
@@ -66,19 +40,25 @@ func TestLoginSuccessConsumesCaptchaAndExistingSessionSkipsChallenge(t *testing.
 	if logoutResponse.Code != http.StatusFound || logoutResponse.Header().Get("Location") != "/login" {
 		t.Fatalf("logout did not return to login: status=%d location=%q", logoutResponse.Code, logoutResponse.Header().Get("Location"))
 	}
-	loginAgain := httptest.NewRequest(http.MethodGet, "/login", nil)
-	loginAgain.RemoteAddr = "198.51.100.25:1234"
+
+	loginPage := httptest.NewRecorder()
+	server.ServeHTTP(loginPage, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if loginPage.Code != http.StatusOK || strings.Contains(loginPage.Body.String(), "captcha") || strings.Contains(loginPage.Body.String(), "验证码") {
+		t.Fatalf("login page after logout is unavailable or still contains captcha UI: status=%d", loginPage.Code)
+	}
+
+	loginAgain := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	loginAgain.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	loginAgainResponse := httptest.NewRecorder()
 	server.ServeHTTP(loginAgainResponse, loginAgain)
-	if loginAgainResponse.Code != http.StatusOK || !captchaChallengePattern.Match(loginAgainResponse.Body.Bytes()) {
-		t.Fatalf("login form did not become available after logout: status=%d", loginAgainResponse.Code)
+	if loginAgainResponse.Code != http.StatusFound || len(loginAgainResponse.Result().Cookies()) != 1 {
+		t.Fatalf("login after logout failed: status=%d cookies=%v body=%s", loginAgainResponse.Code, loginAgainResponse.Result().Cookies(), loginAgainResponse.Body.String())
 	}
 }
 
 func TestLoginWrongCredentialsPreserveUsernameAndNeverPassword(t *testing.T) {
 	server := NewServer(NewTestServices())
-	form := validLoginForm(t, server, "198.51.100.25:1234", "")
-	form.Set("password", "wrong-secret-value")
+	form := url.Values{"username": {"admin"}, "password": {"wrong-secret-value"}}
 	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	request.RemoteAddr = "198.51.100.25:1234"
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -90,53 +70,137 @@ func TestLoginWrongCredentialsPreserveUsernameAndNeverPassword(t *testing.T) {
 	}
 }
 
-func TestLoginCaptchaRefreshReturnsImageAndOpaqueChallengeHeader(t *testing.T) {
+func TestLoginFailureDoesNotRevealWhetherUsernameExists(t *testing.T) {
 	server := NewServer(NewTestServices())
-	request := httptest.NewRequest(http.MethodGet, "/login/captcha/new", nil)
-	request.RemoteAddr = "198.51.100.25:1234"
-	response := httptest.NewRecorder()
-	server.ServeHTTP(response, request)
-	challenge := response.Header().Get("X-Captcha-Challenge")
-	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "image/png" || challenge == "" || response.Header().Get("Cache-Control") == "" {
-		t.Fatalf("captcha refresh response is incomplete: status=%d headers=%v", response.Code, response.Header())
+	var messages []string
+	for _, credentials := range []url.Values{
+		{"username": {"admin"}, "password": {"wrong-password"}},
+		{"username": {"unknown-user"}, "password": {"wrong-password"}},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(credentials.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || len(response.Result().Cookies()) != 0 {
+			t.Fatalf("invalid credentials produced a non-generic outcome: status=%d cookies=%v", response.Code, response.Result().Cookies())
+		}
+		body := response.Body.String()
+		if !strings.Contains(body, `value="`+credentials.Get("username")+`"`) {
+			t.Fatal("failed login did not retain the submitted username")
+		}
+		start := strings.Index(body, `<p id="password-error" class="form-error" role="alert" aria-live="polite">`)
+		if start < 0 {
+			t.Fatalf("generic credential feedback is missing: %s", body)
+		}
+		start += len(`<p id="password-error" class="form-error" role="alert" aria-live="polite">`)
+		end := strings.Index(body[start:], "</p>")
+		if end < 0 {
+			t.Fatalf("credential feedback markup is incomplete: %s", body)
+		}
+		messages = append(messages, body[start:start+end])
 	}
-
-	imageRequest := httptest.NewRequest(http.MethodGet, "/login/captcha?id="+url.QueryEscape(challenge), nil)
-	imageRequest.RemoteAddr = "198.51.100.25:1234"
-	imageResponse := httptest.NewRecorder()
-	server.ServeHTTP(imageResponse, imageRequest)
-	if imageResponse.Code != http.StatusOK || !strings.HasPrefix(string(imageResponse.Body.Bytes()), "\x89PNG\r\n\x1a\n") {
-		t.Fatalf("issued captcha image cannot be loaded: status=%d content-type=%q", imageResponse.Code, imageResponse.Header().Get("Content-Type"))
+	if len(messages) != 2 || messages[0] != messages[1] {
+		t.Fatalf("login feedback leaks whether an account exists: %q vs %q", messages[0], messages[1])
 	}
 }
 
-func TestLoginFailsClosedWhenCaptchaServiceFails(t *testing.T) {
+func TestLoginRateLimitsRepeatedCredentialFailures(t *testing.T) {
+	server := NewServer(NewTestServices())
+	form := url.Values{"username": {"admin"}, "password": {"wrong-password"}}
+	for attempt := 1; attempt <= 15; attempt++ {
+		request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		request.RemoteAddr = "198.51.100.25:1234"
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized || len(response.Result().Cookies()) != 0 {
+			t.Fatalf("credential failure %d returned status=%d cookies=%v", attempt, response.Code, response.Result().Cookies())
+		}
+	}
+
+	limited := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	limited.RemoteAddr = "198.51.100.25:1234"
+	limited.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	limitedResponse := httptest.NewRecorder()
+	server.ServeHTTP(limitedResponse, limited)
+	if limitedResponse.Code != http.StatusTooManyRequests || len(limitedResponse.Result().Cookies()) != 0 || !strings.Contains(limitedResponse.Body.String(), "登录请求过于频繁") {
+		t.Fatalf("repeated credential failures were not rate limited: status=%d cookies=%v body=%s", limitedResponse.Code, limitedResponse.Result().Cookies(), limitedResponse.Body.String())
+	}
+}
+
+func TestLoginRateLimitSeparatesTrustedForwardedClients(t *testing.T) {
 	services := NewTestServices()
-	services.LoginCaptcha = failingLoginCaptcha{}
+	policy, err := ParseTrustedProxyPolicy("10.0.0.0/8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	services.ProxyPolicy = policy
 	server := NewServer(services)
-	form := url.Values{"username": {"admin"}, "password": {"correct-password"}, "captcha_challenge": {"fake"}, "captcha_answer": {"ABCDE"}}
-	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
-	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	form := url.Values{"username": {"admin"}, "password": {"wrong-password"}}
+	for attempt := 0; attempt < 15; attempt++ {
+		request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		request.RemoteAddr = "10.0.0.2:443"
+		request.Header.Set("X-Forwarded-For", "198.51.100.25, 10.0.0.2")
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("forwarded client attempt %d returned status=%d", attempt+1, response.Code)
+		}
+	}
+
+	otherClient := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	otherClient.RemoteAddr = "10.0.0.2:443"
+	otherClient.Header.Set("X-Forwarded-For", "198.51.100.26, 10.0.0.2")
+	otherClient.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
-	server.ServeHTTP(response, request)
-	if response.Code != http.StatusServiceUnavailable || len(response.Result().Cookies()) != 0 || !strings.Contains(response.Body.String(), "验证码服务暂不可用") {
-		t.Fatalf("captcha failure did not fail closed: status=%d cookies=%v body=%s", response.Code, response.Result().Cookies(), response.Body.String())
+	server.ServeHTTP(response, otherClient)
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("trusted proxy clients shared one login rate bucket: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 
-func TestLoginPageHasAccessibleResponsiveFormAndNoPasswordPersistence(t *testing.T) {
+func TestCaptchaEndpointsAreNoLongerExposed(t *testing.T) {
+	server := NewServer(NewTestServices())
+	for _, endpoint := range []string{"/login/captcha", "/login/captcha/new"} {
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, endpoint, nil))
+		if response.Header().Get("Content-Type") == "image/png" || response.Header().Get("X-Captcha-Challenge") != "" {
+			t.Errorf("removed captcha endpoint still issued a challenge: endpoint=%s headers=%v", endpoint, response.Header())
+		}
+	}
+}
+
+func TestLoginPageHasAccessibleResponsiveFormWithoutCaptchaOrCredentialPersistence(t *testing.T) {
 	server := NewServer(NewTestServices())
 	request := httptest.NewRequest(http.MethodGet, "/login", nil)
 	response := httptest.NewRecorder()
 	server.ServeHTTP(response, request)
 	body, _ := io.ReadAll(response.Result().Body)
-	text := string(body)
-	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `aria-label="刷新验证码"`, `prefers-color-scheme:dark`, `@media(max-width:680px)`, `name="captcha_challenge"`, `name="captcha_answer"`, `.captcha-image{display:block;width:150px;height:44px;object-fit:fill`, `.captcha-unavailable[hidden]{display:none}`, `grid-template-columns:minmax(88px,1fr) 116px 36px`} {
-		if !strings.Contains(text, expected) {
+	page := string(body)
+	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme:dark`, `@media(max-width:680px)`, `id="login-submit"`} {
+		if !strings.Contains(page, expected) {
 			t.Errorf("login page missing %q", expected)
 		}
 	}
-	if strings.Contains(text, "ABCDE") || strings.Contains(text, "localStorage") || strings.Contains(text, "sessionStorage") {
-		t.Fatalf("login page exposed a captcha answer or persisted credentials: %s", text)
+	for _, forbidden := range []string{"captcha", "验证码", "localStorage", "sessionStorage"} {
+		if strings.Contains(strings.ToLower(page), strings.ToLower(forbidden)) {
+			t.Errorf("login page contains removed challenge or credential persistence marker %q", forbidden)
+		}
+	}
+	if !strings.Contains(page, "if(sending){event.preventDefault();return}") || !strings.Contains(page, "submit.disabled=true") {
+		t.Fatal("login form no longer prevents duplicate submissions")
+	}
+}
+
+func TestNginxLoginRateLimitRemainsConfigured(t *testing.T) {
+	config, err := os.ReadFile(filepath.Join("..", "..", "deploy", "nginx", "server-panel.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"limit_req_zone $binary_remote_addr zone=panel_login:10m rate=10r/m;", "limit_req zone=panel_login burst=5 nodelay;"} {
+		if !strings.Contains(string(config), expected) {
+			t.Errorf("Nginx login failure protection missing %q", expected)
+		}
 	}
 }

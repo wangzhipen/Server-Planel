@@ -1,7 +1,7 @@
 {
-  "frontendHash": "c0fada30b857b78ce190add2fa557ed10f683349c7eea9e0941ece76cd9628b8",
+  "frontendHash": "73516553f86d028d91a521d310c2da5a24a37a1a6498a2b2836f8a097f88f593",
   "frontendVersion": "development",
   "buildCommit": "dev",
-  "apiContractHash": "6bcd5ce87844369f08cf51276f583d3ab9738b069f5a586f296d3668ecfda293",
-  "v8ContractHash": "5c6710167eca582478cc750737ee0b32ef6e9bd7e18810f885f42730d2661bca"
+  "apiContractHash": "83925863f43a8914c01456c9bfcd4252145c14152ef243d3715c43c57647d81e",
+  "v8ContractHash": "934a2502093bf497eb88101eb57dbe7137fd11b3782cd40ab7227c9b1dbb3826"
 }
