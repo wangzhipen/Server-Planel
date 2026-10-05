@@ -144,58 +144,63 @@ type RunOptions struct {
 }
 
 type Observation struct {
-	RuntimeCommit          string            `json:"runtimeCommit,omitempty"`
-	RuntimeVersion         string            `json:"runtimeVersion,omitempty"`
-	HostID                 string            `json:"hostId,omitempty"`
-	TargetHostID           string            `json:"targetHostId,omitempty"`
-	OwnerUserID            string            `json:"ownerUserId,omitempty"`
-	CredentialOwnerUserID  string            `json:"credentialOwnerUserId,omitempty"`
-	HostAccessAllowed      bool              `json:"hostAccessAllowed,omitempty"`
-	CredentialMetadataOnly bool              `json:"credentialMetadataOnly,omitempty"`
-	TaskOwnerUserID        string            `json:"taskOwnerUserId,omitempty"`
-	TaskID                 string            `json:"taskId,omitempty"`
-	TaskStatus             string            `json:"taskStatus,omitempty"`
-	ForbiddenHTTPStatus    int               `json:"forbiddenHttpStatus,omitempty"`
-	NoProtectedData        bool              `json:"noProtectedData,omitempty"`
-	Authenticated          bool              `json:"authenticated,omitempty"`
-	LogoutRevoked          bool              `json:"logoutRevoked,omitempty"`
-	ReloginSucceeded       bool              `json:"reloginSucceeded,omitempty"`
-	TerminalInput          string            `json:"terminalInput,omitempty"`
-	TerminalOutput         string            `json:"terminalOutput,omitempty"`
-	ExitCode               int               `json:"exitCode,omitempty"`
-	ExitCodeObserved       bool              `json:"exitCodeObserved,omitempty"`
-	Resized                bool              `json:"resized,omitempty"`
-	Reconnected            bool              `json:"reconnected,omitempty"`
-	ExpectedFileSHA256     string            `json:"expectedFileSha256,omitempty"`
-	DownloadedFileSHA256   string            `json:"downloadedFileSha256,omitempty"`
-	FileContentMatches     bool              `json:"fileContentMatches,omitempty"`
-	FileEditPersisted      bool              `json:"fileEditPersisted,omitempty"`
-	Lifecycle              []string          `json:"lifecycle,omitempty"`
-	ContainerRemoved       bool              `json:"containerRemoved,omitempty"`
-	ContainerStateVerified bool              `json:"containerStateVerified,omitempty"`
-	TunnelID               string            `json:"tunnelId,omitempty"`
-	TunnelRouteID          string            `json:"tunnelRouteId,omitempty"`
-	UsedTunnel             bool              `json:"usedTunnel,omitempty"`
-	DirectFallback         bool              `json:"directFallback,omitempty"`
-	SampleTime             time.Time         `json:"sampleTime,omitempty"`
-	MetricUnits            map[string]string `json:"metricUnits,omitempty"`
-	MetricComparisonHostID string            `json:"metricComparisonHostId,omitempty"`
-	MetricComparisonPassed bool              `json:"metricComparisonPassed,omitempty"`
-	ExpectedVersion        string            `json:"expectedVersion,omitempty"`
-	ActualVersion          string            `json:"actualVersion,omitempty"`
-	HealthCheckPassed      bool              `json:"healthCheckPassed,omitempty"`
-	ToolExecuted           bool              `json:"toolExecuted,omitempty"`
-	ToolName               string            `json:"toolName,omitempty"`
-	ToolReadOnly           bool              `json:"toolReadOnly,omitempty"`
-	ToolHostID             string            `json:"toolHostId,omitempty"`
-	ToolResultHostID       string            `json:"toolResultHostId,omitempty"`
-	ToolFactMatched        bool              `json:"toolFactMatched,omitempty"`
-	ToolEvidenceSHA256     string            `json:"toolEvidenceSha256,omitempty"`
-	TransferSHA256         string            `json:"transferSha256,omitempty"`
-	ExpectedTransferSHA256 string            `json:"expectedTransferSha256,omitempty"`
-	Progress               int               `json:"progress,omitempty"`
-	Details                map[string]any    `json:"details,omitempty"`
-	Resources              []ResourceRef     `json:"resources,omitempty"`
+	RuntimeCommit          string                `json:"runtimeCommit,omitempty"`
+	RuntimeVersion         string                `json:"runtimeVersion,omitempty"`
+	HostID                 string                `json:"hostId,omitempty"`
+	TargetHostID           string                `json:"targetHostId,omitempty"`
+	OwnerUserID            string                `json:"ownerUserId,omitempty"`
+	CredentialOwnerUserID  string                `json:"credentialOwnerUserId,omitempty"`
+	HostAccessAllowed      bool                  `json:"hostAccessAllowed,omitempty"`
+	CredentialMetadataOnly bool                  `json:"credentialMetadataOnly,omitempty"`
+	TaskOwnerUserID        string                `json:"taskOwnerUserId,omitempty"`
+	TaskID                 string                `json:"taskId,omitempty"`
+	TaskStatus             string                `json:"taskStatus,omitempty"`
+	ForbiddenHTTPStatus    int                   `json:"forbiddenHttpStatus,omitempty"`
+	NoProtectedData        bool                  `json:"noProtectedData,omitempty"`
+	Authenticated          bool                  `json:"authenticated,omitempty"`
+	LogoutRevoked          bool                  `json:"logoutRevoked,omitempty"`
+	ReloginSucceeded       bool                  `json:"reloginSucceeded,omitempty"`
+	TerminalInput          string                `json:"terminalInput,omitempty"`
+	TerminalOutput         string                `json:"terminalOutput,omitempty"`
+	ExitCode               int                   `json:"exitCode,omitempty"`
+	ExitCodeObserved       bool                  `json:"exitCodeObserved,omitempty"`
+	Resized                bool                  `json:"resized,omitempty"`
+	Reconnected            bool                  `json:"reconnected,omitempty"`
+	ExpectedFileSHA256     string                `json:"expectedFileSha256,omitempty"`
+	DownloadedFileSHA256   string                `json:"downloadedFileSha256,omitempty"`
+	FileContentMatches     bool                  `json:"fileContentMatches,omitempty"`
+	FileEditPersisted      bool                  `json:"fileEditPersisted,omitempty"`
+	Lifecycle              []string              `json:"lifecycle,omitempty"`
+	ContainerStateChecks   []ContainerStateCheck `json:"containerStateChecks,omitempty"`
+	ContainerRemoved       bool                  `json:"containerRemoved,omitempty"`
+	TunnelID               string                `json:"tunnelId,omitempty"`
+	TunnelRouteID          string                `json:"tunnelRouteId,omitempty"`
+	UsedTunnel             bool                  `json:"usedTunnel,omitempty"`
+	DirectFallback         bool                  `json:"directFallback,omitempty"`
+	SampleTime             time.Time             `json:"sampleTime,omitempty"`
+	MetricUnits            map[string]string     `json:"metricUnits,omitempty"`
+	MetricComparisonHostID string                `json:"metricComparisonHostId,omitempty"`
+	MetricComparisonPassed bool                  `json:"metricComparisonPassed,omitempty"`
+	ExpectedVersion        string                `json:"expectedVersion,omitempty"`
+	ActualVersion          string                `json:"actualVersion,omitempty"`
+	HealthCheckPassed      bool                  `json:"healthCheckPassed,omitempty"`
+	ToolExecuted           bool                  `json:"toolExecuted,omitempty"`
+	ToolName               string                `json:"toolName,omitempty"`
+	ToolReadOnly           bool                  `json:"toolReadOnly,omitempty"`
+	ToolHostID             string                `json:"toolHostId,omitempty"`
+	ToolResultHostID       string                `json:"toolResultHostId,omitempty"`
+	ToolFactMatched        bool                  `json:"toolFactMatched,omitempty"`
+	ToolEvidenceSHA256     string                `json:"toolEvidenceSha256,omitempty"`
+	TransferSHA256         string                `json:"transferSha256,omitempty"`
+	ExpectedTransferSHA256 string                `json:"expectedTransferSha256,omitempty"`
+	Progress               int                   `json:"progress,omitempty"`
+	Details                map[string]any        `json:"details,omitempty"`
+	Resources              []ResourceRef         `json:"resources,omitempty"`
+}
+
+type ContainerStateCheck struct {
+	Action        string `json:"action"`
+	ObservedState string `json:"observedState"`
 }
 
 type TaskObservation struct {
@@ -206,8 +211,10 @@ type TaskObservation struct {
 	Progress    int    `json:"progress,omitempty"`
 }
 
-// Driver is an explicit execution adapter seam. This package intentionally
-// provides no production implementation; tests can inject a deterministic fake.
+// Driver is an explicit execution adapter seam. Implementations must use ctx
+// for every I/O operation and return promptly after cancellation; Go cannot
+// safely terminate an arbitrary non-cooperative adapter call. This package
+// intentionally provides no production implementation.
 type Driver interface {
 	Execute(context.Context, Case, AcceptanceContext) (Observation, error)
 	Task(context.Context, string) (TaskObservation, error)
@@ -230,6 +237,7 @@ type AcceptanceContext struct {
 
 type Cleaner interface {
 	Cleanup(context.Context, ResourceRef) error
+	Exists(context.Context, ResourceRef) (bool, error)
 }
 
 type ResourceRef struct {
@@ -343,33 +351,31 @@ func (r Runner) runCase(parent context.Context, options RunOptions, c Case, driv
 	defer cancel()
 	execution := AcceptanceContext{RunID: options.RunID, ExpectedRuntimeCommit: options.RuntimeCommit, ExpectedRuntimeVersion: options.RuntimeVersion, ActorUserID: options.ActorUserID, OtherUserID: options.OtherUserID, HostID: options.HostID, ExpectedTunnelRouteID: options.TunnelRouteID, ExpectedTerminalMarker: options.ExpectedTerminalMarker, ExpectedSoftwareVersion: options.ExpectedSoftwareVersion, ResourceName: acceptanceResourceName(c.ResourceName, options.RunID)}
 	observation, err := driver.Execute(ctx, c, execution)
+	result.Observation = observation
+	owned, resourceErr := ownedResources(options.RunID, options.ActorUserID, observation.Resources)
+	result.Resources = owned
 	if ctx.Err() != nil {
 		result.Status, result.Error, result.FinishedAt = executionFailure(ctx, ctx.Err()), ctx.Err().Error(), r.now()
 		return result
 	}
 	if err != nil {
 		result.Status, result.Error = executionFailure(ctx, err), err.Error()
+		if resourceErr != nil {
+			result.Error += "; " + resourceErr.Error()
+		}
 		result.FinishedAt = r.now()
 		return result
 	}
-	result.Observation = observation
+	if resourceErr != nil {
+		result.Status, result.Error, result.FinishedAt = StatusFail, resourceErr.Error(), r.now()
+		return result
+	}
 	if observation.RuntimeCommit != options.RuntimeCommit || (options.RuntimeVersion != "" && observation.RuntimeVersion != options.RuntimeVersion) {
 		result.Error = "observed runtime identity does not match the selected candidate"
 	} else if c.RequiresHost && (options.HostID == "" || observation.HostID != options.HostID) {
 		result.Error = "observed host identity does not match the selected test host"
 	} else if observation.OwnerUserID != "" && options.ActorUserID != "" && observation.OwnerUserID != options.ActorUserID {
 		result.Error = "observed resource owner does not match the test actor"
-	}
-	for _, resource := range observation.Resources {
-		if resource.RunID != options.RunID || !resource.CreatedByRun || resource.ID == "" {
-			result.Error = "resource is not proven to belong to this acceptance run"
-			continue
-		}
-		if options.ActorUserID != "" && resource.OwnerUserID != "" && resource.OwnerUserID != options.ActorUserID {
-			result.Error = "resource owner does not match the acceptance actor"
-			continue
-		}
-		result.Resources = append(result.Resources, resource)
 	}
 	if result.Error != "" {
 		result.Status, result.FinishedAt = StatusFail, r.now()
@@ -467,6 +473,20 @@ func (r Runner) waitTask(ctx context.Context, driver Driver, id string) (TaskObs
 	}
 }
 
+func ownedResources(runID, actorUserID string, resources []ResourceRef) ([]ResourceRef, error) {
+	owned := make([]ResourceRef, 0, len(resources))
+	for _, resource := range resources {
+		if resource.RunID != runID || !resource.CreatedByRun || resource.ID == "" {
+			return owned, errors.New("resource is not proven to belong to this acceptance run")
+		}
+		if actorUserID == "" || resource.OwnerUserID != actorUserID {
+			return owned, errors.New("resource owner does not match the acceptance actor")
+		}
+		owned = append(owned, resource)
+	}
+	return owned, nil
+}
+
 func validateObservation(c Case, options RunOptions, got Observation, now time.Time, maxSampleAge time.Duration) error {
 	switch c.Assertion {
 	case AssertionSessionLifecycle:
@@ -489,11 +509,11 @@ func validateObservation(c Case, options RunOptions, got Observation, now time.T
 			return errors.New("terminal input/output, exit code, resize, or reconnect evidence is incomplete")
 		}
 	case AssertionFileIntegrity:
-		if got.ExpectedFileSHA256 == "" || got.DownloadedFileSHA256 != got.ExpectedFileSHA256 || !got.FileContentMatches || !got.FileEditPersisted {
+		if !isSHA256(got.ExpectedFileSHA256) || !isSHA256(got.DownloadedFileSHA256) || got.DownloadedFileSHA256 != got.ExpectedFileSHA256 || !got.FileContentMatches || !got.FileEditPersisted {
 			return errors.New("file upload/edit/download content or SHA-256 verification failed")
 		}
 	case AssertionDockerLifecycle:
-		if !orderedContains(got.Lifecycle, []string{"created", "logs-read", "stopped", "started", "restarted", "removed"}) || !got.ContainerStateVerified || !got.ContainerRemoved {
+		if !orderedContains(got.Lifecycle, []string{"created", "logs-read", "stopped", "started", "restarted", "removed"}) || !matchesContainerStateChecks(got.ContainerStateChecks) || !got.ContainerRemoved {
 			return errors.New("isolated container lifecycle is incomplete or container remains")
 		}
 	case AssertionTunnelIdentity:
@@ -523,7 +543,7 @@ func validateObservation(c Case, options RunOptions, got Observation, now time.T
 			return errors.New("observed task belongs to another user")
 		}
 	case AssertionTransferHash:
-		if got.TaskStatus != "success" || got.ExpectedTransferSHA256 == "" || got.TransferSHA256 != got.ExpectedTransferSHA256 || got.Progress != 100 {
+		if got.TaskStatus != "success" || !isSHA256(got.ExpectedTransferSHA256) || !isSHA256(got.TransferSHA256) || got.TransferSHA256 != got.ExpectedTransferSHA256 || got.Progress != 100 {
 			return errors.New("transfer task, progress, or SHA-256 verification failed")
 		}
 	case AssertionSoftwareVersion:
@@ -542,6 +562,25 @@ func validateObservation(c Case, options RunOptions, got Observation, now time.T
 		return fmt.Errorf("unsupported assertion %q", c.Assertion)
 	}
 	return nil
+}
+
+func matchesContainerStateChecks(actual []ContainerStateCheck) bool {
+	expected := []ContainerStateCheck{
+		{Action: "create", ObservedState: "created"},
+		{Action: "stop", ObservedState: "exited"},
+		{Action: "start", ObservedState: "running"},
+		{Action: "restart", ObservedState: "running"},
+		{Action: "remove", ObservedState: "absent"},
+	}
+	if len(actual) != len(expected) {
+		return false
+	}
+	for i := range expected {
+		if actual[i] != expected[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func isSHA256(value string) bool {
@@ -667,20 +706,35 @@ func CleanupRun(ctx context.Context, driver Cleaner, runID, ownerUserID string, 
 			result.Status, result.Error = StatusBlocked, "resource ownership does not match this acceptance run"
 		} else {
 			cleanupCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
-			err := driver.Cleanup(cleanupCtx, resource)
-			ctxErr := cleanupCtx.Err()
-			cancel()
-			if ctxErr != nil {
+			cleanupErr := driver.Cleanup(cleanupCtx, resource)
+			if ctxErr := cleanupCtx.Err(); ctxErr != nil {
+				cancel()
 				result.Status = executionFailure(cleanupCtx, ctxErr)
 				if result.Status == StatusTimeout {
 					result.Error = "resource cleanup timed out"
 				} else {
 					result.Error = ctxErr.Error()
 				}
-			} else if err != nil {
-				result.Status, result.Error = StatusFail, err.Error()
 			} else {
-				result.Status = StatusPass
+				stillExists, verifyErr := driver.Exists(cleanupCtx, resource)
+				ctxErr := cleanupCtx.Err()
+				cancel()
+				if ctxErr != nil {
+					result.Status = executionFailure(cleanupCtx, ctxErr)
+					if result.Status == StatusTimeout {
+						result.Error = "resource cleanup verification timed out"
+					} else {
+						result.Error = ctxErr.Error()
+					}
+				} else if verifyErr != nil {
+					result.Status, result.Error = StatusFail, fmt.Sprintf("resource cleanup verification failed: %v", verifyErr)
+				} else if stillExists {
+					result.Status, result.Error = StatusFail, "resource still exists after cleanup"
+				} else if cleanupErr != nil {
+					result.Status, result.Error = StatusFail, cleanupErr.Error()
+				} else {
+					result.Status = StatusPass
+				}
 			}
 		}
 		results = append(results, result)
@@ -691,12 +745,15 @@ func CleanupRun(ctx context.Context, driver Cleaner, runID, ownerUserID string, 
 const maxEvidenceString = 2048
 
 var (
-	secretKeyPattern   = regexp.MustCompile(`(?i)(password|passwd|api.?key|token|authorization|cookie|secret|private.?key|client.?secret|access.?key|refresh.?key)`)
-	bearerPattern      = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*`)
-	secretValuePattern = regexp.MustCompile(`(?i)(password|passwd|api[_-]?key|token|secret|private[_-]?key|authorization|cookie)\s*[:=]\s*["']?[^\s,;"']+`)
-	opaqueKeyPattern   = regexp.MustCompile(`(?i)\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b`)
-	jwtPattern         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
-	contentKeyPattern  = regexp.MustCompile(`(?i)^(details|terminal(input|output)|logs|response(body)?|report|content|data)$`)
+	secretKeyPattern    = regexp.MustCompile(`(?i)(password|passwd|api.?key|token|authorization|cookie|secret|private.?key|client.?secret|access.?key|refresh.?key)`)
+	bearerPattern       = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*`)
+	secretValuePattern  = regexp.MustCompile(`(?i)(password|passwd|api[_-]?key|token|secret|private[_-]?key|authorization|cookie)\s*[:=]\s*["']?[^\s,;"']+`)
+	opaqueKeyPattern    = regexp.MustCompile(`(?i)\b(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{20,}|AKIA[A-Z0-9]{16})\b`)
+	jwtPattern          = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
+	privateKeyPattern   = regexp.MustCompile(`(?s)-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----.*?-----END (RSA |EC |OPENSSH )?PRIVATE KEY-----`)
+	cookieHeaderPattern = regexp.MustCompile(`(?i)\b(set-cookie|cookie)\s*:\s*[^;\r\n]+`)
+	embeddedURLPattern  = regexp.MustCompile(`(?i)\b(https?|wss?)://[^\s<>"']+`)
+	contentKeyPattern   = regexp.MustCompile(`(?i)^(details|terminal(input|output)|logs|response(body)?|report|content|data)$`)
 )
 
 // WriteEvidence writes a bounded, recursively redacted JSON evidence document.
@@ -773,21 +830,29 @@ func sanitizeString(value string) string {
 	value = secretValuePattern.ReplaceAllString(value, "$1=[redacted]")
 	value = opaqueKeyPattern.ReplaceAllString(value, "[redacted-key]")
 	value = jwtPattern.ReplaceAllString(value, "[redacted-token]")
-	if parsed, err := url.Parse(value); err == nil && parsed.Scheme != "" && parsed.Host != "" {
-		if parsed.User != nil {
-			parsed.User = url.User("[redacted]")
-		}
-		if parsed.RawQuery != "" {
-			query := parsed.Query()
-			for key := range query {
-				query[key] = []string{"[redacted]"}
-			}
-			parsed.RawQuery = query.Encode()
-		}
-		value = parsed.String()
-	}
+	value = privateKeyPattern.ReplaceAllString(value, "[redacted-private-key]")
+	value = cookieHeaderPattern.ReplaceAllString(value, "Cookie: [redacted]")
+	value = embeddedURLPattern.ReplaceAllStringFunc(value, redactURL)
 	if len(value) > maxEvidenceString {
 		value = value[:maxEvidenceString] + "[truncated]"
 	}
 	return value
+}
+
+func redactURL(value string) string {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "[redacted-url]"
+	}
+	if parsed.User != nil {
+		parsed.User = url.User("[redacted]")
+	}
+	if parsed.RawQuery != "" {
+		query := parsed.Query()
+		for key := range query {
+			query[key] = []string{"[redacted]"}
+		}
+		parsed.RawQuery = query.Encode()
+	}
+	return parsed.String()
 }

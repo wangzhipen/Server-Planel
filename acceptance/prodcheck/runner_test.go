@@ -10,33 +10,40 @@ import (
 )
 
 type fakeDriver struct {
-	observations map[string]Observation
-	tasks        map[string]TaskObservation
-	stepErr      map[string]error
-	taskErr      error
-	cleanupErr   error
-	cleaned      []ResourceRef
-	executeCalls int
-	contexts     map[string]AcceptanceContext
+	observations    map[string]Observation
+	tasks           map[string]TaskObservation
+	stepErr         map[string]error
+	taskErr         error
+	cleanupErr      error
+	retainOnCleanup bool
+	remaining       map[string]bool
+	blockExecute    bool
+	cleaned         []ResourceRef
+	executeCalls    int
+	contexts        map[string]AcceptanceContext
 }
 
 const testRuntimeCommit = "98aea8229ca2035eea3d354bd4b80a045cd0bc73"
 
-func (f *fakeDriver) Execute(_ context.Context, c Case, execution AcceptanceContext) (Observation, error) {
+func (f *fakeDriver) Execute(ctx context.Context, c Case, execution AcceptanceContext) (Observation, error) {
 	f.executeCalls++
+	if f.blockExecute {
+		<-ctx.Done()
+		return Observation{}, ctx.Err()
+	}
 	if f.contexts == nil {
 		f.contexts = map[string]AcceptanceContext{}
 	}
 	f.contexts[c.ID] = execution
-	if err := f.stepErr[c.ID]; err != nil {
-		return Observation{}, err
-	}
 	observation := f.observations[c.ID]
 	if observation.RuntimeCommit == "" {
 		observation.RuntimeCommit = execution.ExpectedRuntimeCommit
 	}
 	if observation.RuntimeVersion == "" {
 		observation.RuntimeVersion = execution.ExpectedRuntimeVersion
+	}
+	if err := f.stepErr[c.ID]; err != nil {
+		return observation, err
 	}
 	return observation, nil
 }
@@ -50,7 +57,17 @@ func (f *fakeDriver) Task(_ context.Context, id string) (TaskObservation, error)
 
 func (f *fakeDriver) Cleanup(_ context.Context, resource ResourceRef) error {
 	f.cleaned = append(f.cleaned, resource)
+	if f.cleanupErr == nil && !f.retainOnCleanup {
+		if f.remaining == nil {
+			f.remaining = make(map[string]bool)
+		}
+		f.remaining[resource.ID] = false
+	}
 	return f.cleanupErr
+}
+
+func (f *fakeDriver) Exists(_ context.Context, resource ResourceRef) (bool, error) {
+	return f.remaining[resource.ID], nil
 }
 
 func TestBuildPlanSelectsOnlyRequestedModules(t *testing.T) {
@@ -163,6 +180,36 @@ func TestRunnerReportsPermissionAndTransportFailures(t *testing.T) {
 	}
 }
 
+func TestRunnerPropagatesBoundedContextToDriver(t *testing.T) {
+	driver := &fakeDriver{blockExecute: true}
+	report := (Runner{StepTimeout: 5 * time.Millisecond}).Run(context.Background(), RunOptions{RunID: "run-1", RuntimeCommit: testRuntimeCommit, Modules: []Module{ModuleAuth}}, driver)
+	if report.Cases[0].Status != StatusTimeout || driver.executeCalls != 1 {
+		t.Fatalf("context-aware driver did not observe bounded deadline: %#v", report.Cases[0])
+	}
+}
+
+func TestFailedOperationKeepsCreatedResourceInCleanupInventory(t *testing.T) {
+	plan, _ := BuildPlan([]Module{ModuleFiles})
+	c := plan[0]
+	resource := ResourceRef{RunID: "run-1", OwnerUserID: "user-1", Kind: "file", ID: "created-before-failure", CreatedByRun: true}
+	driver := &fakeDriver{observations: map[string]Observation{c.ID: {Resources: []ResourceRef{resource}}}, stepErr: map[string]error{c.ID: errors.New("later step failed")}}
+	report := (Runner{}).Run(context.Background(), RunOptions{RunID: "run-1", RuntimeCommit: testRuntimeCommit, ActorUserID: "user-1", HostID: "host-1", Modules: []Module{ModuleFiles}}, driver)
+	if report.Cases[0].Status != StatusFail || len(report.Cases[0].Resources) != 1 || len(report.Resources) != 1 {
+		t.Fatalf("partial failure lost created resource from cleanup ledger: %#v", report)
+	}
+}
+
+func TestRunnerRejectsResourceWithoutExactActorOwnership(t *testing.T) {
+	plan, _ := BuildPlan([]Module{ModuleFiles})
+	c := plan[0]
+	resource := ResourceRef{RunID: "run-1", Kind: "file", ID: "unowned-file", CreatedByRun: true}
+	driver := &fakeDriver{observations: map[string]Observation{c.ID: {HostID: "host-1", Resources: []ResourceRef{resource}}}}
+	report := (Runner{}).Run(context.Background(), RunOptions{RunID: "run-1", RuntimeCommit: testRuntimeCommit, ActorUserID: "user-1", HostID: "host-1", Modules: []Module{ModuleFiles}}, driver)
+	if report.Cases[0].Status != StatusFail || len(report.Resources) != 0 {
+		t.Fatalf("resource without exact actor ownership entered cleanup inventory: %#v", report)
+	}
+}
+
 func TestRunnerRequiresActualHostIdentityAndTerminalEvidence(t *testing.T) {
 	plan, _ := BuildPlan([]Module{ModuleTerminal})
 	c := plan[0]
@@ -207,7 +254,7 @@ func TestAcceptanceAssertionsAcceptCompleteObservedResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range cases {
-		got := Observation{HostID: "host-1", CredentialOwnerUserID: "user-1", HostAccessAllowed: true, TaskOwnerUserID: "user-1", TaskStatus: "success", Authenticated: true, LogoutRevoked: true, ReloginSucceeded: true, CredentialMetadataOnly: true, ForbiddenHTTPStatus: 403, NoProtectedData: true, TerminalInput: "echo marker", TerminalOutput: "marker", ExitCode: 0, ExitCodeObserved: true, Resized: true, Reconnected: true, ExpectedFileSHA256: "sha256-a", DownloadedFileSHA256: "sha256-a", FileContentMatches: true, FileEditPersisted: true, Lifecycle: []string{"created", "logs-read", "stopped", "started", "restarted", "removed"}, ContainerRemoved: true, ContainerStateVerified: true, TunnelID: "tunnel-1", TunnelRouteID: "route-1", TargetHostID: "host-1", UsedTunnel: true, SampleTime: now, MetricUnits: map[string]string{"cpu": "%", "memory": "bytes", "disk": "bytes", "network": "bytes/s"}, MetricComparisonHostID: "host-1", MetricComparisonPassed: true, ActualVersion: "1.2.3", HealthCheckPassed: true, ToolExecuted: true, ToolName: "host.cpu.read", ToolReadOnly: true, ToolHostID: "host-1", ToolResultHostID: "host-1", ToolFactMatched: true, ToolEvidenceSHA256: strings.Repeat("a", 64), ExpectedTransferSHA256: "sha256-transfer", TransferSHA256: "sha256-transfer", Progress: 100}
+		got := Observation{HostID: "host-1", CredentialOwnerUserID: "user-1", HostAccessAllowed: true, TaskOwnerUserID: "user-1", TaskStatus: "success", Authenticated: true, LogoutRevoked: true, ReloginSucceeded: true, CredentialMetadataOnly: true, ForbiddenHTTPStatus: 403, NoProtectedData: true, TerminalInput: "echo marker", TerminalOutput: "marker", ExitCode: 0, ExitCodeObserved: true, Resized: true, Reconnected: true, ExpectedFileSHA256: strings.Repeat("a", 64), DownloadedFileSHA256: strings.Repeat("a", 64), FileContentMatches: true, FileEditPersisted: true, Lifecycle: []string{"created", "logs-read", "stopped", "started", "restarted", "removed"}, ContainerStateChecks: []ContainerStateCheck{{"create", "created"}, {"stop", "exited"}, {"start", "running"}, {"restart", "running"}, {"remove", "absent"}}, ContainerRemoved: true, TunnelID: "tunnel-1", TunnelRouteID: "route-1", TargetHostID: "host-1", UsedTunnel: true, SampleTime: now, MetricUnits: map[string]string{"cpu": "%", "memory": "bytes", "disk": "bytes", "network": "bytes/s"}, MetricComparisonHostID: "host-1", MetricComparisonPassed: true, ActualVersion: "1.2.3", HealthCheckPassed: true, ToolExecuted: true, ToolName: "host.cpu.read", ToolReadOnly: true, ToolHostID: "host-1", ToolResultHostID: "host-1", ToolFactMatched: true, ToolEvidenceSHA256: strings.Repeat("a", 64), ExpectedTransferSHA256: strings.Repeat("b", 64), TransferSHA256: strings.Repeat("b", 64), Progress: 100}
 		if err := validateObservation(c, options, got, now, 5*time.Minute); err != nil {
 			t.Errorf("complete evidence rejected for %s: %v", c.ID, err)
 		}
@@ -226,6 +273,25 @@ func TestMonitoringRequiresFreshSampleAndTargetComparison(t *testing.T) {
 	got.MetricComparisonHostID = "host-other"
 	if err := validateObservation(plan[0], options, got, now, 5*time.Minute); err == nil {
 		t.Fatal("metrics compared against another host were accepted")
+	}
+}
+
+func TestFileAndTransferRejectMalformedSHA256Values(t *testing.T) {
+	cases := []struct {
+		module Module
+		got    Observation
+	}{
+		{ModuleFiles, Observation{ExpectedFileSHA256: "sha256-a", DownloadedFileSHA256: "sha256-a", FileContentMatches: true, FileEditPersisted: true}},
+		{ModuleTransfers, Observation{ExpectedTransferSHA256: "sha256-transfer", TransferSHA256: "sha256-transfer", TaskStatus: "success", Progress: 100}},
+	}
+	for _, test := range cases {
+		plan, err := BuildPlan([]Module{test.module})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := validateObservation(plan[0], RunOptions{}, test.got, time.Now().UTC(), 5*time.Minute); err == nil {
+			t.Errorf("%s accepted a non-SHA256 digest", test.module)
+		}
 	}
 }
 
@@ -258,6 +324,15 @@ func TestCleanupRequiresExplicitApprovalAndRunOwnership(t *testing.T) {
 	}
 }
 
+func TestCleanupRequiresReadbackAbsence(t *testing.T) {
+	driver := &fakeDriver{retainOnCleanup: true, remaining: map[string]bool{"container-1": true}}
+	resource := ResourceRef{RunID: "run-1", OwnerUserID: "user-1", Kind: "container", ID: "container-1", CreatedByRun: true}
+	result := CleanupRun(context.Background(), driver, "run-1", "user-1", []ResourceRef{resource}, true)
+	if result[0].Status != StatusFail || result[0].Error != "resource still exists after cleanup" {
+		t.Fatalf("cleanup was reported successful without absence readback: %#v", result[0])
+	}
+}
+
 func TestCleanupFailureIsRecorded(t *testing.T) {
 	driver := &fakeDriver{cleanupErr: errors.New("cleanup denied")}
 	result := CleanupRun(context.Background(), driver, "run-1", "user-1", []ResourceRef{{RunID: "run-1", OwnerUserID: "user-1", Kind: "file", ID: "test-file", CreatedByRun: true}}, true)
@@ -269,13 +344,13 @@ func TestCleanupFailureIsRecorded(t *testing.T) {
 func TestEvidenceRedactsSecretsAndBoundsStrings(t *testing.T) {
 	var out strings.Builder
 	report := Report{ExecutionMode: "offline", Status: StatusUnverified, Cases: []CaseResult{{CaseID: "x", Status: StatusFail, Error: "Authorization: Bearer very-secret", Observation: map[string]any{
-		"apiKey": "key-secret", "sessionId": "safe-session-id", "url": "https://user:password@example.test/path?token=query-secret", "message": "provider error password=message-secret sk-test-0123456789abcdefghijkl", "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue", "long": strings.Repeat("x", maxEvidenceString+30),
+		"apiKey": "key-secret", "sessionId": "safe-session-id", "url": "https://user:password@example.test/path?token=query-secret", "message": "provider error password=message-secret sk-test-0123456789abcdefghijkl", "proseURL": "request failed https://example.test/path?code=url-code-secret&sig=url-signature-secret wss://example.test/socket?ticket=websocket-ticket-secret", "cookie": "Set-Cookie: panel_v4_session=cookie-secret; Path=/", "privateKey": "-----BEGIN PRIVATE KEY-----fake-private-material-----END PRIVATE KEY-----", "jwt": "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue", "long": strings.Repeat("x", maxEvidenceString+30),
 	}}}}
 	if err := WriteEvidence(&out, report); err != nil {
 		t.Fatal(err)
 	}
 	text := out.String()
-	for _, secret := range []string{"very-secret", "key-secret", "query-secret", "message-secret", "user:password@example.test", "sk-test-0123456789abcdefghijkl", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue"} {
+	for _, secret := range []string{"very-secret", "key-secret", "query-secret", "message-secret", "url-code-secret", "url-signature-secret", "websocket-ticket-secret", "cookie-secret", "fake-private-material", "user:password@example.test", "sk-test-0123456789abcdefghijkl", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.signaturepayloadvalue"} {
 		if strings.Contains(text, secret) {
 			t.Fatalf("evidence leaked %q: %s", secret, text)
 		}
