@@ -15,6 +15,8 @@ DATA=/var/lib/server-panel
 ENV_FILE=/etc/server-panel.env
 STATIC_RUNTIME_ENV=/etc/server-panel-release.env
 PANEL_BIN=${PANEL_BIN:-./server-panel}
+PANEL_SERVICE_UNIT=${PANEL_SERVICE_UNIT:-./deploy/systemd/server-panel.service}
+PANEL_SERVICE_UNIT_PATH=${PANEL_SERVICE_UNIT_PATH:-/etc/systemd/system/server-panel.service}
 AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
 DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
 DOCKER_BROKER_UNIT=${DOCKER_BROKER_UNIT:-./deploy/systemd/server-panel-docker-broker.service}
@@ -78,6 +80,11 @@ case "$RELEASE" in (*[!A-Za-z0-9._-]*|'') echo "invalid release name" >&2; exit 
 # guest Docker broker installer). Keep the immutable code tree outside the
 # service account's write boundary. Persistent state belongs under DATA, not
 # under BASE. Refuse symlinked roots so this hardening cannot be redirected.
+[ "${PANEL_SERVICE_UNIT_PATH#/}" != "$PANEL_SERVICE_UNIT_PATH" ] || { echo "Panel service unit path must be absolute" >&2; exit 1; }
+[ ! -L "$PANEL_SERVICE_UNIT_PATH" ] || { echo "Panel service unit path must not be a symlink" >&2; exit 1; }
+if [ -e "$PANEL_SERVICE_UNIT_PATH" ]; then
+  [ -f "$PANEL_SERVICE_UNIT_PATH" ] || { echo "Panel service unit path must be a regular file" >&2; exit 1; }
+fi
 for release_root in "$BASE" "$BASE/releases" "$RELEASES_DIR"; do
   [ ! -L "$release_root" ] || { echo "release root must not be a symlink: $release_root" >&2; exit 1; }
 done
@@ -92,6 +99,7 @@ chmod 755 "$BASE" "$BASE/releases" "$RELEASES_DIR"
 [ -f "$POSTGRES_SCHEMA" ] || { echo "candidate PostgreSQL schema missing: $POSTGRES_SCHEMA" >&2; exit 1; }
 [ -x "$VM_EXECUTOR_BIN" ] || { echo "candidate VM executor binary missing" >&2; exit 1; }
 [ -x "$PANEL_MIGRATE_BIN" ] || { echo "candidate PostgreSQL migrator binary missing" >&2; exit 1; }
+[ -f "$PANEL_SERVICE_UNIT" ] || { echo "candidate Panel service unit missing: $PANEL_SERVICE_UNIT" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_UNIT" ] || { echo "candidate VM executor unit missing" >&2; exit 1; }
 [ -f "$VM_EXECUTOR_INSTALLER" ] || { echo "candidate VM executor installer missing" >&2; exit 1; }
 [ -f "$VM_NAT_CONFIG" ] || { echo "candidate VM NAT helper missing" >&2; exit 1; }
@@ -138,6 +146,14 @@ react_build_commit=$(sed -n 's/.*"buildCommit":[[:space:]]*"\([^"]*\)".*/\1/p' "
 [ "$react_build_commit" = "$CANDIDATE_COMMIT" ] || { echo "candidate React asset commit does not match selected Release" >&2; exit 1; }
 
 PREV_LINK=$(readlink -f "$BASE/current" 2>/dev/null || true)
+PANEL_WAS_ACTIVE=0
+if systemctl is-active --quiet server-panel.service; then
+  PANEL_WAS_ACTIVE=1
+fi
+PANEL_SERVICE_UNIT_WAS_PRESENT=0
+if [ -f "$PANEL_SERVICE_UNIT_PATH" ]; then
+  PANEL_SERVICE_UNIT_WAS_PRESENT=1
+fi
 AGENT_WAS_ACTIVE=0
 if systemctl is-active --quiet "$AGENT_SERVICE"; then
   AGENT_WAS_ACTIVE=1
@@ -181,6 +197,9 @@ echo "== upgrade to ${RELEASE} (prev: ${PREV_LINK:-none}) =="
 # --- 1. backup previous release pointer + database -------------------------
 install -d -m 750 "$BACKUP_DIR"
 [ -n "$PREV_LINK" ] && echo "$PREV_LINK" > "$BACKUP_DIR/previous-release"
+if [ "$PANEL_SERVICE_UNIT_WAS_PRESENT" = 1 ]; then
+  cp -p "$PANEL_SERVICE_UNIT_PATH" "$BACKUP_DIR/server-panel.service"
+fi
 if [ -f "$DATA/data/v4-panel.db" ]; then
   cp -p "$DATA/data/v4-panel.db" "$BACKUP_DIR/v4-panel.db"
 fi
@@ -296,9 +315,14 @@ rollback_release() {
   fi
   if [ -f "$BACKUP_DIR/server-panel-vm-executor.service" ]; then
     install -o root -g root -m 644 "$BACKUP_DIR/server-panel-vm-executor.service" "$VM_EXECUTOR_UNIT_PATH"
-    systemctl daemon-reload || true
   fi
-  systemctl start server-panel.service || true
+  if [ "$PANEL_SERVICE_UNIT_WAS_PRESENT" = 1 ]; then
+    install -o root -g root -m 644 "$BACKUP_DIR/server-panel.service" "$PANEL_SERVICE_UNIT_PATH"
+  fi
+  systemctl daemon-reload || true
+  if [ "$PANEL_WAS_ACTIVE" = 1 ]; then
+    systemctl start server-panel.service || true
+  fi
   if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
     systemctl restart "$VM_EXECUTOR_SERVICE" || true
   fi
@@ -420,6 +444,8 @@ if systemctl is-active --quiet server-panel.service; then
   rollback_release || true
   exit 1
 fi
+install -o root -g root -m 644 "$PANEL_SERVICE_UNIT" "$PANEL_SERVICE_UNIT_PATH"
+systemctl daemon-reload
 DB_MIGRATION_ATTEMPTED=1
 if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --schema "$REL_DIR/internal/migration/postgres_schema.sql"; then
   echo "PostgreSQL schema migration failed - rolling back" >&2
