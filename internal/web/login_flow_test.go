@@ -203,4 +203,7 @@ func TestNginxLoginRateLimitRemainsConfigured(t *testing.T) {
 			t.Errorf("Nginx login failure protection missing %q", expected)
 		}
 	}
+	if strings.Count(string(config), "proxy_set_header X-Forwarded-For $remote_addr;") != 3 || strings.Contains(string(config), "$proxy_add_x_forwarded_for") {
+		t.Fatal("Nginx must replace caller-supplied forwarded-for values with the observed client address")
+	}
 }
