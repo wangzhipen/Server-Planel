@@ -102,8 +102,15 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 		if len(s.config.RelayEndpoints) > 0 && relayCredentialNeedsRefresh(s.config.RelayCredential, time.Now().UTC()) {
 			if err := s.refreshRelayCredential(ctx); err != nil {
 				s.lastError.Store(string(remoteCode(err)))
-				s.status.Store(TunnelAuthenticationFail)
-				return err
+				if isAuthenticationError(err) {
+					s.status.Store(TunnelAuthenticationFail)
+				} else {
+					s.status.Store(TunnelBackoff)
+				}
+				if waitErr := waitTunnelBackoff(ctx, &delay); waitErr != nil {
+					return waitErr
+				}
+				continue
 			}
 			s.lastError.Store("relay credential refreshed")
 		}
@@ -130,18 +137,25 @@ func (s *TunnelSupervisor) run(ctx context.Context) error {
 		} else {
 			s.status.Store(TunnelBackoff)
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(backoffDelay(delay)):
-		}
-		if delay < 30*time.Second {
-			delay *= 2
-			if delay > 30*time.Second {
-				delay = 30 * time.Second
-			}
+		if waitErr := waitTunnelBackoff(ctx, &delay); waitErr != nil {
+			return waitErr
 		}
 	}
+}
+
+func waitTunnelBackoff(ctx context.Context, delay *time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(backoffDelay(*delay)):
+	}
+	if *delay < 30*time.Second {
+		*delay *= 2
+		if *delay > 30*time.Second {
+			*delay = 30 * time.Second
+		}
+	}
+	return nil
 }
 
 func relayCredentialNeedsRefresh(value string, now time.Time) bool {

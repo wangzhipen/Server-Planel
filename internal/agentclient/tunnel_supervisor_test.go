@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +38,47 @@ func TestRelayCredentialNeedsRefreshNearExpiry(t *testing.T) {
 	farPayload := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"v":1,"exp":%d}`, now.Add(5*time.Minute).Add(time.Second).Unix())))
 	if relayCredentialNeedsRefresh(farPayload+".signature", now) {
 		t.Fatal("long-lived credential was refreshed prematurely")
+	}
+}
+
+func TestTunnelSupervisorRetriesRelayCredentialRefreshAfterPanelRecovery(t *testing.T) {
+	var attempts atomic.Int32
+	refreshed := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/agent/v8/relay-credential" {
+			http.NotFound(writer, request)
+			return
+		}
+		if attempts.Add(1) == 1 {
+			http.Error(writer, "temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"success":true,"relayCredential":"refreshed-credential"}`))
+		select {
+		case <-refreshed:
+		default:
+			close(refreshed)
+		}
+	}))
+	defer server.Close()
+
+	expired := base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"v":1,"exp":%d}`, time.Now().Add(-time.Minute).Unix()))) + ".signature"
+	config := Config{
+		PanelURL: server.URL, AgentID: "agent-1", HostID: "host-1", Credential: "panel-credential", AgentVersion: "v8",
+		RelayEndpoints: []string{"https://127.0.0.1"}, RelayCredential: expired, RelayOnly: true,
+		Identity: &protocol.Identity{MachineID: "machine-1"},
+	}
+	supervisor := NewTunnelSupervisor(config, nil)
+	supervisor.Start(context.Background())
+	defer supervisor.Stop()
+	select {
+	case <-refreshed:
+		if got := attempts.Load(); got < 2 {
+			t.Fatalf("refresh attempts = %d, want at least 2", got)
+		}
+	case <-time.After(4 * time.Second):
+		t.Fatalf("relay credential refresh did not recover after transient 503; attempts = %d", attempts.Load())
 	}
 }
 

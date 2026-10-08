@@ -9,6 +9,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
 )
 
 func TestFixedSoftwareCommandRejectsShellInput(t *testing.T) {
@@ -70,6 +71,20 @@ func TestSoftwareInventoryUsesOnlyCatalogQueries(t *testing.T) {
 	debianInventory := softwareInventoryScript(softwareInventoryPackages["git"])
 	if !strings.Contains(debianInventory, "${db:Status-Abbrev}") || !strings.Contains(debianInventory, `case "${status#?}" in i*`) {
 		t.Fatalf("Debian Agent inventory must distinguish installed state from retained config files: %s", debianInventory)
+	}
+}
+
+func TestAgentLinuxInventoryAcceptsEveryRunnableCatalogItem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Linux Agent inventory uses package-manager candidates")
+	}
+	for _, item := range software.ListCatalog() {
+		if item.ID == "panel-docker-broker" {
+			continue // Direct SSH-only broker installation.
+		}
+		if _, _, err := fixedSoftwareInventoryCommand(protocol.SoftwareRequest{Operation: "inventory", Software: item.ID, Version: "system"}); err != nil {
+			t.Errorf("catalog item %q cannot be inventoried by Agent: %v", item.ID, err)
+		}
 	}
 }
 

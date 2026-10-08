@@ -36,7 +36,7 @@ func helperBinaryPath() string {
 }
 
 var softwareCatalogIDs = map[string]struct{}{
-	"apache": {}, "openresty": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {},
+	"apache": {}, "openresty": {}, "php": {}, "java": {}, "python": {}, "nodejs": {}, "nginx": {}, "tomcat": {}, "mysql": {}, "mariadb": {}, "postgresql": {}, "mongodb": {}, "redis": {}, "memcached": {}, "rabbitmq": {}, "kafka": {}, "zookeeper": {}, "elasticsearch": {}, "docker": {}, "go": {}, "bun": {}, "git": {}, "docker-compose": {}, "supervisor": {}, "pm2": {}, "node-exporter": {}, "prometheus": {}, "grafana": {}, "acl": {},
 }
 
 func (o *Operations) enqueueSoftware(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -198,6 +198,7 @@ type softwareInventoryPackageSet struct {
 // families use different package names for the same product, especially Java,
 // Apache, MySQL/MariaDB, and Docker.
 var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
+	"acl":            {Debian: []string{"acl"}, RPM: []string{"acl"}, Alpine: []string{"acl"}},
 	"apache":         {Debian: []string{"apache2"}, RPM: []string{"httpd"}, Alpine: []string{"apache2"}},
 	"openresty":      {Debian: []string{"openresty"}, RPM: []string{"openresty"}, Alpine: []string{"openresty"}},
 	"php":            {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
