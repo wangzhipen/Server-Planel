@@ -19,3 +19,23 @@ func TestSelectNamedReadOnlyToolBoundsProviderSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestForcedReadOnlyToolChoiceRequiresExplicitSingleReadOnlyTool(t *testing.T) {
+	host := MCPTool{Name: "host.info", ReadOnly: true}
+	input := ChatRequest{Messages: []ChatMessage{{Role: "user", Content: "必须调用 host.info 查询 web01"}}}
+	if got := forcedReadOnlyToolChoice(input, []MCPTool{host}); got != "host.info" {
+		t.Fatalf("forced choice = %q", got)
+	}
+	for _, tc := range []struct {
+		input ChatRequest
+		tools []MCPTool
+	}{
+		{ChatRequest{Messages: []ChatMessage{{Role: "user", Content: "查询 web01"}}}, []MCPTool{host}},
+		{input, []MCPTool{host, {Name: "monitor.current", ReadOnly: true}}},
+		{ChatRequest{Messages: []ChatMessage{{Role: "user", Content: "必须调用 service.restart"}}}, []MCPTool{{Name: "service.restart", ReadOnly: false}}},
+	} {
+		if got := forcedReadOnlyToolChoice(tc.input, tc.tools); got != "" {
+			t.Fatalf("unexpected forced choice = %q", got)
+		}
+	}
+}

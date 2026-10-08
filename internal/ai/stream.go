@@ -370,6 +370,22 @@ func selectNamedReadOnlyTool(input ChatRequest, tools []MCPTool) []MCPTool {
 	return []MCPTool{*named}
 }
 
+// A provider that advertises tool support may still answer in text when the
+// selection is left on auto. Only an explicit user request for the sole
+// available read-only tool may force a function call. Mutating tools and
+// ordinary chat retain the normal model-driven selection and confirmation.
+func forcedReadOnlyToolChoice(input ChatRequest, tools []MCPTool) string {
+	if len(tools) != 1 || !tools[0].ReadOnly || len(input.Messages) == 0 {
+		return ""
+	}
+	name := strings.ToLower(tools[0].Name)
+	prompt := strings.ToLower(input.Messages[len(input.Messages)-1].Content)
+	if strings.Contains(prompt, "必须调用 "+name) || strings.Contains(prompt, "must call "+name) {
+		return tools[0].Name
+	}
+	return ""
+}
+
 func (s *Service) validateConversationHost(ctx context.Context, userID, conversationID, hostID string) error {
 	conversation, err := s.GetConversation(ctx, userID, conversationID)
 	if err != nil {
@@ -533,6 +549,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return err
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
+		if name := forcedReadOnlyToolChoice(input, tools); name != "" && round == 0 {
+			payload["tool_choice"] = map[string]any{"type": "function", "function": map[string]string{"name": name}}
+		}
 		applySamplingPayload(payload, model)
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
