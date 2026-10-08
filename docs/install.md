@@ -57,6 +57,23 @@ The script enrolls with a one-time token (read from stdin, not persisted) or
 updates the panel URL for an already-enrolled agent. It installs
 `linux-agent.service` (boot start + auto-restart).
 
+To rotate an existing host's Agent credential after an administrator issues a
+host-scoped enrollment token, stop that Agent service and pass the token to the
+existing Agent binary over standard input:
+
+```sh
+sudo systemctl stop linux-agent.service
+sudo /usr/local/bin/server-panel-agent re-enroll \
+  --config /etc/server-panel-agent/config.json --token-stdin
+sudo systemctl start linux-agent.service
+```
+
+The command requires an existing registered config, preserves its Host ID,
+Agent ID, Relay/TLS/proxy settings and allowed file roots, and stores only the
+new server-issued credentials. The token is never accepted as a command-line
+argument or written to the Agent config. If the service cannot be stopped,
+leave it stopped and resolve the service issue before re-enrollment.
+
 ## Windows agent
 
 Run an elevated PowerShell and use

@@ -1,12 +1,77 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"encoding/pem"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
 )
+
+func TestReEnrollPreservesAgentIdentityAndTransportPolicy(t *testing.T) {
+	previousVersion := version
+	version = "test-re-enroll"
+	t.Cleanup(func() { version = previousVersion })
+
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost || request.URL.Path != "/agent/v8/register" {
+			t.Errorf("unexpected registration request: %s %s", request.Method, request.URL.Path)
+		}
+		var payload struct {
+			Envelope struct {
+				AgentID string `json:"agentId"`
+				HostID  string `json:"hostId"`
+			} `json:"envelope"`
+			RegistrationToken string `json:"registrationToken"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode registration request: %v", err)
+		}
+		if payload.Envelope.AgentID != "agent-existing" || payload.Envelope.HostID != "host-existing" || payload.RegistrationToken != "fresh-token" {
+			t.Errorf("re-enrollment identity/token mismatch: %+v", payload)
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"success":true,"agentId":"agent-existing","hostId":"host-existing","credential":"rotated-panel-credential","relayCredential":"rotated-relay-credential"}`))
+	}))
+	t.Cleanup(server.Close)
+
+	config := agentclient.Config{
+		PanelURL:        server.URL,
+		AgentID:         "agent-existing",
+		HostID:          "host-existing",
+		Credential:      "expired-panel-credential",
+		AgentVersion:    "old-version",
+		AllowedRoots:    []string{"/tmp/acceptance"},
+		RelayEndpoints:  []string{"https://relay.example.test"},
+		RelayCredential: "old-relay-credential",
+		RelayOnly:       true,
+		ProxyURL:        "http://proxy.example.test:8080",
+		NoProxy:         []string{"localhost", "127.0.0.1"},
+		TrustedCAPEM:    string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})),
+	}
+	registered, err := reEnrollConfig(context.Background(), config, "fresh-token", "")
+	if err != nil {
+		t.Fatalf("re-enroll: %v", err)
+	}
+	if registered.AgentID != config.AgentID || registered.HostID != config.HostID {
+		t.Fatalf("stable identity changed: agent=%q host=%q", registered.AgentID, registered.HostID)
+	}
+	if registered.Credential != "rotated-panel-credential" || registered.RelayCredential != "rotated-relay-credential" {
+		t.Fatal("registration credentials were not rotated")
+	}
+	if registered.AgentVersion != "test-re-enroll" || !registered.RelayOnly || registered.ProxyURL != config.ProxyURL || registered.TrustedCAPEM != config.TrustedCAPEM {
+		t.Fatalf("transport policy was not preserved: %+v", registered)
+	}
+	if len(registered.AllowedRoots) != 1 || registered.AllowedRoots[0] != config.AllowedRoots[0] || len(registered.RelayEndpoints) != 1 || registered.RelayEndpoints[0] != config.RelayEndpoints[0] || len(registered.NoProxy) != len(config.NoProxy) || registered.NoProxy[0] != config.NoProxy[0] || registered.NoProxy[1] != config.NoProxy[1] {
+		t.Fatalf("Agent configuration fields were not preserved: %+v", registered)
+	}
+}
 
 func TestLoadConfigAcceptsUTF8BOM(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")

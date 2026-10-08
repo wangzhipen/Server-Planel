@@ -31,6 +31,8 @@ func main() {
 	switch os.Args[1] {
 	case "register":
 		register(os.Args[2:])
+	case "re-enroll":
+		reEnroll(os.Args[2:])
 	case "update-panel-url":
 		updatePanelURL(os.Args[2:])
 	case "run":
@@ -57,7 +59,7 @@ func main() {
 	}
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|update-panel-url|run|inventory|software-helper|operation-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|re-enroll|update-panel-url|run|inventory|software-helper|operation-helper|setup-privileged-software|version")
 }
 
 func printInventory() {
@@ -100,6 +102,74 @@ func register(args []string) {
 		log.Fatal("save credential: ", err)
 	}
 	log.Printf("registered agent %s for host %s", registered.AgentID, registered.HostID)
+}
+
+// reEnroll rotates the Panel-issued Agent credential without discarding the
+// existing host identity or transport policy (Relay endpoints, TLS trust,
+// restricted file roots, and proxy settings).
+func reEnroll(args []string) {
+	if err := runReEnroll(args); err != nil {
+		log.Fatal("Agent re-enrollment failed: ", err)
+	}
+}
+
+func runReEnroll(args []string) error {
+	flags := flag.NewFlagSet("re-enroll", flag.ExitOnError)
+	panel := flags.String("panel-url", "", "optional replacement HTTP or HTTPS Panel URL")
+	configPath := flags.String("config", defaultConfigPath(), "existing registered config path")
+	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
+	flags.Parse(args)
+	if !*tokenStdin {
+		return errors.New("registration token must be supplied through standard input; use --token-stdin")
+	}
+	config, err := loadConfig(*configPath)
+	if err != nil {
+		return fmt.Errorf("load existing Agent config: %w", err)
+	}
+	tokenBytes, err := readSecret()
+	if err != nil {
+		return fmt.Errorf("read registration token: %w", err)
+	}
+	defer func() {
+		for i := range tokenBytes {
+			tokenBytes[i] = 0
+		}
+	}()
+	registered, err := reEnrollConfig(context.Background(), config, string(tokenBytes), *panel)
+	if err != nil {
+		return err
+	}
+	if err = saveConfig(*configPath, registered); err != nil {
+		return fmt.Errorf("save re-enrolled Agent config: %w", err)
+	}
+	log.Printf("re-enrolled agent %s for host %s", registered.AgentID, registered.HostID)
+	return nil
+}
+
+func reEnrollConfig(ctx context.Context, config agentclient.Config, token, panelURL string) (agentclient.Config, error) {
+	if err := config.ValidateRegistered(); err != nil {
+		return agentclient.Config{}, fmt.Errorf("existing Agent config is incomplete: %w", err)
+	}
+	if strings.TrimSpace(panelURL) != "" {
+		config.PanelURL = strings.TrimSpace(panelURL)
+	}
+	if err := config.ValidateRegistered(); err != nil {
+		return agentclient.Config{}, err
+	}
+	previousAgentID, previousHostID := config.AgentID, config.HostID
+	config.AgentVersion = version
+	identity, err := agentclient.Identity()
+	if err != nil {
+		return agentclient.Config{}, err
+	}
+	registered, err := agentclient.Register(ctx, config, token, identity)
+	if err != nil {
+		return agentclient.Config{}, err
+	}
+	if registered.AgentID != previousAgentID || registered.HostID != previousHostID {
+		return agentclient.Config{}, errors.New("re-enrollment returned a different Agent or Host identity")
+	}
+	return registered, nil
 }
 
 // updatePanelURL migrates an existing enrolled Agent to the HTTP-only Panel
