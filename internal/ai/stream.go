@@ -253,6 +253,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	useMCP := requiresMCPTool(input, toolsForContext)
 	contextTools := []MCPTool(nil)
 	if useMCP {
+		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
 		contextTools = toolsForContext
 	}
 	builder := AIContextBuilder{Memory: s.memory, Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
@@ -335,6 +336,38 @@ func requiresMCPTool(input ChatRequest, tools []MCPTool) bool {
 		}
 	}
 	return false
+}
+
+// A request that explicitly names one available read-only tool only needs
+// that tool's schema. Sending the entire host tool catalog to a provider can
+// exceed gateway limits and makes the intended tool ambiguous. Mutating tools
+// retain the full confirmation-gated path.
+func selectNamedReadOnlyTool(input ChatRequest, tools []MCPTool) []MCPTool {
+	if len(input.Messages) == 0 {
+		return tools
+	}
+	prompt := strings.ToLower(input.Messages[len(input.Messages)-1].Content)
+	var named *MCPTool
+	for i := range tools {
+		name := strings.ToLower(tools[i].Name)
+		if !strings.Contains(prompt, name) {
+			continue
+		}
+		if !tools[i].ReadOnly {
+			return tools
+		}
+		if !strings.Contains(prompt, "必须调用 "+name) && !strings.Contains(prompt, "must call "+name) {
+			return tools
+		}
+		if named != nil {
+			return tools
+		}
+		named = &tools[i]
+	}
+	if named == nil {
+		return tools
+	}
+	return []MCPTool{*named}
 }
 
 func (s *Service) validateConversationHost(ctx context.Context, userID, conversationID, hostID string) error {

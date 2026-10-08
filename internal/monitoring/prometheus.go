@@ -224,14 +224,12 @@ func (c *PrometheusClient) Targets(ctx context.Context) ([]PrometheusTarget, err
 		return nil, err
 	}
 	var response struct {
-		Data struct {
-			Active []PrometheusTarget `json:"active"`
-		} `json:"data"`
+		ActiveTargets []PrometheusTarget `json:"activeTargets"`
 	}
 	if err := json.Unmarshal(payload, &response); err != nil {
 		return nil, fmt.Errorf("decode Prometheus targets: %w", err)
 	}
-	return response.Data.Active, nil
+	return response.ActiveTargets, nil
 }
 
 func fixedQuery(metric MetricName, hostID string) (string, error) {

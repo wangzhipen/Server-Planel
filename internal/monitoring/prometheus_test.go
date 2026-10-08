@@ -84,3 +84,22 @@ func TestPrometheusRangeTreatsEmptyResultAsNoData(t *testing.T) {
 		t.Fatalf("empty range = %#v, err=%v", result, err)
 	}
 }
+
+func TestPrometheusTargetsReadsActiveTargetsFromUnwrappedData(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/targets" || r.URL.Query().Get("state") != "active" {
+			t.Errorf("unexpected target request: %s", r.URL.String())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","data":{"activeTargets":[{"health":"up","scrapeUrl":"http://127.0.0.1:3000/metrics","labels":{"job":"server-panel"}}]}}`))
+	}))
+	defer server.Close()
+	client, err := NewPrometheusClient(server.URL, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, err := client.Targets(context.Background())
+	if err != nil || len(targets) != 1 || targets[0].Health != "up" || targets[0].Labels["job"] != "server-panel" {
+		t.Fatalf("targets = %#v, err=%v", targets, err)
+	}
+}
