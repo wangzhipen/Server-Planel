@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Activity,
+  Copy,
   Cpu,
   HardDrive,
   KeyRound,
@@ -55,6 +56,11 @@ function requireSuccess<T extends { success: boolean }>(
   return response;
 }
 
+type AgentEnrollmentDisplay = Pick<
+  Awaited<ReturnType<typeof v8Api.issueHostAgentEnrollmentToken>>,
+  "agentId" | "hostId" | "registrationToken" | "expiresInSeconds" | "panelBaseURL" | "agentEndpoint"
+>;
+
 function statusVariant(status?: string) {
   if (status === "online" || status === "active" || status === "running")
     return "success" as const;
@@ -79,9 +85,19 @@ export function HostsPage({
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
-  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | null>(null);
+  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | "agent-enrollment" | null>(null);
   const [showCredentialForm, setShowCredentialForm] = useState(false);
   const [credentialDraft, setCredentialDraft] = useState({ username: "", password: "", privateKey: "" });
+  const [pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId] = useState<string | null>(null);
+  const [agentEnrollment, setAgentEnrollment] = useState<AgentEnrollmentDisplay | null>(null);
+  const [agentEnrollmentError, setAgentEnrollmentError] = useState<string | null>(null);
+  const [showAgentEnrollmentToken, setShowAgentEnrollmentToken] = useState(false);
+  const session = useV8Query(
+    (signal) => v8Api.getCurrentSession({ signal }),
+    [],
+    { passSignal: true, dedupKey: "session" },
+  );
+  const isAdmin = session.data?.user?.role === "admin";
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -296,6 +312,51 @@ export function HostsPage({
       toast(t("hosts.testFailed"), errorMessage(error, t));
     } finally {
       setTesting(null);
+    }
+  }
+
+  async function issueAgentEnrollmentToken() {
+    const hostId = pendingAgentEnrollmentHostId;
+    const host = hosts.data?.hosts.find((item) => item.id === hostId);
+    if (!hostId || !host || host.connectionMode !== "agent" || !host.enabled || !isAdmin || hostActionBusy) return;
+    setHostActionBusy("agent-enrollment");
+    setAgentEnrollmentError(null);
+    try {
+      const response = requireSuccess(
+        await v8Api.issueHostAgentEnrollmentToken(hostId),
+        t("hosts.agentEnrollmentFailed"),
+      );
+      if (response.hostId !== hostId || !response.agentId || !response.registrationToken) {
+        throw new Error(t("hosts.agentEnrollmentFailed"));
+      }
+      // Keep only the one-time fields needed by this dialog. In particular,
+      // the response's installCommand embeds the token and is never retained.
+      setAgentEnrollment({
+        agentId: response.agentId,
+        hostId: response.hostId,
+        registrationToken: response.registrationToken,
+        expiresInSeconds: response.expiresInSeconds,
+        panelBaseURL: response.panelBaseURL,
+        agentEndpoint: response.agentEndpoint,
+      });
+      setShowAgentEnrollmentToken(false);
+      hosts.reload();
+    } catch (error) {
+      const message = errorMessage(error, t);
+      setAgentEnrollmentError(message);
+      toast(t("hosts.agentEnrollmentFailed"), message);
+    } finally {
+      setHostActionBusy(null);
+    }
+  }
+
+  async function copyAgentEnrollmentToken() {
+    if (!agentEnrollment?.registrationToken) return;
+    try {
+      await navigator.clipboard.writeText(agentEnrollment.registrationToken);
+      toast(t("hosts.agentEnrollmentCopied"));
+    } catch {
+      toast(t("hosts.agentEnrollmentCopyFailed"));
     }
   }
 
@@ -537,6 +598,21 @@ export function HostsPage({
                     <Pencil className="h-4 w-4" />
                     {t("core.edit")}
                   </Button>
+                  {isAdmin && host.connectionMode === "agent" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={hostActionBusy !== null || !host.enabled}
+                      onClick={() => {
+                        setAgentEnrollment(null);
+                        setAgentEnrollmentError(null);
+                        setPendingAgentEnrollmentHostId(host.id);
+                      }}
+                    >
+                      <KeyRound className="h-4 w-4" />
+                      {t("hosts.reenrollAgent")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -642,6 +718,94 @@ export function HostsPage({
               {t("core.delete")}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(pendingAgentEnrollmentHostId)}
+        onOpenChange={(open) => {
+          if (!open && hostActionBusy !== "agent-enrollment") {
+            setPendingAgentEnrollmentHostId(null);
+            setAgentEnrollment(null);
+            setAgentEnrollmentError(null);
+            setShowAgentEnrollmentToken(false);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {agentEnrollment ? t("hosts.agentEnrollmentIssued") : t("hosts.reenrollAgent")}
+            </DialogTitle>
+            <DialogDescription>
+              {agentEnrollment
+                ? t("hosts.agentEnrollmentIssuedHint", {
+                    minutes: Math.ceil(agentEnrollment.expiresInSeconds / 60),
+                  })
+                : t("hosts.agentEnrollmentConfirm", {
+                    name: hosts.data?.hosts.find((host) => host.id === pendingAgentEnrollmentHostId)?.name || pendingAgentEnrollmentHostId || "",
+                  })}
+            </DialogDescription>
+          </DialogHeader>
+          {agentEnrollment ? (
+            <div className="space-y-3">
+              <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+                {t("hosts.agentEnrollmentOneTime")}
+              </p>
+              <div className="space-y-1">
+                <label htmlFor="host-agent-enrollment-token" className="text-xs font-medium">
+                  {t("hosts.agentEnrollmentToken")}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="host-agent-enrollment-token"
+                    type={showAgentEnrollmentToken ? "text" : "password"}
+                    autoComplete="off"
+                    readOnly
+                    value={agentEnrollment.registrationToken}
+                    onFocus={(event) => event.currentTarget.select()}
+                    className="h-10 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-xs"
+                  />
+                  <Button type="button" variant="outline" onClick={() => setShowAgentEnrollmentToken((value) => !value)}>
+                    {showAgentEnrollmentToken ? t("hosts.hideAgentEnrollmentToken") : t("hosts.showAgentEnrollmentToken")}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => void copyAgentEnrollmentToken()}>
+                    <Copy className="h-4 w-4" />
+                    {t("hosts.copyAgentEnrollmentToken")}
+                  </Button>
+                </div>
+              </div>
+              <div className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs sm:grid-cols-2">
+                <p><span className="text-muted-foreground">{t("hosts.agentId")}: </span><span className="font-mono break-all">{agentEnrollment.agentId}</span></p>
+                <p><span className="text-muted-foreground">Host ID: </span><span className="font-mono break-all">{agentEnrollment.hostId}</span></p>
+                <p className="sm:col-span-2"><span className="text-muted-foreground">{t("hosts.agentPanelURL")}: </span><span className="break-all">{agentEnrollment.panelBaseURL}</span></p>
+                <p className="sm:col-span-2"><span className="text-muted-foreground">{t("hosts.agentEndpoint")}: </span><span className="break-all">{agentEnrollment.agentEndpoint}</span></p>
+              </div>
+              <div className="flex justify-end">
+                <Button type="button" onClick={() => {
+                  setPendingAgentEnrollmentHostId(null);
+                  setAgentEnrollment(null);
+                  setAgentEnrollmentError(null);
+                  setShowAgentEnrollmentToken(false);
+                }}>{t("common.close")}</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+                {t("hosts.agentEnrollmentCredentialImpact")}
+              </p>
+              {agentEnrollmentError && <p role="alert" className="text-sm text-destructive">{agentEnrollmentError}</p>}
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" disabled={hostActionBusy === "agent-enrollment"} onClick={() => setPendingAgentEnrollmentHostId(null)}>
+                  {t("common.cancel")}
+                </Button>
+                <Button type="button" disabled={!isAdmin || hostActionBusy !== null} onClick={() => void issueAgentEnrollmentToken()}>
+                  {hostActionBusy === "agent-enrollment" && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {t("hosts.issueAgentEnrollmentToken")}
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>
