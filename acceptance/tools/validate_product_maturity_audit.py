@@ -49,7 +49,7 @@ def validate(root):
   s=p.read_text(encoding='utf-8-sig');scanned.append(str(p.relative_to(root)))
   for rule,pattern in patterns.items():
    if re.search(pattern,s):errors.append('Possible secret in '+str(p.relative_to(root))+' ('+rule+')')
- return {'scope':'offline audit artifact integrity only; no production business or visual test', 'passed':not errors,'errors':errors,'modules':len(set(r['模块'] for r in rows)),'subfeatures':len(rows),'pinnedCommit':identity['commit'],'textFilesScanned':len(scanned),'checks':['required fields/states/unique IDs','summary consistency','binary/frontend recorded identity consistency','pinned source provenance','report file references','historical screenshot hashes','likely secret value patterns'],'notExecuted':['production business operations','current production visuals','Go/React runtime gates (no runtime code changed)']}
+ return {'scope':'offline audit artifact integrity only; no production business or visual test', 'passed':not errors,'errors':errors,'modules':len(set(r['模块'] for r in rows)),'subfeatures':len(rows),'pinnedCommit':identity['commit'],'textFilesScanned':len(scanned),'checks':['required fields/states/unique IDs','summary consistency','binary/frontend recorded identity consistency','pinned source provenance','report file references','historical screenshot hashes','likely secret value patterns'],'notExecuted':['production business operations','current production visuals','Go/React runtime gates (not executed by this artifact validator)']}
 
 def main():
  parser=argparse.ArgumentParser();parser.add_argument('--root',type=Path,default=Path.cwd());parser.add_argument('--output',type=Path);args=parser.parse_args()

@@ -1,0 +1,143 @@
+{
+  "environment": "PRODUCTION_API_WS, not visual acceptance",
+  "startedUtc": "2026-10-09T18:36:11Z",
+  "checks": [
+    {
+      "name": "formal account password login and administrator identity",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "wrong password rejected; username retained and password absent",
+      "result": "PASS_REAL",
+      "httpStatus": 401
+    },
+    {
+      "name": "logout invalidation and normal password relogin",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "64KiB upload chunks, finalize checksum and real target readback",
+      "result": "PASS_REAL",
+      "bytes": 91200,
+      "sha256": "412e221ba0b7ffa27702b12e2e0f2f31ce553d95d00ccded6d606233a6a3a6a5"
+    },
+    {
+      "name": "text edit above old WS frame limit and readback",
+      "result": "PASS_REAL",
+      "bytes": 171000,
+      "sha256": "c48fae16a18995fa55436aeda2a27823041218283044294345d991c8564e249e"
+    },
+    {
+      "name": "download finalize and SHA256 consistency",
+      "result": "PASS_REAL",
+      "bytes": 171000,
+      "sha256": "c48fae16a18995fa55436aeda2a27823041218283044294345d991c8564e249e"
+    },
+    {
+      "name": "rename and persistent content",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "outside allowed root refused",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "only run-owned files and directory removed; listing verifies cleanup",
+      "result": "PASS_REAL"
+    }
+  ],
+  "protocolTimings": [
+    {
+      "action": "drives",
+      "responseMs": 219.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "mkdir",
+      "responseMs": 141.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "upload.begin",
+      "responseMs": 359.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "upload.chunk",
+      "responseMs": 672.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "upload.chunk",
+      "responseMs": 219.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "upload.finalize",
+      "responseMs": 172.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "read",
+      "responseMs": 1437.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "write",
+      "responseMs": 3235.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "read",
+      "responseMs": 1984.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "rename",
+      "responseMs": 187.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "read",
+      "responseMs": 2172.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "delete",
+      "responseMs": 297.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "delete",
+      "responseMs": 172.0,
+      "scope": "API/WS response, not visible UI feedback"
+    },
+    {
+      "action": "list",
+      "responseMs": 203.0,
+      "scope": "API/WS response, not visible UI feedback"
+    }
+  ],
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "cleanup": [
+    {
+      "path": "/tmp/server-panel-acceptance-prod-20261008/maturity-batch1-6de943ce2b1c/renamed.txt",
+      "result": "removed by product"
+    },
+    {
+      "path": "/tmp/server-panel-acceptance-prod-20261008/maturity-batch1-6de943ce2b1c",
+      "result": "removed by product"
+    }
+  ],
+  "runtime": {
+    "version": "v1.1.0-maturity-batch1-80ccc9b-prod-rc1",
+    "commit": "80ccc9b86b3d3d1cfc1bd71028dc852c766413df",
+    "schemaVersion": 27,
+    "agentProtocol": null
+  },
+  "connectionMode": "agent",
+  "fileSessionId": "xnDateZSFfo1bYXQGEs2aPRCvMg39KGA",
+  "result": "PASS_REAL_API_WS",
+  "remainingOwnedPaths": [],
+  "acceptanceAccountDisabled": true
+}

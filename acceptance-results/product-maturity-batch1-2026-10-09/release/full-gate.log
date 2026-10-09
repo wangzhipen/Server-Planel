@@ -1,0 +1,377 @@
+go test: PASS (326.78s, cache=normal)
+go vet: PASS (223.15s, cache=normal)
+release binaries (panel, agent, panelctl): PASS (150.96s, cache=normal)
+[frontend typecheck]
+
+> server-panel-v8-react@8.9.0 typecheck
+> tsc -b --pretty false
+
+frontend typecheck: PASS (10.04s, cache=normal)
+[frontend tests]
+
+> server-panel-v8-react@8.9.0 test
+> vitest run --run
+
+
+ RUN  v3.2.7 D:/1/qoder-v1.1-no-captcha-20261005/build/maturity-batch1-full-80ccc9b/frontend
+
+ ✓ src/lib/host-availability.test.ts (4 tests) 8ms
+ ✓ src/layouts/workbench-state.test.ts (5 tests) 6ms
+ ✓ src/lib/vm-power-request.test.ts (3 tests) 9ms
+ ✓ src/api/capabilities.test.ts (5 tests) 7ms
+ ✓ src/lib/observe-durable-task.test.ts (5 tests) 21ms
+ ✓ src/lib/runtime-invalidation.test.ts (4 tests) 7ms
+ ✓ src/lib/ai-retry.test.ts (2 tests) 6ms
+ ✓ src/lib/capability-labels.test.ts (2 tests) 9ms
+ ✓ src/app/routes.test.ts (7 tests) 10ms
+ ✓ src/stores/app-store.test.ts (6 tests) 6ms
+ ✓ src/api/terminal.test.ts (6 tests) 7ms
+ ✓ src/i18n/i18n.test.ts (5 tests) 9ms
+ ✓ src/lib/ai-stream-outcome.test.ts (5 tests) 5ms
+ ✓ src/components/tool-result.test.ts (3 tests) 7ms
+ ✓ src/components/ai-message.test.tsx (5 tests) 9ms
+ ✓ src/lib/event-refresh-scheduler.test.ts (2 tests) 10ms
+ ✓ src/api/runtime.test.ts (4 tests) 5ms
+ ✓ src/lib/remote-desktop-readiness.test.ts (3 tests) 5ms
+ ✓ src/i18n/i18n-completeness.test.ts (1 test) 230ms
+ ✓ src/lib/sse.test.ts (4 tests) 27ms
+ ✓ src/lib/file-experience.test.ts (3 tests) 7ms
+ ✓ src/hooks/use-async.test.ts (3 tests) 5ms
+ ✓ src/api/provider.test.ts (3 tests) 5ms
+ ✓ src/lib/host-capability.test.ts (3 tests) 5ms
+ ✓ src/lib/request-id.test.ts (3 tests) 6ms
+ ✓ src/pages/operations-pages.test.tsx (5 tests) 11ms
+ ✓ src/plugins/registry.test.ts (2 tests) 7ms
+ ✓ src/i18n/status.test.ts (2 tests) 6ms
+ ✓ src/lib/ai-submit.test.ts (3 tests) 5ms
+ ✓ src/api/software-catalog.test.ts (1 test) 10ms
+ ✓ src/lib/formatters.test.ts (2 tests) 48ms
+ ✓ src/lib/task-progress.test.ts (2 tests) 4ms
+ ✓ src/lib/notification-read-state.test.ts (1 test) 5ms
+ ✓ src/api/vmlab-console.test.ts (1 test) 5ms
+ ✓ src/pages/backup-artifact-route.test.ts (2 tests) 5ms
+ ✓ src/pages/diagnostic-page.test.ts (2 tests) 3ms
+ ✓ src/pages/provider-registry-page.test.ts (1 test) 5ms
+ ✓ src/pages/core-pages.test.ts (3 tests) 3ms
+
+ Test Files  38 passed (38)
+      Tests  123 passed (123)
+   Start at  01:59:27
+   Duration  7.76s (transform 6.30s, setup 0ms, collect 25.34s, tests 546ms, environment 9ms, prepare 27.04s)
+
+frontend tests: PASS (9.60s, cache=normal)
+[frontend build]
+
+> server-panel-v8-react@8.9.0 build
+> tsc -b && vite build --config vite.config.ts
+
+vite v6.4.3 building for production...
+transforming...
+✓ 2149 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                   0.47 kB │ gzip:   0.31 kB
+dist/assets/index2.css                            4.59 kB │ gzip:   1.72 kB
+dist/assets/index.css                            44.02 kB │ gzip:   8.83 kB
+dist/assets/chunks/network.js                     0.18 kB │ gzip:   0.15 kB
+dist/assets/chunks/request-id.js                  0.45 kB │ gzip:   0.31 kB
+dist/assets/chunks/addon-fit.js                   1.75 kB │ gzip:   0.79 kB
+dist/assets/chunks/terminal-page.js               8.38 kB │ gzip:   3.52 kB
+dist/assets/chunks/software-management-page.js   11.04 kB │ gzip:   3.64 kB
+dist/assets/chunks/compose-page.js               12.66 kB │ gzip:   4.20 kB
+dist/assets/chunks/database-management-page.js   13.40 kB │ gzip:   3.73 kB
+dist/assets/chunks/docker-page.js                19.32 kB │ gzip:   5.35 kB
+dist/assets/chunks/backup-center-page.js         28.46 kB │ gzip:   8.76 kB
+dist/assets/chunks/vmlab-page.js                 30.25 kB │ gzip:   7.46 kB
+dist/assets/chunks/operations-pages.js           31.57 kB │ gzip:   7.54 kB
+dist/assets/chunks/file-manager-page.js          34.36 kB │ gzip:  11.82 kB
+dist/assets/chunks/ai-assistant-page.js          35.91 kB │ gzip:  11.39 kB
+dist/assets/chunks/remote-desktop-page.js       200.80 kB │ gzip:  59.97 kB
+dist/assets/chunks/xterm.js                     289.20 kB │ gzip:  71.90 kB
+dist/assets/index.js                            861.52 kB │ gzip: 248.62 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 8.82s
+frontend build: PASS (11.65s, cache=normal)
+[panel build]
+
+> server-panel-v8-react@8.9.0 build:panel
+> node scripts/build-panel.mjs
+
+Panel assets copied to D:\1\qoder-v1.1-no-captcha-20261005\build\maturity-batch1-full-80ccc9b\web\static\react
+panel build: PASS (0.92s, cache=normal)
+[panel asset check]
+
+> server-panel-v8-react@8.9.0 assets:check
+> node scripts/check-panel-assets.mjs
+
+{
+  "root": "D:\\1\\qoder-v1.1-no-captcha-20261005\\build\\maturity-batch1-full-80ccc9b\\web\\static\\react",
+  "referenced": [
+    "chunks/addon-fit.js",
+    "chunks/ai-assistant-page.js",
+    "chunks/backup-center-page.js",
+    "chunks/compose-page.js",
+    "chunks/database-management-page.js",
+    "chunks/docker-page.js",
+    "chunks/file-manager-page.js",
+    "chunks/network.js",
+    "chunks/operations-pages.js",
+    "chunks/remote-desktop-page.js",
+    "chunks/request-id.js",
+    "chunks/software-management-page.js",
+    "chunks/terminal-page.js",
+    "chunks/vmlab-page.js",
+    "chunks/xterm.js",
+    "index.css",
+    "index.js",
+    "index2.css"
+  ],
+  "unreferenced": [],
+  "missing": []
+}
+panel asset check: PASS (0.92s, cache=normal)
+[contract generation] SKIP (contract inputs unchanged)
+[manifest generation]
+manifest generation: PASS (4.08s, cache=normal)
+[contract gate]
+contract gate: PASS 83925863f43a8914c01456c9bfcd4252145c14152ef243d3715c43c57647d81e
+contract gate: PASS (4.24s, cache=normal)
+[V8-only source gate]
+v8-only gate: PASS
+V8-only source gate: PASS (3.92s, cache=normal)
+[module AI readiness gate]
+[module-ai-readiness] descriptor completeness
+ok  	github.com/dapenginfo/server-panel-v4/internal/mcp	0.079s
+ok  	github.com/dapenginfo/server-panel-v4/internal/aireadiness	0.050s
+module AI readiness gate: PASS (code/descriptor gate; real fixture status remains runtime data)
+module AI readiness gate: PASS (26.37s, cache=normal)
+[AI memory security gate]
+AI memory security gate: PASS
+AI memory security gate: PASS (0.63s, cache=normal)
+[AI context budget gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/ai	0.185s
+AI context budget gate: PASS
+AI context budget gate: PASS (4.49s, cache=normal)
+[AI streaming contract gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/ai	0.184s
+ok  	github.com/dapenginfo/server-panel-v4/internal/api	0.054s [no tests to run]
+AI streaming contract gate: PASS
+AI streaming contract gate: PASS (134.23s, cache=normal)
+[AI Ops plan gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	0.071s
+AI Ops Plan Gate: PASS
+AI Ops plan gate: PASS (4.66s, cache=normal)
+[AI Ops confirmation gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	0.077s
+AI Ops Confirmation Gate: PASS
+AI Ops confirmation gate: PASS (4.40s, cache=normal)
+[AI Ops verification gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	0.076s
+AI Ops Verification Gate: PASS
+AI Ops verification gate: PASS (4.45s, cache=normal)
+[AI Ops safety gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	0.069s
+AI Ops Safety Gate: PASS
+AI Ops safety gate: PASS (4.61s, cache=normal)
+[SQLite runtime gate]
+sqlite runtime gate: PASS (production direct SQLite references=0; compatibility-only backup references=6; migration/fixture/test references excluded)
+SQLite runtime gate: PASS (0.74s, cache=normal)
+[bootstrap security gate]
+ok  	github.com/dapenginfo/server-panel-v4/internal/installer	(cached)
+bootstrap security gate: PASS
+bootstrap security gate: PASS (3.76s, cache=normal)
+[tunnel/relay security gate]
+[tunnel/relay tests]
+ok  	github.com/dapenginfo/server-panel-v4/internal/remote	0.377s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hostconnection	0.051s
+ok  	github.com/dapenginfo/server-panel-v4/internal/relay	0.301s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agentclient	5.080s
+privileged firewall marker is isolated to provision_windows.go
+runtime firewall/provisioning isolation: PASS
+tunnel/relay security gate: PASS (32.84s, cache=normal)
+[go test uncached]
+ok  	github.com/dapenginfo/server-panel-v4/acceptance/prodcheck	0.066s
+ok  	github.com/dapenginfo/server-panel-v4/cmd/agent	0.159s
+?   	github.com/dapenginfo/server-panel-v4/cmd/contractgate	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/contractgen	0.099s
+?   	github.com/dapenginfo/server-panel-v4/cmd/manifestgen	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel	0.040s
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel-acceptance	0.046s
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-admin	[no test files]
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-installer	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel-migrate	0.058s
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-prod-acceptance	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panelctl	1.307s
+?   	github.com/dapenginfo/server-panel-v4/cmd/relay	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/releasegate	0.169s
+?   	github.com/dapenginfo/server-panel-v4/cmd/v8onlygate	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/contracts	0.033s
+ok  	github.com/dapenginfo/server-panel-v4/deploy	0.036s
+ok  	github.com/dapenginfo/server-panel-v4/internal/acceptance	0.226s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agent	0.191s
+?   	github.com/dapenginfo/server-panel-v4/internal/agent/protocol	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/agentclient	5.204s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agentsession	0.039s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agenttunnel	0.237s
+ok  	github.com/dapenginfo/server-panel-v4/internal/ai	0.227s
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	0.067s
+ok  	github.com/dapenginfo/server-panel-v4/internal/aireadiness	0.048s
+ok  	github.com/dapenginfo/server-panel-v4/internal/alerts	0.328s
+ok  	github.com/dapenginfo/server-panel-v4/internal/api	0.536s
+?   	github.com/dapenginfo/server-panel-v4/internal/api/generated	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/appcenter	0.123s
+ok  	github.com/dapenginfo/server-panel-v4/internal/audit	0.184s
+ok  	github.com/dapenginfo/server-panel-v4/internal/auth	0.745s
+ok  	github.com/dapenginfo/server-panel-v4/internal/backup	0.251s
+ok  	github.com/dapenginfo/server-panel-v4/internal/backupcenter	1.608s
+?   	github.com/dapenginfo/server-panel-v4/internal/componentidentity	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/contract	0.035s
+?   	github.com/dapenginfo/server-panel-v4/internal/contracts	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/credentials	0.058s
+ok  	github.com/dapenginfo/server-panel-v4/internal/dashboard	0.052s
+ok  	github.com/dapenginfo/server-panel-v4/internal/database	0.047s
+ok  	github.com/dapenginfo/server-panel-v4/internal/deployment	0.337s
+ok  	github.com/dapenginfo/server-panel-v4/internal/diagnostics	0.176s
+ok  	github.com/dapenginfo/server-panel-v4/internal/directfile	0.202s
+ok  	github.com/dapenginfo/server-panel-v4/internal/docker	0.054s
+ok  	github.com/dapenginfo/server-panel-v4/internal/dockerbroker	0.090s
+ok  	github.com/dapenginfo/server-panel-v4/internal/feature	0.033s
+ok  	github.com/dapenginfo/server-panel-v4/internal/fileaccess	0.034s
+ok  	github.com/dapenginfo/server-panel-v4/internal/healthcheck	0.110s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hostconnection	0.047s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hostmeta	0.040s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hosts	0.055s
+ok  	github.com/dapenginfo/server-panel-v4/internal/installer	0.116s
+ok  	github.com/dapenginfo/server-panel-v4/internal/inventory	0.039s
+ok  	github.com/dapenginfo/server-panel-v4/internal/license	0.031s
+ok  	github.com/dapenginfo/server-panel-v4/internal/logcenter	0.040s
+ok  	github.com/dapenginfo/server-panel-v4/internal/mcp	0.241s
+ok  	github.com/dapenginfo/server-panel-v4/internal/migration	2.182s
+ok  	github.com/dapenginfo/server-panel-v4/internal/monitoring	0.145s
+ok  	github.com/dapenginfo/server-panel-v4/internal/notification	1.281s
+ok  	github.com/dapenginfo/server-panel-v4/internal/operations	0.049s
+ok  	github.com/dapenginfo/server-panel-v4/internal/plugin	0.054s
+ok  	github.com/dapenginfo/server-panel-v4/internal/postgres	0.101s
+ok  	github.com/dapenginfo/server-panel-v4/internal/relay	0.292s
+ok  	github.com/dapenginfo/server-panel-v4/internal/remote	0.372s
+ok  	github.com/dapenginfo/server-panel-v4/internal/repository/host	0.038s
+ok  	github.com/dapenginfo/server-panel-v4/internal/runtimecontract	0.116s
+ok  	github.com/dapenginfo/server-panel-v4/internal/runtimepath	0.052s
+ok  	github.com/dapenginfo/server-panel-v4/internal/server	0.074s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/agent	0.049s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/ai	0.048s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/appcenter	0.214s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/dashboard	0.047s
+?   	github.com/dapenginfo/server-panel-v4/internal/service/deployment	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/docker	0.354s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/host	0.039s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/mcp	0.046s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/plugin	0.050s
+ok  	github.com/dapenginfo/server-panel-v4/internal/settings	0.035s
+ok  	github.com/dapenginfo/server-panel-v4/internal/software	1.830s
+ok  	github.com/dapenginfo/server-panel-v4/internal/softwarebroker	0.060s
+ok  	github.com/dapenginfo/server-panel-v4/internal/taskcenter	0.750s
+ok  	github.com/dapenginfo/server-panel-v4/internal/terminal	0.063s
+ok  	github.com/dapenginfo/server-panel-v4/internal/transfer	0.330s
+?   	github.com/dapenginfo/server-panel-v4/internal/updates	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/vmlab	0.354s
+ok  	github.com/dapenginfo/server-panel-v4/internal/web	1.224s
+?   	github.com/dapenginfo/server-panel-v4/web	[no test files]
+go test uncached: PASS (258.70s, cache=uncached)
+[go race test]
+ok  	github.com/dapenginfo/server-panel-v4/acceptance/prodcheck	6.865s
+ok  	github.com/dapenginfo/server-panel-v4/cmd/agent	1.179s
+?   	github.com/dapenginfo/server-panel-v4/cmd/contractgate	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/contractgen	2.778s
+?   	github.com/dapenginfo/server-panel-v4/cmd/manifestgen	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel	1.067s
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel-acceptance	2.602s
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-admin	[no test files]
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-installer	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panel-migrate	2.300s
+?   	github.com/dapenginfo/server-panel-v4/cmd/panel-prod-acceptance	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/panelctl	9.282s
+?   	github.com/dapenginfo/server-panel-v4/cmd/relay	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/cmd/releasegate	2.874s
+?   	github.com/dapenginfo/server-panel-v4/cmd/v8onlygate	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/contracts	2.361s
+ok  	github.com/dapenginfo/server-panel-v4/deploy	2.294s
+ok  	github.com/dapenginfo/server-panel-v4/internal/acceptance	2.853s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agent	3.147s
+?   	github.com/dapenginfo/server-panel-v4/internal/agent/protocol	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/agentclient	7.300s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agentsession	2.318s
+ok  	github.com/dapenginfo/server-panel-v4/internal/agenttunnel	2.516s
+ok  	github.com/dapenginfo/server-panel-v4/internal/ai	3.312s
+ok  	github.com/dapenginfo/server-panel-v4/internal/aiops	2.327s
+ok  	github.com/dapenginfo/server-panel-v4/internal/aireadiness	2.699s
+ok  	github.com/dapenginfo/server-panel-v4/internal/alerts	3.435s
+ok  	github.com/dapenginfo/server-panel-v4/internal/api	4.149s
+?   	github.com/dapenginfo/server-panel-v4/internal/api/generated	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/appcenter	2.491s
+ok  	github.com/dapenginfo/server-panel-v4/internal/audit	2.930s
+ok  	github.com/dapenginfo/server-panel-v4/internal/auth	6.015s
+ok  	github.com/dapenginfo/server-panel-v4/internal/backup	2.266s
+ok  	github.com/dapenginfo/server-panel-v4/internal/backupcenter	6.564s
+?   	github.com/dapenginfo/server-panel-v4/internal/componentidentity	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/contract	2.401s
+?   	github.com/dapenginfo/server-panel-v4/internal/contracts	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/credentials	2.262s
+ok  	github.com/dapenginfo/server-panel-v4/internal/dashboard	2.680s
+ok  	github.com/dapenginfo/server-panel-v4/internal/database	2.672s
+ok  	github.com/dapenginfo/server-panel-v4/internal/deployment	3.485s
+ok  	github.com/dapenginfo/server-panel-v4/internal/diagnostics	2.882s
+ok  	github.com/dapenginfo/server-panel-v4/internal/directfile	2.385s
+ok  	github.com/dapenginfo/server-panel-v4/internal/docker	2.357s
+ok  	github.com/dapenginfo/server-panel-v4/internal/dockerbroker	2.595s
+ok  	github.com/dapenginfo/server-panel-v4/internal/feature	2.266s
+ok  	github.com/dapenginfo/server-panel-v4/internal/fileaccess	2.249s
+ok  	github.com/dapenginfo/server-panel-v4/internal/healthcheck	2.704s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hostconnection	2.576s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hostmeta	2.383s
+ok  	github.com/dapenginfo/server-panel-v4/internal/hosts	2.317s
+ok  	github.com/dapenginfo/server-panel-v4/internal/installer	2.330s
+ok  	github.com/dapenginfo/server-panel-v4/internal/inventory	2.283s
+ok  	github.com/dapenginfo/server-panel-v4/internal/license	2.310s
+ok  	github.com/dapenginfo/server-panel-v4/internal/logcenter	2.318s
+ok  	github.com/dapenginfo/server-panel-v4/internal/mcp	3.482s
+ok  	github.com/dapenginfo/server-panel-v4/internal/migration	12.435s
+ok  	github.com/dapenginfo/server-panel-v4/internal/monitoring	2.158s
+ok  	github.com/dapenginfo/server-panel-v4/internal/notification	8.120s
+ok  	github.com/dapenginfo/server-panel-v4/internal/operations	2.655s
+ok  	github.com/dapenginfo/server-panel-v4/internal/plugin	2.467s
+ok  	github.com/dapenginfo/server-panel-v4/internal/postgres	2.593s
+ok  	github.com/dapenginfo/server-panel-v4/internal/relay	2.441s
+ok  	github.com/dapenginfo/server-panel-v4/internal/remote	2.520s
+ok  	github.com/dapenginfo/server-panel-v4/internal/repository/host	2.252s
+ok  	github.com/dapenginfo/server-panel-v4/internal/runtimecontract	2.536s
+ok  	github.com/dapenginfo/server-panel-v4/internal/runtimepath	2.249s
+ok  	github.com/dapenginfo/server-panel-v4/internal/server	2.200s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/agent	2.697s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/ai	2.682s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/appcenter	2.959s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/dashboard	2.689s
+?   	github.com/dapenginfo/server-panel-v4/internal/service/deployment	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/docker	3.831s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/host	2.303s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/mcp	2.717s
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/plugin	2.852s
+ok  	github.com/dapenginfo/server-panel-v4/internal/settings	2.335s
+ok  	github.com/dapenginfo/server-panel-v4/internal/software	10.012s
+ok  	github.com/dapenginfo/server-panel-v4/internal/softwarebroker	2.308s
+ok  	github.com/dapenginfo/server-panel-v4/internal/taskcenter	6.298s
+ok  	github.com/dapenginfo/server-panel-v4/internal/terminal	2.359s
+ok  	github.com/dapenginfo/server-panel-v4/internal/transfer	3.538s
+?   	github.com/dapenginfo/server-panel-v4/internal/updates	[no test files]
+ok  	github.com/dapenginfo/server-panel-v4/internal/vmlab	8.323s
+ok  	github.com/dapenginfo/server-panel-v4/internal/web	3.200s
+?   	github.com/dapenginfo/server-panel-v4/web	[no test files]
+go race test: PASS (736.52s, cache=uncached+races)
+[sensitive scan]
+sensitive scan: PASS (no high-confidence key/private-key/credential literal)
+sensitive scan: PASS (0.84s, cache=normal)
+TOTAL FULL TIME: 1,591.36s

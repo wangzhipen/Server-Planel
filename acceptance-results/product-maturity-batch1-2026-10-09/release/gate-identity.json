@@ -1,0 +1,8 @@
+{
+  "sourceCommit": "80ccc9b86b3d3d1cfc1bd71028dc852c766413df",
+  "fullGate": "PASS",
+  "fullGateSeconds": 1591.36,
+  "logSha256": "5301b9eacb4811446bdd2ec6d1d0124cfec1fb025af30d89807c1de448ad6613",
+  "environment": "Windows isolated worktree; GOMAXPROCS=2, GOFLAGS=-p=1; assertions unchanged",
+  "previousAttempt": "7f7fe97 reported Windows shell startup failure; low available memory observed; same assertions passed at bounded concurrency; unique root cause not diagnosed; not release evidence"
+}

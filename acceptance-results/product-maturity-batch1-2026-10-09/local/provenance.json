@@ -1,0 +1,80 @@
+{
+  "environment": "LOCAL_FIXTURE / LOCAL_TEMPLATE; no production screenshots",
+  "frontendSourceCommit": "80ccc9b86b3d3d1cfc1bd71028dc852c766413df",
+  "runnerSha256": "998211eedd728acd35b84c9fee908238674210a059a8aeed06b07160aa51b9c2",
+  "screenshots": [
+    {
+      "file": "files-1366-dark.png",
+      "sha256": "49016af5ebb55816aa188dacfd3f8d6dc73a98d2eadceb6d8426d7eec6fecae5",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-1366-light.png",
+      "sha256": "f79330e43b5d5b9cc7dd87ea0f181243f10e77dbce2c7d20cb99b3bc472e8a61",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-390-dark.png",
+      "sha256": "4bbbb20a0d680a43469f365b4118068280c98c94d5bc0381f60138c93a11d544",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-390-light.png",
+      "sha256": "997c29aab03cca7a597aa18e9f52d255ea24608eca20596f42d52f4aa4f6392b",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-768-dark.png",
+      "sha256": "a089098b897790a532ca0ca91e7f129027b3d3eb7322afd516e85f056d232387",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-768-light.png",
+      "sha256": "7058a4a11b00e1d0ada5b339f3f01bfcea17794f5dbead3ea8f3670630327176",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "files-css-scale-200.png",
+      "sha256": "48a5db6cd9407f055bff35ef5a7a855e93f6f79284c86b7a69144075b9e31a61",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-1366-dark.png",
+      "sha256": "a5bea4eefdffe9fd4970850707641e4cb2235786365145c763a388328faaa07e",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-1366-light.png",
+      "sha256": "13a31790cc9dc5174661779006ad1e0f944fd9815dde9a502e5c023573c1c9f0",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-390-dark.png",
+      "sha256": "3af99c556ad4cceae2b30b62a093e702e1120b76de5a2f67ad3f7d9bc54dcf11",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-390-light.png",
+      "sha256": "6b1ea4b1095730894325c182440d205a294534e28e60fedd81ed1132e9c40e78",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-768-dark.png",
+      "sha256": "23283f391c11bd89b7bcd6bc551b30822d5e4dc98871583f81bbed3efb8d6301",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-768-light.png",
+      "sha256": "d7b38994ebd1c7221a1017bdfd2b95945fdbc947d571eb3af749ca06bfc3aaf0",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    },
+    {
+      "file": "login-css-scale-200.png",
+      "sha256": "cecdbfe1bd626c5dcc1cb9630cbc107b1eb918f2a273fa33eb3bcd979e282b65",
+      "source": "localhost intercepted V8 API/WS or Go login template; synthetic nonsecret files"
+    }
+  ],
+  "nativeZoom": "not verified; CSS scale only",
+  "softwareKeyboard": "not verified",
+  "passwordManager": "autocomplete attributes checked; real manager not verified"
+}

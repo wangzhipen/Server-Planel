@@ -1,0 +1,13 @@
+{
+  "release": "/opt/server-panel/releases/v1.1.0-maturity-batch1-80ccc9b-prod-rc1",
+  "commit": "80ccc9b86b3d3d1cfc1bd71028dc852c766413df",
+  "schemaVersion": 27,
+  "agentProtocol": "v8",
+  "exe": "/opt/server-panel/releases/v1.1.0-maturity-batch1-80ccc9b-prod-rc1/server-panel",
+  "binaryHash": "3293c1b2b46d7212e757085768aae1664abbd0a9648447d3061d52298c409ed9",
+  "frontendHash": "0fd07df62091835dcfd924c813eb98dc1f297c009c879bcd99ab1669419cb50f",
+  "contractHash": "83925863f43a8914c01456c9bfcd4252145c14152ef243d3715c43c57647d81e",
+  "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+  "staticDirectory": "/opt/server-panel/releases/v1.1.0-maturity-batch1-80ccc9b-prod-rc1/web/static",
+  "matchesManifest": true
+}

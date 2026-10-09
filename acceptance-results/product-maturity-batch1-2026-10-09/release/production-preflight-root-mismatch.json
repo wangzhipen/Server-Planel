@@ -1,0 +1,41 @@
+{
+  "environment": "PRODUCTION_API_WS, not visual acceptance",
+  "startedUtc": "2026-10-09T18:34:24Z",
+  "checks": [
+    {
+      "name": "formal account password login and administrator identity",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "wrong password rejected; username retained and password absent",
+      "result": "PASS_REAL",
+      "httpStatus": 401
+    },
+    {
+      "name": "logout invalidation and normal password relogin",
+      "result": "PASS_REAL"
+    }
+  ],
+  "protocolTimings": [
+    {
+      "action": "drives",
+      "responseMs": 187.0,
+      "scope": "API/WS response, not visible UI feedback"
+    }
+  ],
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "cleanup": [],
+  "runtime": {
+    "version": "v1.1.0-maturity-batch1-80ccc9b-prod-rc1",
+    "commit": "80ccc9b86b3d3d1cfc1bd71028dc852c766413df",
+    "schemaVersion": 27,
+    "agentProtocol": null
+  },
+  "connectionMode": "agent",
+  "fileSessionId": "oYQIbWYZ_QBqPqTh9-D88tobdyOlwQ55",
+  "result": "FAIL_REAL_API_WS",
+  "errorType": "RuntimeError",
+  "error": "configured acceptance root not allowed",
+  "remainingOwnedPaths": [],
+  "acceptanceAccountDisabled": true
+}

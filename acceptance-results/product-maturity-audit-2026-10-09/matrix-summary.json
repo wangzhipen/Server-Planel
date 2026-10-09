@@ -2,9 +2,9 @@
   "modules": 33,
   "subfeatures": 263,
   "statuses": {
-    "已实现且实测通过": 22,
-    "已实现但未验证": 213,
-    "部分实现": 7,
+    "已实现且实测通过": 21,
+    "已实现但未验证": 212,
+    "部分实现": 9,
     "尚未实现": 9,
     "依赖受阻": 9,
     "实测失败": 3
@@ -18,5 +18,5 @@
     "依赖受阻": 9,
     "实测失败": 3
   },
-  "matrixRevision": "2026-10-10 batch1 local implementation; production verification pending"
+  "matrixRevision": "2026-10-10 batch1 deployed80ccc9b, scoped API/WS pass, visuals pending"
 }

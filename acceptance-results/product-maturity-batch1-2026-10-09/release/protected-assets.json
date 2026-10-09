@@ -1,0 +1,22 @@
+{
+  "unchanged": true,
+  "paths": [
+    "web/static/frontend-manifest.json",
+    "web/static/react/assets/chunks/ai-assistant-page.js",
+    "web/static/react/assets/chunks/backup-center-page.js",
+    "web/static/react/assets/chunks/compose-page.js",
+    "web/static/react/assets/chunks/database-management-page.js",
+    "web/static/react/assets/chunks/docker-page.js",
+    "web/static/react/assets/chunks/file-manager-page.js",
+    "web/static/react/assets/chunks/operations-pages.js",
+    "web/static/react/assets/chunks/plus.js",
+    "web/static/react/assets/chunks/remote-desktop-page.js",
+    "web/static/react/assets/chunks/software-management-page.js",
+    "web/static/react/assets/chunks/terminal-page.js",
+    "web/static/react/assets/chunks/vmlab-page.js",
+    "web/static/react/assets/index.css",
+    "web/static/react/assets/index.js",
+    "web/static/react/frontend-manifest.json"
+  ],
+  "scope": "existing unstaged web/static changes; existing missing plus.js not restored"
+}

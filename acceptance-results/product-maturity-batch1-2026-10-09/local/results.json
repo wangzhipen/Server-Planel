@@ -14,6 +14,10 @@
       "result": "PASS_LOCAL"
     },
     {
+      "name": "save after leave verifies before closing and browser unload guard",
+      "result": "PASS_LOCAL"
+    },
+    {
       "name": "route and host leave guard",
       "result": "PASS_LOCAL"
     },
@@ -65,44 +69,44 @@
   "measurements": [
     {
       "name": "32 MiB buffered download",
-      "start": 38036368,
-      "peak": 211222690,
+      "start": 33518033,
+      "peak": 208968249,
       "receivedBytes": 33554432,
       "limitations": "Chromium JS heap sample excludes external ArrayBuffer/Blob memory; implementation buffers full file, not constant-memory streaming"
     },
     {
       "name": "input to next animation frame",
       "sample": 0,
-      "ms": 3,
+      "ms": 2.7999999821186066,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 1,
-      "ms": 14.900000005960464,
+      "ms": 3.4000000059604645,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 2,
-      "ms": 13,
+      "ms": 13.599999994039536,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 3,
-      "ms": 3.199999988079071,
+      "ms": 2.899999976158142,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 4,
-      "ms": 2.9000000059604645,
+      "ms": 3.5,
       "environment": "local fixture"
     }
   ],
   "errors": [],
-  "writeRequests": 4,
+  "writeRequests": 5,
   "hostRequests": [
     "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
     "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
