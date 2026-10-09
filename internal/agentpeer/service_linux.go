@@ -25,10 +25,12 @@ func Authorized(ctx context.Context, pid int32) bool {
 	if err != nil || !matchesService(string(output), pid) {
 		return false
 	}
-	// Linux changes proc-directory ownership to root when dumpability is
+	// Linux changes sensitive proc-file ownership to root when dumpability is
 	// disabled. Refuse old/unprotected binaries: their same-UID terminal child
 	// could otherwise ptrace the trusted service into issuing a request.
-	info, err := os.Stat("/proc/" + strconv.FormatInt(int64(pid), 10))
+	// Older kernels retain the UID of /proc/PID itself, so inspect environ's
+	// metadata without ever reading its contents.
+	info, err := os.Stat("/proc/" + strconv.FormatInt(int64(pid), 10) + "/environ")
 	if err != nil {
 		return false
 	}
