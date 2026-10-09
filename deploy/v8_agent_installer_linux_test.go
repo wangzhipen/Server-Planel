@@ -69,6 +69,9 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	if !strings.Contains(string(unit), "NoNewPrivileges=true") || strings.Contains(string(unit), "SupplementaryGroups=docker") {
 		t.Fatal("installation weakened the Agent boundary")
 	}
+	if !strings.Contains(string(unit), "ReadWriteDirectories=/") || strings.Contains(string(unit), "ReadWritePaths=") {
+		t.Fatal("installer lost systemd 219 configuration-write compatibility")
+	}
 	calls, _ := os.ReadFile(root + "/service-calls")
 	if strings.Contains(string(calls), "stop server-panel-agent.service") || strings.Contains(string(calls), "stop server-panel-v4-agent.service") {
 		t.Fatal("installer touched a legacy service")

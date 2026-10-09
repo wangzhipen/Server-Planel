@@ -106,7 +106,8 @@ NoNewPrivileges=true
 PrivateTmp=false
 ProtectHome=true
 ProtectSystem=full
-ReadWritePaths=/etc/server-panel-agent-v8 /opt/server-panel/apps/.server-panel-software-artifacts
+# Alias supported by systemd 219 as well as current distributions.
+ReadWriteDirectories=/etc/server-panel-agent-v8 /opt/server-panel/apps/.server-panel-software-artifacts
 [Install]
 WantedBy=multi-user.target
 UNIT

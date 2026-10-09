@@ -24,3 +24,11 @@ Windows targeted tests passed for AI, Agent, software helper and deploy packages
 The retained real upstream SSE response is replayed by the AI regression tests. The full loop test checks alias mapping, canonical Host/tool invocation, tool-result return and the second answer. Truncation tests ensure incomplete calls cannot execute or trigger a no-tools success retry.
 
 Production installation, Docker/software tasks and AI host collaboration remain pending at this checkpoint. An additional confirmed gap is that managed project operations in the Docker broker require a root peer: Agent Tunnel Compose/App Center cannot be marked supported merely by rebinding the socket. That authorization boundary requires a product design correction, not removal of the permission check.
+
+## Live component verification
+
+web01 now runs the dedicated Agent from `affc30e4979ccedd01e3afb1900d5042e2eb0ab6`, SHA-256 `dc8661b2a9dcb39ad8dbe588e59a34895acbf13973d7af8802f3faee3b34d2fd`. Its non-root identity, NoNewPrivileges, enrolled Host/Agent and allowed roots were verified; legacy Agent and DNS PIDs were unchanged. Backups are under `/var/lib/server-panel-agent-installer/20261009T025850Z-90161`. Panel remains `502b97e`.
+
+Formal production Docker snapshot now reports Agent transport and real daemon 1.13.1, installed/running/writeReady. Create task `9e88d065-acef-4a06-815b-cfb9fc98491b` failed; the target Docker journal records a Docker Hub HTTP timeout. No container was claimed successful. Supervisor install `c565b11d-05d1-4a97-8a20-e19e95e421f4` reached success with version 3.4.0, and the subsequent formal uninstall returned inventory to absent. This is real helper execution, not preflight evidence.
+
+Target systemd 219 rejects the newer `ReadWritePaths` spelling. The installation template now uses the supported `ReadWriteDirectories` alias to retain writable enrollment configuration under ProtectSystem; it does not remove NoNewPrivileges.
