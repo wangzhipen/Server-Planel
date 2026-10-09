@@ -60,7 +60,9 @@ install -d -o root -g root -m 0755 /etc/systemd/system
 install -d -o root -g "$ACCOUNT" -m 0750 "$CONFIG_DIR"
 if [ ! -f "$CONFIG" ] && [ -n "$IMPORT_CONFIG" ]; then install -o "$ACCOUNT" -g "$ACCOUNT" -m 0600 "$IMPORT_CONFIG" "$CONFIG"; fi
 # The stable executable is root-owned and never writable by the Agent.
-install -o root -g root -m 0755 "$BIN_SOURCE" "$BIN_DIR/server-panel-agent"
+if [ ! "$BIN_SOURCE" -ef "$BIN_DIR/server-panel-agent" ]; then
+  install -o root -g root -m 0755 "$BIN_SOURCE" "$BIN_DIR/server-panel-agent"
+fi
 if [ ! -f "$CONFIG" ]; then
   # The caller pipes a one-time token; it never appears in arguments or logs.
   set -- register --panel-url "$PANEL_URL" --config "$CONFIG" --token-stdin

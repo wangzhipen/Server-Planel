@@ -50,8 +50,12 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	write("bin/chown", "#!/bin/sh\nexit 0\n", 0755)
 	write("bin/stat", "#!/bin/sh\nif [ \"$1\" = '-c' ] && [ \"$2\" = '%U' ]; then echo server-panel-v8-agent; else exec /usr/bin/stat \"$@\"; fi\n", 0755)
 	write("bin/systemctl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+root+"/service-calls'\ncase \"$1\" in show) case \"$*\" in *User*) echo 'User=server-panel-v4-agent';; *) echo 'ExecStart="+root+"/source/config.json';; esac;; cat) echo 'dedicated source unit';; *) exit 0;; esac\n", 0755)
-	for i := 0; i < 2; i++ {
-		cmd := exec.Command("sh", filepath.Join(root, "agent/install-v8-linux.sh"), filepath.Join(root, "source/agent"))
+	for i := 0; i < 3; i++ {
+		binary := filepath.Join(root, "source/agent")
+		if i == 2 {
+			binary = filepath.Join(root, "usr/local/libexec/server-panel-v8/server-panel-agent")
+		}
+		cmd := exec.Command("sh", filepath.Join(root, "agent/install-v8-linux.sh"), binary)
 		cmd.Env = append(os.Environ(), "PATH="+root+"/bin:"+os.Getenv("PATH"), "IMPORT_CONFIG="+root+"/source/config.json", "REPLACE_SERVICE=server-panel-agent-v8-web01.service")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
