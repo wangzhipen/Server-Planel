@@ -262,6 +262,23 @@ func TestProjectPrivilegeNotInheritedFromAgentSocketAccess(t *testing.T) {
 	}
 }
 
+func TestProjectChannelRequiresAgentMainProcessNotTerminalChild(t *testing.T) {
+	for _, pid := range []int32{2001, 2002} {
+		h := &handler{uid: 1001, runner: &fakeRunner{}, agentProcess: func(_ context.Context, got int32) bool { return got == 2001 }}
+		r := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(`{"action":"project_policy_get"}`))
+		ctx := context.WithValue(r.Context(), peerUIDKey{}, uint32(1001))
+		r = r.WithContext(context.WithValue(ctx, peerPIDKey{}, pid))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if pid == 2001 && w.Code != http.StatusOK {
+			t.Fatalf("service process rejected: %d", w.Code)
+		}
+		if pid != 2001 && w.Code != http.StatusForbidden {
+			t.Fatal("terminal child inherited project authorization")
+		}
+	}
+}
+
 func TestComposeBrokerExplainsDirectHostPathRejection(t *testing.T) {
 	request := protocol.DockerRequest{Action: "compose_up", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/apps/compose.yml", Confirm: true}
 	body, err := json.Marshal(request)

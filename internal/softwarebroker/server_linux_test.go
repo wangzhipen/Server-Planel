@@ -72,6 +72,23 @@ func TestPreflightUsesExecutorAndPreservesFailure(t *testing.T) {
 	}
 }
 
+func TestSoftwareChannelRejectsSameUIDTerminalChild(t *testing.T) {
+	for _, pid := range []int32{2001, 2002} {
+		f := &fakeExecutor{}
+		h := &handler{uid: 1001, executor: f, busy: make(chan struct{}, 1), agentProcess: func(_ context.Context, got int32) bool { return got == 2001 }}
+		r := httptest.NewRequest(http.MethodPost, "/v1/software", strings.NewReader(`{"operation":"preflight","softwareId":"supervisor","version":"system"}`))
+		r = r.WithContext(context.WithValue(context.WithValue(r.Context(), peerKey{}, uint32(1001)), peerPIDKey{}, pid))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if pid == 2001 && (w.Code != 200 || f.calls != 1) {
+			t.Fatal("service process could not use helper")
+		}
+		if pid == 2002 && (w.Code != 403 || f.calls != 0) {
+			t.Fatal("terminal child could invoke helper")
+		}
+	}
+}
+
 func TestConcurrentPackageOperationIsRejectedWithoutExecuting(t *testing.T) {
 	f := &fakeExecutor{}
 	h := &handler{uid: 1001, executor: f, busy: make(chan struct{}, 1)}

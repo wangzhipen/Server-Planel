@@ -255,6 +255,9 @@ func run(args []string) {
 	}
 }
 func runAgent(ctx context.Context, configPath string, interval time.Duration) error {
+	if err := protectAgentProcess(); err != nil {
+		return errors.New("unable to protect Agent process boundary")
+	}
 	config, err := loadConfig(configPath)
 	if err != nil {
 		return err

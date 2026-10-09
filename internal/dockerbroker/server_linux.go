@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentpeer"
 	dockerpolicy "github.com/dapenginfo/server-panel-v4/internal/docker"
 )
 
@@ -28,10 +29,12 @@ type InputRunner interface {
 	RunInput(context.Context, []byte, ...string) (string, error)
 }
 type peerUIDKey struct{}
+type peerPIDKey struct{}
 
 type handler struct {
-	uid    uint32
-	runner Runner
+	uid          uint32
+	runner       Runner
+	agentProcess func(context.Context, int32) bool
 }
 
 func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner Runner) error {
@@ -53,7 +56,7 @@ func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner 
 		return err
 	}
 	server := &http.Server{
-		Handler:           &handler{uid: agentUID, runner: runner},
+		Handler:           &handler{uid: agentUID, runner: runner, agentProcess: agentpeer.Authorized},
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      125 * time.Second,
@@ -69,13 +72,15 @@ func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner 
 				return context.WithValue(parent, peerUIDKey{}, uint32(^uint32(0)))
 			}
 			var uid uint32 = ^uint32(0)
+			var pid int32
 			_ = raw.Control(func(fd uintptr) {
 				cred, err := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
 				if err == nil && cred != nil {
 					uid = cred.Uid
+					pid = cred.Pid
 				}
 			})
-			return context.WithValue(parent, peerUIDKey{}, uid)
+			return context.WithValue(context.WithValue(parent, peerPIDKey{}, pid), peerUIDKey{}, uid)
 		},
 	}
 	go func() {
@@ -157,8 +162,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(request.Action, "project_") && uid != 0 {
-		writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
-		return
+		pid, ok := r.Context().Value(peerPIDKey{}).(int32)
+		if !ok || h.agentProcess == nil || !h.agentProcess(r.Context(), pid) {
+			writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
+			return
+		}
 	}
 	if err := ValidateRequest(request); err != nil {
 		message := "Docker operation is not allowed by the restricted broker"
