@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -295,5 +296,27 @@ func TestMutationFailsClosedWithoutConfirmationPlanner(t *testing.T) {
 	}
 	if invoked || !strings.Contains(output.String(), "CONFIRMATION_REQUIRED") {
 		t.Fatalf("mutation bypassed confirmation: invoked=%v output=%q", invoked, output.String())
+	}
+}
+
+func TestCapabilityProbeRecognizesCapturedNativeToolSSE(t *testing.T) {
+	data, err := os.ReadFile("testdata/lingyun-native-tool.sse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := capabilityProbeResponse{Status: 200, ContentType: "text/event-stream", Body: data}
+	if !toolResponseValid(response, "host_info") {
+		t.Fatal("native SSE tool fields were discarded by capability probe")
+	}
+	if toolResponseValid(response, "other_tool") {
+		t.Fatal("unrequested tool accepted")
+	}
+	response.Body = []byte(strings.ReplaceAll(string(data), "data: [DONE]", ""))
+	if toolResponseValid(response, "host_info") {
+		t.Fatal("incomplete native tool stream accepted")
+	}
+	response.Body = []byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"I will call host_info\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	if toolResponseValid(response, "host_info") {
+		t.Fatal("text pretending to call a tool accepted")
 	}
 }

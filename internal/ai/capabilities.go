@@ -328,9 +328,24 @@ func streamResponseValid(response capabilityProbeResponse) bool {
 }
 
 func toolResponseValid(response capabilityProbeResponse, expectedTool string) bool {
-	_, calls, ok := responseContent(response)
-	if !ok {
-		return false
+	var calls []providerToolCall
+	if strings.Contains(strings.ToLower(response.ContentType), "text/event-stream") {
+		if response.Status < 200 || response.Status >= 300 {
+			return false
+		}
+		// Use the same bounded native parser as chat. Plain text, incomplete calls,
+		// missing finish markers and truncated streams cannot prove tool support.
+		decoded, err := decodeProviderTools(bytes.NewReader(response.Body), response.ContentType)
+		if err != nil {
+			return false
+		}
+		_, calls = providerToolCalls(decoded)
+	} else {
+		var ok bool
+		_, calls, ok = responseContent(response)
+		if !ok {
+			return false
+		}
 	}
 	for _, call := range calls {
 		if call.Name == expectedTool {
