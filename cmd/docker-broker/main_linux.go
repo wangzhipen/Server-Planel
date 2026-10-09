@@ -57,7 +57,17 @@ func (r dockerRunner) run(parent context.Context, input io.Reader, args ...strin
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, r.binary, args...)
+	binary := r.binary
+	if len(args) > 0 && args[0] == "compose" {
+		managed, err := managedComposeExecutable()
+		if err != nil {
+			return "", err
+		}
+		if managed != "" {
+			binary, args = managed, args[1:]
+		}
+	}
+	command := exec.CommandContext(ctx, binary, args...)
 	if input != nil {
 		command.Stdin = input
 	}

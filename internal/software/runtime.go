@@ -376,7 +376,7 @@ func BuildManifest(item Software) PackageManifest {
 	for _, version := range item.Versions {
 		vm := VersionManifest{Version: version, Recommended: version == manifest.RecommendedVersion, Platforms: append([]string(nil), item.SupportedOS...), Dependencies: manifest.Dependencies, Adapters: map[string]string{"install": item.InstallAdapter, "upgrade": item.UpgradeAdapter, "uninstall": item.UninstallAdapter}}
 		if artifact, ok := item.Artifacts[version]; ok {
-			vm.Artifacts = []ArtifactRecord{{SoftwareID: item.ID, Version: version, Platform: "linux", Architecture: "any", Type: "ARCHIVE", SHA256: artifact.SHA256, Sources: []ArtifactSource{{Kind: "OFFICIAL", URL: artifact.ArtifactURL, Priority: 1}}}}
+			vm.Artifacts = []ArtifactRecord{{SoftwareID: item.ID, Version: version, Platform: "linux", Architecture: "any", Type: artifactType(artifact), SHA256: artifact.SHA256, Sources: []ArtifactSource{{Kind: "OFFICIAL", URL: artifact.ArtifactURL, Priority: 1}}}}
 		}
 		manifest.Versions = append(manifest.Versions, vm)
 	}
@@ -774,8 +774,11 @@ func (m *ArtifactManager) Download(ctx context.Context, record ArtifactRecord) (
 }
 
 func (m *ArtifactManager) downloadOne(ctx context.Context, source, part string, record ArtifactRecord) error {
-	client := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
-		if err := ValidateArtifactURL(req.URL.String(), false); err != nil {
+	client := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 5 {
+			return ErrArtifactSourceForbidden
+		}
+		if err := ValidateArtifactURL(artifactRedirectValidationURL(source, record, req.URL), false); err != nil {
 			return err
 		}
 		return nil
@@ -786,7 +789,9 @@ func (m *ArtifactManager) downloadOne(ctx context.Context, source, part string, 
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrArtifactDownloadFailed, err)
+		// Redirect URLs may contain temporary CDN credentials. Never persist a
+		// transport error containing the request URL in task logs.
+		return fmt.Errorf("%w: transport failed", ErrArtifactDownloadFailed)
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

@@ -112,6 +112,9 @@ func validateArtifactURL(raw string, trustedHosts []string) error {
 		return ErrArtifactUntrusted
 	}
 	if len(trustedHosts) == 0 {
+		if strings.TrimSpace(raw) == ManagedComposeURL {
+			return nil
+		}
 		trustedHosts = []string{"nginx.org"}
 	}
 	host := hostname

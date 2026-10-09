@@ -56,7 +56,7 @@ func artifactRecordFor(softwareID, version string, artifact Artifact) (ArtifactR
 		Version:      version,
 		Platform:     "linux",
 		Architecture: "any",
-		Type:         "ARCHIVE",
+		Type:         artifactType(artifact),
 		SHA256:       strings.ToLower(artifact.SHA256),
 		Sources:      []ArtifactSource{{Kind: "OFFICIAL", URL: artifact.ArtifactURL, Priority: 1}},
 	}

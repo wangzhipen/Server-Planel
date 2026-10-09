@@ -78,6 +78,10 @@ func (s *Service) Verify(ctx context.Context, user hosts.User, hostID, softwareI
 		}
 		if operation == "uninstall" {
 			if item.Installed {
+				// Preserve a shared distro version after removing the pinned installation.
+				if softwareID == "docker-compose" && version == ManagedComposeVersion && item.Version != "" && item.Version != version {
+					return item, nil
+				}
 				return item, fmt.Errorf("%w: %s remains installed", ErrVerificationFailed, softwareID)
 			}
 			return item, nil
@@ -89,7 +93,7 @@ func (s *Service) Verify(ctx context.Context, user hosts.User, hostID, softwareI
 			return item, fmt.Errorf("%w: restricted broker or Docker daemon not ready", ErrVerificationFailed)
 		}
 		version = strings.TrimSpace(version)
-		if version != "" && version != "system" && item.Version != "" && !strings.HasPrefix(item.Version, version) {
+		if version != "" && version != "system" && (item.Version == "" || !strings.HasPrefix(item.Version, version)) {
 			return item, fmt.Errorf("%w: %s version %q does not match %q", ErrVerificationFailed, softwareID, item.Version, version)
 		}
 		return item, nil

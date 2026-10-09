@@ -397,6 +397,9 @@ func (e *DirectExecutor) Execute(ctx context.Context, user hosts.User, host host
 }
 
 func artifactPreflightCommand(artifact Artifact) string {
+	if artifact.InstallMethod == "verified-binary" {
+		return managedComposePreflight()
+	}
 	return "set -eu; command -v curl >/dev/null 2>&1; command -v tar >/dev/null 2>&1; command -v sha256sum >/dev/null 2>&1; command -v gcc >/dev/null 2>&1; command -v make >/dev/null 2>&1; command -v systemctl >/dev/null 2>&1; command -v ss >/dev/null 2>&1"
 }
 
@@ -410,6 +413,9 @@ func ArtifactPreflightCommand(artifact Artifact) string { return artifactPreflig
 // artifact is built into its managed prefix and its service/health checks are
 // verified before the task can be marked successful.
 func artifactCommand(operation, softwareID, version string, artifact Artifact) (string, error) {
+	if artifact.InstallMethod == "verified-binary" {
+		return managedComposeCommand(operation, softwareID, version, artifact)
+	}
 	if artifact.InstallMethod != "source-tarball" || !catalogVersionPattern.MatchString(softwareID) || !catalogVersionPattern.MatchString(version) {
 		return "", ErrArtifactUnavailable
 	}
@@ -692,7 +698,11 @@ func directInventoryCommand(softwareID string) (string, error) {
 	if !ok {
 		return "", ErrUnsupportedSoftware
 	}
-	return directInventoryScript(packages), nil
+	prefix := ""
+	if softwareID == "docker-compose" {
+		prefix = ManagedComposeInventoryProbe()
+	}
+	return prefix + directInventoryScript(packages), nil
 }
 
 type directInventoryPackageSet struct {

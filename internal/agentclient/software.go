@@ -198,7 +198,11 @@ func fixedSoftwareInventoryCommand(request protocol.SoftwareRequest) (string, []
 	if !ok {
 		return "", nil, errSoftwareInvalid
 	}
-	return "/bin/sh", []string{"-c", softwareInventoryScript(candidates)}, nil
+	prefix := ""
+	if request.Software == "docker-compose" {
+		prefix = software.ManagedComposeInventoryProbe()
+	}
+	return "/bin/sh", []string{"-c", prefix + softwareInventoryScript(candidates)}, nil
 }
 
 type softwareInventoryPackageSet struct {
