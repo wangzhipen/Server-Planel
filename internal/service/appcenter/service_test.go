@@ -672,3 +672,118 @@ func TestGetInstanceReconcilesDeploymentHistory(t *testing.T) {
 		t.Fatalf("history=%+v", history)
 	}
 }
+
+func TestAgentInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DirectConnection: false, OnlineKnown: true, Online: true}}
+	workspace := &appManagedWorkspaceStub{roots: []coredeployment.HostManagedRoots{{Compose: "/home/ubuntu/.local/share/server-panel/compose", Applications: "/home/ubuntu/.local/share/server-panel/apps"}}}
+	repository := coreapp.NewMemoryInstanceRepository()
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "agent"}}, deployment, appDockerStub{}, nil)
+	service.Data = workspace
+	instance, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "direct-host", InstanceID: "acceptance-one", Confirm: true})
+	if err != nil {
+		t.Fatalf("Direct SSH install was rejected: %v", err)
+	}
+	if len(instance.Volumes) != 1 || instance.Volumes[0].StorageMode != coreapp.VolumeStorageBrokerProject || instance.Volumes[0].HostPath != "" {
+		t.Fatalf("Direct application volume must be private to the managed broker project: %+v", instance.Volumes)
+	}
+	if !regexp.MustCompile(`^app-[a-f0-9]{28}$`).MatchString(instance.ComposeProject) {
+		t.Fatalf("Direct app project name is not a stable broker-safe identifier: %q", instance.ComposeProject)
+	}
+	if len(workspace.dirs) != 0 {
+		t.Fatalf("broker-managed app data must not create a parallel SFTP data directory: %v", workspace.dirs)
+	}
+	manifest, ok := coredeployment.Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	payload, enabled, err := service.ManagedComposeProject(context.Background(), hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "agent"}, manifest, instance.DeploymentTaskID)
+	if err != nil || !enabled {
+		t.Fatalf("managed broker payload enabled=%v err=%v", enabled, err)
+	}
+	if payload.Name != instance.ComposeProject || !strings.Contains(string(payload.Content), "./files:/usr/share/nginx/html:ro") || strings.Contains(string(payload.Content), "/home/") {
+		t.Fatalf("application payload did not use its stable private broker project: %+v\n%s", payload, payload.Content)
+	}
+	if payload.ExpectedExisting || payload.Files["index.html"] == "" || !strings.Contains(payload.Files["index.html"], "Server Panel") {
+		t.Fatalf("fresh Nginx project must seed its private document root with a safe welcome page: %+v", payload)
+	}
+	if _, _, err := bindingsWithManagedRoot(coreapp.AppTemplate{ID: "nginx", Ports: []coreapp.PortSpec{{Name: "http", Protocol: "tcp", ContainerPort: 80, DefaultPort: 38080, Mutable: true}}, Volumes: []coreapp.VolumeSpec{{Name: "html", ContainerPath: "/usr/share/nginx/html", DefaultPath: "/opt/server-panel/apps/nginx/html", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}}}, nil, map[string]string{"html": "/home/ubuntu/.local/share/server-panel/apps/nginx/other/html"}, "/home/ubuntu/.local/share/server-panel/apps/nginx/acceptance-one"); err == nil {
+		t.Fatal("Direct volume binding crossed into another instance's data directory")
+	}
+}
+
+func TestAgentManagedComposeProjectPreservesBrokerOwnedFilesForExistingApp(t *testing.T) {
+	ctx := context.Background()
+	repository := coreapp.NewMemoryInstanceRepository()
+	project := brokerProjectName("existing-nginx-app")
+	instance, err := repository.Create(ctx, coreapp.AppInstance{
+		ID: "existing-nginx-app", TemplateID: "nginx", TemplateVersion: "1.27.1", HostID: "direct-host",
+		Status: coreapp.InstanceRunning, RuntimeType: "docker-compose", DeploymentTaskID: "existing-nginx-task", ComposeProject: project,
+		Volumes: []coreapp.VolumeBinding{{Name: "html", ContainerPath: "/usr/share/nginx/html", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	userFiles := map[string]string{"index.html": "user managed content"}
+	readOutput, err := json.Marshal(map[string]any{"composeContent": "services:\n  nginx:\n    image: public.ecr.aws/nginx/nginx:1.27.1\n", "projectFiles": userFiles})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := []protocol.DockerRequest{}
+	docker := appDockerStub{requests: &requests, responses: map[string][]protocol.DockerResponse{
+		"project_read": {{Success: true, Output: string(readOutput)}},
+	}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "agent"}}, &appDeploymentStub{}, docker, nil)
+	manifest, ok := coredeployment.Find("app-nginx")
+	if !ok {
+		t.Fatal("Nginx deployment manifest is missing")
+	}
+	payload, enabled, err := service.ManagedComposeProject(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "agent"}, manifest, instance.DeploymentTaskID)
+	if err != nil || !enabled {
+		t.Fatalf("existing managed broker project enabled=%v err=%v", enabled, err)
+	}
+	if !payload.ExpectedExisting || payload.Files["index.html"] != userFiles["index.html"] {
+		t.Fatalf("existing broker-owned project files were not preserved: %+v", payload)
+	}
+	if len(requests) != 1 || requests[0].Action != "project_read" || requests[0].ProjectName != project {
+		t.Fatalf("existing project files were not read through the authorized broker action: %+v", requests)
+	}
+	if _, enabled, readErr := service.ManagedComposeProject(ctx, hosts.User{ID: "admin", Role: "admin"}, hosts.Host{ID: "direct-host", ConnectionMode: "agent"}, manifest, instance.DeploymentTaskID); enabled || readErr == nil {
+		t.Fatalf("an unreadable existing project must fail closed instead of replacing its files: enabled=%v err=%v", enabled, readErr)
+	}
+}
+
+func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBoundsAgent(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{
+		DirectConnection: false, OnlineKnown: true, Online: true,
+		DockerInstalled: true, DockerRunning: true, ComposeAvailable: true,
+		ComposeCommand: "docker compose", Architecture: "amd64",
+		DiskBytes: 8 << 30, MemoryBytes: 2 << 30,
+		Capabilities: []string{"docker_management", "docker_compose"},
+	}}
+	docker := appDockerStub{responses: map[string][]protocol.DockerResponse{
+		"project_policy_get": {{Success: true, Output: `{"images":["public.ecr.aws/nginx/nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
+	}}
+	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "agent"}}, deployment, docker, nil)
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CanInstall || result.Status != "BLOCKED" || !containsString(result.Errors, "Docker 管理策略资源上限低于此应用所需限制") {
+		t.Fatalf("preflight did not explain the insufficient broker resource policy: %+v", result)
+	}
+}
+
+func TestAgentInstallFailsClosedWithoutManagedProjectAuthorization(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true}}
+	docker := appDockerStub{errors: map[string][]error{"project_policy_get": {hosts.ErrDenied, hosts.ErrDenied}}}
+	repository := coreapp.NewMemoryInstanceRepository()
+	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "agent-host", Enabled: true, ConnectionMode: "agent"}}, deployment, docker, nil)
+	workspace := &appManagedWorkspaceStub{}
+	service.Data = workspace
+	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "agent-host", InstanceID: "denied-instance", Confirm: true}); err == nil {
+		t.Fatal("Agent install accepted an unauthorized project broker")
+	}
+	if deployment.task.ID != "" || len(workspace.dirs) != 0 {
+		t.Fatal("denied broker fell back to a filesystem workspace or accepted a deployment")
+	}
+}

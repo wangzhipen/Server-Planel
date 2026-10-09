@@ -667,7 +667,7 @@ func (e *ComposeExecutor) Rollback(ctx context.Context, user hosts.User, host ho
 
 func (e *ComposeExecutor) managedProject(ctx context.Context, user hosts.User, host hosts.Host, manifest Manifest, taskID string) (ManagedComposeProject, bool, error) {
 	provider, ok := e.ComposeProvider.(ManagedComposeProjectProvider)
-	if !ok || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+	if !ok || supportedHost(host) != nil {
 		return ManagedComposeProject{}, false, nil
 	}
 	project, enabled, err := provider.ManagedComposeProject(ctx, user, host, manifest, taskID)

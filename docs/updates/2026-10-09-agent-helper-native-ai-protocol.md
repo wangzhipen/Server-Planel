@@ -47,3 +47,11 @@ Signed redirects are allowed only for the exact pinned Compose source to `releas
 Windows affected Software/Agent/AI tests and vet passed. On web01, Linux POSIX-shell parsing, artifact pins, version postconditions, writable/symlink executable rejection and Agent process authorization tests passed. These tests do not establish Compose/App Center business success. Root filesystem had 628 MiB available before the next component/candidate group; no cleanup or business deletion was performed.
 
 The immutable AI checkpoint `1cb3b8e` completed the full gate in 1,420.63 seconds (including uncached Go tests and race), after an environment-resource shell-start failure was isolated and corrected by bounded build concurrency. Compose changes are later inputs and require their own final candidate checks. AI host collaboration and the new pinned Compose installation are still pending production validation at this checkpoint; browser visual results remain unverified.
+
+### Agent Application Center transport correction
+
+After the restricted project channel became available, an additional product dispatch defect was found: Application Center preflight/install/payload generation and the Compose executor admitted broker-managed projects only for Direct hosts. Agent hosts therefore skipped policy checks and selected a parallel legacy workspace despite a working project broker.
+
+Both supported transports now use the same structured, authorized broker project path. The existing instance/host association, private volume representation, stable project identity, policy/image/resource checks, file preservation and Docker controller transport selection remain enforced. Unsupported transports are not admitted; broker authorization failure does not fall back to file writes. No service account or host privilege was expanded.
+
+Regression evidence: the added Agent tests first reproduced legacy volume selection, missing policy rejection, disabled managed payload and destructive rollback refusal; after correction, affected deployment/Application Center tests pass. Tests cover install, health, rollback, existing private file preservation and fail-closed broker denial. Production Panel remains 502b97e until the final committed candidate passes the required gate; these tests are not production lifecycle evidence.

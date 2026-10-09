@@ -286,7 +286,7 @@ func isBrokerManagedProject(item coreapp.AppInstance) bool {
 // payload directly to the root-owned broker. The broker, not SSH/SFTP, owns
 // the Compose document and persistent data directory for these instances.
 func (s *Service) ManagedComposeProject(ctx context.Context, actor hosts.User, host hosts.Host, manifest coredeployment.Manifest, taskID string) (coredeployment.ManagedComposeProject, bool, error) {
-	if s == nil || s.Instances == nil || !strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") || manifest.Install.Mode != "docker-compose" {
+	if s == nil || s.Instances == nil || !brokerProjectTransport(host.ConnectionMode) || manifest.Install.Mode != "docker-compose" {
 		return coredeployment.ManagedComposeProject{}, false, nil
 	}
 	instance, err := s.Instances.FindByDeploymentTask(ctx, taskID)
@@ -360,7 +360,7 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 	}
 	result := coreapp.PreflightResult{TemplateID: template.ID, HostID: hostID, Status: "PASS", CanInstall: true, Checks: []coreapp.PreflightCheck{}, PortConflicts: []coreapp.PortConflict{}, Warnings: []string{}, Errors: []string{}}
 	host, hostErr := s.Hosts.AuthorizeHost(actor, hostID)
-	if hostErr == nil && strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct") {
+	if hostErr == nil && brokerProjectTransport(host.ConnectionMode) {
 		policy, ready := s.managedProjectPolicy(ctx, actor, hostID)
 		if !ready {
 			result = blocked(&result, "managed_project", "受限 Docker 项目代理不可用", "检查目标主机的受限 broker 服务与访问授权")
@@ -507,7 +507,7 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 	if err != nil {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
-	brokerManaged := strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct")
+	brokerManaged := brokerProjectTransport(host.ConnectionMode)
 	if brokerManaged {
 		if _, ready := s.managedProjectPolicy(ctx, actor, host.ID); !ready {
 			return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
@@ -2059,4 +2059,15 @@ func redact(value string) string {
 		}
 	}
 	return value
+}
+
+// brokerProjectTransport selects only supported host transports; readiness and
+// ownership are still checked by the authorized Docker project service.
+func brokerProjectTransport(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "direct", "agent":
+		return true
+	default:
+		return false
+	}
 }
