@@ -14,6 +14,8 @@ Production baseline remains Panel `502b97ec2fe4ce238ecab2c78ebf28d6309285ea`, sc
 - A root-owned software helper serves only validated catalog operations over a Unix socket. Peer UID, payload, target, operation, timeout, concurrency, output and cancellation boundaries are enforced. Agent preflight and mutation use this same helper; missing/failed helpers cannot report success. The Agent retains `NoNewPrivileges=true`; no Docker group or general sudo grant is added.
 - Model function names use deterministic legal aliases with a request-local canonical mapping. Native JSON and streamed tool responses share the same invocation loop. Incomplete streams, invalid arguments and unregistered calls fail closed. Natural-language imitations are not interpreted as native tool calls.
 - Release packaging includes the new installer and software-helper unit. No public V8 contract or database schema changed.
+- Explicit V8 sidecar migration pins and validates configured source-owned file roots before granting the dedicated identity ACL access. It rejects symlinks, special files, other ownership and shared named ACLs; original ownership and data remain intact. The Agent uses the host temporary namespace so configured `/tmp` roots remain reachable. The helper keeps its private temporary namespace.
+- Rebinding an existing broker requires the verified prior configuration hash and no active Agent/socket client. Unrelated processes using the previous account, including web01 DNS, are preserved.
 
 ## Executed verification and remaining work
 

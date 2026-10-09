@@ -42,13 +42,14 @@ func TestDedicatedV8InstallerImportAndRepeatedUpgrade(t *testing.T) {
 	write("systemd/server-panel-software-broker.service", "[Service]\n", 0644)
 	write("source/config.json", "preserved enrollment and transport policy", 0600)
 	write("etc/server-panel-agent-v8/installation-owner", "server-panel-v8-linux-v1\n", 0600)
-	write("source/agent", "#!/bin/sh\ncase \"$1\" in check-config) exit 0;; *) exit 1;; esac\n", 0755)
+	write("source/agent", "#!/bin/sh\ncase \"$1\" in check-config|migrate-file-roots) exit 0;; *) exit 1;; esac\n", 0755)
+	// The source unit uses a shared legacy identity; that identity is read, not modified.
 	write("bin/id", "#!/bin/sh\ncase \"$*\" in '-u') echo 0;; '-nG server-panel-v8-agent') echo server-panel-v8-agent;; *) echo 1001;; esac\n", 0755)
 	write("bin/getent", "#!/bin/sh\nexit 0\n", 0755)
 	write("bin/useradd", "#!/bin/sh\nexit 99\n", 0755)
 	write("bin/chown", "#!/bin/sh\nexit 0\n", 0755)
 	write("bin/stat", "#!/bin/sh\nif [ \"$1\" = '-c' ] && [ \"$2\" = '%U' ]; then echo server-panel-v8-agent; else exec /usr/bin/stat \"$@\"; fi\n", 0755)
-	write("bin/systemctl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+root+"/service-calls'\ncase \"$1\" in show) echo 'ExecStart="+root+"/source/config.json';; cat) echo 'dedicated source unit';; *) exit 0;; esac\n", 0755)
+	write("bin/systemctl", "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+root+"/service-calls'\ncase \"$1\" in show) case \"$*\" in *User*) echo 'User=server-panel-v4-agent';; *) echo 'ExecStart="+root+"/source/config.json';; esac;; cat) echo 'dedicated source unit';; *) exit 0;; esac\n", 0755)
 	for i := 0; i < 2; i++ {
 		cmd := exec.Command("sh", filepath.Join(root, "agent/install-v8-linux.sh"), filepath.Join(root, "source/agent"))
 		cmd.Env = append(os.Environ(), "PATH="+root+"/bin:"+os.Getenv("PATH"), "IMPORT_CONFIG="+root+"/source/config.json", "REPLACE_SERVICE=server-panel-agent-v8-web01.service")

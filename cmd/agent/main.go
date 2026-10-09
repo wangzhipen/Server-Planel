@@ -39,6 +39,10 @@ func main() {
 		if err := checkConfig(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
+	case "migrate-file-roots":
+		if err := migrateFileRoots(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 	case "run":
 		run(os.Args[2:])
 	case "inventory":

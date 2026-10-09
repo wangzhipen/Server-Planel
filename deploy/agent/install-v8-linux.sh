@@ -101,7 +101,9 @@ ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent run --config /et
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
-PrivateTmp=true
+# File roots may intentionally reside under /tmp; retain the configured host
+# namespace. File access remains constrained by the Agent's allowedRoots.
+PrivateTmp=false
 ProtectHome=true
 ProtectSystem=full
 ReadWritePaths=/etc/server-panel-agent-v8 /opt/server-panel/apps/.server-panel-software-artifacts
@@ -111,6 +113,10 @@ UNIT
 install -o root -g root -m 0644 "$(dirname "$0")/../systemd/server-panel-software-broker.service" /etc/systemd/system/server-panel-software-broker.service
 systemctl daemon-reload
 was_active=no
+if [ -n "$REPLACE_SERVICE" ] && [ -n "$IMPORT_CONFIG" ]; then
+  previous_user=$(systemctl show -p User "$REPLACE_SERVICE" | sed -n 's/^User=//p')
+  "$BIN_DIR/server-panel-agent" migrate-file-roots --config "$IMPORT_CONFIG" --from-user "$previous_user" --to-user "$ACCOUNT"
+fi
 if [ -n "$REPLACE_SERVICE" ] && systemctl is-active --quiet "$REPLACE_SERVICE"; then
   was_active=yes
   systemctl stop "$REPLACE_SERVICE"

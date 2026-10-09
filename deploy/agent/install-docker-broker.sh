@@ -27,7 +27,14 @@ if [ -f /etc/server-panel-docker-broker.env ]; then
   previous_user=$(sed -n 's/^PANEL_AGENT_USER=//p' /etc/server-panel-docker-broker.env)
   if [ "$previous_user" != "$AGENT_USER" ]; then
     [ -n "${BROKER_PREVIOUS_AGENT_USER:-}" ] && [ "$previous_user" = "$BROKER_PREVIOUS_AGENT_USER" ] || { echo "Existing broker belongs to another account; explicit verified migration is required." >&2; exit 1; }
-    [ -z "$(ps -u "$previous_user" -o pid=)" ] || { echo "Previous broker account has active processes; preserve its broker." >&2; exit 1; }
+    [ -n "${BROKER_PREVIOUS_CONFIG_SHA256:-}" ] && [ "$(sha256sum /etc/server-panel-docker-broker.env | awk '{print $1}')" = "$BROKER_PREVIOUS_CONFIG_SHA256" ] || { echo "Previous broker configuration must match the verified migration snapshot." >&2; exit 1; }
+    if ps -u "$previous_user" -o args= | grep -E 'server-panel.*agent|agent-runtime[.]py' >/dev/null; then
+      echo "Previous broker account still runs an Agent; preserve its broker." >&2; exit 1
+    fi
+    command -v ss >/dev/null 2>&1 || { echo "Socket client inspection is unavailable." >&2; exit 1; }
+    if ss -xnp | grep -F /run/server-panel-docker-broker/broker.sock | grep -F ESTAB >/dev/null; then
+      echo "Broker has active clients; defer migration." >&2; exit 1
+    fi
   fi
 fi
 DOCKER_BINARY=$(command -v docker 2>/dev/null || true)
