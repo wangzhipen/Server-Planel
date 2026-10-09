@@ -1,0 +1,17 @@
+{
+  "observedAt": "2026-10-09T08:29:48.654719+00:00",
+  "channel": "authorized SSH read-only; no application authentication or mutation",
+  "release": "/opt/server-panel/releases/v1.1.0-artifact-preflight-9c70176-prod-rc1",
+  "processExecutable": "/opt/server-panel/releases/v1.1.0-artifact-preflight-9c70176-prod-rc1/server-panel",
+  "mainPID": "2059431",
+  "serviceState": "active",
+  "commit": "9c70176fd3a3ebcf0aa55d3ceac04720321fcd27",
+  "version": "v1.1.0-artifact-preflight-9c70176-prod-rc1",
+  "schemaVersion": 27,
+  "agentProtocol": "v8",
+  "manifestBinaryHash": "77ea918cbcf2a059c869c8b3ab885a3556d328ba4269d890818b78fccc90c35f",
+  "actualBinaryHash": "77ea918cbcf2a059c869c8b3ab885a3556d328ba4269d890818b78fccc90c35f",
+  "frontendHash": "b53a413707dcd972b396826b7c94e6198c68e9d7d1aed7ee0a1c7e8c3cd2f70a",
+  "frontendManifestHash": "b53a413707dcd972b396826b7c94e6198c68e9d7d1aed7ee0a1c7e8c3cd2f70a",
+  "contractHash": "83925863f43a8914c01456c9bfcd4252145c14152ef243d3715c43c57647d81e"
+}

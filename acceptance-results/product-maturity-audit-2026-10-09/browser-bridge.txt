@@ -1,0 +1,1 @@
+2026-10-09 current audit: mcp__cua_repl.js, await cua.getState(), timeout_ms=15000. Result: js execution timed out; kernel reset, rerun your request. No page read, no visual proof, no alternate browser or policy bypass. Previous two timeout attempts recorded in production acceptance report. No further unsupported recovery attempted.

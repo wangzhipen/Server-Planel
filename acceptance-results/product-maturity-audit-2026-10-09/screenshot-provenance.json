@@ -1,0 +1,17 @@
+{
+  "scope": "historical local Vite frontend against authenticated non-production Panel, not current production",
+  "sourceReport": "docs/v1.1-navop-workbench-ui-2026-10-03.md#local-and-browser-evidence--2026-10-04",
+  "captureDateFromReport": "2026-10-04",
+  "sourceCommit": "not encoded in screenshot; do not infer current commit",
+  "review": "images inspected this audit; no password, token, cookie, or key visible; host names and LAN address retained as target context",
+  "files": [
+    {
+      "file": "historical-workbench-after-1440.png",
+      "sha256": "592f42d396807284bd1601bb7f8443dafab52a9547dd094c3bcd7c3e9d233a51"
+    },
+    {
+      "file": "historical-workbench-after-390.png",
+      "sha256": "23608a45b4758a483e463af4b41d3c0b75f526c239bbcbeb41ab9ecefa9b7729"
+    }
+  ]
+}

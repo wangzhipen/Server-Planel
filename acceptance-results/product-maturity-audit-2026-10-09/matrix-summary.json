@@ -1,0 +1,13 @@
+{
+  "modules": 33,
+  "subfeatures": 263,
+  "statuses": {
+    "已实现且实测通过": 22,
+    "已实现但未验证": 214,
+    "尚未实现": 10,
+    "部分实现": 5,
+    "依赖受阻": 9,
+    "实测失败": 3
+  },
+  "warning": "Historical real passes cover explicit cases only; no new production business or visual tests this audit."
+}

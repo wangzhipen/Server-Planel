@@ -1,0 +1,1420 @@
+{
+  "scope": "pinned source + explicitly scoped historical evidence; no new business operations",
+  "modules": [
+    {
+      "module": "登录与认证",
+      "entry": "/login；右上用户菜单注销",
+      "source": "internal/web/login_template.go",
+      "roles": "未登录用户；认证后受会话/权限约束",
+      "transport": "浏览器 HTTP 表单/服务端会话",
+      "issues": "登录模板与 React 主题是两套实现；field-hint 未定义样式。手机装饰已置后并隐藏终端图，但当前生产窄屏、自动填充、错误聚焦均缺截图。原生 POST 提交没有独立网络错误恢复 UI。",
+      "plan": "保留无验证码设计；统一主题/密度，定义字段级和表单级错误、退回页提交状态恢复；补密码管理器、回车和窄屏实测。",
+      "features": [
+        {
+          "feature": "账号密码登录",
+          "criterion": "有效普通密码进入工作台且身份正确"
+        },
+        {
+          "feature": "错误密码反馈",
+          "criterion": "统一提示不泄露账户存在性且用户名保留"
+        },
+        {
+          "feature": "密码显示切换",
+          "criterion": "切换可见性不改变值并保持焦点"
+        },
+        {
+          "feature": "回车与重复提交",
+          "criterion": "回车只产生一次请求并立即显示提交等待"
+        },
+        {
+          "feature": "自动填充",
+          "criterion": "username/current-password 可被密码管理器正确识别"
+        },
+        {
+          "feature": "会话注销再登录",
+          "criterion": "注销使旧会话失效且新会话正常"
+        },
+        {
+          "feature": "登录限流与失败保护",
+          "criterion": "连续失败受限且有安全的恢复提示"
+        },
+        {
+          "feature": "主题与手机布局",
+          "criterion": "390px和200%缩放下输入与提交可见，无验证码残留"
+        }
+      ]
+    },
+    {
+      "module": "全局布局与导航",
+      "entry": "/app；左侧主导航/主机树/全局工具",
+      "source": "frontend/src/layouts/workbench-layout.tsx",
+      "roles": "已登录用户，菜单不替代服务端授权",
+      "transport": "V8 读请求+浏览器历史",
+      "issues": "主导航六项与全局工具/主机树分层，部分功能需要滚动发现；cron 不在主机树。按主机名搜索时子模块仍按模块名过滤，可能展开后无模块。AI/树/底栏共同挤占内容。",
+      "plan": "明确全局与主机导航；主机名命中显示其模块，匹配模块时过滤模块；形成可访问的更多工具入口及键盘操作；所有连接状态注明来源与时间。",
+      "features": [
+        {
+          "feature": "全局与主机导航",
+          "criterion": "任务设置保持全局语义，主机操作有目标名称"
+        },
+        {
+          "feature": "主机树搜索",
+          "criterion": "按主机名和模块名都能找到可进入的目标"
+        },
+        {
+          "feature": "树收起与调宽",
+          "criterion": "拖动及键盘调整可用且边界不遮挡内容"
+        },
+        {
+          "feature": "当前主机标识",
+          "criterion": "不同标签目标与连接状态清楚且不会串用"
+        },
+        {
+          "feature": "直接链接与前进后退",
+          "criterion": "刷新或返回恢复正确路径和hostId"
+        },
+        {
+          "feature": "主题与语言切换",
+          "criterion": "所有通用控件一致且长中文不截断关键操作"
+        },
+        {
+          "feature": "全局错误边界",
+          "criterion": "渲染失败有重试/回主页，不能整页空白"
+        },
+        {
+          "feature": "窄屏与布局偏好",
+          "criterion": "仅保存非敏感布局，390/768/1366下无关键按钮遮挡"
+        }
+      ]
+    },
+    {
+      "module": "概览",
+      "entry": "/app；概览卡片与快捷入口",
+      "source": "frontend/src/pages/dashboard-page.tsx",
+      "roles": "已登录用户，数据依可见主机",
+      "transport": "V8 聚合读取",
+      "issues": "多层卡片与大型介绍占据操作空间；历史图中未就绪数据呈破折号而风险区绿色“暂无风险数据”，容易混淆“没采到”和“无风险”。当前源码不等于现网同样出现。",
+      "plan": "指标收敛到数据新鲜度、异常主机、失败任务和告警；缺数据与正常零值分开；卡片点击跳到已筛选的对象。",
+      "features": [
+        {
+          "feature": "核心资源与健康指标",
+          "criterion": "来源/时间明确且缺失值不冒充零"
+        },
+        {
+          "feature": "异常主机与风险",
+          "criterion": "离线及采集失败与无风险分开"
+        },
+        {
+          "feature": "失败任务入口",
+          "criterion": "能进入对应失败任务原因/日志"
+        },
+        {
+          "feature": "应用与备份摘要",
+          "criterion": "数量与当前可见资源一致"
+        },
+        {
+          "feature": "刷新与部分失败",
+          "criterion": "某个聚合失败不掩盖其他结果且可重试"
+        },
+        {
+          "feature": "指标深链接",
+          "criterion": "卡片打开正确模块与主机"
+        }
+      ]
+    },
+    {
+      "module": "主机与凭据",
+      "entry": "/app/hosts；添加/编辑；设置→凭据",
+      "source": "frontend/src/pages/hosts-page.tsx",
+      "roles": "主机写管理 admin；读取/连接依 host-access；凭据按正式归属策略",
+      "transport": "Direct SSH/Agent Tunnel；凭据安全存储",
+      "issues": "主机创建含连接、凭据和能力等多项信息，需要清楚分步验证；独立凭据与内嵌创建容易让用户不清楚归属；重注册会撤销现凭据，需突出不可机械回滚。",
+      "plan": "连贯的添加→测试→保存→工作台流程；失败定位地址/身份/权限；能力给出解决入口；敏感令牌只一次显示且不写证据。",
+      "features": [
+        {
+          "feature": "主机列表搜索筛选",
+          "criterion": "可找到目标并区分启用/在线/连接模式"
+        },
+        {
+          "feature": "创建与保存",
+          "criterion": "保存后刷新有同一hostId且可进入工作台"
+        },
+        {
+          "feature": "编辑与删除确认",
+          "criterion": "显示影响，删除不误删目标业务数据"
+        },
+        {
+          "feature": "凭据选择与内嵌创建",
+          "criterion": "凭据归属正确且不回显秘密"
+        },
+        {
+          "feature": "凭据独立管理",
+          "criterion": "创建/更新/删除经授权，引用保护明确"
+        },
+        {
+          "feature": "测试连接与Host Key",
+          "criterion": "严格校验身份，错误可定位，不能自动接受不匹配"
+        },
+        {
+          "feature": "Agent一次性重注册",
+          "criterion": "正式令牌消费后认证成功且保留策略"
+        },
+        {
+          "feature": "能力检测",
+          "criterion": "在线不等于所有模块可用，失败原因准确"
+        },
+        {
+          "feature": "跨用户资源隔离",
+          "criterion": "另一用户不能读取或使用未授权主机/凭据"
+        }
+      ]
+    },
+    {
+      "module": "工作台",
+      "entry": "/app/hosts/{hostId}/{section}；中心标签栏",
+      "source": "frontend/src/app/app.tsx",
+      "roles": "已登录且对应主机授权",
+      "transport": "每个区域自己的 HostContext",
+      "issues": "标签在会话内保留挂载，隐藏读请求暂停；刷新不保存完整标签会话。两分屏不是任意多窗格；主机上下文、AI和焦点需当前视觉证据。文件编辑关闭缺确认见文件模块。",
+      "plan": "会话内保留连接与编辑，刷新只恢复可验证布局/路径并解释连接重建；清晰激活区域，快捷关闭/排序/聚焦，不假装复活旧连接。",
+      "features": [
+        {
+          "feature": "多主机标签打开与切换",
+          "criterion": "每标签hostId独立，隐藏不串请求"
+        },
+        {
+          "feature": "标签关闭与排序",
+          "criterion": "关闭释放自己的资源，排序不丢状态"
+        },
+        {
+          "feature": "左右和上下分屏",
+          "criterion": "两区域可独立操作且目标明确"
+        },
+        {
+          "feature": "分屏拖动与键盘",
+          "criterion": "尺寸有界且终端同步resize"
+        },
+        {
+          "feature": "隐藏后返回",
+          "criterion": "目录/编辑/会话按语义保持，无重复轮询"
+        },
+        {
+          "feature": "AI跟随激活区域",
+          "criterion": "聚焦哪个区域就使用其主机/模块"
+        },
+        {
+          "feature": "底部任务与传输区",
+          "criterion": "展开可查看真实状态不抢焦点"
+        },
+        {
+          "feature": "刷新与历史导航",
+          "criterion": "恢复正确路由但不伪造失效连接"
+        }
+      ]
+    },
+    {
+      "module": "终端",
+      "entry": "主机树→终端；/app/terminal",
+      "source": "frontend/src/pages/terminal-page.tsx",
+      "roles": "host-access；运行能力/策略允许",
+      "transport": "Direct SSH 或 Agent Tunnel 的 V8 WS",
+      "issues": "真实 Tunnel resize/恢复有证据；当前生产标签切换、分屏与焦点未验证。需要区分浏览器WS、Agent断线和认证刷新；终端中断与退出原因应有持久可辨别状态。",
+      "plan": "统一连接阶段与错误原因，保持显式重连；关闭确认依会话状态；显示连接通道和目标，复制输出/组合键提供可发现入口。",
+      "features": [
+        {
+          "feature": "连接与真实输入输出",
+          "criterion": "命令返回目标机身份与当前用户"
+        },
+        {
+          "feature": "终端尺寸调整",
+          "criterion": "stty读取尺寸与布局一致"
+        },
+        {
+          "feature": "WebSocket断线重连",
+          "criterion": "新会话可输入且旧会话正确释放"
+        },
+        {
+          "feature": "Agent自动恢复",
+          "criterion": "有界重试后同host恢复，累计失败和活动连接分开"
+        },
+        {
+          "feature": "保持活动与退出",
+          "criterion": "keepalive可用，退出码/断开原因明确"
+        },
+        {
+          "feature": "清屏与复制输出",
+          "criterion": "不破坏服务端会话且复制结果正确"
+        },
+        {
+          "feature": "中断与键盘输入",
+          "criterion": "Ctrl-C和输入焦点准确，不被AI抢占"
+        },
+        {
+          "feature": "多标签与分屏终端",
+          "criterion": "每个会话目标独立、尺寸正确"
+        },
+        {
+          "feature": "关闭资源回收",
+          "criterion": "不留WS/会话/监听器且提示业务影响"
+        }
+      ]
+    },
+    {
+      "module": "文件",
+      "entry": "主机树→文件；/app/files",
+      "source": "frontend/src/pages/file-manager-page.tsx",
+      "roles": "host-access；allowedRoots和连接能力约束",
+      "transport": "V8 文件 WS/Transfer；SSH或Agent",
+      "issues": "编辑框直接关闭会清空未保存内容，源码明确；长textarea叠加无最大高度的Dialog存在窄屏遮挡风险。新建使用时间戳名，列表大小显示B。权限仅显示，未发现chmod入口。下载在浏览器累计分块，应评估大文件内存。",
+      "plan": "命名先输入；统一大小与路径显示；未保存退出确认；明确覆盖冲突/批量部分失败；大文件按受支持通道提供有界内存和可恢复提示。",
+      "features": [
+        {
+          "feature": "目录浏览与路径导航",
+          "criterion": "上级/路径定位正确且越界拒绝"
+        },
+        {
+          "feature": "读取文本",
+          "criterion": "显示真实内容并对二进制或过大文件解释"
+        },
+        {
+          "feature": "编辑保存",
+          "criterion": "保存后重读/下载一致"
+        },
+        {
+          "feature": "未保存关闭保护",
+          "criterion": "关闭或离开前能保留或明确放弃编辑"
+        },
+        {
+          "feature": "新建目录和文件",
+          "criterion": "用户可理解名称规则且创建后可见"
+        },
+        {
+          "feature": "上传与进度",
+          "criterion": "实际字节/速度/阶段，完成后内容一致"
+        },
+        {
+          "feature": "下载与哈希",
+          "criterion": "下载内容与目标SHA256一致"
+        },
+        {
+          "feature": "重命名与移动",
+          "criterion": "同目录重命名真实成功；任意跨目录移动入口另核对"
+        },
+        {
+          "feature": "单项和批量删除",
+          "criterion": "确认对象、逐项结果、失败可恢复"
+        },
+        {
+          "feature": "冲突与覆盖",
+          "criterion": "不会无提示覆盖，支持的策略明确"
+        },
+        {
+          "feature": "传输取消重试与恢复",
+          "criterion": "取消终态一致，重试按实际支持的续传边界执行"
+        },
+        {
+          "feature": "权限展示",
+          "criterion": "显示实际mode而不冒充可编辑权限"
+        },
+        {
+          "feature": "修改权限入口",
+          "criterion": "如需chmod应有授权和结果核验，当前未发现页面入口"
+        },
+        {
+          "feature": "路径穿越与符号链接边界",
+          "criterion": "越界请求被拒且错误明确"
+        },
+        {
+          "feature": "隐藏与刷新恢复",
+          "criterion": "当前目录保持，已接受传输可从任务恢复"
+        }
+      ]
+    },
+    {
+      "module": "监控",
+      "entry": "主机树→监控；/app/monitor",
+      "source": "frontend/src/pages/core-pages.tsx",
+      "roles": "host-access；历史依Prometheus及采集",
+      "transport": "实时Agent/SSH与Prometheus历史",
+      "issues": "实时与历史链已有接口证据，但图表当前视觉未验证；必须分别说明采样时间、无数据、降级和过期。不能把全局Prometheus就绪当每主机采集正常。",
+      "plan": "指标统一单位及口径；展示采样时间/来源/降级；范围切换保持主机并不补零；给出采集修复入口。",
+      "features": [
+        {
+          "feature": "实时CPU内存磁盘网络",
+          "criterion": "与同期目标机数据口径可比"
+        },
+        {
+          "feature": "历史时间范围",
+          "criterion": "查询返回该host真实时间序列"
+        },
+        {
+          "feature": "数据新鲜度",
+          "criterion": "显示采样时间且过期不绿"
+        },
+        {
+          "feature": "Prometheus状态与降级",
+          "criterion": "目标数和健康数真实，实时可独立使用"
+        },
+        {
+          "feature": "主机切换",
+          "criterion": "图表和请求标签切换，无旧主机覆盖"
+        },
+        {
+          "feature": "刷新与无数据",
+          "criterion": "区分没有样本、失败、未安装和正常零值"
+        },
+        {
+          "feature": "图表单位与交互",
+          "criterion": "速率/累计、核数/利用率区分，tooltip时间准确"
+        },
+        {
+          "feature": "磁盘挂载与网络对象",
+          "criterion": "可辨设备/挂载点及网卡来源"
+        }
+      ]
+    },
+    {
+      "module": "服务",
+      "entry": "主机树→服务；/app/services",
+      "source": "frontend/src/pages/services-page.tsx",
+      "roles": "host-access及操作能力",
+      "transport": "统一主机操作经SSH/Agent",
+      "issues": "状态、动作和日志面板较完整；跨发行版支持需说明；reload不可用与无权限不能只禁用。日志查看/复制/下载与流式/实时能力不可混说。",
+      "plan": "按服务真实状态给出可执行动作；确认目标并定位Task；日志显示采样范围、截断、错误和刷新。",
+      "features": [
+        {
+          "feature": "搜索筛选服务",
+          "criterion": "服务名/状态可查且为空原因明确"
+        },
+        {
+          "feature": "详情和状态",
+          "criterion": "显示实际systemd信息"
+        },
+        {
+          "feature": "启动停止重启",
+          "criterion": "确认后目标服务真实转态"
+        },
+        {
+          "feature": "支持的重载",
+          "criterion": "不支持reload明确说明，不能假成功"
+        },
+        {
+          "feature": "日志查看与搜索",
+          "criterion": "日志来源和截断明确"
+        },
+        {
+          "feature": "日志复制下载换行",
+          "criterion": "内容完整度有界且长行可读"
+        },
+        {
+          "feature": "失败恢复",
+          "criterion": "返回退出原因和可操作建议，刷新不抹掉失败"
+        }
+      ]
+    },
+    {
+      "module": "进程",
+      "entry": "主机树→进程；/app/processes",
+      "source": "frontend/src/pages/operations-pages.tsx",
+      "roles": "host-access；终止需写权限",
+      "transport": "主机操作SSH/Agent",
+      "issues": "瞬时PID与CPU/内存字段必须标时间；终止确认需要避免把复用PID当旧进程。列表可排序但大规模性能未测。",
+      "plan": "确认包含PID、命令与采样时间；终止后核验；禁止把采集失败显示零进程。",
+      "features": [
+        {
+          "feature": "进程列表与刷新",
+          "criterion": "真实PID/命令/资源，采样时间明确"
+        },
+        {
+          "feature": "搜索排序",
+          "criterion": "CPU/内存排序口径一致"
+        },
+        {
+          "feature": "终止进程确认",
+          "criterion": "仅获准对象，真实结果可核验"
+        },
+        {
+          "feature": "失败与PID变化",
+          "criterion": "权限和已退出分开说明，不误终止新PID"
+        }
+      ]
+    },
+    {
+      "module": "端口",
+      "entry": "主机树→端口；/app/ports",
+      "source": "frontend/src/pages/operations-pages.tsx",
+      "roles": "host-access",
+      "transport": "主机只读操作",
+      "issues": "端口列表与连接查询存在；不能从监听端口推断公网可达或服务归属。未发现通用端口释放/防火墙编辑入口。",
+      "plan": "监听地址/协议/PID分列，关联服务但不猜测；只读检查与网络放通明确区分。",
+      "features": [
+        {
+          "feature": "监听端口",
+          "criterion": "协议地址端口和PID真实"
+        },
+        {
+          "feature": "连接列表",
+          "criterion": "连接状态与时间可读"
+        },
+        {
+          "feature": "搜索刷新",
+          "criterion": "筛选后仍保留当前主机"
+        },
+        {
+          "feature": "端口冲突说明",
+          "criterion": "实际绑定冲突与公网可达性分开"
+        }
+      ]
+    },
+    {
+      "module": "网络",
+      "entry": "主机树→网络；/app/network",
+      "source": "frontend/src/pages/operations-pages.tsx",
+      "roles": "host-access",
+      "transport": "固定只读网络操作",
+      "issues": "接口/路由/DNS等按固定操作展示；并非完整网络配置编辑器。网络诊断结果需要超时和解释，不能仅堆原始输出。",
+      "plan": "摘要+原始输出并列；保留查询时间，区分DNS、路由、连接失败，不加入危险默认路由编辑。",
+      "features": [
+        {
+          "feature": "网卡与地址",
+          "criterion": "真实接口地址可辨"
+        },
+        {
+          "feature": "路由查询",
+          "criterion": "默认路由和目标路由清楚"
+        },
+        {
+          "feature": "DNS查询",
+          "criterion": "解析配置与解析失败原因可见"
+        },
+        {
+          "feature": "连接与诊断",
+          "criterion": "固定操作受控、有界、反馈来源明确"
+        },
+        {
+          "feature": "网络配置编辑",
+          "criterion": "当前页面未发现通用编辑入口，应明确只读范围"
+        }
+      ]
+    },
+    {
+      "module": "定时任务",
+      "entry": "/app/cron（未在主机树列出）",
+      "source": "frontend/src/pages/operations-pages.tsx",
+      "roles": "host-access及写策略",
+      "transport": "主机受控任务操作",
+      "issues": "创建/编辑/启停/运行/删除/日志存在，入口不易发现；时区和真实执行身份需强调，不能把手动run通过当计划执行通过。",
+      "plan": "补主机树可发现入口；预览下一次执行、时区、用户；区分启用、上次结果和正在运行。",
+      "features": [
+        {
+          "feature": "列表与日志",
+          "criterion": "计划、身份、最近结果真实"
+        },
+        {
+          "feature": "创建编辑",
+          "criterion": "非法表达式被拒并保留输入"
+        },
+        {
+          "feature": "启用禁用",
+          "criterion": "保存后刷新一致"
+        },
+        {
+          "feature": "手动运行",
+          "criterion": "确认后真实任务日志与终态"
+        },
+        {
+          "feature": "删除",
+          "criterion": "只移除选中计划且说明正在运行任务语义"
+        }
+      ]
+    },
+    {
+      "module": "Docker",
+      "entry": "主机树→Docker；/app/docker",
+      "source": "frontend/src/pages/docker-page.tsx",
+      "roles": "host-access；受管写操作/管理员策略限制",
+      "transport": "DockerService+SSH/Agent受限broker",
+      "issues": "受管容器真实生命周期有生产证据；页面创建仍硬编码 acceptance 名称与acceptance-hold，不能算普通容器创建产品完成。镜像/卷的危险删除应逐项显示引用。",
+      "plan": "把受控创建变为正常结构化产品入口：镜像策略、CPU/内存/端口、受控目录；保留危险挂载/privileged禁令；动作后真实核验，失败不显示成功。",
+      "features": [
+        {
+          "feature": "运行时能力与降级",
+          "criterion": "daemon、broker、权限原因分开"
+        },
+        {
+          "feature": "容器列表与inspect",
+          "criterion": "真实状态及目标ID"
+        },
+        {
+          "feature": "受控验收容器创建",
+          "criterion": "正式结构化动作经Task并实际出现"
+        },
+        {
+          "feature": "普通用户容器创建",
+          "criterion": "正常名称/获准镜像/资源配置可用，不能要求acceptance前缀"
+        },
+        {
+          "feature": "容器日志",
+          "criterion": "对应容器且截断/错误明确"
+        },
+        {
+          "feature": "启动停止重启",
+          "criterion": "Task终态对应实际容器状态"
+        },
+        {
+          "feature": "删除容器",
+          "criterion": "确认对象且不误删共享数据卷"
+        },
+        {
+          "feature": "镜像查询与操作",
+          "criterion": "支持的动作说明引用和后果"
+        },
+        {
+          "feature": "数据卷查询与操作",
+          "criterion": "不能把容器删除等同数据删除"
+        },
+        {
+          "feature": "刷新核验失败",
+          "criterion": "执行后观察失败应FAILED或UNVERIFIED，不能SUCCESS"
+        },
+        {
+          "feature": "网络创建删除",
+          "criterion": "正式network_create/network_remove确认与引用保护，Agent/SSH支持范围分开"
+        },
+        {
+          "feature": "内嵌Compose快捷动作",
+          "criterion": "Docker页compose_up/down与Compose页同Task/核验语义，不形成第二份状态"
+        }
+      ]
+    },
+    {
+      "module": "Compose",
+      "entry": "主机树→Compose；/app/compose",
+      "source": "frontend/src/pages/compose-page.tsx",
+      "roles": "host-access；管理员策略、项目归属",
+      "transport": "ComposeService+broker或Direct SSH",
+      "issues": "受管项目与宿主路径两种流程并存、操作按钮不完全相同；缺依赖时入口需要直达Software。当前Agent链因2.39.4下载失败受阻。",
+      "plan": "明确受管项目优先；一次预检覆盖Compose、镜像/端口/目录策略、资源；保存与执行区分；任务终态后停止轮询且能定位部分资源。",
+      "features": [
+        {
+          "feature": "项目保存和读取",
+          "criterion": "正式归属、文件内容持久化"
+        },
+        {
+          "feature": "管理员镜像端口目录策略",
+          "criterion": "保存后用户只能在获准范围执行"
+        },
+        {
+          "feature": "配置校验",
+          "criterion": "错误定位服务/字段而不是通用失败"
+        },
+        {
+          "feature": "状态与服务列表",
+          "criterion": "当前项目容器一致"
+        },
+        {
+          "feature": "拉取镜像",
+          "criterion": "仅实际支持模式提供，显示等待/失败"
+        },
+        {
+          "feature": "启动项目",
+          "criterion": "Task与实际服务可访问"
+        },
+        {
+          "feature": "停止与重启",
+          "criterion": "仅本项目对象，结果核验"
+        },
+        {
+          "feature": "项目日志",
+          "criterion": "服务选择与时间/截断明确"
+        },
+        {
+          "feature": "下线与清理",
+          "criterion": "容器、网络和数据保留选项清楚"
+        },
+        {
+          "feature": "失败恢复与Task",
+          "criterion": "查询已接受任务，禁止观察失败重复提交"
+        }
+      ]
+    },
+    {
+      "module": "软件市场",
+      "entry": "主机树→软件清单；/app/software",
+      "source": "frontend/src/pages/software-management-page.tsx",
+      "roles": "host-access及软件helper允许范围",
+      "transport": "SoftwareService+安装器/helper/broker",
+      "issues": "默认Supervisor已实装；指定Compose2.39.4实际失败。预检已修复不应下载大包；下载任务阶段仍缺成熟的有界续传与错误分类。固定版本支持受目录/OS限制。",
+      "plan": "目录→兼容/依赖/权限→版本→计划→任务→健康→卸载完整连贯；真实字节与超时原因，给可支持的重试，不静默换版本；安装器与helper预检同源。",
+      "features": [
+        {
+          "feature": "搜索分类与版本选择",
+          "criterion": "可用版本/渠道/OS支持明确"
+        },
+        {
+          "feature": "兼容与依赖预检",
+          "criterion": "检查真实helper/权限，不只目录存在"
+        },
+        {
+          "feature": "默认版本安装",
+          "criterion": "实际版本与健康通过"
+        },
+        {
+          "feature": "指定版本安装",
+          "criterion": "安装所选受支持版本，不静默最新"
+        },
+        {
+          "feature": "下载阶段进度和失败",
+          "criterion": "字节/总量/速率真实且给恢复方式"
+        },
+        {
+          "feature": "升级修复",
+          "criterion": "复用正式任务/核验，不覆盖未获准软件"
+        },
+        {
+          "feature": "inventory与健康",
+          "criterion": "Task完成后实际软件和服务一致"
+        },
+        {
+          "feature": "卸载与数据保留",
+          "criterion": "产品支持范围内实际卸载并解释数据"
+        },
+        {
+          "feature": "不支持版本拒绝",
+          "criterion": "预检明确拒绝并不产生安装副作用"
+        },
+        {
+          "feature": "broker正式安装维护",
+          "criterion": "独立非特权身份，重复安装/升级不依赖验收手改"
+        }
+      ]
+    },
+    {
+      "module": "App Center",
+      "entry": "/app/apps；已安装→实例详情",
+      "source": "frontend/src/pages/application-center-page.tsx",
+      "roles": "读取依授权；安装/动作/配置/升级/卸载生成路由为admin",
+      "transport": "应用领域服务+Compose/Docker+Task",
+      "issues": "模板和安装向导、详情生命周期入口存在；当前Agent目标被Compose和镜像策略阻塞。不能把VM旧版本Nginx生命周期当本生产通过。任务/实例/容器须一致。",
+      "plan": "一轮预检列全依赖与可解决入口；支持每实例任务、日志、访问、数据目录/备份；两种卸载结果分别证明；旧失败不改写。",
+      "features": [
+        {
+          "feature": "模板分类搜索详情",
+          "criterion": "真实参数、端口、资源和支持范围"
+        },
+        {
+          "feature": "安装预检",
+          "criterion": "一次呈现依赖/策略/容量缺口"
+        },
+        {
+          "feature": "安装和健康检查",
+          "criterion": "Task成功对应容器和真实服务"
+        },
+        {
+          "feature": "实例访问与日志",
+          "criterion": "正确实例、实际响应及脱敏日志"
+        },
+        {
+          "feature": "停止启动重启",
+          "criterion": "同一执行与核验链保持数据"
+        },
+        {
+          "feature": "配置修改",
+          "criterion": "确认影响，失败可定位保留输入"
+        },
+        {
+          "feature": "升级与回滚",
+          "criterion": "仅承诺实际可恢复范围并核验版本"
+        },
+        {
+          "feature": "卸载保留数据",
+          "criterion": "容器消失，数据目录保留且有后续管理入口"
+        },
+        {
+          "feature": "卸载显式删除数据",
+          "criterion": "确认后仅删所属数据，真实回收"
+        },
+        {
+          "feature": "实例备份入口",
+          "criterion": "deeplink携带实例并说明支持对象，不等于已备份"
+        },
+        {
+          "feature": "失败重试与终态轮询",
+          "criterion": "同任务语义，有界，终态停止"
+        }
+      ]
+    },
+    {
+      "module": "AI助手",
+      "entry": "右侧AI栏；/app/ai；设置→AI",
+      "source": "frontend/src/pages/ai-assistant-page.tsx",
+      "roles": "已登录；上下文与工具受用户/主机/确认权限",
+      "transport": "Provider流式+MCP+正式任务",
+      "issues": "普通问答可用，host.info/monitor.current直接工具可用，但模型协同未通过。真实等待首状态1.047s非视觉点击反馈；dock重复状态/长名需补截图。支持能力探测不能代替调用结果。",
+      "plan": "紧凑上下文；提交本地即时回显，真实阶段/elapsed；工具事实带目标/时间/来源；超时保留部分内容，写重试先查Task；集中对齐结构化协议，不解析自然语言伪造调用。",
+      "features": [
+        {
+          "feature": "主机与页面上下文",
+          "criterion": "跟随激活区域而不串host"
+        },
+        {
+          "feature": "Provider模型选择",
+          "criterion": "gpt-5.5与选择一致，保留独立配置"
+        },
+        {
+          "feature": "普通流式问答",
+          "criterion": "真实内容增量渲染"
+        },
+        {
+          "feature": "即时等待与阶段",
+          "criterion": "本地消息及时出现，服务阶段不伪造"
+        },
+        {
+          "feature": "停止与部分内容保留",
+          "criterion": "取消释放专属请求、不误取消持久Task"
+        },
+        {
+          "feature": "失败手动重试",
+          "criterion": "保留问题/内容且不重复写资源"
+        },
+        {
+          "feature": "会话创建选择改名删除",
+          "criterion": "归属与刷新一致"
+        },
+        {
+          "feature": "复制内容与代码块",
+          "criterion": "复制内容正确且滚动不抢用户位置"
+        },
+        {
+          "feature": "真实主机只读工具协同",
+          "criterion": "模型结构化调用web01并回答真实事实"
+        },
+        {
+          "feature": "写Plan确认执行核验",
+          "criterion": "必须确认，仅授权资源，Task与真实结果一致"
+        },
+        {
+          "feature": "记忆和上下文管理",
+          "criterion": "敏感内容受控且可删除"
+        },
+        {
+          "feature": "侧栏收起恢复与焦点",
+          "criterion": "保留会话，隐藏不遮挡/抢终端焦点"
+        },
+        {
+          "feature": "能力探测与override",
+          "criterion": "有时效，独立于聊天延迟，不把支持声明当成功"
+        }
+      ]
+    },
+    {
+      "module": "任务中心",
+      "entry": "/app/tasks；底部任务；动作返回taskId",
+      "source": "frontend/src/pages/control-pages.tsx",
+      "roles": "任务可见性/资源归属；取消重试依策略",
+      "transport": "Task Center持久化+事件流/轮询",
+      "issues": "事件流+5秒断线回退、隐藏暂停已实现；生产失败Compose与Task同ID同终态。取消/重试不能对所有任务一概保证可逆，阶段日志和领域视图仍需逐类核验。",
+      "plan": "统一阶段、日志、核验状态、取消边界和重试语义；终态停止，离开页面任务继续；部分成功显示残留与处理入口。",
+      "features": [
+        {
+          "feature": "列表筛选与详情",
+          "criterion": "可按状态/主机找到目标任务"
+        },
+        {
+          "feature": "阶段事件日志",
+          "criterion": "时间顺序和脱敏错误可查"
+        },
+        {
+          "feature": "任务完成与真实结果",
+          "criterion": "SUCCESS建立在执行与验证，不能仅HTTP200"
+        },
+        {
+          "feature": "取消",
+          "criterion": "明确可取消边界，领域与Task终态一致"
+        },
+        {
+          "feature": "重试",
+          "criterion": "获准失败才重试，幂等避免重复资源"
+        },
+        {
+          "feature": "事件断线恢复",
+          "criterion": "回退有界轮询且终态停止"
+        },
+        {
+          "feature": "跨用户任务隔离",
+          "criterion": "不能用taskId越权访问"
+        },
+        {
+          "feature": "离开刷新返回",
+          "criterion": "已接受任务恢复，不因HTTP断开误杀"
+        }
+      ]
+    },
+    {
+      "module": "传输",
+      "entry": "/app/transfers；底部传输；文件上传队列",
+      "source": "frontend/src/pages/control-pages.tsx",
+      "roles": "传输及Artifact归属/host-access",
+      "transport": "TransferService+Task+Agent/SSH",
+      "issues": "文件内队列与全局传输仍需一致理解；取消历史实测通过，大小未知/断点恢复必须按协议支持范围解释，不能自动给百分比。",
+      "plan": "一致的字节/速度/阶段/Task链接；取消后残片策略与重试/续传区分；跨页能恢复真实任务。",
+      "features": [
+        {
+          "feature": "传输创建与列表",
+          "criterion": "来源目的和归属明确"
+        },
+        {
+          "feature": "进度速度与日志",
+          "criterion": "真实已传量，总量未知不用百分比"
+        },
+        {
+          "feature": "中断或暂停任务恢复与续传",
+          "criterion": "现页面提供resume，不宣称有主动pause按钮；按协议支持边界验证偏移"
+        },
+        {
+          "feature": "取消与残片处理",
+          "criterion": "Task和源传输同cancelled并解释残留"
+        },
+        {
+          "feature": "失败重试",
+          "criterion": "不能重复产生完整目标文件"
+        },
+        {
+          "feature": "终态与校验",
+          "criterion": "完成后实际文件/hash符合"
+        },
+        {
+          "feature": "跨页面任务恢复",
+          "criterion": "刷新重新查询仍是同taskId"
+        }
+      ]
+    },
+    {
+      "module": "远程桌面",
+      "entry": "主机树→远程连接；/app/remote-desktop",
+      "source": "frontend/src/pages/remote-desktop-page.tsx",
+      "roles": "host-access；目标/凭据策略",
+      "transport": "V8会话/WS；VNC renderer，RDP依renderer",
+      "issues": "可选AUTO/RDP/VNC、LAN目标、画质/全屏/断开，客户端当前只注册VNC renderer；RDP选择不等于浏览器能画RDP。缺本生产真实图形目标/画面证据。",
+      "plan": "协议检测与渲染器分开，RDP完整网关接入另立有界任务；主机级协议凭据配置清晰，错误阶段与会话清理可追踪，不默认安装桌面。",
+      "features": [
+        {
+          "feature": "能力和目标检测",
+          "criterion": "区分无桌面、无服务、Relay离线、渲染器不支持"
+        },
+        {
+          "feature": "协议端口与凭据配置",
+          "criterion": "目标受授权，秘密不进URL/日志"
+        },
+        {
+          "feature": "VNC连接画面与输入",
+          "criterion": "真实图形与键鼠，不只WS打开"
+        },
+        {
+          "feature": "RDP浏览器连接",
+          "criterion": "有正式渲染器网关且真实登录画面"
+        },
+        {
+          "feature": "画质缩放全屏",
+          "criterion": "画面可读，viewport变化正常"
+        },
+        {
+          "feature": "断开重连与会话回收",
+          "criterion": "主动断开清零，恢复身份不串用"
+        },
+        {
+          "feature": "组合键与剪贴板配置",
+          "criterion": "按实际按钮/显式启用能力验证，不假设已实现"
+        },
+        {
+          "feature": "服务端分辨率调整",
+          "criterion": "当前scaleViewport=true而resizeSession=false；缩放不能代替服务端分辨率变更"
+        }
+      ]
+    },
+    {
+      "module": "内网穿透",
+      "entry": "/app/penetration；主机Agent配置/重注册/终端",
+      "source": "frontend/src/pages/penetration-page.tsx",
+      "roles": "管理员Agent配置；host-access业务会话",
+      "transport": "Agent→生产Relay→业务Tunnel",
+      "issues": "产品Agent Tunnel真实可用；穿透独立页却以enabled统计在线，活动会话显示—且隧道/诊断占位。这是页面管理完整度不足，不是反向链不存在。",
+      "plan": "显示新鲜心跳/活动Tunnel/连接错误及策略；提供正式重注册与诊断入口；任意端口映射作为新增需求单独决策，不夸称已支持。",
+      "features": [
+        {
+          "feature": "设备清单与模式",
+          "criterion": "真实Host/Agent绑定可辨"
+        },
+        {
+          "feature": "在线状态",
+          "criterion": "用新鲜心跳/连接而不是enabled"
+        },
+        {
+          "feature": "活动Tunnel与业务会话",
+          "criterion": "显示实际会话和目标，不以—充数"
+        },
+        {
+          "feature": "正式重注册流程",
+          "criterion": "签发后一次消费，策略保留且凭据安全"
+        },
+        {
+          "feature": "经Tunnel终端文件",
+          "criterion": "证明无Direct SSH回退"
+        },
+        {
+          "feature": "断线自动恢复",
+          "criterion": "有界重试与凭据刷新分开解释"
+        },
+        {
+          "feature": "通道诊断入口",
+          "criterion": "当前页面占位，需可执行诊断"
+        },
+        {
+          "feature": "通用端口映射管理",
+          "criterion": "未发现正式创建管理入口，不能认定已有"
+        }
+      ]
+    },
+    {
+      "module": "网站",
+      "entry": "主机树→网站；/app/websites",
+      "source": "frontend/src/pages/operations-pages.tsx",
+      "roles": "host-access及网站写能力",
+      "transport": "正式主机网站服务/任务",
+      "issues": "创建/更新及运行操作在ProductWebsite页面，不是独立完整网站托管平台；域名、目录、端口、Nginx依赖要预检，证书完整流程需另核实，当前生产未验证。",
+      "plan": "最小站点流程完整：预检→配置校验→应用→实际HTTP→重载/备份/删除；失败保存原配置，端口不抢占。",
+      "features": [
+        {
+          "feature": "列表状态和配置",
+          "criterion": "真实域名/目录/状态"
+        },
+        {
+          "feature": "创建更新",
+          "criterion": "结构化参数及冲突校验，刷新持久化"
+        },
+        {
+          "feature": "启用禁用站点",
+          "criterion": "实际enable/disable操作与配置/访问一致，不冒称独立reload按钮"
+        },
+        {
+          "feature": "网站独立备份入口",
+          "criterion": "未发现本页独立备份按钮；Backup Center若支持网站对象需明确关联"
+        },
+        {
+          "feature": "删除",
+          "criterion": "配置/内容保留语义清楚"
+        },
+        {
+          "feature": "TLS证书全生命周期",
+          "criterion": "现页面未证实完整签发续期，作为待核实缺口登记"
+        },
+        {
+          "feature": "配置访问错误日志与SSL状态",
+          "criterion": "config/access_logs/error_logs/ssl_status各查询真实对象且不把证书状态当签发成功"
+        }
+      ]
+    },
+    {
+      "module": "数据库",
+      "entry": "主机树→数据库；/app/database",
+      "source": "frontend/src/pages/database-management-page.tsx",
+      "roles": "host-access；数据库自身凭据与权限",
+      "transport": "正式数据库服务/Repository/主机访问",
+      "issues": "库、用户、权限及Redis/Postgres状态操作有入口；支持引擎与连接账号必须清楚。当前生产Panel用PostgreSQL不等于远程数据库模块通过。",
+      "plan": "引擎与连接状态显式；创建库/用户/授权/撤权/密码/删除完整；危险操作确认，备份恢复用隔离库且校验结构数据。",
+      "features": [
+        {
+          "feature": "连接与引擎状态",
+          "criterion": "真实版本及连接失败原因"
+        },
+        {
+          "feature": "数据库列表和创建",
+          "criterion": "新库刷新持久化"
+        },
+        {
+          "feature": "删除数据库",
+          "criterion": "确认对象影响，只删获准fixture"
+        },
+        {
+          "feature": "数据库用户创建删除",
+          "criterion": "真实用户并保护共享账户"
+        },
+        {
+          "feature": "修改用户密码",
+          "criterion": "不回显且新连接有效"
+        },
+        {
+          "feature": "授权与撤权",
+          "criterion": "实际权限对应产品操作"
+        },
+        {
+          "feature": "Redis/Postgres运行操作",
+          "criterion": "仅正式支持动作，Task与结果一致"
+        },
+        {
+          "feature": "备份恢复联动",
+          "criterion": "入口指向支持对象，实际隔离库结构/数据校验"
+        }
+      ]
+    },
+    {
+      "module": "备份恢复",
+      "entry": "主机树→备份；/app/backups；应用备份链接",
+      "source": "frontend/src/pages/backup-center-page.tsx",
+      "roles": "备份Artifact/主机归属；恢复写策略",
+      "transport": "BackupService+Artifact+Task",
+      "issues": "预检/计划/创建/校验/下载/恢复/策略入口已实现；对象类型需清楚，文件fixture证据不能替代数据库恢复。回滚只有实际支持对象可承诺。",
+      "plan": "创建到hash/元数据/可下载；恢复预览冲突与隔离核验；阶段日志和失败残留；策略存储目标可用性分开。",
+      "features": [
+        {
+          "feature": "对象和预检",
+          "criterion": "列明文件/数据库/应用实际支持类型"
+        },
+        {
+          "feature": "创建计划和任务",
+          "criterion": "任务成功对应真实artifact"
+        },
+        {
+          "feature": "artifact列表元数据",
+          "criterion": "size/hash/时间/对象和可用性一致"
+        },
+        {
+          "feature": "校验",
+          "criterion": "实际内容校验非只查记录"
+        },
+        {
+          "feature": "下载",
+          "criterion": "权限正确且hash一致"
+        },
+        {
+          "feature": "恢复计划与执行",
+          "criterion": "显示目标/冲突/影响，隔离数据恢复核验"
+        },
+        {
+          "feature": "取消重试和回滚",
+          "criterion": "仅支持语义，明确不可回滚情况"
+        },
+        {
+          "feature": "策略创建与运行",
+          "criterion": "策略保存不等于定时执行成功"
+        },
+        {
+          "feature": "存储目标展示",
+          "criterion": "实际可达/容量/权限，不只记录存在"
+        },
+        {
+          "feature": "删除Artifact",
+          "criterion": "引用与数据影响明确，仅删所属备份"
+        }
+      ]
+    },
+    {
+      "module": "通知与告警",
+      "entry": "全局通知；/app/notifications；设置→通知",
+      "source": "frontend/src/pages/notifications-page.tsx",
+      "roles": "当前用户通知；Webhook配置admin",
+      "transport": "NotificationService+本地事件/Webhook",
+      "issues": "读/未读/筛选/跳转及Webhook设置存在；独立完整告警规则编辑页面未在路由发现。概览告警计数不能代表告警闭环成熟。",
+      "plan": "通知事件→对象→处理；投递测试/失败原因和重试边界；告警规则/去重/恢复通知按小团队实际需求明确范围。",
+      "features": [
+        {
+          "feature": "通知列表筛选",
+          "criterion": "真实事件与时间，空状态明确"
+        },
+        {
+          "feature": "已读未读和全部已读",
+          "criterion": "持久化且不影响其他用户"
+        },
+        {
+          "feature": "关联对象跳转",
+          "criterion": "正确host/task而不丢上下文"
+        },
+        {
+          "feature": "Webhook配置与测试",
+          "criterion": "保留秘密，真实接收器可证投递"
+        },
+        {
+          "feature": "真实事件投递",
+          "criterion": "与实际Task事件对应并无敏感泄露"
+        },
+        {
+          "feature": "投递失败恢复",
+          "criterion": "可查询失败并明确支持的重试"
+        },
+        {
+          "feature": "告警摘要",
+          "criterion": "区分未采集/无告警/正在告警"
+        },
+        {
+          "feature": "告警规则管理闭环",
+          "criterion": "未发现独立完整入口，不能以保留天数设置代替"
+        }
+      ]
+    },
+    {
+      "module": "审计",
+      "entry": "全局工具→审计；/app/audit",
+      "source": "frontend/src/pages/control-pages.tsx",
+      "roles": "按正式审计权限/可见范围",
+      "transport": "V8审计读取/持久化",
+      "issues": "列表/过滤/搜索存在；生命周期事件和Task关联需贯通，失败也应可追溯；当前页面全文导出能力未确认。",
+      "plan": "可从资源/Task跳到操作、身份、目标、结果；敏感字段脱敏；保留时间与无记录解释。",
+      "features": [
+        {
+          "feature": "列表搜索筛选",
+          "criterion": "按动作目标时间定位"
+        },
+        {
+          "feature": "详情与任务关联",
+          "criterion": "写动作可关联实际task/session"
+        },
+        {
+          "feature": "失败和拒绝记录",
+          "criterion": "不只成功有记录"
+        },
+        {
+          "feature": "秘密脱敏",
+          "criterion": "不含口令/token/key/文件敏感内容"
+        },
+        {
+          "feature": "审计导出",
+          "criterion": "未发现已验证入口，按小团队需求决定是否补"
+        }
+      ]
+    },
+    {
+      "module": "用户与权限",
+      "entry": "全局工具→用户；/app/users；设置→成员",
+      "source": "frontend/src/pages/user-management-page.tsx",
+      "roles": "admin用户管理；普通用户自有授权范围",
+      "transport": "正式用户管理与host grant/revoke",
+      "issues": "创建/角色/启停/密码/主机授权入口存在；Apps写为admin而主机服务写多为host-access，必须逐操作显示原因，不宣称普通用户全模块可写。",
+      "plan": "角色与资源权限统一解释；禁用前确认影响；自改密码与管理重置分开；撤权后的排队任务策略需专门核验。",
+      "features": [
+        {
+          "feature": "用户创建与列表",
+          "criterion": "刷新后身份/角色正确"
+        },
+        {
+          "feature": "角色和启停",
+          "criterion": "正式权限生效，业务管理员保留"
+        },
+        {
+          "feature": "密码设置与重置",
+          "criterion": "仅获准账号，不保存秘密"
+        },
+        {
+          "feature": "主机授权撤销",
+          "criterion": "访问与操作权限真实变化"
+        },
+        {
+          "feature": "跨用户资源隔离",
+          "criterion": "Task/Host/凭据/Artifact/会话不可越权"
+        },
+        {
+          "feature": "排队撤权执行策略",
+          "criterion": "执行时授权规则明确且验证，不只隐藏按钮"
+        }
+      ]
+    },
+    {
+      "module": "设置",
+      "entry": "/app/settings/{section}",
+      "source": "frontend/src/pages/core-pages.tsx",
+      "roles": "已登录可读允许项；修改以对应接口权限为准",
+      "transport": "V8设置/Provider Registry/运行身份",
+      "issues": "11个section复用同一大页面；AIsection附加ProviderRegistry，容易重复介绍。部分技术信息对普通使用者冗长；保存/运行生效/重启边界需清楚。",
+      "plan": "按常用/高级组织，不拆重复组件；校验与保存后生效范围可见；默认值/单位/风险/恢复方式注明。",
+      "features": [
+        {
+          "feature": "常规配置",
+          "criterion": "表单校验保存后刷新一致"
+        },
+        {
+          "feature": "外观与语言",
+          "criterion": "全局和登录主题行为清楚"
+        },
+        {
+          "feature": "运行版本与身份",
+          "criterion": "运行commit不同于报告HEAD，hash可核对"
+        },
+        {
+          "feature": "Agent设置",
+          "criterion": "作用范围和安装依赖明确"
+        },
+        {
+          "feature": "AI Provider增改删测试",
+          "criterion": "秘密不回显，测试/探测/聊天各自结论"
+        },
+        {
+          "feature": "成员与凭据入口",
+          "criterion": "与正式管理页一致无重复真相"
+        },
+        {
+          "feature": "通知Webhook设置",
+          "criterion": "加载失败不允许把空配置覆盖真实配置"
+        },
+        {
+          "feature": "安全与高级设置",
+          "criterion": "权限和风险明确，保存失败保留输入"
+        },
+        {
+          "feature": "关于与依赖信息",
+          "criterion": "真实版本不把未开启功能写已可用"
+        }
+      ]
+    },
+    {
+      "module": "插件与MCP",
+      "entry": "/app/plugins；/app/mcp；全局工具",
+      "source": "frontend/src/pages/mcp-page.tsx",
+      "roles": "插件/connector安装admin；工具受用户主机和确认权限",
+      "transport": "正式MCP工具与插件runtime",
+      "issues": "插件有示例安装/启停/卸载，不能称通用插件商店；MCP工具目录、筛选、参数调用存在。直接只读工具通过，AI自动编排另失败。",
+      "plan": "工具读写/目标/权限/超时/输出限制显式，参数表单支持错误定位；插件来源与安装能力按正式范围标注。",
+      "features": [
+        {
+          "feature": "插件清单契约详情",
+          "criterion": "运行状态/版本/能力真实"
+        },
+        {
+          "feature": "示例插件安装",
+          "criterion": "只说明示例，不冒充任意包安装"
+        },
+        {
+          "feature": "插件启停卸载",
+          "criterion": "结果持久化且依赖影响清楚"
+        },
+        {
+          "feature": "MCP目录筛选",
+          "criterion": "工具真实名称、读写、目标范围"
+        },
+        {
+          "feature": "结构化参数调用",
+          "criterion": "schema校验，不接受任意未授权目标"
+        },
+        {
+          "feature": "只读host.info和monitor.current",
+          "criterion": "目标正确、事实与目标机相符"
+        },
+        {
+          "feature": "写工具确认与审计",
+          "criterion": "明确Plan/Confirm/Task/Verify而非提示词保证"
+        },
+        {
+          "feature": "Connector管理",
+          "criterion": "管理员正式配置与秘密保护，失败可恢复"
+        }
+      ]
+    },
+    {
+      "module": "部署中心",
+      "entry": "/app/deployments；全局工具",
+      "source": "frontend/src/pages/deployments-page.tsx",
+      "roles": "admin部署写操作",
+      "transport": "DeploymentService+正式计划/Task",
+      "issues": "计划/开始/取消/重试/回滚和日志入口存在，当前生产未实测；不可回滚的安装不应泛化为一键回滚。",
+      "plan": "预检列风险与依赖，计划可review，任务阶段真实；回滚按钮按实际能力显示。",
+      "features": [
+        {
+          "feature": "目录与目标选择",
+          "criterion": "目标身份/支持系统明确"
+        },
+        {
+          "feature": "计划与创建",
+          "criterion": "可审阅步骤和影响"
+        },
+        {
+          "feature": "开始阶段日志",
+          "criterion": "真实执行/核验而非模拟"
+        },
+        {
+          "feature": "取消重试",
+          "criterion": "边界明确且不重复有副作用步骤"
+        },
+        {
+          "feature": "回滚",
+          "criterion": "只承诺实际可恢复范围，结果核验"
+        }
+      ]
+    },
+    {
+      "module": "诊断与全局搜索",
+      "entry": "/app/diagnostic；/app/search",
+      "source": "frontend/src/pages/diagnostic-page.tsx",
+      "roles": "按主机及数据可见范围",
+      "transport": "V8诊断/搜索+可选AI",
+      "issues": "诊断与搜索存在，但未形成当前生产端到端证据；搜索结果需区分资源/功能/历史Task，不返回无权对象。",
+      "plan": "提供只读诊断输入与采样时间；AI结论标来源；搜索深链接带主机，失败与无结果分开。",
+      "features": [
+        {
+          "feature": "全局搜索与分类",
+          "criterion": "功能/资源结果来源明确且授权过滤"
+        },
+        {
+          "feature": "搜索深链接",
+          "criterion": "进入正确host/module/object"
+        },
+        {
+          "feature": "只读诊断运行",
+          "criterion": "真实阶段、输出及超时可恢复"
+        },
+        {
+          "feature": "诊断历史",
+          "criterion": "当前用户可追溯且秘密脱敏"
+        },
+        {
+          "feature": "AI诊断建议",
+          "criterion": "事实与建议分开，不伪造工具结果"
+        }
+      ]
+    },
+    {
+      "module": "VMLab（暂停）",
+      "entry": "/app/vmlab；仅静态登记",
+      "source": "frontend/src/pages/vmlab-page.tsx",
+      "roles": "按现有VM/host归属；网络创建admin",
+      "transport": "Panel+libvirt executor；本轮不执行",
+      "issues": "创建、镜像、网络、容量、启停重启/删除/控制台入口存在；当前生产能力和普通用户链未复测，暂停期间不得称实测通过。桌面/Agent/多发行版等历史需求需按原清单逐项续办。",
+      "plan": "保留原已通过范围与数据；恢复主线时先固定资源预算及身份链，再用同实例模块联动，不在本阶段执行。",
+      "features": [
+        {
+          "feature": "镜像目录和下载",
+          "criterion": "官方来源/校验/进度和引用保护"
+        },
+        {
+          "feature": "容量与预留",
+          "criterion": "真实数据盘/CPU/物理内存预算，原子预留"
+        },
+        {
+          "feature": "网络与IP",
+          "criterion": "归属/冲突/唯一预留，不猜测租约"
+        },
+        {
+          "feature": "创建初始化Host注册",
+          "criterion": "真实阶段、严格Host Key、正确归属"
+        },
+        {
+          "feature": "启停和独立重启",
+          "criterion": "IP/身份/文件保持"
+        },
+        {
+          "feature": "数据盘与Agent初始化",
+          "criterion": "各镜像独立验证，不能借Ubuntu证据"
+        },
+        {
+          "feature": "控制台与可选桌面",
+          "criterion": "真实输出/画面按能力分别验证"
+        },
+        {
+          "feature": "删除和保留磁盘语义",
+          "criterion": "明确选项、同任务有界停机、回收核对"
+        },
+        {
+          "feature": "重启对账与恢复",
+          "criterion": "识别已完成步骤，不重复有副作用操作"
+        }
+      ]
+    }
+  ]
+}

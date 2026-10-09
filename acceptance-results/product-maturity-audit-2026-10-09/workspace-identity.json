@@ -1,0 +1,27 @@
+{
+  "localBranch": "codex/no-captcha-prod-20261005",
+  "head": "e117e230ff47caf177a418ec9747bbe0078b2183",
+  "remote": "e117e230ff47caf177a418ec9747bbe0078b2183\trefs/heads/feature/v1.1-development",
+  "unpublishedChanges": [
+    "M\tdocs/v1.1-production-remaining-acceptance-2026-10-09.md"
+  ],
+  "dirty": [
+    " M web/static/frontend-manifest.json",
+    " M web/static/react/assets/chunks/ai-assistant-page.js",
+    " M web/static/react/assets/chunks/backup-center-page.js",
+    " M web/static/react/assets/chunks/compose-page.js",
+    " M web/static/react/assets/chunks/database-management-page.js",
+    " M web/static/react/assets/chunks/docker-page.js",
+    " M web/static/react/assets/chunks/file-manager-page.js",
+    " M web/static/react/assets/chunks/operations-pages.js",
+    " D web/static/react/assets/chunks/plus.js",
+    " M web/static/react/assets/chunks/remote-desktop-page.js",
+    " M web/static/react/assets/chunks/software-management-page.js",
+    " M web/static/react/assets/chunks/terminal-page.js",
+    " M web/static/react/assets/chunks/vmlab-page.js",
+    " M web/static/react/assets/index.css",
+    " M web/static/react/assets/index.js",
+    " M web/static/react/frontend-manifest.json",
+    "?? acceptance/tools/"
+  ]
+}
