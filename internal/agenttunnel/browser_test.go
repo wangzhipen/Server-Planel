@@ -446,3 +446,83 @@ func TestFileAuditQueueWaitsForDownloadTerminalFrameAndStaysBounded(t *testing.T
 		t.Fatal("queue accepted an unbounded pending request")
 	}
 }
+
+// Exercise the actual browser WS boundary, not only a mocked file executor.
+func TestBrowserFileBoundedTextFitsBase64Envelope(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "operator", Username: "operator", Role: "member", Password: "password", Enabled: true})
+	service := auth.NewService(store, time.Hour)
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", ConnectionMode: "agent", Enabled: true}), map[string][]string{"operator": {"host-1"}})
+	agents := browserAgents{}
+	sessions := agentsession.New(resolver, agents)
+	tunnel := New(agents, sessions)
+	mux := http.NewServeMux()
+	mux.Handle("/agent", tunnel)
+	mux.Handle("/browser", &BrowserHandler{Auth: service, Sessions: sessions, Tunnel: tunnel})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	base := "ws" + strings.TrimPrefix(server.URL, "http")
+	agentWS, _, err := websocket.DefaultDialer.Dial(base+"/agent?agentId=agent-1&hostId=host-1", http.Header{"Authorization": {"Agent credential"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agentWS.Close()
+	received := make(chan int, 1)
+	go func() {
+		var open protocol.TunnelFrame
+		if agentWS.ReadJSON(&open) != nil {
+			return
+		}
+		_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID})
+		var frame protocol.TunnelFrame
+		if agentWS.ReadJSON(&frame) != nil {
+			return
+		}
+		var request protocol.FileRequest
+		if json.Unmarshal(frame.Payload, &request) != nil {
+			return
+		}
+		var bytes []byte
+		if json.Unmarshal(request.Data, &bytes) != nil {
+			return
+		}
+		received <- len(bytes)
+		_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "data", SessionID: open.SessionID, Payload: MarshalPayload(map[string]any{"success": true})})
+	}()
+	login, _, err := service.Login(context.Background(), "operator", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	browserWS, _, err := websocket.DefaultDialer.Dial(base+"/browser?hostId=host-1&purpose=file", http.Header{"Cookie": {(&http.Cookie{Name: browserSessionCookie, Value: login.Token}).String()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browserWS.Close()
+	_ = browserWS.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var frame protocol.TunnelFrame
+	if err = browserWS.ReadJSON(&frame); err != nil || frame.Type != "opened" {
+		t.Fatalf("open: %v", err)
+	}
+	data, _ := json.Marshal([]byte(strings.Repeat("a", 256*1024)))
+	if err = browserWS.WriteJSON(map[string]any{"type": "file", "request": protocol.FileRequest{Action: "write", Path: "/safe/large.txt", Data: data}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = browserWS.ReadJSON(&frame); err != nil || frame.Type != "data" {
+		t.Fatalf("bounded write: %v %s", err, frame.Type)
+	}
+	select {
+	case count := <-received:
+		if count != 256*1024 {
+			t.Fatal(count)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Agent did not receive complete write")
+	}
+	// Oversized frames are still rejected; raising the valid-file limit does not unbound the channel.
+	if err = browserWS.WriteJSON(map[string]any{"type": "file", "request": map[string]any{"action": "write", "path": "/safe/large.txt", "data": strings.Repeat("a", 400*1024)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = browserWS.ReadJSON(&frame); err == nil {
+		t.Fatal("oversized frame was accepted")
+	}
+}

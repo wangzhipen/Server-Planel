@@ -252,7 +252,14 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".open", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session opened"})
 		defer audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: sessionAction + ".close", HostID: hostID, Target: session.ID, Outcome: "success", Message: "agent session closed"})
 	}
-	ws.SetReadLimit(64 * 1024)
+	// A bounded 256 KiB text write is Base64-encoded inside JSON. Keep
+	// terminal/control sessions at 64 KiB, but allow the existing file
+	// payload vocabulary to fit without truncating or closing the socket.
+	limit := int64(64 * 1024)
+	if session.Purpose == agentsession.File || session.Purpose == agentsession.Transfer {
+		limit = 384 * 1024
+	}
+	ws.SetReadLimit(limit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	fileAudits := &fileAuditQueue{}
 	var writeMu sync.Mutex

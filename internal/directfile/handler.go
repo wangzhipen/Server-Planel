@@ -35,7 +35,7 @@ import (
 const (
 	sessionCookie    = "panel_v4_session"
 	maxChunkBytes    = 64 * 1024
-	maxMessageBytes  = 192 * 1024
+	maxMessageBytes  = 384 * 1024 // bounded 256 KiB text plus Base64/JSON envelope
 	maxTransferBytes = 256 << 20
 )
 
