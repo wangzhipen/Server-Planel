@@ -21,6 +21,8 @@ EXECUTABLES = {
     "deploy/install.sh",
     "deploy/upgrade.sh",
     "deploy/agent/install-docker-broker.sh",
+    "deploy/agent/install-linux.sh",
+    "deploy/agent/install-v8-linux.sh",
     "deploy/agent/install-vm-executor.sh",
     "deploy/vm/install-private-panel-entry.sh",
 }

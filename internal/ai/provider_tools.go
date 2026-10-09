@@ -1,0 +1,158 @@
+package ai
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"sort"
+	"strings"
+)
+
+// Native function names have a narrower grammar than MCP names. Keep a
+// request-local bijection; never interpret model text as a tool invocation.
+func providerFunctionName(name string) string {
+	var base strings.Builder
+	for _, c := range name {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-' {
+			base.WriteRune(c)
+		} else {
+			base.WriteByte('_')
+		}
+	}
+	value := base.String()
+	if len(value) > 42 {
+		value = value[:42]
+	}
+	digest := sha256.Sum256([]byte(name))
+	return "v8_" + value + "_" + hex.EncodeToString(digest[:8])
+}
+
+func validatedProviderToolCalls(payload map[string]any) (string, []providerToolCall, error) {
+	for _, raw := range rawProviderToolCalls(payload) {
+		call, ok := raw.(map[string]any)
+		if !ok || textValue(call["id"]) == "" || call["type"] != "function" {
+			return "", nil, errors.New("AI provider tool call is invalid")
+		}
+		fn, ok := call["function"].(map[string]any)
+		if !ok || textValue(fn["name"]) == "" {
+			return "", nil, errors.New("AI provider tool function is invalid")
+		}
+		switch arguments := fn["arguments"].(type) {
+		case string:
+			var object map[string]any
+			if json.Unmarshal([]byte(arguments), &object) != nil || object == nil {
+				return "", nil, errors.New("AI provider tool arguments are invalid")
+			}
+		case map[string]any:
+			if arguments == nil {
+				return "", nil, errors.New("AI provider tool arguments are invalid")
+			}
+		default:
+			return "", nil, errors.New("AI provider tool arguments are invalid")
+		}
+	}
+	content, calls := providerToolCalls(payload)
+	return content, calls, nil
+}
+
+// decodeProviderTools preserves structured calls for gateways that stream even
+// when stream=false. An incomplete stream cannot authorize execution.
+func decodeProviderTools(reader io.Reader, contentType string) (map[string]any, error) {
+	if !strings.Contains(strings.ToLower(contentType), "text/event-stream") {
+		data, err := io.ReadAll(io.LimitReader(reader, maxProviderBody+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > maxProviderBody {
+			return nil, errors.New("AI provider response exceeded its limit")
+		}
+		var response map[string]any
+		if json.Unmarshal(data, &response) != nil {
+			return nil, errors.New("AI provider response is not valid JSON")
+		}
+		return response, nil
+	}
+	reader = io.LimitReader(reader, maxProviderBody+1)
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	type toolParts struct{ id, name, args strings.Builder }
+	parts := map[int]*toolParts{}
+	var content strings.Builder
+	done, finished := false, false
+	finishReason := ""
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "[DONE]" {
+			done = true
+			break
+		}
+		var event map[string]any
+		if json.Unmarshal([]byte(data), &event) != nil {
+			return nil, errors.New("AI provider stream contains invalid JSON")
+		}
+		if event["error"] != nil {
+			return nil, errors.New("AI provider stream failed")
+		}
+		choices, _ := event["choices"].([]any)
+		for _, raw := range choices {
+			choice, _ := raw.(map[string]any)
+			if idx, ok := choice["index"].(float64); ok && idx != 0 {
+				continue
+			}
+			if finish, ok := choice["finish_reason"].(string); ok && finish != "" {
+				finished = true
+				finishReason = finish
+			}
+			delta, _ := choice["delta"].(map[string]any)
+			content.WriteString(textValue(delta["content"]))
+			calls, _ := delta["tool_calls"].([]any)
+			for _, rawCall := range calls {
+				call, _ := rawCall.(map[string]any)
+				index, ok := call["index"].(float64)
+				if !ok || index < 0 || index > 31 || index != float64(int(index)) {
+					return nil, errors.New("AI provider tool index is invalid")
+				}
+				part := parts[int(index)]
+				if part == nil {
+					part = &toolParts{}
+					parts[int(index)] = part
+				}
+				part.id.WriteString(textValue(call["id"]))
+				fn, _ := call["function"].(map[string]any)
+				part.name.WriteString(textValue(fn["name"]))
+				part.args.WriteString(textValue(fn["arguments"]))
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	if !done || !finished {
+		return nil, errors.New("AI provider tool stream ended before completion")
+	}
+	if len(parts) > 0 && finishReason != "tool_calls" {
+		return nil, errors.New("AI provider tool stream did not finish with tool calls")
+	}
+	indices := make([]int, 0, len(parts))
+	for index := range parts {
+		indices = append(indices, index)
+	}
+	sort.Ints(indices)
+	calls := make([]any, 0, len(parts))
+	for _, index := range indices {
+		part := parts[index]
+		var args map[string]any
+		if part.id.Len() == 0 || part.name.Len() == 0 || json.Unmarshal([]byte(part.args.String()), &args) != nil || args == nil {
+			return nil, errors.New("AI provider tool call is incomplete")
+		}
+		calls = append(calls, map[string]any{"id": part.id.String(), "type": "function", "function": map[string]any{"name": part.name.String(), "arguments": part.args.String()}})
+	}
+	return map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content.String(), "tool_calls": calls}, "finish_reason": finishReason}}}, nil
+}

@@ -1,0 +1,104 @@
+//go:build linux
+
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"os"
+	"os/exec"
+	"os/signal"
+	"os/user"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
+)
+
+type softwareBrokerExecutor struct{}
+
+func (softwareBrokerExecutor) Validate(request protocol.SoftwareRequest) error {
+	if request.Operation != "preflight" && request.Operation != "install" && request.Operation != "upgrade" && request.Operation != "uninstall" {
+		return errors.New("software operation is not allowed")
+	}
+	if request.TargetDir != "" && request.TargetDir != "/opt/server-panel/software" {
+		return errors.New("software target is not allowed")
+	}
+	_, _, err := agentclient.SoftwareHelperCommand([]string{request.Operation, request.Software, request.Version})
+	return err
+}
+
+func (softwareBrokerExecutor) Execute(ctx context.Context, request protocol.SoftwareRequest) protocol.SoftwareResponse {
+	response := protocol.SoftwareResponse{Operation: request.Operation, Software: request.Software}
+	command, args, err := agentclient.SoftwareHelperCommand([]string{request.Operation, request.Software, request.Version})
+	if err != nil {
+		response.Error = "software request is not allowed"
+		return response
+	}
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C", "DEBIAN_FRONTEND=noninteractive"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+	output := &brokerOutput{}
+	cmd.Stdout, cmd.Stderr = output, output
+	err = cmd.Run()
+	response.Output = output.value.String()
+	response.Success = err == nil && !output.overflow
+	if err != nil || output.overflow {
+		response.Error = "software helper execution failed"
+		if ctx.Err() != nil {
+			response.Error = "software helper execution cancelled or timed out"
+		}
+		if output.overflow {
+			response.Error = "software helper output exceeded its limit"
+		}
+	}
+	return response
+}
+
+type brokerOutput struct {
+	value    strings.Builder
+	overflow bool
+}
+
+func (b *brokerOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	remaining := softwarebroker.MaxOutputBytes - b.value.Len()
+	if len(p) > remaining {
+		b.overflow = true
+		p = p[:remaining]
+	}
+	_, _ = b.value.Write(p)
+	return n, nil
+}
+
+func runSoftwareBroker(args []string) error {
+	if os.Geteuid() != 0 {
+		return errors.New("software broker must run as root")
+	}
+	flags := flag.NewFlagSet("software-broker", flag.ContinueOnError)
+	agentUser := flags.String("agent-user", "server-panel-v8-agent", "dedicated non-root V8 Agent account")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected software broker argument")
+	}
+	account, err := user.Lookup(*agentUser)
+	if err != nil {
+		return errors.New("software broker Agent account is unavailable")
+	}
+	uid, err := strconv.ParseUint(account.Uid, 10, 32)
+	if err != nil || uid == 0 {
+		return errors.New("software broker requires a non-root Agent account")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	return softwarebroker.ListenAndServe(ctx, uint32(uid), softwareBrokerExecutor{})
+}

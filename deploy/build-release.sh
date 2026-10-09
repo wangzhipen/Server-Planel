@@ -101,6 +101,9 @@ sed -i 's/\r$//' "$OUT_POSIX/deploy/vm/install-private-panel-entry.sh"
 cp "$SOURCE_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/upgrade.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/agent/install-docker-broker.sh" "$OUT_POSIX/deploy/agent/"
+cp "$SOURCE_POSIX/deploy/agent/install-v8-linux.sh" "$OUT_POSIX/deploy/agent/"
+cp "$SOURCE_POSIX/deploy/agent/install-linux.sh" "$OUT_POSIX/deploy/agent/"
+cp "$SOURCE_POSIX/deploy/systemd/server-panel-software-broker.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-docker-broker.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/linux-agent.service" "$OUT_POSIX/deploy/systemd/"
@@ -109,6 +112,8 @@ cp "$SOURCE_POSIX/deploy/systemd/server-panel-vm-executor.service" "$OUT_POSIX/d
 # Git archive honors autocrlf on Windows-compatible builders. Keep executable
 # deployment scripts portable when the release is extracted on Linux.
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-docker-broker.sh"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-v8-linux.sh"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-linux.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-vm-executor.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/upgrade.sh"
 

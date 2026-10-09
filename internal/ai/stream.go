@@ -327,6 +327,12 @@ func requiresMCPTool(input ChatRequest, tools []MCPTool) bool {
 	if message == "" {
 		return false
 	}
+	for _, tool := range tools {
+		name := strings.ToLower(tool.Name)
+		if strings.Contains(message, "must call "+name) || strings.Contains(message, "必须调用 "+name) {
+			return true
+		}
+	}
 	for _, marker := range []string{
 		"restart", "install", "uninstall", "delete", "restore", "deploy", "start ", "stop ", "run ", "execute", "check", "check cpu", "check disk", "read file", "list files",
 		"重启", "安装", "卸载", "删除", "恢复", "部署", "启动", "停止", "执行", "运行命令", "读取文件", "列出文件", "检查cpu", "检查 cpu", "检查磁盘",
@@ -523,8 +529,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": message["content"]})
 	}
 	providerTools := make([]any, 0, len(tools))
+	toolNames := make(map[string]string, len(tools))
 	for _, tool := range tools {
-		providerTools = append(providerTools, map[string]any{"type": "function", "function": map[string]any{"name": tool.Name, "description": providerToolDescription(tool), "parameters": tool.Parameters}})
+		functionName := providerFunctionName(tool.Name)
+		toolNames[functionName] = tool.Name
+		providerTools = append(providerTools, map[string]any{"type": "function", "function": map[string]any{"name": functionName, "description": "MCP tool " + tool.Name + ": " + providerToolDescription(tool), "parameters": tool.Parameters}})
 	}
 	var final string
 	awaitingConfirmation := false
@@ -570,56 +579,22 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return redact(classifyProviderFailure(response.StatusCode, string(data)))
 		}
 		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
-		// Some compatible gateways ignore the tools field and continue to emit
-		// SSE. Preserve that provider behavior and the existing browser stream
-		// contract; tool-capable JSON responses continue through the loop below.
-		if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-			var assistant strings.Builder
-			firstDelta := false
-			if err := consumeSSEWithCallback(io.LimitReader(bodyReader, maxProviderBody), output, &assistant, func() {
-				s.emitProviderTrace(ctx, started, "provider_first_token")
-				if !firstDelta {
-					firstDelta = true
-					_ = s.emitStatus(ctx, output, started, "first_delta")
-				}
-			}); err != nil {
-				response.Body.Close()
-				return redact(classifyProviderTransportFailure(err))
-			}
-			response.Body.Close()
-			if assistant.Len() == 0 {
-				// A few OpenAI-compatible gateways accept the tools envelope but
-				// return an empty or non-standard SSE stream instead of rejecting
-				// it. Treat that as an unsupported tools response and retry once
-				// through the ordinary streaming path so chat remains usable.
-				return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
-			}
-			if !firstDelta {
-				if err := s.emitStatus(ctx, output, started, "first_delta"); err != nil {
-					return err
-				}
-			}
-			if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
-				return err
-			}
-			if err := s.emitStatus(ctx, output, started, "completed"); err != nil {
-				return err
-			}
-			if err := s.emitStatus(ctx, output, started, "done"); err != nil {
-				return err
-			}
-			return writeEvent(output, streamEvent{Type: "done"})
-		}
-		data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
+		decoded, decodeErr := decodeProviderTools(bodyReader, response.Header.Get("Content-Type"))
 		response.Body.Close()
-		if readErr != nil {
-			return readErr
+		if decodeErr != nil {
+			return redact(decodeErr)
 		}
-		var decoded map[string]any
-		if err := json.Unmarshal(data, &decoded); err != nil {
-			return errors.New("AI provider response is not valid JSON")
+		content, calls, callErr := validatedProviderToolCalls(decoded)
+		if callErr != nil {
+			return callErr
 		}
-		content, calls := providerToolCalls(decoded)
+		for i := range calls {
+			canonical, ok := toolNames[calls[i].Name]
+			if !ok || calls[i].ID == "" {
+				return errors.New("AI provider returned an unregistered tool call")
+			}
+			calls[i].Name = canonical
+		}
 		if len(calls) == 0 {
 			final = reasoningFilter{}.Strip(content)
 			break

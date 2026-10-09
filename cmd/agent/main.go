@@ -35,12 +35,20 @@ func main() {
 		reEnroll(os.Args[2:])
 	case "update-panel-url":
 		updatePanelURL(os.Args[2:])
+	case "check-config":
+		if err := checkConfig(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
 	case "run":
 		run(os.Args[2:])
 	case "inventory":
 		printInventory()
 	case "software-helper":
 		if err := runSoftwareHelper(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+	case "software-broker":
+		if err := runSoftwareBroker(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
 	case "operation-helper":
@@ -58,8 +66,27 @@ func main() {
 		os.Exit(2)
 	}
 }
+func checkConfig(args []string) error {
+	flags := flag.NewFlagSet("check-config", flag.ContinueOnError)
+	path := flags.String("config", defaultConfigPath(), "existing enrolled configuration")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return errors.New("unexpected configuration argument")
+	}
+	config, err := loadConfig(*path)
+	if err != nil {
+		return errors.New("unable to read enrolled Agent configuration")
+	}
+	if err := config.ValidateRegistered(); err != nil {
+		return errors.New("enrolled Agent configuration is invalid")
+	}
+	fmt.Println("Enrolled V8 configuration validated; credentials and transport policy preserved.")
+	return nil
+}
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|re-enroll|update-panel-url|run|inventory|software-helper|operation-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|re-enroll|update-panel-url|run|inventory|software-helper|software-broker|operation-helper|setup-privileged-software|version")
 }
 
 func printInventory() {

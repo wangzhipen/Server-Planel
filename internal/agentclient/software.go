@@ -13,6 +13,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
 var errSoftwareInvalid = errors.New("software request is not allowed")
@@ -69,6 +70,18 @@ func (o *Operations) software(parent context.Context, frame protocol.TunnelFrame
 	var request protocol.SoftwareRequest
 	if err := json.Unmarshal(frame.Payload, &request); err != nil {
 		softwareResponse(frame, send, protocol.SoftwareResponse{Error: errSoftwareInvalid.Error()})
+		return
+	}
+	if runtime.GOOS == "linux" && request.Operation != "inventory" {
+		if err := validateSoftwareRequest(request); err != nil {
+			softwareResponse(frame, send, protocol.SoftwareResponse{Operation: request.Operation, Software: request.Software, Error: err.Error()})
+			return
+		}
+		response, handled := softwarebroker.Request(parent, softwarebroker.SocketPath, request)
+		if !handled {
+			response = protocol.SoftwareResponse{Operation: request.Operation, Software: request.Software, Error: "restricted software helper is not installed; configure the V8 Agent software broker"}
+		}
+		softwareResponse(frame, send, response)
 		return
 	}
 	command, args, err := softwareCommand(request)

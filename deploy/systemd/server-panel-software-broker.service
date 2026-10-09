@@ -1,0 +1,21 @@
+[Unit]
+Description=Server Panel restricted software helper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=panel-software-broker
+UMask=0007
+RuntimeDirectory=server-panel-software-broker
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent software-broker --agent-user=server-panel-v8-agent
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

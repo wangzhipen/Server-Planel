@@ -41,8 +41,11 @@ sudo RESTORE_DB=1 ./deploy/rollback.sh     # also restore the DB copy
 
 Agents are upgraded by replacing the binary and restarting the service; the
 config (and therefore the Agent identity) is preserved. Linux:
-`deploy/agent/install-linux.sh` detects an existing config and calls
-`update-panel-url` instead of re-enrolling. Windows: re-run the install PS1.
+`deploy/agent/install-linux.sh` uses the owned V8 config without re-enrollment
+and restarts the dedicated V8 Agent and structured software helper. It does
+not overwrite legacy Agent services or weaken `NoNewPrivileges`. Existing
+sidecars require the explicit `IMPORT_CONFIG`/`REPLACE_SERVICE` migration
+described in the installation guide. Windows: re-run the install PS1.
 
 ## Uninstall
 

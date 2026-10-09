@@ -1,0 +1,11 @@
+data: {"id":"resp_015a4c52c51b4f09016ac8515cca488193a0fd7d0709ae03e5","object":"chat.completion.chunk","created":1791512925,"model":"gpt-5.5","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_015a4c52c51b4f09016ac8515cca488193a0fd7d0709ae03e5","object":"chat.completion.chunk","created":1791512925,"model":"gpt-5.5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_0e20c4bb05ba4295857392408762392d","type":"function","function":{"name":"host_info","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_015a4c52c51b4f09016ac8515cca488193a0fd7d0709ae03e5","object":"chat.completion.chunk","created":1791512925,"model":"gpt-5.5","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_015a4c52c51b4f09016ac8515cca488193a0fd7d0709ae03e5","object":"chat.completion.chunk","created":1791512925,"model":"gpt-5.5","choices":[{"index":0,"delta":{"content":""},"finish_reason":"tool_calls"}],"service_tier":"default"}
+
+data: {"id":"resp_015a4c52c51b4f09016ac8515cca488193a0fd7d0709ae03e5","object":"chat.completion.chunk","created":1791512925,"model":"gpt-5.5","choices":[],"usage":{"prompt_tokens":77,"completion_tokens":14,"total_tokens":91},"service_tier":"default"}
+
+data: [DONE]

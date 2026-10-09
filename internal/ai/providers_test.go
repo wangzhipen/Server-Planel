@@ -212,7 +212,7 @@ func TestStreamInvokesReadOnlyMCPToolLoop(t *testing.T) {
 		requests = append(requests, payload)
 		w.Header().Set("Content-Type", "application/json")
 		if len(requests) == 1 {
-			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"linux.host.info","arguments":"{}"}}]}}]}`))
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","type":"function","function":{"name":"` + providerFunctionName("linux.host.info") + `","arguments":"{}"}}]}}]}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"<think>internal reasoning</think>CPU is healthy"}}]}`))
@@ -320,7 +320,7 @@ func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
 	}
 }
 
-func TestStreamFallsBackWhenProviderReturnsEmptyMCPStream(t *testing.T) {
+func TestStreamRejectsIncompleteMCPStreamWithoutRetryingAsOrdinaryChat(t *testing.T) {
 	var calls int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
@@ -354,10 +354,10 @@ func TestStreamFallsBackWhenProviderReturnsEmptyMCPStream(t *testing.T) {
 		},
 	})
 	var output strings.Builder
-	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &output); err != nil {
-		t.Fatal(err)
+	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &output); err == nil {
+		t.Fatal("incomplete tool stream must fail")
 	}
-	if calls != 2 || !strings.Contains(output.String(), "fallback") || !strings.Contains(output.String(), `"type":"done"`) {
-		t.Fatalf("empty tools fallback calls=%d output=%q", calls, output.String())
+	if calls != 1 || strings.Contains(output.String(), "stream fallback") || strings.Contains(output.String(), `"type":"done"`) {
+		t.Fatalf("incomplete tool stream caused a retry or false success: calls=%d output=%q", calls, output.String())
 	}
 }

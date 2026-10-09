@@ -53,19 +53,25 @@ proxy addresses so Secure cookies and WSS URLs are derived correctly.
 sudo PANEL_URL=https://panel.example.com ./deploy/agent/install-linux.sh
 ```
 
-The script enrolls with a one-time token (read from stdin, not persisted) or
-updates the panel URL for an already-enrolled agent. It installs
-`linux-agent.service` (boot start + auto-restart).
+The script enrolls with a one-time token read from stdin and installs the
+dedicated `server-panel-agent-v8.service` under `server-panel-v8-agent`.
+The root-owned structured software helper uses a Unix socket; the Agent keeps
+`NoNewPrivileges=true` and receives no Docker group or sudo access.
+Existing Python/V4 units are preserved. To migrate a dedicated V8 sidecar,
+set `IMPORT_CONFIG` to its enrolled configuration and `REPLACE_SERVICE` to its
+`server-panel-agent-v8-*.service` unit. Enrollment, Relay/TLS policy and Host
+identity are preserved. Re-running the installer upgrades and restarts only
+the owned V8 units and retains a root-restricted installation backup.
 
 To rotate an existing host's Agent credential after an administrator issues a
 host-scoped enrollment token, stop that Agent service and pass the token to the
 existing Agent binary over standard input:
 
 ```sh
-sudo systemctl stop linux-agent.service
-sudo /usr/local/bin/server-panel-agent re-enroll \
-  --config /etc/server-panel-agent/config.json --token-stdin
-sudo systemctl start linux-agent.service
+sudo systemctl stop server-panel-agent-v8.service
+sudo /usr/local/libexec/server-panel-v8/server-panel-agent re-enroll \
+  --config /etc/server-panel-agent-v8/config.json --token-stdin
+sudo systemctl start server-panel-agent-v8.service
 ```
 
 The command requires an existing registered config, preserves its Host ID,
