@@ -1,3 +1,4 @@
+import { requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { createContext, useCallback, useContext, useMemo, useState, useEffect, type ReactNode } from "react";
 import { appPath, appRelativePath } from "@/app/routes";
 
@@ -35,7 +36,7 @@ const AppStoreContext = createContext<AppStoreValue | null>(null);
 export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [selectedHostId, setSelectedHostIdState] = useState(() => readHostFromLocation());
   const setSelectedHostId = useCallback((hostId: string, options: SetHostOptions = {}) => {
-    setSelectedHostIdState((previousHostId) => {
+    const apply = () => setSelectedHostIdState((previousHostId) => {
       if (previousHostId === hostId) return previousHostId;
       if (typeof window !== "undefined") {
         if (hostId) window.localStorage.setItem(HOST_STORAGE_KEY, hostId);
@@ -45,6 +46,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       }
       return hostId;
     });
+    if (options.syncUrl !== false && typeof window !== "undefined") requestWorkspaceLeave(window.location.pathname + window.location.search, apply);
+    else apply();
   }, []);
   const invalidateSelectedHost = useCallback((hostId: string, options: InvalidateHostOptions = {}) => {
     setSelectedHostIdState((previousHostId) => {
@@ -103,7 +106,7 @@ function syncHostUrl(hostId: string) {
     url.pathname = nextPath;
     url.searchParams.delete("hostId");
     if (url.href !== window.location.href) {
-      window.history.replaceState({}, "", url.href);
+      window.history.replaceState(window.history.state, "", url.href);
       window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: url.pathname + url.search } }));
     }
     return;
@@ -116,7 +119,7 @@ function syncHostUrl(hostId: string) {
     const url = new URL(window.location.href);
     url.searchParams.set("hostId", hostId);
     if (url.href !== window.location.href) {
-      window.history.replaceState({}, "", url.href);
+      window.history.replaceState(window.history.state, "", url.href);
       window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: url.pathname + url.search } }));
     }
     return;
@@ -125,7 +128,7 @@ function syncHostUrl(hostId: string) {
   const nextRelative = `/hosts/${encodeURIComponent(hostId)}/${section}`;
   const nextPath = appPath(nextRelative);
   if (window.location.pathname === nextPath) return;
-  window.history.pushState({}, "", nextPath);
+  window.history.pushState({ panelPosition: (window.history.state?.panelPosition || 0) + 1 }, "", nextPath);
   window.dispatchEvent(new CustomEvent<{ path: string }>("server-panel:navigate", { detail: { path: nextPath } }));
 }
 

@@ -1,0 +1,114 @@
+{
+  "environment": "LOCAL_FIXTURE, not production",
+  "checks": [
+    {
+      "name": "dirty close / Esc / discard",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "save failure retains draft, verified save resets dirty",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "remote edit conflict requires explicit overwrite",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "route and host leave guard",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "named creation validates and confirms overwrite",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "duplicate save and save-in-progress leave protection",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "upload / download exact content",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "32 MiB download memory observation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "reconnect preserves draft and verifies remote baseline",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "batch delete preserves partial failure",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "switch host discards only after confirmation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "390/768/1366 light/dark editor footer",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "200% CSS scale (browser native zoom unverified)",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "real App history guard and tab-bound file session",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "login keyboard, toggle, field errors, failed username retention, pageshow reset",
+      "result": "PASS_LOCAL_TEMPLATE"
+    }
+  ],
+  "measurements": [
+    {
+      "name": "32 MiB buffered download",
+      "start": 38036368,
+      "peak": 211222690,
+      "receivedBytes": 33554432,
+      "limitations": "Chromium JS heap sample excludes external ArrayBuffer/Blob memory; implementation buffers full file, not constant-memory streaming"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 0,
+      "ms": 3,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 1,
+      "ms": 14.900000005960464,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 2,
+      "ms": 13,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 3,
+      "ms": 3.199999988079071,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 4,
+      "ms": 2.9000000059604645,
+      "environment": "local fixture"
+    }
+  ],
+  "errors": [],
+  "writeRequests": 4,
+  "hostRequests": [
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-b",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a"
+  ],
+  "result": "PASS_LOCAL"
+}

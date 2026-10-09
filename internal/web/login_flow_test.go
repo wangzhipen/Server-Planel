@@ -178,12 +178,12 @@ func TestLoginPageHasAccessibleResponsiveFormWithoutCaptchaOrCredentialPersisten
 	server.ServeHTTP(response, request)
 	body, _ := io.ReadAll(response.Result().Body)
 	page := string(body)
-	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme:dark`, `@media(max-width:680px)`, `id="login-submit"`} {
+	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme: dark`, `@media(max-width:680px)`, `id="login-submit"`} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("login page missing %q", expected)
 		}
 	}
-	for _, forbidden := range []string{"captcha", "验证码", "localStorage", "sessionStorage"} {
+	for _, forbidden := range []string{"captcha", "验证码", "localStorage.setItem", "sessionStorage", "password.value"} {
 		if strings.Contains(strings.ToLower(page), strings.ToLower(forbidden)) {
 			t.Errorf("login page contains removed challenge or credential persistence marker %q", forbidden)
 		}

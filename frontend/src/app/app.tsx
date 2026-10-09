@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
+import { useVisualViewport } from "@/hooks/use-visual-viewport";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { MainLayout } from "@/layouts/main-layout";
 import {
   APP_ROUTES,
@@ -159,7 +161,7 @@ function pageFor(
     return <MonitoringPage hostId={hostId} global={!pathname.includes("/hosts/") && !hostId} />;
   }
   if (route === "terminal") return <TerminalPage />;
-  if (route === "files") return <FileManagerPage />;
+  if (route === "files") return <FileManagerPage hostId={hostIdFromPath(pathname)} />;
   if (route === "transfers") return <ProductTransfersPage />;
   if (route === "processes") return <ProcessesPage />;
   if (route === "ports") return <PortsPage />;
@@ -211,6 +213,15 @@ function AppFrame() {
 }
 
 function AppContent() {
+  useVisualViewport();
+  const historyPosition = useRef(0);
+  const ignorePop = useRef(false);
+  const approvedPop = useRef(false);
+  useEffect(() => {
+    const position = typeof history.state?.panelPosition === "number" ? history.state.panelPosition : 0;
+    historyPosition.current = position;
+    history.replaceState({ ...history.state, panelPosition: position }, "");
+  }, []);
   const { t } = useI18n();
   useRuntimeEvents();
   const [pathname, setPathname] = useState(browserPath);
@@ -256,13 +267,32 @@ function AppContent() {
       return;
     }
     const onPopState = () => {
+      if (ignorePop.current) { ignorePop.current = false; return; }
       const nextPath = browserPath();
-      setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
-      setPathname(nextPath);
+      const target = window.history.state?.panelPosition;
+      const apply = () => {
+        if (typeof target === "number") historyPosition.current = target;
+        setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
+        setPathname(nextPath);
+      };
+      if (approvedPop.current) { approvedPop.current = false; apply(); return; }
+      let deferred = false;
+      const blocked = requestWorkspaceLeave(pathname, () => {
+        if (!deferred) { apply(); return; }
+        if (typeof target === "number") {
+          approvedPop.current = true;
+          window.history.go(target - historyPosition.current);
+        } else { window.location.assign(nextPath); }
+      });
+      if (blocked) {
+        deferred = true;
+        if (typeof target === "number") { ignorePop.current = true; window.history.go(historyPosition.current - target); }
+        else window.history.replaceState({ panelPosition: historyPosition.current }, "", pathname);
+      }
     };
     const onAppNavigate = (event: Event) => {
       const path = (event as CustomEvent<{ path?: string }>).detail?.path;
-      if (path) setPathname(path);
+      if (path) { historyPosition.current = window.history.state?.panelPosition ?? historyPosition.current; setPathname(path); }
     };
     window.addEventListener("popstate", onPopState);
     window.addEventListener("server-panel:navigate", onAppNavigate);
@@ -279,30 +309,36 @@ function AppContent() {
   function navigate(path: string) {
     const nextPath = appPath(path);
     if (nextPath === pathname) return;
+    requestWorkspaceLeave(pathname, () => {
     setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
-    window.history.pushState({}, "", nextPath);
+    window.history.pushState({ panelPosition: ++historyPosition.current }, "", nextPath);
     setPathname(nextPath);
     setOpenPaths((current) => addWorkbenchPath(current, nextPath));
+    });
   }
 
   function activateTab(path: string) {
-    setOpenPaths((current) => addWorkbenchPath(current, path));
     if (path === pathname) return;
+    requestWorkspaceLeave(pathname, () => {
+    setOpenPaths((current) => addWorkbenchPath(current, path));
     setSplitPath((current) => focusWorkbenchPath(pathname, current, path).splitPath);
-    window.history.pushState({}, "", path);
+    window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
     setPathname(path);
+    });
   }
 
   function closeTab(path: string) {
+    requestWorkspaceLeave(path, () => {
     const result = closeWorkbenchPath(openPaths, path, pathname);
     const nextPaths = result.paths.map((item) => item === "/" ? appPath("/") : item);
     const nextActive = result.nextActive === "/" ? appPath("/") : result.nextActive;
     setOpenPaths(nextPaths);
     if (splitPath === path || path === pathname) setSplitPath("");
     if (path === pathname && nextActive !== pathname) {
-      window.history.pushState({}, "", nextActive);
+      window.history.pushState({ panelPosition: ++historyPosition.current }, "", nextActive);
       setPathname(nextActive);
     }
+    });
   }
 
   const tabs: WorkbenchTab[] = openPaths.map((path) => {
@@ -328,7 +364,7 @@ function AppContent() {
       title: t(tabMetadata.titleKey || tabMetadata.labelKey),
       hostId,
       content: (
-        <RouteErrorBoundary
+        <WorkspaceRouteContext.Provider value={path}><RouteErrorBoundary
           // Each tab carries its own route/host context. Switching active hosts
           // must not remount unrelated workspaces or drop terminal/file state.
           key={path}
@@ -341,7 +377,7 @@ function AppContent() {
           <Suspense fallback={<div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
             {content}
           </Suspense>
-        </RouteErrorBoundary>
+        </RouteErrorBoundary></WorkspaceRouteContext.Provider>
       ),
     };
   });
