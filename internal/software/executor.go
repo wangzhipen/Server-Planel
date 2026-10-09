@@ -504,7 +504,7 @@ func (e *AgentExecutor) Execute(ctx context.Context, user hosts.User, host hosts
 	if e == nil || e.Sessions == nil || e.Tunnel == nil || host.ConnectionMode != "agent" {
 		return ErrUnavailable
 	}
-	if task.Version != "system" && task.Operation != "uninstall" {
+	if task.Version != "system" && task.Operation != "uninstall" && task.Operation != "preflight" {
 		item, found := GetSoftware(task.Software)
 		_, artifactOK := item.Artifacts[task.Version]
 		if found && artifactOK {
