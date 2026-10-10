@@ -11,11 +11,52 @@ import importlib.util
 import json
 import secrets
 import shlex
+import subprocess
 import time
 from pathlib import Path
 from urllib.parse import urlencode
 
 import websocket
+
+
+def server_download(args, payload):
+    # Same explicitly selected published origin and normal password login. SSH
+    # only runs the test client; it never reads the target file or browser cookie.
+    from urllib.parse import urlparse
+    endpoint = "root@" + urlparse(args.base).hostname
+    program = r"""import sys,json,urllib.request,urllib.parse,urllib.error,http.cookiejar,hashlib,time
+v=json.load(sys.stdin)
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+ def redirect_request(self,*args,**kwargs):return None
+jar=http.cookiejar.CookieJar();o=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar),NoRedirect())
+o.addheaders=[('Origin',v['base']),('Referer',v['base']+'/login')]
+try:
+ r=urllib.request.Request(v['base']+'/login',data=urllib.parse.urlencode({'username':v.pop('username'),'password':v.pop('password')}).encode())
+ try:o.open(r,timeout=30);raise RuntimeError('login did not redirect')
+ except urllib.error.HTTPError as e:
+  if e.code not in (302,303):raise RuntimeError('normal login rejected')
+ identity=json.load(o.open(v['base']+'/api/v8/runtime',timeout=30));assert identity['commit']==v['commit']
+ start=time.monotonic();size=0;digest=hashlib.sha256()
+ r=o.open(v['base']+'/api/v8/hosts/'+v['hostId']+'/files/download?'+urllib.parse.urlencode({'path':v['path']}),timeout=v['budget'])
+ headers=time.monotonic()-start;advertised=r.headers.get('X-Content-SHA256')
+ with r:
+  while True:
+   if time.monotonic()-start>v['budget']:raise TimeoutError('test deadline')
+   b=r.read(65536)
+   if not b:break
+   digest.update(b);size+=len(b)
+ result={'bytes':size,'sha256':digest.hexdigest(),'firstHeadersSeconds':round(headers,2),'seconds':round(time.monotonic()-start,2),'contentMatches':size==v['size'] and digest.hexdigest()==v['sha256']==advertised}
+ print(json.dumps(result))
+finally:
+ try:o.open(urllib.request.Request(v['base']+'/logout',data=b''),timeout=20)
+ except urllib.error.HTTPError as e:
+  if e.code not in (302,303):raise
+"""
+    completed = subprocess.run([args.ssh_executable, "-o", "BatchMode=yes", endpoint, "python3 -c " + shlex.quote(program)],
+        input=json.dumps(payload), capture_output=True, text=True, timeout=args.download_timeout + 60)
+    if completed.returncode:
+        raise RuntimeError("production server HTTP client failed; no credentials recorded")
+    return json.loads(completed.stdout)
 
 
 def run(args):
@@ -36,6 +77,7 @@ def run(args):
     owned, sockets = [], []
     session = uid = member_id = member_session = None
     evidence["networkMode"] = args.network_mode
+    evidence["downloadClientLocation"] = args.download_client
 
     def checkpoint():
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -212,30 +254,44 @@ def run(args):
                 digest.update(chunk)
             evidence["activeDownloadBytes"] = size
             checkpoint()
-            actual, received = hashlib.sha256(), 0
-            started = time.monotonic()
-            budget = args.download_timeout
-            evidence["downloadBudgetSeconds"] = budget
-            checkpoint()
-            with session.get(args.base + "/api/v8/hosts/" + args.host_id + "/files/download", params={"path": path},
-                             headers={"Origin": args.base}, stream=True, timeout=(15, budget)) as response:
-                evidence["firstHeadersSeconds"] = round(time.monotonic() - started, 2)
+            if args.download_client == "production-server":
+                username, password = auth.private_password()
+                result = server_download(args, {"base": args.base, "username": username, "password": password,
+                    "hostId": args.host_id, "commit": args.commit, "path": path, "size": size,
+                    "sha256": digest.hexdigest(), "budget": args.download_timeout})
+                password = None
+                if not result.get("contentMatches"):
+                    raise RuntimeError("server HTTP client content mismatch")
+                evidence.pop("activeDownloadBytes", None)
+                mark("native authenticated Agent Tunnel download", clientLocation="production-server HTTP; not desktop/browser performance", **result)
+            else:
+                actual, received = hashlib.sha256(), 0
+                started = time.monotonic()
+                budget = args.download_timeout
+                evidence["downloadBudgetSeconds"] = budget
                 checkpoint()
-                if response.status_code != 200 or response.headers.get("X-Content-SHA256") != digest.hexdigest():
-                    raise RuntimeError("native download refused or digest differs")
-                for data in response.iter_content(65536):
-                    if time.monotonic() - started > budget:
-                        raise TimeoutError("native download deadline")
-                    actual.update(data)
-                    received += len(data)
-                    if received % (1 << 20) == 0:
-                        evidence["activeDownloadReceivedBytes"] = received
-                        checkpoint()
-            if received != size or actual.hexdigest() != digest.hexdigest():
-                raise RuntimeError("native download content mismatch")
-            evidence.pop("activeDownloadBytes", None)
-            evidence.pop("activeDownloadReceivedBytes", None)
-            mark("native authenticated Agent Tunnel download", bytes=size, sha256=actual.hexdigest(), seconds=round(time.monotonic()-started, 2))
+                with session.get(args.base + "/api/v8/hosts/" + args.host_id + "/files/download", params={"path": path},
+                                 headers={"Origin": args.base}, stream=True, timeout=(15, budget)) as response:
+                    evidence["firstHeadersSeconds"] = round(time.monotonic() - started, 2)
+                    checkpoint()
+                    if response.status_code != 200 or response.headers.get("X-Content-SHA256") != digest.hexdigest():
+                        raise RuntimeError("native download refused or digest differs")
+                    for data in response.iter_content(65536):
+                        if time.monotonic() - started > budget:
+                            raise TimeoutError("native download deadline")
+                        actual.update(data)
+                        received += len(data)
+                        if received % (1 << 20) == 0:
+                            evidence["activeDownloadReceivedBytes"] = received
+                            checkpoint()
+                if received != size or actual.hexdigest() != digest.hexdigest():
+                    raise RuntimeError("native download content mismatch")
+                evidence.pop("activeDownloadBytes", None)
+                evidence.pop("activeDownloadReceivedBytes", None)
+                mark("native authenticated Agent Tunnel download", clientLocation="desktop", bytes=size, sha256=actual.hexdigest(), seconds=round(time.monotonic()-started, 2))
+            ws.close()
+            ws = open_files()
+            sockets.append(ws)
             ok(ws, "delete", path=path)
             owned.remove(path)
             evidence["cleanup"].append(path)
@@ -259,6 +315,8 @@ def run(args):
         if cleanup_ws:
             for path in list(reversed(owned)):
                 try:
+                    if path == directory and ok(cleanup_ws, "list", path=directory):
+                        raise RuntimeError("refuse cleanup of nonempty acceptance directory")
                     ok(cleanup_ws, "delete", path=path)
                     owned.remove(path)
                     evidence["cleanup"].append(path)
@@ -303,6 +361,8 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--download-client", choices=["desktop", "production-server"], default="desktop")
+    parser.add_argument("--ssh-executable", default="C:/Windows/System32/OpenSSH/ssh.exe")
     parser.add_argument("--network-mode", choices=["system", "direct"], default="system")
     parser.add_argument("--download-timeout", type=int, default=330)
     parser.add_argument("--sizes", type=int, nargs="+", default=[16,32,64,128], choices=[16,32,64,128])

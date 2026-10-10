@@ -260,7 +260,7 @@ export function FileManagerPage({
   const [overwriteNames, setOverwriteNames] = useState<string[]>([]);
   const [leaveAction, setLeaveAction] = useState<(() => void) | null>(null);
   const [deleteResults, setDeleteResults] = useState<{ item: Entry; success: boolean; error?: string }[]>([]);
-  const [downloadProgress, setDownloadProgress] = useState<{ bytes: number; total?: number; stage: string; name: string } | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<{ bytes: number; total?: number; stage: string; name: string; native?: boolean } | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -887,12 +887,16 @@ export function FileManagerPage({
   }
   async function download(entry: Entry) {
     if (!entry.path || operationRef.current) return;
+    if ((entry.size ?? 0) > 256 * 1024 * 1024) {
+      setError("当前受控下载最多支持 256 MiB；此文件超过上限，请使用产品支持的其他传输方式。");
+      return;
+    }
     if ((entry.size ?? 0) > 8 * 1024 * 1024) {
       const anchor = document.createElement("a");
       anchor.href = `/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(entry.path)}`;
       anchor.download = entry.name || "download";
       anchor.click();
-      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: "已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。" });
+      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, native: true, stage: "已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。" });
       return;
     }
     const operation = beginOperation(); if (!operation) return;
@@ -1296,9 +1300,9 @@ export function FileManagerPage({
           )}
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">文本编辑支持完整 UTF-8 文件（小于 256 KiB）；权限只读展示，当前连接没有受控 chmod 接口。重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。</p>
+      <p className="text-xs text-muted-foreground">文本编辑支持完整 UTF-8 文件（小于 256 KiB）；{fileCapabilities.chmod === true ? "支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。" : fileCapabilities.chmod === false ? "当前连接不支持受控权限修改。" : "权限修改能力尚未确认。"}重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB，超过 8 MiB 交由浏览器下载管理。</p>
       {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">正在执行并等待真实响应…</p>}
-      {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p><p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : "（总大小未知）"}</p>{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>取消下载</Button>}</section>}
+      {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : "（总大小未知）"}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>取消下载</Button>}</section>}
       {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label="逐项删除结果">{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? "已删除" : `失败 · ${result.error}`}</p>)}</section>}
       <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? "新建目录" : "新建文件"}</DialogTitle><DialogDescription>在当前目录创建，名称不能包含路径分隔符。</DialogDescription></DialogHeader><input aria-label="新建名称" autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>取消</Button><Button loading={busy} loadingLabel="正在创建" onClick={() => void createEntry()}>创建</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>确认覆盖已有文件</DialogTitle><DialogDescription>以下文件内容将被替换，不能用此操作覆盖目录。</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>比较远端内容与当前草稿</summary><p>远端内容</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>当前草稿</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>保留原文件</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>确认覆盖</Button></DialogFooter></DialogContent></Dialog>
