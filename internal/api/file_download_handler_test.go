@@ -156,3 +156,55 @@ func TestNativeFileDownloadCapacityAndCanceledPreparation(t *testing.T) {
 		t.Fatal("cancellation leaked staging or slot")
 	}
 }
+
+func TestDownloadDeadlineRenewsOnProgressButHasHardLifetime(t *testing.T) {
+	start := time.Unix(1000, 0)
+	now := start
+	var deadlines []time.Time
+	r := &downloadDeadlineReader{ReadSeeker: strings.NewReader("abcd"), now: func() time.Time { return now }, until: start.Add(2 * time.Hour), set: func(d time.Time) error { deadlines = append(deadlines, d); return nil }}
+	buf := make([]byte, 1)
+	if n, err := r.Read(buf); n != 1 || err != nil {
+		t.Fatalf("first read %d %v", n, err)
+	}
+	now = start.Add(4 * time.Minute)
+	if n, err := r.Read(buf); n != 1 || err != nil {
+		t.Fatalf("progress read %d %v", n, err)
+	}
+	if !deadlines[1].Equal(now.Add(5 * time.Minute)) {
+		t.Fatal("active download did not renew idle deadline")
+	}
+	now = r.until.Add(-time.Minute)
+	if _, err := r.Read(buf); err != nil {
+		t.Fatal(err)
+	}
+	if !deadlines[2].Equal(r.until) {
+		t.Fatal("idle extension exceeded hard lifetime")
+	}
+	now = r.until
+	if n, err := r.Read(buf); n != 0 || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired download %d %v", n, err)
+	}
+	if len(deadlines) != 3 {
+		t.Fatal("expired request touched transport or source")
+	}
+}
+
+func TestDownloadDeadlineFailureDoesNotConsumeSourceAndSeekWorks(t *testing.T) {
+	now := time.Now()
+	source := strings.NewReader("abcd")
+	refusal := errors.New("transport unavailable")
+	r := &downloadDeadlineReader{ReadSeeker: source, now: func() time.Time { return now }, until: now.Add(time.Hour), set: func(time.Time) error { return refusal }}
+	if n, err := r.Read(make([]byte, 1)); n != 0 || !errors.Is(err, refusal) {
+		t.Fatal("transport failure consumed source")
+	}
+	position, _ := source.Seek(0, io.SeekCurrent)
+	if position != 0 {
+		t.Fatal("source advanced on failed deadline")
+	}
+	r.set = func(time.Time) error { return nil }
+	r.Seek(2, io.SeekStart)
+	b := make([]byte, 1)
+	if n, err := r.Read(b); n != 1 || err != nil || b[0] != 'c' {
+		t.Fatal("range positioning changed")
+	}
+}

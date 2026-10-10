@@ -119,5 +119,33 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		return
 	}
 	defer server.SetResponseWriteDeadline(c.Request, time.Time{})
-	http.ServeContent(c.Writer, c.Request, "", time.Time{}, reader)
+	http.ServeContent(c.Writer, c.Request, "", time.Time{}, &downloadDeadlineReader{
+		ReadSeeker: reader, now: time.Now, until: time.Now().Add(2 * time.Hour),
+		set: func(deadline time.Time) error { return server.SetResponseWriteDeadline(c.Request, deadline) },
+	})
+}
+
+// An active slow download renews its idle-write budget instead of being cut
+// off at a fixed five-minute wall time. Two-hour lifetime and slot/disk caps
+// remain bounded; a stalled write still expires without another Read call.
+type downloadDeadlineReader struct {
+	io.ReadSeeker
+	now   func() time.Time
+	until time.Time
+	set   func(time.Time) error
+}
+
+func (r *downloadDeadlineReader) Read(p []byte) (int, error) {
+	now := r.now()
+	if !now.Before(r.until) {
+		return 0, context.DeadlineExceeded
+	}
+	deadline := now.Add(5 * time.Minute)
+	if deadline.After(r.until) {
+		deadline = r.until
+	}
+	if err := r.set(deadline); err != nil {
+		return 0, err
+	}
+	return r.ReadSeeker.Read(p)
 }
