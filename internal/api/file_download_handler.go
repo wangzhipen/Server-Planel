@@ -51,7 +51,7 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": "download capacity is busy; retry after existing downloads finish"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Hour)
 	defer cancel()
 	root := h.TempDir
 	if root == "" {
@@ -119,8 +119,9 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		return
 	}
 	defer server.SetResponseWriteDeadline(c.Request, time.Time{})
+	hardDeadline, _ := ctx.Deadline()
 	http.ServeContent(c.Writer, c.Request, "", time.Time{}, &downloadDeadlineReader{
-		ReadSeeker: reader, now: time.Now, until: time.Now().Add(2 * time.Hour),
+		ReadSeeker: reader, now: time.Now, until: hardDeadline,
 		set: func(deadline time.Time) error { return server.SetResponseWriteDeadline(c.Request, deadline) },
 	})
 }

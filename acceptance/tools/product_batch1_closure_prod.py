@@ -35,6 +35,7 @@ def run(args):
     directory = args.root.rstrip("/") + "/closure-" + secrets.token_hex(8)
     owned, sockets = [], []
     session = uid = member_id = member_session = None
+    evidence["networkMode"] = args.network_mode
 
     def checkpoint():
         args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -76,6 +77,8 @@ def run(args):
 
     try:
         session, uid = auth.session()
+        if args.network_mode == "direct":
+            session.trust_env = False
         runtime = auth.api(session, "GET", "/api/v8/runtime")
         if runtime.get("commit") != args.commit:
             raise RuntimeError("unexpected production commit")
@@ -115,13 +118,17 @@ def run(args):
         # formal product login; no forged principal or browser cookies.
         import requests
         download_url = args.base + "/api/v8/hosts/" + args.host_id + "/files/download"
-        probe = requests.get(download_url, params={"path": args.root + "/not-read"}, timeout=15, allow_redirects=False)
+        anonymous = requests.Session()
+        anonymous.trust_env = args.network_mode != "direct"
+        probe = anonymous.get(download_url, params={"path": args.root + "/not-read"}, timeout=15, allow_redirects=False)
         if probe.status_code not in (401, 403):
             raise RuntimeError("unauthenticated download was not rejected")
         member_name, member_password = "closure-member-" + secrets.token_hex(6), secrets.token_urlsafe(40)
         member = auth.api(session, "POST", "/api/v8/users", json={"username": member_name, "password": member_password, "role": "member"})["user"]
         member_id = member["id"]
         member_session = auth.login(member_name, member_password)
+        if args.network_mode == "direct":
+            member_session.trust_env = False
         member_password = None
         probe = member_session.get(download_url, params={"path": args.root + "/not-read"}, timeout=15, allow_redirects=False)
         if probe.status_code != 403:
@@ -212,6 +219,8 @@ def run(args):
             checkpoint()
             with session.get(args.base + "/api/v8/hosts/" + args.host_id + "/files/download", params={"path": path},
                              headers={"Origin": args.base}, stream=True, timeout=(15, budget)) as response:
+                evidence["firstHeadersSeconds"] = round(time.monotonic() - started, 2)
+                checkpoint()
                 if response.status_code != 200 or response.headers.get("X-Content-SHA256") != digest.hexdigest():
                     raise RuntimeError("native download refused or digest differs")
                 for data in response.iter_content(65536):
@@ -294,6 +303,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--network-mode", choices=["system", "direct"], default="system")
     parser.add_argument("--download-timeout", type=int, default=330)
     parser.add_argument("--sizes", type=int, nargs="+", default=[16,32,64,128], choices=[16,32,64,128])
     for name in ("base", "host-id", "commit", "root"):

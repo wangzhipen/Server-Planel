@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -435,7 +436,7 @@ func (w *AgentFileWorkspace) download(ctx context.Context, user hosts.User, host
 		var sequence uint64
 		var offset int64
 		for {
-			frame, receiveErr := channel.Receive(ctx)
+			frame, receiveErr := receiveDownloadFrame(ctx, channel.Receive, 5*time.Minute)
 			if receiveErr != nil {
 				return receiveErr
 			}
@@ -518,4 +519,12 @@ func sendFileRequest(ctx context.Context, channel *agenttunnel.Channel, sessionI
 		}
 		return nil
 	}
+}
+
+// Each incoming frame has an idle budget; the parent is the aggregate lifetime.
+// Closing the child timer after a frame prevents per-chunk timer accumulation.
+func receiveDownloadFrame(ctx context.Context, receive func(context.Context) (protocol.TunnelFrame, error), idle time.Duration) (protocol.TunnelFrame, error) {
+	step, cancel := context.WithTimeout(ctx, idle)
+	defer cancel()
+	return receive(step)
 }
