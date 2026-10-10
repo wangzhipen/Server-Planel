@@ -1,0 +1,8 @@
+{
+  "panelCandidateCommit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+  "installedAgentCommit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+  "brokerCommit": "c1015f6",
+  "agentOrProtocolChangedSinceInstalled": false,
+  "basis": "git diff e2a5e20..700dd3c: changed handlers/front-end and AgentFileWorkspace download receiver; cmd/panel/main.go:208 constructs AgentFileWorkspace. cmd/agent dependency graph includes deployment indirectly, but no AgentFileWorkspace construction/callsite exists in Agent. Wire DTO/capabilities and executing agentclient paths unchanged; installed e2a5e20 retained and exercised against final Panel.",
+  "classification": "static callsite/dependency review plus final production compatibility test; not same-commit Agent claim"
+}

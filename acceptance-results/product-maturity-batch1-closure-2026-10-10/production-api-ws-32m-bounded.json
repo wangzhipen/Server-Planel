@@ -1,0 +1,72 @@
+{
+  "environment": "PRODUCTION_API_WS; visuals not verified",
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "startedUtc": "2026-10-10T04:39:37Z",
+  "checks": [
+    {
+      "name": "native download denies unauthenticated and unassigned member access",
+      "result": "PASS_REAL",
+      "memberId": "user:75Dzisfkb6j-Q1q2sP3omEJ3yKVSnqmrCA3etgkJMXw"
+    },
+    {
+      "name": "two editor sessions; stale baseline rejected; winner preserved",
+      "result": "PASS_REAL",
+      "concurrency": "executor-process",
+      "externalWriterCAS": false
+    },
+    {
+      "name": "ordinary permission readback; special/syntax/outside-root rejection",
+      "result": "PASS_REAL",
+      "mode": "640"
+    },
+    {
+      "name": "no-replace rename retains both files",
+      "result": "PASS_REAL"
+    }
+  ],
+  "cleanup": [
+    "/tmp/server-panel-acceptance-prod-20261008/closure-41a19a359898660d/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-41a19a359898660d/collision.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-41a19a359898660d/editor.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-41a19a359898660d"
+  ],
+  "acceptanceScriptSha256": "b02b27023be5348197a09d9083d9e5438d6bf2762501f2dfc21adf8f8cb19a00",
+  "runtime": {
+    "version": "v1.1.0-files-closure-e2a5e20-prod-rc1",
+    "commit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+    "schemaVersion": 27,
+    "agentProtocolVersion": "v8",
+    "frontendHash": "82f6beb7aae9a1ec057c02bc835090dea730a4910fdb852192864e0a835c4d85",
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008"
+  },
+  "connectionMode": "agent",
+  "fileSessions": [
+    "sok2sjJDxFhOaGHk-8lzzywMDkbUMGEI",
+    "k9Sddd1ycYct2Hr8XS6E-HVucnSAHp5b",
+    "ioD0RH19xfKImPFpvYMZE7recr4ARCSm",
+    "yvQCiDYSSUr5QDrnTF1N8FIXhkIhrZfF"
+  ],
+  "capabilities": {
+    "atomicReplacement": true,
+    "chmod": true,
+    "externalWriterCAS": false,
+    "noReplaceMove": true,
+    "revision": true,
+    "writeConcurrency": "executor-process"
+  },
+  "fixtureTerminalSessions": [
+    "HZX9Ko2-fQ5vTA-ybmW9S4pbSR77DpFk"
+  ],
+  "activeDownloadBytes": 33554432,
+  "downloadBudgetSeconds": 900,
+  "activeDownloadReceivedBytes": 19922944,
+  "result": "FAIL_REAL_API_WS",
+  "errorType": "ChunkedEncodingError",
+  "error": "transport failure: ChunkedEncodingError; inspect private diagnostics",
+  "cleanupListingVerified": true,
+  "remainingOwnedPaths": [],
+  "memberAccountRemoved": true,
+  "acceptanceAccountDisabled": true,
+  "acceptanceSessionRevoked": true
+}

@@ -1,0 +1,25 @@
+{
+  "environment": "production published HTTP static delivery; not browser visuals",
+  "sourceCommit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+  "assets": [
+    {
+      "path": "/static/react/assets/index.js",
+      "status": 200,
+      "sha256": "dbb5b3196f1cc8a6688857312f5a8fef709184fa7fdd9dd86535b0c740a4d663",
+      "matchesCandidate": true
+    },
+    {
+      "path": "/static/react/assets/index.css",
+      "status": 200,
+      "sha256": "fd59ead47315f8eec286ac12f2bb36f6960c4641822749266e32b04cb8188f2e",
+      "matchesCandidate": true
+    },
+    {
+      "path": "/static/react/assets/chunks/file-manager-page.js",
+      "status": 200,
+      "sha256": "d863977f484a8af79ac7405606ef2a7ce031d4a5331a21d0224c72378d8bfbef",
+      "matchesCandidate": true
+    }
+  ],
+  "allMatch": true
+}

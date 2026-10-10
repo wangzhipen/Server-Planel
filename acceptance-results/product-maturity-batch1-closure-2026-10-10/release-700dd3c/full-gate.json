@@ -1,0 +1,134 @@
+{
+  "sourceCommit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+  "status": "PASS",
+  "totalSeconds": 731.61,
+  "logSha256": "b09d8601daeeff62684d281686d0fd5a6e815056d07771bb2150a81ced0f5178",
+  "steps": [
+    {
+      "name": "go test",
+      "seconds": 64.36,
+      "cache": "normal"
+    },
+    {
+      "name": "go vet",
+      "seconds": 58.18,
+      "cache": "normal"
+    },
+    {
+      "name": "release binaries (panel, agent, panelctl)",
+      "seconds": 67.58,
+      "cache": "normal"
+    },
+    {
+      "name": "frontend typecheck",
+      "seconds": 6.01,
+      "cache": "normal"
+    },
+    {
+      "name": "frontend tests",
+      "seconds": 11.29,
+      "cache": "normal"
+    },
+    {
+      "name": "frontend build",
+      "seconds": 11.91,
+      "cache": "normal"
+    },
+    {
+      "name": "panel build",
+      "seconds": 0.99,
+      "cache": "normal"
+    },
+    {
+      "name": "panel asset check",
+      "seconds": 0.92,
+      "cache": "normal"
+    },
+    {
+      "name": "manifest generation",
+      "seconds": 1.47,
+      "cache": "normal"
+    },
+    {
+      "name": "contract gate",
+      "seconds": 1.79,
+      "cache": "normal"
+    },
+    {
+      "name": "V8-only source gate",
+      "seconds": 1.85,
+      "cache": "normal"
+    },
+    {
+      "name": "module AI readiness gate",
+      "seconds": 24.73,
+      "cache": "normal"
+    },
+    {
+      "name": "AI memory security gate",
+      "seconds": 0.69,
+      "cache": "normal"
+    },
+    {
+      "name": "AI context budget gate",
+      "seconds": 3.62,
+      "cache": "normal"
+    },
+    {
+      "name": "AI streaming contract gate",
+      "seconds": 46.72,
+      "cache": "normal"
+    },
+    {
+      "name": "AI Ops plan gate",
+      "seconds": 3.82,
+      "cache": "normal"
+    },
+    {
+      "name": "AI Ops confirmation gate",
+      "seconds": 4.17,
+      "cache": "normal"
+    },
+    {
+      "name": "AI Ops verification gate",
+      "seconds": 3.31,
+      "cache": "normal"
+    },
+    {
+      "name": "AI Ops safety gate",
+      "seconds": 3.4,
+      "cache": "normal"
+    },
+    {
+      "name": "SQLite runtime gate",
+      "seconds": 0.77,
+      "cache": "normal"
+    },
+    {
+      "name": "bootstrap security gate",
+      "seconds": 2.81,
+      "cache": "normal"
+    },
+    {
+      "name": "tunnel/relay security gate",
+      "seconds": 30.9,
+      "cache": "normal"
+    },
+    {
+      "name": "go test uncached",
+      "seconds": 67.2,
+      "cache": "uncached"
+    },
+    {
+      "name": "go race test",
+      "seconds": 432.65,
+      "cache": "uncached+races"
+    },
+    {
+      "name": "sensitive scan",
+      "seconds": 0.91,
+      "cache": "normal"
+    }
+  ],
+  "runtimeSourceChangesAfterGate": false
+}

@@ -34,6 +34,10 @@
       "result": "PASS_LOCAL"
     },
     {
+      "name": "capability footer and oversized download refuse before request",
+      "result": "PASS_LOCAL"
+    },
+    {
       "name": "16 MiB native download observation",
       "result": "PASS_LOCAL"
     },
@@ -81,24 +85,24 @@
   "measurements": [
     {
       "name": "16 MiB native download",
-      "start": 37984588,
-      "peak": 38768466,
+      "start": 34806693,
+      "peak": 35779413,
       "receivedBytes": 16777216,
       "sha256": "a06c26cbac8b80704f420222dae5658b88ff2da96702d12ef7a4223e9361f7c1",
       "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
     },
     {
       "name": "32 MiB native download",
-      "start": 34818874,
-      "peak": 35595102,
+      "start": 37910421,
+      "peak": 38858910,
       "receivedBytes": 33554432,
       "sha256": "05f052c8f6da8ee5228ec291820b559c4be183773b9e97a6b82e30dacff85dd3",
       "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
     },
     {
       "name": "64 MiB native download",
-      "start": 37728056,
-      "peak": 38490956,
+      "start": 35286052,
+      "peak": 36255917,
       "receivedBytes": 67108864,
       "sha256": "e20a69eca39368572e90b9135738a613838f954987a0b44b6220889c171cbb76",
       "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
@@ -106,31 +110,31 @@
     {
       "name": "input to next animation frame",
       "sample": 0,
-      "ms": 12.399999976158142,
+      "ms": 2.7000000178813934,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 1,
-      "ms": 16.19999998807907,
+      "ms": 2.9000000059604645,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 2,
-      "ms": 3.300000011920929,
+      "ms": 3.100000023841858,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 3,
-      "ms": 3,
+      "ms": 2.9000000059604645,
       "environment": "local fixture"
     },
     {
       "name": "input to next animation frame",
       "sample": 4,
-      "ms": 2.800000011920929,
+      "ms": 3.5,
       "environment": "local fixture"
     }
   ],

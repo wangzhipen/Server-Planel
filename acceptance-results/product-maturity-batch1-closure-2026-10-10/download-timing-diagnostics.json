@@ -13,7 +13,16 @@
   "reasonForChangedBudget": "observed completion time and incomplete bytes exceeded original total-client budget",
   "notEstablished": [
     "precise slowest network hop",
-    "upper-size production completion",
+    "new candidate Windows/browser upper-size completion",
     "production browser/native memory"
-  ]
+  ],
+  "scope": "First e2a5e20 attempt retained as history; later contrasts/final candidate separately referenced",
+  "windowsSystemProxyDetectedLater": true,
+  "environmentNamesDoNotExcludeWindowsSystemProxy": true,
+  "sameOriginDirectContrastAlsoTruncated": true,
+  "historyEvidence": [
+    "production-api-ws-32m-bounded.json",
+    "production-api-ws-direct.json"
+  ],
+  "finalCandidateEvidence": "production-api-ws-final.json"
 }

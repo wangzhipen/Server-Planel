@@ -1,6 +1,6 @@
 # 产品成熟度第一批工程收尾
 
-当前生产运行 `v1.1.0-files-closure-e2a5e20-prod-rc1`、源码 `e2a5e20cb63369e6e70810f91c87bff4fa8d4605`、schema27。web01专用V8 Agent同源码，broker仍为c1015f6；报告HEAD不是运行提交。仅登录/文件，VMLab暂停，web01未部署Panel。
+当前入口：http://111.230.247.203:8080。生产 Panel `v1.1.0-files-stream-700dd3c-prod-rc1`，源码 `700dd3cd7e5c7797937fd700b7e0f52e0235d2cf`，schema27；web01 专用 V8 Agent 仍为 e2a5e20，broker c1015f6。报告提交与运行提交分开，安装组件兼容依据见 `component-update-scope.json`。仅登录/文件，VMLab 暂停，web01 未部署 Panel。
 
 ## 实现与保证范围
 
@@ -11,51 +11,52 @@
 - 上传补充：新上传排他创建，不能在检查与开始之间截断另一个会话的新目标；恢复上传取消不删除原文件；同步、关闭及实际哈希读取错误不吞掉；SFTP通过排他hardlink发布上传，不替换同期出现的目标，且重新读取已发布内容核对实际SHA256。复制失败不删除碰撞的已有目标。
 - 登录：保持原生POST及认证保护。返回页面解锁提交，结果不明时提供检查当前会话入口，再由用户手动提交；不自动重复认证。不承诺断网后恢复已丢失的Cookie或设备密码管理器行为。
 
-## 已执行的本地证据
 
-真实组件、正式HTTP下载Handler、注入的本地身份/内容：16、32、64MiB下载哈希一致。JS堆样本分别约38.0→38.8、34.8→35.6、37.7→38.5MB；不包含浏览器native、下载管理器和夹具内存，不推算总体内存恒定。Go HTTP测试流式接收16/32/128MiB并对照SHA256，覆盖失败清理、取消释放、容量拒绝及未授权请求不进入执行器。
+## 慢下载根因与修复
 
-执行端回归覆盖同基线并发、排他移动不覆盖、上传碰撞、恢复取消、下载源截断与权限参数/越界；另有web01低权限身份实际执行器6项通过；生产640权限读回见下文。Dialog草稿保护、明确覆盖、重复保存、跨主机、权限表单与读回、登录返回恢复均为本地组件/模板证据。截图是LOCAL_FIXTURE/LOCAL_TEMPLATE，不是生产视觉。软键盘、真实密码管理器、原生200%缩放与生产视觉仍待验。
+历史 e2a5e20：16MiB 在 Windows HTTP 客户端完整通过（328.03秒）；32MiB 的330秒客户端预算先主动取消，不能凭200判成功。扩到900秒后仍发生响应截断，Nginx记录上游提前关闭；同一公开入口的直连对照也截断，Windows系统代理不是唯一原因。源码存在准备和发送阶段的固定五分钟期限，会截断仍有进展的慢请求。历史证据分别保留在 production-api-ws-16m.json、production-api-ws-32m.json、production-api-ws-32m-bounded.json、production-api-ws-direct.json，不算最终候选通过。
 
-证据：`acceptance-results/product-maturity-batch1-closure-2026-10-10/local/results.json`、`local/source-provenance.json`、`baseline-target-identity.json`。当前矩阵将实现、具体生产子路径、本地证据与待验分开；旧字段快照保存在`product-maturity-batch1-history-2026-10-10.csv`。
+最终修复：准备阶段每次接收帧具有五分钟空闲预算；发送阶段每次读取续约五分钟写出空闲预算。两阶段共用同一两小时总寿命，取消向下传递，保留两个槽位、容量预检及清理。回归覆盖活跃进展、停滞、父级取消、timer释放、硬上限、失败不消费源和Range定位。没有通过降低容量或放宽鉴权解决。
 
-## 发布和生产证据
+## 当前候选真实生产结果
 
-入口：http://111.230.247.203:8080。正式认证runtime的版本、源码、schema、Agent协议、前端、契约和feature哈希与release manifest一致。生产Panel和专用Agent已更新e2a5e20，低权限身份、allowedRoots、RelayOnly和固定CA保留，broker/旧Agent不变；原工作区16项静态改动未动。
+正式账号密码认证后的 runtime 与 release manifest 的源码、版本、schema、协议、契约、前端及feature hash逐项一致；实际进程路径与 current 同候选。公开入口实际返回的 index.js、index.css、file-manager-page.js 均与候选 SHA-256 一致，见 release-700dd3c/static-delivery.json。这是HTTP交付证据，不是页面视觉。
 
-最终e2a5e20完整门禁PASS，1427.15秒，包含Go test/race/vet/build、前端检查/测试/构建、Contract/Manifest及规定安全检查。运行依赖审计0项，开发依赖仍有11项已有advisory，未扩大无关依赖升级。
+正式 Files WS：两编辑会话旧基线后写 FILE_CONFLICT，先写内容保留；chmod640真实读回；特殊位、错误八进制、注入和越界拒绝；重命名碰撞时两文件保留；未认证和无Host授权成员下载拒绝。
 
-数据库/配置备份：`/opt/server-panel/backup/maturity-closure-20261010T034840Z`，PostgreSQL Fc目录和hash核验。无迁移，schema27保持。回滚：`/opt/server-panel/releases/v1.1.0-maturity-batch1-80ccc9b-prod-rc1`；Agent安装器备份：`/var/lib/server-panel-agent-installer/20261010T040822Z-82311`。
+| 文件大小 | 收到响应头 | 总耗时 | 结果 |
+| --- | --- | --- | --- |
+| 16 MiB | 83.83 s | 131.33 s | 完整字节及 SHA-256 一致 |
+| 32 MiB | 157.5 s | 253.8 s | 完整字节及 SHA-256 一致 |
+| 64 MiB | 322.76 s | 514.13 s | 完整字节及 SHA-256 一致 |
+| 128 MiB | 696.57 s | 1080.73 s | 完整字节及 SHA-256 一致 |
 
-正式Files WS实测：两编辑会话旧基线后写FILE_CONFLICT且先写内容保留；chmod640实际读回；特殊位、错误八进制、注入和越界拒绝；重命名碰撞拒绝且两文件保留；未登录和无Host授权成员下载拒绝。
+下载来自当前生产 Panel 经 Agent Tunnel 获取 web01 本轮文件。fixture由正式终端独立会话生成，实际会话ID见 production-api-ws-final.json；无Direct SSH回退。表中客户端是生产服务器上的正常认证HTTP客户端，访问同一公开入口，不是通过SSH读取文件，也不是Windows浏览器保存或性能证据。耗时不能与历史Windows代理链路作直接改善对比。当前已通过样本：16MiB、32MiB、64MiB、128MiB。本轮结果：**PASS_REAL_API_WS**。
 
-16MiB通过正式Agent Tunnel终端生成，再经正式HTTP原生下载，完整SHA256一致，328.03秒。不是大文件上传或生产浏览器内存证据。接着终端连接中断，未定位为产品故障，32/64/128MiB不算通过。32MiB首次专项在验收客户端330秒总时限处主动取消，Nginx记录HTTP200并发送25,988,440字节；不是全文件通过，也不能据此认定服务端故障。按实测速率设置900秒有界预算补验，结果见production-api-ws-32m-bounded.json。中断上传仅约8MiB，不算大文件上传完成。
+资源与会话核验：本轮测试目录与文件全部通过产品回收，剩余0；临时成员删除、验收管理员停用及会话撤销均核验通过。Panel私有挂载命名空间的受控下载临时文件最终为0，见download-staging-observations.json。仅处理本轮资源，业务数据、旧Agent、共享服务与VM数据不变。
 
-两次中断run的限定资源通过产品删除，临时成员删除、管理员停用和会话撤销核验；不清理其他数据。
+隔离Linux执行器二进制目录 `/tmp/server-panel-file-boundary-c695443-1791602796` 按已有记录保留；Agent安装stage与回滚备份保留。未扩大到这些目录进行SSH文件删除。
 
-证据：`acceptance-results/product-maturity-batch1-closure-2026-10-10/production-api-ws-16m.json`、`agent-install.json`、`release/release-manifest.json`、`release/deployment.txt`、`release/backup-evidence.txt`、`release/full-gate.json`。
+## 本地与隔离证据
 
-## 剩余条件与工程限制
+真实组件/登录模板本地检查 20 项，结果 PASS_LOCAL。包含未保存关闭/路由/标签保护、放弃、保存后离开、失败保留草稿、冲突比较、重复保存、重新连接、跨主机、覆盖确认、批量部分失败、权限读回、能力说明与超限下载拒绝。390/768/1366明暗主题和CSS200%缩放截图均为LOCAL_FIXTURE/LOCAL_TEMPLATE。
 
-生产视觉、真实软键盘、密码管理器、原生缩放未验证，本地截图明确LOCAL_FIXTURE/LOCAL_TEMPLATE。16MiB通过不能推断更大下载或体验成熟。应用内版本保护不是防任意外部程序写入的OS CAS；SFTP目录安全移动、所有权和特殊权限修改不支持。实际OS身份无权chmod生产场景待验，Host权限拒绝已实测。未改认证保护、其他模块及业务数据。
+页面JS堆样本：16 MiB native download：34.81→35.78 MB；32 MiB native download：37.91→38.86 MB；64 MiB native download：35.29→36.26 MB。不包含浏览器native、下载管理器及Node夹具内存，不能据此声明整个浏览器总内存有界。输入到下一动画帧仅为本地样本，不是生产点击性能。Go HTTP回归另覆盖16/32/128MiB完整性、容量、取消、授权和清理；web01低权限Linux执行器六项历史实测仅复用未变更执行路径。来源、具体测量和截图见 local/source-provenance.json、local/results.json、linux-executor-tests.json。
 
-## 使用与截图
+## 发布、备份与保护
 
-文件页面选择当前Host后：大于8MiB的下载进入浏览器下载管理器，页面只表示已交给浏览器，不表示保存完成；小文件继续既有受限路径。编辑普通保存必须有读取版本，冲突时保留草稿并重新读取比较，只有明确确认才基于新版本覆盖。权限操作只改所选对象的三位八进制，不默认递归，不修改所有者或特殊位。
+已提交源码700dd3c完整门禁PASS，731.61秒，含Go test/race/vet/build、前端类型/测试/生产构建、Contract/Manifest及规定安全检查；npm ci与包校验在独立release源中执行。包SHA256：6a1fe7d8dbaf6336d143836898c3ea89eb2a94a1df75718143674a4faaa66d22。证据集中在release-700dd3c/。原工作区16项静态资源未改变，不使用其dirty清单构建。
 
-以下均为本地真实组件/模板、夹具数据截图，不是生产视觉：
+PostgreSQL/配置备份 `/opt/server-panel/backup/maturity-closure-20261010T054548Z`：Fc archive目录及SHA核验，无恢复或迁移，schema27不变。直接回滚 `/opt/server-panel/releases/v1.1.0-files-closure-e2a5e20-prod-rc1`，旧80ccc9b也保留；Agent安装备份 `/var/lib/server-panel-agent-installer/20261010T040822Z-82311` 保留。运行依赖审计0项；既有开发依赖11项advisory未在本批扩大升级。
 
-- [桌面文件界面](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-1366-light.png)
-- [390宽深色文件界面](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-390-dark.png)
-- [桌面登录](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/login-1366-dark.png)
-- [390宽登录](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/login-390-light.png)
+## 使用与剩余边界
 
-本轮没有启用第二批，也未对其他模块作零散修复。
+文件下载超过8MiB交由浏览器管理，页面只表示已请求，隐藏未知字节进度；256MiB以上预先明确拒绝。编辑冲突保留草稿，重新读取比较后才能明确覆盖；保存失败不更新基线。权限只改选中对象普通三位八进制，不递归。
 
-## 慢链路补充定位（待候选）
+生产视觉、真实软键盘、密码管理器、原生缩放及新候选Windows大文件保存/native内存尚未验证；不将接口结果写成体验成熟。应用内版本保护不提供任意外部程序或跨执行器进程的OS CAS。SFTP目录安全移动、所有权和特殊位修改不支持，实际OS身份无权chmod生产用例仍待验。无权限Host与路径边界拒绝已有对应实测，不扩大为全部竞态保证。
 
-900秒客户端预算下的32MiB仍因响应截断失败；Nginx记录上游提前关闭，返回HTTP200但实际仅19,963,299字节，不能标为下载成功。Python另发现Windows系统代理实际被HTTP选用；同地址直连对照正在执行，不能只凭代理存在归因。
+- [桌面文件界面（本地）](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-1366-light.png)
+- [390宽文件编辑（本地）](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-390-dark.png)
+- [390宽登录反馈（本地）](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/login-390-light.png)
 
-本地提出最小修正：每次读取发送块续约五分钟空闲写出期限，并以两小时总寿命封顶；保留两个槽位、容量预检、临时文件与取消清理、Range/ETag。活跃慢流不再按固定五分钟墙钟截断，停滞和总时限仍受限。针对性测试覆盖进展续约、硬上限、过期不读源、传输控制失败不消费内容和Seek定位；尚未发布，当前生产仍e2a5e20。
-
-最终修正同时覆盖准备阶段：Agent每次接收具有独立五分钟空闲预算，收到进展后释放旧timer并重新计算；Handler的准备与写出共同受同一个两小时总寿命限制。取消仍立即向下传递，不重做写操作，不降低容量限制。新增回归验证跨单次空闲窗口持续进展、停滞超时、父级取消及timer回收。直连同生产入口的对照也发生截断，代理不能作为唯一根因；历史失败资源均已通过产品清理。
+矩阵只更新第一批对应行，历史字段单独保存在product-maturity-batch1-history-2026-10-10.csv。未进入第二批，未据此宣布所有模块成熟或P0/P1为零。

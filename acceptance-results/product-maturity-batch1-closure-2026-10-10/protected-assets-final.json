@@ -1,7 +1,21 @@
 {
-  "protectedAssetCount": 16,
-  "changedFromBaseline": [],
-  "preexistingAbsent": [
-    "web/static/react/assets/chunks/plus.js"
-  ]
+  "allPreserved": true,
+  "checks": {
+    "web/static/frontend-manifest.json": true,
+    "web/static/react/assets/chunks/ai-assistant-page.js": true,
+    "web/static/react/assets/chunks/backup-center-page.js": true,
+    "web/static/react/assets/chunks/compose-page.js": true,
+    "web/static/react/assets/chunks/database-management-page.js": true,
+    "web/static/react/assets/chunks/docker-page.js": true,
+    "web/static/react/assets/chunks/file-manager-page.js": true,
+    "web/static/react/assets/chunks/operations-pages.js": true,
+    "web/static/react/assets/chunks/plus.js": true,
+    "web/static/react/assets/chunks/remote-desktop-page.js": true,
+    "web/static/react/assets/chunks/software-management-page.js": true,
+    "web/static/react/assets/chunks/terminal-page.js": true,
+    "web/static/react/assets/chunks/vmlab-page.js": true,
+    "web/static/react/assets/index.css": true,
+    "web/static/react/assets/index.js": true,
+    "web/static/react/frontend-manifest.json": true
+  }
 }

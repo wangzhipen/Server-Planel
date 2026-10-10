@@ -1,0 +1,15 @@
+{
+  "scope": "final production process and published HTTP checks after business acceptance; not visual proof",
+  "version": "v1.1.0-files-stream-700dd3c-prod-rc1",
+  "commit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+  "schemaVersion": 27,
+  "processExe": "/opt/server-panel/releases/v1.1.0-files-stream-700dd3c-prod-rc1/server-panel",
+  "binaryHash": "c24b2b6ce7d022ba9dcb92b1f62cbf053e47428e76f4a5e21162cadd5ed792b3",
+  "matchesManifest": true,
+  "publishedHttpStatus": {
+    "/health": 200,
+    "/ready": 200,
+    "/login": 200
+  },
+  "rollback": "/opt/server-panel/releases/v1.1.0-files-closure-e2a5e20-prod-rc1"
+}

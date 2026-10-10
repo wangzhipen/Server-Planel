@@ -1,0 +1,3 @@
+Current PostgreSQL online backup archive verified; no restore performed.
+f9e8e7d2c31c1cbe6879acd659fb42a3f800ecb61c01aa51c458a1196609d5aa  /opt/server-panel/backup/maturity-closure-20261010T054548Z/postgres.dump
+BACKUP_PATH=/opt/server-panel/backup/maturity-closure-20261010T054548Z

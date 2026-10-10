@@ -1,0 +1,21 @@
+{
+  "environment": "production Panel private mount namespace; only controlled-download temporary sizes, no contents",
+  "sourceCommit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+  "observations": [
+    {
+      "timeUtc": "2026-10-10T06:28:30Z",
+      "phase": "128MiB test active, not completion evidence",
+      "files": 1,
+      "bytes": [
+        96337920
+      ]
+    },
+    {
+      "timeUtc": "2026-10-10T06:45:43Z",
+      "phase": "after all final downloads and product cleanup",
+      "files": 0,
+      "bytes": []
+    }
+  ],
+  "noControlledDownloadTempFilesAtFinalCheck": true
+}

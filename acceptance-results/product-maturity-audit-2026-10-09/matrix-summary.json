@@ -9,7 +9,7 @@
     "依赖受阻": 9,
     "实测失败": 3
   },
-  "warning": "Historical real passes cover explicit cases only; no new production business or visual tests this audit.",
+  "warning": "Original audit baseline remains pinned9c70176; batch1 current rows distinguish production API/WS, local fixtures and unverified visual/device/native memory. Historical passes are scoped, not whole-product approval.",
   "auditSnapshotStatuses": {
     "已实现且实测通过": 22,
     "已实现但未验证": 214,

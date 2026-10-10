@@ -1,0 +1,14 @@
+/opt/server-panel/releases/v1.1.0-files-stream-700dd3c-prod-rc1.tar.gz: OK
+server-panel: OK
+server-panel-agent: OK
+server-panel-docker-broker: OK
+server-panel-vm-executor: OK
+server-panel-migrate: OK
+server-panel-admin: OK
+server-panelctl: OK
+Candidate identity, binary and manifest verified; schema unchanged.
+active
+/opt/server-panel/releases/v1.1.0-files-stream-700dd3c-prod-rc1/server-panel
+root HTTP=307
+login HTTP=200
+ROLLBACK_RELEASE=/opt/server-panel/releases/v1.1.0-files-closure-e2a5e20-prod-rc1

@@ -1,0 +1,119 @@
+{
+  "environment": "PRODUCTION_API_WS; visuals not verified",
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "startedUtc": "2026-10-10T06:04:38Z",
+  "checks": [
+    {
+      "name": "native download denies unauthenticated and unassigned member access",
+      "result": "PASS_REAL",
+      "memberId": "user:RaMJIPG0Qn69R1xXjovJzqud2E37Urz5-veiZPeGYek"
+    },
+    {
+      "name": "two editor sessions; stale baseline rejected; winner preserved",
+      "result": "PASS_REAL",
+      "concurrency": "executor-process",
+      "externalWriterCAS": false
+    },
+    {
+      "name": "ordinary permission readback; special/syntax/outside-root rejection",
+      "result": "PASS_REAL",
+      "mode": "640"
+    },
+    {
+      "name": "no-replace rename retains both files",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "native authenticated Agent Tunnel download",
+      "result": "PASS_REAL",
+      "clientLocation": "production-server HTTP; not desktop/browser performance",
+      "bytes": 16777216,
+      "sha256": "a06c26cbac8b80704f420222dae5658b88ff2da96702d12ef7a4223e9361f7c1",
+      "firstHeadersSeconds": 83.83,
+      "seconds": 131.33,
+      "contentMatches": true
+    },
+    {
+      "name": "native authenticated Agent Tunnel download",
+      "result": "PASS_REAL",
+      "clientLocation": "production-server HTTP; not desktop/browser performance",
+      "bytes": 33554432,
+      "sha256": "05f052c8f6da8ee5228ec291820b559c4be183773b9e97a6b82e30dacff85dd3",
+      "firstHeadersSeconds": 157.5,
+      "seconds": 253.8,
+      "contentMatches": true
+    },
+    {
+      "name": "native authenticated Agent Tunnel download",
+      "result": "PASS_REAL",
+      "clientLocation": "production-server HTTP; not desktop/browser performance",
+      "bytes": 67108864,
+      "sha256": "e20a69eca39368572e90b9135738a613838f954987a0b44b6220889c171cbb76",
+      "firstHeadersSeconds": 322.76,
+      "seconds": 514.13,
+      "contentMatches": true
+    },
+    {
+      "name": "native authenticated Agent Tunnel download",
+      "result": "PASS_REAL",
+      "clientLocation": "production-server HTTP; not desktop/browser performance",
+      "bytes": 134217728,
+      "sha256": "8fb4c93e9cdd636cfe06929df7ec7cc521fe3fd3affdfe81fc13d8fcb737d26a",
+      "firstHeadersSeconds": 696.57,
+      "seconds": 1080.73,
+      "contentMatches": true
+    }
+  ],
+  "cleanup": [
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/collision.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4/editor.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-8ebfdcd9bde32af4"
+  ],
+  "acceptanceScriptSha256": "98ba5df3e92ee870387dfe4be3a329c4277e90ec1e428064ee87b97381266b65",
+  "networkMode": "system",
+  "downloadClientLocation": "production-server",
+  "runtime": {
+    "version": "v1.1.0-files-stream-700dd3c-prod-rc1",
+    "commit": "700dd3cd7e5c7797937fd700b7e0f52e0235d2cf",
+    "schemaVersion": 27,
+    "agentProtocolVersion": "v8",
+    "frontendHash": "ea59b5bbeaef274a94e86d44545cab9e83080fa8bfb5b5e28a46b6634a9583e8",
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008"
+  },
+  "connectionMode": "agent",
+  "fileSessions": [
+    "l7twH5RRr7wGcl9i3LoEY09V73IoOQrD",
+    "uc6AO4tpvy8b8O89FJzqNhM1mlRNOX5A",
+    "pjU8Qo0OGb2_WGWb2nKniQpVjm_friZL",
+    "uttZN991qeKjbmUHTL_i9uTlhvR6Lr1v",
+    "LOO-bM-8jzMhjKtArHBwJ2vk2okslCew",
+    "sryZKChNG9avOVGKst_zSwdCyIfzmVnS",
+    "6Y6y9J6kOe-UHEVmLC2GdRR601EMSHrb",
+    "qIBG3nLoti0Gz4ok0qRm0IP6vUXfelJp"
+  ],
+  "capabilities": {
+    "atomicReplacement": true,
+    "chmod": true,
+    "externalWriterCAS": false,
+    "noReplaceMove": true,
+    "revision": true,
+    "writeConcurrency": "executor-process"
+  },
+  "fixtureTerminalSessions": [
+    "Es7SCIAaFnv4eCZDei5_gJ1P29bnNxh_",
+    "aAaUb6DY02h23UnPVZheDjrlNyYlwspO",
+    "4AgtLfyvkzG14ggOSETYfxxb0KPyVWNR",
+    "Wscw_uUj2lQRGlZVD-cVSRCQRwvOIXPL"
+  ],
+  "result": "PASS_REAL_API_WS",
+  "cleanupListingVerified": true,
+  "remainingOwnedPaths": [],
+  "memberAccountRemoved": true,
+  "acceptanceAccountDisabled": true,
+  "acceptanceSessionRevoked": true
+}
