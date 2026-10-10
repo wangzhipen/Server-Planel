@@ -16,8 +16,8 @@ def validate_rows(rows):
   if r.get('功能状态') not in STATES:errors.append(ident+': unknown state')
   for col in COLUMNS:
    if not str(r.get(col,'')).strip():errors.append(ident+': empty '+col)
-  if r.get('功能状态')=='已实现且实测通过' and '历史' not in r.get('验证状态',''):
-   errors.append(ident+': missing historical pass provenance')
+  if r.get('功能状态')=='已实现且实测通过' and '历史' not in r.get('验证状态','') and not ('生产' in r.get('验证状态','') and re.search(r'[0-9a-f]{7,40}',r.get('验证状态','')) and 'production-' in r.get('证据','')):
+   errors.append(ident+': missing versioned real-pass provenance')
  return errors
 
 def validate(root):

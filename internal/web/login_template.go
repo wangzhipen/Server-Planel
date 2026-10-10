@@ -49,6 +49,7 @@ const v8LoginTemplate = `<!doctype html>
         <div class="field"><label for="password">密码</label><div class="password-wrap"><input id="password" name="password" type="password" required autocomplete="current-password" aria-describedby="password-error password-help"><button class="password-toggle" type="button" id="password-toggle" aria-label="显示密码" aria-pressed="false">显示</button></div><span id="password-help" class="field-hint" aria-live="polite"></span></div>
         <button class="submit-button" id="login-submit" type="submit">登录</button>
         <p class="submit-status" id="submit-status" role="status" aria-live="polite"></p>
+        <p class="field-hint"><a href="/app">检查当前登录会话</a> · 网络失败时返回此页后可手动重试，不会自动重复登录。</p>
         <p class="form-footer">登录受到保护。请勿在共享设备上保存密码。</p>
       </form>
     </section>
@@ -62,7 +63,7 @@ const v8LoginTemplate = `<!doctype html>
     const username=document.getElementById('username');
     const status=document.getElementById('submit-status');
     let sending=false;
-    const reset=()=>{sending=false;submit.disabled=false;submit.textContent='登录';form.removeAttribute('aria-busy');status.textContent=''};
+    const reset=()=>{const uncertain=sending;sending=false;submit.disabled=false;submit.textContent='登录';form.removeAttribute('aria-busy');status.textContent=uncertain?'上次提交结果不明，请先打开工作台确认会话；未登录时再手动提交。':''};
     window.addEventListener('pageshow',reset);
     [username,password].forEach(input=>{
       const help=document.getElementById(input===username?'username-help':'password-help');

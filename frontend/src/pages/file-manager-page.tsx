@@ -79,7 +79,7 @@ type Entry = {
   mode?: string;
   type?: string;
 };
-type FileEditor = { path: string; content: string; name: string; baseline: string; generation: number };
+type FileEditor = { path: string; content: string; name: string; baseline: string; revision?: string; generation: number };
 type Frame = Record<string, unknown>;
 type PendingFileRequest = {
   resolve: (frame: Frame) => void;
@@ -266,6 +266,11 @@ export function FileManagerPage({
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [editor, setEditor] = useState<FileEditor | null>(null);
+  const [conflictContent, setConflictContent] = useState<string | null>(null);
+  const [permissionEntry, setPermissionEntry] = useState<Entry | null>(null);
+  const [permissionMode, setPermissionMode] = useState("");
+  const [permissionError, setPermissionError] = useState("");
+  const [fileCapabilities, setFileCapabilities] = useState<Record<string, unknown>>({});
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [pendingRename, setPendingRename] = useState<Entry | null>(null);
   const [pendingServerCancel, setPendingServerCancel] = useState<string | null>(
@@ -480,6 +485,10 @@ export function FileManagerPage({
       if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       setSocket(next);
       setConnecting(false);
+      setFileCapabilities({});
+      void requestFile({ action: "capabilities" }).then(frame => {
+        if (generation === socketGenerationRef.current) setFileCapabilities(object(frame.payload));
+      }).catch(() => { if (generation === socketGenerationRef.current) setFileCapabilities({}); });
       void requestFile({ action: "drives" }).then((frame) => {
         if (generation !== socketGenerationRef.current) return;
         if (!Array.isArray(frame.payload)) throw new Error(t("core.serverResponse"));
@@ -490,7 +499,7 @@ export function FileManagerPage({
           if (generation !== socketGenerationRef.current) return;
           const value = object(read.payload);
           if (textReadError(value.content, undefined, value.eof) || value.content !== draft.baseline) throw new Error("重连后远端文件已变化或无法完整读取；草稿已保留，请复制草稿并重新核对，未执行覆盖");
-          setEditor((current) => current?.path === draft.path ? { ...current, generation } : current);
+          setEditor((current) => current?.path === draft.path ? { ...current, generation, revision: typeof value.revision === "string" ? value.revision : undefined } : current);
         }).catch(recordError);
       }).catch(recordError);
     };
@@ -517,6 +526,7 @@ export function FileManagerPage({
         if (streamed.action === "download.chunk") {
           if (typeof streamed.data === "string" && downloadRef.current) {
             const chunk = fromBase64(streamed.data);
+            if (downloadRef.current.bytes + chunk.byteLength > 8 * 1024 * 1024) throw new Error("文件超过页面内存下载上限，请刷新大小后使用浏览器原生下载");
             const transfer = downloadRef.current;
             if (Number(streamed.sequence || 0) !== transfer.sequence || Number(streamed.offset || 0) !== transfer.bytes) throw new Error("下载块顺序不一致，未确认结果");
             transfer.sequence++; transfer.bytes += chunk.byteLength;
@@ -567,7 +577,7 @@ export function FileManagerPage({
       const invalid = textReadError(item.content, entry.size, item.eof);
       if (invalid) throw new Error(invalid);
       if (nextEditor.generation !== socketGenerationRef.current) return;
-      const loaded = { ...nextEditor, content: item.content as string, baseline: item.content as string };
+      const loaded = { ...nextEditor, content: item.content as string, baseline: item.content as string, revision: typeof item.revision === "string" ? item.revision : undefined };
       editorRef.current = loaded;
       setEditor(loaded);
     } catch (value) {
@@ -643,6 +653,22 @@ export function FileManagerPage({
       finishOperation(operation);
     }
   }
+  async function changePermissions() {
+    if (!permissionEntry?.path || operationRef.current) return;
+    if (!/^[0-7]{3}$/.test(permissionMode)) { setPermissionError("请输入三位八进制权限，例如 640；不支持特殊权限位"); return; }
+    const operation = beginOperation(); if (!operation) return;
+    const target = permissionEntry.path;
+    setPermissionError("");
+    try {
+      await requestFile({ action: "chmod", path: target, mode: permissionMode }, undefined, operation);
+      const readback = object((await requestFile({ action: "stat", path: target }, undefined, operation)).payload);
+      if (readback.mode !== permissionMode) throw new Error("权限读回不一致，不能确认修改成功");
+      setPermissionEntry(null);
+      toast("权限已修改并读回核验");
+      void loadPath(path);
+    } catch (value) { setPermissionError(value instanceof Error ? value.message : "权限修改失败"); }
+    finally { finishOperation(operation); }
+  }
   async function saveFile(overwrite = false) {
     if (!editor || operationRef.current) return false;
     const current = editor;
@@ -658,12 +684,15 @@ export function FileManagerPage({
       const invalid = textReadError(beforeWrite.content, undefined, beforeWrite.eof);
       if (invalid) throw new Error(invalid + "；草稿已保留");
       if (!overwrite && beforeWrite.content !== current.baseline) {
+        setConflictContent(beforeWrite.content as string);
         setOverwriteNames([current.name + "（远端内容已改变）"]);
         setOverwriteAction(() => () => void saveFile(true));
         return false;
       }
+      if (typeof beforeWrite.revision !== "string" || (!overwrite && !current.revision)) throw new Error("当前执行器未提供版本保护，请更新 Agent 后保存；草稿已保留");
       await request({
         action: "write",
+        expectedRevision: overwrite ? beforeWrite.revision : current.revision,
         path: current.path,
         data: base64(bytes.buffer),
       });
@@ -671,13 +700,21 @@ export function FileManagerPage({
       const readback = object(verification.payload);
       if (readback.content !== current.content) throw new Error("写入已返回，但内容核验不一致；草稿已保留，请重新读取确认");
       if (current.generation !== socketGenerationRef.current) return false;
-      setEditor((value) => value && value.path === current.path ? { ...value, baseline: current.content } : value);
+      setEditor((value) => value && value.path === current.path ? { ...value, baseline: current.content, revision: typeof readback.revision === "string" ? readback.revision : undefined } : value);
       toast("文件已保存，读回内容核验一致");
       retryRef.current = null;
       void loadPath(path);
       return true;
     } catch (value) {
       retryRef.current = () => void saveFile();
+      if (value instanceof Error && value.message.includes("FILE_CONFLICT")) {
+        try {
+          const latest = object((await request({ action: "read", path: current.path, offset: 0, length: MAX_TEXT_BYTES })).payload);
+          if (!textReadError(latest.content, undefined, latest.eof)) setConflictContent(latest.content as string);
+        } catch { setConflictContent(null); }
+        setOverwriteNames([current.name + "（保存时远端版本发生变化，草稿已保留）"]);
+        setOverwriteAction(() => () => void saveFile(true));
+      }
       recordError(value);
       return false;
     } finally {
@@ -850,6 +887,14 @@ export function FileManagerPage({
   }
   async function download(entry: Entry) {
     if (!entry.path || operationRef.current) return;
+    if ((entry.size ?? 0) > 8 * 1024 * 1024) {
+      const anchor = document.createElement("a");
+      anchor.href = `/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(entry.path)}`;
+      anchor.download = entry.name || "download";
+      anchor.click();
+      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: "已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。" });
+      return;
+    }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     downloadRef.current = { chunks: [], name: entry.name || "download", bytes: 0, sequence: 0 };
@@ -1209,13 +1254,15 @@ export function FileManagerPage({
                           <Button
                             size="sm"
                             variant="ghost"
-                            disabled={busy || listing}
+                            disabled={busy || listing || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)}
+                            disabledReason={fileCapabilities.noReplaceMove !== true ? "当前执行器未声明目标不覆盖能力" : entry.directory && fileCapabilities.directoryMove === false ? "当前 SFTP 不支持安全目录移动" : undefined}
                             onClick={() => beginRename(entry)}
                           >
                             <Pencil className="h-4 w-4" />
                             {t("core.rename")}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => beginRename(entry, true)}>移动</Button>
+                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? "当前执行器未声明目标不覆盖能力" : entry.directory && fileCapabilities.directoryMove === false ? "当前 SFTP 不支持安全目录移动" : undefined} onClick={() => beginRename(entry, true)}>移动</Button>
+                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? "当前执行器未声明权限修改能力；请检查版本或平台支持" : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>权限</Button>
                           <Button
                             size="sm"
                             variant="ghost"
@@ -1254,7 +1301,8 @@ export function FileManagerPage({
       {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p><p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : "（总大小未知）"}</p>{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>取消下载</Button>}</section>}
       {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label="逐项删除结果">{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? "已删除" : `失败 · ${result.error}`}</p>)}</section>}
       <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? "新建目录" : "新建文件"}</DialogTitle><DialogDescription>在当前目录创建，名称不能包含路径分隔符。</DialogDescription></DialogHeader><input aria-label="新建名称" autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>取消</Button><Button loading={busy} loadingLabel="正在创建" onClick={() => void createEntry()}>创建</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>确认覆盖已有文件</DialogTitle><DialogDescription>以下文件内容将被替换，不能用此操作覆盖目录。</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}</DialogBody><DialogFooter><Button variant="outline" onClick={() => setOverwriteAction(null)}>保留原文件</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>确认覆盖</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>确认覆盖已有文件</DialogTitle><DialogDescription>以下文件内容将被替换，不能用此操作覆盖目录。</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>比较远端内容与当前草稿</summary><p>远端内容</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>当前草稿</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>保留原文件</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>确认覆盖</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(permissionEntry)} onOpenChange={(open) => { if (!busy && !open) setPermissionEntry(null); }}><DialogContent><DialogHeader><DialogTitle>修改所选对象权限</DialogTitle><DialogDescription>仅此文件或目录，不递归。不修改所有者及 setuid、setgid、sticky 位；使用当前连接账号权限。</DialogDescription></DialogHeader><DialogBody><p className="break-all">{permissionEntry?.path}</p><p>当前权限：{permissionEntry?.mode || "未知"}</p><label htmlFor="file-permission-mode">普通权限（000–777）</label><input className="w-full rounded-md border bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" id="file-permission-mode" value={permissionMode} onChange={event => setPermissionMode(event.target.value)} maxLength={3} inputMode="numeric" aria-invalid={Boolean(permissionError)} />{permissionError && <p role="alert" className="text-destructive">{permissionError}</p>}</DialogBody><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPermissionEntry(null)}>取消</Button><Button loading={busy} disabled={busy || fileCapabilities.chmod !== true} onClick={() => void changePermissions()}>修改并核验</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(leaveAction)} onOpenChange={(open) => { if (!open) setLeaveAction(null); }}><DialogContent onCloseAutoFocus={(event) => { if (editorRef.current) { event.preventDefault(); editorInputRef.current?.focus(); } }}><DialogHeader><DialogTitle>{busy ? "操作尚未完成" : "文件有未保存修改"}</DialogTitle><DialogDescription>{busy ? "请等待当前操作返回。保存或上传进行中不能无提示离开。" : "草稿仅保留在当前会话内，不会写入本地存储。"}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>继续编辑</Button><Button variant="destructive" disabled={busy} disabledReason={busy ? "请等待操作完成" : undefined} onClick={() => { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); }}>放弃并离开</Button><Button disabled={busy || !editor || !socket} loading={busy} loadingLabel="等待操作完成" onClick={async () => { if (await saveFile()) { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); } }}>保存后离开</Button></DialogFooter></DialogContent></Dialog>
       <Dialog
         open={Boolean(editor)}

@@ -64,6 +64,7 @@ type uploadSession struct {
 	size         int64
 	written      int64
 	nextSequence uint64
+	created      bool
 }
 type desktopSession struct {
 	conn       net.Conn
@@ -653,7 +654,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		return
 	}
 	path := ""
-	if request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
+	if request.Action != "capabilities" && request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
 		path, resolveErr = o.files.Resolve(request.Path)
 		if resolveErr != nil {
@@ -661,8 +662,33 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 	}
+	if request.Action == "read" || request.Action == "write" || request.Action == "chmod" || request.Action == "rename" || request.Action == "move" || strings.HasPrefix(request.Action, "upload.") {
+		fileaccess.EditMutex.Lock()
+		defer fileaccess.EditMutex.Unlock()
+	}
 	var result any
 	switch request.Action {
+	case "capabilities":
+		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows"}
+	case "chmod":
+		mode, err := fileaccess.PermissionMode(request.Mode)
+		if err == nil && runtime.GOOS == "windows" {
+			err = errors.New("Unix permissions are unsupported")
+		}
+		if err == nil {
+			info, checkErr := os.Lstat(path)
+			if checkErr != nil || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky|os.ModeSymlink) != 0 || o.isFileRoot(path) {
+				err = errors.New("permission scope is denied")
+			} else {
+				err = os.Chmod(path, os.FileMode(mode))
+			}
+		}
+		info, statErr := os.Stat(path)
+		if err != nil || statErr != nil || info.Mode().Perm() != os.FileMode(mode) {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "permission change failed or is unsupported"})
+			return
+		}
+		result = map[string]any{"success": true, "mode": fileaccess.PermissionMetadata(info.Mode())}
 	case "drives":
 		result = o.drives()
 	case "stat":
@@ -671,7 +697,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file stat failed"})
 			return
 		}
-		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)}
+		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)}
 	case "list":
 		entries, readErr := os.ReadDir(path)
 		if readErr != nil {
@@ -689,7 +715,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			if info != nil {
 				modified = info.ModTime().UTC().Format(time.RFC3339Nano)
 			}
-			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), Directory: entry.IsDir(), Size: size, ModifiedAt: modified})
+			values = append(values, protocol.FileEntry{Name: entry.Name(), Path: filepath.Join(path, entry.Name()), Directory: entry.IsDir(), Size: size, ModifiedAt: modified, Mode: agentEntryMode(info)})
 		}
 		result = values
 	case "search":
@@ -704,7 +730,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 				return nil
 			}
 			if info != nil && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {
-				values = append(values, protocol.FileEntry{Name: info.Name(), Path: candidate, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)})
+				values = append(values, protocol.FileEntry{Name: info.Name(), Path: candidate, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)})
 			}
 			return nil
 		})
@@ -728,14 +754,26 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file read failed"})
 			return
 		}
-		result = map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length)}
+		result = map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "executor-process", "externalWriterCAS": false}
 	case "write":
 		var data []byte
 		if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > 256<<10 {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file content is invalid"})
 			return
 		}
-		if err := os.WriteFile(path, data, 0600); err != nil {
+		if request.ExpectedRevision != "" {
+			existing, err := os.Open(path)
+			var previous []byte
+			if err == nil {
+				previous, err = io.ReadAll(io.LimitReader(existing, (256<<10)+1))
+				_ = existing.Close()
+			}
+			if err != nil || len(previous) > 256<<10 || fileaccess.Revision(previous) != request.ExpectedRevision {
+				_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: fileaccess.ErrConflict.Error()})
+				return
+			}
+		}
+		if err := guardedLocalWrite(path, data, request.ExpectedRevision); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file write failed"})
 			return
 		}
@@ -775,7 +813,8 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		_ = source.Close()
 		if createErr != nil {
-			_ = os.Remove(target)
+			// A failed O_EXCL may refer to someone else's existing file.
+			// Never delete that target as compensation.
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file copy failed"})
 			return
 		}
@@ -812,7 +851,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
 			return
 		}
-		if err := os.Rename(path, target); err != nil {
+		if err := renameNoReplace(path, target); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "move failed"})
 			return
 		}
@@ -850,12 +889,9 @@ func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) 
 		_ = old.file.Close()
 		delete(o.uploads, id)
 	}
-	flags := os.O_CREATE | os.O_WRONLY
+	flags := os.O_CREATE | os.O_WRONLY | os.O_EXCL
 	if request.Offset > 0 {
-		flags = os.O_CREATE | os.O_RDWR
-	}
-	if request.Offset == 0 {
-		flags |= os.O_TRUNC
+		flags = os.O_RDWR
 	}
 	f, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
@@ -894,7 +930,7 @@ func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) 
 		_ = f.Close()
 		return map[string]string{"error": "upload seek failed"}
 	}
-	o.uploads[id] = &uploadSession{path: path, file: f, hash: h, size: request.Size, written: request.Offset}
+	o.uploads[id] = &uploadSession{path: path, file: f, hash: h, size: request.Size, written: request.Offset, created: request.Offset == 0}
 	return map[string]any{"success": true, "action": "upload.begin", "path": path, "size": request.Size, "offset": request.Offset}
 }
 
@@ -944,19 +980,28 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	if u == nil {
 		return map[string]string{"error": "upload session unavailable"}
 	}
-	_ = u.file.Sync()
-	_ = u.file.Close()
+	if err := u.file.Sync(); err != nil {
+		_ = u.file.Close()
+		return map[string]string{"error": "upload synchronization failed"}
+	}
+	if err := u.file.Close(); err != nil {
+		return map[string]string{"error": "upload close failed"}
+	}
 	info, err := os.Stat(u.path)
 	if err != nil {
 		return map[string]string{"error": "upload finalize failed"}
 	}
-	checksum := ""
-	if file, openErr := os.Open(u.path); openErr == nil {
-		digest := sha256.New()
-		_, _ = io.Copy(digest, file)
-		_ = file.Close()
-		checksum = hex.EncodeToString(digest.Sum(nil))
+	file, openErr := os.Open(u.path)
+	if openErr != nil {
+		return map[string]string{"error": "upload verification read failed"}
 	}
+	digest := sha256.New()
+	verifiedSize, copyErr := io.Copy(digest, file)
+	closeErr := file.Close()
+	if copyErr != nil || closeErr != nil || verifiedSize != info.Size() {
+		return map[string]string{"error": "upload verification failed"}
+	}
+	checksum := hex.EncodeToString(digest.Sum(nil))
 	if request.Checksum != "" && !strings.EqualFold(strings.TrimSpace(request.Checksum), checksum) {
 		return map[string]string{"error": "upload checksum mismatch"}
 	}
@@ -987,6 +1032,9 @@ func (o *Operations) uploadCancel(id string) any {
 		return map[string]string{"error": "upload session unavailable"}
 	}
 	_ = u.file.Close()
+	if !u.created {
+		return map[string]any{"success": true, "action": "upload.cancel", "path": u.path, "partialRetained": true}
+	}
 	if err := os.Remove(u.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return map[string]string{"error": "upload cancel failed"}
 	}
@@ -1025,9 +1073,15 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 	sequence := request.Sequence
 	offset := request.Offset
 	remaining := info.Size() - request.Offset
+	digest := sha256.New()
 	for {
 		if remaining <= 0 {
-			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence})})
+			after, err := f.Stat()
+			if err != nil || after.Size() != info.Size() || !after.ModTime().Equal(info.ModTime()) {
+				_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download source changed during transfer"})
+				return
+			}
+			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence, "size": offset - request.Offset, "checksum": hex.EncodeToString(digest.Sum(nil))})})
 			return
 		}
 		if int64(len(buf)) > remaining {
@@ -1035,6 +1089,7 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 		}
 		n, readErr := f.Read(buf)
 		if n > 0 {
+			_, _ = digest.Write(buf[:n])
 			payload := protocol.FileRequest{Action: "download.chunk", Sequence: sequence, Offset: offset, Data: mustJSON(buf[:n])}
 			if send(protocol.TunnelFrame{Type: "data", SessionID: id, Sequence: sequence, Payload: protocolPayload(payload)}) != nil {
 				return
@@ -1043,8 +1098,8 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 			offset += int64(n)
 			remaining -= int64(n)
 		}
-		if errors.Is(readErr, io.EOF) {
-			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence})})
+		if errors.Is(readErr, io.EOF) && remaining > 0 {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "download source changed or was truncated"})
 			return
 		}
 		if readErr != nil {
@@ -1278,3 +1333,10 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	}
 }
 func protocolPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
+
+func agentEntryMode(info os.FileInfo) string {
+	if info == nil || runtime.GOOS == "windows" {
+		return ""
+	}
+	return fileaccess.PermissionMetadata(info.Mode())
+}

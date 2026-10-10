@@ -23,6 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/gorilla/websocket"
@@ -84,6 +85,24 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 		t.Fatalf("configured roots = %#v, expected root=%q", drives, sftpRoot)
 	}
 	root := drives[0]
+
+	// A target created by another writer after begin must survive finalize.
+	raceTarget := root + "/upload-race.txt"
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "upload.begin", Path: raceTarget, Size: 5})
+	readSuccess(t, readFrame(t, ws), "upload.begin")
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "upload.chunk", Offset: 0, Sequence: 0, Data: json.RawMessage(`"aGVsbG8="`)})
+	readSuccess(t, readFrame(t, ws), "upload.chunk")
+	raceLocal := filepath.Join(filepath.FromSlash(fileRoot), "upload-race.txt")
+	if err := os.WriteFile(raceLocal, []byte("other writer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "upload.finalize"})
+	if frame := readFrame(t, ws); frame.Type != "error" {
+		t.Fatalf("collision accepted: %+v", frame)
+	}
+	if bytes, err := os.ReadFile(raceLocal); err != nil || string(bytes) != "other writer" {
+		t.Fatal("upload replaced other writer")
+	}
 	writeFileRequest(t, ws, protocol.FileRequest{Action: "mkdir", Path: root + "/nested"})
 	readSuccess(t, readFrame(t, ws), "")
 
@@ -126,7 +145,7 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 			downloaded += len(payload.Data)
 			continue
 		}
-	if payload.Action != "download.finalize" || downloaded != 5 {
+		if payload.Action != "download.finalize" || downloaded != 5 {
 			t.Fatalf("download completion=%#v bytes=%d", payload, downloaded)
 		}
 		break
@@ -140,6 +159,24 @@ func TestDirectSFTPWebSocketRoundTripUsesAuthorizedRoot(t *testing.T) {
 	writeFileRequest(t, ws, protocol.FileRequest{Action: "upload.begin", Path: root + "/too-large.bin", Size: maxTransferBytes + 1})
 	if frame := readFrame(t, ws); frame.Type != "error" || frame.Error != "upload exceeds maximum size" {
 		t.Fatalf("oversized upload rejection = %#v", frame)
+	}
+
+	// A stale editor baseline is rejected at the real SFTP execution end.
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "write", Path: target, ExpectedRevision: fileaccess.Revision([]byte("obsolete")), Data: json.RawMessage(`"dW53YW50ZWQ="`)})
+	if frame := readFrame(t, ws); frame.Type != "error" || !strings.Contains(frame.Error, "FILE_CONFLICT") {
+		t.Fatalf("stale editor result=%+v", frame)
+	}
+	original, err := os.ReadFile(filepath.Join(filepath.FromSlash(fileRoot), "nested", "hello.txt"))
+	if err != nil || string(original) != "hello" {
+		t.Fatal("stale editor changed target")
+	}
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "chmod", Path: target, Mode: "4755"})
+	if frame := readFrame(t, ws); frame.Type != "error" {
+		t.Fatal("special permission mode accepted")
+	}
+	writeFileRequest(t, ws, protocol.FileRequest{Action: "chmod", Path: root + "/../../outside", Mode: "640"})
+	if frame := readFrame(t, ws); frame.Type != "error" {
+		t.Fatal("out-of-root chmod accepted")
 	}
 
 	// Exercise the browser-facing mutation aliases against the same SFTP

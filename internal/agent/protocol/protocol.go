@@ -62,16 +62,18 @@ type DesktopProtocolCapability struct {
 // FileRequest is a capability-scoped file operation carried only inside an
 // authenticated purpose=file or purpose=transfer tunnel session.
 type FileRequest struct {
-	Action   string          `json:"action"`
-	Path     string          `json:"path,omitempty"`
-	Target   string          `json:"target,omitempty"`
-	Offset   int64           `json:"offset,omitempty"`
-	Length   int64           `json:"length,omitempty"`
-	Size     int64           `json:"size,omitempty"`
-	Checksum string          `json:"checksum,omitempty"`
-	Sequence uint64          `json:"sequence,omitempty"`
-	Final    bool            `json:"final,omitempty"`
-	Data     json.RawMessage `json:"data,omitempty"`
+	Action           string          `json:"action"`
+	Path             string          `json:"path,omitempty"`
+	Target           string          `json:"target,omitempty"`
+	Offset           int64           `json:"offset,omitempty"`
+	Length           int64           `json:"length,omitempty"`
+	Size             int64           `json:"size,omitempty"`
+	Checksum         string          `json:"checksum,omitempty"`
+	Sequence         uint64          `json:"sequence,omitempty"`
+	Final            bool            `json:"final,omitempty"`
+	Data             json.RawMessage `json:"data,omitempty"`
+	ExpectedRevision string          `json:"expectedRevision,omitempty"`
+	Mode             string          `json:"mode,omitempty"`
 }
 
 type FileEntry struct {
@@ -80,6 +82,7 @@ type FileEntry struct {
 	Directory  bool   `json:"directory"`
 	Size       int64  `json:"size"`
 	ModifiedAt string `json:"modifiedAt,omitempty"`
+	Mode       string `json:"mode,omitempty"`
 }
 
 // OperationRequest is a closed command vocabulary for Host Operations. It is

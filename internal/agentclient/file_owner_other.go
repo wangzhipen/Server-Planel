@@ -1,0 +1,12 @@
+//go:build !linux && !darwin && !freebsd
+
+package agentclient
+
+import (
+	"errors"
+	"os"
+)
+
+func preserveFileOwner(file *os.File, original os.FileInfo) error {
+	return errors.New("atomic replacement cannot preserve ownership on this platform")
+}

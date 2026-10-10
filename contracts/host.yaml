@@ -1,6 +1,11 @@
 version: v8
 name: hosts
 routes:
+  - name: hosts.files.download
+    method: GET
+    path: /api/v8/hosts/{hostId}/files/download
+    response: V8FileDownload
+    permission: host-access
   - name: hosts.list
     method: GET
     path: /api/v8/hosts
@@ -83,6 +88,34 @@ routes:
     response: V8ServiceActionResult
     permission: host-access
 schema:
+  V8FileDownload:
+    fields:
+      path: string
+      filename: string
+      size: integer
+      checksum: string
+  V8FileRead:
+    fields:
+      content: string
+      offset: integer
+      length: integer
+      eof: boolean
+      revision: string
+      concurrency: string
+      externalWriterCAS: boolean
+  V8FileOperation:
+    fields:
+      action: string
+      path: string
+      expectedRevision: string
+      mode: string
+  V8FileMetadata:
+    fields:
+      name: string
+      path: string
+      mode: string
+      revision: string
+      externalWriterCAS: boolean
   V8HostInput:
     fields:
       id: string?

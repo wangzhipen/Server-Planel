@@ -24,6 +24,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -252,7 +253,40 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *session) handle(request protocol.FileRequest, write func(any) error) error {
+	if request.Action == "read" || request.Action == "write" || request.Action == "chmod" || request.Action == "rename" || request.Action == "move" || strings.HasPrefix(request.Action, "upload.") {
+		fileaccess.EditMutex.Lock()
+		defer fileaccess.EditMutex.Unlock()
+	}
 	switch request.Action {
+	case "capabilities":
+		return write(map[string]any{"type": "data", "payload": map[string]any{"revision": true, "chmod": true, "writeConcurrency": "panel-process", "externalWriterCAS": false, "noReplaceMove": s.supportsNoReplaceMove(), "directoryMove": false}})
+	case "chmod":
+		mode, err := fileaccess.PermissionMode(request.Mode)
+		if err != nil {
+			return err
+		}
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		existing, err := s.client.Lstat(value)
+		if err != nil {
+			return err
+		}
+		if s.isRoot(value) || existing.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky|os.ModeSymlink) != 0 {
+			return errPathDenied
+		}
+		if err = s.client.Chmod(value, os.FileMode(mode)); err != nil {
+			return err
+		}
+		info, err := s.client.Stat(value)
+		if err != nil {
+			return err
+		}
+		if info.Mode().Perm() != os.FileMode(mode) {
+			return errors.New("permission verification failed")
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "mode": fileaccess.PermissionMetadata(info.Mode())}})
 	case "drives":
 		return write(map[string]any{"type": "data", "payload": append([]string(nil), s.roots...)})
 	case "stat":
@@ -326,7 +360,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
 			return readErr
 		}
-		return write(map[string]any{"type": "data", "payload": map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length)}})
+		return write(map[string]any{"type": "data", "payload": map[string]any{"content": string(data[:count]), "offset": request.Offset, "length": count, "eof": count < int(request.Length), "revision": fileaccess.Revision(data[:count]), "concurrency": "panel-process", "externalWriterCAS": false}})
 	case "write":
 		value, err := s.resolve(request.Path, true)
 		if err != nil {
@@ -336,16 +370,77 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if len(request.Data) == 0 || json.Unmarshal(request.Data, &data) != nil || len(data) > 256<<10 {
 			return errors.New("file content is invalid")
 		}
-		file, err := s.client.OpenFile(value, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
+		if request.ExpectedRevision != "" {
+			previous, err := s.client.Open(value)
+			if err != nil {
+				return fileaccess.ErrConflict
+			}
+			content, readErr := io.ReadAll(io.LimitReader(previous, (256<<10)+1))
+			_ = previous.Close()
+			if readErr != nil || len(content) > 256<<10 || fileaccess.Revision(content) != request.ExpectedRevision {
+				return fileaccess.ErrConflict
+			}
+		}
+		destination := value
+		flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+		var originalMode os.FileMode
+		if request.ExpectedRevision != "" {
+			if _, supported := s.client.HasExtension("posix-rename@openssh.com"); !supported {
+				return errors.New("atomic text replacement is unsupported by this SFTP server")
+			}
+			info, err := s.client.Stat(value)
+			if err != nil {
+				return err
+			}
+			if info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+				return errors.New("special permission bits cannot be preserved by text editing")
+			}
+			originalMode = info.Mode().Perm()
+			destination = path.Join(path.Dir(value), ".panel-edit-"+randomID())
+		}
+		file, err := s.client.OpenFile(destination, flags)
 		if err != nil {
 			return err
 		}
-		if _, err = file.Write(data); err != nil {
-			_ = file.Close()
-			return err
+		if destination != value {
+			defer s.client.Remove(destination)
 		}
-		if err = file.Close(); err != nil {
-			return err
+		_, writeErr := file.Write(data)
+		closeErr := file.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		if destination != value {
+			original, err := s.client.Stat(value)
+			if err != nil {
+				return err
+			}
+			owner, ok := original.Sys().(*sftp.FileStat)
+			if !ok {
+				return errors.New("file ownership is unavailable")
+			}
+			staged, err := s.client.Stat(destination)
+			if err != nil {
+				return err
+			}
+			stagedOwner, ok := staged.Sys().(*sftp.FileStat)
+			if !ok {
+				return errors.New("file ownership is unavailable")
+			}
+			if stagedOwner.UID != owner.UID || stagedOwner.GID != owner.GID {
+				if err = s.client.Chown(destination, int(owner.UID), int(owner.GID)); err != nil {
+					return err
+				}
+			}
+			if err = s.client.Chmod(destination, originalMode); err != nil {
+				return err
+			}
+			if err = s.client.PosixRename(destination, value); err != nil {
+				return err
+			}
 		}
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "size": len(data)}})
 	case "mkdir":
@@ -424,8 +519,23 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if _, err := s.client.Lstat(to); err == nil {
 			return errors.New("target already exists")
 		}
-		if err := s.client.Rename(from, to); err != nil {
+		info, err := s.client.Lstat(from)
+		if err != nil {
 			return err
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("atomic no-replace move supports regular files only on this SFTP connection")
+		}
+		if _, supported := s.client.HasExtension("hardlink@openssh.com"); !supported {
+			return errors.New("atomic no-replace move is unsupported by this SFTP server")
+		}
+		// Link creates the target exclusively at the remote filesystem, not
+		// by checking existence and then performing an overwriting rename.
+		if err = s.client.Link(from, to); err != nil {
+			return err
+		}
+		if err = s.client.Remove(from); err != nil {
+			return errors.New("move incomplete; source and target both retained; inspect before retry")
 		}
 		return write(map[string]any{"type": "data", "payload": map[string]string{"path": to}})
 	case "upload.begin":
@@ -518,9 +628,16 @@ func (s *session) finalizeUpload(request protocol.FileRequest, write func(any) e
 		_ = s.client.Remove(upload.temporary)
 		return errors.New("target already exists")
 	}
-	if err := s.client.Rename(upload.temporary, upload.final); err != nil {
+	if !s.supportsNoReplaceMove() {
+		_ = s.client.Remove(upload.temporary)
+		return errors.New("server cannot publish uploads without replacing an existing target")
+	}
+	if err := s.client.Link(upload.temporary, upload.final); err != nil {
 		_ = s.client.Remove(upload.temporary)
 		return err
+	}
+	if err := s.client.Remove(upload.temporary); err != nil {
+		return errors.New("upload published but temporary file cleanup failed")
 	}
 	info, err := s.client.Stat(upload.final)
 	if err != nil {
@@ -560,9 +677,7 @@ func (s *session) download(request protocol.FileRequest, write func(any) error) 
 		length = maxChunkBytes
 	}
 	remaining := info.Size() - request.Offset
-	if request.Length > 0 && request.Length < remaining {
-		remaining = request.Length
-	}
+
 	buffer := make([]byte, length)
 	offset, sequence := request.Offset, request.Sequence
 	for {
@@ -725,7 +840,7 @@ func (s *session) cleanup() {
 }
 
 func entry(fullPath string, info os.FileInfo) protocol.FileEntry {
-	return protocol.FileEntry{Name: path.Base(fullPath), Path: fullPath, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano)}
+	return protocol.FileEntry{Name: path.Base(fullPath), Path: fullPath, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: fileaccess.PermissionMetadata(info.Mode())}
 }
 
 func directFileAction(value string) string {
@@ -737,6 +852,8 @@ func directFileAction(value string) string {
 
 func clientMessage(err error) string {
 	switch {
+	case errors.Is(err, fileaccess.ErrConflict):
+		return fileaccess.ErrConflict.Error()
 	case errors.Is(err, errPathDenied):
 		return "file path is denied"
 	case errors.Is(err, errFileAction):
@@ -793,4 +910,9 @@ func sameOrigin(request *http.Request) bool {
 	}
 	value, err := http.NewRequest(http.MethodGet, origin, nil)
 	return err == nil && value.URL.Host == request.Host
+}
+
+func (s *session) supportsNoReplaceMove() bool {
+	_, supported := s.client.HasExtension("hardlink@openssh.com")
+	return supported
 }

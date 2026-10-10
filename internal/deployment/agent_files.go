@@ -184,7 +184,41 @@ func (w *AgentFileWorkspace) Write(ctx context.Context, user hosts.User, hostID,
 		return err
 	}
 	return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "write", Path: remotePath, Data: encoded})
+		var revision string
+		request, _ := json.Marshal(protocol.FileRequest{Action: "read", Path: remotePath, Length: 256 << 10})
+		if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.File), Payload: request}); err != nil {
+			return err
+		}
+		for {
+			frame, err := channel.Receive(ctx)
+			if err != nil {
+				return err
+			}
+			if frame.SessionID != sessionID {
+				continue
+			}
+			if frame.Type == "error" {
+				break
+			} // create-only write will refuse an existing file
+			if frame.Type != "data" {
+				continue
+			}
+			var baseline struct {
+				Revision string `json:"revision"`
+				Content  string `json:"content"`
+				EOF      bool   `json:"eof"`
+			}
+			if json.Unmarshal(frame.Payload, &baseline) != nil || !baseline.EOF {
+				return ErrInvalidManifest
+			}
+			revision = baseline.Revision
+			if revision == "" {
+				sum := sha256.Sum256([]byte(baseline.Content))
+				revision = hex.EncodeToString(sum[:])
+			}
+			break
+		}
+		return sendFileRequest(ctx, channel, sessionID, protocol.FileRequest{Action: "write", Path: remotePath, Data: encoded, ExpectedRevision: revision})
 	})
 }
 
@@ -375,7 +409,15 @@ func (w *AgentFileWorkspace) List(ctx context.Context, user hosts.User, hostID, 
 	return entries, err
 }
 
-func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, hostID, remotePath, destination string) (size int64, checksum string, err error) {
+func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, hostID, remotePath, destination string) (int64, string, error) {
+	return w.download(ctx, user, hostID, remotePath, destination, false)
+}
+
+func (w *AgentFileWorkspace) DownloadVerified(ctx context.Context, user hosts.User, hostID, remotePath, destination string) (int64, string, error) {
+	return w.download(ctx, user, hostID, remotePath, destination, true)
+}
+
+func (w *AgentFileWorkspace) download(ctx context.Context, user hosts.User, hostID, remotePath, destination string, requireDigest bool) (size int64, checksum string, err error) {
 	err = w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
 		payload, marshalErr := json.Marshal(protocol.FileRequest{Action: "download", Path: remotePath, Offset: 0, Length: 64 * 1024})
 		if marshalErr != nil {
@@ -405,6 +447,8 @@ func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, host
 			}
 			var message struct {
 				Action   string          `json:"action"`
+				Size     int64           `json:"size"`
+				Checksum string          `json:"checksum"`
 				Sequence uint64          `json:"sequence"`
 				Offset   int64           `json:"offset"`
 				Data     json.RawMessage `json:"data"`
@@ -413,6 +457,9 @@ func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, host
 				return ErrExecutorUnavailable
 			}
 			if message.Action == "download.finalize" {
+				if message.Sequence != sequence || ((requireDigest || message.Checksum != "") && (message.Size != offset || message.Checksum != hex.EncodeToString(hash.Sum(nil)))) {
+					return errors.New("file download final sequence is invalid")
+				}
 				if err = file.Sync(); err != nil {
 					return err
 				}
@@ -425,6 +472,9 @@ func (w *AgentFileWorkspace) Download(ctx context.Context, user hosts.User, host
 			var data []byte
 			if json.Unmarshal(message.Data, &data) != nil || len(data) == 0 || len(data) > 64*1024 {
 				return errors.New("file download chunk is invalid")
+			}
+			if offset+int64(len(data)) > 256<<20 {
+				return errors.New("file download exceeds maximum size")
 			}
 			if _, err = file.Write(data); err != nil {
 				return err

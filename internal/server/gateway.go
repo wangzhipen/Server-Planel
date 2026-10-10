@@ -23,6 +23,18 @@ const (
 
 type principalContextKey struct{}
 
+type responseControllerKey struct{}
+
+// SetResponseWriteDeadline reaches the original HTTP transport before Gin
+// wraps it. Gin's writer does not implement ResponseController.Unwrap.
+func SetResponseWriteDeadline(request *http.Request, deadline time.Time) error {
+	controller, ok := request.Context().Value(responseControllerKey{}).(*http.ResponseController)
+	if !ok {
+		return http.ErrNotSupported
+	}
+	return controller.SetWriteDeadline(deadline)
+}
+
 var (
 	ErrAuthenticationRequired = errors.New("authentication required")
 	ErrPermissionDenied       = errors.New("permission denied")
@@ -204,6 +216,7 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		http.NotFound(writer, request)
 		return
 	}
+	request = request.WithContext(context.WithValue(request.Context(), responseControllerKey{}, http.NewResponseController(writer)))
 	g.engine.ServeHTTP(writer, request)
 }
 

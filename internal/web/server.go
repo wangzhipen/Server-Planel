@@ -927,6 +927,25 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), s.services.AIOps))
 	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
+	fileDownloads := v8api.NewFileDownloadHandler(func(ctx context.Context, actor hosts.User, hostID, remotePath, destination string) (int64, string, error) {
+		if s.services.HostConnections == nil {
+			return 0, "", errors.New("host connection service unavailable")
+		}
+		selected, err := s.services.HostConnections.Select(ctx, actor, hostID)
+		if err != nil {
+			return 0, "", err
+		}
+		if selected.ConnectionMode == "agent" {
+			workspace := &deploymentruntime.AgentFileWorkspace{Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel}
+			return workspace.DownloadVerified(ctx, actor, hostID, remotePath, destination)
+		}
+		if direct, ok := s.services.DirectFiles.(*directfile.Handler); ok {
+			return direct.Download(ctx, actor, hostID, remotePath, destination)
+		}
+		return 0, "", errors.New("file download transport unavailable")
+	})
+	gateway.API().GET("/hosts/:hostId/files/download", fileDownloads.Serve)
+
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
@@ -1253,6 +1272,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodPost:
 				return "host-access", true
 			case len(parts) == 3 && parts[1] == "docker" && parts[2] == "logs" && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[1] == "files" && parts[2] == "download" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "capabilities" && method == http.MethodGet:
 				return "host-access", true

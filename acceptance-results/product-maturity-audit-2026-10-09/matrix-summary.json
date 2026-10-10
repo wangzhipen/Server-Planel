@@ -2,10 +2,10 @@
   "modules": 33,
   "subfeatures": 263,
   "statuses": {
-    "已实现且实测通过": 21,
-    "已实现但未验证": 212,
-    "部分实现": 9,
-    "尚未实现": 9,
+    "已实现且实测通过": 20,
+    "部分实现": 16,
+    "已实现但未验证": 207,
+    "尚未实现": 8,
     "依赖受阻": 9,
     "实测失败": 3
   },
@@ -18,5 +18,5 @@
     "依赖受阻": 9,
     "实测失败": 3
   },
-  "matrixRevision": "2026-10-10 batch1 deployed80ccc9b, scoped API/WS pass, visuals pending"
+  "matrixRevision": "batch1-engineering-closure-2026-10-10: current facts separated from history; candidate not yet deployed"
 }
