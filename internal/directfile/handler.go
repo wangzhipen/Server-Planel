@@ -643,6 +643,16 @@ func (s *session) finalizeUpload(request protocol.FileRequest, write func(any) e
 	if err != nil {
 		return err
 	}
+	verified, err := s.client.Open(upload.final)
+	if err != nil {
+		return err
+	}
+	digest := sha256.New()
+	readBytes, readErr := io.CopyBuffer(digest, verified, make([]byte, 64<<10))
+	closeErr := verified.Close()
+	if readErr != nil || closeErr != nil || info.Size() != upload.written || readBytes != upload.written || hex.EncodeToString(digest.Sum(nil)) != checksum {
+		return errors.New("published upload failed readback verification; inspect target before retrying")
+	}
 	return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "action": "upload.finalize", "path": upload.final, "size": info.Size(), "checksum": checksum}})
 }
 

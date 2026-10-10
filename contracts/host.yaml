@@ -4,7 +4,7 @@ routes:
   - name: hosts.files.download
     method: GET
     path: /api/v8/hosts/{hostId}/files/download
-    response: V8FileDownload
+    response: binary
     permission: host-access
   - name: hosts.list
     method: GET
@@ -88,12 +88,6 @@ routes:
     response: V8ServiceActionResult
     permission: host-access
 schema:
-  V8FileDownload:
-    fields:
-      path: string
-      filename: string
-      size: integer
-      checksum: string
   V8FileRead:
     fields:
       content: string
