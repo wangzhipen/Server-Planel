@@ -228,6 +228,14 @@ export function useAsync<T>(
     loading: enabled,
     refreshing: false,
   });
+  // Never label a previous host/range result as the new target, even for the
+  // render before effects run. Same-target refreshes may retain their data.
+  const identity = [cacheNamespace, options.dedupKey, ...dependencies];
+  const previousIdentity = useRef(identity);
+  if (identity.length !== previousIdentity.current.length || identity.some((value, index) => !Object.is(value, previousIdentity.current[index]))) {
+    previousIdentity.current = identity;
+    setState({ status: enabled ? "loading" : "idle", loading: enabled, refreshing: false });
+  }
   const [reloadToken, setReloadToken] = useState(0);
   const gateRef = useRef<RequestGate>();
   if (!gateRef.current) gateRef.current = createRequestGate();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDuration, formatPercent, validateNumberInput } from "./formatters";
+import { formatRate, formatBytes, formatDuration, formatPercent, validateNumberInput } from "./formatters";
 
 describe("product formatters", () => {
   it("uses stable units and precision", () => {
@@ -14,3 +14,6 @@ describe("product formatters", () => {
     expect(validateNumberInput("101", { min: 0, max: 100 }).valid).toBe(false);
   });
 });
+
+// Missing samples must never become healthy-looking zero values.
+it("keeps absent measurements distinct from a confirmed zero", () => { for (const value of [null,undefined,""]) { expect(formatRate(value)).toBe("—");expect(formatPercent(value)).toBe("—");expect(formatBytes(value)).toBe("—"); } expect(formatPercent(0)).toBe("0.0%"); });

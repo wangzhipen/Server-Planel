@@ -1096,9 +1096,11 @@ export function MonitoringPage({
     onPoll: current.reload,
   });
   const sample = current.data?.sample;
+  const sampledAt = typeof sample?.capturedAt === "string" ? Date.parse(sample.capturedAt) : NaN;
+  const sampleAge = Number.isFinite(sampledAt) ? Math.max(0, Date.now() - sampledAt) : undefined;
   const currentEnvelope = record(current.data);
   const monitoringState = String(currentEnvelope.monitoringState || "").toUpperCase();
-  const dataStatus = String(currentEnvelope.status || (sample ? "AVAILABLE" : "NO_DATA")).toUpperCase();
+  const dataStatus = current.loading ? "LOADING" : current.error ? "ERROR" : sampleAge !== undefined && sampleAge > 60000 ? "STALE" : String(currentEnvelope.status || (sample ? "AVAILABLE" : "NO_DATA")).toUpperCase();
   const prometheus = record(monitoringStatus.data?.prometheus);
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
@@ -1119,7 +1121,8 @@ export function MonitoringPage({
             <Button
               variant="outline"
               onClick={current.reload}
-              disabled={!hostReady}
+              disabled={!hostReady || current.loading || current.refreshing}
+              loading={current.loading || current.refreshing}
             >
               <RefreshCw className="h-4 w-4" />
               {t("core.refreshData")}
@@ -1143,8 +1146,10 @@ export function MonitoringPage({
             {prometheus.reason ? <span className="text-xs text-muted-foreground">{String(prometheus.reason)}</span> : null}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>目标：{hosts.data?.hosts.find((host) => host.id === hostId)?.name || hostId || "未选择"}</span>
+            <span>来源：{typeof sample?.source === "string" ? sample.source : "未知"} · 采样：{formatTimestamp(sample?.capturedAt)}{sampleAge !== undefined ? ` · ${Math.floor(sampleAge / 1000)}秒前` : ""}</span>
             <span>主机连接：{monitoringState || "等待数据"}</span>
-            <span>数据：{dataStatus === "AVAILABLE" ? "实时" : dataStatus === "STALE" ? "已过期" : dataStatus === "DEGRADED" ? "已降级" : "暂无"}</span>
+            <span>数据：{dataStatus === "LOADING" ? "加载中" : dataStatus === "ERROR" ? "读取失败" : dataStatus === "AVAILABLE" ? "实时" : dataStatus === "STALE" ? "已过期" : dataStatus === "DEGRADED" ? "已降级" : "暂无"}</span>
           </div>
         </CardContent>
       </Card>
@@ -1246,10 +1251,11 @@ function MonitorSummary({ sample }: { sample?: MonitorSample }) {
   const disks = arrayValue(current.disk);
   const disk = disks.reduce((largest, item) => Number(item.usage || item.percent || 0) > Number(largest.usage || largest.percent || 0) ? item : largest, {} as JsonRecord);
   const networks = arrayValue(current.network);
-  const network = networks.reduce((total, item) => ({
-    rxRate: Number(total.rxRate || 0) + Number(item.receiveRateBytes ?? item.rxRate ?? 0),
-    txRate: Number(total.txRate || 0) + Number(item.transmitRateBytes ?? item.txRate ?? 0),
-  }), {} as JsonRecord);
+  const sumKnown = (primary: string, fallback: string) => {
+    const values = networks.map((item) => item[primary] ?? item[fallback]).filter((value) => typeof value === "number" && Number.isFinite(value)) as number[];
+    return values.length ? values.reduce((total, value) => total + value, 0) : undefined;
+  };
+  const network = { rxRate: sumKnown("receiveRateBytes", "rxRate"), txRate: sumKnown("transmitRateBytes", "txRate") };
   const load = current.load;
   const cpuUsage = record(cpu).usage ?? record(cpu).percent;
   const memoryUsage = record(memory).usage ?? record(memory).percent;
@@ -1264,9 +1270,7 @@ function MonitorSummary({ sample }: { sample?: MonitorSample }) {
   const networkValue =
     network.rxRate !== undefined || network.txRate !== undefined
       ? `${formatRate(network.rxRate)} / ${formatRate(network.txRate)}`
-      : network.rxBytes !== undefined || network.txBytes !== undefined
-        ? `${formatBytes(network.rxBytes)} / ${formatBytes(network.txBytes)}`
-        : "—";
+      : "—（未采集速率）";
   return (
     <>
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1290,7 +1294,7 @@ function MonitorSummary({ sample }: { sample?: MonitorSample }) {
         label={t("core.systemLoad")}
         value={`${stringValue(loadValue)} / ${stringValue(loadFive)} / ${stringValue(loadFifteen)}`}
       />
-      <Metric icon={Wifi} label={t("core.networkRxTx")} value={networkValue} />
+      <Metric icon={Wifi} label="网络接收 / 发送速率（B/s）" value={networkValue} />
       <Metric
         icon={Activity}
         label={t("core.uptime")}
@@ -1364,7 +1368,9 @@ function metricRecord(value: unknown) {
 
 function metricValue(point: JsonRecord, key: string) {
   const metric = metricRecord(point[key]);
-  const value = Number(metric.avg ?? metric.average ?? metric.value);
+  const raw = metric.avg ?? metric.average ?? metric.value;
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const value = Number(raw);
   return Number.isFinite(value) ? value : undefined;
 }
 
@@ -1411,7 +1417,7 @@ function MetricChart({
     return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
   const average = numeric.reduce((sum, value) => sum + value, 0) / numeric.length;
-  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {minimum.toFixed(1)} · avg {average.toFixed(1)} · max {maximum.toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { if (value === undefined) return null; const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg></CardContent></Card>;
+  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {minimum.toFixed(1)} · avg {average.toFixed(1)} · max {maximum.toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { if (value === undefined) return null; const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color} tabIndex={0} aria-label={`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg><div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{formatTimestamp(points[0]?.capturedAt)}</span><span>范围 {minimum.toFixed(1)}–{maximum.toFixed(1)} {unit}</span><span>{formatTimestamp(points[points.length - 1]?.capturedAt)}</span></div></CardContent></Card>;
 }
 
 export function TerminalPage({

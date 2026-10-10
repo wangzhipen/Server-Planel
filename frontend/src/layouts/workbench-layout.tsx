@@ -71,7 +71,7 @@ function pathHostId(path: string) {
   return match?.[1] ? decodeURIComponent(match[1]) : hostIdFromPath(path);
 }
 
-function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; connection?: Record<string, unknown> }) {
+function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; connection?: { status?: string; enabled?: boolean } }) {
   const raw = String(readHostStatus(workspace?.connection) || workspace?.agent?.status || (host.enabled ? "unknown" : "disabled")).toLowerCase();
   if (["online", "ready", "connected", "active"].includes(raw)) return "online";
   if (["offline", "disconnected", "unreachable"].includes(raw)) return "offline";
@@ -142,8 +142,9 @@ function HostResourceTree({
         {visibleHosts.map((host) => {
           const isExpanded = expanded.has(host.id) || Boolean(needle);
           const selected = activeHostId === host.id;
+          const hostMatches = `${host.name || ""} ${host.address || ""} ${host.id}`.toLowerCase().includes(needle);
           const sections = workspaceModules.filter((module) => {
-            if (!needle) return true;
+            if (!needle || hostMatches) return true;
             const item = routeByKey.get(module.route);
             return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);
           });
@@ -241,6 +242,7 @@ export function WorkbenchLayout({
   const [dragging, setDragging] = useState<"tree" | "bottom" | "split" | null>(null);
   const dragOrigin = useRef<{ x: number; y: number; value: number } | null>(null);
   const aiDockRef = useRef<HTMLElement>(null);
+  const panesRef = useRef<HTMLDivElement>(null);
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
@@ -260,6 +262,18 @@ export function WorkbenchLayout({
   useEffect(() => {
     try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed: true })); } catch { /* Layout preference storage is optional. */ }
   }, [treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen]);
+  useEffect(() => {
+    let previousWidth = window.innerWidth;
+    const resize = () => {
+      if (previousWidth > 900 && window.innerWidth <= 900) {
+        setAiOpen(false);
+        setBottomOpen(false);
+      }
+      previousWidth = window.innerWidth;
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   useLayoutEffect(() => {
     if (aiDockRef.current) aiDockRef.current.inert = !aiOpen;
   }, [aiOpen]);
@@ -270,7 +284,7 @@ export function WorkbenchLayout({
       if (!origin) return;
       if (dragging === "tree") setTreeWidth(Math.min(360, Math.max(190, origin.value + event.clientX - origin.x)));
       if (dragging === "bottom") setBottomHeight(Math.min(420, Math.max(180, origin.value - (event.clientY - origin.y))));
-      if (dragging === "split") onSplitRatioChange(clampWorkbenchSplitRatio(origin.value + (splitDirection === "columns" ? event.clientX - origin.x : event.clientY - origin.y) / Math.max(1, splitDirection === "columns" ? window.innerWidth * 0.55 : window.innerHeight * 0.65)));
+      if (dragging === "split") onSplitRatioChange(clampWorkbenchSplitRatio(origin.value + (splitDirection === "columns" ? event.clientX - origin.x : event.clientY - origin.y) / Math.max(1, splitDirection === "columns" ? (panesRef.current?.clientWidth || 1) : (panesRef.current?.clientHeight || 1))));
     };
     const stop = () => { setDragging(null); dragOrigin.current = null; };
     window.addEventListener("pointermove", move);
@@ -316,7 +330,7 @@ export function WorkbenchLayout({
                 const host = tab.hostId ? hosts.find((item) => item.id === tab.hostId) : undefined;
                 const label = host ? `${host.name || host.address} · ${tab.title}` : tab.title;
                 return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group flex max-w-56 min-w-28 shrink-0 items-center border-b-2 ${active ? "border-primary bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70"}`}>
-                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} title={label} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 px-2 text-left text-[11px] active:cursor-grabbing"><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{label}</span></button>
+                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · Alt+方向键排序`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 px-2 text-left text-[11px] active:cursor-grabbing"><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{label}</span></button>
                   {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={`关闭 ${label}`} title={`关闭 ${label}`} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
                 </div>;
               })}
@@ -327,7 +341,7 @@ export function WorkbenchLayout({
                 <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title="切换分屏方向" aria-label="切换分屏方向" disabled={!splitPath} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}>{splitDirection === "columns" ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</Button>
               </div>
             </div>
-            <div className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
+            <div ref={panesRef} className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
               {tabs.map((tab) => {
                 const index = visiblePaths.indexOf(tab.path);
                 const visible = index >= 0;
@@ -341,12 +355,14 @@ export function WorkbenchLayout({
                   data-workbench-page={tab.path}
                   data-workbench-pane={visible ? tab.path : undefined}
                   aria-hidden={!visible}
+                  ref={(node) => { if (node) node.inert = !visible; }}
+                  data-active-pane={visible && tab.path === activePath}
                   style={visible ? splitPlacement : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}
-                  className="workbench-page min-h-0 min-w-0 overflow-auto p-3 md:p-4"
+                  className={`workbench-page min-h-0 min-w-0 overflow-auto p-3 md:p-4 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
-                  <WorkbenchVisibilityProvider active={visible}>{tab.content}</WorkbenchVisibilityProvider>
+                  <WorkbenchVisibilityProvider active={visible} focused={visible && tab.path === activePath}>{tab.content}</WorkbenchVisibilityProvider>
                 </div>;
               })}
               {splitPath && <div role="separator" aria-label="调整分屏大小" aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}

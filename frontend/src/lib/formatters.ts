@@ -1,16 +1,19 @@
 export function formatNumber(value: unknown, digits = 0) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(number);
 }
 
 export function formatPercent(value: unknown, digits = 1) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
   return `${formatNumber(number, digits)}%`;
 }
 
 export function formatBytes(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number) || number < 0) return "—";
   if (number < 1024) return `${formatNumber(number, 0)} B`;
@@ -24,6 +27,7 @@ export function formatBytes(value: unknown) {
 }
 
 export function formatRate(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number) || number < 0) return "—";
   return `${formatBytes(number)}/s`;

@@ -123,6 +123,9 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 
+	if err := ws.WriteJSON(map[string]string{"type": "opened", "transport": "Direct SSH"}); err != nil {
+		return
+	}
 	var writeMu sync.Mutex
 	stopHeartbeat := make(chan struct{})
 	defer close(stopHeartbeat)
@@ -160,6 +163,10 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 				return
 			}
 			if readErr != nil {
+				writeMu.Lock()
+				_ = ws.WriteJSON(map[string]string{"type": "closed", "reason": "terminal output ended"})
+				writeMu.Unlock()
+				_ = ws.Close()
 				return
 			}
 		}

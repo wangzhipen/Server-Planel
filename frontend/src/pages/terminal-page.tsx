@@ -35,6 +35,7 @@ import {
   resolveHostAvailability,
   readHostStatus,
 } from "@/lib/host-availability";
+import { useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-context";
 import { v8WebSocketURL } from "@/lib/network";
 
 const wsURL = v8WebSocketURL;
@@ -59,6 +60,12 @@ export function TerminalPage({
 }: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const visible = useWorkbenchVisible();
+  const focused = useWorkbenchFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useV8Query(
     (signal) =>
@@ -129,6 +136,12 @@ export function TerminalPage({
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [sessionState, setSessionState] = useState("尚未连接");
+  const [sessionId, setSessionId] = useState("");
+  const [channel, setChannel] = useState("");
+  const inputReadyRef = useRef(false);
+  const connectionTimer = useRef<ReturnType<typeof setTimeout>>();
+  const resizeTimer = useRef<ReturnType<typeof setTimeout>>();
   useEffect(() => {
     if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -155,22 +168,19 @@ export function TerminalPage({
       fit.fit();
     });
     const resizeObserver = new ResizeObserver(() => {
-      try {
-        fitAddonRef.current?.fit();
-        if (socketRef.current?.readyState === WebSocket.OPEN)
-          socketRef.current.send(JSON.stringify({ type: "resize", cols: terminal.cols, rows: terminal.rows }));
-      } catch {
-        // The terminal may be disposed while a resize event is queued.
-      }
+      if (!visibleRef.current) return;
+      clearTimeout(resizeTimer.current);
+      resizeTimer.current = setTimeout(resize, 100);
     });
     resizeObserver.observe(container);
     const dataSubscription = terminal.onData((data) => {
-      if (socketRef.current?.readyState === WebSocket.OPEN)
+      if (focusedRef.current && inputReadyRef.current && socketRef.current?.readyState === WebSocket.OPEN)
         socketRef.current.send(JSON.stringify({ type: "input", data }));
     });
     return () => {
       disposed = true;
       resizeObserver.disconnect();
+      clearTimeout(resizeTimer.current);
       dataSubscription.dispose();
       terminal.dispose();
       terminalRef.current = null;
@@ -196,50 +206,93 @@ export function TerminalPage({
     if (terminal) sendFrame({ type: "resize", cols: terminal.cols, rows: terminal.rows });
   }
   function disconnect() {
+    clearTimeout(connectionTimer.current);
+    inputReadyRef.current = false;
+    setConnecting(false);
+    setSessionState("已断开，可重新连接；不会重放命令");
     socketGenerationRef.current += 1;
     socketRef.current?.close();
     socketRef.current = null;
     setConnected(false);
   }
   function connect() {
-    if (!hostId || !ready) return;
+    if (!hostId || !ready || socketRef.current) return;
     disconnect();
     setConnecting(true);
+    setSessionState("连接中，等待目标会话确认");
+    setSessionId("");
+    setChannel("");
     setError("");
     const socket = new WebSocket(wsURL(v8TerminalURL(hostId, mode)));
     const generation = ++socketGenerationRef.current;
     socketRef.current = socket;
+    connectionTimer.current = setTimeout(() => {
+      if (generation !== socketGenerationRef.current || inputReadyRef.current) return;
+      disconnect();
+      setSessionState("连接超时");
+      setError("目标会话未在30秒内就绪，请检查主机连接状态后重试。");
+    }, 30000);
     socket.onopen = () => {
       if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
-      setConnected(true);
-      setConnecting(false);
-      terminalRef.current?.writeln(`\r\n[${t("core.connected")}]`);
-      resize();
+      setSessionState("传输已连接，等待终端就绪");
     };
     socket.onmessage = (event) => {
       if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
       try {
         const frame = object(JSON.parse(event.data));
+        if (frame.type === "opened") {
+          clearTimeout(connectionTimer.current);
+          inputReadyRef.current = true;
+          setConnected(true);
+          setConnecting(false);
+          setSessionState("可输入");
+          setSessionId(String(frame.sessionId || ""));
+          setChannel(String(frame.transport || (mode === "direct" ? "Direct SSH" : "Agent Tunnel")));
+          resize();
+          if (focusedRef.current) terminalRef.current?.focus();
+        }
+        if (frame.type === "closed" || frame.type === "exit") {
+          inputReadyRef.current = false;
+          setConnected(false);
+          setConnecting(false);
+          clearTimeout(connectionTimer.current);
+          socket.close();
+          setSessionState(frame.type === "exit" ? `已退出${frame.exitCode !== undefined ? ` (${frame.exitCode})` : ""}` : "目标会话结束");
+        }
         const value = terminalOutputFromFrame(frame);
         if (value !== undefined) terminalRef.current?.write(value);
-        else if (frame.type === "error")
+        else if (frame.type === "error") {
+          clearTimeout(connectionTimer.current);
+          inputReadyRef.current = false;
+          setConnecting(false);
+          setConnected(false);
+          setSessionState("连接失败");
           setError(String(frame.error || t("core.sessionFailed")));
+          socket.close();
+        }
       } catch {
         terminalRef.current?.write(String(event.data));
       }
     };
     socket.onerror = () => {
       if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
+      clearTimeout(connectionTimer.current);
+      inputReadyRef.current = false;
       setConnecting(false);
-      setError(t("core.sessionFailed"));
+      setSessionState("浏览器连接失败");
+      setError("WebSocket连接失败；请检查网络或会话认证，重新读取主机能力后连接。");
     };
     socket.onclose = () => {
       if (generation !== socketGenerationRef.current || socketRef.current !== socket) return;
+      clearTimeout(connectionTimer.current);
+      inputReadyRef.current = false;
       setConnecting(false);
       setConnected(false);
+      setSessionState((current) => current.startsWith("已退出") || current === "目标会话结束" || current === "连接失败" ? current : "连接已中断；请检查主机状态后重连");
       socketRef.current = null;
     };
   }
+  useEffect(() => { if (visible) resize(); }, [visible]);
   function interrupt() {
     sendFrame({ type: "input", data: "\u0003" });
   }
@@ -292,6 +345,7 @@ export function TerminalPage({
           )}
           <Button
             onClick={connect}
+            disabledReason={!ready ? message : connecting ? "正在等待会话确认" : connected ? "会话已建立" : undefined}
             disabled={!ready || connected || connecting}
           >
             <Wifi className="h-4 w-4" />
@@ -307,9 +361,10 @@ export function TerminalPage({
         <HostAvailabilityNotice state={availabilityState} message={message} />
       )}
       {error && (
-        <Card className="border-red-200 bg-red-50">
-          <CardContent className="pt-5 text-sm text-red-700">
+        <Card className="border-destructive/30 bg-destructive/5">
+          <CardContent className="pt-5 text-sm text-destructive">
             {error}
+            <Button size="sm" variant="outline" className="ml-2" onClick={() => { capabilities.reload(); hosts.reload(); }} loading={capabilities.loading || capabilities.refreshing}>重新检查主机状态</Button>
           </CardContent>
         </Card>
       )}
@@ -323,7 +378,7 @@ export function TerminalPage({
               </CardTitle>
               <CardDescription>
                 {host?.name || host?.address || t("core.chooseHost")} ·
-                安全连接通道
+                {channel || (mode === "direct" ? "Direct SSH（待确认）" : "Agent Tunnel（待确认）")}
               </CardDescription>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -338,7 +393,7 @@ export function TerminalPage({
                 </Button>
               </>}
               <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>
-                {connected ? t("core.connected") : t("core.disconnected")}
+                {sessionState}
               </Badge>
             </div>
           </div>
@@ -379,7 +434,7 @@ export function TerminalPage({
               size="sm"
               variant="ghost"
               onClick={connect}
-              disabled={!ready || connected}
+              disabled={!ready || connected || connecting}
             >
               <RefreshCw className="h-4 w-4" />
               重连
@@ -389,9 +444,10 @@ export function TerminalPage({
             ref={terminalContainerRef}
             role="application"
             aria-label={t("core.terminalOutput")}
-            className="min-h-96 max-h-[70vh] overflow-hidden rounded-lg bg-slate-950 p-2 focus-within:ring-2 focus-within:ring-primary/50"
-            onClick={() => terminalRef.current?.focus()}
+            className="h-[min(52vh,520px)] min-h-48 max-h-[70vh] overflow-hidden rounded-lg bg-slate-950 p-2 focus-within:ring-2 focus-within:ring-primary/50"
+            onClick={() => visible && terminalRef.current?.focus()}
           />
+          {sessionId && <p className="mt-2 truncate text-xs text-muted-foreground" title={sessionId}>会话：{sessionId}</p>}
           <p className="mt-3 text-xs text-muted-foreground">直接点击终端输入。支持 Tab、方向键、Ctrl+C/Ctrl+D/Ctrl+L、复制粘贴、交互程序和窗口缩放。</p>
         </CardContent>
       </Card>

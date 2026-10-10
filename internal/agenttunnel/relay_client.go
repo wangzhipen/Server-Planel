@@ -267,3 +267,24 @@ func (r *RelayClient) Close(sessionID string) {
 		value.close()
 	}
 }
+
+func (r *RelayClient) ObservedHost(userID, hostID, agentID string) (bool, int) {
+	if r == nil {
+		return false, 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	count := 0
+	for _, value := range r.channels {
+		if value.session.UserID != userID || value.session.HostID != hostID || value.session.AgentID != agentID {
+			continue
+		}
+		select {
+		case <-value.done:
+			continue
+		default:
+			count++
+		}
+	}
+	return count > 0, count
+}

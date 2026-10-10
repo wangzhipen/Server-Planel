@@ -439,3 +439,30 @@ func agentCredential(request *http.Request) string {
 
 // MarshalPayload keeps callers from constructing subtly invalid raw payloads.
 func MarshalPayload(value any) json.RawMessage { raw, _ := json.Marshal(value); return raw }
+
+// ObservedHost reports only this actor's live channels for an already authorized
+// host. Configured relay endpoints are deliberately not proof of authentication.
+func (m *Manager) ObservedHost(userID, hostID, agentID string) (authenticated bool, sessions int, relayConfigured bool) {
+	if m == nil {
+		return
+	}
+	m.mu.RLock()
+	peer := m.peers[agentID]
+	authenticated = peer != nil && peer.hostID == hostID
+	relay := m.relay
+	relayConfigured = relay != nil
+	for _, value := range m.channels {
+		if value.session.UserID == userID && value.session.HostID == hostID && value.session.AgentID == agentID {
+			sessions++
+		}
+	}
+	m.mu.RUnlock()
+	if reader, ok := relay.(interface {
+		ObservedHost(string, string, string) (bool, int)
+	}); ok {
+		observed, count := reader.ObservedHost(userID, hostID, agentID)
+		authenticated = authenticated || observed
+		sessions += count
+	}
+	return
+}

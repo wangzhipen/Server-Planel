@@ -294,6 +294,7 @@ export function HostsPage({
   }
 
   async function testHost(hostId: string) {
+    if (testing) return;
     setTesting(hostId);
     try {
       const result = requireSuccess(
@@ -304,7 +305,7 @@ export function HostsPage({
         result.agent?.status === "online"
           ? t("hosts.testPassed")
           : t("hosts.testUnavailable"),
-        result.agent?.status || t("common.unknown"),
+        `${result.agent?.status || t("common.unknown")} · 检查的是已保存配置，测试不会保存编辑内容。`,
       );
       if (hostId === selectedHostId) capabilities.reload();
       hosts.reload();
@@ -565,7 +566,7 @@ export function HostsPage({
                       {host.address} · {host.os || t("hosts.systemUnknown")}
                     </p>
                   </div>
-                  <Badge variant={host.enabled ? "success" : "warning"}>
+                  <Badge variant="secondary" title="管理启用状态，不代表在线或会话就绪">
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
                   </Badge>
                 </button>
@@ -584,7 +585,7 @@ export function HostsPage({
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={testing === host.id}
+                    disabled={testing !== null}
                     onClick={() => void testHost(host.id)}
                   >
                     <PlugZap className="h-4 w-4" />
@@ -593,6 +594,8 @@ export function HostsPage({
                   <Button
                     size="sm"
                     variant="ghost"
+                    disabled={!isAdmin || hostActionBusy !== null}
+                    disabledReason={!isAdmin ? "仅管理员可以修改主机配置" : undefined}
                     onClick={() => beginEdit(host)}
                   >
                     <Pencil className="h-4 w-4" />
@@ -616,7 +619,8 @@ export function HostsPage({
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={hostActionBusy !== null}
+                    disabled={!isAdmin || hostActionBusy !== null}
+                    disabledReason={!isAdmin ? "仅管理员可以删除主机" : undefined}
                     onClick={() => setPendingDelete(host.id)}
                   >
                     {t("core.delete")}

@@ -881,6 +881,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
 	})
 	hostHandler := v8api.NewHostHandler(service, s.agentCapabilities)
+	hostHandler.SetTunnelObserver(s.services.AgentTunnel)
 	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
 	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
 	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))

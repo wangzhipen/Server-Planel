@@ -173,7 +173,7 @@ schema:
       system: V8HostSystemInfo
       software: V8HostSoftwareCapability[]
       services: V8HostServiceCapability[]
-      connection: object
+      connection: V8HostConnection
       platform: object
       health: object
       permissions: string[]
@@ -286,3 +286,18 @@ schema:
       service: string
       action: string
       confirmed: boolean
+
+  V8HostConnection:
+    fields:
+      mode: string
+      status: string
+      address: string
+      sshPort: integer
+      enabled: boolean
+      checkedAt: string
+      heartbeatStatus: string?
+      lastHeartbeat: string?
+      sessionScope: string?
+      tunnelStatus: string?
+      activeSessions: integer?
+      relayConfigured: boolean?

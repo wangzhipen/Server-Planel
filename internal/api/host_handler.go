@@ -20,7 +20,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+type HostTunnelObserver interface {
+	ObservedHost(string, string, string) (bool, int, bool)
+}
+
 type HostHandler struct {
+	tunnel       HostTunnelObserver
 	service      *hostservice.HostService
 	agentService *agentservice.Service
 	platforms    *softwareservice.PlatformSnapshotCache
@@ -34,6 +39,8 @@ func NewHostHandler(service *hostservice.HostService, capabilities ...*agentserv
 	}
 	return handler
 }
+
+func (h *HostHandler) SetTunnelObserver(observer HostTunnelObserver) { h.tunnel = observer }
 
 func (h *HostHandler) SetPlatformSnapshotStore(store softwareservice.PlatformSnapshotStore) {
 	if h != nil {
@@ -177,6 +184,24 @@ func (h *HostHandler) Workspace(c *gin.Context) {
 	if strings.EqualFold(host.ConnectionMode, "direct") && connectionStatus == "" {
 		connectionStatus = "online"
 	}
+	connection := gin.H{"mode": host.ConnectionMode, "status": connectionStatus, "address": host.Address, "sshPort": host.SSHPort, "enabled": host.Enabled, "checkedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		connection["heartbeatStatus"] = capabilities.Agent.Status
+		connection["lastHeartbeat"] = capabilities.Agent.LastHeartbeat
+		connection["sessionScope"] = "current-user"
+		connection["tunnelStatus"] = "UNKNOWN"
+		if h.tunnel != nil {
+			authenticated, count, configured := h.tunnel.ObservedHost(actor.ID, host.ID, capabilities.Agent.AgentID)
+			connection["activeSessions"] = count
+			connection["relayConfigured"] = configured
+			if authenticated {
+				connection["tunnelStatus"] = "AUTHENTICATED"
+			}
+			if !authenticated && capabilities.Agent.Status != "online" {
+				connection["tunnelStatus"] = "OFFLINE"
+			}
+		}
+	}
 	permissions := append([]string(nil), capabilities.Agent.Capabilities...)
 	if strings.EqualFold(host.ConnectionMode, "direct") {
 		permissions = []string{"monitoring", "terminal", "files", "services", "processes", "network", "software", "docker", "database", "website", "cron"}
@@ -212,7 +237,7 @@ func (h *HostHandler) Workspace(c *gin.Context) {
 		"system":      capabilities.System,
 		"software":    capabilities.Software,
 		"services":    capabilities.Services,
-		"connection":  gin.H{"mode": host.ConnectionMode, "status": connectionStatus, "address": host.Address, "sshPort": host.SSHPort},
+		"connection":  connection,
 		"platform":    platform,
 		"health":      gin.H{"enabled": host.Enabled, "status": connectionStatus, "lastHeartbeat": capabilities.Agent.LastHeartbeat},
 		"permissions": permissions,
