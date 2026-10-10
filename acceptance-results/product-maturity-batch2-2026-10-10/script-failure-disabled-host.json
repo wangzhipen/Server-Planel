@@ -1,0 +1,51 @@
+{
+  "environment": "PRODUCTION_REAL_API_WS; no visual evidence",
+  "startedAt": "2026-10-10T08:19:43Z",
+  "checks": [],
+  "sessions": [],
+  "cleanup": {
+    "activeSessionsZero": true,
+    "accountDisabled": true,
+    "sessionRevoked": true,
+    "remainingPaths": [],
+    "remainingHost": null,
+    "remainingCredential": null
+  },
+  "runtime": {
+    "version": "v1.1.0-maturity-batch2-e40b4a6-prod-rc1",
+    "commit": "e40b4a6c71fb2b3bda54a7092f80b1de667ebb34",
+    "schemaVersion": 27,
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "frontendHash": "c384821b34df60800b2871b4d8c445c8ddb05ee8c010e1caead375856e5787b4"
+  },
+  "beforeConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:19:48.482562503Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:19:41.047023Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  },
+  "result": "FAIL_REAL_API_WS",
+  "failure": "/api/v8/hosts/host-543ed4ef-2ac4-4861-b8b0-438f15cf5857 HTTP 403 {\"message\":\"permission denied\",\"success\":false}",
+  "afterConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:19:50.469454317Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:19:41.047023Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "environment": "LOCAL_FIXTURE: real components, intercepted API/WS",
+  "checks": [
+    {
+      "name": "host name search preserves children; module search narrows; clearing restores",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "terminal waits for opened; repeated click one socket; clear does not close",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "hidden panel inert; independent host; reconnect never replays commands",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "split keyboard ratio; active pane; closing disposes socket",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "target identity clears old data while new request pending",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "Tunnel heartbeat not authenticated channel; zero sessions normal",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "counter-only network is not zero rate; source and timestamp visible",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "monitor permission failure visible; explicit refresh recovers",
+      "result": "PASS_LOCAL"
+    }
+  ],
+  "measurements": [
+    {
+      "name": "local search fill through next frame",
+      "ms": 25.1,
+      "includesAutomationOverhead": true
+    },
+    {
+      "name": "local search fill through next frame",
+      "ms": 27.5,
+      "includesAutomationOverhead": true
+    },
+    {
+      "name": "local search fill through next frame",
+      "ms": 28,
+      "includesAutomationOverhead": true
+    },
+    {
+      "name": "local search fill through next frame",
+      "ms": 23.8,
+      "includesAutomationOverhead": true
+    },
+    {
+      "name": "local search fill through next frame",
+      "ms": 26.4,
+      "includesAutomationOverhead": true
+    }
+  ],
+  "errors": [],
+  "result": "PASS_LOCAL",
+  "messages": [
+    {
+      "id": "fixture-a",
+      "type": "resize",
+      "cols": 84,
+      "rows": 26
+    },
+    {
+      "id": "fixture-a",
+      "type": "input",
+      "data": "h"
+    },
+    {
+      "id": "fixture-a",
+      "type": "input",
+      "data": "e"
+    },
+    {
+      "id": "fixture-a",
+      "type": "input",
+      "data": "l"
+    },
+    {
+      "id": "fixture-a",
+      "type": "input",
+      "data": "l"
+    },
+    {
+      "id": "fixture-a",
+      "type": "input",
+      "data": "o"
+    },
+    {
+      "id": "fixture-a",
+      "type": "resize",
+      "cols": 84,
+      "rows": 26
+    },
+    {
+      "id": "fixture-a",
+      "type": "resize",
+      "cols": 84,
+      "rows": 26
+    }
+  ],
+  "sockets": [
+    {
+      "hostId": "fixture-a",
+      "closed": true
+    },
+    {
+      "hostId": "fixture-a",
+      "closed": true
+    }
+  ]
+}

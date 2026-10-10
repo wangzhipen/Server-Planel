@@ -1,0 +1,415 @@
+{
+  "environment": "PRODUCTION_API_WS; no production visual evidence",
+  "result": "PASS_REAL_SCOPED_CASES",
+  "runtime": {
+    "version": "v1.1.0-maturity-batch2-e40b4a6-prod-rc1",
+    "commit": "e40b4a6c71fb2b3bda54a7092f80b1de667ebb34",
+    "schemaVersion": 27,
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "frontendHash": "c384821b34df60800b2871b4d8c445c8ddb05ee8c010e1caead375856e5787b4"
+  },
+  "checks": [
+    {
+      "name": "authenticated scoped Tunnel",
+      "result": "PASS_REAL_API_WS",
+      "connection": {
+        "activeSessions": 1,
+        "address": "106.42.163.104",
+        "checkedAt": "2026-10-10T08:17:07.143981832Z",
+        "enabled": true,
+        "heartbeatStatus": "online",
+        "lastHeartbeat": "2026-10-10T08:17:01.118273Z",
+        "mode": "agent",
+        "relayConfigured": true,
+        "sessionScope": "current-user",
+        "sshPort": 22,
+        "status": "online",
+        "tunnelStatus": "AUTHENTICATED"
+      }
+    },
+    {
+      "name": "target terminal I/O and actual PTY resize",
+      "result": "PASS_REAL_API_WS",
+      "hostname": "web01-64.125",
+      "rows": 29,
+      "cols": 101
+    },
+    {
+      "name": "fresh terminal reconnect correct target",
+      "result": "PASS_REAL_API_WS"
+    },
+    {
+      "name": "file upload edit readback and authenticated download hash",
+      "result": "PASS_REAL_API_WS",
+      "sha256": "8efb6be4ce647cf7bb29496b46af66836040ff2410d3ab909e91e8de66dbeb33",
+      "bytes": 26
+    },
+    {
+      "name": "actual current and historical samples for same host",
+      "result": "PASS_REAL_API_WS",
+      "points": 80
+    },
+    {
+      "name": "owned credential and host create edit persistence; disabled access rejected",
+      "result": "PASS_REAL_API_WS",
+      "hostId": "host-78b9d94e-2e24-45e5-93ab-8a514195d52a",
+      "credentialId": "credential-1c26f0d2-d7b4-431e-a386-dad5f1e935cc",
+      "notAConnectionSuccess": true
+    }
+  ],
+  "sessions": [
+    {
+      "purpose": "terminal",
+      "sessionId": "rv8GTHfMkzklLrrq7uYQmuhZSN-ElWdA",
+      "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+      "openedMs": 360.0
+    },
+    {
+      "purpose": "terminal",
+      "sessionId": "U4EOjDUJS9YWpat9z5dk9Zcgv6mQUZGW",
+      "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+      "openedMs": 359.0
+    },
+    {
+      "purpose": "files",
+      "sessionId": "KQ8lrXjnBgeh9SBzS7tskV17YowKcpSo",
+      "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+      "openedMs": 282.0
+    },
+    {
+      "purpose": "files",
+      "sessionId": "pa0j8OYkuEQfNwti7d_I5-1dsVo4U-U4",
+      "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+      "openedMs": 547.0
+    }
+  ],
+  "targetAgentBinaryHash": "87da78aa50f9af0691fa2bd9c15903deb767061c6c3cdd1cd7d06cd57a71cee3",
+  "monitor": {
+    "current": {
+      "source": "agent",
+      "sampleTime": "2026-10-10T08:17:04Z",
+      "status": "AVAILABLE",
+      "monitoringState": "RUNNING"
+    },
+    "sample": {
+      "source": "agent",
+      "connectionStatus": "online",
+      "capturedAt": "2026-10-10T08:17:04.274553007Z",
+      "hostname": "web01-64.125",
+      "os": "CentOS Linux",
+      "osVersion": "7",
+      "kernel": "3.10.0-1160.el7.x86_64",
+      "architecture": "amd64",
+      "uptimeSeconds": 449742.57,
+      "bootTime": "2026-10-05T03:21:21.704553007Z",
+      "processCount": 178,
+      "tcpConnections": 29,
+      "processStatus": "healthy",
+      "serviceStatus": "online",
+      "cpu": {
+        "usage": 0.8358662613981807,
+        "user": 0.48125633232016213,
+        "system": 0.31661600810536983,
+        "idle": 99.16413373860182,
+        "iowait": 0,
+        "cores": 4
+      },
+      "memory": {
+        "totalBytes": 6015463424,
+        "usedBytes": 3296124928,
+        "availableBytes": 2719338496,
+        "cacheBytes": 0,
+        "usage": 54.79419781440932
+      },
+      "swap": {
+        "totalBytes": 2147479552,
+        "usedBytes": 372518912
+      },
+      "load": {
+        "one": 0.01,
+        "five": 0.04,
+        "fifteen": 0.05
+      },
+      "disk": [
+        {
+          "filesystem": "/dev/mapper/centos-root",
+          "mount": "/",
+          "totalBytes": 18238930944,
+          "usedBytes": 17519099904,
+          "freeBytes": 719831040,
+          "usage": 97
+        },
+        {
+          "filesystem": "/dev/sda1",
+          "mount": "/boot",
+          "totalBytes": 1063256064,
+          "usedBytes": 157360128,
+          "freeBytes": 905895936,
+          "usage": 15
+        },
+        {
+          "filesystem": "/dev/sda3",
+          "mount": "/var/lib/server-panel/vm-data",
+          "totalBytes": 32196526080,
+          "usedBytes": 7049134080,
+          "freeBytes": 25147392000,
+          "usage": 22
+        }
+      ],
+      "diskIO": [
+        {
+          "device": "sda",
+          "readBytes": 3302413824,
+          "writeBytes": 25000468480,
+          "readRateBytes": 0,
+          "writeRateBytes": 24369.756429563447
+        },
+        {
+          "device": "sda1",
+          "readBytes": 38445568,
+          "writeBytes": 2138112,
+          "readRateBytes": 0,
+          "writeRateBytes": 0
+        },
+        {
+          "device": "sda2",
+          "readBytes": 1971433472,
+          "writeBytes": 14909218304,
+          "readRateBytes": 0,
+          "writeRateBytes": 23339.3227538948
+        },
+        {
+          "device": "sda3",
+          "readBytes": 1284953088,
+          "writeBytes": 10089107968,
+          "readRateBytes": 0,
+          "writeRateBytes": 1030.4336756686446
+        },
+        {
+          "device": "sr0",
+          "readBytes": 0,
+          "writeBytes": 0,
+          "readRateBytes": 0,
+          "writeRateBytes": 0
+        },
+        {
+          "device": "dm-0",
+          "readBytes": 1952493568,
+          "writeBytes": 14516080128,
+          "readRateBytes": 0,
+          "writeRateBytes": 23339.3227538948
+        },
+        {
+          "device": "dm-1",
+          "readBytes": 13877248,
+          "writeBytes": 393138176,
+          "readRateBytes": 0,
+          "writeRateBytes": 0
+        }
+      ],
+      "network": [
+        {
+          "interface": "lo",
+          "addresses": [
+            "127.0.0.1/8",
+            "192.168.64.250/32",
+            "::1/128"
+          ],
+          "receiveBytes": 2236933316,
+          "transmitBytes": 2236933316,
+          "receivePackets": 5488241,
+          "transmitPackets": 5488241,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 1726.781433054096,
+          "transmitRateBytes": 1726.781433054096
+        },
+        {
+          "interface": "vnet0",
+          "addresses": [
+            "fe80::fc54:7bff:fe1c:e07/64"
+          ],
+          "receiveBytes": 175718479,
+          "transmitBytes": 173189822,
+          "receivePackets": 868699,
+          "transmitPackets": 684771,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 359.0417338657934,
+          "transmitRateBytes": 143.99908104314753
+        },
+        {
+          "interface": "spv35ad467e-nic",
+          "receiveBytes": 0,
+          "transmitBytes": 0,
+          "receivePackets": 0,
+          "transmitPackets": 0,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 0,
+          "transmitRateBytes": 0
+        },
+        {
+          "interface": "spv35ad4805267e",
+          "addresses": [
+            "10.253.0.1/24"
+          ],
+          "receiveBytes": 229492203,
+          "transmitBytes": 670335822,
+          "receivePackets": 1320569,
+          "transmitPackets": 895282,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 335.0922011695886,
+          "transmitRateBytes": 120.45206150150075
+        },
+        {
+          "interface": "ens33",
+          "addresses": [
+            "192.168.64.125/24",
+            "fe80::9c58:d8d:c433:b78/64"
+          ],
+          "receiveBytes": 3828978286,
+          "transmitBytes": 1848653548,
+          "receivePackets": 5160990,
+          "transmitPackets": 2843638,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 445.43111966281793,
+          "transmitRateBytes": 2247.029685320394
+        },
+        {
+          "interface": "br-2f240270b1cc",
+          "addresses": [
+            "172.18.0.1/16"
+          ],
+          "receiveBytes": 0,
+          "transmitBytes": 0,
+          "receivePackets": 0,
+          "transmitPackets": 0,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 0,
+          "transmitRateBytes": 0
+        },
+        {
+          "interface": "docker0",
+          "addresses": [
+            "172.17.0.1/16"
+          ],
+          "receiveBytes": 0,
+          "transmitBytes": 0,
+          "receivePackets": 0,
+          "transmitPackets": 0,
+          "receiveErrors": 0,
+          "transmitErrors": 0,
+          "receiveDrops": 0,
+          "transmitDrops": 0,
+          "receiveRateBytes": 0,
+          "transmitRateBytes": 0
+        }
+      ],
+      "processTop": [
+        {
+          "pid": 15775,
+          "user": "qemu",
+          "name": "qemu-kvm",
+          "cpu": 1.2,
+          "memory": 28.7
+        },
+        {
+          "pid": 1535,
+          "user": "mysql",
+          "name": "mysqld",
+          "cpu": 0.6,
+          "memory": 2
+        },
+        {
+          "pid": 82386,
+          "user": "server-+",
+          "name": "server-panel-ag",
+          "cpu": 0.2,
+          "memory": 0.2
+        },
+        {
+          "pid": 9,
+          "user": "root",
+          "name": "rcu_sched",
+          "cpu": 0.1,
+          "memory": 0
+        },
+        {
+          "pid": 726,
+          "user": "root",
+          "name": "vmtoolsd",
+          "cpu": 0.1,
+          "memory": 0
+        }
+      ]
+    },
+    "historyPointCount": 80,
+    "historyFirst": {
+      "capturedAt": "2026-10-10T08:02:11Z",
+      "metric": "cpu",
+      "value": 0.7275464124435587
+    },
+    "historyLast": {
+      "capturedAt": "2026-10-10T08:17:11Z",
+      "metric": "network_transmit",
+      "value": 2605.929824561403
+    }
+  },
+  "cleanup": {
+    "chain": {
+      "activeSessionsZero": true,
+      "accountDisabled": true,
+      "sessionRevoked": true,
+      "remainingPaths": [],
+      "remainingHost": null,
+      "remainingCredential": null
+    },
+    "hostLifecycle": {
+      "activeSessionsZero": true,
+      "accountDisabled": true,
+      "sessionRevoked": true,
+      "remainingPaths": [],
+      "remainingHost": null,
+      "remainingCredential": null
+    }
+  },
+  "afterConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:21:30.732919088Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:21:21.025312Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  },
+  "sourceRecords": [
+    "production-chain-api-ws.json",
+    "production-host-api.json"
+  ],
+  "knownLimitations": [
+    "Create defaults enabled=true even when input false; page always creates enabled hosts.",
+    "Disabled hosts denied and omitted from list; no normal page recovery entry.",
+    "Production visual and real device interactions unverified; bridge timed out."
+  ]
+}

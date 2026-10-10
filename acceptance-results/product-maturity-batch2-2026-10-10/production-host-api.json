@@ -1,0 +1,58 @@
+{
+  "environment": "PRODUCTION_REAL_API_WS; no visual evidence",
+  "startedAt": "2026-10-10T08:21:23Z",
+  "checks": [
+    {
+      "name": "owned credential and host create edit persistence; disabled access rejected",
+      "result": "PASS_REAL_API_WS",
+      "hostId": "host-78b9d94e-2e24-45e5-93ab-8a514195d52a",
+      "credentialId": "credential-1c26f0d2-d7b4-431e-a386-dad5f1e935cc",
+      "notAConnectionSuccess": true
+    }
+  ],
+  "sessions": [],
+  "cleanup": {
+    "activeSessionsZero": true,
+    "accountDisabled": true,
+    "sessionRevoked": true,
+    "remainingPaths": [],
+    "remainingHost": null,
+    "remainingCredential": null
+  },
+  "runtime": {
+    "version": "v1.1.0-maturity-batch2-e40b4a6-prod-rc1",
+    "commit": "e40b4a6c71fb2b3bda54a7092f80b1de667ebb34",
+    "schemaVersion": 27,
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "frontendHash": "c384821b34df60800b2871b4d8c445c8ddb05ee8c010e1caead375856e5787b4"
+  },
+  "beforeConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:21:28.347477659Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:21:21.025312Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  },
+  "result": "PASS_REAL_API_WS",
+  "afterConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:21:30.732919088Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:21:21.025312Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  }
+}

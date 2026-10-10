@@ -1,0 +1,11 @@
+{
+  "source": "authorized SSH read-only",
+  "panel": "active",
+  "mainPID": 2388518,
+  "systemdAutomaticRestarts": 0,
+  "current": "/opt/server-panel/releases/v1.1.0-maturity-batch2-e40b4a6-prod-rc1",
+  "healthHTTP": 200,
+  "readyHTTP": 200,
+  "notBusinessEvidence": true,
+  "recordedAt": "2026-10-10T08:28:37Z"
+}

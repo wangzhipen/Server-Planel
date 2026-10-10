@@ -1,0 +1,5 @@
+Tool: mcp__cua_repl.js
+Call: await cua.getState();
+Timeout: 15000ms
+Result: js execution timed out; kernel reset, rerun your request
+No production page read. No retry or alternate browser/URL/CDP used. API/WS separately authorized.

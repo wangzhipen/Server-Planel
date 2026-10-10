@@ -1,0 +1,30 @@
+{
+  "environment": "PRODUCTION_REAL_API_WS; no visual evidence",
+  "startedAt": "2026-10-10T08:15:58Z",
+  "checks": [],
+  "sessions": [],
+  "cleanup": {
+    "activeSessionsZero": true,
+    "accountDisabled": true,
+    "sessionRevoked": true,
+    "remainingPaths": [],
+    "remainingHost": null,
+    "remainingCredential": null
+  },
+  "result": "FAIL_REAL_API_WS",
+  "failure": "'assetHash'",
+  "afterConnection": {
+    "activeSessions": 0,
+    "address": "106.42.163.104",
+    "checkedAt": "2026-10-10T08:16:03.490894603Z",
+    "enabled": true,
+    "heartbeatStatus": "online",
+    "lastHeartbeat": "2026-10-10T08:16:01.045515Z",
+    "mode": "agent",
+    "relayConfigured": true,
+    "sessionScope": "current-user",
+    "sshPort": 22,
+    "status": "online",
+    "tunnelStatus": "UNKNOWN"
+  }
+}
