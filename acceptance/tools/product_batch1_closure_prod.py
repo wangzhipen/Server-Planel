@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import secrets
+import shlex
 import time
 from pathlib import Path
 from urllib.parse import urlencode
@@ -18,6 +19,8 @@ import websocket
 
 
 def run(args):
+    if not 30 <= args.download_timeout <= 1800:
+        raise ValueError("download timeout must be 30..1800 seconds")
     release = json.loads(args.release_manifest.read_text(encoding="utf-8-sig"))
     if release["commit"] != args.commit:
         raise RuntimeError("release manifest target mismatch")
@@ -27,13 +30,19 @@ def run(args):
     if auth.BASE != args.base:
         raise RuntimeError("private authentication target mismatch")
     evidence = {"environment": "PRODUCTION_API_WS; visuals not verified", "hostId": args.host_id,
-                "startedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": [], "cleanup": []}
+                "startedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "checks": [], "cleanup": [],
+                "acceptanceScriptSha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     directory = args.root.rstrip("/") + "/closure-" + secrets.token_hex(8)
     owned, sockets = [], []
     session = uid = member_id = member_session = None
 
+    def checkpoint():
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+
     def mark(name, **details):
         evidence["checks"].append({"name": name, "result": "PASS_REAL", **details})
+        checkpoint()
         print(json.dumps({"passed": name, "bytes": details.get("bytes")}), flush=True)
 
     def call(ws, action, **fields):
@@ -79,6 +88,29 @@ def run(args):
         if host.get("connectionMode") != "agent":
             raise RuntimeError("Agent mode required; direct fallback forbidden")
         evidence["connectionMode"] = "agent"
+        # Recover only the explicitly known interrupted run. No recursive shell deletion.
+        recovery = open_files()
+        old = args.root + "/closure-10845fc3f27b7935"
+        prior = ok(recovery, "list", path=args.root)
+        if any(e.get("path") == old for e in prior):
+            entries = ok(recovery, "list", path=old)
+            expected = {old + "/editor.txt", old + "/collision.txt", old + "/download.bin"}
+            if any(e.get("path") not in expected for e in entries):
+                raise RuntimeError("unexpected interrupted-run content; retained")
+            for entry in entries:
+                ok(recovery, "delete", path=entry["path"])
+            ok(recovery, "delete", path=old)
+            evidence["interruptedRunRemoved"] = old
+        recovery.close()
+        # Interrupted child accounts have this tool's unique prefix, role and date.
+        users = auth.api(session, "GET", "/api/v8/users")["users"]
+        candidates = [u for u in users if u["username"].startswith("closure-member-") and u.get("role") == "member" and str(u.get("createdAt", "")).startswith("2026-10-10")]
+        if len(candidates) > 1:
+            raise RuntimeError("ambiguous interrupted child accounts; retained")
+        for child in candidates:
+            auth.api(session, "DELETE", "/api/v8/users/" + child["id"])
+            evidence["interruptedMemberRemoved"] = child["id"]
+        checkpoint()
         # Authenticate a real, unassigned temporary member through the same
         # formal product login; no forged principal or browser cookies.
         import requests
@@ -135,31 +167,65 @@ def run(args):
             raise RuntimeError("collision target changed")
         mark("no-replace rename retains both files")
         chunk = b"x" * 65536
-        for mib in (16, 32, 64, 128):
+        for mib in args.sizes:
             path = directory + "/download.bin"
             size = mib << 20
-            ok(ws, "upload.begin", path=path, size=size)
+            # Fixture preparation uses the formal terminal on the SAME Agent host.
+            # It is not an upload benchmark and never uses a direct SSH fallback.
+            cookie = "; ".join(k + "=" + v for k, v in session.cookies.items())
+            terminal = websocket.create_connection(args.base.replace("http://", "ws://").replace("https://", "wss://") + "/ws/v8/terminal?" + urlencode({"hostId": args.host_id}), cookie=cookie, origin=args.base, timeout=30)
+            opened = json.loads(terminal.recv())
+            if opened.get("type") != "opened":
+                raise RuntimeError("fixture terminal not opened")
+            evidence.setdefault("fixtureTerminalSessions", []).append(opened.get("sessionId"))
+            marker = "FIXTURE_" + secrets.token_hex(8)
+            program = "import os; p=" + repr(path) + "; f=open(p,'xb'); c=b'x'*65536; [f.write(c) for _ in range(" + str(size//65536) + ")]; f.flush(); os.fsync(f.fileno()); f.close(); print('" + marker + "')"
+            terminal.send(json.dumps({"type": "input", "data": "python3 -c " + shlex.quote(program) + "\n"}))
             owned.append(path)
+            checkpoint()
+            observed = ""
+            deadline = time.monotonic() + 90
+            while time.monotonic() < deadline:
+                frame = json.loads(terminal.recv())
+                if frame.get("type") == "error":
+                    raise RuntimeError("fixture terminal rejected")
+                value = frame.get("payload") if frame.get("type") == "data" else frame.get("data")
+                if isinstance(value, str):
+                    observed = (observed + value)[-8192:]
+                # Require a standalone output line; shell echo contains the marker too.
+                if any(line.strip() == marker for line in observed.replace("\r", "").split("\n")):
+                    break
+            else:
+                raise TimeoutError("fixture generation deadline")
+            terminal.close()
+            if ok(ws, "stat", path=path).get("size") != size:
+                raise RuntimeError("fixture size differs")
             digest = hashlib.sha256()
-            for seq, offset in enumerate(range(0, size, len(chunk))):
-                ok(ws, "upload.chunk", sequence=seq, offset=offset, data=base64.b64encode(chunk).decode())
+            for _ in range(size // len(chunk)):
                 digest.update(chunk)
-            completed = ok(ws, "upload.finalize", checksum=digest.hexdigest())
-            if completed.get("checksum") != digest.hexdigest() or completed.get("size") != size:
-                raise RuntimeError("upload verified result differs")
+            evidence["activeDownloadBytes"] = size
+            checkpoint()
             actual, received = hashlib.sha256(), 0
             started = time.monotonic()
+            budget = args.download_timeout
+            evidence["downloadBudgetSeconds"] = budget
+            checkpoint()
             with session.get(args.base + "/api/v8/hosts/" + args.host_id + "/files/download", params={"path": path},
-                             headers={"Origin": args.base}, stream=True, timeout=(15, 330)) as response:
+                             headers={"Origin": args.base}, stream=True, timeout=(15, budget)) as response:
                 if response.status_code != 200 or response.headers.get("X-Content-SHA256") != digest.hexdigest():
                     raise RuntimeError("native download refused or digest differs")
                 for data in response.iter_content(65536):
-                    if time.monotonic() - started > 330:
+                    if time.monotonic() - started > budget:
                         raise TimeoutError("native download deadline")
                     actual.update(data)
                     received += len(data)
+                    if received % (1 << 20) == 0:
+                        evidence["activeDownloadReceivedBytes"] = received
+                        checkpoint()
             if received != size or actual.hexdigest() != digest.hexdigest():
                 raise RuntimeError("native download content mismatch")
+            evidence.pop("activeDownloadBytes", None)
+            evidence.pop("activeDownloadReceivedBytes", None)
             mark("native authenticated Agent Tunnel download", bytes=size, sha256=actual.hexdigest(), seconds=round(time.monotonic()-started, 2))
             ok(ws, "delete", path=path)
             owned.remove(path)
@@ -168,7 +234,7 @@ def run(args):
     except Exception as error:
         evidence["result"] = "FAIL_REAL_API_WS"
         evidence["errorType"] = type(error).__name__
-        evidence["error"] = str(error) if isinstance(error, (RuntimeError, TimeoutError)) else "transport failure; inspect private diagnostics"
+        evidence["error"] = str(error) if isinstance(error, (RuntimeError, TimeoutError)) else "transport failure: " + type(error).__name__ + "; inspect private diagnostics"
     finally:
         # Close first, then use one fresh formal session for cleanup. A timed
         # out stream may still contain late replies: do not mistake them for
@@ -228,6 +294,8 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--download-timeout", type=int, default=330)
+    parser.add_argument("--sizes", type=int, nargs="+", default=[16,32,64,128], choices=[16,32,64,128])
     for name in ("base", "host-id", "commit", "root"):
         parser.add_argument("--" + name, required=True)
     for name in ("auth-helper", "output", "release-manifest"):

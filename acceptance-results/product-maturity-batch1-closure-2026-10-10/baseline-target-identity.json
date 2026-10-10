@@ -1,0 +1,26 @@
+{
+  "server-panel-agent-v8.service": {
+    "active": "active",
+    "pid": "101738",
+    "binary": "/usr/local/libexec/server-panel-v8/server-panel-agent",
+    "sha256": "ed864b5bcb7ea2b072967ffa2e2853b78384d636dace39aac5d2ea26cac1ec6b",
+    "matchesC1015f6": true
+  },
+  "server-panel-docker-broker.service": {
+    "active": "active",
+    "pid": "101733",
+    "binary": "/usr/local/sbin/server-panel-docker-broker",
+    "sha256": "a319c316e4126a139abca5a1ebac6568dcaf317770fbabc3d02e1f99e391bf24",
+    "matchesC1015f6": true
+  },
+  "identity": {
+    "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+    "agentId": "0CaujI8c2zVThEdS206N04UwVwsZwpIx3ZNwGjf3-E8",
+    "relayOnly": true,
+    "allowedRoots": [
+      "/tmp/server-panel-acceptance-prod-20261008"
+    ]
+  },
+  "configMode": "0o600",
+  "rootFreeBytes": 789250048
+}

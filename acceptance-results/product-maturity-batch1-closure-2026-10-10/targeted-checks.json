@@ -1,0 +1,16 @@
+{
+  "status": "PASS_LOCAL",
+  "goPackages": [
+    "fileaccess",
+    "agentclient",
+    "directfile",
+    "api",
+    "server",
+    "deployment",
+    "agenttunnel"
+  ],
+  "command": "go test ./internal/fileaccess ./internal/agentclient ./internal/directfile ./internal/api ./internal/server ./internal/deployment ./internal/agenttunnel -timeout 120s",
+  "frontend": "npm run typecheck PASS",
+  "protectedOriginalStaticAssets": "all hashes unchanged",
+  "productionNewPaths": "NOT_EXECUTED"
+}

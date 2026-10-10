@@ -1,6 +1,6 @@
 # 产品成熟度第一批工程收尾
 
-当前生产基线为 Panel `80ccc9b`、schema27；web01 专用 Agent/broker 二进制与 `c1015f6` 构建哈希一致。仅本轮文件/登录工程收尾，VMLab暂停，web01不部署Panel。本文件的发布结果将在候选核验后更新，以下本地结果不是生产通过。
+当前生产运行 `v1.1.0-files-closure-e2a5e20-prod-rc1`、源码 `e2a5e20cb63369e6e70810f91c87bff4fa8d4605`、schema27。web01专用V8 Agent同源码，broker仍为c1015f6；报告HEAD不是运行提交。仅登录/文件，VMLab暂停，web01未部署Panel。
 
 ## 实现与保证范围
 
@@ -15,12 +15,39 @@
 
 真实组件、正式HTTP下载Handler、注入的本地身份/内容：16、32、64MiB下载哈希一致。JS堆样本分别约38.0→38.8、34.8→35.6、37.7→38.5MB；不包含浏览器native、下载管理器和夹具内存，不推算总体内存恒定。Go HTTP测试流式接收16/32/128MiB并对照SHA256，覆盖失败清理、取消释放、容量拒绝及未授权请求不进入执行器。
 
-执行端回归覆盖同基线并发、排他移动不覆盖、上传碰撞、恢复取消、下载源截断与权限参数/越界；Unix实际权限结果需实机补验。Dialog草稿保护、明确覆盖、重复保存、跨主机、权限表单与读回、登录返回恢复均为本地组件/模板证据。截图是LOCAL_FIXTURE/LOCAL_TEMPLATE，不是生产视觉。软键盘、真实密码管理器、原生200%缩放与生产视觉仍待验。
+执行端回归覆盖同基线并发、排他移动不覆盖、上传碰撞、恢复取消、下载源截断与权限参数/越界；另有web01低权限身份实际执行器6项通过；生产640权限读回见下文。Dialog草稿保护、明确覆盖、重复保存、跨主机、权限表单与读回、登录返回恢复均为本地组件/模板证据。截图是LOCAL_FIXTURE/LOCAL_TEMPLATE，不是生产视觉。软键盘、真实密码管理器、原生200%缩放与生产视觉仍待验。
 
 证据：`acceptance-results/product-maturity-batch1-closure-2026-10-10/local/results.json`、`local/source-provenance.json`、`baseline-target-identity.json`。当前矩阵将实现、具体生产子路径、本地证据与待验分开；旧字段快照保存在`product-maturity-batch1-history-2026-10-10.csv`。
 
-## 发布状态
+## 发布和生产证据
 
-尚未发布本轮候选。须从提交源码在独立目录完成强制门禁与新构建，备份当前生产PostgreSQL/配置，保留80ccc9b回滚及Agent旧二进制/配置；之后补验正式权限、并发冲突及递增下载真实文件。不以本地结果、旧生产登录或ready替代本轮工程验收。受保护工作区静态资源不得作为修改对象来强行通过哈希校验。
+入口：http://111.230.247.203:8080。正式认证runtime的版本、源码、schema、Agent协议、前端、契约和feature哈希与release manifest一致。生产Panel和专用Agent已更新e2a5e20，低权限身份、allowedRoots、RelayOnly和固定CA保留，broker/旧Agent不变；原工作区16项静态改动未动。
 
-最终运行候选源码为`e2a5e20`，完整门禁1427.15秒PASS、release gate PASS。验收工具另行补齐未登录/普通用户拒绝、运行哈希比对、独立清理会话与账号撤销；这些工具变更不进入Panel/Agent二进制。当前发布切换正在进行，生产结果仍待取得。
+最终e2a5e20完整门禁PASS，1427.15秒，包含Go test/race/vet/build、前端检查/测试/构建、Contract/Manifest及规定安全检查。运行依赖审计0项，开发依赖仍有11项已有advisory，未扩大无关依赖升级。
+
+数据库/配置备份：`/opt/server-panel/backup/maturity-closure-20261010T034840Z`，PostgreSQL Fc目录和hash核验。无迁移，schema27保持。回滚：`/opt/server-panel/releases/v1.1.0-maturity-batch1-80ccc9b-prod-rc1`；Agent安装器备份：`/var/lib/server-panel-agent-installer/20261010T040822Z-82311`。
+
+正式Files WS实测：两编辑会话旧基线后写FILE_CONFLICT且先写内容保留；chmod640实际读回；特殊位、错误八进制、注入和越界拒绝；重命名碰撞拒绝且两文件保留；未登录和无Host授权成员下载拒绝。
+
+16MiB通过正式Agent Tunnel终端生成，再经正式HTTP原生下载，完整SHA256一致，328.03秒。不是大文件上传或生产浏览器内存证据。接着终端连接中断，未定位为产品故障，32/64/128MiB不算通过。32MiB首次专项在验收客户端330秒总时限处主动取消，Nginx记录HTTP200并发送25,988,440字节；不是全文件通过，也不能据此认定服务端故障。按实测速率设置900秒有界预算补验，结果见production-api-ws-32m-bounded.json。中断上传仅约8MiB，不算大文件上传完成。
+
+两次中断run的限定资源通过产品删除，临时成员删除、管理员停用和会话撤销核验；不清理其他数据。
+
+证据：`acceptance-results/product-maturity-batch1-closure-2026-10-10/production-api-ws-16m.json`、`agent-install.json`、`release/release-manifest.json`、`release/deployment.txt`、`release/backup-evidence.txt`、`release/full-gate.json`。
+
+## 剩余条件与工程限制
+
+生产视觉、真实软键盘、密码管理器、原生缩放未验证，本地截图明确LOCAL_FIXTURE/LOCAL_TEMPLATE。16MiB通过不能推断更大下载或体验成熟。应用内版本保护不是防任意外部程序写入的OS CAS；SFTP目录安全移动、所有权和特殊权限修改不支持。实际OS身份无权chmod生产场景待验，Host权限拒绝已实测。未改认证保护、其他模块及业务数据。
+
+## 使用与截图
+
+文件页面选择当前Host后：大于8MiB的下载进入浏览器下载管理器，页面只表示已交给浏览器，不表示保存完成；小文件继续既有受限路径。编辑普通保存必须有读取版本，冲突时保留草稿并重新读取比较，只有明确确认才基于新版本覆盖。权限操作只改所选对象的三位八进制，不默认递归，不修改所有者或特殊位。
+
+以下均为本地真实组件/模板、夹具数据截图，不是生产视觉：
+
+- [桌面文件界面](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-1366-light.png)
+- [390宽深色文件界面](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/files-390-dark.png)
+- [桌面登录](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/login-1366-dark.png)
+- [390宽登录](../acceptance-results/product-maturity-batch1-closure-2026-10-10/local/login-390-light.png)
+
+本轮没有启用第二批，也未对其他模块作零散修复。

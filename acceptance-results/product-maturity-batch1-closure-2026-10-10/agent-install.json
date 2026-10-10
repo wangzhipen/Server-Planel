@@ -1,0 +1,14 @@
+{
+  "sourceCommit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+  "agentSha256": "87da78aa50f9af0691fa2bd9c15903deb767061c6c3cdd1cd7d06cd57a71cee3",
+  "runningPid": "82386",
+  "runningBinarySha256": "87da78aa50f9af0691fa2bd9c15903deb767061c6c3cdd1cd7d06cd57a71cee3",
+  "brokerSource": "c1015f6",
+  "brokerSha256": "a319c316e4126a139abca5a1ebac6568dcaf317770fbabc3d02e1f99e391bf24",
+  "policyPreserved": true,
+  "legacyServicesUnchanged": true,
+  "installerOutput": "Enrolled V8 configuration validated; credentials and transport policy preserved.\nInstalled dedicated V8 Agent with restricted software helper. Backup: /var/lib/server-panel-agent-installer/20261010T040822Z-82311\n",
+  "stage": "/var/lib/server-panel-agent-installer/closure-e2a5e20-1791605298",
+  "configMode": "600",
+  "service": "ExecStart={ path=/usr/local/libexec/server-panel-v8/server-panel-agent ; argv[]=/usr/local/libexec/server-panel-v8/server-panel-agent run --config /etc/server-panel-agent-v8/config.json ; ignore_errors=no ; start_time=[Sat 2026-10-10 12:08:23 CST] ; stop_time=[n/a] ; pid=82386 ; code=(null) ; status=0/0 }\nUser=server-panel-v8-agent\nGroup=server-panel-v8-agent\nNoNewPrivileges=yes\n"
+}

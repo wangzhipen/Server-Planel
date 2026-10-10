@@ -1,0 +1,14 @@
+{
+  "scope": "existing frontend dependencies; no dependency additions in this batch",
+  "runtime": {
+    "total": 0,
+    "high": 0,
+    "critical": 0
+  },
+  "npmCiIncludingDev": {
+    "moderate": 3,
+    "high": 6,
+    "critical": 2
+  },
+  "meaning": "npm ci advisories include development dependencies; not a production feature acceptance result; no automatic audit fix applied"
+}

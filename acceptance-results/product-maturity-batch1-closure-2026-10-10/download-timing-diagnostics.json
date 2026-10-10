@@ -1,0 +1,19 @@
+{
+  "environment": "production operational evidence and formal test results",
+  "sourceCommit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+  "completed16MiBSeconds": 328.03,
+  "first32MiBClientBudgetSeconds": 330,
+  "first32MiBResult": "acceptance client total deadline triggered; not full content pass",
+  "nginxLoggedStatus": 200,
+  "nginxLoggedSentBytes": 25988440,
+  "nginxLoggedTime": "2026-10-10T12:38:44+08:00",
+  "nginxExplicitLimitRateFound": false,
+  "testProcessProxyEnvironmentNames": [],
+  "next32MiBBudgetSeconds": 900,
+  "reasonForChangedBudget": "observed completion time and incomplete bytes exceeded original total-client budget",
+  "notEstablished": [
+    "precise slowest network hop",
+    "upper-size production completion",
+    "production browser/native memory"
+  ]
+}

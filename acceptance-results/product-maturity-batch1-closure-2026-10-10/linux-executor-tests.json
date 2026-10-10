@@ -1,0 +1,10 @@
+{
+  "environment": "WEB01_ISOLATED_LINUX_EXECUTOR_TEST; not production product acceptance",
+  "sourceCommit": "c6954434c453875ac35374ff5bf67d3cbfe818a1",
+  "user": "server-panel-v8-agent",
+  "binarySha256": "deef85d33942c1146a991a47b67f82a6d439f3d5afae8cba9ae12b87d7dd97b0",
+  "stage": "/tmp/server-panel-file-boundary-c695443-1791602796",
+  "exitCode": 0,
+  "stdout": "=== RUN   TestFileConcurrentEditorsRejectStaleRevisionAtExecutor\n--- PASS: TestFileConcurrentEditorsRejectStaleRevisionAtExecutor (0.00s)\n=== RUN   TestFilePermissionsAreScopedValidatedAndReadBack\n--- PASS: TestFilePermissionsAreScopedValidatedAndReadBack (0.00s)\n=== RUN   TestNoReplaceMoveRetainsSourceAndTarget\n--- PASS: TestNoReplaceMoveRetainsSourceAndTarget (0.00s)\n=== RUN   TestAgentDownloadRejectsTruncatedSourceInsteadOfFinalizing\n--- PASS: TestAgentDownloadRejectsTruncatedSourceInsteadOfFinalizing (0.01s)\n=== RUN   TestAgentUploadCannotTruncateAnExistingTarget\n--- PASS: TestAgentUploadCannotTruncateAnExistingTarget (0.00s)\n=== RUN   TestCancelResumedUploadRetainsOriginalFile\n--- PASS: TestCancelResumedUploadRetainsOriginalFile (0.00s)\nPASS\n",
+  "stderr": ""
+}

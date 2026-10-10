@@ -1,0 +1,23 @@
+{
+  "scope": "offline audit artifact integrity only; no production business or visual test",
+  "passed": true,
+  "errors": [],
+  "modules": 33,
+  "subfeatures": 263,
+  "pinnedCommit": "9c70176fd3a3ebcf0aa55d3ceac04720321fcd27",
+  "textFilesScanned": 15,
+  "checks": [
+    "required fields/states/unique IDs",
+    "summary consistency",
+    "binary/frontend recorded identity consistency",
+    "pinned source provenance",
+    "report file references",
+    "historical screenshot hashes",
+    "likely secret value patterns"
+  ],
+  "notExecuted": [
+    "production business operations",
+    "current production visuals",
+    "Go/React runtime gates (not executed by this artifact validator)"
+  ]
+}

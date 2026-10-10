@@ -1,0 +1,17 @@
+{
+  "environment": "LOCAL_FIXTURE / LOCAL_TEMPLATE; not production visuals",
+  "baseCommit": "82ea889c632ab83ee1ae581d748e7ce5823e8c0b",
+  "files": {
+    "frontend/src/pages/file-manager-page.tsx": "a82a4979883063b7561ddb517ff77a9812fe6bf11246021b5a133d5bf8c76519",
+    "internal/agentclient/operations.go": "670a4bb7dfe57343c927d5cd7024591f9cd7c10bf8d69a291ecefb4552bb259f",
+    "internal/agentclient/file_edit.go": "cff2172d03384863d76a5fb805bfc8d4a49e9f58d6a75c1ccf0bac1b80ef13b6",
+    "internal/directfile/handler.go": "d12ef0ada7add324bbb0d0d3b120a774b3d648b6a9fa2cb9883a2a46faad0cb9",
+    "internal/api/file_download_handler.go": "d0a63f2b54b75ed70a2a836aae7fe75ae91f245ee838e460668533444b4b2c71",
+    "internal/web/login_template.go": "a00dabd0c45a4d01b5577b96246cd18f1089f012e10dbb022187de636a7994d0",
+    "contracts/host.yaml": "c899060b2110ecf7ccf32937b1c80fc0ebf1503fe881454296492b991d9accb4"
+  },
+  "screenshots": "390/768/1366 light/dark and CSS zoom only; no real phone or native zoom",
+  "measurements": "performance.memory samples JS heap only; excludes native download-manager memory",
+  "sourceCommit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+  "reuseNote": "Frontend/login screenshot sources unchanged from local run; final contract and Direct SFTP upload readback changed afterward, verified separately."
+}

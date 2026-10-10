@@ -1,0 +1,78 @@
+{
+  "environment": "PRODUCTION_API_WS; visuals not verified",
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "startedUtc": "2026-10-10T04:25:20Z",
+  "checks": [
+    {
+      "name": "native download denies unauthenticated and unassigned member access",
+      "result": "PASS_REAL",
+      "memberId": "user:OwK2DdP4LOduj65b6vwKvxHFzG_5p-H1QlrugsZ2tJg"
+    },
+    {
+      "name": "two editor sessions; stale baseline rejected; winner preserved",
+      "result": "PASS_REAL",
+      "concurrency": "executor-process",
+      "externalWriterCAS": false
+    },
+    {
+      "name": "ordinary permission readback; special/syntax/outside-root rejection",
+      "result": "PASS_REAL",
+      "mode": "640"
+    },
+    {
+      "name": "no-replace rename retains both files",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "native authenticated Agent Tunnel download",
+      "result": "PASS_REAL",
+      "bytes": 16777216,
+      "sha256": "a06c26cbac8b80704f420222dae5658b88ff2da96702d12ef7a4223e9361f7c1",
+      "seconds": 328.03
+    }
+  ],
+  "cleanup": [
+    "/tmp/server-panel-acceptance-prod-20261008/closure-848d941331a22c2d/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-848d941331a22c2d/collision.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-848d941331a22c2d/editor.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-848d941331a22c2d"
+  ],
+  "acceptanceScriptSha256": "0f5f3c6570bbda58219ad0ca195d9e02e893d9c9f411435f18f33b4994f99517",
+  "runtime": {
+    "version": "v1.1.0-files-closure-e2a5e20-prod-rc1",
+    "commit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+    "schemaVersion": 27,
+    "agentProtocolVersion": "v8",
+    "frontendHash": "82f6beb7aae9a1ec057c02bc835090dea730a4910fdb852192864e0a835c4d85",
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008"
+  },
+  "connectionMode": "agent",
+  "fileSessions": [
+    "I1i_xm5eJPk3hatepnqjN9udWRwrvEyP",
+    "qS1KQMXjij5HHg1gAxgS12XEKqfvcb7h",
+    "OnelXithT5sexQdhPBVAVf6_j3tKcrC8",
+    "AzvX9F-zf0pzOMfle2f2EVM-CFiAj3Zx"
+  ],
+  "interruptedRunRemoved": "/tmp/server-panel-acceptance-prod-20261008/closure-10845fc3f27b7935",
+  "interruptedMemberRemoved": "user:h9qWB6r5eLO_rG1E27r2xnQ6pcIPM1Vsbpa6my1iWqc",
+  "capabilities": {
+    "atomicReplacement": true,
+    "chmod": true,
+    "externalWriterCAS": false,
+    "noReplaceMove": true,
+    "revision": true,
+    "writeConcurrency": "executor-process"
+  },
+  "fixtureTerminalSessions": [
+    "LB0EDeVnuNgSUWmxeld1G4QO3wnC3J4q"
+  ],
+  "result": "FAIL_REAL_API_WS",
+  "errorType": "ConnectionAbortedError",
+  "error": "transport failure; inspect private diagnostics",
+  "cleanupListingVerified": true,
+  "remainingOwnedPaths": [],
+  "memberAccountRemoved": true,
+  "acceptanceAccountDisabled": true,
+  "acceptanceSessionRevoked": true
+}

@@ -1,0 +1,70 @@
+{
+  "environment": "PRODUCTION_API_WS; visuals not verified",
+  "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+  "startedUtc": "2026-10-10T04:33:01Z",
+  "checks": [
+    {
+      "name": "native download denies unauthenticated and unassigned member access",
+      "result": "PASS_REAL",
+      "memberId": "user:v9JpO0Ay_Gc3Y226QNTvLEcY6IOrBn_2SsyZkRozO6E"
+    },
+    {
+      "name": "two editor sessions; stale baseline rejected; winner preserved",
+      "result": "PASS_REAL",
+      "concurrency": "executor-process",
+      "externalWriterCAS": false
+    },
+    {
+      "name": "ordinary permission readback; special/syntax/outside-root rejection",
+      "result": "PASS_REAL",
+      "mode": "640"
+    },
+    {
+      "name": "no-replace rename retains both files",
+      "result": "PASS_REAL"
+    }
+  ],
+  "cleanup": [
+    "/tmp/server-panel-acceptance-prod-20261008/closure-60c6bf5540ee0068/download.bin",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-60c6bf5540ee0068/collision.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-60c6bf5540ee0068/editor.txt",
+    "/tmp/server-panel-acceptance-prod-20261008/closure-60c6bf5540ee0068"
+  ],
+  "acceptanceScriptSha256": "ec3c359951b4c2093e620fc0e0d5be94cb5004080be37ac97b5fe9225724ef1e",
+  "runtime": {
+    "version": "v1.1.0-files-closure-e2a5e20-prod-rc1",
+    "commit": "e2a5e20cb63369e6e70810f91c87bff4fa8d4605",
+    "schemaVersion": 27,
+    "agentProtocolVersion": "v8",
+    "frontendHash": "82f6beb7aae9a1ec057c02bc835090dea730a4910fdb852192864e0a835c4d85",
+    "apiContractHash": "5d35ddd947eb4a23ee9e02c9624d55fc5e0bc1f4e9071e02253a12a75599892f",
+    "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008"
+  },
+  "connectionMode": "agent",
+  "fileSessions": [
+    "YYQQcxSu_4k6E7sASVcb8X7bbkFhOCm-",
+    "JZ9DyO4BU2g08uz_J0frBSuLn6ONxDze",
+    "ELMmmEz8hWtiQQ8aStU8OLFWhXTcWusW",
+    "_MATx3O5Ksl1Kr4WkkVOZSa7xFE6QHYp"
+  ],
+  "capabilities": {
+    "atomicReplacement": true,
+    "chmod": true,
+    "externalWriterCAS": false,
+    "noReplaceMove": true,
+    "revision": true,
+    "writeConcurrency": "executor-process"
+  },
+  "fixtureTerminalSessions": [
+    "jRD2HhErsGRY4mheQn8l6adMExVfGuzt"
+  ],
+  "activeDownloadBytes": 33554432,
+  "result": "FAIL_REAL_API_WS",
+  "errorType": "TimeoutError",
+  "error": "native download deadline",
+  "cleanupListingVerified": true,
+  "remainingOwnedPaths": [],
+  "memberAccountRemoved": true,
+  "acceptanceAccountDisabled": true,
+  "acceptanceSessionRevoked": true
+}

@@ -1,0 +1,147 @@
+{
+  "environment": "LOCAL_FIXTURE, not production",
+  "checks": [
+    {
+      "name": "dirty close / Esc / discard",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "save failure retains draft, verified save resets dirty",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "remote edit conflict requires explicit overwrite",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "save after leave verifies before closing and browser unload guard",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "route and host leave guard",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "named creation validates and confirms overwrite",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "duplicate save and save-in-progress leave protection",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "upload / download exact content",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "16 MiB native download observation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "32 MiB native download observation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "64 MiB native download observation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "permission input and verified readback",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "reconnect preserves draft and verifies remote baseline",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "batch delete preserves partial failure",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "switch host discards only after confirmation",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "390/768/1366 light/dark editor footer",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "200% CSS scale (browser native zoom unverified)",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "real App history guard and tab-bound file session",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "login keyboard, toggle, field errors, failed username retention, pageshow reset",
+      "result": "PASS_LOCAL_TEMPLATE"
+    }
+  ],
+  "measurements": [
+    {
+      "name": "16 MiB native download",
+      "start": 37984588,
+      "peak": 38768466,
+      "receivedBytes": 16777216,
+      "sha256": "a06c26cbac8b80704f420222dae5658b88ff2da96702d12ef7a4223e9361f7c1",
+      "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
+    },
+    {
+      "name": "32 MiB native download",
+      "start": 34818874,
+      "peak": 35595102,
+      "receivedBytes": 33554432,
+      "sha256": "05f052c8f6da8ee5228ec291820b559c4be183773b9e97a6b82e30dacff85dd3",
+      "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
+    },
+    {
+      "name": "64 MiB native download",
+      "start": 37728056,
+      "peak": 38490956,
+      "receivedBytes": 67108864,
+      "sha256": "e20a69eca39368572e90b9135738a613838f954987a0b44b6220889c171cbb76",
+      "limitations": "LOCAL_FIXTURE production HTTP handler with injected identity/content; JS heap excludes browser native, download-manager and Node fixture memory. Production endpoint not exercised."
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 0,
+      "ms": 12.399999976158142,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 1,
+      "ms": 16.19999998807907,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 2,
+      "ms": 3.300000011920929,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 3,
+      "ms": 3,
+      "environment": "local fixture"
+    },
+    {
+      "name": "input to next animation frame",
+      "sample": 4,
+      "ms": 2.800000011920929,
+      "environment": "local fixture"
+    }
+  ],
+  "errors": [],
+  "writeRequests": 5,
+  "hostRequests": [
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-b",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a",
+    "ws://127.0.0.1:5179/ws/v8/files?hostId=fixture-a"
+  ],
+  "result": "PASS_LOCAL"
+}
