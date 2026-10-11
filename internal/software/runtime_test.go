@@ -9,6 +9,22 @@ import (
 	"testing"
 )
 
+func TestArtifactMetadataIsOfflineButDownloadStillRequiresSafeResolution(t *testing.T) {
+	record := ArtifactRecord{SoftwareID: "nginx", Version: "1.20.1", SHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Sources: []ArtifactSource{{URL: "https://catalogue-source.invalid/package", Kind: "OFFICIAL"}}}
+	if err := validateArtifactRecord(record); err != nil {
+		t.Fatalf("offline catalogue metadata consulted DNS: %v", err)
+	}
+	if err := ValidateArtifactURL(record.Sources[0].URL, false); !errors.Is(err, ErrArtifactSourceForbidden) {
+		t.Fatalf("unresolvable download source permitted: %v", err)
+	}
+	for _, raw := range []string{"file:///etc/passwd", "https://127.0.0.1/package", "https://169.254.169.254/package", "https://localhost/package", "https://user:secret@example.com/package"} {
+		record.Sources[0].URL = raw
+		if err := validateArtifactRecord(record); !errors.Is(err, ErrArtifactSourceForbidden) {
+			t.Fatalf("unsafe metadata URL accepted: %q, %v", raw, err)
+		}
+	}
+}
+
 func TestManifestRequiresRegisteredAdapterAndExposesPinnedVersion(t *testing.T) {
 	manifest, ok := ManifestFor("nginx")
 	if !ok {

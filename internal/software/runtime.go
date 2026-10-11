@@ -635,7 +635,10 @@ func validateArtifactRecord(value ArtifactRecord) error {
 		return ErrArtifactInvalid
 	}
 	for _, source := range value.Sources {
-		if err := ValidateArtifactURL(source.URL, source.Kind == "CUSTOM"); err != nil {
+		// Catalogue validation is metadata-only. DNS availability must not
+		// change whether a published version exists; execution still resolves
+		// every selected source and redirect before making network requests.
+		if _, err := validateArtifactURLSyntax(source.URL, source.Kind == "CUSTOM"); err != nil {
 			return err
 		}
 	}
@@ -645,25 +648,15 @@ func validateArtifactRecord(value ArtifactRecord) error {
 // ValidateArtifactURL rejects local, link-local, metadata and non HTTP(S)
 // targets. DNS is resolved before a download and redirects are revalidated.
 func ValidateArtifactURL(raw string, allowHTTP bool) error {
-	parsed, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return ErrArtifactSourceForbidden
+	host, err := validateArtifactURLSyntax(raw, allowHTTP)
+	if err != nil {
+		return err
 	}
-	if parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http") {
-		return ErrArtifactSourceForbidden
-	}
-	host := strings.ToLower(parsed.Hostname())
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" {
-		return ErrArtifactSourceForbidden
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if isPrivateOrLocalIP(ip) {
-			return ErrArtifactSourceForbidden
-		}
+	if net.ParseIP(host) != nil {
 		return nil
 	}
 	ips, err := net.LookupIP(host)
-	if err != nil {
+	if err != nil || len(ips) == 0 {
 		return ErrArtifactSourceForbidden
 	}
 	for _, ip := range ips {
@@ -672,6 +665,26 @@ func ValidateArtifactURL(raw string, allowHTTP bool) error {
 		}
 	}
 	return nil
+}
+
+func validateArtifactURLSyntax(raw string, allowHTTP bool) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || parsed.User != nil || parsed.Hostname() == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", ErrArtifactSourceForbidden
+	}
+	if parsed.Scheme != "https" && !(allowHTTP && parsed.Scheme == "http") {
+		return "", ErrArtifactSourceForbidden
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "metadata.google.internal" {
+		return "", ErrArtifactSourceForbidden
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if isPrivateOrLocalIP(ip) {
+			return "", ErrArtifactSourceForbidden
+		}
+	}
+	return host, nil
 }
 
 func isPrivateOrLocalIP(ip net.IP) bool {
