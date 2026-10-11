@@ -153,9 +153,18 @@ export function TerminalPage({
       cursorBlink: true,
       convertEol: true,
       scrollback: 5000,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: "\"JetBrains Mono\", \"Cascadia Mono\", \"Cascadia Code\", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace",
       fontSize: 13,
-      theme: { background: "#020617", foreground: "#e2e8f0", cursor: "#93c5fd" },
+      lineHeight: 1.25,
+      theme: {
+        background: "#0b1020",
+        foreground: "#d7dcf2",
+        cursor: "#a5b4ff",
+        cursorAccent: "#0b1020",
+        selectionBackground: "#4f5bea55",
+        black: "#1b2135", red: "#ff6b81", green: "#4ade80", yellow: "#fbbf24", blue: "#7c9cff", magenta: "#c084fc", cyan: "#22d3ee", white: "#d7dcf2",
+        brightBlack: "#5b6485", brightRed: "#ff8fa0", brightGreen: "#86efac", brightYellow: "#fcd34d", brightBlue: "#a5b4ff", brightMagenta: "#d8b4fe", brightCyan: "#67e8f9", brightWhite: "#ffffff",
+      },
     });
     terminal.open(container);
     terminalRef.current = terminal;

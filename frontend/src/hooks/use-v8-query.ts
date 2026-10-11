@@ -63,19 +63,13 @@ export function useV8Query<T>(
 
 function defaultTimeoutMs(key?: string) {
   const value = (key || "").toLowerCase();
-  if (
-    /(runtime|permission|capabilit|catalog|compatibility|hosts-list)/.test(
-      value,
-    )
-  )
-    return 2_000;
-  if (
-    /(workspace|dashboard|monitor|software|docker|services|process|network|cron)/.test(
-      value,
-    )
-  )
-    return 5_000;
-  return 8_000;
+  // Capability and workspace reads probe the host over SSH when it is in
+  // direct mode (2-4s on a cold connection). A shorter budget aborted them and
+  // made supported sections report "capability not declared" at random.
+  if (/(capabilit|workspace)/.test(value)) return 12_000;
+  if (/(runtime|permission|catalog|compatibility|hosts-list)/.test(value))
+    return 4_000;
+  return 10_000;
 }
 
 export function useHostQuery<T>(

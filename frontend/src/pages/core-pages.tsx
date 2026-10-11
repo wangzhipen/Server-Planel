@@ -928,7 +928,7 @@ function WorkspaceOverview({
     [t("core.cpu"), system.cpuModel || system.cpu],
     [t("core.memory"), memory.totalBytes || memory.total_bytes || memory.total],
     [t("dashboard.disk"), disk?.usage !== undefined ? `${disk.usage}%` : disk?.percent ?? disk?.mountpoint],
-    [t("hosts.lastHeartbeat"), agent.lastHeartbeat],
+    [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
     ["IP", firstIP],
   ];
   const memoryUsage = memory.usedPercent ?? memory.percent ?? memory.used_percentage ?? memory.usage;
@@ -952,7 +952,7 @@ function WorkspaceOverview({
         <Metric
           icon={Boxes}
           label={t("dashboard.disk")}
-          value={stringValue(diskUsage)}
+          value={typeof diskUsage === "number" ? `${diskUsage}%` : stringValue(diskUsage)}
         />
         <Metric
           icon={Network}
@@ -973,9 +973,9 @@ function WorkspaceOverview({
         <CardContent>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {facts.map(([label, value]) => (
-              <div key={label} className="rounded-lg border bg-muted/20 p-3">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="mt-1 truncate text-sm font-medium">
+              <div key={label} className="rounded-xl border border-border/70 bg-muted/30 p-3 transition-colors hover:bg-accent/40">
+                <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+                <dd className="mt-1 truncate text-sm font-semibold" title={stringValue(value)}>
                   {stringValue(value)}
                 </dd>
               </div>
@@ -1026,15 +1026,15 @@ function Metric({
   const tone = percent === undefined ? "" : percent >= 90 ? "bg-destructive" : percent >= 70 ? "bg-warning" : "bg-success";
   return (
     <Card className="group overflow-hidden hover:shadow-elev3">
-      <CardContent className="flex items-start gap-3 p-4">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground ring-1 ring-primary/10 transition-transform duration-200 group-hover:scale-105">
-          <Icon className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-lg font-semibold tabular-nums tracking-tight">{value}</p>
-          {percent !== undefined && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${percent}%` }} /></div>}
+      <CardContent className="p-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-foreground ring-1 ring-primary/10 transition-transform duration-200 group-hover:scale-105">
+            <Icon className="h-4 w-4" />
+          </span>
+          <p className="min-w-0 truncate text-xs font-medium text-muted-foreground" title={label}>{label}</p>
         </div>
+        <p className="mt-3 break-words text-lg font-semibold leading-tight tabular-nums tracking-tight" title={value}>{value}</p>
+        {percent !== undefined && <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${percent}%` }} /></div>}
       </CardContent>
     </Card>
   );
