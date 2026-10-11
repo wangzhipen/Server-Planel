@@ -120,7 +120,7 @@ export function Header({
           <Button
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="shrink-0 lg:hidden"
             aria-label={t("header.openNavigation")}
             onClick={onOpenNavigation}
           >
@@ -161,11 +161,12 @@ export function Header({
         >
           <Bell className="h-4 w-4" />
         </Button>
-        {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
+        {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
         {onToggleAI && <Button data-testid="workbench-toggle-ai" aria-pressed={aiOpen} variant={aiOpen ? "secondary" : "ghost"} size="icon" aria-label={t("ai.title")} title={t("ai.title")} onClick={onToggleAI}><Bot className="h-4 w-4" /></Button>}
         <Button
           variant="ghost"
           size="icon"
+          className="hidden sm:inline-flex"
           aria-label={
             theme === "light"
               ? t("header.switchToDark")
@@ -190,7 +191,7 @@ export function Header({
           <option value="zh-CN">中文</option>
           <option value="en-US">EN</option>
         </select>
-        <div className="relative ml-1.5 border-l border-border/70 pl-3">
+        <div className="relative ml-1 shrink-0 border-l border-border/70 pl-2 sm:ml-1.5 sm:pl-3">
           <button
             type="button"
             aria-label={t("header.userMenu")}

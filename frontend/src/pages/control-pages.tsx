@@ -855,7 +855,7 @@ export function ProductAuditPage() {
                     <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{formatTimestamp(item.createdAt || item.time)}</TableCell>
                     <TableCell>{value(item, "username", "userId")}</TableCell>
                     <TableCell>
-                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{value(item, "action", "event")}</code>
+                      <code className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs">{value(item, "action", "event")}</code>
                     </TableCell>
                     <TableCell>
                       <Badge
