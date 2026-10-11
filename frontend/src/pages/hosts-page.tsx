@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   Copy,
@@ -14,7 +14,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
-import { useV8Query } from "@/hooks/use-v8-query";
+import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,11 +81,19 @@ export function HostsPage({
     address: "",
     connectionMode: "agent",
     credentialId: "",
+    enabled: true,
   });
+  const mutationLock = useRef(false);
+  const acceptedCreation = useRef<string | null>(null);
+  const pendingSelection = useRef<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [pendingState, setPendingState] = useState<{ id: string; enabled: boolean } | null>(null);
+  const [stateError, setStateError] = useState<string | null>(null);
+  function refreshHosts() { invalidateAsyncCache((key) => key.includes("hosts-list") || key.includes("workspace:") || key.includes("host-capabilities:")); hosts.reload(); }
   const [editing, setEditing] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
-  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | "agent-enrollment" | null>(null);
+  const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | "agent-enrollment" | "state" | null>(null);
   const [showCredentialForm, setShowCredentialForm] = useState(false);
   const [credentialDraft, setCredentialDraft] = useState({ username: "", password: "", privateKey: "" });
   const [pendingAgentEnrollmentHostId, setPendingAgentEnrollmentHostId] = useState<string | null>(null);
@@ -115,11 +123,18 @@ export function HostsPage({
   );
   useEffect(() => {
     if (!hosts.data?.hosts) return;
+    if (pendingSelection.current) {
+      if (!hosts.data.hosts.some((host) => host.id === pendingSelection.current)) return;
+      const createdId = pendingSelection.current;
+      pendingSelection.current = null;
+      setSelectedHostId(createdId, { syncUrl: false });
+      return;
+    }
     const next = reconcileHostSelection(
       selectedHostId,
       hosts.data.hosts.map((host) => host.id),
     );
-    if (next !== selectedHostId) setSelectedHostId(next);
+    if (next !== selectedHostId) setSelectedHostId(next, { syncUrl: false });
   }, [hosts.data, selectedHostId, setSelectedHostId]);
   const selectedHost = hosts.data?.hosts.find(
     (host) => host.id === selectedHostId,
@@ -136,9 +151,9 @@ export function HostsPage({
               requireSuccess(response, t("core.operationFailed")),
             )
         : Promise.resolve(undefined),
-    [selectedHostId, t],
+    [selectedHostId, selectedHost?.enabled, t],
     {
-      enabled: Boolean(selectedHostId && hosts.data && selectedHost),
+      enabled: Boolean(selectedHostId && hosts.data && selectedHost?.enabled),
       passSignal: true,
       dedupKey: selectedHostId
         ? `host-capabilities:${selectedHostId}`
@@ -161,11 +176,12 @@ export function HostsPage({
 
   async function createHost(event: FormEvent) {
     event.preventDefault();
-    if (!draft.address.trim() || hostActionBusy) return;
+    if (!draft.address.trim() || hostActionBusy || mutationLock.current) return;
+    mutationLock.current = true;
     setHostActionBusy("save");
     try {
       const response = requireSuccess(
-        await v8Api.createHost({
+        acceptedCreation.current ? await v8Api.getHost(acceptedCreation.current) : await v8Api.createHost({
           name: draft.name.trim(),
           address: draft.address.trim(),
           connectionMode: draft.connectionMode,
@@ -175,15 +191,20 @@ export function HostsPage({
           sshPort: 22,
           rdpPort: 3389,
           credentialId: draft.credentialId.trim(),
-          enabled: true,
+          enabled: draft.enabled,
         }),
         t("core.operationFailed"),
       );
+      acceptedCreation.current = response.host.id;
+      const persisted = requireSuccess(await v8Api.getHost(response.host.id), t("core.operationFailed"));
+      if (persisted.host.enabled !== draft.enabled) throw new Error("已保存状态不一致，请刷新核对");
       const createdHostId = response.host.id;
-      setSelectedHostId(createdHostId);
-      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
-      hosts.reload();
-      if (draft.connectionMode === "direct") {
+      acceptedCreation.current = null;
+      pendingSelection.current = createdHostId;
+      setSelectedHostId(createdHostId, { syncUrl: false });
+      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
+      refreshHosts();
+      if (draft.connectionMode === "direct" && response.host.enabled) {
         try {
           const result = requireSuccess(
             await v8Api.getHostCapabilities(createdHostId),
@@ -203,6 +224,7 @@ export function HostsPage({
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
+      mutationLock.current = false;
       setHostActionBusy(null);
     }
   }
@@ -229,6 +251,7 @@ export function HostsPage({
     } catch (error) {
       toast(t("hosts.credentialSaveFailed"), errorMessage(error, t));
     } finally {
+      mutationLock.current = false;
       setHostActionBusy(null);
     }
   }
@@ -243,10 +266,11 @@ export function HostsPage({
       );
       toast(t("core.hostDeleted"));
       if (selectedHostId === hostId) setSelectedHostId("");
-      hosts.reload();
+      refreshHosts();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
+      mutationLock.current = false;
       setHostActionBusy(null);
     }
   }
@@ -259,12 +283,14 @@ export function HostsPage({
       address: host.address,
       connectionMode: String(host.connectionMode || "agent"),
       credentialId: "",
+      enabled: host.enabled,
     });
   }
 
   async function saveHost(event: FormEvent) {
     event.preventDefault();
-    if (!editing || !draft.address.trim() || hostActionBusy) return;
+    if (!editing || !draft.address.trim() || hostActionBusy || mutationLock.current) return;
+    mutationLock.current = true;
     setHostActionBusy("save");
     try {
       requireSuccess(
@@ -278,19 +304,37 @@ export function HostsPage({
           sshPort: 22,
           rdpPort: 3389,
           credentialId: draft.credentialId.trim(),
-          enabled: true,
+          enabled: draft.enabled,
         }),
         t("core.operationFailed"),
       );
+      const persisted = requireSuccess(await v8Api.getHost(editing), t("core.operationFailed"));
+      if (persisted.host.enabled !== draft.enabled) throw new Error("已保存状态不一致，请刷新核对");
       toast(t("core.saveSuccess"));
       setEditing(null);
-      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
-      hosts.reload();
+      setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
+      refreshHosts();
     } catch (error) {
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
+      mutationLock.current = false;
       setHostActionBusy(null);
     }
+  }
+
+  async function changeManagementState() {
+    if (!pendingState || !isAdmin || mutationLock.current) return;
+    const host = hosts.data?.hosts.find((item) => item.id === pendingState.id);
+    if (!host) return;
+    mutationLock.current = true; setHostActionBusy("state"); setStateError(null);
+    try {
+      requireSuccess(await v8Api.updateHost(host.id, { ...host, credentialId: "", enabled: pendingState.enabled }), t("core.operationFailed"));
+      const persisted = requireSuccess(await v8Api.getHost(host.id), t("core.operationFailed"));
+      if (persisted.host.enabled !== pendingState.enabled) throw new Error("状态未确认，请刷新后重试");
+      refreshHosts(); setPendingState(null);
+      toast(persisted.host.enabled ? "主机已启用" : "主机已停用", "管理状态已保存，不代表连接检测成功或远程服务器启停。");
+    } catch (error) { setStateError(errorMessage(error, t)); }
+    finally { mutationLock.current = false; setHostActionBusy(null); }
   }
 
   async function testHost(hostId: string) {
@@ -308,7 +352,7 @@ export function HostsPage({
         `${result.agent?.status || t("common.unknown")} · 检查的是已保存配置，测试不会保存编辑内容。`,
       );
       if (hostId === selectedHostId) capabilities.reload();
-      hosts.reload();
+      refreshHosts();
     } catch (error) {
       toast(t("hosts.testFailed"), errorMessage(error, t));
     } finally {
@@ -341,12 +385,13 @@ export function HostsPage({
         agentEndpoint: response.agentEndpoint,
       });
       setShowAgentEnrollmentToken(false);
-      hosts.reload();
+      refreshHosts();
     } catch (error) {
       const message = errorMessage(error, t);
       setAgentEnrollmentError(message);
       toast(t("hosts.agentEnrollmentFailed"), message);
     } finally {
+      mutationLock.current = false;
       setHostActionBusy(null);
     }
   }
@@ -516,10 +561,11 @@ export function HostsPage({
                   )}
                 </div>
               )}
+              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />启用面板管理与访问</span><span className="block text-xs text-muted-foreground">停用拒绝新业务访问，最多5秒内关闭现有会话；不关机、不停止远程 Agent，也不改变网络。</span></label>
               <div className="flex gap-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {editing ? t("core.save") : t("core.create")}
+                  {editing ? t("core.save") : acceptedCreation.current ? "核对已创建记录" : t("core.create")}
                 </Button>
                 {editing && (
                   <Button
@@ -527,7 +573,7 @@ export function HostsPage({
                     variant="outline"
                     onClick={() => {
                       setEditing(null);
-                       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "" });
+                       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
                     }}
                   >
                     {t("common.cancel")}
@@ -540,9 +586,11 @@ export function HostsPage({
             {hosts.loading && (
               <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             )}
-            {hosts.data?.hosts.map((host) => (
+            <label className="flex items-center gap-2 text-sm">管理状态<select aria-label="筛选管理状态" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-9 rounded-md border bg-background px-2"><option value="all">全部</option><option value="enabled">启用</option><option value="disabled">停用</option></select></label>
+            {hosts.data?.hosts.filter((host) => statusFilter === "all" || host.enabled === (statusFilter === "enabled")).map((host) => (
               <div
                 key={host.id}
+                data-host-record={host.id}
                 className={
                   "grid w-full gap-2 rounded-lg border p-3 text-left transition-colors " +
                   (host.id === selectedHostId
@@ -552,7 +600,7 @@ export function HostsPage({
               >
                 <button
                   type="button"
-                  onClick={() => setSelectedHostId(host.id)}
+                  onClick={() => setSelectedHostId(host.id, { syncUrl: false })}
                   className="flex w-full min-w-0 items-center gap-3 text-left"
                 >
                   <div className="grid h-10 w-10 place-items-center rounded-lg bg-muted">
@@ -570,10 +618,12 @@ export function HostsPage({
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
                   </Badge>
                 </button>
-                <div className="flex w-full flex-wrap justify-end gap-1">
+                <div className="flex w-full flex-wrap justify-end gap-1">{isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); }}>{host.enabled ? "停用" : "重新启用"}</Button>}
                   <Button
                     size="sm"
                     variant="outline"
+                    disabled={!host.enabled}
+                    disabledReason="主机已停用，请在主机管理重新启用"
                     onClick={() =>
                       onNavigate(
                         `/hosts/${encodeURIComponent(host.id)}/overview`,
@@ -655,7 +705,7 @@ export function HostsPage({
             </div>
           </CardHeader>
           <CardContent>
-            {!selectedHostId ? (
+            {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{selectedHost.address} · 连接方式：{selectedHost.connectionMode} · 未检测连接状态</div>) : !selectedHostId ? (
               <EmptyState label={t("common.chooseHost")} />
             ) : capabilities.loading ? (
               <div className="flex justify-center py-12">
@@ -812,6 +862,7 @@ export function HostsPage({
           )}
         </DialogContent>
       </Dialog>
+      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? "重新启用主机" : "停用主机"}</DialogTitle><DialogDescription>只改变面板管理与访问。停用拒绝新连接，最多5秒内关闭现有会话；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}，请核对当前状态后重试。</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>取消</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? "正在保存…" : stateError ? "重试" : "确认"}</Button></div></DialogContent></Dialog>
     </div>
   );
 }
@@ -964,6 +1015,7 @@ function EmptyState({ label }: { label: string }) {
     <div className="flex flex-col items-center justify-center py-12 text-sm text-muted-foreground">
       <Activity className="mb-3 h-6 w-6" />
       {label}
+
     </div>
   );
 }

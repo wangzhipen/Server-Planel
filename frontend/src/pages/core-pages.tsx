@@ -1,3 +1,4 @@
+import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
   lazy,
   useEffect,
@@ -253,6 +254,7 @@ function normalizeV8Hosts(response: Awaited<ReturnType<typeof v8Api.listHosts>>)
 }
 
 function useV8Hosts(preferredHostId?: string) {
+  const focused = useWorkbenchFocused();
   const { t } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useV8Query(
@@ -281,11 +283,13 @@ function useV8Hosts(preferredHostId?: string) {
   const isAdmin = isAdminRole(session.data?.user?.role);
   const activeHostId = preferredHostId || selectedHostId;
   useEffect(() => {
+    if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
     else if (!activeHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [
+    focused,
     activeHostId,
     hosts.data,
     preferredHostId,

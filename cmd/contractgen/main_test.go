@@ -27,6 +27,18 @@ func TestContractGeneratorBuildsModelsAndClientFromHostContract(t *testing.T) {
 	}
 }
 
+func TestHostInputPreservesEnabledPresenceWithoutChangingOtherOptionalBooleans(t *testing.T) {
+	source := allContractSource()
+	model := generatedGoModels(source)
+	if !strings.Contains(model, "Enabled *bool `json:\"enabled\"`") {
+		t.Fatal("explicit false cannot be distinguished from omitted enabled")
+	}
+	types := generatedTypes(source)
+	if !strings.Contains(types, "enabled?: boolean") {
+		t.Fatal("client cannot omit management state")
+	}
+}
+
 func TestContractGeneratorMergesPhaseTwoSources(t *testing.T) {
 	source := allContractSource()
 	model := generatedGoModels(source)

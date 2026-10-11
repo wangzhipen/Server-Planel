@@ -30,7 +30,8 @@ type routeDefinition struct {
 }
 
 type schemaDefinition struct {
-	Fields map[string]string `yaml:"fields"`
+	Fields   map[string]string `yaml:"fields"`
+	Presence []string          `yaml:"presence"`
 }
 
 func main() {
@@ -448,7 +449,7 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  deleteCredential(credentialID: string, options?: V8RequestOptions): Promise<V8Result>;\n")
 	b.WriteString("  listHosts(options?: V8RequestOptions): Promise<V8HostList>;\n")
 	b.WriteString("  createHost(payload: V8HostInput, options?: V8RequestOptions): Promise<V8HostResult>;\n")
-	b.WriteString("  getHost(hostID: string, options?: V8RequestOptions): Promise<V8Host>;\n")
+	b.WriteString("  getHost(hostID: string, options?: V8RequestOptions): Promise<V8HostResult>;\n")
 	b.WriteString("  updateHost(hostID: string, payload: V8HostInput, options?: V8RequestOptions): Promise<V8HostResult>;\n")
 	b.WriteString("  deleteHost(hostID: string, payload: V8HostConfirmRequest, options?: V8RequestOptions): Promise<V8Result>;\n")
 	b.WriteString("  getDashboardOperations(options?: V8RequestOptions): Promise<V8DashboardOperations>;\n")
@@ -648,6 +649,11 @@ func generatedGoModels(source contractSource) string {
 			b.WriteString("\t")
 			b.WriteString(goName(field))
 			b.WriteString(" ")
+			for _, present := range source.Schema[name].Presence {
+				if present == field {
+					b.WriteString("*")
+				}
+			}
 			b.WriteString(goType(source.Schema[name].Fields[field]))
 			b.WriteString(" `json:\"")
 			b.WriteString(field)

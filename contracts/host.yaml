@@ -20,8 +20,8 @@ routes:
   - name: hosts.detail
     method: GET
     path: /api/v8/hosts/{hostId}
-    response: V8Host
-    permission: host-access
+    response: V8HostResult
+    permission: authenticated
   - name: hosts.update
     method: PATCH
     path: /api/v8/hosts/{hostId}
@@ -111,6 +111,7 @@ schema:
       revision: string
       externalWriterCAS: boolean
   V8HostInput:
+    presence: [enabled]
     fields:
       id: string?
       name: string
@@ -122,7 +123,7 @@ schema:
       sshPort: integer
       rdpPort: integer
       credentialId: string
-      enabled: boolean
+      enabled: boolean?
   V8Host:
     fields:
       id: string

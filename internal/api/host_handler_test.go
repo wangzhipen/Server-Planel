@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,13 +35,13 @@ type handlerWriter struct {
 	created hosts.Host
 }
 
-func (w *handlerWriter) Create(_ context.Context, host hosts.Host) (hosts.Host, error) {
+func (w *handlerWriter) CreateConfigured(_ context.Context, host hosts.Host, enabled *bool) (hosts.Host, error) {
 	host.ID = "host-generated"
-	host.Enabled = true
+	host.Enabled = enabled == nil || *enabled
 	w.created = host
 	return host, nil
 }
-func (w *handlerWriter) Update(_ context.Context, id string, host hosts.Host) (hosts.Host, error) {
+func (w *handlerWriter) UpdateConfigured(_ context.Context, id string, host hosts.Host, enabled *bool) (hosts.Host, error) {
 	host.ID = id
 	return host, nil
 }
@@ -181,5 +183,76 @@ func TestWriteHostErrorDirectsVMLabManagedRecordsToVMLab(t *testing.T) {
 	writeHostError(ctx, hosts.ErrManagedHost)
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "use the VM workspace controls") {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestHostEnabledPresenceAndAdministrativeMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	store := hosts.NewMemoryRepository()
+	access := hosts.NewAccessResolver(store, map[string][]string{"assigned": {"disabled"}})
+	handler := NewHostHandler(hostservice.NewHostService(hostrepository.NewAccessAdapter(access), hosts.NewService(store)))
+	actor := v8server.Principal{ID: "admin", Role: "admin"}
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) { c.Set("server.panel.principal", actor); c.Next() })
+	RegisterHostRoutes(engine.Group("/api/v8"), handler)
+	call := func(method, path, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(response, request)
+		return response
+	}
+	for _, test := range []struct {
+		id, enabled string
+		want        bool
+	}{{"default", "", true}, {"disabled", `,"enabled":false`, false}} {
+		r := call("POST", "/api/v8/hosts", `{"id":"`+test.id+`","name":"fixture","address":"192.0.2.1","connectionMode":"agent"`+test.enabled+`}`)
+		if r.Code != 201 {
+			t.Fatalf("create: %d %s", r.Code, r.Body.String())
+		}
+		item, err := store.Get(test.id)
+		if err != nil || item.Enabled != test.want {
+			t.Fatalf("%s persisted enabled=%v, want %v: %v", test.id, item.Enabled, test.want, err)
+		}
+	}
+	r := call("PATCH", "/api/v8/hosts/disabled", `{"name":"edited","address":"192.0.2.1","connectionMode":"agent"}`)
+	if r.Code != 200 {
+		t.Fatalf("edit: %d %s", r.Code, r.Body.String())
+	}
+	item, _ := store.Get("disabled")
+	if item.Enabled {
+		t.Fatal("omitted enabled changed disabled state")
+	}
+	r = call("GET", "/api/v8/hosts/disabled", "")
+	if r.Code != 200 {
+		t.Fatalf("admin metadata: %d %s", r.Code, r.Body.String())
+	}
+	var result struct{ Hosts []struct{ ID string } }
+	r = call("GET", "/api/v8/hosts", "")
+	_ = json.Unmarshal(r.Body.Bytes(), &result)
+	if len(result.Hosts) != 2 {
+		t.Fatalf("admin cannot manage disabled hosts: %s", r.Body.String())
+	}
+	for _, user := range []hosts.User{{ID: "admin", Role: "admin"}, {ID: "assigned", Role: "member"}, {ID: "other", Role: "member"}} {
+		if _, err := access.AuthorizeHost(user, "disabled"); !errors.Is(err, hosts.ErrDenied) {
+			t.Fatalf("disabled business access allowed: %v", user)
+		}
+	}
+	actor = v8server.Principal{ID: "assigned", Role: "member"}
+	r = call("GET", "/api/v8/hosts/disabled", "")
+	if r.Code != 403 {
+		t.Fatalf("member disabled metadata: %d", r.Code)
+	}
+	actor = v8server.Principal{ID: "admin", Role: "admin"}
+	r = call("PATCH", "/api/v8/hosts/disabled", `{"name":"edited","address":"192.0.2.1","connectionMode":"agent","enabled":true}`)
+	if r.Code != 200 {
+		t.Fatalf("enable: %d", r.Code)
+	}
+	if _, err := access.AuthorizeHost(hosts.User{ID: "assigned", Role: "member"}, "disabled"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := access.AuthorizeHost(hosts.User{ID: "other", Role: "member"}, "disabled"); !errors.Is(err, hosts.ErrDenied) {
+		t.Fatal("enable broadened assignment")
 	}
 }

@@ -29,8 +29,8 @@ func (s *HostService) SetAudit(audit func(context.Context, hosts.User, string, s
 }
 
 type HostWriter interface {
-	Create(context.Context, hosts.Host) (hosts.Host, error)
-	Update(context.Context, string, hosts.Host) (hosts.Host, error)
+	CreateConfigured(context.Context, hosts.Host, *bool) (hosts.Host, error)
+	UpdateConfigured(context.Context, string, hosts.Host, *bool) (hosts.Host, error)
 	Delete(context.Context, string) error
 }
 
@@ -58,24 +58,50 @@ func (s *HostService) Get(ctx context.Context, actor hosts.User, id string) (hos
 	return s.repository.Get(ctx, actor, id)
 }
 
-func (s *HostService) Create(ctx context.Context, actor hosts.User, host hosts.Host) (hosts.Host, error) {
-	if actor.Role != "admin" || s == nil || s.writer == nil {
-		return hosts.Host{}, hosts.ErrDenied
-	}
-	if err := s.validateCredential(host); err != nil {
-		return hosts.Host{}, err
-	}
-	return s.writer.Create(ctx, host)
+type managementRepository interface {
+	ManagementList(context.Context, hosts.User) ([]hosts.Host, error)
+	ManagementGet(context.Context, hosts.User, string) (hosts.Host, error)
 }
 
-func (s *HostService) Update(ctx context.Context, actor hosts.User, id string, host hosts.Host) (hosts.Host, error) {
+func (s *HostService) ManagementList(ctx context.Context, actor hosts.User) ([]hosts.Host, error) {
+	if repository, ok := s.repository.(managementRepository); ok {
+		return repository.ManagementList(ctx, actor)
+	}
+	return s.List(ctx, actor)
+}
+func (s *HostService) ManagementGet(ctx context.Context, actor hosts.User, id string) (hosts.Host, error) {
+	if repository, ok := s.repository.(managementRepository); ok {
+		return repository.ManagementGet(ctx, actor, id)
+	}
+	return s.Get(ctx, actor, id)
+}
+
+func (s *HostService) Create(ctx context.Context, actor hosts.User, host hosts.Host, enabled ...*bool) (hosts.Host, error) {
 	if actor.Role != "admin" || s == nil || s.writer == nil {
 		return hosts.Host{}, hosts.ErrDenied
 	}
 	if err := s.validateCredential(host); err != nil {
 		return hosts.Host{}, err
 	}
-	return s.writer.Update(ctx, id, host)
+	var state *bool
+	if len(enabled) > 0 {
+		state = enabled[0]
+	}
+	return s.writer.CreateConfigured(ctx, host, state)
+}
+
+func (s *HostService) Update(ctx context.Context, actor hosts.User, id string, host hosts.Host, enabled ...*bool) (hosts.Host, error) {
+	if actor.Role != "admin" || s == nil || s.writer == nil {
+		return hosts.Host{}, hosts.ErrDenied
+	}
+	if err := s.validateCredential(host); err != nil {
+		return hosts.Host{}, err
+	}
+	var state *bool
+	if len(enabled) > 0 {
+		state = enabled[0]
+	}
+	return s.writer.UpdateConfigured(ctx, id, host, state)
 }
 
 func (s *HostService) validateCredential(host hosts.Host) error {

@@ -84,6 +84,20 @@ func (r *AccessResolver) AuthorizeHost(user User, hostID string) (Host, error) {
 	return host, nil
 }
 
+// Management metadata does not grant access to a disabled host's services.
+func (r *AccessResolver) ManagedHosts(user User) ([]Host, error) {
+	if user.Role != "admin" {
+		return r.AccessibleHosts(user)
+	}
+	return r.repository.List()
+}
+func (r *AccessResolver) ManagedHost(user User, id string) (Host, error) {
+	if user.Role != "admin" {
+		return r.AuthorizeHost(user, id)
+	}
+	return r.repository.Get(id)
+}
+
 // CredentialUsage reports how many hosts retain a reference to a credential.
 // It includes disabled hosts because re-enabling one after an unsafe delete
 // would still leave a broken persisted reference.

@@ -450,7 +450,7 @@ function HostContextReconciler({ pathname }: { pathname: string }) {
     requestedHostId,
     hosts.data?.hosts.map((host) => host.id) || [],
     hostProbe.loading,
-    hostProbe.data?.id || "",
+    hostProbe.data?.host.id || "",
     Number((hostProbe.error as { status?: unknown } | undefined)?.status),
   );
   useEffect(() => {

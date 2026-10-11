@@ -1295,7 +1295,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 		if len(parts) == 1 {
 			switch method {
 			case http.MethodGet:
-				return "host-access", true
+				return "authenticated", true
 			case http.MethodPatch, http.MethodDelete:
 				return "admin", true
 			}
@@ -1624,6 +1624,18 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
 		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
 		vmConsolePath := strings.HasPrefix(request.URL.Path, "/ws/v8/vmlab/instances/")
+		if desktopPath {
+			if s.services.RemoteDesktop == nil {
+				writeAPIError(writer, http.StatusServiceUnavailable, "desktop gateway unavailable")
+				return
+			}
+			session, sessionErr := s.services.RemoteDesktop.Get(user.ID, strings.TrimPrefix(request.URL.Path, "/ws/v8/desktop/"))
+			if sessionErr != nil {
+				writeAPIError(writer, http.StatusNotFound, "desktop session unavailable")
+				return
+			}
+			hostID = session.HostID
+		}
 		var consoleInstance vmlab.Instance
 		if vmConsolePath {
 			instanceID := vmlabConsoleInstanceID(request.URL.Path)
@@ -1652,11 +1664,11 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusBadRequest, "host id is required")
 			return
 		}
-		if s.services.Hosts == nil && !desktopPath && !vmConsolePath {
+		if s.services.Hosts == nil && !vmConsolePath {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
-		if !desktopPath && !vmConsolePath {
+		if !vmConsolePath {
 			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
 				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
 				writeAPIError(writer, http.StatusForbidden, "host access denied")
@@ -1669,6 +1681,23 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			target = consoleInstance.ID
 		}
 		s.recordAudit(request.Context(), user, "ws.v8.connect", target, request.URL.Path, "success", "V8 WebSocket admitted")
+		if hostID != "" && !vmConsolePath {
+			guard := &hostAccessWriter{ResponseWriter: writer, allowed: func() bool {
+				current, authErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+				if authErr != nil || s.services.Hosts == nil {
+					return false
+				}
+				_, accessErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: current.ID, Role: current.Role}, hostID)
+				return accessErr == nil
+			}}
+			defer func() {
+				if guard.connection != nil {
+					_ = guard.connection.Close()
+				}
+			}()
+			next.ServeHTTP(guard, request)
+			return
+		}
 		next.ServeHTTP(writer, request)
 	})
 }

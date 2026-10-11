@@ -35,3 +35,10 @@ func (r *AccessAdapter) Get(_ context.Context, actor hosts.User, id string) (hos
 	}
 	return r.access.AuthorizeHost(actor, id)
 }
+
+func (r *AccessAdapter) ManagementList(_ context.Context, actor hosts.User) ([]hosts.Host, error) {
+	return r.access.ManagedHosts(actor)
+}
+func (r *AccessAdapter) ManagementGet(_ context.Context, actor hosts.User, id string) (hosts.Host, error) {
+	return r.access.ManagedHost(actor, id)
+}

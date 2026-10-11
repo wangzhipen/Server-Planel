@@ -72,7 +72,7 @@ func (h *HostHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
 		return
 	}
-	created, err := h.service.Create(c.Request.Context(), actor, hostFromInput(input))
+	created, err := h.service.Create(c.Request.Context(), actor, hostFromInput(input), input.Enabled)
 	if err != nil {
 		writeHostError(c, err)
 		return
@@ -90,7 +90,7 @@ func (h *HostHandler) Update(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host request"})
 		return
 	}
-	updated, err := h.service.Update(c.Request.Context(), actor, c.Param("hostId"), hostFromInput(input))
+	updated, err := h.service.Update(c.Request.Context(), actor, c.Param("hostId"), hostFromInput(input), input.Enabled)
 	if err != nil {
 		writeHostError(c, err)
 		return
@@ -120,7 +120,7 @@ func (h *HostHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
-	items, err := h.service.List(c.Request.Context(), actor)
+	items, err := h.service.ManagementList(c.Request.Context(), actor)
 	if err != nil {
 		writeServiceError(c, err)
 		return
@@ -133,7 +133,7 @@ func (h *HostHandler) Get(c *gin.Context) {
 	if !ok {
 		return
 	}
-	item, err := h.service.Get(c.Request.Context(), actor, c.Param("hostId"))
+	item, err := h.service.ManagementGet(c.Request.Context(), actor, c.Param("hostId"))
 	if err != nil {
 		writeServiceError(c, err)
 		return
@@ -397,7 +397,7 @@ func hostFromInput(input generated.V8HostInput) hosts.Host {
 		ID: input.ID, Name: input.Name, Address: input.Address, ConnectionMode: input.ConnectionMode,
 		OS: input.OS, Environment: input.Environment, MonitorType: input.MonitorType,
 		SSHPort: input.SSHPort, RDPPort: input.RDPPort, CredentialID: input.CredentialId,
-		Enabled: input.Enabled,
+		Enabled: input.Enabled != nil && *input.Enabled,
 	}
 }
 

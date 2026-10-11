@@ -32,6 +32,11 @@ type Service struct {
 func NewService(store Store) *Service { return &Service{store: store, now: time.Now} }
 
 func (s *Service) Create(ctx context.Context, host Host) (Host, error) {
+	return s.CreateConfigured(ctx, host, nil)
+}
+
+// CreateConfigured distinguishes an omitted management state from explicit false.
+func (s *Service) CreateConfigured(ctx context.Context, host Host, enabled *bool) (Host, error) {
 	if s == nil || s.store == nil {
 		return Host{}, ErrDenied
 	}
@@ -40,6 +45,9 @@ func (s *Service) Create(ctx context.Context, host Host) (Host, error) {
 	}
 	if err := normalize(&host, true); err != nil {
 		return Host{}, err
+	}
+	if enabled != nil {
+		host.Enabled = *enabled
 	}
 	now := s.now().UTC()
 	host.CreatedAt, host.UpdatedAt = now, now
@@ -50,6 +58,11 @@ func (s *Service) Create(ctx context.Context, host Host) (Host, error) {
 }
 
 func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error) {
+	return s.UpdateConfigured(ctx, id, host, &host.Enabled)
+}
+
+// UpdateConfigured preserves the stored state when the field is omitted.
+func (s *Service) UpdateConfigured(ctx context.Context, id string, host Host, enabled *bool) (Host, error) {
 	if s == nil || s.store == nil {
 		return Host{}, ErrDenied
 	}
@@ -64,6 +77,10 @@ func (s *Service) Update(ctx context.Context, id string, host Host) (Host, error
 		return Host{}, err
 	}
 	host.ID = id
+	host.Enabled = existing.Enabled
+	if enabled != nil {
+		host.Enabled = *enabled
+	}
 	host.CreatedAt = existing.CreatedAt
 	if strings.TrimSpace(host.CredentialID) == "" {
 		host.CredentialID = existing.CredentialID

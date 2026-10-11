@@ -151,7 +151,7 @@ function HostResourceTree({
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
             <div className={`group flex min-w-0 items-center rounded-md ${selected ? "bg-accent/70" : "hover:bg-muted/70"}`}>
               <button type="button" aria-label={`${isExpanded ? "折叠" : "展开"} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-8 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
-              <button type="button" onClick={() => openHost(host.id, "overview")} title={`${host.name || host.address} · ${host.address}`} className="flex h-8 min-w-0 flex-1 items-center gap-2 text-left">
+              <button type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-8 min-w-0 flex-1 items-center gap-2 text-left">
                 <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined) === "online" ? "bg-emerald-500" : hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined) === "offline" ? "bg-red-500" : "bg-amber-400"}`} />
                 <span className="min-w-0 flex-1 truncate text-xs font-medium">{host.name || host.address}</span>
                 <span className="max-w-16 truncate pr-2 text-[10px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? "未检测" : statusLabel("disabled", t)}</span>
@@ -164,7 +164,7 @@ function HostResourceTree({
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
                 const isActive = pathHostId(activePath) === host.id && appRelativePath(activePath).split("?", 1)[0].endsWith(`/${module.section}`);
                 const Icon = item.icon;
-                return <button key={module.section} data-workbench-module={module.section} type="button" title={t(item.labelKey)} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`flex h-7 w-full min-w-0 items-center gap-2 rounded px-2 text-left text-[11px] ${isActive ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
+                return <button key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : "主机已停用，请在主机管理重新启用"} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`flex h-7 w-full min-w-0 items-center gap-2 rounded px-2 text-left text-[11px] ${isActive ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
               })}
             </div>}
           </div>;
@@ -250,10 +250,10 @@ export function WorkbenchLayout({
       if (result.success !== true) throw new Error("无法读取主机连接状态");
       return result;
     }) : Promise.resolve(undefined),
-    [activeHostId],
-    { enabled: Boolean(activeHostId), passSignal: true, dedupKey: activeHostId ? `workspace:${activeHostId}` : undefined, cacheTtlMs: 10_000 },
+    [activeHostId, activeHost?.enabled],
+    { enabled: Boolean(activeHostId && activeHost?.enabled), passSignal: true, dedupKey: activeHostId ? `workspace:${activeHostId}` : undefined, cacheTtlMs: 10_000 },
   );
-  const activeHostStatus = activeWorkspace.error
+  const activeHostStatus = activeHost?.enabled === false ? "disabled" : activeWorkspace.error
     ? "unavailable"
     : activeHost ? hostStatus(activeHost, activeWorkspace.data) : "unknown";
   const activeTab = tabs.find((tab) => tab.path === activePath);
@@ -334,7 +334,7 @@ export function WorkbenchLayout({
                   {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={`关闭 ${label}`} title={`关闭 ${label}`} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
                 </div>;
               })}
-              <Button type="button" size="icon" variant="ghost" className="my-1 h-7 w-7 shrink-0" aria-label="打开当前主机终端" title="打开当前主机终端" disabled={!activeHostId} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
+              <Button type="button" size="icon" variant="ghost" className="my-1 h-7 w-7 shrink-0" aria-label="打开当前主机终端" title="打开当前主机终端" disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
               <div className="ml-auto flex shrink-0 items-center gap-1 border-l pl-1">
                 {splitPath && <select aria-label="分屏标签" value={splitPath} onChange={(event) => onSplitPathChange(event.target.value)} className="h-7 max-w-40 rounded border bg-background px-1 text-[10px]">{tabs.filter((tab) => tab.path !== activePath).map((tab) => <option key={tab.path} value={tab.path}>{tab.title}</option>)}</select>}
                 <Button type="button" size="icon" variant={splitPath ? "secondary" : "ghost"} className="h-7 w-7" title={splitPath ? "关闭分屏" : "左右分屏"} aria-label={splitPath ? "关闭分屏" : "左右分屏"} disabled={!splitPath && tabs.length < 2} onClick={onToggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
@@ -350,6 +350,7 @@ export function WorkbenchLayout({
                     ? { gridColumn: index === 0 ? "1" : "3", gridRow: "1" }
                     : { gridColumn: "1", gridRow: index === 0 ? "1" : "3" }
                   : { position: "absolute" as const, inset: 0 };
+                const disabledHost = hosts.find((host) => host.id === pathHostId(tab.path))?.enabled === false;
                 return <div
                   key={tab.path}
                   data-workbench-page={tab.path}
@@ -362,7 +363,7 @@ export function WorkbenchLayout({
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
-                  <WorkbenchVisibilityProvider active={visible} focused={visible && tab.path === activePath}>{tab.content}</WorkbenchVisibilityProvider>
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">主机已停用，业务访问被拒绝。当前标签草稿保留。<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>前往主机管理</button></div>}<WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
                 </div>;
               })}
               {splitPath && <div role="separator" aria-label="调整分屏大小" aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
