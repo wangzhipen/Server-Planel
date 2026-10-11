@@ -1,0 +1,4 @@
+Final source ad66ad2: FULL PASS 1861.44s; race PASS 1008.34s.
+Earlier 1d84309 attempt 1: Windows PowerShell startup test failed under parallel build load; isolated tests passed (2.654s).
+Earlier 1d84309 attempt 2: Go race identified unsynchronized Memory Host repository Get/Update in new WS revocation tests. Fixed in ad66ad2 with RWMutex, targeted race passed internal/web (6.248s; internal/hosts targeted pattern had no matching tests).
+Neither earlier attempt nor earlier release was deployed.

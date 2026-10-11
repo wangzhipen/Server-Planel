@@ -1,10 +1,14 @@
 import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs/promises'; import path from 'node:path';
 const require=createRequire(new URL('../../frontend/package.json',import.meta.url));
 const {chromium,expect}=require('@playwright/test');
 const out=path.resolve('acceptance-results/product-maturity-batch2-closure-2026-10-11/local'); await fs.mkdir(out,{recursive:true});
 const browser=await chromium.launch({channel:'chrome',headless:true});const page=await browser.newPage({viewport:{width:1366,height:768}});
+await page.routeWebSocket(/\/ws\//, socket=>socket.close({code:1000,reason:'LOCAL_FIXTURE: no target connection'}));
 const evidence={environment:'LOCAL_FIXTURE: real HostsPage and WorkbenchLayout; intercepted APIs',checks:[],writes:[],measurements:[],errors:[]};
+evidence.sourceCommit=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();evidence.testScriptSha256=createHash('sha256').update(await fs.readFile(new URL(import.meta.url))).digest('hex');
 const hosts=[{id:'fixture-a',name:'alpha',address:'192.0.2.1',connectionMode:'agent',enabled:true},{id:'fixture-b',name:'beta',address:'192.0.2.2',connectionMode:'agent',enabled:false}];let failUpdate=true;let failCreate=true;
 page.on('pageerror',e=>evidence.errors.push(e.message));
 await page.route(/^http:\/\/127\.0\.0\.1:5179\/api\//,async route=>{

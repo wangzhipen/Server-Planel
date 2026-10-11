@@ -1,0 +1,50 @@
+
+> server-panel-v8-react@8.9.0 test
+> vitest run --run
+
+
+ RUN  v3.2.7 D:/1/qoder-v1.1-no-captcha-20261005/frontend
+
+ ✓ src/plugins/registry.test.ts (2 tests) 12ms
+ ✓ src/lib/request-id.test.ts (3 tests) 14ms
+ ✓ src/lib/event-refresh-scheduler.test.ts (2 tests) 19ms
+ ✓ src/lib/capability-labels.test.ts (2 tests) 20ms
+ ✓ src/lib/vm-power-request.test.ts (3 tests) 16ms
+ ✓ src/lib/observe-durable-task.test.ts (5 tests) 34ms
+ ✓ src/lib/sse.test.ts (4 tests) 34ms
+ ✓ src/lib/formatters.test.ts (3 tests) 86ms
+ ✓ src/api/software-catalog.test.ts (1 test) 19ms
+ ✓ src/app/routes.test.ts (7 tests) 16ms
+ ✓ src/i18n/i18n.test.ts (5 tests) 22ms
+ ✓ src/api/capabilities.test.ts (5 tests) 12ms
+ ✓ src/components/tool-result.test.ts (3 tests) 15ms
+ ✓ src/i18n/i18n-completeness.test.ts (1 test) 217ms
+ ✓ src/components/ai-message.test.tsx (5 tests) 21ms
+ ✓ src/lib/remote-desktop-readiness.test.ts (3 tests) 10ms
+ ✓ src/hooks/use-async.test.ts (3 tests) 11ms
+ ✓ src/pages/backup-artifact-route.test.ts (2 tests) 9ms
+ ✓ src/lib/ai-retry.test.ts (2 tests) 12ms
+ ✓ src/lib/runtime-invalidation.test.ts (4 tests) 12ms
+ ✓ src/lib/ai-submit.test.ts (3 tests) 12ms
+ ✓ src/i18n/status.test.ts (2 tests) 12ms
+ ✓ src/layouts/workbench-state.test.ts (5 tests) 15ms
+ ✓ src/lib/file-experience.test.ts (3 tests) 15ms
+ ✓ src/lib/ai-stream-outcome.test.ts (5 tests) 13ms
+ ✓ src/api/provider.test.ts (3 tests) 12ms
+ ✓ src/lib/host-availability.test.ts (4 tests) 12ms
+ ✓ src/api/runtime.test.ts (4 tests) 13ms
+ ✓ src/lib/host-capability.test.ts (3 tests) 9ms
+ ✓ src/pages/operations-pages.test.tsx (5 tests) 20ms
+ ✓ src/stores/app-store.test.ts (6 tests) 13ms
+ ✓ src/api/vmlab-console.test.ts (1 test) 6ms
+ ✓ src/lib/task-progress.test.ts (2 tests) 10ms
+ ✓ src/api/terminal.test.ts (6 tests) 12ms
+ ✓ src/pages/provider-registry-page.test.ts (1 test) 12ms
+ ✓ src/lib/notification-read-state.test.ts (1 test) 10ms
+ ✓ src/pages/diagnostic-page.test.ts (2 tests) 6ms
+ ✓ src/pages/core-pages.test.ts (3 tests) 7ms
+
+ Test Files  38 passed (38)
+      Tests  124 passed (124)
+   Start at  19:18:35
+   Duration  10.20s (transform 9.09s, setup 0ms, collect 31.90s, tests 818ms, environment 21ms, prepare 23.11s)

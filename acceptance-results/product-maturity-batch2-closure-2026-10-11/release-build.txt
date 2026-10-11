@@ -1,0 +1,62 @@
+
+added 218 packages, and audited 219 packages in 27s
+
+37 packages are looking for funding
+  run `npm fund` for details
+
+11 vulnerabilities (3 moderate, 6 high, 2 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+Run `npm audit` for details.
+
+> server-panel-v8-react@8.9.0 typecheck
+> tsc -b --pretty false
+
+vite v6.4.3 building for production...
+transforming...
+✓ 2149 modules transformed.
+rendering chunks...
+computing gzip size...
+../web/static/react/index.html                                   0.47 kB │ gzip:   0.31 kB
+../web/static/react/assets/index2.css                            4.59 kB │ gzip:   1.72 kB
+../web/static/react/assets/index.css                            44.47 kB │ gzip:   8.86 kB
+../web/static/react/assets/chunks/network.js                     0.18 kB │ gzip:   0.15 kB
+../web/static/react/assets/chunks/request-id.js                  0.45 kB │ gzip:   0.31 kB
+../web/static/react/assets/chunks/addon-fit.js                   1.75 kB │ gzip:   0.79 kB
+../web/static/react/assets/chunks/terminal-page.js              10.12 kB │ gzip:   4.29 kB
+../web/static/react/assets/chunks/software-management-page.js   11.04 kB │ gzip:   3.64 kB
+../web/static/react/assets/chunks/compose-page.js               12.66 kB │ gzip:   4.20 kB
+../web/static/react/assets/chunks/database-management-page.js   13.40 kB │ gzip:   3.73 kB
+../web/static/react/assets/chunks/docker-page.js                19.32 kB │ gzip:   5.35 kB
+../web/static/react/assets/chunks/backup-center-page.js         28.46 kB │ gzip:   8.76 kB
+../web/static/react/assets/chunks/vmlab-page.js                 30.25 kB │ gzip:   7.46 kB
+../web/static/react/assets/chunks/operations-pages.js           31.57 kB │ gzip:   7.54 kB
+../web/static/react/assets/chunks/ai-assistant-page.js          35.91 kB │ gzip:  11.39 kB
+../web/static/react/assets/chunks/file-manager-page.js          39.10 kB │ gzip:  13.27 kB
+../web/static/react/assets/chunks/remote-desktop-page.js       200.80 kB │ gzip:  59.97 kB
+../web/static/react/assets/chunks/xterm.js                     289.20 kB │ gzip:  71.90 kB
+../web/static/react/assets/index.js                            867.12 kB │ gzip: 251.66 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 24.50s
+contract gate: PASS e0826ad9b731b126966382ad6ddafc8c3d281d5b5bf932a66e16cd464702a701
+ok  	github.com/dapenginfo/server-panel-v4/internal/postgres	0.171s
+server-panel: OK
+server-panel-agent: OK
+server-panel-docker-broker: OK
+server-panel-vm-executor: OK
+server-panel-migrate: OK
+server-panel-admin: OK
+server-panelctl: OK
+release gate: PASS
+release package created: D:\1\qoder-v1.1-no-captcha-20261005\build\release-v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1.tar.gz (69576738 bytes; sha256=7f4e2621163ffc3cf1517198df08b12dc99fee269b3d663762427764190de5ef)
+release built at /d/1/qoder-v1.1-no-captcha-20261005/build/release-v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1
+release package at /d/1/qoder-v1.1-no-captcha-20261005/build/release-v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1.tar.gz

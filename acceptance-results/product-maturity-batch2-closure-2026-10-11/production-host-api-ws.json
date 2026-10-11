@@ -1,0 +1,768 @@
+{
+  "environment": "PRODUCTION_REAL_API_WS",
+  "time": "2026-10-11T09:14:53.879052+00:00",
+  "expectedPanelCommit": "ad66ad2a3fb4772ea2e987bbcb7b53b35d98212e",
+  "checks": [
+    {
+      "name": "authenticated runtime identity and formal administrator account",
+      "result": "PASS_REAL"
+    },
+    {
+      "name": "default enabled create",
+      "result": "PASS_REAL",
+      "hostId": "host-a61e93ea-997c-468e-aee5-73dae08d109a",
+      "enabled": true
+    },
+    {
+      "name": "explicit disabled create and metadata readback",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd",
+      "enabled": false
+    },
+    {
+      "name": "omitted edit retains disabled; administrator list/detail can manage",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd"
+    },
+    {
+      "name": "disabled business/WS denial admin",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd",
+      "statuses": {
+        "/workspace": 403,
+        "/capabilities": 403,
+        "/files/download?path=/tmp/closure-fixture": 403,
+        "/docker": 403,
+        "/monitor/current": 403
+      }
+    },
+    {
+      "name": "disabled business/WS denial assigned",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd",
+      "statuses": {
+        "/workspace": 403,
+        "/capabilities": 403,
+        "/files/download?path=/tmp/closure-fixture": 403,
+        "/docker": 403,
+        "/monitor/current": 403
+      }
+    },
+    {
+      "name": "disabled business/WS denial unassigned",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd",
+      "statuses": {
+        "/workspace": 403,
+        "/capabilities": 403,
+        "/files/download?path=/tmp/closure-fixture": 403,
+        "/docker": 403,
+        "/monitor/current": 403
+      }
+    },
+    {
+      "name": "re-enable restores only assigned access; grant revocation denies existing session new requests",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd"
+    },
+    {
+      "name": "omitted edit retains enabled state",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd"
+    },
+    {
+      "name": "enabled to disabled then restored; cached member session obeys current state",
+      "result": "PASS_REAL",
+      "hostId": "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd"
+    },
+    {
+      "name": "minimal existing Agent Tunnel actual terminal identity",
+      "result": "PASS_REAL",
+      "hostId": "tBOEKJ9XliK6hkfrdfccwO5d9PIpnahRbE_O1zn9Z9E",
+      "sessionId": "SkS4H15A577ou8VcGba-3CLsKhDd_IbV",
+      "transport": "Agent Tunnel",
+      "transportEvidence": "agent mode plus authenticated current-user/host observer during this actual session",
+      "hostname": "web01-64.125",
+      "connection": {
+        "activeSessions": 1,
+        "address": "106.42.163.104",
+        "checkedAt": "2026-10-11T09:15:11.70584312Z",
+        "enabled": true,
+        "heartbeatStatus": "online",
+        "lastHeartbeat": "2026-10-11T09:14:53.206692Z",
+        "mode": "agent",
+        "relayConfigured": true,
+        "sessionScope": "current-user",
+        "sshPort": 22,
+        "status": "online",
+        "tunnelStatus": "AUTHENTICATED"
+      }
+    }
+  ],
+  "cleanup": {
+    "ownedRecordsAbsent": true,
+    "activeSessionsZero": true,
+    "accountDisabled": true,
+    "sessionRevoked": true
+  },
+  "visual": "NOT_VERIFIED; browser binding timeout",
+  "testScriptSha256": "e42da0d21cbb11a7b30bd94b6486a972567090ec5393cab5ceb0baf79df5e94b",
+  "runtime": {
+    "agentEndpoint": "ws://111.230.247.203:8080/agent/v8/tunnel",
+    "agentProtocolVersion": "v8",
+    "apiBasePath": "/api/v8",
+    "apiContractHash": "e0826ad9b731b126966382ad6ddafc8c3d281d5b5bf932a66e16cd464702a701",
+    "apiVersionHash": "9610288cbf73c3f3e658e83e354089b1443992d021ec23d13cfbde58b7e3bd71",
+    "buildTime": "2026-10-11T16:37:12+08:00",
+    "commit": "ad66ad2a3fb4772ea2e987bbcb7b53b35d98212e",
+    "featureManifest": {
+      "ai": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated"
+      },
+      "aiAppAssistant": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "host-access"
+      },
+      "aiHealthInspector": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "host-access",
+        "capability": "monitoring",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "aiIncidentAnalysis": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "host-access",
+        "capability": "monitoring",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "aiKnowledge": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "authenticated"
+      },
+      "aiMultiHost": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "host-access"
+      },
+      "appLifecycle": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "host-access",
+        "capability": "docker"
+      },
+      "appMarketplace": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "apps": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated"
+      },
+      "automation": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated"
+      },
+      "backup": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated"
+      },
+      "backupPolicies": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "admin"
+      },
+      "batchOperations": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "host-access"
+      },
+      "compose": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "docker",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "cron": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "cron",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "database": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "database",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "diagnostics": {
+        "enabled": true,
+        "version": "7.2",
+        "permission": "admin"
+      },
+      "docker": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "docker",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "files": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "files",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "globalSearch": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "hostGroups": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "hostSSE": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "mcpConnectors": {
+        "enabled": true,
+        "version": "7.5",
+        "permission": "authenticated",
+        "capability": "mcp.tools"
+      },
+      "monitoring": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "monitoring",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "multiHost": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "network": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "network",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "notifications": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "pluginContract": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "pluginFramework": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "authenticated"
+      },
+      "pluginMarketplace": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "admin"
+      },
+      "plugins": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated"
+      },
+      "processes": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "processes",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "quickActions": {
+        "enabled": true,
+        "version": "7.4",
+        "permission": "authenticated"
+      },
+      "runtimeConsistency": {
+        "enabled": true,
+        "version": "7.3",
+        "permission": "authenticated"
+      },
+      "services": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "services",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "settings": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "admin"
+      },
+      "software": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "software",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "terminal": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "terminal",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "transfer": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "authenticated",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      },
+      "updates": {
+        "enabled": true,
+        "version": "7.2",
+        "permission": "admin"
+      },
+      "users": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "admin"
+      },
+      "website": {
+        "enabled": true,
+        "version": "7.1",
+        "permission": "host-access",
+        "capability": "website",
+        "accessMode": [
+          "agent",
+          "direct"
+        ]
+      }
+    },
+    "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+    "frontendHash": "73f3e5436e3ee1ae0d7410713d08290a6792255f236cad62c40ba7035812e2f8",
+    "manifest": {
+      "agentEndpoint": "ws://111.230.247.203:8080/agent/v8/tunnel",
+      "agentProtocolVersion": "v8",
+      "apiBasePath": "/api/v8",
+      "apiContractHash": "e0826ad9b731b126966382ad6ddafc8c3d281d5b5bf932a66e16cd464702a701",
+      "apiVersionHash": "9610288cbf73c3f3e658e83e354089b1443992d021ec23d13cfbde58b7e3bd71",
+      "buildTime": "2026-10-11T16:37:12+08:00",
+      "commit": "ad66ad2a3fb4772ea2e987bbcb7b53b35d98212e",
+      "featureManifest": {
+        "ai": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated"
+        },
+        "aiAppAssistant": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "host-access"
+        },
+        "aiHealthInspector": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "host-access",
+          "capability": "monitoring",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "aiIncidentAnalysis": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "host-access",
+          "capability": "monitoring",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "aiKnowledge": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "authenticated"
+        },
+        "aiMultiHost": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "host-access"
+        },
+        "appLifecycle": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "host-access",
+          "capability": "docker"
+        },
+        "appMarketplace": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "apps": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated"
+        },
+        "automation": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated"
+        },
+        "backup": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated"
+        },
+        "backupPolicies": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "admin"
+        },
+        "batchOperations": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "host-access"
+        },
+        "compose": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "docker",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "cron": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "cron",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "database": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "database",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "diagnostics": {
+          "enabled": true,
+          "version": "7.2",
+          "permission": "admin"
+        },
+        "docker": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "docker",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "files": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "files",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "globalSearch": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "hostGroups": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "hostSSE": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "mcpConnectors": {
+          "enabled": true,
+          "version": "7.5",
+          "permission": "authenticated",
+          "capability": "mcp.tools"
+        },
+        "monitoring": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "monitoring",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "multiHost": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "network": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "network",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "notifications": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "pluginContract": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "pluginFramework": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "authenticated"
+        },
+        "pluginMarketplace": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "admin"
+        },
+        "plugins": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated"
+        },
+        "processes": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "processes",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "quickActions": {
+          "enabled": true,
+          "version": "7.4",
+          "permission": "authenticated"
+        },
+        "runtimeConsistency": {
+          "enabled": true,
+          "version": "7.3",
+          "permission": "authenticated"
+        },
+        "services": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "services",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "settings": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "admin"
+        },
+        "software": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "software",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "terminal": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "terminal",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "transfer": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "authenticated",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        },
+        "updates": {
+          "enabled": true,
+          "version": "7.2",
+          "permission": "admin"
+        },
+        "users": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "admin"
+        },
+        "website": {
+          "enabled": true,
+          "version": "7.1",
+          "permission": "host-access",
+          "capability": "website",
+          "accessMode": [
+            "agent",
+            "direct"
+          ]
+        }
+      },
+      "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+      "frontendHash": "73f3e5436e3ee1ae0d7410713d08290a6792255f236cad62c40ba7035812e2f8",
+      "frontendVersion": "v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1",
+      "mcpContractHash": "157fea2abced7910f0de4119ee4e4e96979de9683ca68cc8277b6eec827c01c5",
+      "panelBaseURL": "http://111.230.247.203:8080",
+      "panelScheme": "http",
+      "pluginHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+      "providerCapabilityHash": "44ec8d60ebaddec8860c7efd7c8a56a449e51ede9da94f34ebe029200603cc8e",
+      "schemaHash": "e7bc571092085cad00be054c96f932a601ab54d8d5bb385e3e4563109273661a",
+      "schemaVersion": 27,
+      "v8ContractHash": "2394fe799918f1cdc2b778c0b1bed16f3359dc871c8ae80cd6f91ffc9a16aa2b",
+      "version": "v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1",
+      "websocketScheme": "ws"
+    },
+    "mcpContractHash": "157fea2abced7910f0de4119ee4e4e96979de9683ca68cc8277b6eec827c01c5",
+    "panelBaseURL": "http://111.230.247.203:8080",
+    "panelScheme": "http",
+    "pluginHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+    "providerCapabilityHash": "44ec8d60ebaddec8860c7efd7c8a56a449e51ede9da94f34ebe029200603cc8e",
+    "runtime": {
+      "serverVersion": "v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1",
+      "buildCommit": "ad66ad2a3fb4772ea2e987bbcb7b53b35d98212e",
+      "buildTime": "2026-10-11T16:37:12+08:00",
+      "apiVersion": "v8",
+      "apiContractVersion": "v8",
+      "apiContractHash": "e0826ad9b731b126966382ad6ddafc8c3d281d5b5bf932a66e16cd464702a701",
+      "frontendVersion": "v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1",
+      "frontendHash": "73f3e5436e3ee1ae0d7410713d08290a6792255f236cad62c40ba7035812e2f8",
+      "featureManifestHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+      "mcpContractHash": "157fea2abced7910f0de4119ee4e4e96979de9683ca68cc8277b6eec827c01c5",
+      "providerCapabilityHash": "44ec8d60ebaddec8860c7efd7c8a56a449e51ede9da94f34ebe029200603cc8e",
+      "apiVersionHash": "9610288cbf73c3f3e658e83e354089b1443992d021ec23d13cfbde58b7e3bd71",
+      "schemaHash": "e7bc571092085cad00be054c96f932a601ab54d8d5bb385e3e4563109273661a",
+      "pluginHash": "2f8c0c6eb713aae866821a59ce26e3b38307d96e9f15274595c2010d00ca9008",
+      "v8ContractHash": "2394fe799918f1cdc2b778c0b1bed16f3359dc871c8ae80cd6f91ffc9a16aa2b",
+      "databaseSchemaVersion": 27,
+      "agentProtocolVersion": "v8",
+      "minAgentVersion": "7.0.1",
+      "deployedAt": "2026-10-11T16:37:12+08:00",
+      "panelScheme": "http",
+      "panelBaseURL": "http://111.230.247.203:8080",
+      "apiBasePath": "/api/v8",
+      "websocketScheme": "ws",
+      "agentEndpoint": "ws://111.230.247.203:8080/agent/v8/tunnel"
+    },
+    "schemaHash": "e7bc571092085cad00be054c96f932a601ab54d8d5bb385e3e4563109273661a",
+    "schemaVersion": 27,
+    "success": true,
+    "v8ContractHash": "2394fe799918f1cdc2b778c0b1bed16f3359dc871c8ae80cd6f91ffc9a16aa2b",
+    "version": "v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1",
+    "websocketScheme": "ws"
+  },
+  "ownedResources": {
+    "hosts": [
+      "host-a61e93ea-997c-468e-aee5-73dae08d109a",
+      "host-cf4faa85-deaa-4c17-8cc6-f7ad90dbe0bd"
+    ],
+    "users": [
+      "user:9Y1PMEotV_lpagLdWNKMP25HtFY8rWqY5Qv7tsrtECY",
+      "user:qzSGhl-U3fFey0FZDkOyMHkncZaK3V_DSDLWKwbN4CM"
+    ],
+    "credential": "credential-26fedcc5-ee09-4b96-8fe4-6249fbe7b15b"
+  },
+  "result": "PASS_REAL_SCOPED_CASES"
+}

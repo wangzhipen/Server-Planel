@@ -1,0 +1,123 @@
+{
+  "environment": "LOCAL_FIXTURE: real HostsPage and WorkbenchLayout; intercepted APIs",
+  "checks": [
+    {
+      "name": "filter disabled, show metadata, business buttons disabled",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "state confirmation, busy duplicate protection, failure retains state and retry",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "explicit disabled create; failure preserves input; single request while busy; persisted readback",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "edit preserves disabled option and keyboard focus",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "local state filter first rendered frame measurement",
+      "result": "PASS_LOCAL"
+    }
+  ],
+  "writes": [
+    {
+      "method": "PATCH",
+      "id": "fixture-b",
+      "input": {
+        "id": "fixture-b",
+        "name": "beta",
+        "address": "192.0.2.2",
+        "connectionMode": "agent",
+        "enabled": true,
+        "credentialId": ""
+      }
+    },
+    {
+      "method": "PATCH",
+      "id": "fixture-b",
+      "input": {
+        "id": "fixture-b",
+        "name": "beta",
+        "address": "192.0.2.2",
+        "connectionMode": "agent",
+        "enabled": true,
+        "credentialId": ""
+      }
+    },
+    {
+      "method": "POST",
+      "input": {
+        "name": "owned disabled",
+        "address": "192.0.2.244",
+        "connectionMode": "agent",
+        "os": "",
+        "environment": "",
+        "monitorType": "",
+        "sshPort": 22,
+        "rdpPort": 3389,
+        "credentialId": "",
+        "enabled": false
+      }
+    },
+    {
+      "method": "POST",
+      "input": {
+        "name": "owned disabled",
+        "address": "192.0.2.244",
+        "connectionMode": "agent",
+        "os": "",
+        "environment": "",
+        "monitorType": "",
+        "sshPort": 22,
+        "rdpPort": 3389,
+        "credentialId": "",
+        "enabled": false
+      }
+    },
+    {
+      "method": "PATCH",
+      "id": "created-fixture",
+      "input": {
+        "name": "edited disabled",
+        "address": "192.0.2.244",
+        "connectionMode": "agent",
+        "os": "",
+        "environment": "",
+        "monitorType": "",
+        "sshPort": 22,
+        "rdpPort": 3389,
+        "credentialId": "",
+        "enabled": false
+      }
+    }
+  ],
+  "measurements": [
+    {
+      "name": "LOCAL filter to next frame; includes automation overhead",
+      "ms": 31.1
+    },
+    {
+      "name": "LOCAL filter to next frame; includes automation overhead",
+      "ms": 32.7
+    },
+    {
+      "name": "LOCAL filter to next frame; includes automation overhead",
+      "ms": 29.8
+    },
+    {
+      "name": "LOCAL filter to next frame; includes automation overhead",
+      "ms": 30.5
+    },
+    {
+      "name": "LOCAL filter to next frame; includes automation overhead",
+      "ms": 30.9
+    }
+  ],
+  "errors": [],
+  "sourceCommit": "ad66ad2a3fb4772ea2e987bbcb7b53b35d98212e",
+  "testScriptSha256": "86849bb2a9fae0bf886e8ac9250a72aab006a1dfa3d0a6850c0703be67aecaf6",
+  "result": "PASS_LOCAL"
+}

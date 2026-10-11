@@ -1,0 +1,2 @@
+ok  	github.com/dapenginfo/server-panel-v4/internal/hosts	3.265s [no tests to run]
+ok  	github.com/dapenginfo/server-panel-v4/internal/web	6.248s

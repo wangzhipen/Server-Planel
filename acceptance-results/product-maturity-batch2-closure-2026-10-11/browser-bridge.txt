@@ -1,0 +1,6 @@
+2026-10-11; Codex IAB; same approved production origin
+getState: success 1.829s; actual production login tab listed.
+getTab(tab 1, browser 2): js execution timed out; kernel reset; 15.127s.
+No subsequent production browser attempt; no alternate browser/address/CDP.
+Production visual interaction: NOT VERIFIED.
+Local Playwright screenshots use localhost intercepted fixtures only.

@@ -1,0 +1,5 @@
+ok  	github.com/dapenginfo/server-panel-v4/internal/hosts	(cached)
+ok  	github.com/dapenginfo/server-panel-v4/internal/service/host	(cached)
+ok  	github.com/dapenginfo/server-panel-v4/internal/repository/host	(cached)
+ok  	github.com/dapenginfo/server-panel-v4/internal/api	(cached)
+ok  	github.com/dapenginfo/server-panel-v4/cmd/contractgen	4.577s

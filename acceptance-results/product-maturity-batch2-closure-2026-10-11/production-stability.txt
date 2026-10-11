@@ -1,0 +1,8 @@
+active
+MainPID=2727144
+NRestarts=0
+ActiveEnterTimestamp=Sun 2026-10-11 17:14:24 CST
+/opt/server-panel/releases/v1.1.0-maturity-batch2-closure-ad66ad2-prod-rc1
+b207fe99c0d822d9b8d72899074748fe6cbc646a8b2bf42060461dfb572861c8  /proc/2727144/exe
+health 200 {"checks": {"database": true, "mcp": true}, "status": "ok"}
+ready 200 {"checks": {"agent": true, "agent_protocol": true, "ai": true, "auth_session": true, "backend_version": true, "backup": true, "contract_hash": true, "database": true, "feature_manifest": true, "frontend_manifest": true, "frontend_version": true, "mcp": true, "monitoring": true, "provider_capability_contract": true, "remote_desktop": true, "schema_compatible": true, "transfer": true}, "status": "ready"}
