@@ -290,7 +290,10 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 			// capabilities required by this exact image-scoped profile.
 			service["cap_add"] = []any{"CHOWN", "SETGID", "SETUID"}
 		}
-		service["security_opt"] = []any{"no-new-privileges:true"}
+		// Use the Engine spelling supported by both older and current daemons.
+		// Adding :true is rejected by Docker 1.13 even though the restriction
+		// itself is available; keep it enforced rather than dropping the option.
+		service["security_opt"] = []any{"no-new-privileges"}
 		service["pids_limit"] = 128
 		if _, ok := service["read_only"]; !ok {
 			service["read_only"] = true

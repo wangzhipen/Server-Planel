@@ -36,6 +36,28 @@ func TestProjectsDoNotRequireAcceptanceNamesAndRemainUserScoped(t *testing.T) {
 		}
 	}
 }
+
+func TestManagedProjectKeepsPortableNoNewPrivileges(t *testing.T) {
+	name, _ := ProjectRuntimeName("u1", "safe-project")
+	canonical, err := CanonicalizeProject([]byte(`services:
+  web: {image: "busybox:1.36", cpus: 0.1, mem_limit: 64m}
+`), name, "/managed/"+name, DefaultProjectPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(canonical, &result); err != nil {
+		t.Fatal(err)
+	}
+	service := result["services"].(map[string]any)["web"].(map[string]any)
+	options := service["security_opt"].([]any)
+	if len(options) != 1 || options[0] != "no-new-privileges" {
+		t.Fatalf("managed projects must retain the portable privilege restriction: %v", options)
+	}
+	if service["cap_drop"].([]any)[0] != "ALL" || service["read_only"] != true {
+		t.Fatal("portable spelling must not weaken container confinement")
+	}
+}
 func TestPolicyRejectsMalformedTrailingContentAndUnsafeLimits(t *testing.T) {
 	for _, raw := range []string{`{"images":["busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":500,"memoryMiB":256} extra`, `{"images":["bad"],"portMin":1,"portMax":60000,"cpuMilli":500,"memoryMiB":256}`} {
 		if _, err := DecodeProjectPolicy(raw); err == nil {
