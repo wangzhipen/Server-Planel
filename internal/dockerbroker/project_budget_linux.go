@@ -86,8 +86,8 @@ func (h *handler) requireProjectBudget(ctx context.Context, content []byte, name
 		if len(fields) != 3 {
 			return ErrDenied
 		}
-		cpu, e1 := strconv.ParseInt(fields[0], 10, 64)
-		mem, e2 := strconv.ParseInt(fields[1], 10, 64)
+		cpu, e1 := parseDockerResourceInteger(fields[0])
+		mem, e2 := parseDockerResourceInteger(fields[1])
 		if e1 != nil || e2 != nil || cpu <= 0 || mem <= 0 {
 			return ErrDenied
 		}
