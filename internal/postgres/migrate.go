@@ -250,6 +250,12 @@ func MigrateSQLite(ctx context.Context, source *sql.DB, pool *pgxpool.Pool, sour
 		return report, err
 	}
 	report.Committed = true
+	// Copying explicit numeric ids does not advance serial generators.
+	if _, repairErr := RepairImportedSequences(ctx, pool, CoreTableOrder); repairErr != nil {
+		report.Error = "data import committed but serial generators need maintenance: " + repairErr.Error()
+		report.FinishedAt = time.Now().UTC()
+		return report, errors.New(report.Error)
+	}
 	report.SourceMutated = false
 	report.FinishedAt = time.Now().UTC()
 	return report, nil

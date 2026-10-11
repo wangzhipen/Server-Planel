@@ -36,7 +36,11 @@ func main() {
 	pgDumpBin := flag.String("pg-dump", "", "pg_dump executable used for --backup-output")
 	pgRestoreBin := flag.String("pg-restore", "", "pg_restore executable used for --restore-input")
 	psqlBin := flag.String("psql", "", "psql executable used for transactional --restore-input")
+	repairSequences := flag.String("repair-sequences", "", "explicit comma-separated owned tables; repair serial generators without applying schema")
 	flag.Parse()
+	if strings.TrimSpace(*repairSequences) != "" && (strings.TrimSpace(*backupOutput) != "" || strings.TrimSpace(*restoreInput) != "" || strings.TrimSpace(*source) != "" || strings.TrimSpace(*bootstrapEnv) != "") {
+		fatal(errors.New("serial maintenance cannot be combined with restore, backup, import or bootstrap"))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if strings.TrimSpace(*bootstrapEnv) != "" {
@@ -87,6 +91,29 @@ func main() {
 			fatal(err)
 		}
 		fmt.Println("PostgreSQL backup restored successfully")
+		return
+	}
+	if strings.TrimSpace(*repairSequences) != "" {
+		if strings.TrimSpace(*source) != "" || strings.TrimSpace(*bootstrapEnv) != "" {
+			fatal(errors.New("sequence repair cannot import or bootstrap data"))
+		}
+		pool, err := postgres.NewPool(ctx, dsn, postgres.PoolOptions{AllowSuperuser: true, AllowRemote: true, MaxConns: 1, MinConns: 1})
+		if err != nil {
+			fatal(err)
+		}
+		defer pool.Close()
+		tables := strings.Split(*repairSequences, ",")
+		for i := range tables {
+			tables[i] = strings.TrimSpace(tables[i])
+		}
+		changes, err := postgres.RepairImportedSequences(ctx, pool, tables)
+		if err != nil {
+			fatal(err)
+		}
+		result := map[string]any{"mode": "serial-generator-maintenance", "changes": changes}
+		writeReport(*reportPath, result)
+		body, _ := json.Marshal(result)
+		fmt.Println(string(body))
 		return
 	}
 	*schema = postgres.NormalizeSchemaPath(*schema)
