@@ -47,6 +47,10 @@ func (s *postgresStore) List(ctx context.Context, filter Filter) ([]Event, error
 	addFilter("host_id", filter.HostID)
 	addFilter("action", filter.Action)
 	addFilter("outcome", filter.Outcome)
+	if filter.ExcludeAction != "" {
+		args = append(args, filter.ExcludeAction)
+		query += " AND action<>$" + strconv.Itoa(len(args))
+	}
 	args = append(args, filter.Limit, filter.Offset)
 	query += " ORDER BY created_at DESC LIMIT $" + strconv.Itoa(len(args)-1) + " OFFSET $" + strconv.Itoa(len(args))
 	rows, err := s.database.QueryContext(ctx, query, args...)

@@ -20,6 +20,10 @@ var ErrUserNotFound = errors.New("user not found")
 // ErrUnavailable is returned when the store does not support user management.
 var ErrUnavailable = errors.New("user management unavailable")
 
+// ErrInvalidUserInput marks caller mistakes (missing fields, unknown role) so
+// handlers can answer 400 with the reason instead of a generic 500.
+var ErrInvalidUserInput = errors.New("invalid user input")
+
 // ManagedUser is the browser-safe user projection: no password material.
 type ManagedUser struct {
 	ID          string `json:"id"`

@@ -143,7 +143,9 @@ function pageFor(
     return <NotificationsPage onNavigate={onNavigate} />;
   if (route === "docker") return <DockerPage />;
   if (route === "compose") return <ComposePage />;
-  if (route === "ai") return <AIAssistantPage mode="page" />;
+  // Inside the workbench the AI tab hosts the full conversation view; the
+  // "page" mode only renders a floating launcher and left the tab empty.
+  if (route === "ai") return <div className="mx-auto h-full min-h-[520px] w-full max-w-4xl overflow-hidden rounded-xl border bg-card shadow-elev2"><AIAssistantPage mode="docked" initialContext="ai" initialSource={pathname} /></div>;
   if (route === "desktop") return <RemoteDesktopPage />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;
@@ -346,7 +348,9 @@ function AppContent() {
     const relative = appRelativePath(path).split("?", 1)[0] || "/";
     const match = relative.match(/^\/hosts\/([^/]+)(?:\/([^/]+))?\/?$/);
     const module = match?.[2] || "overview";
-    const routeKey = module === "overview" ? "hosts" : module === "monitoring" ? "monitor" : module === "remote-desktop" ? "desktop" : (module as RouteKey);
+    // Only host workspace paths carry a module segment; global pages (users,
+    // apps, VM lab, ...) must keep their own route title instead of "Hosts".
+    const routeKey = !match ? tabRoute : module === "overview" ? "hosts" : module === "monitoring" ? "monitor" : module === "remote-desktop" ? "desktop" : (module as RouteKey);
     const tabMetadata = routeMetadata(APP_ROUTES.find((item) => item.key === routeKey) || APP_ROUTES[0], path);
     const hostId = match?.[1] ? decodeURIComponent(match[1]) : hostIdFromPath(path);
     const content = match ? (

@@ -481,8 +481,14 @@ export function FileManagerPage({
     const next = new WebSocket(wsURL(v8FileURL(host.hostId, host.mode)));
     const generation = ++socketGenerationRef.current;
     socketRef.current = next;
+    // The server drops a file session after 90s without inbound frames; keep
+    // idle sessions (e.g. while a file is open in the editor) alive.
+    let keepalive: number | undefined;
     next.onopen = () => {
       if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
+      keepalive = window.setInterval(() => {
+        if (next.readyState === WebSocket.OPEN) next.send(JSON.stringify({ type: "ping" }));
+      }, 30_000);
       setSocket(next);
       setConnecting(false);
       setFileCapabilities({});
@@ -504,6 +510,7 @@ export function FileManagerPage({
       }).catch(recordError);
     };
     next.onclose = () => {
+      window.clearInterval(keepalive);
       if (generation !== socketGenerationRef.current || socketRef.current !== next) return;
       rejectPendingFileRequests(new Error(t("core.sessionFailed")));
       setSocket(null); setConnecting(false);

@@ -34,7 +34,10 @@ type Event struct {
 
 type Filter struct {
 	UserID, HostID, Action, Outcome string
-	Limit, Offset                   int
+	// ExcludeAction hides one high-volume action (e.g. per-request gateway
+	// audit rows) so operator-facing views are not drowned out.
+	ExcludeAction string
+	Limit, Offset int
 }
 
 type Store interface {
@@ -198,6 +201,10 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 	if filter.Outcome != "" {
 		query += " AND outcome=?"
 		args = append(args, filter.Outcome)
+	}
+	if filter.ExcludeAction != "" {
+		query += " AND action<>?"
+		args = append(args, filter.ExcludeAction)
 	}
 	query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
 	args = append(args, filter.Limit, filter.Offset)

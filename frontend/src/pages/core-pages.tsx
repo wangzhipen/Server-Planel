@@ -26,6 +26,7 @@ import {
   Network,
   PackageCheck,
   RefreshCw,
+  Search,
   Server,
   Settings2,
   TerminalSquare,
@@ -2300,18 +2301,38 @@ export function TasksPage() {
 
 export function AuditPage() {
   const { t } = useI18n();
-  const audit = useV8Query(() => v8Api.listAudit(), []);
-  const events = responseItems(audit.data, "events");
+  // Every API call is audited as "api.v8.request"; hide that stream by default
+  // so operator actions (logins, file, service, host changes) stay visible.
+  const [showRequests, setShowRequests] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const audit = useV8Query(
+    () => v8Api.listAudit({ query: showRequests ? "?limit=200" : "?limit=200&excludeAction=api.v8.request" }),
+    [showRequests],
+  );
+  const needle = keyword.trim().toLowerCase();
+  const events = responseItems(audit.data, "events").filter((item) =>
+    !needle || [item.username, item.userId, item.action, item.target, item.message, item.hostId].some((value) => String(value || "").toLowerCase().includes(needle)),
+  );
   return (
     <div className="space-y-6">
       <PageHeader
         title={t("nav.audit.label")}
         description={t("nav.audit.description")}
         actions={
-          <Button variant="outline" onClick={audit.reload}>
-            <RefreshCw className="h-4 w-4" />
-            {t("common.refresh")}
-          </Button>
+          <>
+            <label className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <input value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="筛选用户、操作或目标" aria-label="筛选审计记录" className="h-9 w-56 rounded-lg border bg-background pl-8 pr-2 text-sm" />
+            </label>
+            <label className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground">
+              <input type="checkbox" checked={showRequests} onChange={(event) => setShowRequests(event.target.checked)} />
+              显示接口请求日志
+            </label>
+            <Button variant="outline" onClick={audit.reload}>
+              <RefreshCw className="h-4 w-4" />
+              {t("common.refresh")}
+            </Button>
+          </>
         }
       />
       <Card>
@@ -2329,28 +2350,35 @@ export function AuditPage() {
                   <TableHead>{t("core.createdAt")}</TableHead>
                   <TableHead>{t("core.user")}</TableHead>
                   <TableHead>{t("core.actions")}</TableHead>
+                  <TableHead>目标</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
                   <TableHead>{t("core.serverResponse")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {events.map((item, index) => (
-                  <TableRow key={String(item.id || index)}>
-                    <TableCell>
-                      {stringValue(item.createdAt || item.time)}
-                    </TableCell>
-                    <TableCell>
-                      {stringValue(item.userId || item.username)}
-                    </TableCell>
-                    <TableCell>{stringValue(item.action)}</TableCell>
-                    <TableCell>
-                      {statusLabel(stringValue(item.outcome || item.status), t)}
-                    </TableCell>
-                    <TableCell className="max-w-md truncate">
-                      {stringValue(item.message)}
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {events.map((item, index) => {
+                  const outcome = stringValue(item.outcome || item.status).toLowerCase();
+                  return (
+                    <TableRow key={String(item.id || index)}>
+                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
+                        {formatTimestamp(item.createdAt || item.time)}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">
+                        {stringValue(item.username || item.userId)}
+                      </TableCell>
+                      <TableCell><code className="rounded bg-muted px-1.5 py-0.5 text-xs">{stringValue(item.action)}</code></TableCell>
+                      <TableCell className="max-w-[16rem] truncate text-muted-foreground" title={stringValue(item.target)}>{stringValue(item.target)}</TableCell>
+                      <TableCell>
+                        <Badge variant={outcome === "success" ? "success" : outcome === "failed" || outcome === "denied" ? "danger" : "secondary"}>
+                          {statusLabel(outcome, t)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="max-w-md truncate" title={stringValue(item.message)}>
+                        {stringValue(item.message)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           )}

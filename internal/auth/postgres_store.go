@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"time"
 
 	"golang.org/x/crypto/scrypt"
@@ -117,10 +118,10 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 
 func (s *postgresStore) createUserManaged(ctx context.Context, username, password, role string) (ManagedUser, error) {
 	if username == "" || password == "" {
-		return ManagedUser{}, errors.New("username and password are required")
+		return ManagedUser{}, fmt.Errorf("%w: username and password are required", ErrInvalidUserInput)
 	}
 	if role != "admin" && role != "member" {
-		return ManagedUser{}, errors.New("role must be admin or member")
+		return ManagedUser{}, fmt.Errorf("%w: role must be admin or member", ErrInvalidUserInput)
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {
@@ -151,7 +152,7 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 	newRole, newStatus := current.Role, current.Status
 	if role != "" {
 		if role != "admin" && role != "member" {
-			return ManagedUser{}, errors.New("role must be admin or member")
+			return ManagedUser{}, fmt.Errorf("%w: role must be admin or member", ErrInvalidUserInput)
 		}
 		newRole = role
 	}
@@ -176,7 +177,7 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 
 func (s *postgresStore) setPassword(ctx context.Context, id, password string) error {
 	if password == "" {
-		return errors.New("password is required")
+		return fmt.Errorf("%w: password is required", ErrInvalidUserInput)
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {
@@ -194,7 +195,7 @@ func (s *postgresStore) setPassword(ctx context.Context, id, password string) er
 
 func (s *postgresStore) resetAdminPassword(ctx context.Context, id, password, expiresAt string) (ManagedUser, error) {
 	if password == "" || expiresAt == "" {
-		return ManagedUser{}, errors.New("password and expiry are required")
+		return ManagedUser{}, fmt.Errorf("%w: password and expiry are required", ErrInvalidUserInput)
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {

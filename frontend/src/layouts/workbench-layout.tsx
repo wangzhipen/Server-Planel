@@ -257,7 +257,10 @@ export function WorkbenchLayout({
     ? "unavailable"
     : activeHost ? hostStatus(activeHost, activeWorkspace.data) : "unknown";
   const activeTab = tabs.find((tab) => tab.path === activePath);
-  const activeLabel = activeHost ? `${activeHost.name || activeHost.address} · ${activeTab?.title || title}` : title;
+  // The tree keeps the last selected host, but only host-scoped pages are about
+  // that host; global pages show their own title and description.
+  const hostScoped = Boolean(pathHostId(activePath));
+  const activeLabel = activeHost && hostScoped ? `${activeHost.name || activeHost.address} · ${activeTab?.title || title}` : title;
 
   useEffect(() => {
     try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed: true })); } catch { /* Layout preference storage is optional. */ }
@@ -318,7 +321,7 @@ export function WorkbenchLayout({
       </aside>
       {treeCollapsed && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={activeLabel} description={activeHost ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1 p-2 md:p-3">
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-elev2">

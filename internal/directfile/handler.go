@@ -218,6 +218,28 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	ws.SetReadLimit(maxMessageBytes)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+	// Without server pings an idle session (e.g. a file open in the editor)
+	// hit the read deadline after 90s and later operations failed with
+	// "not connected". Browsers answer protocol pings automatically.
+	stopHeartbeat := make(chan struct{})
+	defer close(stopHeartbeat)
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopHeartbeat:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(15*time.Second))
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
 	for {
 		kind, body, readErr := ws.ReadMessage()
 		if readErr != nil || kind != websocket.TextMessage {

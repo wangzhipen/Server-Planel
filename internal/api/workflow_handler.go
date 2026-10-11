@@ -276,7 +276,7 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 		}
 		return
 	}
-	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
+	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
 	if principal.Role != "admin" {
 		filter.UserID = principal.ID
 	}
@@ -575,6 +575,8 @@ func (h *WorkflowHandler) userError(c *gin.Context, err error) {
 		status, message = http.StatusConflict, "user already exists"
 	case errors.Is(err, auth.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "user management unavailable"
+	case errors.Is(err, auth.ErrInvalidUserInput):
+		status, message = http.StatusBadRequest, err.Error()
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})
 }
