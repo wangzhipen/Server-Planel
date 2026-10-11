@@ -202,6 +202,49 @@ func TestSourceAdaptersDriveCancelAndRetry(t *testing.T) {
 	}
 }
 
+func TestSoftwareRetryReservationBindsNewSourceBeforeExecution(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryStore()
+	service := NewService(store)
+	parent, err := service.Create(ctx, Task{UserID: "owner", Source: SourceSoftware, SourceID: "original-software-task", HostID: "host-1", Name: "install compose"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Transition(ctx, "owner", "admin", parent.ID, Failed, "download failed"); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	service.RetrySource = func(ctx context.Context, previous, reserved Task) (Task, error) {
+		calls++
+		if previous.SourceID != "original-software-task" || reserved.SourceID != reserved.ID || reserved.SourceID == previous.SourceID {
+			t.Fatalf("incorrect source binding: parent=%+v child=%+v", previous, reserved)
+		}
+		// Source creation mirrors this already durable child, as the real
+		// software adapter does. Cancellation must address the new source.
+		return service.Get(ctx, "owner", "admin", reserved.ID)
+	}
+	child, err := service.Retry(ctx, "owner", "admin", parent.ID)
+	if err != nil || child.SourceID != child.ID {
+		t.Fatalf("retry=%+v err=%v", child, err)
+	}
+	service.CancelSource = func(_ context.Context, item Task) (Task, error) {
+		if item.SourceID != child.ID {
+			t.Fatalf("cancel addressed old source: %+v", item)
+		}
+		return item, nil
+	}
+	if _, err = service.Cancel(ctx, "owner", "admin", child.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.Retry(ctx, "owner", "admin", parent.ID); err != nil || calls != 1 {
+		t.Fatalf("duplicate retry: calls=%d err=%v", calls, err)
+	}
+	unchanged, err := store.Get(ctx, parent.ID)
+	if err != nil || unchanged.Status != Failed || unchanged.SourceID != "original-software-task" {
+		t.Fatalf("parent changed: %+v err=%v", unchanged, err)
+	}
+}
+
 func TestRetrySourceFailureMarksReservationFailed(t *testing.T) {
 	store := newMemoryStore()
 	service := NewService(store)

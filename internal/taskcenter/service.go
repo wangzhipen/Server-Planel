@@ -683,6 +683,12 @@ func (s *Service) Retry(ctx context.Context, userID, role, id string) (Task, err
 	if prepareErr != nil {
 		return Task{}, prepareErr
 	}
+	// Software retries create the source task with the reserved child ID.
+	// Bind that identity before workers can mirror progress or cancellation;
+	// the parent remains the source of the retry parameters only.
+	if candidate.Source == SourceSoftware {
+		candidate.SourceID = candidate.ID
+	}
 	// Reserve the retry child before invoking any source executor. This is the
 	// idempotency boundary for transfers, software, Docker and operations: a
 	// second panel process observes the durable child and returns it without

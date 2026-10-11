@@ -392,7 +392,7 @@ func NewServer(services Services) *Server {
 		if len(composeRoots) == 0 {
 			composeRoots = append([]string(nil), dockerservice.DefaultComposeRoots...)
 		}
-		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: applicationFiles, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
+		runtime := deploymentruntime.NewService(services.Hosts, services.Plugins, store, deploymentruntime.AgentEnvironmentDetector{Agents: services.Agents, Docker: services.DockerController, Resources: applicationResourceProbe(services.Monitor, applicationFiles)}, &deploymentruntime.AgentExecutor{Native: native, Operations: services.Operations, Docker: services.DockerController, Files: applicationFiles, ComposeRoots: composeRoots, ComposeProvider: services.AppCenter}, services.Audit)
 		services.Deployment = deploymentv8service.NewService(runtime, services.TaskCenter)
 		if services.TaskCenter != nil {
 			services.TaskCenter.RegisterSourceAdapter(taskcenter.SourceDeployment, deploymentv8service.TaskCenterAdapter{Runtime: services.Deployment})

@@ -60,6 +60,26 @@ func TestAgentEnvironmentDetectorRecognizesDockerManagementCapability(t *testing
 	}
 }
 
+func TestEnvironmentResourceProbeUsesAuthorizedTargetAndDoesNotMaskFailure(t *testing.T) {
+	d := AgentEnvironmentDetector{Resources: func(_ context.Context, actor hosts.User, host hosts.Host) (int64, int64, error) {
+		if actor.ID != "member" || host.ID != "target" {
+			t.Fatal("probe lost actor or target")
+		}
+		return 700 << 20, 300 << 20, nil
+	}}
+	env, err := d.Detect(context.Background(), hosts.User{ID: "member"}, hosts.Host{ID: "target", ConnectionMode: "direct"})
+	if err != nil || env.DiskBytes != 700<<20 || env.MemoryBytes != 300<<20 {
+		t.Fatalf("resource facts lost: %+v err=%v", env, err)
+	}
+	d.Resources = func(context.Context, hosts.User, hosts.Host) (int64, int64, error) {
+		return 999, 999, errors.New("permission denied")
+	}
+	env, err = d.Detect(context.Background(), hosts.User{}, hosts.Host{ConnectionMode: "direct"})
+	if err != nil || env.DiskBytes != 0 || env.MemoryBytes != 0 {
+		t.Fatalf("failed probe approved cached capacity: %+v %v", env, err)
+	}
+}
+
 func TestEnvironmentDetectorReadsDirectDockerWithoutRequiringAgent(t *testing.T) {
 	docker := &environmentDockerSource{result: protocol.DockerResponse{Success: true, Status: protocol.DockerStatus{
 		Installed: true, Running: true, Version: "27.1", ComposeVersion: "Docker Compose version v2.30.0",

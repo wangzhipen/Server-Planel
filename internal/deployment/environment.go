@@ -83,7 +83,10 @@ type EnvironmentDetector interface {
 }
 
 type AgentEnvironmentDetector struct {
-	Agents interface {
+	// Fresh authorized capacity at the actual managed data filesystem. Missing
+	// or failed probes remain unknown; neither heartbeat nor swap is capacity.
+	Resources func(context.Context, hosts.User, hosts.Host) (int64, int64, error)
+	Agents    interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
 	Docker interface {
@@ -157,6 +160,12 @@ func (d AgentEnvironmentDetector) Detect(ctx context.Context, user hosts.User, h
 					}
 				}
 			}
+		}
+	}
+	if d.Resources != nil {
+		disk, memory, err := d.Resources(ctx, user, host)
+		if err == nil && disk >= 0 && memory >= 0 {
+			result.DiskBytes, result.MemoryBytes = disk, memory
 		}
 	}
 	return result, nil
