@@ -202,6 +202,73 @@ func TestServiceEnforcesHostAccessAndDirectCommandVocabulary(t *testing.T) {
 
 type blockingExecutor struct{}
 
+type progressExecutor struct{}
+
+func (progressExecutor) Execute(ctx context.Context, _ hosts.User, _ hosts.Host, _ Task, _ func(string, string) error) error {
+	for _, value := range []artifactProgress{
+		{Stage: string(StageDownloading), DownloadedBytes: 4096, TotalBytes: 8192, Attempt: 1},
+		{Stage: string(StageVerifyingArtifact), DownloadedBytes: 8192, TotalBytes: 8192},
+		{Stage: string(StageInstalling)},
+	} {
+		if err := reportArtifactProgress(ctx, value); err != nil {
+			return err
+		}
+	}
+	return errors.New("fixture: installer failed after verified download")
+}
+
+func TestSoftwareProgressPersistsRealBytesWithoutClaimingInstallSuccess(t *testing.T) {
+	db, err := migration.Open(filepath.Join(t.TempDir(), "progress.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Enabled: true, OS: "linux", ConnectionMode: "agent"})
+	service := NewService(hosts.NewAccessResolver(repository, nil), NewSQLiteStore(db.Database()), progressExecutor{})
+	actor := hosts.User{ID: "admin", Role: "admin"}
+	task, err := service.Create(context.Background(), actor, "linux", "install", "python", "system", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.Start(context.Background(), actor, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		task, err = service.Store.Get(context.Background(), task.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status == Failed {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if task.Status != Failed || task.Progress == 100 {
+		t.Fatalf("download promoted to install success: %+v", task)
+	}
+	logs, err := service.Store.Logs(context.Background(), task.ID, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, entry := range logs {
+		if entry.Stream != "progress" {
+			continue
+		}
+		var progress artifactProgress
+		if json.Unmarshal([]byte(entry.Message), &progress) != nil {
+			t.Fatal("invalid structured progress")
+		}
+		if progress.Stage == string(StageDownloading) && progress.DownloadedBytes == 4096 && progress.TotalBytes == 8192 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("durable actual byte checkpoint missing")
+	}
+}
+
 func (blockingExecutor) Execute(ctx context.Context, _ hosts.User, _ hosts.Host, _ Task, _ func(string, string) error) error {
 	<-ctx.Done()
 	return ctx.Err()

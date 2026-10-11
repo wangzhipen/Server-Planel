@@ -348,6 +348,9 @@ func (e *DirectExecutor) Execute(ctx context.Context, user hosts.User, host host
 	}
 	defer client.Close()
 	if task.Software == brokerSoftwareID {
+		if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageInstalling)}); err != nil {
+			return err
+		}
 		return executeBrokerInstall(ctx, client, connection.Username, task, log)
 	}
 	command := ""
@@ -388,6 +391,9 @@ func (e *DirectExecutor) Execute(ctx context.Context, user hosts.User, host host
 	}
 	if log != nil {
 		_ = log("system", "已生成受控包管理器计划")
+	}
+	if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageInstalling)}); err != nil {
+		return err
 	}
 	output, err := client.Run(ctx, command)
 	if log != nil && output != "" {
@@ -522,6 +528,9 @@ func (e *AgentExecutor) Execute(ctx context.Context, user hosts.User, host hosts
 				_ = log("system", "Artifact 已通过 Agent 传输校验并进入目标端 SHA256 校验")
 			}
 		}
+	}
+	if err := reportArtifactProgress(ctx, artifactProgress{Stage: string(StageInstalling)}); err != nil {
+		return err
 	}
 	session, err := e.Sessions.Open(ctx, user, host.ID, agentsession.Software)
 	if err != nil {

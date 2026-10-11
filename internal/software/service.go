@@ -2,6 +2,7 @@ package software
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -625,13 +626,32 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 			err = s.syncLifecycle(context.Background(), progressed)
 		}
 		if err == nil {
-			progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StageInstalling), 55, s.now())
-			if err == nil {
-				err = s.syncLifecycle(context.Background(), progressed)
-			}
-		}
-		if err == nil {
 			var logErr error
+			phase := string(StagePreflight)
+			ctx = withArtifactProgress(ctx, func(progress artifactProgress) error {
+				if logErr != nil {
+					return logErr
+				}
+				if progress.Stage != phase {
+					updated, updateErr := s.Store.UpdateProgress(context.Background(), task.ID, progress.Stage, 0, s.now())
+					if updateErr != nil {
+						return updateErr
+					}
+					if updateErr = s.syncLifecycle(context.Background(), updated); updateErr != nil {
+						return updateErr
+					}
+					phase = progress.Stage
+				}
+				payload, marshalErr := json.Marshal(progress)
+				if marshalErr != nil {
+					return marshalErr
+				}
+				logErr = s.Store.AppendLog(context.Background(), task.ID, "progress", string(payload), s.now())
+				if logErr == nil && s.OnLog != nil {
+					s.OnLog(context.Background(), task, "progress", string(payload))
+				}
+				return logErr
+			})
 			err = s.Executor.Execute(ctx, user, host, task, func(stream, message string) error {
 				if logErr != nil {
 					return logErr

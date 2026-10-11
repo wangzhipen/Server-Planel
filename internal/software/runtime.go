@@ -685,11 +685,14 @@ func isPrivateOrLocalIP(ip net.IP) bool {
 }
 
 type ArtifactManager struct {
-	Root     string
-	MaxBytes int64
-	MaxAge   time.Duration
-	mu       sync.Mutex
-	active   map[string]int
+	Root           string
+	MaxBytes       int64
+	MaxAge         time.Duration
+	mu             sync.Mutex
+	active         map[string]int
+	flights        map[string]chan struct{}
+	slots          chan struct{}
+	downloadPolicy *artifactDownloadPolicy
 }
 
 func NewArtifactManager(root string, maxBytes int64, maxAge time.Duration) (*ArtifactManager, error) {
@@ -705,7 +708,7 @@ func NewArtifactManager(root string, maxBytes int64, maxAge time.Duration) (*Art
 	if err := os.MkdirAll(root, 0o750); err != nil {
 		return nil, err
 	}
-	return &ArtifactManager{Root: filepath.Clean(root), MaxBytes: maxBytes, MaxAge: maxAge, active: map[string]int{}}, nil
+	return &ArtifactManager{Root: filepath.Clean(root), MaxBytes: maxBytes, MaxAge: maxAge, active: map[string]int{}, flights: map[string]chan struct{}{}, slots: make(chan struct{}, 2)}, nil
 }
 
 func ArtifactCacheKey(record ArtifactRecord) string {
@@ -740,7 +743,13 @@ func (m *ArtifactManager) Download(ctx context.Context, record ArtifactRecord) (
 	if err := validateArtifactRecord(record); err != nil {
 		return "", err
 	}
-	key := ArtifactCacheKey(record)
+	key := m.Acquire(record)
+	defer m.Release(key)
+	release, err := m.lockDownload(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	destination := filepath.Join(m.Root, key+".artifact")
 	if !pathWithin(m.Root, destination) {
 		return "", ErrArtifactPathInvalid
@@ -762,7 +771,6 @@ func (m *ArtifactManager) Download(ctx context.Context, record ArtifactRecord) (
 		}
 		if err := m.downloadOne(ctx, source.URL, destination+".part", record); err != nil {
 			last = err
-			_ = os.Remove(destination + ".part")
 			continue
 		}
 		return destination, nil
@@ -771,57 +779,6 @@ func (m *ArtifactManager) Download(ctx context.Context, record ArtifactRecord) (
 		last = ErrArtifactUnavailable
 	}
 	return "", last
-}
-
-func (m *ArtifactManager) downloadOne(ctx context.Context, source, part string, record ArtifactRecord) error {
-	client := &http.Client{Timeout: 10 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 {
-			return ErrArtifactSourceForbidden
-		}
-		if err := ValidateArtifactURL(artifactRedirectValidationURL(source, record, req.URL), false); err != nil {
-			return err
-		}
-		return nil
-	}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
-	if err != nil {
-		return ErrArtifactDownloadFailed
-	}
-	response, err := client.Do(req)
-	if err != nil {
-		// Redirect URLs may contain temporary CDN credentials. Never persist a
-		// transport error containing the request URL in task logs.
-		return fmt.Errorf("%w: transport failed", ErrArtifactDownloadFailed)
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("%w: http %d", ErrArtifactDownloadFailed, response.StatusCode)
-	}
-	if record.Size > 0 && response.ContentLength > record.Size {
-		return ErrArtifactDownloadFailed
-	}
-	file, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
-	if err != nil {
-		return err
-	}
-	hash := sha256.New()
-	var reader io.Reader = io.TeeReader(io.LimitReader(response.Body, m.MaxBytes+1), hash)
-	written, copyErr := io.Copy(file, reader)
-	closeErr := file.Close()
-	if copyErr != nil || closeErr != nil {
-		return ErrArtifactDownloadFailed
-	}
-	if written > m.MaxBytes || (record.Size > 0 && written != record.Size) {
-		return ErrArtifactDownloadFailed
-	}
-	sum := hex.EncodeToString(hash.Sum(nil))
-	if !strings.EqualFold(sum, record.SHA256) {
-		return ErrArtifactChecksumMismatch
-	}
-	if err := os.Rename(part, strings.TrimSuffix(part, ".part")); err != nil {
-		return err
-	}
-	return nil
 }
 
 func VerifyArtifactFile(path string, record ArtifactRecord) error {
@@ -861,15 +818,31 @@ func (m *ArtifactManager) Cleanup(now time.Time) error {
 		if statErr != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		key := strings.TrimSuffix(entry.Name(), ".artifact")
-		m.mu.Lock()
-		busy := m.active[key] > 0
-		m.mu.Unlock()
-		if busy || now.Sub(info.ModTime()) < m.MaxAge {
+		name := entry.Name()
+		key := ""
+		for _, suffix := range []string{".artifact.part.json", ".artifact.part", ".artifact"} {
+			if strings.HasSuffix(name, suffix) {
+				key = strings.TrimSuffix(name, suffix)
+				break
+			}
+		}
+		// Ignore unowned files; maintenance only manages digest-keyed artifacts.
+		if len(key) != 64 {
 			continue
 		}
-		if err := os.Remove(path); err != nil {
-			return err
+		if _, decodeErr := hex.DecodeString(key); decodeErr != nil {
+			continue
+		}
+		m.mu.Lock()
+		busy := m.active[key] > 0
+		if busy || now.Sub(info.ModTime()) < m.MaxAge {
+			m.mu.Unlock()
+			continue
+		}
+		removeErr := os.Remove(path)
+		m.mu.Unlock()
+		if removeErr != nil {
+			return removeErr
 		}
 	}
 	return nil

@@ -138,6 +138,9 @@ func stageDirectArtifact(ctx context.Context, connection *remote.SSHConnection, 
 	if artifactExistsAndVerified(ctx, connection, finalPath, record.SHA256) {
 		return finalPath, nil
 	}
+	if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageTransferring)}); err != nil {
+		return "", err
+	}
 	if err := uploadArtifactSFTP(ctx, connection, localPath, temporaryPath); err != nil {
 		if client, openErr := connection.OpenSFTP(); openErr == nil {
 			_ = client.Remove(temporaryPath)
@@ -154,6 +157,9 @@ func stageDirectArtifact(ctx context.Context, connection *remote.SSHConnection, 
 			}
 		}
 	}()
+	if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageVerifyingTransfer)}); err != nil {
+		return "", err
+	}
 	if _, err = connection.Run(ctx, checksumCommand(temporaryPath, record.SHA256)); err != nil {
 		return "", fmt.Errorf("%w: target transfer checksum mismatch", ErrArtifactChecksumMismatch)
 	}
@@ -296,12 +302,18 @@ func stageAgentArtifact(ctx context.Context, stager ArtifactStager, cache *Artif
 	if err := stager.Mkdir(ctx, user, hostID, artifactRemoteRoot); err != nil {
 		return err
 	}
+	if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageTransferring)}); err != nil {
+		return err
+	}
 	if err := stager.UploadFile(ctx, user, hostID, temporaryPath, localPath); err != nil {
 		_ = stager.RemoveFile(context.Background(), user, hostID, temporaryPath)
 		return err
 	}
 	if err := stager.Move(ctx, user, hostID, temporaryPath, finalPath); err != nil {
 		_ = stager.RemoveFile(context.Background(), user, hostID, temporaryPath)
+		return err
+	}
+	if err = reportArtifactProgress(ctx, artifactProgress{Stage: string(StageVerifyingTransfer), Message: "传输已提交；目标执行器继续校验 SHA-256"}); err != nil {
 		return err
 	}
 	return nil

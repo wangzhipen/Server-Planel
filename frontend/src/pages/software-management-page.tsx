@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   CheckCircle2,
@@ -19,7 +19,8 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
-import { formatTimestamp } from "@/lib/formatters";
+import { formatBytes, formatTimestamp } from "@/lib/formatters";
+import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -82,6 +83,7 @@ function taskIsActive(value: unknown) {
 
 function useSoftwareHost(preferredHostId?: string) {
   const { t } = useI18n();
+  const focused = useWorkbenchFocused();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const hosts = useV8Query(
     (signal) =>
@@ -95,11 +97,12 @@ function useSoftwareHost(preferredHostId?: string) {
   );
   const hostId = preferredHostId || selectedHostId;
   useEffect(() => {
+    if (!focused) return;
     if (preferredHostId && preferredHostId !== selectedHostId)
       setSelectedHostId(preferredHostId, { syncUrl: false });
     else if (!hostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
+  }, [focused, hostId, hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   const workspace = useV8Query(
     `software-workspace:${hostId || "none"}`,
     (signal) =>
@@ -213,6 +216,9 @@ export function SoftwareManagementPage({
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [acting, setActing] = useState(false);
+  const submitting = useRef(false);
+  const [observedTaskId, setObservedTaskId] = useState("");
+  const [submissionError, setSubmissionError] = useState("");
   const selected = useMemo(
     () =>
       rows(catalog.data, "software").find(
@@ -274,8 +280,11 @@ export function SoftwareManagementPage({
     },
   });
   async function submit() {
-    if (!host.hostId || !selectedId || !ready) return;
+    if (!host.hostId || !selectedId || !ready || submitting.current) return;
+    submitting.current = true;
     setActing(true);
+    setSubmissionError("");
+    let acceptedTask = "";
     try {
       const response = await v8Api.createSoftwareTask({
         hostId: host.hostId,
@@ -287,15 +296,22 @@ export function SoftwareManagementPage({
       if (response.success !== true) throw new Error(t("core.operationFailed"));
       const taskId = String((response as { task?: { id?: unknown } }).task?.id || "");
       if (!taskId) throw new Error(t("core.operationFailed"));
+      acceptedTask = taskId;
+      setObservedTaskId(taskId);
+      setConfirmOpen(false);
+      tasks.reload();
       const started = await v8Api.startSoftwareTask(taskId);
       if (started.success !== true) throw new Error(t("core.operationFailed"));
-      toast(t("core.operationSuccess"));
-      setConfirmOpen(false);
+      toast("任务已接受", `任务 ${taskId}；等待实际安装及结果核验`);
       tasks.reload();
       installed.reload();
     } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
+      setSubmissionError(acceptedTask
+        ? `任务 ${acceptedTask} 已创建，启动响应未确认。请查看原任务后继续，不要重复安装。${errorMessage(error, t)}`
+        : errorMessage(error, t));
+      tasks.reload();
     } finally {
+      submitting.current = false;
       setActing(false);
     }
   }
@@ -510,6 +526,8 @@ export function SoftwareManagementPage({
           <CardTitle>{t("core.installTasks")}</CardTitle>
         </CardHeader>
         <CardContent>
+          {submissionError && <p role="alert" className="mb-3 text-sm text-destructive">{submissionError}</p>}
+          {observedTaskId && <SoftwareTaskObservation key={observedTaskId} taskId={observedTaskId} />}
           {tasks.loading ? (
             <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
           ) : tasks.error ? (
@@ -528,6 +546,7 @@ export function SoftwareManagementPage({
                   <TableHead>{t("core.action")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
                   <TableHead>{t("core.updatedAt")}</TableHead>
+                  <TableHead>任务详情</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -551,6 +570,7 @@ export function SoftwareManagementPage({
                     <TableCell>
                       {formatTimestamp(item.updatedAt || item.createdAt)}
                     </TableCell>
+                    <TableCell><Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>阶段与日志</Button></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -597,4 +617,78 @@ export function SoftwareManagementPage({
 
 export function SoftwareHostLabel({ host }: { host?: V8Host }) {
   return <span>{host?.name || host?.address || "—"}</span>;
+}
+
+function SoftwareTaskObservation({ taskId }: { taskId: string }) {
+  const { t } = useI18n();
+  const logBuffer = useRef<Row[]>([]);
+  const logCursor = useRef(0);
+  const task = useV8Query(
+    (signal) => v8Api.getSoftwareTask(taskId, { signal }).then(response => requireSuccess(response, t("core.operationFailed"))),
+    [taskId], { passSignal: true },
+  );
+  const logs = useV8Query(
+    async (signal) => {
+      let cursor = logCursor.current;
+      let buffer = [...logBuffer.current];
+      let more = false;
+      for (let page = 0; page < 4; page++) {
+        const response = requireSuccess(await v8Api.getSoftwareTaskLogs(taskId, { signal, query: { after: cursor, limit: 500 } }), t("core.operationFailed"));
+        const entries = rows(response, "logs");
+        buffer = [...buffer, ...entries].slice(-500);
+        cursor = Math.max(cursor, ...entries.map(entry => Number(entry.sequence || 0)));
+        more = entries.length === 500;
+        if (!more) break;
+      }
+      if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+      logCursor.current = cursor; logBuffer.current = buffer;
+      return { success: true, logs: buffer, more };
+    },
+    [taskId], { passSignal: true },
+  );
+  const value = (task.data?.task || {}) as Row;
+  const active = taskIsActive(value.status);
+  useTaskPolling({ enabled: active, taskId, intervalMs: 3000, onPoll: () => { task.reload(); logs.reload(); } });
+  const [busy, setBusy] = useState(false);
+  const actionLock = useRef(false);
+  const [actionError, setActionError] = useState("");
+  const logRows = rows(logs.data, "logs");
+  let progress: Row | undefined;
+  for (const entry of logRows) {
+    if (entry.stream !== "progress") continue;
+    try { progress = JSON.parse(String(entry.message)); } catch { /* Old text logs remain readable below. */ }
+  }
+  const stages: Record<string, string> = { queued: "等待启动", preflight: "资源与权限预检", downloading: "下载", verifying_artifact: "校验下载文件", transferring: "传输至目标主机", verifying_transfer: "目标传输校验", installing: "安装", verifying_runtime: "核验实际版本与清单", completed: "完成", failed: "失败", cancelled: "已取消", timeout: "超时" };
+  const stage = String(value.phase || "queued");
+  const download = progress?.stage === "downloading" && stage === "downloading";
+  const downloaded = Number(progress?.downloadedBytes || 0);
+  const total = Number(progress?.totalBytes || 0);
+  async function act(action: "start" | "cancel") {
+    if (actionLock.current) return;
+    actionLock.current = true; setBusy(true); setActionError("");
+    try {
+      const response = action === "start" ? await v8Api.startSoftwareTask(taskId) : await v8Api.cancelSoftwareTask(taskId);
+      requireSuccess(response, t("core.operationFailed"));
+    } catch (error) { setActionError(`${errorMessage(error, t)}；请查询此任务确认状态，不要重新提交安装。`); }
+    finally { actionLock.current = false; setBusy(false); task.reload(); logs.reload(); }
+  }
+  return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label="软件任务详情">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">任务 {taskId} · {String(value.hostName || value.hostId || "等待主机信息")}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>刷新原任务</Button>
+        {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>继续此任务</Button>}
+        {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? "等待安全取消" : "请求取消"}</Button>}
+      </div>
+    </div>
+    {download && <div className="space-y-1 text-xs" role="status">
+      <p>{formatBytes(downloaded)}{total > 0 ? ` / ${formatBytes(total)}` : " · 总大小未知"} · {formatBytes(progress?.bytesPerSecond || 0)}/s · 网络尝试 {progress?.attempt || 1}</p>
+      {total > 0 && <progress className="w-full" value={downloaded} max={total} aria-label="真实下载字节进度" />}
+      {progress?.message && <p>{String(progress.message)}</p>}
+    </div>}
+    {(actionError || task.error || logs.error || value.errorMessage) && <p role="alert" className="break-words text-sm text-destructive">{actionError || value.errorMessage || errorMessage(task.error || logs.error, t)}</p>}
+    <p className="text-xs text-muted-foreground">离开页面不会取消已接受任务。取消为有界安全请求；终态以服务端核验为准。失败后重新安装是新任务，不等于断点续传。</p>
+    <pre tabIndex={0} aria-label="软件任务日志" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || "暂无日志"}</pre>
+    <p className="text-xs text-muted-foreground">仅保留最近 500 条日志；完整结果可在任务中心定位。{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>继续读取后续日志</Button>}</p>
+  </section>;
 }

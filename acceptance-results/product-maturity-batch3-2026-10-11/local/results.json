@@ -1,0 +1,28 @@
+{
+  "environment": "LOCAL_FIXTURE: SoftwareManagementPage, intercepted API",
+  "sourceCommit": "d5d5633052d2a63384f5165217f68c05190bd8c4",
+  "checks": [
+    {
+      "name": "accepted task survives lost start response without duplicate install",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "terminal task stops polling and preserves actual failure",
+      "result": "PASS_LOCAL"
+    }
+  ],
+  "errors": [],
+  "writes": [
+    {
+      "hostId": "fixture-a",
+      "operation": "install",
+      "softwareId": "docker-compose",
+      "version": "2.39.4",
+      "targetDir": "/opt/server-panel/software"
+    }
+  ],
+  "sourceState": "working tree before checkpoint commit",
+  "sourceDiffSha256": "8ba495cfd2c1df15a14f6f6affda51323aa95ee76a72bd714a64e234c3efd252",
+  "testScriptSha256": "ebd8f491fcbab59355ce48e2135ab1cf305b8c3650ee423a9a58aca775258959",
+  "result": "PASS_LOCAL"
+}
