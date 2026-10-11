@@ -13,11 +13,14 @@ WorkingDirectory=/opt/server-panel/current
 ExecStart=/opt/server-panel/current/server-panel
 Environment=PANEL_V4_BIND=127.0.0.1:3000
 Environment=PANEL_V4_STATIC_DIR=/opt/server-panel/current/web/static
-Environment=PANEL_V4_DB_PATH=/var/lib/server-panel/data/v4-panel.db
 Environment=PANEL_DATA_DIR=/var/lib/server-panel
 EnvironmentFile=/etc/server-panel.env
 # Boot-time start + automatic recovery on crash.
 Restart=on-failure
+# systemd < 230 (CentOS 7) ignores the [Unit] StartLimit keys; keep the legacy
+# [Service] spelling so the crash-loop limit applies there as well.
+StartLimitInterval=300
+StartLimitBurst=10
 RestartSec=3
 TimeoutStopSec=15
 # Normalized logging to the journal.

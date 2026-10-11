@@ -7,3 +7,6 @@ web/static/** text eol=lf
 deploy/build-release.sh text eol=lf
 deploy/upgrade.sh text eol=lf
 deploy/agent/install-docker-broker.sh text eol=lf
+# Everything shipped to Linux hosts must keep LF regardless of core.autocrlf.
+deploy/** text eol=lf
+*.sh text eol=lf
