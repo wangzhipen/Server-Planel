@@ -561,7 +561,7 @@ export function HostsPage({
                   )}
                 </div>
               )}
-              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />启用面板管理与访问</span><span className="block text-xs text-muted-foreground">停用拒绝新业务访问，最多5秒内关闭现有会话；不关机、不停止远程 Agent，也不改变网络。</span></label>
+              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />启用面板管理与访问</span><span className="block text-xs text-muted-foreground">停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。</span></label>
               <div className="flex gap-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -635,7 +635,8 @@ export function HostsPage({
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={testing !== null}
+                    disabled={testing !== null || !host.enabled}
+                    disabledReason={!host.enabled ? "主机已停用，请先重新启用后测试连接" : undefined}
                     onClick={() => void testHost(host.id)}
                   >
                     <PlugZap className="h-4 w-4" />
@@ -862,7 +863,7 @@ export function HostsPage({
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? "重新启用主机" : "停用主机"}</DialogTitle><DialogDescription>只改变面板管理与访问。停用拒绝新连接，最多5秒内关闭现有会话；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}，请核对当前状态后重试。</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>取消</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? "正在保存…" : stateError ? "重试" : "确认"}</Button></div></DialogContent></Dialog>
+      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? "重新启用主机" : "停用主机"}</DialogTitle><DialogDescription>只改变面板管理与访问。停用拒绝新连接，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}，请核对当前状态后重试。</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>取消</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? "正在保存…" : stateError ? "重试" : "确认"}</Button></div></DialogContent></Dialog>
     </div>
   );
 }

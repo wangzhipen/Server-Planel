@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -129,7 +130,10 @@ func (r *AccessResolver) allowed(userID, hostID string) (bool, error) {
 	return ok, nil
 }
 
-type memoryRepository struct{ hosts map[string]Host }
+type memoryRepository struct {
+	mu    sync.RWMutex
+	hosts map[string]Host
+}
 
 func NewMemoryRepository(items ...Host) *memoryRepository {
 	rows := map[string]Host{}
@@ -139,6 +143,8 @@ func NewMemoryRepository(items ...Host) *memoryRepository {
 	return &memoryRepository{hosts: rows}
 }
 func (r *memoryRepository) List() ([]Host, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	output := make([]Host, 0, len(r.hosts))
 	for _, host := range r.hosts {
 		output = append(output, host)
@@ -146,6 +152,8 @@ func (r *memoryRepository) List() ([]Host, error) {
 	return output, nil
 }
 func (r *memoryRepository) Get(id string) (Host, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	host, ok := r.hosts[id]
 	if !ok {
 		return Host{}, ErrDenied
@@ -153,6 +161,8 @@ func (r *memoryRepository) Get(id string) (Host, error) {
 	return host, nil
 }
 func (r *memoryRepository) Create(_ context.Context, host Host) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, exists := r.hosts[host.ID]; exists {
 		return errors.New("host already exists")
 	}
@@ -160,6 +170,8 @@ func (r *memoryRepository) Create(_ context.Context, host Host) error {
 	return nil
 }
 func (r *memoryRepository) Update(_ context.Context, host Host) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, exists := r.hosts[host.ID]; !exists {
 		return ErrDenied
 	}
@@ -167,6 +179,8 @@ func (r *memoryRepository) Update(_ context.Context, host Host) error {
 	return nil
 }
 func (r *memoryRepository) Delete(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if _, exists := r.hosts[id]; !exists {
 		return ErrDenied
 	}
