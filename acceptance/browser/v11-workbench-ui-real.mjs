@@ -97,6 +97,23 @@ async function openHostModule(tree, host, section) {
 
 try {
   await fs.mkdir(evidenceDir, { recursive: true });
+  if (process.env.PANEL_WORKBENCH_CAPTURE_LOGIN === "1") {
+    await page.goto(`${baseURL}/login`, { waitUntil: "domcontentloaded" });
+    const captcha = page.locator("#captcha-image");
+    await page.waitForFunction(() => {
+      const image = document.querySelector("#captcha-image");
+      return image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0;
+    }, { timeout: 15_000 });
+    await page.screenshot({ path: path.join(evidenceDir, "login-desktop-1440.png"), fullPage: true, mask: [captcha], maskColor: "#748198" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    if (await page.locator(".terminal-art").isVisible()) fail("mobile login artwork", "terminal illustration remained visible at 390px");
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) fail("mobile login layout", "login page has horizontal overflow at 390px");
+    await page.screenshot({ path: path.join(evidenceDir, "login-mobile-dark-390.png"), fullPage: true, mask: [captcha], maskColor: "#748198" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    check("desktop and mobile login screenshots", "captcha masked; mobile artwork hidden without horizontal overflow");
+  }
   await signIn();
   // One document load only. Remaining route transitions use the product's host tree and tab controls.
   await page.goto(`${baseURL}/app/`, { waitUntil: "domcontentloaded" });
@@ -333,7 +350,9 @@ try {
     check("browser history and direct-route refresh", new URL(page.url()).pathname);
     if (errors.length) fail("browser runtime errors", errors[0]);
   }
-  console.log(JSON.stringify({ baseURL, checks, screenshots: (beforeOnly ? ["before-1440.png"] : ["after-1440.png", "after-1366.png", "after-768.png", "after-390.png"]).map((name) => path.join(evidenceDir, name)) }));
+  const screenshots = (beforeOnly ? ["before-1440.png"] : ["after-1440.png", "after-1366.png", "after-768.png", "after-390.png"]).map((name) => path.join(evidenceDir, name));
+  if (process.env.PANEL_WORKBENCH_CAPTURE_LOGIN === "1") screenshots.push(path.join(evidenceDir, "login-desktop-1440.png"), path.join(evidenceDir, "login-mobile-dark-390.png"));
+  console.log(JSON.stringify({ baseURL, checks, screenshots }));
 } finally {
   await browser.close();
 }

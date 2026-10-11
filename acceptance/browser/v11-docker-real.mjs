@@ -23,10 +23,20 @@ const browser = await chromium.launch({ headless: true, executablePath: browserP
 const context = await browser.newContext({ ignoreHTTPSErrors: true });
 const page = await context.newPage();
 const result = { steps: [], tasks: [], containerId: "" };
+const observedDockerPosts = [];
+page.on("request", (request) => {
+  if (request.method() !== "POST") return;
+  const pathname = new URL(request.url()).pathname;
+  if (!/^\/api\/v8\/hosts\/[^/]+\/docker$/.test(pathname)) return;
+  let action = "unknown";
+  try { action = String(request.postDataJSON()?.action || "unknown"); } catch {}
+  observedDockerPosts.push({ hostId: pathname.split("/")[4], action });
+});
 const suffix = `838a9c8-${Date.now().toString(36).slice(-5)}`;
-const name = `server-panel-acceptance-${suffix}`;
+let name = `server-panel-acceptance-${suffix}`;
 const imageRef = process.env.PANEL_ACCEPTANCE_DOCKER_IMAGE || "docker.m.daocloud.io/library/nginx:1.13.12-alpine";
 const useProductUI = process.env.PANEL_ACCEPTANCE_DOCKER_UI === "1";
+const resumeContainerId = process.env.PANEL_ACCEPTANCE_DOCKER_RESUME_ID || "";
 const preCleanupId = process.env.PANEL_ACCEPTANCE_DOCKER_PRE_CLEANUP_ID || "";
 let creationAttempted = false;
 let pendingTaskId = "";
@@ -90,6 +100,10 @@ async function action(label, payload) {
   if (useProductUI) {
     const route = `/app/hosts/${encodeURIComponent(hostId)}/docker`;
     await page.goto(`${baseURL}${route}`, { waitUntil: "domcontentloaded", timeout: 20000 });
+    const hostPicker = page.getByLabel("选择主机");
+    await hostPicker.waitFor({ state: "visible", timeout: 15000 });
+    await hostPicker.selectOption(hostId);
+    await page.waitForFunction((expected) => document.querySelector('select[aria-label="选择主机"]')?.value === expected, hostId, { timeout: 15000 });
     let buttonName;
     let row;
     if (payload.action === "create") {
@@ -98,21 +112,27 @@ async function action(label, payload) {
       await page.getByLabel("CPU 毫核").fill(String(payload.cpuMilli));
       await page.getByLabel("内存 MiB").fill(String(payload.memoryMiB));
       buttonName = "创建验收容器";
+      await page.getByRole("button", { name: buttonName, exact: true }).waitFor({ state: "visible", timeout: 15000 });
+      await page.waitForFunction(() => Array.from(document.querySelectorAll("button")).some((button) => button.innerText.trim() === "创建验收容器" && !button.disabled), null, { timeout: 15000 });
       activeContainerName = payload.containerName;
     } else {
       row = page.getByRole("row").filter({ hasText: activeContainerName });
       buttonName = ({ start: "启动", restart: "重启", stop: "停止", remove: "删除" })[payload.action];
-      if (!buttonName || !(await row.count())) throw new Error(`${label} product row is unavailable`);
+      if (!buttonName) throw new Error(`${label} product action is unavailable`);
+      await row.waitFor({ state: "visible", timeout: 15000 }).catch(() => {});
+      if (!(await row.count())) throw new Error(`${label} product row is unavailable for ${activeContainerName}`);
       await row.getByRole("button", { name: buttonName, exact: true }).click();
     }
     const responsePromise = page.waitForResponse((response) => {
       const request = response.request();
       return new URL(response.url()).pathname === `/api/v8/hosts/${hostId}/docker` &&
         request.method() === "POST" && request.postDataJSON()?.action === payload.action;
-    }, { timeout: 30000 });
+    }, { timeout: 30000 }).catch(() => null);
     if (payload.action === "create") await page.getByRole("button", { name: buttonName, exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "确认", exact: true }).click();
+    await page.getByRole("dialog").waitFor({ state: "visible", timeout: 10000 });
+    await page.getByRole("dialog").getByRole("button", { name: "确认执行", exact: true }).click();
     const response = await responsePromise;
+    if (!response) throw new Error(`${label} product request was not observed; Docker posts=${JSON.stringify(observedDockerPosts.slice(-8))}`);
     const body = await response.json();
     if (![200, 202].includes(response.status()) || body?.success !== true) throw new Error(`${label} product UI rejected action (${response.status()})`);
     const taskId = body.task?.id || body.task?.taskId;
@@ -173,6 +193,8 @@ try {
     if (stale) {
       const staleName = String(stale.name || "").replace(/^\//, "");
       if (!staleName.startsWith("server-panel-acceptance-")) throw new Error("refusing to clean a container outside the acceptance prefix");
+      name = staleName;
+      activeContainerName = staleName;
       const staleID = String(stale.containerId || "");
       if (!/^[a-f0-9]{12,64}$/i.test(staleID)) throw new Error("snapshot returned a malformed Docker ID");
       if (/up|running/i.test(stale.status || "")) {
@@ -192,14 +214,33 @@ try {
   }
   const initial = await dockerSnapshot("initial snapshot");
   note("available images", "INFO", (initial.images || []).map((item) => `${item.repository}:${item.tag}`).join(", "));
-  const create = { action: "create", containerId: "", containerName: name, imageRef, commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };
-  creationAttempted = true;
-  await action("create", create);
-  let snap = await dockerSnapshot("create final snapshot");
-  let container = (snap.containers || []).find((item) => item.name === name || item.name === `/${name}`);
+  let snap = initial;
+  let container;
+  if (resumeContainerId) {
+    if (!/^[a-f0-9]{12,64}$/i.test(resumeContainerId)) throw new Error("resume container ID is invalid");
+    const matches = (initial.containers || []).filter((item) => {
+      const actual = String(item.containerId || "").toLowerCase();
+      const requested = resumeContainerId.toLowerCase();
+      return actual.startsWith(requested) || requested.startsWith(actual);
+    });
+    if (matches.length !== 1) throw new Error("resume container must identify exactly one live Docker object");
+    container = matches[0];
+    name = String(container.name || "").replace(/^\//, "");
+    if (!name.startsWith("server-panel-acceptance-")) throw new Error("refusing to resume a non-acceptance container");
+    activeContainerName = name;
+    result.containerId = String(container.containerId || "");
+    creationAttempted = true;
+    note("resume existing acceptance container", "PASS", name);
+  } else {
+    const create = { action: "create", containerId: "", containerName: name, imageRef, commandProfile: "acceptance-hold", cpuMilli: 100, memoryMiB: 64, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 100, confirm: true };
+    creationAttempted = true;
+    await action("create", create);
+    snap = await dockerSnapshot("create final snapshot");
+    container = (snap.containers || []).find((item) => item.name === name || item.name === `/${name}`);
+  }
   if (!container) throw new Error("created container not present after verified task");
-  result.containerId = container.containerId;
-  note("create verify", "PASS", container.containerId);
+  result.containerId = String(container.containerId || result.containerId);
+  note(resumeContainerId ? "resume verify" : "create verify", "PASS", result.containerId);
   await action("start", { action: "start", containerId: container.containerId, confirm: true });
   snap = await dockerSnapshot("start final snapshot");
   container = (snap.containers || []).find((item) => item.containerId === result.containerId);
@@ -227,9 +268,9 @@ try {
   snap = await dockerSnapshot("remove final snapshot");
   if ((snap.containers || []).some((item) => item.containerId === result.containerId || item.name === name || item.name === `/${name}`)) throw new Error("container remains after remove");
   note("remove verify", "PASS", "container absent");
-  const audit = await json("/api/v8/audit?limit=100");
-  const auditEvents = audit.body?.events || [];
   for (const actionName of ["create", "start", "restart", "stop", "remove"]) {
+    const audit = await json(`/api/v8/audit?limit=100&hostId=${encodeURIComponent(hostId)}&action=${encodeURIComponent(`docker.${actionName}`)}`);
+    const auditEvents = audit.body?.events || [];
     const matched = audit.status === 200 && audit.body?.success === true && auditEvents.some((event) => {
       const target = String(event.target || "");
       const targetMatches = actionName === "create"

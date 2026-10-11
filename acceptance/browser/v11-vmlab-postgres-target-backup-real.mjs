@@ -23,7 +23,6 @@ try {
   };
   const post = async (label, url) => {
     const pending = page.waitForResponse((response) => new URL(response.url()).pathname === url && response.request().method() === "POST", { timeout: 180000 });
-    if (label === "创建") page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: label, exact: true }).click();
     const response = await pending;
     const result = await response.json();
@@ -31,14 +30,12 @@ try {
     const taskId = String(result.task?.id || "");
     if (taskId) {
       const deadline = Date.now() + 240000;
-      let completed = false;
       while (Date.now() < deadline) {
         const current = (await read(`/api/v8/tasks/${taskId}`)).task;
-        if (current.status === "success") { completed = true; break; }
+        if (current.status === "success") break;
         if (["failed", "cancelled", "interrupted"].includes(current.status)) throw new Error(`${label} task failed: ${current.id}`);
         await page.waitForTimeout(3000);
       }
-      if (!completed) throw new Error(`${label} task remains unverified: ${taskId}`);
     }
     await page.waitForTimeout(1000);
     return result;

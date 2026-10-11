@@ -46,7 +46,12 @@ try {
 
   const runtime = await api("/api/v8/runtime");
   const manifest = runtime.body.manifest || runtime.body.runtime || runtime.body.data || runtime.body;
-  if (runtime.status !== 200 || manifest.commit !== commit || !String(manifest.version || "").startsWith("v1.1-vmlab-debug-r")) throw new Error("runtime identity mismatch");
+  const runtimeCommit = String(manifest.commit || "").toLowerCase();
+  const runtimeVersion = String(manifest.version || "");
+  const commitMatches = runtimeCommit === commit || (runtimeCommit.length >= 7 && commit.startsWith(runtimeCommit));
+  if (runtime.status !== 200 || !commitMatches || !/^v1\.1-(?:web01|vmlab-debug)-/.test(runtimeVersion) || !runtimeVersion.toLowerCase().includes(commit.slice(0, 7))) {
+    throw new Error(`runtime identity mismatch: ${JSON.stringify({ status: runtime.status, version: manifest.version, commit: manifest.commit, expectedCommit: commit })}`);
+  }
   note("runtime identity", "PASS", `${manifest.version} ${String(manifest.commit).slice(0, 12)}`);
   const selectedHost = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}`);
   const host = selectedHost.body.host;
@@ -68,6 +73,15 @@ try {
   console.log("EXISTING_HOST_APPLICATIONS=" + JSON.stringify(existingInstances.map(instance => ({ id: instance.id, templateId: instance.templateId, status: instance.status, deploymentTaskId: instance.deploymentTaskId, createdAt: instance.createdAt, ports: instance.ports, volumes: instance.volumes }))));
   if (process.env.PANEL_ACCEPTANCE_PROBE_ONLY === "1") {
     note("Application state reconciliation", "PASS", `${existingInstances.length} existing instance record(s); no mutation submitted`);
+    const catalog = await api("/api/v8/apps");
+    const docker = await api(`/api/v8/hosts/${encodeURIComponent(hostId)}/docker`);
+    const dockerImages = docker.body?.snapshot?.images || docker.body?.images || [];
+    console.log("READ_ONLY_IMAGE_AND_CATALOG_PROBE=" + JSON.stringify({
+      catalogStatus: catalog.status,
+      templates: (catalog.body?.templates || []).map(item => ({ id: item.id, version: item.currentVersion || item.version, versions: (item.versions || []).map(version => version.version) })),
+      dockerStatus: docker.status,
+      images: dockerImages.map(item => ({ repository: item.repository || item.repoTags?.[0] || item.name, tag: item.tag || "", id: item.id || item.imageId })),
+    }));
     const reconciled = [];
     for (const instance of existingInstances) {
       const taskResponse = instance.deploymentTaskId ? await api(`/api/v8/tasks/${encodeURIComponent(instance.deploymentTaskId)}`) : undefined;

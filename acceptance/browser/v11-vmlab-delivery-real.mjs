@@ -136,6 +136,22 @@ try {
       ];
       for (let index = 0; index < commands.length; index++) console.log("GUEST_DIAGNOSTIC_" + index + "=" + JSON.stringify(await runGuestTerminal(page, terminal, commands[index], 30000)));
     }
+    if (process.env.PANEL_ACCEPTANCE_DOCKER_DIAGNOSTIC === "1") {
+      const terminal = await openGuestTerminal(page, base, vm.hostId);
+      const commands = [
+        "id; docker --version; docker compose version",
+        "sudo -n systemctl is-active docker.service; sudo -n docker info --format '{{.ServerVersion}}|{{.Driver}}|{{.DockerRootDir}}'",
+        "getent ahostsv4 registry-1.docker.io | head -n 2; curl -sS -o /dev/null -w 'docker_hub_http=%{http_code} connect=%{time_connect} tls=%{time_appconnect}\n' --connect-timeout 5 --max-time 12 https://registry-1.docker.io/v2/",
+        "getent ahostsv4 docker.m.daocloud.io | head -n 2; curl -sS -o /dev/null -w 'mirror_http=%{http_code} connect=%{time_connect} tls=%{time_appconnect}\n' --connect-timeout 5 --max-time 12 https://docker.m.daocloud.io/v2/",
+        "sudo -n docker manifest inspect docker.m.daocloud.io/library/nginx:1.27.1 >/dev/null; printf 'nginx_1_27_1_manifest=%s\\n' \"$?\"; sudo -n docker manifest inspect docker.m.daocloud.io/library/nginx:1.13.12-alpine >/dev/null; printf 'nginx_1_13_12_alpine_manifest=%s\\n' \"$?\"",
+        "sudo -n journalctl -u server-panel-docker-broker.service -n 30 --no-pager 2>&1 | tail -n 30",
+        "sudo -n journalctl -u docker.service -n 30 --no-pager 2>&1 | tail -n 30",
+      ];
+      for (let index = 0; index < commands.length; index++) {
+        const result = await runGuestTerminal(page, terminal, commands[index], 30000);
+        console.log("GUEST_DOCKER_DIAGNOSTIC_" + index + "=" + JSON.stringify({ exitCode: result.exitCode, output: result.output.slice(-3000) }));
+      }
+    }
     if (process.env.PANEL_ACCEPTANCE_DIAGNOSE_TASK) {
       const taskId = process.env.PANEL_ACCEPTANCE_DIAGNOSE_TASK;
       if (!/^[0-9a-f-]{36}$/.test(taskId)) throw new Error("invalid diagnostic Task id");
