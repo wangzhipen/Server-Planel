@@ -448,6 +448,18 @@ func safeDockerExecutionFailure(err error) string {
 		return "Docker engine does not support a required container option"
 	case "docker runtime could not start the container":
 		return "Docker runtime could not start the container"
+	case "container exceeds the approved image, resource, port or data directory policy":
+		return "Container exceeds the approved image, resource, port or data directory policy"
+	case "live memory or cumulative managed resource budget is insufficient":
+		return "Live memory or cumulative managed resource budget is insufficient"
+	case "container name is already used or could not be checked":
+		return "Container name is already used or could not be checked"
+	case "administrator image and resource policy is unavailable":
+		return "Administrator image and resource policy is unavailable"
+	case "another managed operation is active":
+		return "Another managed operation is active"
+	case "approved image is unavailable after pull":
+		return "Approved image is unavailable after pull"
 	default:
 		return "Docker operation failed"
 	}

@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,6 +20,24 @@ import (
 	"testing"
 	"time"
 )
+
+func TestArtifactTransportFailuresAreActionableWithoutSignedURLDisclosure(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{&net.DNSError{Err: "secret-token", Name: "private.example"}, "DNS resolution failed"},
+		{io.EOF, "upstream closed connection before response"},
+		{errors.New("net/http: timeout awaiting response headers"), "response-header timeout"},
+		{ErrArtifactSourceForbidden, "redirect source rejected by trusted-source policy"},
+		{context.Canceled, "request cancelled"},
+	} {
+		err := &url.Error{Op: "Get", URL: "https://private.example?token=secret", Err: tc.cause}
+		if got := artifactConnectionFailure(err); got != tc.want || strings.Contains(got, "secret") || strings.Contains(got, "private") {
+			t.Fatalf("classification=%q want=%q", got, tc.want)
+		}
+	}
+}
 
 // Exercises the production downloader against an interrupted real HTTP body.
 // A pinned digest alone does not make appending an unrelated response safe.

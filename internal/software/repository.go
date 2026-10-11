@@ -60,13 +60,21 @@ func (s *SQLiteStore) Create(ctx context.Context, task Task) (Task, error) {
 	if task.Phase == "" {
 		task.Phase = "queued"
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO software_tasks
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO software_tasks
 (id,user_id,host_id,host_name,host_address,operation,software,version,target_dir,status,phase,progress,attempt,cancel_requested,error_code,error_message,message,created_at)
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, task.ID, task.UserID, task.HostID, task.HostName, task.HostAddress, task.Operation, task.Software, task.Version, task.TargetDir, task.Status, task.Phase, task.Progress, task.Attempt, task.CancelRequested, task.ErrorCode, task.ErrorMessage, task.Message, task.CreatedAt.Format(time.RFC3339Nano))
 	if err != nil {
 		return Task{}, err
 	}
-	if _, err := s.db.ExecContext(ctx, `INSERT INTO software_task_events (task_id,event_type,message,created_at) VALUES (?,?,?,?)`, task.ID, "created", "任务已进入部署队列", task.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO software_task_events (task_id,event_type,message,created_at) VALUES (?,?,?,?)`, task.ID, "created", "任务已进入部署队列", task.CreatedAt.Format(time.RFC3339Nano)); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return Task{}, err
 	}
 	return s.Get(ctx, task.ID)

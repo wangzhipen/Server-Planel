@@ -331,6 +331,9 @@ func TestSafeDockerExecutionFailureAllowsOnlyClosedDiagnostics(t *testing.T) {
 		{name: "agent unavailable", err: errors.New("docker agent is unavailable"), want: "Docker Agent is unavailable"},
 		{name: "untrusted host error", err: errors.New("OCI runtime failed at /private/path token=secret"), want: "Docker operation failed"},
 		{name: "registry diagnostic", err: errors.New("Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"), want: "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"},
+		{name: "managed budget", err: errors.New("Live memory or cumulative managed resource budget is insufficient"), want: "Live memory or cumulative managed resource budget is insufficient"},
+		{name: "managed image policy", err: errors.New("Container exceeds the approved image, resource, port or data directory policy"), want: "Container exceeds the approved image, resource, port or data directory policy"},
+		{name: "appended private policy output", err: errors.New("Container exceeds the approved image, resource, port or data directory policy: token=secret"), want: "Docker operation failed"},
 		{name: "untrusted registry output", err: errors.New("registry.example token=secret connection refused"), want: "Docker operation failed"},
 		{name: "nil", err: nil, want: "Docker operation failed"},
 	}

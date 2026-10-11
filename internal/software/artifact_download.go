@@ -2,7 +2,9 @@ package software
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -120,6 +122,7 @@ func (m *ArtifactManager) downloadOne(parent context.Context, source, part strin
 	ctx, cancel := context.WithTimeout(parent, policy.total)
 	defer cancel()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.ForceAttemptHTTP2 = true
 	transport.DialContext = (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext
 	transport.TLSHandshakeTimeout = 15 * time.Second
 	transport.ResponseHeaderTimeout = 30 * time.Second
@@ -180,7 +183,7 @@ func (m *ArtifactManager) downloadAttempt(ctx context.Context, client *http.Clie
 	}
 	response, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: connection or response-header failure", ErrArtifactDownloadFailed), ctx.Err() == nil
+		return fmt.Errorf("%w: %s", ErrArtifactDownloadFailed, artifactConnectionFailure(err)), ctx.Err() == nil && !errors.Is(err, ErrArtifactSourceForbidden)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == 429 || response.StatusCode >= 500 {
@@ -317,6 +320,36 @@ func (m *ArtifactManager) downloadAttempt(ctx context.Context, client *http.Clie
 	}
 	_ = os.Remove(part + ".json") // Only downloader-owned metadata, after verified promotion.
 	return nil, false
+}
+
+// Never reflect a URL or raw transport error: redirects may contain signed
+// credentials. Fixed categories preserve the actionable failure boundary.
+func artifactConnectionFailure(err error) string {
+	var dns *net.DNSError
+	var cert x509.UnknownAuthorityError
+	var invalidCert x509.CertificateInvalidError
+	var hostCert x509.HostnameError
+	var op *net.OpError
+	switch {
+	case errors.Is(err, ErrArtifactSourceForbidden):
+		return "redirect source rejected by trusted-source policy"
+	case errors.Is(err, context.Canceled):
+		return "request cancelled"
+	case errors.As(err, &dns):
+		return "DNS resolution failed"
+	case errors.As(err, &cert), errors.As(err, &invalidCert), errors.As(err, &hostCert):
+		return "TLS certificate verification failed"
+	case strings.Contains(err.Error(), "timeout awaiting response headers"):
+		return "response-header timeout"
+	case errors.As(err, &op) && op.Op == "dial":
+		return "network connection failed"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "upstream closed connection before response"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "request deadline exceeded"
+	default:
+		return "connection or response-header failure"
+	}
 }
 
 func artifactRetryAfter(value string, now time.Time) time.Duration {

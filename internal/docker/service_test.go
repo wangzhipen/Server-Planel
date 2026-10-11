@@ -91,6 +91,25 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	}
 }
 
+func TestManagedImageValidationUsesSyntaxWithoutLegacyAcceptanceAllowlist(t *testing.T) {
+	r := protocol.DockerRequest{Action: "create", Confirm: true, ContainerName: "my-project", CommandProfile: ManagedCommandProfile, ProjectOwner: "member", ImageRef: "registry.example/team/web:1.2.3", CPUMilli: 100, MemoryMiB: 64}
+	if err := ValidateRequest(r); err != nil {
+		t.Fatalf("normal managed image syntax rejected before broker policy: %v", err)
+	}
+	for _, image := range []string{"https://registry.example/web:1", "registry.example/../web:1", "web:1;id", "web", "web:1?token=secret", " web:1"} {
+		r.ImageRef = image
+		if err := ValidateRequest(r); err == nil {
+			t.Fatalf("unsafe image accepted: %q", image)
+		}
+	}
+	r.ImageRef = "registry.example/team/web:1.2.3"
+	r.CommandProfile = AcceptanceCommandProfile
+	r.ContainerName = AcceptanceContainerPrefix + "test"
+	if err := ValidateRequest(r); err == nil {
+		t.Fatal("legacy acceptance profile lost its closed allowlist")
+	}
+}
+
 func TestManagedProjectRestartAndDeleteValidation(t *testing.T) {
 	base := protocol.DockerRequest{ProjectName: "user-app", Confirm: true}
 	for _, action := range []string{"project_restart", "project_delete", "project_uninstall"} {

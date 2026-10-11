@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/url"
 	pathpkg "path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -180,7 +181,11 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if request.ContainerName != "" && !safeIdentifier(request.ContainerName) {
 		return ErrInvalid
 	}
-	if request.ImageRef != "" && !safeImageReference(request.ImageRef) {
+	imageValid := safeImageReference(request.ImageRef)
+	if action == "create" && request.CommandProfile == ManagedCommandProfile {
+		imageValid = safeManagedImageReference(request.ImageRef)
+	}
+	if request.ImageRef != "" && !imageValid {
 		return ErrInvalid
 	}
 	if request.ImageID != "" && !safeImageIdentifier(request.ImageID) {
@@ -288,7 +293,7 @@ func validateAcceptanceCreate(request protocol.DockerRequest) error {
 }
 
 func ValidateManagedCreate(request protocol.DockerRequest) error {
-	if !request.Confirm || request.CommandProfile != ManagedCommandProfile || len(request.ContainerName) > 32 || !safeIdentifier(request.ContainerName) || request.ContainerName[0] < 'a' || request.ContainerName[0] > 'z' || strings.ToLower(request.ContainerName) != request.ContainerName || strings.ContainsAny(request.ContainerName, "_.") || !safeImageReference(request.ImageRef) || len(request.ProjectOwner) == 0 || len(request.ProjectOwner) > 128 {
+	if !request.Confirm || request.CommandProfile != ManagedCommandProfile || len(request.ContainerName) > 32 || !safeIdentifier(request.ContainerName) || request.ContainerName[0] < 'a' || request.ContainerName[0] > 'z' || strings.ToLower(request.ContainerName) != request.ContainerName || strings.ContainsAny(request.ContainerName, "_.") || !safeManagedImageReference(request.ImageRef) || len(request.ProjectOwner) == 0 || len(request.ProjectOwner) > 128 {
 		return ErrInvalid
 	}
 	if request.CPUMilli < 50 || request.CPUMilli > 2000 || request.MemoryMiB < 32 || request.MemoryMiB > 1024 || len(request.Command) > 32 || len(request.Ports) > 4 {
@@ -410,6 +415,15 @@ func safeImageIdentifier(value string) bool {
 		}
 	}
 	return true
+}
+
+var managedImagePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
+
+// Syntax is checked here; the broker separately requires the administrator's
+// exact image approval. Never reuse the legacy acceptance image allowlist for
+// normal managed containers.
+func safeManagedImageReference(value string) bool {
+	return managedImagePattern.MatchString(value) && !strings.Contains(value, "..") && !strings.Contains(value, "://") && (strings.Contains(value, ":") || strings.Contains(value, "@sha256:"))
 }
 
 func safeImageReference(value string) bool {

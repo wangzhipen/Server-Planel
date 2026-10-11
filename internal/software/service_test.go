@@ -363,6 +363,35 @@ func TestSQLiteStoreCreateBatchRollsBackAllTasks(t *testing.T) {
 	}
 }
 
+func TestSQLiteStoreCreateRollsBackTaskWhenCreatedEventFails(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "event-failure.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	db := migrations.Database()
+	if _, err := db.Exec(`CREATE TRIGGER reject_created_event BEFORE INSERT ON software_task_events BEGIN SELECT RAISE(ABORT, 'injected event failure'); END`); err != nil {
+		t.Fatal(err)
+	}
+	store := NewSQLiteStore(db)
+	if _, err := store.Create(context.Background(), Task{ID: "event-rejected", UserID: "admin", HostID: "linux", Operation: "install", Software: "nginx", Version: "system"}); err == nil {
+		t.Fatal("created event failure was ignored")
+	}
+	if _, err := store.Get(context.Background(), "event-rejected"); !errors.Is(err, ErrTaskNotFound) {
+		t.Fatalf("failed create left an orphan task: %v", err)
+	}
+	if _, err := db.Exec(`DROP TRIGGER reject_created_event`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Create(context.Background(), Task{ID: "event-rejected", UserID: "admin", HostID: "linux", Operation: "install", Software: "nginx", Version: "system"}); err != nil {
+		t.Fatalf("recovery create: %v", err)
+	}
+	events, err := store.Events(context.Background(), "event-rejected")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("created task/event mismatch: %v %v", events, err)
+	}
+}
+
 type bundleExecutor struct {
 	mu       sync.Mutex
 	called   []string

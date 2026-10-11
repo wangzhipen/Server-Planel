@@ -16,6 +16,47 @@ func NewPostgresStore(db *sql.DB) *PostgresStore {
 	return &PostgresStore{SQLiteStore: NewSQLiteStore(db)}
 }
 
+// CreateRetry locks the durable parent row, not a process mutex. PostgreSQL
+// cannot use SQLite's BEGIN IMMEDIATE; serializing siblings under the parent
+// also keeps retries idempotent when an older database lacks a unique index.
+func (s *PostgresStore) CreateRetry(ctx context.Context, task Task) (Task, error) {
+	if s == nil || s.DB == nil || task.RetryOf == "" || task.UserID == "" {
+		return Task{}, ErrInvalidTask
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return Task{}, err
+	}
+	defer tx.Rollback()
+	var parentID string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE id=$1 AND user_id=$2 FOR UPDATE`, task.RetryOf, task.UserID).Scan(&parentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, err
+	}
+	var existingID string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE retry_of=$1 AND user_id=$2 ORDER BY attempt DESC,created_at ASC,id ASC LIMIT 1`, task.RetryOf, task.UserID).Scan(&existingID)
+	if err == nil {
+		if err = tx.Commit(); err != nil {
+			return Task{}, err
+		}
+		return s.Get(ctx, existingID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Task{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks (id,user_id,source,source_id,host_id,name,status,progress,attempt,retry_of,cancel_requested,message,error_message,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, task.ID, task.UserID, task.Source, task.SourceID, task.HostID, task.Name, task.Status, task.Progress, task.Attempt, task.RetryOf, task.CancelRequested, task.Message, task.ErrorMessage, task.CreatedAt, task.UpdatedAt)
+	if err != nil {
+		return Task{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Task{}, err
+	}
+	return s.Get(ctx, task.ID)
+}
+
 func (s *PostgresStore) Get(ctx context.Context, id string) (Task, error) {
 	var task Task
 	var status, source, created, updated, started, finished, leaseOwner, leaseExpires sql.NullString

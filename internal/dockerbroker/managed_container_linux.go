@@ -62,8 +62,8 @@ func (h *handler) executeManagedCreate(ctx context.Context, r protocol.DockerReq
 		return fail("Approved image availability could not be checked")
 	}
 	if strings.TrimSpace(present) == "" {
-		if _, err = h.runner.Run(ctx, "pull", r.ImageRef); err != nil {
-			return fail("Approved image pull failed; no container was created")
+		if output, pullErr := h.runner.Run(ctx, "pull", r.ImageRef); pullErr != nil {
+			return fail(safeDockerOperationFailure("pull", output, pullErr))
 		}
 		present, err = h.runner.Run(ctx, "images", "-q", r.ImageRef)
 		if err != nil || strings.TrimSpace(present) == "" {
