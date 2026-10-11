@@ -2,46 +2,83 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Server Panel design tokens.
+ * Surfaces are layered: background < card < popover; the navigation rail keeps
+ * its own dark brand surface in both themes so the product reads as one shell.
+ */
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-feature-settings: "cv11", "ss01";
   color-scheme: light;
-  --background: 210 40% 98%;
-  --foreground: 222 47% 11%;
+  --background: 220 33% 97%;
+  --foreground: 224 39% 12%;
   --card: 0 0% 100%;
-  --card-foreground: 222 47% 11%;
-  --primary: 221 83% 53%;
-  --primary-foreground: 210 40% 98%;
-  --muted: 210 40% 96%;
-  --muted-foreground: 215 16% 47%;
-  --accent: 199 89% 94%;
-  --accent-foreground: 221 83% 35%;
-  --border: 214 32% 91%;
-  --input: 214 32% 91%;
-  --ring: 221 83% 53%;
-  --destructive: 0 72% 42%;
+  --card-foreground: 224 39% 12%;
+  --primary: 236 83% 60%;
+  --primary-foreground: 0 0% 100%;
+  --primary-2: 262 83% 63%;
+  --muted: 220 27% 95%;
+  --muted-foreground: 220 12% 44%;
+  --accent: 234 90% 96%;
+  --accent-foreground: 236 70% 44%;
+  --border: 220 20% 90%;
+  --input: 220 18% 86%;
+  --ring: 236 83% 60%;
+  --destructive: 0 72% 50%;
   --destructive-foreground: 0 0% 100%;
-  --radius: 0.68rem;
+  --success: 152 62% 38%;
+  --warning: 35 92% 46%;
+  --info: 199 89% 44%;
+  --rail: 232 40% 12%;
+  --rail-2: 236 45% 18%;
+  --rail-foreground: 228 30% 80%;
+  --radius: 0.75rem;
+  --shadow-color: 224 40% 20%;
+  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.05), 0 1px 3px hsl(var(--shadow-color) / 0.06);
+  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 8px 24px -8px hsl(var(--shadow-color) / 0.14);
+  --elev-3: 0 24px 64px -24px hsl(var(--shadow-color) / 0.35);
 }
 
 .dark {
   color-scheme: dark;
-  --background: 222 47% 8%;
-  --foreground: 210 40% 98%;
-  --card: 222 47% 11%;
-  --card-foreground: 210 40% 98%;
-  --muted: 217 33% 17%;
-  --muted-foreground: 215 20% 65%;
-  --accent: 217 33% 18%;
-  --accent-foreground: 199 89% 86%;
-  --border: 217 33% 21%;
-  --input: 217 33% 21%;
-  --ring: 217 91% 60%;
-  --destructive: 0 74% 65%;
-  --destructive-foreground: 222 47% 8%;
+  --background: 228 30% 7%;
+  --foreground: 220 30% 94%;
+  --card: 228 26% 10.5%;
+  --card-foreground: 220 30% 94%;
+  --primary: 234 89% 68%;
+  --primary-foreground: 230 50% 8%;
+  --primary-2: 262 85% 72%;
+  --muted: 228 22% 14%;
+  --muted-foreground: 222 14% 64%;
+  --accent: 234 45% 20%;
+  --accent-foreground: 230 95% 86%;
+  --border: 228 20% 17%;
+  --input: 228 18% 22%;
+  --ring: 234 89% 68%;
+  --destructive: 0 80% 66%;
+  --destructive-foreground: 230 50% 8%;
+  --success: 152 60% 52%;
+  --warning: 38 92% 58%;
+  --info: 199 89% 60%;
+  --rail: 230 32% 5.5%;
+  --rail-2: 234 36% 10%;
+  --rail-foreground: 226 24% 72%;
+  --shadow-color: 230 60% 2%;
+  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.4);
+  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.35), 0 10px 28px -10px hsl(var(--shadow-color) / 0.7);
+  --elev-3: 0 28px 70px -24px hsl(var(--shadow-color) / 0.9);
 }
 
 * {
   border-color: hsl(var(--border));
+}
+
+html {
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 body {
@@ -52,22 +89,49 @@ body {
   color: hsl(var(--foreground));
 }
 
-html {
-  overflow-x: hidden;
-}
-
 button,
 select,
 input,
 textarea {
   min-height: 2.25rem;
+  font: inherit;
+}
+
+/* Form controls: pages compose raw inputs with utility classes, so the shared
+   look (hover, focus glow, disabled) is defined once here. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea) {
+  border-color: hsl(var(--input));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea):where(:hover:not(:disabled):not(:focus)) {
+  border-color: hsl(var(--primary) / 0.45);
+}
+
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea):where(:focus) {
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.16);
+  outline: none;
+}
+
+:where(input, select, textarea):disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: hsl(var(--primary));
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: hsl(var(--muted-foreground) / 0.8);
 }
 
 button:focus-visible,
-select:focus-visible,
-input:focus-visible,
-textarea:focus-visible,
-[role="button"]:focus-visible {
+[role="button"]:focus-visible,
+a:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
@@ -82,18 +146,114 @@ code {
   overflow-wrap: anywhere;
 }
 
-button,
-input,
-textarea {
-  font: inherit;
+code,
+pre,
+kbd {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 ::selection {
-  background: hsl(var(--primary) / 0.18);
+  background: hsl(var(--primary) / 0.22);
 }
 
+/* Thin, theme-aware scrollbars. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.28) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / 0.28);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: hsl(var(--muted-foreground) / 0.45);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@layer components {
+  .brand-gradient {
+    background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary-2)) 100%);
+  }
+
+  .text-brand-gradient {
+    background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--primary-2)) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .surface-rail {
+    background:
+      radial-gradient(120% 60% at 0% 0%, hsl(var(--primary) / 0.22) 0%, transparent 60%),
+      linear-gradient(180deg, hsl(var(--rail-2)) 0%, hsl(var(--rail)) 100%);
+    color: hsl(var(--rail-foreground));
+  }
+
+  .status-dot {
+    position: relative;
+    display: inline-block;
+    height: 0.5rem;
+    width: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+  }
+
+  .status-dot[data-status="online"] {
+    background: hsl(var(--success));
+    box-shadow: 0 0 0 3px hsl(var(--success) / 0.18);
+  }
+
+  .status-dot[data-status="offline"] {
+    background: hsl(var(--destructive));
+    box-shadow: 0 0 0 3px hsl(var(--destructive) / 0.16);
+  }
+
+  .status-dot[data-status="unknown"] {
+    background: hsl(var(--warning));
+    box-shadow: 0 0 0 3px hsl(var(--warning) / 0.16);
+  }
+
+  .status-dot[data-status="online"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: inherit;
+    animation: status-ping 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+}
+
+@keyframes status-ping {
+  0% { transform: scale(1); opacity: 0.55; }
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------------ */
+/* Workbench shell                                                     */
+/* ------------------------------------------------------------------ */
+
 .workbench-frame {
-  --radius: 0.62rem;
+  --radius: 0.7rem;
+  background:
+    radial-gradient(70% 50% at 100% 0%, hsl(var(--primary) / 0.06) 0%, transparent 70%),
+    hsl(var(--background));
 }
 
 .workbench-frame button {
@@ -103,6 +263,11 @@ textarea {
 .workbench-page {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  font-size: 0.875rem;
+}
+
+.workbench-page[data-active-pane="true"] > * {
+  animation: fade-up 0.18s ease-out;
 }
 
 .workbench-page > * {
@@ -111,25 +276,40 @@ textarea {
 
 .workbench-page h1,
 .workbench-page h2 {
-  font-size: clamp(1rem, 1.4vw, 1.35rem);
+  font-size: clamp(1.05rem, 1.4vw, 1.3rem);
   line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.workbench-page h3 {
+  letter-spacing: -0.005em;
 }
 
 .workbench-page .space-y-6 > :not([hidden]) ~ :not([hidden]) {
-  margin-block-start: 0.9rem;
+  margin-block-start: 1rem;
 }
 
 .workbench-page .space-y-5 > :not([hidden]) ~ :not([hidden]) {
-  margin-block-start: 0.8rem;
+  margin-block-start: 0.9rem;
 }
 
 .workbench-page .p-5,
 .workbench-page .p-6 {
-  padding: 0.95rem;
+  padding: 1.1rem;
 }
 
 .workbench-page .rounded-xl {
-  border-radius: 0.68rem;
+  border-radius: 0.85rem;
+}
+
+/* Pages built before the redesign use 11px labels for dense tables; lift
+   them one step for legibility inside the workbench without touching layout. */
+.workbench-page .text-\[10px\] {
+  font-size: 0.6875rem;
+}
+
+.workbench-page .text-\[11px\] {
+  font-size: 0.75rem;
 }
 
 .workbench-bottom-content > * {
@@ -146,11 +326,11 @@ textarea {
     position: absolute;
     inset: 3.75rem 0.5rem 3rem auto;
     z-index: 45;
-    width: min(360px, calc(100vw - 4rem)) !important;
+    width: min(380px, calc(100vw - 4rem)) !important;
     min-width: min(290px, calc(100vw - 4rem)) !important;
     border: 1px solid hsl(var(--border));
-    border-radius: 0.75rem;
-    box-shadow: 0 18px 50px hsl(222 47% 11% / 0.28);
+    border-radius: 1rem;
+    box-shadow: var(--elev-3);
   }
 
   .workbench-ai[data-open="false"] {
@@ -160,7 +340,7 @@ textarea {
 
 @media (max-width: 600px) {
   .workbench-frame > aside:first-child {
-    width: 2.75rem;
+    width: 3rem;
   }
 
   .workbench-frame > div.min-w-0.flex-1 > div.min-h-0.flex-1 {
@@ -168,7 +348,7 @@ textarea {
   }
 
   .workbench-frame .workbench-page {
-    padding: 0.65rem;
+    padding: 0.75rem;
   }
 
   .workbench-page h1,
@@ -178,5 +358,12 @@ textarea {
 
   .workbench-frame .workbench-bottom-content .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot::after,
+  .workbench-page[data-active-pane="true"] > * {
+    animation: none !important;
   }
 }

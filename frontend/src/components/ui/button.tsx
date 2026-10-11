@@ -3,15 +3,15 @@ import { forwardRef, useId, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors motion-reduce:transition-none active:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-all duration-150 motion-reduce:transition-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 active:bg-primary/80",
-        secondary: "bg-muted text-foreground hover:bg-muted/75",
-        outline: "border bg-background hover:bg-accent hover:text-accent-foreground",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        destructive: "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+        default: "brand-gradient text-primary-foreground shadow-[0_1px_0_hsl(0_0%_100%/0.18)_inset,0_6px_16px_-6px_hsl(var(--primary)/0.6)] hover:brightness-110 hover:shadow-[0_1px_0_hsl(0_0%_100%/0.18)_inset,0_10px_22px_-8px_hsl(var(--primary)/0.7)]",
+        secondary: "bg-muted text-foreground hover:bg-accent hover:text-accent-foreground",
+        outline: "border border-input bg-card shadow-elev1 hover:border-primary/40 hover:bg-accent/60 hover:text-accent-foreground",
+        ghost: "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+        destructive: "bg-destructive text-destructive-foreground shadow-[0_6px_16px_-8px_hsl(var(--destructive)/0.7)] hover:brightness-110",
       },
       size: {
         default: "h-10 px-4 py-2",

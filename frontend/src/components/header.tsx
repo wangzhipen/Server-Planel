@@ -90,6 +90,18 @@ export function Header({
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
   }, [hosts.data, selectedHostId, setSelectedHostId]);
   useEffect(() => {
+    // "/" opens global search unless the user is typing somewhere.
+    const openSearch = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.closest(".xterm"))) return;
+      event.preventDefault();
+      onNavigate("/search");
+    };
+    window.addEventListener("keydown", openSearch);
+    return () => window.removeEventListener("keydown", openSearch);
+  }, [onNavigate]);
+  useEffect(() => {
     if (!userMenuOpen) return;
     const close = (event: KeyboardEvent) =>
       event.key === "Escape" && setUserMenuOpen(false);
@@ -102,7 +114,7 @@ export function Header({
   );
   const role = String(currentUser.role || t("header.roleUnavailable"));
   return (
-    <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between gap-3 border-b bg-background/90 px-4 backdrop-blur-xl md:px-5">
+    <header className="sticky top-0 z-40 flex min-h-[3.75rem] items-center justify-between gap-3 border-b border-border/70 bg-card/70 px-4 backdrop-blur-xl supports-[backdrop-filter]:bg-card/60 md:px-5">
       <div className="flex min-w-0 items-center gap-3">
         {onOpenNavigation && (
           <Button
@@ -117,7 +129,7 @@ export function Header({
         )}
         <PageHeader title={title} description={description} level="h1" />
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         {!hideHostSelector && <select
           aria-label={t("common.selectHost")}
           value={selectedHostId}
@@ -131,14 +143,16 @@ export function Header({
             </option>
           ))}
         </select>}
-        <Button
-          variant="ghost"
-          size="icon"
+        <button
+          type="button"
           aria-label={t("header.search")}
           onClick={() => onNavigate("/search")}
+          className="group mr-1 flex h-9 items-center gap-2 rounded-lg border border-input bg-background/70 px-2.5 text-xs text-muted-foreground shadow-elev1 transition-colors hover:border-primary/40 hover:text-foreground lg:w-56"
         >
-          <Search className="h-4 w-4" />
-        </Button>
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="hidden flex-1 text-left lg:inline">{t("header.search")}…</span>
+          <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground lg:inline">/</kbd>
+        </button>
         <Button
           variant="ghost"
           size="icon"
@@ -171,33 +185,33 @@ export function Header({
           onChange={(event) =>
             setLanguage(event.target.value as "zh-CN" | "en-US")
           }
-          className="hidden h-9 rounded-md border bg-background px-2 text-xs sm:block"
+          className="hidden h-9 rounded-lg border bg-background/70 px-2 text-xs sm:block"
         >
           <option value="zh-CN">中文</option>
           <option value="en-US">EN</option>
         </select>
-        <div className="relative ml-2">
+        <div className="relative ml-1.5 border-l border-border/70 pl-3">
           <button
             type="button"
             aria-label={t("header.userMenu")}
             aria-expanded={userMenuOpen}
             onClick={() => setUserMenuOpen((value) => !value)}
-            className="grid h-9 w-9 place-items-center rounded-full bg-slate-900 text-xs font-semibold text-white dark:bg-white dark:text-slate-900"
+            className="brand-gradient grid h-9 w-9 place-items-center rounded-full text-xs font-semibold text-white shadow-[0_4px_12px_-4px_hsl(var(--primary)/0.7)] ring-2 ring-card transition-transform hover:scale-105"
           >
             {initials(username)}
           </button>
           {userMenuOpen && (
-            <div className="absolute right-0 top-11 z-50 w-64 rounded-xl border bg-card p-3 shadow-xl">
-              <div className="border-b pb-3">
+            <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-border/80 bg-card p-2 shadow-elev3">
+              <div className="mb-1 flex items-center gap-3 rounded-xl bg-muted/60 p-3"><span className="brand-gradient grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white">{initials(username)}</span><div className="min-w-0">
                 <p className="text-sm font-medium">{username}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   {t("header.role")}: {role}
                 </p>
-              </div>
-              <div className="space-y-1 pt-2">
+              </div></div>
+              <div className="space-y-0.5">
                 <button
                   type="button"
-                  className="min-h-11 w-full rounded-md px-3 text-left text-sm hover:bg-muted"
+                  className="min-h-10 w-full rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                   onClick={() => {
                     setUserMenuOpen(false);
                     onNavigate("/settings");
@@ -207,7 +221,7 @@ export function Header({
                 </button>
                 <button
                   type="button"
-                  className="min-h-11 w-full rounded-md px-3 text-left text-sm hover:bg-muted"
+                  className="min-h-10 w-full rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                   onClick={toggleTheme}
                 >
                   {theme === "light"
@@ -215,7 +229,7 @@ export function Header({
                     : t("header.switchToLight")}
                 </button>
                 <a
-                  className="flex min-h-11 items-center rounded-md px-3 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
+                  className="flex min-h-10 items-center rounded-lg px-3 text-sm text-destructive hover:bg-destructive/10"
                   href="/logout"
                 >
                   {t("header.logout")}

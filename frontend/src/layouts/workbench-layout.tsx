@@ -48,14 +48,14 @@ export interface WorkbenchTab {
 }
 
 function readLayout() {
-  const defaults = { treeWidth: 246, treeCollapsed: false, aiOpen: typeof window === "undefined" || window.innerWidth > 900, bottomHeight: 270, bottomOpen: false, navCollapsed: true };
+  const defaults = { treeWidth: 256, treeCollapsed: false, aiOpen: typeof window === "undefined" || window.innerWidth >= 1600, bottomHeight: 270, bottomOpen: false, navCollapsed: true };
   if (typeof window === "undefined") return defaults;
   try {
     const value = JSON.parse(window.localStorage.getItem(layoutStorageKey) || "{}") as Partial<typeof defaults>;
     return {
       treeWidth: Math.min(360, Math.max(190, Number(value.treeWidth) || defaults.treeWidth)),
       treeCollapsed: value.treeCollapsed === true,
-      aiOpen: window.innerWidth > 900 && value.aiOpen !== false,
+      aiOpen: window.innerWidth > 900 && (value.aiOpen === undefined ? defaults.aiOpen : value.aiOpen !== false),
       bottomHeight: Math.min(420, Math.max(180, Number(value.bottomHeight) || defaults.bottomHeight)),
       bottomOpen: value.bottomOpen === true,
       navCollapsed: value.navCollapsed !== false,
@@ -129,16 +129,16 @@ function HostResourceTree({
   };
   return (
     <div data-testid="workbench-host-tree" className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-center justify-between border-b px-3">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-semibold"><FolderTree className="h-4 w-4 text-primary" /><span className="truncate">主机资源</span></div>
+      <div className="flex h-[3.75rem] shrink-0 items-center justify-between border-b border-border/70 px-3">
+        <div className="flex min-w-0 items-center gap-2.5 text-[13px] font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-foreground"><FolderTree className="h-4 w-4" /></span><span className="truncate">主机资源</span></div>
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="收起主机资源树" title="收起主机资源树" onClick={onCollapse}><ChevronLeft className="h-4 w-4" /></Button>
       </div>
-      <label className="relative mx-2 mt-2 block">
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="搜索主机或模块" aria-label="搜索主机或模块" className="h-8 w-full rounded-md border bg-background pl-8 pr-2 text-xs outline-none focus:ring-2 focus:ring-ring" />
+      <label className="relative mx-3 mt-3 block">
+        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="搜索主机或模块" aria-label="搜索主机或模块" className="h-9 w-full rounded-lg border bg-background/80 pl-8 pr-2 text-xs" />
       </label>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-2">
-        <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">主机</p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-3">
+        <p className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground"><span>主机</span><span className="rounded-full bg-muted px-1.5 text-[10px] font-medium">{hosts.length}</span></p>
         {visibleHosts.map((host) => {
           const isExpanded = expanded.has(host.id) || Boolean(needle);
           const selected = activeHostId === host.id;
@@ -149,22 +149,22 @@ function HostResourceTree({
             return `${module.section} ${item ? t(item.labelKey) : ""}`.toLowerCase().includes(needle);
           });
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
-            <div className={`group flex min-w-0 items-center rounded-md ${selected ? "bg-accent/70" : "hover:bg-muted/70"}`}>
-              <button type="button" aria-label={`${isExpanded ? "折叠" : "展开"} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-8 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
-              <button type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-8 min-w-0 flex-1 items-center gap-2 text-left">
-                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined) === "online" ? "bg-emerald-500" : hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined) === "offline" ? "bg-red-500" : "bg-amber-400"}`} />
-                <span className="min-w-0 flex-1 truncate text-xs font-medium">{host.name || host.address}</span>
-                <span className="max-w-16 truncate pr-2 text-[10px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? "未检测" : statusLabel("disabled", t)}</span>
+            <div className={`group flex min-w-0 items-center rounded-lg transition-colors ${selected ? "bg-accent/80 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]" : "hover:bg-muted/80"}`}>
+              <button type="button" aria-label={`${isExpanded ? "折叠" : "展开"} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
+              <button type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-9 min-w-0 flex-1 items-center gap-2 text-left">
+                <span className="status-dot" data-status={(() => { const value = hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined); return value === "online" ? "online" : value === "offline" ? "offline" : "unknown"; })()} />
+                <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{host.name || host.address}</span>
+                <span className="max-w-20 truncate pr-2 text-[11px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? "未检测" : statusLabel("disabled", t)}</span>
               </button>
             </div>
-            {isExpanded && <div className="ml-4 border-l pl-2">
+            {isExpanded && <div className="mb-1 ml-[1.1rem] mt-0.5 border-l border-border/80 pl-2">
               {sections.map((module) => {
                 const item = routeByKey.get(module.route);
                 if (!item) return null;
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
                 const isActive = pathHostId(activePath) === host.id && appRelativePath(activePath).split("?", 1)[0].endsWith(`/${module.section}`);
                 const Icon = item.icon;
-                return <button key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : "主机已停用，请在主机管理重新启用"} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`flex h-7 w-full min-w-0 items-center gap-2 rounded px-2 text-left text-[11px] ${isActive ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
+                return <button key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : "主机已停用，请在主机管理重新启用"} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
               })}
             </div>}
           </div>;
@@ -173,9 +173,9 @@ function HostResourceTree({
         {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">主机列表加载失败：{error.message}</p><button type="button" className="mt-1 text-primary underline" onClick={onRetry}>重试</button></div>}
         {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">尚未添加主机。<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>添加主机</button></p>}
         {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的主机或模块。</p>}
-        {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1 flex h-8 w-full items-center gap-2 rounded px-2 text-xs text-muted-foreground hover:bg-muted"><Plus className="h-3.5 w-3.5" />添加或管理主机</button>}
-        <div className="my-3 border-t" />
-        <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">全局工具</p>
+        {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />添加或管理主机</button>}
+        <div className="my-3 border-t border-border/70" />
+        <p className="px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground">全局工具</p>
         {globalRouteKeys.filter((key) => {
           const item = routeByKey.get(key);
           return !needle || (item && t(item.labelKey).toLowerCase().includes(needle));
@@ -184,7 +184,7 @@ function HostResourceTree({
           if (!item) return null;
           const Icon = item.icon;
           const active = activePath === item.path;
-          return <button key={key} type="button" onClick={() => onOpen(item.path)} className={`flex h-8 w-full items-center gap-2 rounded px-2 text-left text-xs ${active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-3.5 w-3.5" /><span className="truncate">{t(item.labelKey)}</span></button>;
+          return <button key={key} type="button" onClick={() => onOpen(item.path)} className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors ${active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4" /><span className="truncate">{t(item.labelKey)}</span></button>;
         })}
       </div>
     </div>
@@ -312,30 +312,30 @@ export function WorkbenchLayout({
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
       <Sidebar compact activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
-      <aside className={`workbench-tree relative z-20 shrink-0 border-r bg-card/55 transition-[width] duration-150 ${treeCollapsed ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed ? undefined : { width: treeWidth }}>
+      <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label="调整主机资源树宽度" tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
-      {treeCollapsed && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r text-muted-foreground hover:bg-muted md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
+      {treeCollapsed && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header title={activeLabel} description={activeHost ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
-        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] border bg-background shadow-xl md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
+        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1 p-2 md:p-3">
-          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border bg-card/30">
+          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-elev2">
             <RuntimeContractBanner />
-            <div className="flex h-10 shrink-0 items-stretch gap-1 overflow-x-auto border-b bg-muted/25 px-1">
+            <div className="flex h-11 shrink-0 items-end gap-1 overflow-x-auto border-b border-border/70 bg-muted/40 px-1.5 pt-1.5">
               {tabs.map((tab) => {
                 const active = activePath === tab.path;
                 const Icon = routeByKey.get(tab.route)?.icon || Server;
                 const host = tab.hostId ? hosts.find((item) => item.id === tab.hostId) : undefined;
                 const label = host ? `${host.name || host.address} · ${tab.title}` : tab.title;
-                return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group flex max-w-56 min-w-28 shrink-0 items-center border-b-2 ${active ? "border-primary bg-background text-foreground" : "border-transparent text-muted-foreground hover:bg-background/70"}`}>
-                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · Alt+方向键排序`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-1.5 px-2 text-left text-[11px] active:cursor-grabbing"><Icon className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{label}</span></button>
+                return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group relative flex h-full max-w-60 min-w-32 shrink-0 items-center rounded-t-lg border border-b-0 transition-colors ${active ? "border-border/80 bg-card text-foreground after:absolute after:inset-x-3 after:top-0 after:h-[2px] after:rounded-b-full after:bg-primary" : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"}`}>
+                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · Alt+方向键排序`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 px-3 text-left text-xs font-medium active:cursor-grabbing"><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{label}</span></button>
                   {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={`关闭 ${label}`} title={`关闭 ${label}`} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
                 </div>;
               })}
-              <Button type="button" size="icon" variant="ghost" className="my-1 h-7 w-7 shrink-0" aria-label="打开当前主机终端" title="打开当前主机终端" disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
-              <div className="ml-auto flex shrink-0 items-center gap-1 border-l pl-1">
+              <Button type="button" size="icon" variant="ghost" className="mb-1.5 h-7 w-7 shrink-0 self-center" aria-label="打开当前主机终端" title="打开当前主机终端" disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
+              <div className="mb-1.5 ml-auto flex shrink-0 items-center gap-1 self-center border-l border-border/70 pl-1.5">
                 {splitPath && <select aria-label="分屏标签" value={splitPath} onChange={(event) => onSplitPathChange(event.target.value)} className="h-7 max-w-40 rounded border bg-background px-1 text-[10px]">{tabs.filter((tab) => tab.path !== activePath).map((tab) => <option key={tab.path} value={tab.path}>{tab.title}</option>)}</select>}
                 <Button type="button" size="icon" variant={splitPath ? "secondary" : "ghost"} className="h-7 w-7" title={splitPath ? "关闭分屏" : "左右分屏"} aria-label={splitPath ? "关闭分屏" : "左右分屏"} disabled={!splitPath && tabs.length < 2} onClick={onToggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
                 <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title="切换分屏方向" aria-label="切换分屏方向" disabled={!splitPath} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}>{splitDirection === "columns" ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</Button>
@@ -359,7 +359,7 @@ export function WorkbenchLayout({
                   ref={(node) => { if (node) node.inert = !visible; }}
                   data-active-pane={visible && tab.path === activePath}
                   style={visible ? splitPlacement : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}
-                  className={`workbench-page min-h-0 min-w-0 overflow-auto p-3 md:p-4 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
+                  className={`workbench-page min-h-0 min-w-0 overflow-auto bg-card/60 p-3 md:p-5 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
@@ -368,7 +368,7 @@ export function WorkbenchLayout({
               })}
               {splitPath && <div role="separator" aria-label="调整分屏大小" aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
             </div>
-            <div className="shrink-0 border-t bg-card">
+            <div className="shrink-0 border-t border-border/70 bg-card/90">
               {bottomOpen && <>
                 <div role="separator" aria-label="调整任务面板高度" aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
                 <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto border-b p-3">
@@ -376,17 +376,17 @@ export function WorkbenchLayout({
                   <div className="workbench-bottom-content">{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</div>
                 </div>
               </>}
-                <div className="flex h-9 items-center gap-2 px-3 text-xs">
-                <ListTodo className="h-3.5 w-3.5 text-primary" /><button type="button" className="font-medium hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "tasks") setBottomOpen(false); else { setBottomTab("tasks"); setBottomOpen(true); } }}>{t("nav.tasks.label")}</button><span className="text-muted-foreground">·</span><button type="button" className="hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "transfers") setBottomOpen(false); else { setBottomTab("transfers"); setBottomOpen(true); } }}>{t("nav.transfers.label")}</button><span className="ml-auto text-[10px] text-muted-foreground">{bottomOpen ? "展开中" : "点击查看"}</span>
+                <div className="flex h-9 items-center gap-2 px-3 text-xs text-muted-foreground">
+                <ListTodo className="h-4 w-4 text-primary" /><button type="button" className="font-medium hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "tasks") setBottomOpen(false); else { setBottomTab("tasks"); setBottomOpen(true); } }}>{t("nav.tasks.label")}</button><span className="text-muted-foreground">·</span><button type="button" className="hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "transfers") setBottomOpen(false); else { setBottomTab("transfers"); setBottomOpen(true); } }}>{t("nav.transfers.label")}</button><span className="ml-auto text-[10px] text-muted-foreground">{bottomOpen ? "展开中" : "点击查看"}</span>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <aside ref={aiDockRef} data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l bg-card/45 transition-[width] duration-150 ${aiOpen ? "w-[min(340px,32vw)] min-w-[290px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
+      <aside ref={aiDockRef} data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l border-border/70 bg-card/80 backdrop-blur transition-[width] duration-200 ${aiOpen ? "w-[min(360px,30vw)] min-w-[300px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
         <WorkbenchVisibilityProvider active={aiOpen}><div className="h-full min-w-[290px] p-2"><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("core.loading")}</div>}><AIAssistantPage mode="docked" initialContext={aiContextFromPath(activePath, activeRoute)} initialSource={activePath} onClose={() => setAiOpen(false)} /></Suspense></div></WorkbenchVisibilityProvider>
       </aside>
-      {!aiOpen && <button type="button" className="hidden w-8 shrink-0 place-items-center border-l text-muted-foreground hover:bg-muted xl:grid" title="展开 AI 助手" aria-label="展开 AI 助手" onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
+      {!aiOpen && <button type="button" className="hidden w-10 shrink-0 place-items-center border-l border-border/70 bg-card/60 text-primary transition-colors hover:bg-accent xl:grid" title="展开 AI 助手" aria-label="展开 AI 助手" onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
       <div className="sr-only" aria-live="polite">{activeHost ? `当前主机 ${activeHost.name || activeHost.address}` : "未选择主机"}</div>
     </div>
   );

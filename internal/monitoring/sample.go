@@ -143,7 +143,10 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 	if len(cpu) > 3 {
 		sample.CPU.IOWait = parseFloat(cpu[3])
 	}
-	sample.CPU.Usage = clamp(100 - sample.CPU.Idle)
+	// Without an idle column the usage is unknown; never report a silent 100%.
+	if len(cpu) > 2 {
+		sample.CPU.Usage = clamp(100 - sample.CPU.Idle)
+	}
 	parseMemory(&sample, sections["__V4_MEM__"])
 	parseDisk(&sample, sections["__V4_DISK__"])
 	parseDiskIO(&sample, sections["__V4_DISK_IO__"])

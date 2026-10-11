@@ -30,3 +30,20 @@ func TestNormalizeLinuxCollectorOutput(t *testing.T) {
 		t.Fatalf("sample = %#v", sample)
 	}
 }
+
+// vmstat columns are r b swpd free buff cache si so bi bo in cs us sy id wa st;
+// the collector must print us/sy/id/wa ($13-$16). Shifting by one column read
+// iowait as idle and reported an idle host as 100% busy.
+func TestCollectorReadsVmstatUserSystemIdleIOWaitColumns(t *testing.T) {
+	if !strings.Contains(collectorCommand, "vmstat 1 2 2>/dev/null | tail -1 | awk '{print $13, $14, $15, $16}'") {
+		t.Fatal("collector must sample a live vmstat interval and print us, sy, id, wa")
+	}
+	raw := "__V4_HOST__\nweb01\n__V4_CPU__\n\n"
+	sample, err := Normalize(raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample.CPU.Usage != 0 {
+		t.Fatalf("missing CPU columns must not be reported as busy, got %v", sample.CPU.Usage)
+	}
+}

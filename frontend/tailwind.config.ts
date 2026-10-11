@@ -24,6 +24,13 @@ export default {
           foreground: "hsl(var(--accent-foreground))",
         },
         destructive: { DEFAULT: "hsl(var(--destructive))", foreground: "hsl(var(--destructive-foreground))" },
+        success: "hsl(var(--success))",
+        warning: "hsl(var(--warning))",
+        info: "hsl(var(--info))",
+        rail: {
+          DEFAULT: "hsl(var(--rail))",
+          foreground: "hsl(var(--rail-foreground))",
+        },
         card: {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
@@ -35,7 +42,10 @@ export default {
         sm: "calc(var(--radius) - 4px)",
       },
       boxShadow: {
-        soft: "0 20px 60px -32px rgb(15 23 42 / 0.35)",
+        soft: "var(--elev-2)",
+        elev1: "var(--elev-1)",
+        elev2: "var(--elev-2)",
+        elev3: "var(--elev-3)",
       },
     },
   },

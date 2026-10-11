@@ -927,11 +927,11 @@ function WorkspaceOverview({
     [t("hosts.architecture"), system.architecture],
     [t("core.cpu"), system.cpuModel || system.cpu],
     [t("core.memory"), memory.totalBytes || memory.total_bytes || memory.total],
-    [t("docker.size"), disk?.usage ?? disk?.percent ?? disk?.mountpoint],
+    [t("dashboard.disk"), disk?.usage !== undefined ? `${disk.usage}%` : disk?.percent ?? disk?.mountpoint],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat],
     ["IP", firstIP],
   ];
-  const memoryUsage = memory.usedPercent ?? memory.percent ?? memory.used_percentage;
+  const memoryUsage = memory.usedPercent ?? memory.percent ?? memory.used_percentage ?? memory.usage;
   const diskUsage = disk?.usagePercent ?? disk?.percent ?? disk?.usage;
   const networkValue = Array.isArray(system.network)
     ? `${system.network.length} ${t("core.networkInterfaces")}`
@@ -1020,13 +1020,20 @@ function Metric({
   label: string;
   value: string;
 }) {
+  // Percent-like values (e.g. "42.5%" or "1.5% (4 cores)") get a usage bar.
+  const percentMatch = /(-?\d+(?:\.\d+)?)\s*%/.exec(value);
+  const percent = percentMatch ? Math.max(0, Math.min(100, Number(percentMatch[1]))) : undefined;
+  const tone = percent === undefined ? "" : percent >= 90 ? "bg-destructive" : percent >= 70 ? "bg-warning" : "bg-success";
   return (
-    <Card>
-      <CardContent className="flex items-center gap-3 pt-5">
-        <Icon className="h-5 w-5 text-primary" />
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="mt-1 truncate text-sm font-semibold">{value}</p>
+    <Card className="group overflow-hidden hover:shadow-elev3">
+      <CardContent className="flex items-start gap-3 p-4">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground ring-1 ring-primary/10 transition-transform duration-200 group-hover:scale-105">
+          <Icon className="h-5 w-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-xs font-medium text-muted-foreground">{label}</p>
+          <p className="mt-1 truncate text-lg font-semibold tabular-nums tracking-tight">{value}</p>
+          {percent !== undefined && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${percent}%` }} /></div>}
         </div>
       </CardContent>
     </Card>
@@ -1290,7 +1297,7 @@ function MonitorSummary({ sample }: { sample?: MonitorSample }) {
       />
       <Metric
         icon={Activity}
-        label={t("docker.size")}
+        label={t("dashboard.disk")}
         value={percentValue(diskUsage)}
       />
       <Metric
@@ -1344,7 +1351,7 @@ function HistoryCharts({
   const charts: Array<{ metricKey: string; label: string; unit: string; color: string }> = [
     { metricKey: "cpu", label: t("core.cpu"), unit: "%", color: "#2563eb" },
     { metricKey: "memory", label: t("core.memory"), unit: "%", color: "#7c3aed" },
-    { metricKey: "diskUsage", label: t("docker.size"), unit: "%", color: "#d97706" },
+    { metricKey: "diskUsage", label: t("dashboard.disk"), unit: "%", color: "#d97706" },
     { metricKey: "networkReceive", label: t("core.networkReceive"), unit: "B/s", color: "#059669" },
     { metricKey: "networkTransmit", label: t("core.networkTransmit"), unit: "B/s", color: "#0f766e" },
     { metricKey: "load", label: t("core.systemLoad"), unit: "load", color: "#dc2626" },
@@ -1358,7 +1365,7 @@ function HistoryCharts({
         <Card>
           <CardHeader><CardTitle>{t("core.monitoringHistory")}</CardTitle><CardDescription>{t("core.historySourceDescription")}</CardDescription></CardHeader>
           <CardContent className="overflow-x-auto">
-            <Table><TableHeader><TableRow><TableHead>{t("core.createdAt")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("docker.size")}</TableHead><TableHead>{t("core.systemLoad")}</TableHead></TableRow></TableHeader><TableBody>{points.map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell>{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{formatMetric(point.cpu)}</TableCell><TableCell>{formatMetric(point.memory)}</TableCell><TableCell>{formatMetric(point.diskUsage)}</TableCell><TableCell>{formatMetric(point.load)}</TableCell></TableRow>)}</TableBody></Table>
+            <Table><TableHeader><TableRow><TableHead>{t("core.createdAt")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("dashboard.disk")}</TableHead><TableHead>{t("core.systemLoad")}</TableHead></TableRow></TableHeader><TableBody>{points.map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell>{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{formatMetric(point.cpu)}</TableCell><TableCell>{formatMetric(point.memory)}</TableCell><TableCell>{formatMetric(point.diskUsage)}</TableCell><TableCell>{formatMetric(point.load)}</TableCell></TableRow>)}</TableBody></Table>
           </CardContent>
         </Card>
       </>}
