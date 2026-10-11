@@ -551,6 +551,8 @@ export const zhCN = {
     ready: "就绪",
     unconfigured: "未配置",
     unavailable: "暂不可用",
+    created: "已创建",
+    restarting: "重启中",
   },
   actions: { reload: "重新加载", enable: "开机启用", disable: "关闭开机启动" },
   errors: {

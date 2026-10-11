@@ -586,6 +586,8 @@ export const enUS: TranslationTree = {
     ready: "Ready",
     unconfigured: "Not configured",
     unavailable: "Unavailable",
+    created: "Created",
+    restarting: "Restarting",
   },
   actions: {
     reload: "Reload",

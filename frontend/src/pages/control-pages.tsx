@@ -17,7 +17,7 @@ import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
-import { formatBytes } from "@/lib/formatters";
+import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -771,15 +771,18 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
 
 export function ProductAuditPage() {
   const { t } = useI18n();
+  // Every API call is audited as "api.v8.request"; hide that stream by default
+  // so operator actions (logins, file, service, host changes) stay visible.
+  const [showRequests, setShowRequests] = useState(false);
   const audit = useV8Query(
     (signal) =>
       v8Api
-        .listAudit({ signal })
+        .listAudit({ signal, query: showRequests ? "?limit=200" : "?limit=200&excludeAction=api.v8.request" })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
-    [],
-    { passSignal: true, dedupKey: "audit-list" },
+    [showRequests],
+    { passSignal: true, dedupKey: `audit-list:${showRequests}` },
   );
   const [query, setQuery] = useState("");
   const events = useMemo(
@@ -807,8 +810,13 @@ export function ProductAuditPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t("core.search")}
-            className="h-10 rounded-md border bg-background px-3 text-sm"
+            aria-label={t("core.search")}
+            className="h-10 w-56 rounded-lg border bg-background px-3 text-sm"
           />
+          <label className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border bg-background px-3 text-sm text-muted-foreground">
+            <input type="checkbox" checked={showRequests} onChange={(event) => setShowRequests(event.target.checked)} />
+            显示接口请求日志
+          </label>
           <Button variant="outline" onClick={audit.reload}>
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
@@ -835,7 +843,7 @@ export function ProductAuditPage() {
                   <TableHead>{t("core.user")}</TableHead>
                   <TableHead>{t("core.actions")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("core.host")}</TableHead>
+                  <TableHead>目标</TableHead>
                   <TableHead>{t("core.details")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -844,10 +852,10 @@ export function ProductAuditPage() {
                   <TableRow
                     key={value(item, "id") === "—" ? index : value(item, "id")}
                   >
-                    <TableCell>{value(item, "createdAt", "time")}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{formatTimestamp(item.createdAt || item.time)}</TableCell>
                     <TableCell>{value(item, "username", "userId")}</TableCell>
-                    <TableCell className="font-medium">
-                      {value(item, "action", "event")}
+                    <TableCell>
+                      <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{value(item, "action", "event")}</code>
                     </TableCell>
                     <TableCell>
                       <Badge
@@ -856,7 +864,7 @@ export function ProductAuditPage() {
                         {statusLabel(value(item, "outcome", "status"), t)}
                       </Badge>
                     </TableCell>
-                    <TableCell>{value(item, "hostId", "target")}</TableCell>
+                    <TableCell className="max-w-[16rem] truncate text-muted-foreground" title={value(item, "target", "hostId")}>{value(item, "target", "hostId")}</TableCell>
                     <TableCell className="max-w-xs truncate">
                       {value(item, "message", "reason")}
                     </TableCell>
