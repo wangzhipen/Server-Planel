@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArchiveRestore,
@@ -250,6 +250,11 @@ function TemplateView({
   const { t } = useI18n();
   const { toast } = useToast();
   const [hostId, setHostId] = useState("");
+  const [instanceName, setInstanceName] = useState("");
+  const operationLock = useRef(false);
+  const currentInputs = useRef("");
+  const [preflightInputs, setPreflightInputs] = useState("");
+  const [operationError, setOperationError] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [ports, setPorts] = useState<Record<string, string>>({});
   const [volumes, setVolumes] = useState<Record<string, string>>({});
@@ -303,9 +308,15 @@ function TemplateView({
           ];
         }),
       );
+  const inputIdentity = JSON.stringify({id, hostId, ports: portPayload, volumes: volumePayload, values});
+  currentInputs.current = inputIdentity;
+  const preflightReady = Boolean(preflight && preflightInputs === inputIdentity && preflight.canInstall === true && !preflightBlocked);
   async function runPreflight() {
-    if (!item || !hostId) return;
+    if (!item || !hostId || operationLock.current) return;
+    operationLock.current = true;
+    const identity = inputIdentity;
     setBusy(true);
+    setOperationError("");
     try {
       const response = await v8Api.preflightApp({
         templateId: item.id,
@@ -313,24 +324,30 @@ function TemplateView({
         ports: portPayload,
       });
       if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (currentInputs.current !== identity) return;
       setPreflight(record(response.preflight));
+      setPreflightInputs(identity);
     } catch (error) {
+      if (currentInputs.current === identity) setOperationError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.preflight"),
       );
     } finally {
+      operationLock.current = false;
       setBusy(false);
     }
   }
   async function install() {
-    if (!item || !hostId) return;
+    if (!item || !hostId || operationLock.current || !preflightReady || !instanceName.trim() || instanceName.trim().length > 64) return;
+    operationLock.current = true;
     setBusy(true);
+    setOperationError("");
     try {
       const response = await v8Api.installApp({
         templateId: item.id,
         hostId,
-        name: item.name,
+        name: instanceName.trim(),
         values,
         ports: portPayload,
         volumes: volumePayload,
@@ -341,11 +358,13 @@ function TemplateView({
       toast(t("common.actionSubmitted"), t("apps.install"));
       onNavigate(`/apps/instances/${encodeURIComponent(response.instance.id)}`);
     } catch (error) {
+      setOperationError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.install"),
       );
     } finally {
+      operationLock.current = false;
       setBusy(false);
     }
   }
@@ -432,6 +451,7 @@ function TemplateView({
             <CardDescription>{t("apps.installDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            <label className="block space-y-1.5"><span className="text-sm font-medium">实例名称</span><input aria-label="实例名称" value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder="my-web" className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">为本次实例使用独立名称；模板名称不是实例身份。</span></label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{t("apps.host")}</span>
               <select
@@ -467,7 +487,8 @@ function TemplateView({
               )}
               {t("apps.preflight")}
             </Button>
-            {preflight && <PreflightPanel value={preflight} checks={checks} />}
+            {preflight && preflightInputs === inputIdentity && <PreflightPanel value={preflight} checks={checks} />}
+            {operationError && <p role="alert" className="text-sm text-destructive">{operationError}；输入已保留，请核对原因后重新预检。</p>}
             <details className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">{t("apps.advancedSettings")}</summary>
               <div className="mt-4 space-y-5">
@@ -570,7 +591,7 @@ function TemplateView({
             <p className="text-xs text-muted-foreground">
               {t("apps.secretNeverShown")}
             </p>
-            {preflight && <PreflightPanel value={preflight} checks={checks} />}
+            {preflight && preflightInputs === inputIdentity && <PreflightPanel value={preflight} checks={checks} />}
           </CardContent>
         </Card>
       )}
@@ -596,7 +617,7 @@ function TemplateView({
           </Button>
         ) : (
           <Button
-            disabled={!hostId || !preflight || preflightBlocked || busy}
+            disabled={!hostId || !preflightReady || !instanceName.trim() || busy}
             onClick={() => setConfirmOpen(true)}
           >
             {t("apps.install")}
@@ -612,7 +633,7 @@ function TemplateView({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 rounded-lg bg-muted p-3 text-sm">
-            <Info label={t("apps.instance")} value={item.name} />
+            <Info label={t("apps.instance")} value={instanceName.trim()} />
             <Info
               label={t("apps.host")}
               value={
@@ -766,6 +787,8 @@ function InstanceView({
   const { t } = useI18n();
   const { toast } = useToast();
   const [actionBusy, setActionBusy] = useState("");
+  const actionLock = useRef(false);
+  const [actionError, setActionError] = useState("");
   const [logQuery, setLogQuery] = useState("");
   const [uninstallOpen, setUninstallOpen] = useState(false);
   const [deleteData, setDeleteData] = useState(false);
@@ -859,7 +882,9 @@ function InstanceView({
     return () => window.clearInterval(timer);
   }, [item?.status, item?.deploymentTaskId, actionTaskId, installTaskPending, actionTaskPending]);
   async function action(value: string) {
-    if (!item) return;
+    if (!item || actionLock.current || actionTaskPending || installTaskPending) return;
+    actionLock.current = true;
+    setActionError("");
     setActionBusy(value);
     try {
       const response = await v8Api.appAction(id, {
@@ -871,17 +896,21 @@ function InstanceView({
       await instance.reload();
       await history.reload();
     } catch (error) {
+      setActionError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.actions"),
       );
       await instance.reload();
     } finally {
+      actionLock.current = false;
       setActionBusy("");
     }
   }
   async function uninstall() {
-    if (!item) return;
+    if (!item || actionLock.current || actionTaskPending || installTaskPending) return;
+    actionLock.current = true;
+    setActionError("");
     setActionBusy("uninstall");
     try {
       const response = await v8Api.uninstallApp(id, {
@@ -895,16 +924,20 @@ function InstanceView({
       toast(t("common.actionSubmitted"), t("apps.uninstall"));
       await instance.reload();
     } catch (error) {
+      setActionError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.uninstall"),
       );
     } finally {
+      actionLock.current = false;
       setActionBusy("");
     }
   }
   async function rollback() {
-    if (!item) return;
+    if (!item || actionLock.current || actionTaskPending || installTaskPending) return;
+    actionLock.current = true;
+    setActionError("");
     setActionBusy("rollback");
     try {
       const response = await v8Api.rollbackApp(id, { confirm: true });
@@ -912,16 +945,20 @@ function InstanceView({
       toast(t("common.actionSubmitted"), t("apps.rollback"));
       await instance.reload();
     } catch (error) {
+      setActionError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.rollback"),
       );
     } finally {
+      actionLock.current = false;
       setActionBusy("");
     }
   }
   async function upgrade() {
-    if (!item) return;
+    if (!item || actionLock.current || actionTaskPending || installTaskPending) return;
+    actionLock.current = true;
+    setActionError("");
     setActionBusy("upgrade");
     try {
       const response = await v8Api.upgradeApp(id, { confirm: true });
@@ -929,11 +966,13 @@ function InstanceView({
       toast(t("common.actionSubmitted"), t("apps.upgrade"));
       await instance.reload();
     } catch (error) {
+      setActionError(errorMessage(error, t));
       toast(
         errorMessage(error, t),
         t("apps.upgrade"),
       );
     } finally {
+      actionLock.current = false;
       setActionBusy("");
     }
   }
@@ -1206,6 +1245,7 @@ function InstanceView({
           </div>
         </DialogContent>
       </Dialog>
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}。先刷新原实例和关联任务，核对是否已执行；不要重复提交结果不明的操作。</p>}
       <Dialog open={uninstallOpen} onOpenChange={setUninstallOpen}>
         <DialogContent>
           <DialogHeader>

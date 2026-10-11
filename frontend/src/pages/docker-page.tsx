@@ -102,6 +102,9 @@ export function DockerPage({
 	commandProfile?: string;
 	cpuMilli?: number;
 	memoryMiB?: number;
+    command?: string[];
+    ports?: string[];
+    dataTarget?: string;
     imageId?: string;
     networkId?: string;
     networkName?: string;
@@ -113,11 +116,17 @@ export function DockerPage({
   const [selectedImage, setSelectedImage] = useState("");
   const [composeFile, setComposeFile] = useState("");
   const [acceptanceName, setAcceptanceName] = useState("");
-	const [acceptanceImage, setAcceptanceImage] = useState("docker.m.daocloud.io/library/nginx:1.13.12-alpine");
+	const [acceptanceImage, setAcceptanceImage] = useState("");
   const [acceptanceCPU, setAcceptanceCPU] = useState(100);
   const [acceptanceMemory, setAcceptanceMemory] = useState(64);
+  const [containerCommand, setContainerCommand] = useState("[]");
+  const [containerPorts, setContainerPorts] = useState("");
+  const [dataTarget, setDataTarget] = useState("");
+  const [createError, setCreateError] = useState("");
+  const actionLock = useRef(false);
   const [activeTaskId, setActiveTaskId] = useState("");
   const [activeTaskHostId, setActiveTaskHostId] = useState("");
+  const [taskUnresolved, setTaskUnresolved] = useState(false);
   const [acting, setActing] = useState(false);
   const logs = useV8Query(
     (signal) =>
@@ -229,6 +238,29 @@ export function DockerPage({
     : Boolean(host?.writeReady);
   const canManageContainer = (container: { managed?: boolean }) =>
     canMutateAny || (Boolean(container.managed) && canManagePanelContainers);
+  const containerPolicy = useV8Query(async signal => {
+    const response = requireSuccess(await v8Api.dockerAction(activeHostId, {
+      action: "project_policy_get", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
+    }, { signal }), t("core.operationFailed"));
+    const envelope = response.response as { docker?: { output?: string; success?: boolean } };
+    if (!envelope?.docker?.success || !envelope.docker.output) throw new Error("镜像与资源策略未返回");
+    const policy = JSON.parse(envelope.docker.output) as { images: string[]; cpuMilli: number; memoryMiB: number; portMin: number; portMax: number };
+    if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error("镜像与资源策略不可用");
+    return { hostId: activeHostId, policy };
+  }, [activeHostId, effectiveHostReady], { enabled: Boolean(activeHostId && effectiveHostReady), passSignal: true });
+  const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
+  useEffect(() => { setPendingAction(null); setCreateError(""); }, [activeHostId]);
+  useEffect(() => {
+    if (createPolicy && !createPolicy.images.includes(acceptanceImage)) setAcceptanceImage(createPolicy.images[0] || "");
+  }, [createPolicy, acceptanceImage]);
+  function prepareContainer() {
+    try {
+      const command = JSON.parse(containerCommand);
+      if (!Array.isArray(command) || command.some(value => typeof value !== "string") || command.length > 32) throw new Error("启动命令须为不超过32项的JSON字符串数组；留空数组使用镜像默认命令");
+      setCreateError("");
+      setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "managed-default", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory, command, ports: containerPorts.split(/\r?\n/).map(value => value.trim()).filter(Boolean), dataTarget });
+    } catch (error) { setCreateError(errorMessage(error, t)); }
+  }
 
   const networks = useV8Query(
     (signal) =>
@@ -279,6 +311,9 @@ export function DockerPage({
 		commandProfile?: string;
 		cpuMilli?: number;
 		memoryMiB?: number;
+      command?: string[];
+      ports?: string[];
+      dataTarget?: string;
       imageId?: string;
       networkId?: string;
       networkName?: string;
@@ -286,9 +321,11 @@ export function DockerPage({
     } = {},
     confirm = false,
   ) {
-    if (!activeHostId || !effectiveHostReady) return;
+    if (!activeHostId || !effectiveHostReady || actionLock.current || taskUnresolved && activeTaskHostId === activeHostId) return;
+    actionLock.current = true;
     const operationHostId = activeHostId;
     setActing(true);
+    if (action === "create") setCreateError("");
     try {
       const payload: V8DockerAction = {
         action,
@@ -298,6 +335,9 @@ export function DockerPage({
 		commandProfile: identifiers.commandProfile || "",
 		cpuMilli: identifiers.cpuMilli || 0,
 		memoryMiB: identifiers.memoryMiB || 0,
+        command: identifiers.command,
+        ports: identifiers.ports,
+        dataTarget: identifiers.dataTarget,
         imageId: identifiers.imageId || "",
         networkId: identifiers.networkId || "",
         networkName: identifiers.networkName || "",
@@ -324,6 +364,7 @@ export function DockerPage({
       if (taskID) {
         setActiveTaskId(taskID);
         setActiveTaskHostId(operationHostId);
+        setTaskUnresolved(true);
         toast(t("docker.taskSubmitted"), t("docker.taskSubmittedHint"));
         let completed;
         try {
@@ -336,6 +377,7 @@ export function DockerPage({
           toast(t("docker.taskStillRunning"), taskID);
           return;
         }
+        setTaskUnresolved(false);
         if (completed.status !== "success")
           throw new Error(
             completed.errorMessage || completed.message || t("core.operationFailed"),
@@ -349,11 +391,26 @@ export function DockerPage({
       if (action === "network_create" || action === "network_remove")
         await Promise.resolve(networks.reload());
     } catch (error) {
+      if (action === "create" && activeHostIdRef.current === operationHostId) setCreateError(error instanceof Error ? error.message : errorMessage(error, t));
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
+      actionLock.current = false;
       setActing(false);
       setPendingAction(null);
     }
+  }
+
+  async function resumeTask() {
+    if (!activeTaskId || activeTaskHostId !== activeHostId || actionLock.current) return;
+    actionLock.current = true; setActing(true);
+    try {
+      const result = await waitForDockerTask(activeTaskId, activeTaskHostId);
+      if (result.status === "pending") { setCreateError("原任务仍在执行；继续查询原任务，不会重新提交写操作"); return; }
+      setTaskUnresolved(false);
+      setCreateError(result.status === "success" ? "" : result.errorMessage || result.message || t("core.operationFailed"));
+      snapshot.reload();
+    } catch (error) {setCreateError(errorMessage(error, t));}
+    finally {actionLock.current = false; setActing(false);}
   }
 
   async function waitForDockerTask(
@@ -455,23 +512,30 @@ export function DockerPage({
       </section>
 		<Card>
 		  <CardHeader>
-			<CardTitle>{t("docker.acceptanceTitle")}</CardTitle>
-			<CardDescription>{t("docker.acceptanceDescription")}</CardDescription>
+			<CardTitle>创建受管容器</CardTitle>
+			<CardDescription>选择管理员批准的镜像与资源。容器使用非特权用户、只读系统盘和受控数据目录；不提供宿主路径、设备或特权模式。</CardDescription>
 		  </CardHeader>
 		  <CardContent className="space-y-3">
 			<div className="grid gap-2 md:grid-cols-4">
-			  <input aria-label={t("docker.acceptanceName")} value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="server-panel-acceptance-docker" className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <select aria-label={t("docker.acceptanceImage")} value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-				<option value="docker.m.daocloud.io/library/nginx:1.13.12-alpine">nginx:1.13.12-alpine · 可达镜像源</option>
-				<option value="alpine:3.20">alpine:3.20</option>
-				<option value="busybox:1.36">busybox:1.36</option>
+			  <input aria-label="容器名称" value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="my-site" className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <select aria-label="批准的镜像" value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+                <option value="">选择批准的镜像</option>
+                {createPolicy?.images.map(image => <option key={image} value={image}>{image}</option>)}
 			  </select>
-			  <input aria-label={t("docker.acceptanceCPU")} type="number" min={10} max={1000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <input aria-label={t("docker.acceptanceMemory")} type="number" min={16} max={512} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label="CPU限制（毫核）" type="number" min={50} max={createPolicy?.cpuMilli || 2000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label="内存限制（MiB）" type="number" min={32} max={createPolicy?.memoryMiB || 1024} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
 			</div>
+            <label className="block space-y-1 text-sm">镜像启动命令（JSON数组；[]使用镜像默认命令）<textarea aria-label="容器启动命令" value={containerCommand} onChange={event => setContainerCommand(event.target.value)} rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="block space-y-1 text-sm">端口映射（每行IP:宿主端口:容器端口）<textarea aria-label="容器端口映射" value={containerPorts} onChange={event => setContainerPorts(event.target.value)} placeholder="127.0.0.1:43128:8080" rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
+              <label className="block space-y-1 text-sm">持久数据目录<select aria-label="容器数据目录" value={dataTarget} onChange={event => setDataTarget(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3"><option value="">不挂载持久数据</option>{["/data", "/srv", "/app/data", "/usr/share/nginx/html"].map(target => <option key={target} value={target}>{target}</option>)}</select></label>
+            </div>
+            <p className="text-xs text-muted-foreground">名称为32字符内的小写字母、数字和连字符，以字母开头。{createPolicy && `端口范围 ${createPolicy.portMin}–${createPolicy.portMax}，CPU上限 ${createPolicy.cpuMilli} 毫核，内存上限 ${createPolicy.memoryMiB} MiB。`}数据目录由服务端按用户和容器分配，删除容器默认保留数据。镜像或应用需要其他权限时，请选择正式支持的模板。</p>
+            {(createError || containerPolicy.error) && <p role="alert" className="text-sm text-destructive">{createError || errorMessage(containerPolicy.error, t)} <Button variant="outline" size="sm" onClick={containerPolicy.reload}>重新读取策略</Button></p>}
 			<div className="flex flex-wrap items-center gap-2">
-			  <Button disabled={!effectiveHostReady || !canManagePanelContainers || acting || !/^server-panel-acceptance-[A-Za-z0-9_.-]{1,96}$/.test(acceptanceName.trim()) || acceptanceCPU < 10 || acceptanceCPU > 1000 || acceptanceMemory < 16 || acceptanceMemory > 512} onClick={() => setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "acceptance-hold", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory })}>{t("docker.createAcceptance")}</Button>
+			  <Button disabled={!effectiveHostReady || !canManagePanelContainers || acting || taskUnresolved && activeTaskHostId === activeHostId || !createPolicy || !/^[a-z][a-z0-9-]{0,31}$/.test(acceptanceName.trim()) || !createPolicy.images.includes(acceptanceImage) || acceptanceCPU < 50 || acceptanceCPU > createPolicy.cpuMilli || acceptanceMemory < 32 || acceptanceMemory > createPolicy.memoryMiB} onClick={prepareContainer}>{acting ? "正在执行…" : "创建容器"}</Button>
 			  {activeTaskId && activeTaskHostId === activeHostId && <span className="text-xs text-muted-foreground">{t("docker.activeTask")}: {activeTaskId}</span>}
+              {taskUnresolved && activeTaskHostId === activeHostId && <Button variant="outline" disabled={acting} onClick={() => void resumeTask()}>查询原任务</Button>}
 			  {connectionMode === "agent" && !host?.writeReady && <span className="text-xs text-amber-700">{t("docker.agentWriteUnavailable")}</span>}
 			</div>
 		  </CardContent>
@@ -874,6 +938,9 @@ export function DockerPage({
 					commandProfile: pendingAction.commandProfile,
 					cpuMilli: pendingAction.cpuMilli,
 					memoryMiB: pendingAction.memoryMiB,
+                    command: pendingAction.command,
+                    ports: pendingAction.ports,
+                    dataTarget: pendingAction.dataTarget,
                     imageId: pendingAction.imageId,
                     networkId: pendingAction.networkId,
                     networkName: pendingAction.networkName,

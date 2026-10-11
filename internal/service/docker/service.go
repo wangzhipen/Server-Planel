@@ -79,7 +79,7 @@ func (s *Service) Logs(ctx context.Context, actor hosts.User, hostID string, con
 }
 
 func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
-	if strings.HasPrefix(request.Action, "project_policy_") && actor.Role != "admin" {
+	if request.Action == "project_policy_set" && actor.Role != "admin" {
 		return protocol.DockerResponse{}, core.ErrDenied
 	}
 	request.ProjectOwner = actor.ID
@@ -136,6 +136,8 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 	if !IsTrackedMutation(request.Action) {
 		return taskcenter.Task{}, core.ErrInvalid
 	}
+	// Ownership comes from authentication before validating owner-bound profiles.
+	request.ProjectOwner = actor.ID
 	host, err := s.authorize(actor, hostID)
 	if err != nil {
 		return taskcenter.Task{}, err
@@ -146,7 +148,7 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 	if s.tasks == nil {
 		return taskcenter.Task{}, core.ErrUnavailable
 	}
-	if strings.HasPrefix(request.Action, "project_policy_") && actor.Role != "admin" {
+	if request.Action == "project_policy_set" && actor.Role != "admin" {
 		return taskcenter.Task{}, core.ErrDenied
 	}
 	request.ProjectOwner = actor.ID

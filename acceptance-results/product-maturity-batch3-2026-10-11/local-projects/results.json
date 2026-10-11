@@ -1,0 +1,179 @@
+{
+  "environment": "LOCAL_FIXTURE real DockerPage and ComposePage",
+  "sourceCommit": "67dd9a49f850ec819d7a29e01401e9f52015e177",
+  "sourceState": "working tree",
+  "checks": [
+    {
+      "name": "read requires explicit discard; save failure retains draft and prevents repeated write",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "successful verified save updates dirty baseline",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "normal member container uses real policy and structured command; task failure never shows success",
+      "result": "PASS_LOCAL"
+    },
+    {
+      "name": "App preflight invalidates changed inputs and custom instance name survives submission",
+      "result": "PASS_LOCAL"
+    }
+  ],
+  "writes": [
+    {
+      "action": "project_save",
+      "composeFile": "",
+      "projectName": "my-site",
+      "composeContent": "services:\n  draft: {}\n",
+      "projectFiles": {
+        "index.html": "My Panel project"
+      },
+      "confirm": true,
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "volumeName": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "tail": 100
+    },
+    {
+      "action": "project_read",
+      "composeFile": "",
+      "projectName": "my-site",
+      "confirm": false,
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "volumeName": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "tail": 100
+    },
+    {
+      "action": "project_save",
+      "composeFile": "",
+      "projectName": "my-site",
+      "composeContent": "services:\n  verified: {}\n",
+      "projectFiles": {
+        "index.html": "saved"
+      },
+      "confirm": true,
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "volumeName": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "tail": 100
+    },
+    {
+      "action": "project_read",
+      "composeFile": "",
+      "projectName": "my-site",
+      "confirm": false,
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "volumeName": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "tail": 100
+    },
+    {
+      "action": "project_policy_get",
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "volumeName": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "composeFile": "",
+      "tail": 0,
+      "confirm": false
+    },
+    {
+      "action": "networks",
+      "containerId": "",
+      "containerName": "",
+      "imageRef": "",
+      "commandProfile": "",
+      "cpuMilli": 0,
+      "memoryMiB": 0,
+      "imageId": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "composeFile": "",
+      "confirm": false,
+      "tail": 100,
+      "volumeName": ""
+    },
+    {
+      "action": "create",
+      "containerId": "",
+      "containerName": "my-site",
+      "imageRef": "busybox:1.36",
+      "commandProfile": "managed-default",
+      "cpuMilli": 100,
+      "memoryMiB": 64,
+      "command": [
+        "httpd",
+        "-f",
+        "-p",
+        "8080"
+      ],
+      "ports": [],
+      "dataTarget": "",
+      "imageId": "",
+      "networkId": "",
+      "networkName": "",
+      "networkDriver": "",
+      "composeFile": "",
+      "confirm": true,
+      "tail": 100,
+      "volumeName": ""
+    },
+    {
+      "templateId": "nginx",
+      "hostId": "fixture-a",
+      "name": "my-independent-site",
+      "values": {},
+      "ports": {
+        "http": "43131"
+      },
+      "volumes": {},
+      "confirm": true
+    }
+  ],
+  "errors": [],
+  "sourceDiffSha256": "a5f496c7831796081a69b17c510e88fd14f6e4c36baa9629a84a43a613ee7e49",
+  "testScriptSha256": "3d58bc97453a2d8d7136ba0f48df20c1d771b6e83d0bfe15d1023895afd4ab72",
+  "result": "PASS_LOCAL"
+}

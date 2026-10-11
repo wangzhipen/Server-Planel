@@ -10,6 +10,8 @@ import {
 } from "lucide-react";
 import { v8Api, type V8DockerAction } from "@/api/v8";
 import { observeDurableTask } from "@/lib/observe-durable-task";
+import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -142,12 +144,31 @@ export function ComposePage({
     volumes: ["./files:/app:ro"]
 `);
   const [projectFiles, setProjectFiles] = useState('{"index.html":"My Panel project"}');
+  const routeScope = useWorkspaceRoute();
+  const [savedSource, setSavedSource] = useState<string>();
+  const [leaveAction, setLeaveAction] = useState<(() => void) | null>(null);
+  const source = JSON.stringify({hostId: activeHostId, projectName, composeContent, projectFiles});
+  const dirty = managedProject && savedSource !== undefined && source !== savedSource;
+  useEffect(() => { if (savedSource === undefined) setSavedSource(source); }, [source, savedSource]);
+  useEffect(() => {
+    const beforeLeave = (event: Event) => {
+      const request = event as CustomEvent<LeaveDetail>;
+      if (request.detail.path !== routeScope || !dirty) return;
+      event.preventDefault(); setLeaveAction(() => request.detail.proceed);
+    };
+    const unload = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } };
+    window.addEventListener("server-panel:before-leave", beforeLeave);
+    window.addEventListener("beforeunload", unload);
+    return () => { window.removeEventListener("server-panel:before-leave", beforeLeave); window.removeEventListener("beforeunload", unload); };
+  }, [dirty, routeScope]);
+  const askDiscard = (action: () => void) => { if (dirty) setLeaveAction(() => action); else action(); };
   const [policy, setPolicy] = useState('{"images":["alpine:3.20","busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":500,"memoryMiB":256}');
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
   const isAdmin = session.data?.user.role === "admin";
   const operationEpoch = useRef(0);
   const acceptedTask = useRef<{id: string; hostId: string; action: string; project: string}>();
   const observation = useRef<AbortController>();
+  const submitLock = useRef(false);
   useEffect(() => { operationEpoch.current++; observation.current?.abort(); acceptedTask.current = undefined; setActing(false); setOutput(undefined); setError(undefined); setComposeFile(""); return () => { operationEpoch.current++; observation.current?.abort(); }; }, [activeHostId]);
 
   const [output, setOutput] = useState<unknown>();
@@ -162,10 +183,12 @@ export function ComposePage({
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
 
   async function run(action: string, confirm = false) {
-    if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || acting) return;
+    if (!activeHostId || !hostReady || !(managedProject ? projectName : composeFile).trim() || submitLock.current) return;
     if (acceptedTask.current && (acceptedTask.current.hostId !== activeHostId || acceptedTask.current.action !== action)) {setError(new Error(t("compose.taskPending"))); return;}
     const epoch = operationEpoch.current;
     const hostId = activeHostId;
+    const submittedSource = source;
+    submitLock.current = true;
     setActing(true);
     setError(undefined);
     lastActionRef.current = { action, confirm };
@@ -198,6 +221,10 @@ export function ComposePage({
         ? { success: true, task: {id: acceptedTask.current.id} }
         : await v8Api.dockerAction(hostId, makePayload());
       if (result.success !== true) throw new Error(t("core.operationFailed"));
+      if ("response" in result) {
+        const response = result.response as {docker?: {success?: boolean; error?: string}} | undefined;
+        if (response?.docker && response.docker.success !== true) throw new Error(response.docker.error || t("core.operationFailed"));
+      }
       if (operationEpoch.current !== epoch) return;
       setOutput(("response" in result ? result.response : undefined) || result.task || result);
       const taskId = String(result.task?.id || "");
@@ -221,9 +248,14 @@ export function ComposePage({
       if (action === "project_read" || action === "project_policy_get") {
         const response = ("response" in result ? result.response : undefined) as { docker?: { output?: string } };
         const stored = JSON.parse(response.docker?.output || "{}");
-        if (action === "project_read") { setComposeContent(String(stored.composeContent || "")); setProjectFiles(JSON.stringify(stored.projectFiles || {})); }
+        if (action === "project_read") {
+          const content = String(stored.composeContent || ""); const files = JSON.stringify(stored.projectFiles || {});
+          setComposeContent(content); setProjectFiles(files);
+          setSavedSource(JSON.stringify({hostId, projectName, composeContent: content, projectFiles: files}));
+        }
         else setPolicy(JSON.stringify(stored));
       }
+      if (action === "project_save") setSavedSource(submittedSource);
       toast(t("core.operationSuccess"));
       snapshot.reload();
     } catch (error) {
@@ -231,6 +263,7 @@ export function ComposePage({
       setError(error);
       toast(t("core.operationFailed"), errorMessage(error, t));
     } finally {
+      submitLock.current = false;
       if (operationEpoch.current === epoch) setActing(false);
     }
   }
@@ -251,7 +284,7 @@ export function ComposePage({
             <select
               aria-label={t("common.selectHost")}
               value={activeHostId}
-              onChange={(event) => setSelectedHostId(event.target.value)}
+              onChange={(event) => { const id = event.target.value; askDiscard(() => { setSavedSource(undefined); setSelectedHostId(id); }); }}
               className="h-10 rounded-md border bg-background px-3 text-sm"
             >
               <option value="">{t("common.selectHost")}</option>
@@ -309,14 +342,15 @@ export function ComposePage({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={managedProject} onChange={(event) => setManagedProject(event.target.checked)} disabled={acting || Boolean(acceptedTask.current)} />{t("compose.managedProject")}</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={managedProject} onChange={(event) => { const next = event.target.checked; askDiscard(() => {setManagedProject(next); setSavedSource(undefined);}); }} disabled={acting || Boolean(acceptedTask.current)} />{t("compose.managedProject")}</label>
           {managedProject && <div className="space-y-3">
             <input aria-label={t("compose.projectName")} disabled={acting || Boolean(acceptedTask.current)} value={projectName} onChange={(event) => setProjectName(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3" />
             <textarea aria-label={t("compose.projectSource")} disabled={acting || Boolean(acceptedTask.current)} value={composeContent} onChange={(event) => setComposeContent(event.target.value)} rows={10} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
             <textarea aria-label={t("compose.projectFiles")} disabled={acting || Boolean(acceptedTask.current)} value={projectFiles} onChange={(event) => setProjectFiles(event.target.value)} rows={3} className="w-full rounded-md border bg-background p-3 font-mono text-xs" />
             <p className="text-xs text-muted-foreground">{t("compose.projectBoundary")}</p>
             <Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
-            <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_read")}>{t("compose.readProject")}</Button>
+            <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => askDiscard(() => void run("project_read"))}>{t("compose.readProject")}</Button>
+            <p className="text-xs text-muted-foreground" role="status">{dirty ? "配置有未保存修改；保存完成后才更新基线" : "配置与当前保存基线一致"}。下线保留项目文件及受控数据，不等于删除数据。</p>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
             {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} disabled={acting || Boolean(acceptedTask.current)} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
           </div>}
@@ -444,6 +478,11 @@ export function ComposePage({
           )}
         </CardContent>
       </Card>
+      <Dialog open={Boolean(leaveAction)} onOpenChange={open => {if (!open) setLeaveAction(null);}}>
+        <DialogContent><DialogHeader><DialogTitle>有未保存的项目配置</DialogTitle><DialogDescription>离开或重新读取会丢弃当前修改。已接受的任务会继续执行，请从任务中心查询。</DialogDescription></DialogHeader>
+          <DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>继续编辑</Button><Button variant="destructive" onClick={() => {const action = leaveAction; setLeaveAction(null); action?.();}}>明确放弃修改</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

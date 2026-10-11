@@ -78,6 +78,9 @@ schema:
       commandProfile: string
       cpuMilli: integer
       memoryMiB: integer
+      command: string[]?
+      ports: string[]?
+      dataTarget: string?
       imageId: string
       volumeName: string
       networkId: string

@@ -219,14 +219,16 @@ type InventoryCommand struct {
 type DockerRequest struct {
 	Action      string `json:"action"`
 	ContainerID string `json:"containerId,omitempty"`
-	// Create is intentionally restricted to a named, acceptance-only profile.
-	// These fields are not a general docker run argument bag: the server and
-	// Agent derive every runtime option from this closed vocabulary.
+	// Create uses a closed managed profile, not a general Docker option bag.
+	// Host paths, devices, privilege and namespaces cannot cross this protocol.
 	ContainerName  string            `json:"containerName,omitempty"`
 	ImageRef       string            `json:"imageRef,omitempty"`
 	CommandProfile string            `json:"commandProfile,omitempty"`
 	CPUMilli       int               `json:"cpuMilli,omitempty"`
 	MemoryMiB      int               `json:"memoryMiB,omitempty"`
+	Command        []string          `json:"command,omitempty"`
+	Ports          []string          `json:"ports,omitempty"`
+	DataTarget     string            `json:"dataTarget,omitempty"`
 	ImageID        string            `json:"imageId,omitempty"`
 	VolumeName     string            `json:"volumeName,omitempty"`
 	NetworkID      string            `json:"networkId,omitempty"`

@@ -84,6 +84,23 @@ func (f *fakeController) RefreshWithMode(ctx context.Context, user hosts.User, h
 
 type fakeAccess struct{}
 
+type deniedAccess struct{}
+
+func (deniedAccess) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
+	return hosts.Host{}, core.ErrDenied
+}
+
+func TestPolicyReadStillRequiresHostAuthorization(t *testing.T) {
+	c := &fakeController{}
+	s := NewService(c, deniedAccess{}, nil, nil)
+	for _, role := range []string{"member", "admin"} {
+		_, err := s.Action(context.Background(), hosts.User{ID: "unauthorized", Role: role}, "private-host", protocol.DockerRequest{Action: "project_policy_get"})
+		if !errors.Is(err, core.ErrDenied) || c.acted {
+			t.Fatal("policy read bypassed host authorization")
+		}
+	}
+}
+
 func (fakeAccess) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
 	return hosts.Host{ID: "host-1", Enabled: true}, nil
 }
@@ -357,7 +374,7 @@ func TestProjectSaveVerifiesUploadedFiles(t *testing.T) {
 	}
 }
 
-func TestProjectPrincipalIsServerOwnedAndPolicyAdminOnly(t *testing.T) {
+func TestProjectPrincipalIsServerOwnedAndPolicyWriteAdminOnly(t *testing.T) {
 	c := &fakeController{}
 	s := NewService(c, fakeAccess{}, nil, nil)
 	_, err := s.Action(context.Background(), hosts.User{ID: "current", Role: "member"}, "host-1", protocol.DockerRequest{Action: "project_read", ProjectOwner: "victim", ProjectName: "site"})
@@ -366,8 +383,13 @@ func TestProjectPrincipalIsServerOwnedAndPolicyAdminOnly(t *testing.T) {
 	}
 	c.acted = false
 	_, err = s.Action(context.Background(), hosts.User{ID: "current", Role: "member"}, "host-1", protocol.DockerRequest{Action: "project_policy_get"})
+	if err != nil || !c.acted {
+		t.Fatal("authorized member cannot inspect approved resource policy")
+	}
+	c.acted = false
+	_, err = s.Action(context.Background(), hosts.User{ID: "current", Role: "member"}, "host-1", protocol.DockerRequest{Action: "project_policy_set", Confirm: true})
 	if !errors.Is(err, core.ErrDenied) || c.acted {
-		t.Fatal("member policy access bypass")
+		t.Fatal("member policy write bypass")
 	}
 }
 

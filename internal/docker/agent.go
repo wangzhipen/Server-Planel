@@ -73,8 +73,8 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 	if c == nil || c.Hosts == nil {
 		return protocol.DockerResponse{}, ErrUnavailable
 	}
-	if strings.HasPrefix(request.Action, "project_") {
-		if strings.HasPrefix(request.Action, "project_policy_") && user.Role != "admin" {
+	if strings.HasPrefix(request.Action, "project_") || request.Action == "create" && request.CommandProfile == ManagedCommandProfile {
+		if request.Action == "project_policy_set" && user.Role != "admin" {
 			return protocol.DockerResponse{}, ErrDenied
 		}
 		request.ProjectOwner = user.ID

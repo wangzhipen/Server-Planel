@@ -369,11 +369,9 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 			if image == "" || !containsFold(policy.Images, image) {
 				result = blocked(&result, "managed_project_image", "Docker 管理策略未批准此官方应用镜像", "由管理员在受限 Docker 项目策略中批准该固定版本镜像")
 			}
-			if result.CanInstall {
-				cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
-				if cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
-					result = blocked(&result, "managed_project_resources", "Docker 管理策略资源上限低于此应用所需限制", fmt.Sprintf("管理员需为此应用批准至少 %d 毫核 CPU 和 %d MiB 内存", cpuMilli, memoryMiB))
-				}
+			cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
+			if cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
+				result = blocked(&result, "managed_project_resources", "Docker 管理策略资源上限低于此应用所需限制", fmt.Sprintf("管理员需为此应用批准至少 %d 毫核 CPU 和 %d MiB 内存", cpuMilli, memoryMiB))
 			}
 			for _, binding := range requestedPortBindings {
 				if binding.HostPort < policy.PortMin || binding.HostPort > policy.PortMax {
@@ -444,7 +442,7 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 		}
 	}
 	if env.DiskBytes == 0 || env.MemoryBytes == 0 {
-		warn(&result, "resources", "主机资源信息未返回，无法完成磁盘/内存的精确校验")
+		result = blocked(&result, "resources", "主机资源信息未返回，无法完成磁盘/内存的精确校验", "恢复授权资源探测后重新预检；未知容量不能作为可安装依据")
 	} else {
 		resourceBlocked := false
 		if required, ok := parseResourceBytes(template.MinimumResources.Disk); ok && env.DiskBytes < required {

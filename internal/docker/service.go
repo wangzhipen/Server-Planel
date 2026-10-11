@@ -28,6 +28,7 @@ const (
 	MaxLogBytes               = 512 << 10
 	AcceptanceContainerPrefix = "server-panel-acceptance-"
 	AcceptanceCommandProfile  = "acceptance-hold"
+	ManagedCommandProfile     = "managed-default"
 	MinAcceptanceCPUMilli     = 10
 	MaxAcceptanceCPUMilli     = 1000
 	MinAcceptanceMemoryMiB    = 16
@@ -236,6 +237,9 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	case "logs", "inspect":
 		return requireContainer(request)
 	case "create":
+		if request.CommandProfile == ManagedCommandProfile {
+			return ValidateManagedCreate(request)
+		}
 		return validateAcceptanceCreate(request)
 	case "start", "stop", "restart":
 		if !request.Confirm {
@@ -271,10 +275,36 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 // environment or arbitrary-command fields, so those dangerous Docker options
 // cannot cross either the V8 API or Agent protocol.
 func validateAcceptanceCreate(request protocol.DockerRequest) error {
+	if len(request.Command) != 0 || len(request.Ports) != 0 || request.DataTarget != "" {
+		return ErrInvalid
+	}
 	if !request.Confirm || !strings.HasPrefix(request.ContainerName, AcceptanceContainerPrefix) || !safeIdentifier(request.ContainerName) || !safeImageReference(request.ImageRef) || request.CommandProfile != AcceptanceCommandProfile {
 		return ErrInvalid
 	}
 	if request.CPUMilli < MinAcceptanceCPUMilli || request.CPUMilli > MaxAcceptanceCPUMilli || request.MemoryMiB < MinAcceptanceMemoryMiB || request.MemoryMiB > MaxAcceptanceMemoryMiB {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func ValidateManagedCreate(request protocol.DockerRequest) error {
+	if !request.Confirm || request.CommandProfile != ManagedCommandProfile || len(request.ContainerName) > 32 || !safeIdentifier(request.ContainerName) || request.ContainerName[0] < 'a' || request.ContainerName[0] > 'z' || strings.ToLower(request.ContainerName) != request.ContainerName || strings.ContainsAny(request.ContainerName, "_.") || !safeImageReference(request.ImageRef) || len(request.ProjectOwner) == 0 || len(request.ProjectOwner) > 128 {
+		return ErrInvalid
+	}
+	if request.CPUMilli < 50 || request.CPUMilli > 2000 || request.MemoryMiB < 32 || request.MemoryMiB > 1024 || len(request.Command) > 32 || len(request.Ports) > 4 {
+		return ErrInvalid
+	}
+	total := 0
+	for _, arg := range request.Command {
+		total += len(arg)
+		if len(arg) > 1024 || strings.ContainsRune(arg, '\x00') {
+			return ErrInvalid
+		}
+	}
+	if total > 2048 {
+		return ErrInvalid
+	}
+	if request.DataTarget != "" && request.DataTarget != "/data" && request.DataTarget != "/srv" && request.DataTarget != "/app/data" && request.DataTarget != "/usr/share/nginx/html" {
 		return ErrInvalid
 	}
 	return nil

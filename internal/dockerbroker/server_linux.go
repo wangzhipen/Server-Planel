@@ -161,7 +161,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, http.StatusBadRequest, protocol.DockerResponse{Error: "Docker request is invalid"})
 		return
 	}
-	if strings.HasPrefix(request.Action, "project_") && uid != 0 {
+	if (strings.HasPrefix(request.Action, "project_") || request.Action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile) && uid != 0 {
 		pid, ok := r.Context().Value(peerPIDKey{}).(int32)
 		if !ok || h.agentProcess == nil || !h.agentProcess(r.Context(), pid) {
 			writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
@@ -194,6 +194,9 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if strings.HasPrefix(action, "project_") {
 		return h.executeProject(ctx, request)
+	}
+	if action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile {
+		return h.executeManagedCreate(ctx, request)
 	}
 	if action == "status" {
 		return h.status(ctx)

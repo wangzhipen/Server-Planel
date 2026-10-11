@@ -381,6 +381,9 @@ func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protoco
 	} else if brokerErr != nil {
 		return protocol.DockerResponse{}, brokerErr
 	}
+	if request.CommandProfile == ManagedCommandProfile {
+		return protocol.DockerResponse{}, ErrBrokerUnavailable
+	}
 	// Every element is either a server-owned constant, a bounded integer, or a
 	// validated identifier/image reference. There is no caller-provided shell
 	// fragment, mount, device, capability, network, or environment option.

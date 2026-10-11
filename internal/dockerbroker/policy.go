@@ -52,6 +52,9 @@ func ValidateRequest(request protocol.DockerRequest) error {
 	case "status", "containers", "images", "volumes", "networks", "network_inspect", "logs", "inspect":
 		return nil
 	case "create":
+		if request.CommandProfile == dockerpolicy.ManagedCommandProfile {
+			return dockerpolicy.ValidateManagedCreate(request)
+		}
 		if !request.Confirm || !strings.HasPrefix(strings.TrimSpace(request.ContainerName), dockerpolicy.AcceptanceContainerPrefix) || request.CommandProfile != dockerpolicy.AcceptanceCommandProfile || request.CPUMilli < dockerpolicy.MinAcceptanceCPUMilli || request.CPUMilli > dockerpolicy.MaxAcceptanceCPUMilli || request.MemoryMiB < dockerpolicy.MinAcceptanceMemoryMiB || request.MemoryMiB > dockerpolicy.MaxAcceptanceMemoryMiB {
 			return ErrDenied
 		}

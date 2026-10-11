@@ -279,6 +279,20 @@ func TestProjectChannelRequiresAgentMainProcessNotTerminalChild(t *testing.T) {
 	}
 }
 
+func TestManagedCreateRejectsTerminalChildBeforePrivilegedExecution(t *testing.T) {
+	runner := &fakeRunner{}
+	h := &handler{uid: 1001, runner: runner, agentProcess: func(_ context.Context, pid int32) bool { return pid == 2001 }}
+	body, _ := json.Marshal(protocol.DockerRequest{Action: "create", Confirm: true, ProjectOwner: "member", ContainerName: "my-site", ImageRef: "busybox:1.36", CommandProfile: dockerpolicy.ManagedCommandProfile, CPUMilli: 100, MemoryMiB: 64})
+	r := httptest.NewRequest(http.MethodPost, "/v1/action", strings.NewReader(string(body)))
+	ctx := context.WithValue(r.Context(), peerUIDKey{}, uint32(1001))
+	r = r.WithContext(context.WithValue(ctx, peerPIDKey{}, int32(2002)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden || len(runner.calls) != 0 {
+		t.Fatal("terminal child can invoke managed container creation")
+	}
+}
+
 func TestComposeBrokerExplainsDirectHostPathRejection(t *testing.T) {
 	request := protocol.DockerRequest{Action: "compose_up", ComposeFile: "/home/ubuntu/.local/share/server-panel/compose/apps/compose.yml", Confirm: true}
 	body, err := json.Marshal(request)

@@ -190,6 +190,37 @@ func TestPreflightAllowsLiveDirectSSHHostWithDockerCompose(t *testing.T) {
 	}
 }
 
+func TestPreflightBlocksUnknownCapacity(t *testing.T) {
+	for _, resources := range [][2]int64{{0, 2 << 30}, {8 << 30, 0}, {0, 0}} {
+		deployment := &appDeploymentStub{env: coredeployment.Environment{
+			DirectConnection: true, OnlineKnown: true, Online: true,
+			DockerInstalled: true, DockerRunning: true, ComposeAvailable: true,
+			Architecture: "amd64", DiskBytes: resources[0], MemoryBytes: resources[1],
+			Capabilities: []string{"docker_management", "docker_compose"},
+		}}
+		s := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
+		result, err := s.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "host-1", nil)
+		if err != nil || result.CanInstall || result.Status != "BLOCKED" || !containsString(result.Errors, "主机资源信息未返回，无法完成磁盘/内存的精确校验") {
+			t.Fatalf("unknown capacity accepted: %+v %v", result, err)
+		}
+	}
+}
+
+func TestPreflightReportsIndependentImageResourceAndPortBlockersTogether(t *testing.T) {
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DirectConnection: true, OnlineKnown: true, Online: true, DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, Architecture: "amd64", DiskBytes: 8 << 30, MemoryBytes: 2 << 30}}
+	docker := appDockerStub{responses: map[string][]protocol.DockerResponse{"project_policy_get": {{Success: true, Output: `{"images":["busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":50,"memoryMiB":32}`}}}}
+	s := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true, ConnectionMode: "direct"}}, deployment, docker, nil)
+	r, err := s.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "host-1", map[string]int{"http": 8080})
+	if err != nil || r.CanInstall {
+		t.Fatalf("unexpected preflight: %+v %v", r, err)
+	}
+	for _, want := range []string{"Docker 管理策略未批准此官方应用镜像", "Docker 管理策略资源上限低于此应用所需限制", "应用端口不在受限 Docker 策略范围内"} {
+		if !containsString(r.Errors, want) {
+			t.Fatalf("independent blocker %q missing: %+v", want, r)
+		}
+	}
+}
+
 func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBounds(t *testing.T) {
 	deployment := &appDeploymentStub{env: coredeployment.Environment{
 		DirectConnection: true, OnlineKnown: true, Online: true,
@@ -224,7 +255,7 @@ func TestPreflightExplainsDirectSSHConnectivityFailure(t *testing.T) {
 }
 
 func TestInstallStoresOnlySecretMetadata(t *testing.T) {
-	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose"}}
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DiskBytes: 8 << 30, MemoryBytes: 2 << 30}}
 	repository := coreapp.NewMemoryInstanceRepository()
 	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
 	instance, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "postgresql", HostID: "host-1", Values: map[string]any{"database": "panel", "user": "panel", "password": "secret-value"}, Confirm: true})
@@ -245,7 +276,7 @@ func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose"}}
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DiskBytes: 8 << 30, MemoryBytes: 2 << 30}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewSQLiteInstanceRepository(database.Database()), coreapp.NewSQLiteSecretVault(database.Database(), nil), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true}}, deployment, appDockerStub{}, nil)
 	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "nginx", HostID: "host-1", Confirm: true}); err != nil {
 		t.Fatalf("durable SQLite install failed before deployment: %v", err)
@@ -263,7 +294,7 @@ func TestInstallClaimsDurableLeaseAfterCreatingInstance(t *testing.T) {
 }
 
 func TestDirectInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
-	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DirectConnection: true, OnlineKnown: true, Online: true}}
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DiskBytes: 8 << 30, MemoryBytes: 2 << 30, DirectConnection: true, OnlineKnown: true, Online: true}}
 	workspace := &appManagedWorkspaceStub{roots: []coredeployment.HostManagedRoots{{Compose: "/home/ubuntu/.local/share/server-panel/compose", Applications: "/home/ubuntu/.local/share/server-panel/apps"}}}
 	repository := coreapp.NewMemoryInstanceRepository()
 	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
@@ -674,7 +705,7 @@ func TestGetInstanceReconcilesDeploymentHistory(t *testing.T) {
 }
 
 func TestAgentInstallUsesRootOwnedBrokerProjectData(t *testing.T) {
-	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DirectConnection: false, OnlineKnown: true, Online: true}}
+	deployment := &appDeploymentStub{env: coredeployment.Environment{DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, ComposeCommand: "docker compose", DiskBytes: 8 << 30, MemoryBytes: 2 << 30, DirectConnection: false, OnlineKnown: true, Online: true}}
 	workspace := &appManagedWorkspaceStub{roots: []coredeployment.HostManagedRoots{{Compose: "/home/ubuntu/.local/share/server-panel/compose", Applications: "/home/ubuntu/.local/share/server-panel/apps"}}}
 	repository := coreapp.NewMemoryInstanceRepository()
 	service := NewService(coreapp.NewOfficialTemplateRepository(), repository, coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "agent"}}, deployment, appDockerStub{}, nil)
