@@ -89,6 +89,9 @@ func (h *MarketHandler) action(c *gin.Context, operation string) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "confirmation required"})
 		return
 	}
+	if operation == "uninstall" && input.Purge {
+		operation = "purge"
+	}
 	task, err := h.service.Start(c.Request.Context(), actor, c.Param("hostId"), operation, strings.TrimSpace(input.AppId), strings.TrimSpace(input.Version))
 	var blocked *marketrun.BlockedError
 	switch {

@@ -50,6 +50,7 @@ schema:
       appId: string
       version: string
       confirm: boolean
+      purge: boolean?
   V8MarketActionResult:
     fields:
       success: boolean

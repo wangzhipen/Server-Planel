@@ -29,7 +29,8 @@ var stageProgress = map[string]int{
 }
 
 func (s *Service) newMarketTask(user hosts.User, hostID, operation, softwareID, version string) (Task, error) {
-	if operation != "install" && operation != "uninstall" {
+	// "purge" is an uninstall that also deletes the app's data directory.
+	if operation != "install" && operation != "uninstall" && operation != "purge" {
 		return Task{}, ErrInvalidTask
 	}
 	appID := strings.TrimPrefix(softwareID, market.SoftwarePrefix)

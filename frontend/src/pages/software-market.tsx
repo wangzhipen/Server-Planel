@@ -345,12 +345,15 @@ function InstalledList({ items, loading, error, hostId, isAdmin, onTask, onReloa
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
-  async function uninstall(item: Installed) {
+  async function uninstall(item: Installed, purge = false) {
     if (!hostId) return;
-    const ok = await confirm(tx("卸载 {name} {version}：停止并移除服务、删除安装目录 {dir}。数据目录会保留。", "Uninstall {name} {version}: stop and remove its services and delete {dir}. Data is kept.", { name: item.name || item.app, version: item.version, dir: item.dir }), { title: tx("确认卸载", "Confirm uninstall"), confirmLabel: tx("卸载", "Uninstall"), destructive: true });
+    const vars = { name: item.name || item.app, version: item.version, dir: item.dir };
+    const ok = await confirm(purge
+      ? tx("卸载 {name} {version} 并永久删除它的数据目录（数据库文件、日志、配置等），此操作不可恢复。", "Uninstall {name} {version} and permanently delete its data directory (database files, logs, config). This cannot be undone.", vars)
+      : tx("卸载 {name} {version}：停止并移除服务、删除安装目录 {dir}。数据目录会保留。", "Uninstall {name} {version}: stop and remove its services and delete {dir}. Data is kept.", vars), { title: purge ? tx("确认卸载并删除数据", "Confirm uninstall and delete data") : tx("确认卸载", "Confirm uninstall"), confirmLabel: purge ? tx("卸载并删除数据", "Uninstall and delete data") : tx("卸载", "Uninstall"), destructive: true });
     if (!ok) return;
     try {
-      const response = await v8Api.uninstallMarketApp(hostId, { appId: item.app, version: item.version, confirm: true });
+      const response = await v8Api.uninstallMarketApp(hostId, { appId: item.app, version: item.version, confirm: true, purge });
       const task = response.task as TaskRow | undefined;
       if (!task?.id) throw new Error(String(response.message || ""));
       toast(tx("已开始卸载", "Uninstall started"), `${item.name || item.app} ${item.version}`);
@@ -379,7 +382,7 @@ function InstalledList({ items, loading, error, hostId, isAdmin, onTask, onReloa
             {item.port && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{tx("端口", "Port")}</dt><dd className="font-mono">{item.port}</dd></div>}
             {item.installedAt && <div className="flex gap-2"><dt className="w-14 shrink-0 text-muted-foreground">{tx("安装于", "Installed")}</dt><dd>{formatTimestamp(item.installedAt)}</dd></div>}
           </dl>
-          <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => void uninstall(item)} disabled={!isAdmin} disabledReason={!isAdmin ? tx("仅管理员可以卸载", "Only admins can uninstall") : undefined}><Trash2 className="h-3.5 w-3.5" />{tx("卸载", "Uninstall")}</Button></div>
+          <div className="flex justify-end gap-2">{item.kind !== "package" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void uninstall(item, true)} disabled={!isAdmin} disabledReason={!isAdmin ? tx("仅管理员可以卸载", "Only admins can uninstall") : undefined}>{tx("卸载并删除数据", "Uninstall + delete data")}</Button>}<Button size="sm" variant="outline" onClick={() => void uninstall(item)} disabled={!isAdmin} disabledReason={!isAdmin ? tx("仅管理员可以卸载", "Only admins can uninstall") : undefined}><Trash2 className="h-3.5 w-3.5" />{tx("卸载", "Uninstall")}</Button></div>
         </CardContent></Card>;
       })}
     </div>
