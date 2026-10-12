@@ -13,6 +13,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
 var errOperationInvalid = errors.New("operation is not allowed")
@@ -98,6 +99,19 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		operationError(frame, send, err.Error())
 		return
 	}
+	// The V8 Agent unit sets NoNewPrivileges, so sudo cannot elevate. Root
+	// operations go to the restricted root broker, which re-validates the
+	// same closed vocabulary; the sudo helper remains for older installs.
+	if runtime.GOOS == "linux" && !unprivilegedReadOperation(request) {
+		brokerCtx, brokerCancel := context.WithTimeout(context.Background(), 100*time.Second)
+		response, handled := softwarebroker.RequestOperation(brokerCtx, softwarebroker.SocketPath, request)
+		brokerCancel()
+		if handled {
+			response.Area, response.Action = request.Area, request.Action
+			_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
@@ -159,7 +173,7 @@ func unprivilegedReadOperation(request protocol.OperationRequest) bool {
 		case "status", "interfaces", "routes", "dns", "ports", "connections":
 			return true
 		}
-		return hostoperations.IsNetworkTool(action)
+		return hostoperations.IsNetworkTool(action) && action != "ping" && action != "traceroute"
 	}
 	return false
 }

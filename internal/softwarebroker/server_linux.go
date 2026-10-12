@@ -22,6 +22,14 @@ type Executor interface {
 	Execute(context.Context, protocol.SoftwareRequest) protocol.SoftwareResponse
 }
 
+// OperationExecutor is the optional host-operation half of the broker: it
+// runs closed-vocabulary operations (service control, firewall, cron, ...)
+// for a non-root Agent whose own unit forbids privilege escalation.
+type OperationExecutor interface {
+	ValidateOperation(protocol.OperationRequest) error
+	ExecuteOperation(context.Context, protocol.OperationRequest) protocol.OperationResponse
+}
+
 type peerKey struct{}
 type peerPIDKey struct{}
 type handler struct {
@@ -43,6 +51,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+	}
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/operation" {
+		h.serveOperation(w, r)
+		return
 	}
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/software" {
 		http.NotFound(w, r)
@@ -129,4 +141,28 @@ func ListenAndServe(ctx context.Context, agentUID uint32, executor Executor) err
 		return nil
 	}
 	return err
+}
+
+func (h *handler) serveOperation(w http.ResponseWriter, r *http.Request) {
+	executor, ok := h.executor.(OperationExecutor)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))
+	decoder.DisallowUnknownFields()
+	var request protocol.OperationRequest
+	if decoder.Decode(&request) != nil || decoder.Decode(&struct{}{}) != io.EOF || executor.ValidateOperation(request) != nil {
+		http.Error(w, "operation request is not allowed", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), OperationRequestTimeout)
+	defer cancel()
+	result := executor.ExecuteOperation(ctx, request)
+	result.Area, result.Action = request.Area, request.Action
+	if len(result.Output) > MaxOutputBytes {
+		result.Output = result.Output[:MaxOutputBytes]
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
 }

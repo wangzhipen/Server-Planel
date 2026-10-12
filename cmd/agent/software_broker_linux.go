@@ -17,6 +17,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
+	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
@@ -101,4 +102,45 @@ func runSoftwareBroker(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	return softwarebroker.ListenAndServe(ctx, uint32(uid), softwareBrokerExecutor{})
+}
+
+// ValidateOperation accepts only the shared closed operation vocabulary.
+func (softwareBrokerExecutor) ValidateOperation(request protocol.OperationRequest) error {
+	if err := hostoperations.ValidateRequest(request); err != nil {
+		return err
+	}
+	_, err := hostoperations.CommandFor("linux", request)
+	return err
+}
+
+// ExecuteOperation runs the fixed command for a validated operation as root.
+func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request protocol.OperationRequest) protocol.OperationResponse {
+	response := protocol.OperationResponse{Area: request.Area, Action: request.Action}
+	command, err := hostoperations.CommandFor("linux", request)
+	if err != nil {
+		response.Error = "operation request is not allowed"
+		return response
+	}
+	// The broker already runs as root; the shared commands' "sudo -n"
+	// prefixes are for non-root SSH users and are dropped here.
+	command = strings.ReplaceAll(command, "sudo -n ", "")
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "LANG=C", "LC_ALL=C"}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
+	output := &brokerOutput{}
+	cmd.Stdout, cmd.Stderr = output, output
+	err = cmd.Run()
+	response.Output = output.value.String()
+	response.Success = err == nil
+	response.Processes = hostoperations.ParseProcessOutput(response.Output)
+	response.Ports = hostoperations.ParsePortOutput(response.Output)
+	if err != nil {
+		response.Error = "operation failed"
+		if ctx.Err() != nil {
+			response.Error = "operation timed out"
+		}
+	}
+	return response
 }
