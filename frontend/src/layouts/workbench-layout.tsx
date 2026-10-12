@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, 
 import { Bot, ChevronDown, ChevronLeft, ChevronRight, Columns2, FolderTree, ListTodo, Plus, Rows2, Search, Server, X } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
-import { Sidebar } from "@/components/sidebar";
+import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
@@ -48,7 +48,7 @@ export interface WorkbenchTab {
 }
 
 function readLayout() {
-  const defaults = { treeWidth: 256, treeCollapsed: false, aiOpen: typeof window === "undefined" || window.innerWidth >= 1600, bottomHeight: 270, bottomOpen: false, navCollapsed: true };
+  const defaults = { treeWidth: 256, treeCollapsed: false, aiOpen: typeof window === "undefined" || window.innerWidth >= 1600, bottomHeight: 270, bottomOpen: false, navCollapsed: typeof window !== "undefined" && window.innerWidth < 1280 };
   if (typeof window === "undefined") return defaults;
   try {
     const value = JSON.parse(window.localStorage.getItem(layoutStorageKey) || "{}") as Partial<typeof defaults>;
@@ -58,7 +58,7 @@ function readLayout() {
       aiOpen: window.innerWidth > 900 && (value.aiOpen === undefined ? defaults.aiOpen : value.aiOpen !== false),
       bottomHeight: Math.min(420, Math.max(180, Number(value.bottomHeight) || defaults.bottomHeight)),
       bottomOpen: value.bottomOpen === true,
-      navCollapsed: value.navCollapsed !== false,
+      navCollapsed: typeof value.navCollapsed === "boolean" ? value.navCollapsed : defaults.navCollapsed,
     };
   } catch {
     return defaults;
@@ -174,18 +174,6 @@ function HostResourceTree({
         {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">尚未添加主机。<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>添加主机</button></p>}
         {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的主机或模块。</p>}
         {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />添加或管理主机</button>}
-        <div className="my-3 border-t border-border/70" />
-        <p className="px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground">全局工具</p>
-        {globalRouteKeys.filter((key) => {
-          const item = routeByKey.get(key);
-          return !needle || (item && t(item.labelKey).toLowerCase().includes(needle));
-        }).map((key) => {
-          const item = routeByKey.get(key);
-          if (!item) return null;
-          const Icon = item.icon;
-          const active = activePath === item.path;
-          return <button key={key} type="button" onClick={() => onOpen(item.path)} className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors ${active ? "bg-accent font-semibold text-accent-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4" /><span className="truncate">{t(item.labelKey)}</span></button>;
-        })}
       </div>
     </div>
   );
@@ -234,6 +222,7 @@ export function WorkbenchLayout({
   const [treeWidth, setTreeWidth] = useState(layout.treeWidth);
   const [treeCollapsed, setTreeCollapsed] = useState(layout.treeCollapsed);
   const [aiOpen, setAiOpen] = useState(layout.aiOpen);
+  const [navCollapsed, setNavCollapsed] = useState(layout.navCollapsed);
   const [bottomOpen, setBottomOpen] = useState(layout.bottomOpen);
   const [bottomHeight, setBottomHeight] = useState(layout.bottomHeight);
   const [bottomTab, setBottomTab] = useState<"tasks" | "transfers">("tasks");
@@ -263,8 +252,8 @@ export function WorkbenchLayout({
   const activeLabel = activeHost && hostScoped ? `${activeHost.name || activeHost.address} · ${activeTab?.title || title}` : title;
 
   useEffect(() => {
-    try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed: true })); } catch { /* Layout preference storage is optional. */ }
-  }, [treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen]);
+    try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed })); } catch { /* Layout preference storage is optional. */ }
+  }, [treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed]);
   useEffect(() => {
     let previousWidth = window.innerWidth;
     const resize = () => {
@@ -308,18 +297,21 @@ export function WorkbenchLayout({
     event.preventDefault(); setDragging("bottom"); dragOrigin.current = { x: event.clientX, y: event.clientY, value: bottomHeight };
   };
   const visiblePaths = splitPath && splitPath !== activePath ? [activePath, splitPath] : [activePath];
-  const isPrimaryRoute = (PRIMARY_NAV_KEYS as readonly RouteKey[]).includes(activeRoute);
-  const activeGlobalRoute: RouteKey = isPrimaryRoute || globalRouteKeys.includes(activeRoute) ? activeRoute : "hosts";
+  const navKeys = NAV_GROUPS.flatMap((group) => group.keys);
+  const activeGlobalRoute: RouteKey = !hostScoped && navKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute;
+  // The host resource tree only matters inside host workspaces; global pages
+  // (overview, apps, users, ...) get the full width.
+  const showTree = hostScoped || activeRoute === "hosts";
   const openDefaultTerminal = () => activeHostId && onNavigate(`/hosts/${encodeURIComponent(activeHostId)}/terminal`);
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
-      <Sidebar compact activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
-      <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed ? undefined : { width: treeWidth }}>
+      <Sidebar compact={navCollapsed} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
+      <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label="调整主机资源树宽度" tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
-      {treeCollapsed && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
+      {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}

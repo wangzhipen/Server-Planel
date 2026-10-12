@@ -30,7 +30,7 @@
   --success: 152 62% 38%;
   --warning: 35 92% 46%;
   --info: 199 89% 44%;
-  --rail: 232 40% 12%;
+  --rail: 226 46% 11%;
   --rail-2: 236 45% 18%;
   --rail-foreground: 228 30% 80%;
   --radius: 0.75rem;
@@ -195,10 +195,13 @@ kbd {
   }
 
   .surface-rail {
-    background:
-      radial-gradient(120% 60% at 0% 0%, hsl(var(--primary) / 0.22) 0%, transparent 60%),
-      linear-gradient(180deg, hsl(var(--rail-2)) 0%, hsl(var(--rail)) 100%);
+    background: hsl(var(--rail));
     color: hsl(var(--rail-foreground));
+  }
+
+  .num {
+    font-family: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
   }
 
   .status-dot {
@@ -251,9 +254,7 @@ kbd {
 
 .workbench-frame {
   --radius: 0.7rem;
-  background:
-    radial-gradient(70% 50% at 100% 0%, hsl(var(--primary) / 0.06) 0%, transparent 70%),
-    hsl(var(--background));
+  background: hsl(var(--background));
 }
 
 .workbench-frame button {

@@ -572,4 +572,30 @@ if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
 fi
 
 DB_MIGRATION_ATTEMPTED=0
+
+# Managed Prometheus is the only monitoring history backend, but a distribution
+# package ships a config that scrapes only itself, leaving every trend chart
+# empty. Register the control plane's /metrics once (idempotent, best effort:
+# a monitoring hiccup must never fail an otherwise healthy upgrade).
+PROMETHEUS_CONFIG=${PROMETHEUS_CONFIG:-/etc/prometheus/prometheus.yml}
+prometheus_mode=$(sed -n 's/^PANEL_PROMETHEUS_MODE=//p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+panel_metrics_port=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+if [ "${prometheus_mode:-MANAGED}" = "MANAGED" ] && [ -f "$PROMETHEUS_CONFIG" ] && [ ! -L "$PROMETHEUS_CONFIG" ] && ! grep -q "job_name: 'server-panel'" "$PROMETHEUS_CONFIG"; then
+  cp -p "$PROMETHEUS_CONFIG" "$BACKUP_DIR/prometheus.yml"
+  cat >> "$PROMETHEUS_CONFIG" <<EOF
+
+  # Managed by Server Panel: host metrics exported by the control plane.
+  - job_name: 'server-panel'
+    scrape_interval: 15s
+    static_configs:
+    - targets: ['127.0.0.1:${panel_metrics_port:-3000}']
+EOF
+  if command -v promtool >/dev/null 2>&1 && ! promtool check config "$PROMETHEUS_CONFIG" >/dev/null 2>&1; then
+    echo "warning: Prometheus rejected the scrape job; restoring its previous config" >&2
+    cp -p "$BACKUP_DIR/prometheus.yml" "$PROMETHEUS_CONFIG"
+  else
+    systemctl reload prometheus.service 2>/dev/null || systemctl restart prometheus.service 2>/dev/null || echo "warning: reload Prometheus manually to start collecting history" >&2
+  fi
+fi
+
 echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="

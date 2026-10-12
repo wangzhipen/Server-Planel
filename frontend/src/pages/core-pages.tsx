@@ -26,6 +26,7 @@ import {
   Network,
   PackageCheck,
   RefreshCw,
+  Files,
   Server,
   Settings2,
   TerminalSquare,
@@ -456,30 +457,24 @@ const workspacePrimarySections = [
 ] as const;
 type WorkspacePrimarySection = (typeof workspacePrimarySections)[number];
 
-const workspaceSectionAliases: Record<string, WorkspacePrimarySection> = {
-  overview: "overview",
-  monitoring: "system",
-  terminal: "terminal",
-  files: "files",
-  transfers: "files",
-  services: "system",
-  processes: "system",
-  ports: "system",
-  software: "system",
-  cron: "system",
-  network: "system",
-  diagnostic: "system",
-  docker: "containers",
-  compose: "containers",
-  websites: "data",
-  database: "data",
-  apps: "data",
-  backups: "backups",
-  system: "system",
-  containers: "containers",
-  data: "data",
-  "remote-desktop": "remote-desktop",
-};
+/** Host modules in the order of the resource tree; shown as the host header tabs. */
+const hostModuleTabs: Array<[string, string]> = [
+  ["overview", "core.overview"],
+  ["monitoring", "nav.monitor.label"],
+  ["terminal", "core.terminal"],
+  ["files", "core.files"],
+  ["services", "nav.services.label"],
+  ["processes", "nav.processes.label"],
+  ["ports", "nav.ports.label"],
+  ["network", "nav.network.label"],
+  ["software", "nav.software.label"],
+  ["docker", "nav.docker.label"],
+  ["compose", "nav.compose.label"],
+  ["websites", "nav.websites.label"],
+  ["database", "nav.database.label"],
+  ["backups", "core.backup"],
+  ["remote-desktop", "remoteDesktop.title"],
+];
 
 export function HostWorkspacePage({
   hostId,
@@ -607,61 +602,57 @@ export function HostWorkspacePage({
   const current = workspaceSections.includes(section as WorkspaceSection)
     ? (section as WorkspaceSection)
     : "overview";
-  const primaryCurrent = workspaceSectionAliases[current] || "overview";
   useEffect(() => {
     if (!compact) setSelectedHostId(hostId, { syncUrl: false });
   }, [compact, hostId, setSelectedHostId]);
-  const tabs: Array<[WorkspacePrimarySection, string]> = [
-    ["overview", "core.overview"],
-    ["terminal", "core.terminal"],
-    ["files", "core.files"],
-    ["system", "core.system"],
-    ["containers", "core.containers"],
-    ["data", "core.websiteAndData"],
-    ["backups", "core.backup"],
-    ["remote-desktop", "remoteDesktop.title"],
-  ];
+  const system = record(record(capabilities).system);
+  const hostSummary = [
+    `${host?.address || "—"}${host?.sshPort ? `:${host.sshPort}` : ""}`,
+    stringValue(system.os || host?.os, ""),
+    stringValue(system.kernel, ""),
+    stringValue(system.architecture, ""),
+    record(system.memory).total ? `内存 ${stringValue(record(system.memory).total)}` : "",
+    agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")} ${formatTimestamp(agent.lastHeartbeat)}` : "",
+  ].filter(Boolean).join(" · ");
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
     <div className="space-y-6" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
-      {!compact && <PageHeader
-        title={host?.name || host?.address || t("core.workspace")}
-        description={t("core.workspaceDescription")}
-        actions={
-          <>
-            <Badge variant={statusVariant(agent?.status)}>
-              {statusLabel(agent?.status, t)}
-            </Badge>
-            <Button variant="outline" onClick={() => onNavigate("/hosts")}>
-              <ArrowLeft className="h-4 w-4" />
-              {t("nav.hosts.label")}
-            </Button>
-          </>
-        }
-      />}
-      {!compact && <div className="rounded-xl border bg-card/70 p-4">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="text-sm font-semibold">{host?.name || host?.address || t("core.workspace")}</span>
-          <span className="text-xs text-muted-foreground">{host?.address || "—"}{host?.sshPort ? `:${host.sshPort}` : ""}</span>
-          <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
-          <span className="text-xs text-muted-foreground">{connectionMode === "direct" ? "SSH 直连" : "安全连接"}</span>
-          <span className="text-xs text-muted-foreground">{agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")}: ${formatTimestamp(agent.lastHeartbeat)}` : t("core.connectionChecking")}</span>
+      <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-elev2">
+        <div className="flex flex-wrap items-center gap-4 px-5 pb-3 pt-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Server className="h-5 w-5" /></span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate !text-lg font-bold">{host?.name || host?.address || t("core.workspace")}</h2>
+              <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
+              <Badge variant="secondary">{connectionMode === "direct" ? "SSH 直连" : "Agent"}</Badge>
+            </div>
+            <p className="num mt-1 truncate text-xs text-muted-foreground" title={hostSummary}>{hostSummary}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={!sectionReady("terminal")} onClick={() => go("terminal")}><TerminalSquare className="h-4 w-4" />{t("core.terminal")}</Button>
+            <Button size="sm" variant="outline" disabled={!hostReadyBase} onClick={() => go("files")}><Files className="h-4 w-4" />{t("core.files")}</Button>
+            {!compact && <Button size="sm" variant="outline" onClick={() => onNavigate("/hosts")}><ArrowLeft className="h-4 w-4" />{t("nav.hosts.label")}</Button>}
+          </div>
         </div>
-      </div>}
-      {!compact && <div className="flex gap-2 overflow-x-auto pb-1">
-        {tabs.map(([key, label]) => (
-          <Button
-            key={key}
-            size="sm"
-            variant={key === primaryCurrent ? "default" : "outline"}
-            disabled={key !== "overview" && !hostReadyBase}
-            onClick={() => go(key)}
-          >
-            {t(label)}
-          </Button>
-        ))}
-      </div>}
+        <nav aria-label="主机模块" className="flex gap-5 overflow-x-auto border-t border-border/70 px-5">
+          {hostModuleTabs.map(([key, label]) => {
+            const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                disabled={key !== "overview" && !hostReadyBase}
+                onClick={() => go(key as WorkspaceSection)}
+                className={`-mb-px h-10 shrink-0 whitespace-nowrap border-b-2 text-[13px] transition-colors disabled:opacity-40 ${active ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+              >
+                {t(label)}
+              </button>
+            );
+          })}
+        </nav>
+      </section>
       {!hostReadyBase && (
         <HostAvailabilityNotice
           state={availabilityState}
@@ -938,21 +929,24 @@ function WorkspaceOverview({
     : stringValue(system.network || null);
   return (
     <div className="space-y-4">
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Metric
-          icon={Gauge}
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <RingMetric
           label={t("dashboard.cpu")}
           value={stringValue((system.cpuUsage ?? system.cpuPercent ?? system.cpuModel) || null)}
+          detail={/\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ? `${/\((\d+) cores?\)/.exec(String(system.cpuModel))![1]} 核` : ""}
+          color="stroke-primary"
         />
-        <Metric
-          icon={Activity}
+        <RingMetric
           label={t("dashboard.memory")}
           value={stringValue(memoryUsage)}
+          detail={memory.used && memory.total ? `${stringValue(memory.used)} / ${stringValue(memory.total)}` : ""}
+          color="stroke-info"
         />
-        <Metric
-          icon={Boxes}
+        <RingMetric
           label={t("dashboard.disk")}
           value={typeof diskUsage === "number" ? `${diskUsage}%` : stringValue(diskUsage)}
+          detail={disk?.usedBytes && disk?.totalBytes ? `${formatBytes(disk.usedBytes)} / ${formatBytes(disk.totalBytes)}` : stringValue(disk?.mountpoint, "")}
+          color="stroke-success"
         />
         <Metric
           icon={Network}
@@ -1011,6 +1005,27 @@ function WorkspaceOverview({
     </div>
   );
 }
+/** Circular usage gauge; switches to warning/danger colour at 75%/90%. */
+function RingMetric({ label, value, detail, color }: { label: string; value: string; detail?: string; color: string }) {
+  const match = /(-?\d+(?:\.\d+)?)\s*%/.exec(value);
+  const percent = match ? Math.max(0, Math.min(100, Number(match[1]))) : undefined;
+  const circumference = 2 * Math.PI * 30;
+  const stroke = percent === undefined ? "stroke-muted-foreground/30" : percent >= 90 ? "stroke-destructive" : percent >= 75 ? "stroke-warning" : color;
+  return (
+    <Card className="flex items-center gap-4 p-4">
+      <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${label} ${percent === undefined ? "未知" : `${percent}%`}`} className="shrink-0">
+        <circle cx="38" cy="38" r="30" fill="none" className="stroke-muted" strokeWidth="8" />
+        <circle cx="38" cy="38" r="30" fill="none" className={`${stroke} transition-[stroke-dasharray] duration-700`} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${((percent ?? 0) / 100) * circumference} ${circumference}`} transform="rotate(-90 38 38)" />
+        <text x="38" y="43" textAnchor="middle" className="num fill-foreground" fontSize="15" fontWeight="600">{percent === undefined ? "—" : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`}</text>
+      </svg>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold">{label}</p>
+        {detail && <p className="num mt-1 truncate text-xs text-muted-foreground" title={detail}>{detail}</p>}
+      </div>
+    </Card>
+  );
+}
+
 function Metric({
   icon: Icon,
   label,
