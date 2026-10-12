@@ -80,7 +80,10 @@ export function Header({
     if (userId) setAsyncCacheNamespace(userId);
   }, [session.data?.user?.id]);
   useEffect(() => {
-    const hostLabel = selectedHost?.name || selectedHost?.address;
+    // Only host workspace pages are about the selected host; global pages
+    // (tunnels, settings, fleet monitoring) must not inherit its name.
+    const hostScoped = window.location.pathname.includes("/hosts/");
+    const hostLabel = hostScoped ? selectedHost?.name || selectedHost?.address : "";
     document.title = hostLabel
       ? `${title} · ${hostLabel} · ${t("app.brand")}`
       : `${title} · ${t("app.brand")}`;
