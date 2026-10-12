@@ -409,6 +409,12 @@ func safeDockerExecutionFailure(err error) string {
 	if err == nil {
 		return "Docker operation failed"
 	}
+	if message := strings.TrimSpace(err.Error()); strings.HasPrefix(message, core.PullFailurePrefix) {
+		if len(message) > 900 {
+			message = message[:900] + "…"
+		}
+		return message
+	}
 	switch strings.ToLower(strings.TrimSpace(err.Error())) {
 	case "docker host access denied":
 		return "Docker host access was denied"

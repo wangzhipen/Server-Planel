@@ -132,6 +132,34 @@ func SameMirrors(a, b []string) bool {
 	return true
 }
 
+// PullFailurePrefix marks image pull diagnostics that may be shown to the
+// operator verbatim (they never contain credentials: mirrors are validated).
+const PullFailurePrefix = "image pull failed: "
+
+// PullFailure explains a failed pull. serverVersion is the daemon version
+// when known; pre-18.06 daemons cannot read OCI image indexes, and a mirror
+// serving one makes the daemon fall back to Docker Hub, which then looks
+// like a network failure.
+func PullFailure(output, serverVersion string) string {
+	message := FriendlyPullError(output)
+	if legacyDaemon(serverVersion) && !strings.Contains(message, "OCI") {
+		message = "Docker " + strings.TrimSpace(serverVersion) + " cannot read OCI image indexes used by most current images; when a mirror serves one the daemon falls back to Docker Hub and the pull fails. Use an older tag or upgrade Docker (18.06+). " + message
+	}
+	return PullFailurePrefix + tail(message, 700)
+}
+
+func legacyDaemon(version string) bool {
+	version = strings.TrimSpace(version)
+	if version == "" {
+		return false
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(version, "%d.%d", &major, &minor); err != nil {
+		return false
+	}
+	return major < 18 || major == 18 && minor < 6
+}
+
 // FriendlyPullError explains common pull failures, notably old daemons that
 // cannot read OCI image indexes published by current images.
 func FriendlyPullError(output string) string {
@@ -238,7 +266,9 @@ func (e *SSHDockerExecutor) PullImage(ctx context.Context, ref string) (protocol
 	defer client.Close()
 	output, err := client.RunInputWithTimeout(ctx, `SUDO=""; [ "$(id -u)" = 0 ] || docker info >/dev/null 2>&1 || SUDO="sudo -n"; $SUDO docker pull `+shellQuote(ref)+` 2>&1`, nil, ImagePullTimeout)
 	if err != nil {
-		return protocol.DockerResponse{Error: FriendlyPullError(output)}, errors.New(FriendlyPullError(output))
+		version, _ := client.Run(ctx, `SUDO=""; [ "$(id -u)" = 0 ] || docker info >/dev/null 2>&1 || SUDO="sudo -n"; $SUDO docker version --format '{{.Server.Version}}' 2>/dev/null`)
+		failure := PullFailure(output, version)
+		return protocol.DockerResponse{Error: failure}, errors.New(failure)
 	}
 	return protocol.DockerResponse{Success: true, Output: boundOutput(output)}, nil
 }

@@ -23,7 +23,8 @@ func (h *handler) pullImage(ctx context.Context, ref string) protocol.DockerResp
 	}
 	output, err := h.runner.Run(ctx, "pull", ref)
 	if err != nil {
-		failure := dockerpolicy.FriendlyPullError(output)
+		version, _ := h.runner.Run(context.Background(), "version", "--format", "{{.Server.Version}}")
+		failure := dockerpolicy.PullFailure(output, version)
 		fmt.Fprintf(os.Stderr, "Docker broker image pull %s failed: %s\n", ref, failure)
 		return protocol.DockerResponse{Error: failure}
 	}

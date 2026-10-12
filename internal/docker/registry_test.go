@@ -96,3 +96,13 @@ func TestRegistryActionsValidation(t *testing.T) {
 		t.Fatal("timeouts")
 	}
 }
+
+func TestPullFailureExplainsLegacyDaemons(t *testing.T) {
+	timeout := "Get https://registry-1.docker.io/v2/: net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers)"
+	if message := PullFailure(timeout, "1.13.1\n"); !strings.HasPrefix(message, PullFailurePrefix) || !strings.Contains(message, "OCI") || !strings.Contains(message, "1.13.1") {
+		t.Fatalf("message = %s", message)
+	}
+	if message := PullFailure(timeout, "24.0.7"); strings.Contains(message, "OCI") || !strings.Contains(message, "mirror") {
+		t.Fatalf("message = %s", message)
+	}
+}
