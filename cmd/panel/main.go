@@ -363,7 +363,8 @@ func main() {
 	settingsService := settings.NewService(settings.NewPostgresStore(database))
 	notificationService.SetWebhookSettingsStore(settingsService.Store)
 	historyRepository := monitoring.NewPrometheusHistoryRepository(prometheusClient, metricsRegistry)
-	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}}, historyRepository)
+	agentMonitorCollector := &monitoring.AgentCollector{Hosts: hostResolver, Agents: agents}
+	monitorService := monitoring.NewService(&monitoring.RoutingCollector{Hosts: hostResolver, Direct: monitorCollector, Agent: agentMonitorCollector}, historyRepository)
 	monitorService.Hosts = hostResolver
 	healthCheckService := healthcheck.NewService(hostResolver, monitorService, healthcheck.NewPostgresStore(database))
 	// Pass an empty Host set so the scheduler refreshes authorized Hosts on
@@ -564,6 +565,18 @@ func main() {
 	aiMemory := ai.NewPostgresMemoryStore(database)
 	aiService.SetMemoryStore(aiMemory)
 	hostExecutor := &hostexec.Executor{Hosts: hostResolver, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
+	// The real-time monitoring view samples Linux Agents on demand through the
+	// Agent shell; heartbeat samples remain the fallback.
+	agentMonitorCollector.Live = func(ctx context.Context, user hosts.User, hostID, command string) (string, error) {
+		result, err := hostExecutor.Run(ctx, user, hostID, command, 10*time.Second)
+		if err != nil {
+			return "", err
+		}
+		if result.ExitCode != 0 {
+			return "", fmt.Errorf("live sample exited with %d", result.ExitCode)
+		}
+		return result.Output, nil
+	}
 	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerService, Agents: agents, Memory: aiMemory, Prometheus: func(ctx context.Context) string {
 		if prometheusManager == nil {
 			return "not_configured"

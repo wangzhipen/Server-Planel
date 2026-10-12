@@ -281,7 +281,7 @@ func topProcesses() []monitoring.ProcessSample {
 		cpu, _ := strconv.ParseFloat(f[3], 64)
 		mem, _ := strconv.ParseFloat(f[4], 64)
 		out = append(out, monitoring.ProcessSample{PID: pid, User: f[1], Name: f[2], CPU: cpu, Memory: mem})
-		if len(out) == 5 {
+		if len(out) == 10 {
 			break
 		}
 	}

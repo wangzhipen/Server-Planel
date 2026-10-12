@@ -16,8 +16,7 @@ type DirectCollector struct {
 	SSH      remote.Connector
 	HostKey  ssh.HostKeyCallback
 	Now      func() time.Time
-	mu       sync.Mutex
-	previous map[string]networkSnapshot
+	rates    rateTracker
 }
 
 type networkSnapshot struct {
@@ -27,7 +26,7 @@ type networkSnapshot struct {
 }
 
 func NewDirectCollector(resolver *remote.DirectResolver, client remote.Connector, hostKey ssh.HostKeyCallback) *DirectCollector {
-	return &DirectCollector{Resolver: resolver, SSH: client, HostKey: hostKey, Now: time.Now, previous: map[string]networkSnapshot{}}
+	return &DirectCollector{Resolver: resolver, SSH: client, HostKey: hostKey, Now: time.Now}
 }
 
 func (c *DirectCollector) Collect(ctx context.Context, user hosts.User, hostID string) (Sample, error) {
@@ -59,7 +58,16 @@ func (c *DirectCollector) Collect(ctx context.Context, user hosts.User, hostID s
 	return sample, nil
 }
 
-func (c *DirectCollector) applyRates(hostID string, sample *Sample) {
+func (c *DirectCollector) applyRates(hostID string, sample *Sample) { c.rates.apply(hostID, sample) }
+
+// rateTracker turns cumulative network/disk counters into per-second rates
+// using the previous sample of the same host.
+type rateTracker struct {
+	mu       sync.Mutex
+	previous map[string]networkSnapshot
+}
+
+func (c *rateTracker) apply(hostID string, sample *Sample) {
 	if sample == nil {
 		return
 	}
@@ -104,4 +112,4 @@ func nonNegativeRate(delta int64, seconds float64) float64 {
 }
 
 // collectorCommand is fixed server-owned code; no user input is interpolated.
-const collectorCommand = `LC_ALL=C; printf '__V4_HOST__\n'; hostname; printf '__V4_UNAME__\n'; uname -srm; printf '__V4_UPTIME__\n'; awk '{print $1}' /proc/uptime; printf '__V4_PROCESSES__\n'; ps -e --no-headers 2>/dev/null | wc -l; printf '__V4_TCP__\n'; ss -tan 2>/dev/null | tail -n +2 | wc -l; printf '__V4_CORES__\n'; nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; printf '__V4_LOAD__\n'; awk '{print $1, $2, $3}' /proc/loadavg; printf '__V4_CPU__\n'; vmstat 1 2 2>/dev/null | tail -1 | awk '{print $13, $14, $15, $16}'; printf '__V4_MEM__\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo; printf '__V4_DISK__\n'; df -P -k -x tmpfs -x devtmpfs 2>/dev/null; printf '__V4_DISK_IO__\n'; cat /proc/diskstats 2>/dev/null; printf '__V4_NET__\n'; cat /proc/net/dev; printf '__V4_ADDR__\n'; ip -o addr show 2>/dev/null; printf '__V4_TOP__\n'; ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 6`
+const collectorCommand = `LC_ALL=C; printf '__V4_HOST__\n'; hostname; printf '__V4_UNAME__\n'; uname -srm; printf '__V4_UPTIME__\n'; awk '{print $1}' /proc/uptime; printf '__V4_PROCESSES__\n'; ps -e --no-headers 2>/dev/null | wc -l; printf '__V4_TCP__\n'; ss -tan 2>/dev/null | tail -n +2 | wc -l; printf '__V4_CORES__\n'; nproc 2>/dev/null || getconf _NPROCESSORS_ONLN; printf '__V4_LOAD__\n'; awk '{print $1, $2, $3}' /proc/loadavg; printf '__V4_CPU__\n'; vmstat 1 2 2>/dev/null | tail -1 | awk '{print $13, $14, $15, $16}'; printf '__V4_MEM__\n'; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print}' /proc/meminfo; printf '__V4_DISK__\n'; df -P -k -x tmpfs -x devtmpfs 2>/dev/null; printf '__V4_DISK_IO__\n'; cat /proc/diskstats 2>/dev/null; printf '__V4_NET__\n'; cat /proc/net/dev; printf '__V4_ADDR__\n'; ip -o addr show 2>/dev/null; printf '__V4_TOP__\n'; ps -eo pid,user,comm,%cpu,%mem --sort=-%cpu 2>/dev/null | head -n 11`

@@ -286,7 +286,8 @@ func parseInt64(value string) int64 { parsed, _ := strconv.ParseInt(value, 10, 6
 func parseProcessTop(sample *Sample, raw string) {
 	for _, line := range strings.Split(raw, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 5 {
+		// Skip the ps header and anything that is not a process row.
+		if len(fields) < 5 || fields[0] == "PID" || parseInt(fields[0]) <= 0 {
 			continue
 		}
 		sample.ProcessTop = append(sample.ProcessTop, ProcessSample{PID: parseInt(fields[0]), User: fields[1], Name: fields[2], CPU: parseFloat(fields[3]), Memory: parseFloat(fields[4])})

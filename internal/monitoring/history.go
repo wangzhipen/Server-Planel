@@ -65,6 +65,8 @@ type Service struct {
 	samplerDone   chan struct{}
 }
 
+const samplerConcurrency = 8
+
 func NewService(collector Collector, history HistoryRepository) *Service {
 	return &Service{Collector: collector, HistoryDB: history, Now: time.Now}
 }
@@ -94,12 +96,25 @@ func (s *Service) StartSampler(ctx context.Context, user hosts.User, interval ti
 			if err != nil {
 				return
 			}
+			// Hosts are sampled concurrently (bounded) so one slow or
+			// unreachable host cannot delay every other host's sample.
+			slots := make(chan struct{}, samplerConcurrency)
+			var wg sync.WaitGroup
 			for _, host := range visible {
 				if samplerCtx.Err() != nil {
-					return
+					break
 				}
-				_, _ = s.Current(samplerCtx, user, host.ID)
+				slots <- struct{}{}
+				wg.Add(1)
+				go func(hostID string) {
+					defer wg.Done()
+					defer func() { <-slots }()
+					hostCtx, cancel := context.WithTimeout(samplerCtx, interval+5*time.Second)
+					defer cancel()
+					_, _ = s.Current(hostCtx, user, hostID)
+				}(host.ID)
 			}
+			wg.Wait()
 		}
 		run()
 		ticker := time.NewTicker(interval)

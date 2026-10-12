@@ -20,7 +20,7 @@ func TestNormalizeLinuxCollectorOutput(t *testing.T) {
 		"__V4_DISK__", "/dev/sda1 102400 51200 51200 50% /",
 		"__V4_NET__", "eth0: 1024 10 2 3 0 0 0 0 2048 20 4 5 0 0 0 0",
 		"__V4_ADDR__", "2: eth0    inet 192.0.2.10/24 brd 192.0.2.255 scope global eth0",
-		"__V4_TOP__", "100 root sshd 2.0 1.0",
+		"__V4_TOP__", "  PID USER     COMMAND         %CPU %MEM\n100 root sshd 2.0 1.0",
 	}, "\n")
 	sample, err := Normalize(raw, time.Date(2026, 8, 15, 1, 2, 3, 0, time.UTC))
 	if err != nil {

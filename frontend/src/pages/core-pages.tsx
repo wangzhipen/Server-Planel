@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { LiveMonitor } from "@/pages/monitoring-live";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -1041,12 +1042,11 @@ export function MonitoringPage({
   compact = false,
 }: HostReadyProps & { global?: boolean; compact?: boolean } = {}) {
   if (global) return <GlobalMonitoringPage />;
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const {
     hosts,
     hostId,
     setSelectedHostId,
-    capabilities,
     canUseCapability,
     readinessMessage,
     hostAvailabilityState,
@@ -1054,22 +1054,6 @@ export function MonitoringPage({
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
   const [range, setRange] = useState("realtime");
-  const current = useV8Query(
-    (signal) =>
-      hostId
-        ? v8Api
-            .getMonitoringCurrent({ query: { hostId }, signal })
-            .then((response) =>
-              requireSuccess(response, t("core.operationFailed")),
-            )
-        : Promise.resolve(undefined),
-    [hostId, hostReady, t],
-    {
-      enabled: Boolean(hostId && hostReady),
-      passSignal: true,
-      dedupKey: hostId ? `monitor-current:${hostId}` : undefined,
-    },
-  );
   const history = useV8Query(
     (signal) =>
       hostId && range !== "realtime"
@@ -1094,82 +1078,32 @@ export function MonitoringPage({
     [],
     { passSignal: true, dedupKey: "monitoring-status", cacheTtlMs: 5000 },
   );
-  useTaskPolling({
-    enabled: Boolean(hostId && hostReady),
-    intervalMs: 10000,
-    onPoll: current.reload,
-  });
-  const sample = current.data?.sample;
-  const sampledAt = typeof sample?.capturedAt === "string" ? Date.parse(sample.capturedAt) : NaN;
-  const sampleAge = Number.isFinite(sampledAt) ? Math.max(0, Date.now() - sampledAt) : undefined;
-  const currentEnvelope = record(current.data);
-  const monitoringState = String(currentEnvelope.monitoringState || "").toUpperCase();
-  const dataStatus = current.loading ? "LOADING" : current.error ? "ERROR" : sampleAge !== undefined && sampleAge > 60000 ? "STALE" : String(currentEnvelope.status || (sample ? "AVAILABLE" : "NO_DATA")).toUpperCase();
   const prometheus = record(monitoringStatus.data?.prometheus);
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
+  const hostName = hosts.data?.hosts.find((host) => host.id === hostId)?.name || hostId || tx("未选择", "None");
   return (
     <div className="space-y-6">
       {!compact ? <PageHeader
         title={t("nav.monitor.label")}
         description={t("nav.monitor.description")}
         actions={
-          <>
-            {!preferredHostId && (
-              <HostPicker
-                hostId={hostId}
-                onChange={setSelectedHostId}
-                hosts={hosts.data?.hosts || []}
-              />
-            )}
-            <Button
-              variant="outline"
-              onClick={current.reload}
-              disabled={!hostReady || current.loading || current.refreshing}
-              loading={current.loading || current.refreshing}
-            >
-              <RefreshCw className="h-4 w-4" />
-              {t("core.refreshData")}
-            </Button>
-          </>
+          !preferredHostId ? (
+            <HostPicker
+              hostId={hostId}
+              onChange={setSelectedHostId}
+              hosts={hosts.data?.hosts || []}
+            />
+          ) : undefined
         }
-      /> : <div className="flex justify-end"><Button size="sm" variant="outline" onClick={current.reload} disabled={!hostReady}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button></div>}
+      /> : null}
       {!hostReady && (
         <ReadinessNotice
           state={hostAvailabilityState}
           message={hostReadyMessage || t("core.offlineHint")}
         />
       )}
-      <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="text-muted-foreground">Prometheus 监控后端</span>
-            <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>
-              {monitoringStatus.loading ? "检查中" : monitoringStatus.error ? "不可用" : prometheusState}
-            </Badge>
-            {prometheus.reason ? <span className="text-xs text-muted-foreground">{String(prometheus.reason)}</span> : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>目标：{hosts.data?.hosts.find((host) => host.id === hostId)?.name || hostId || "未选择"}</span>
-            <span>来源：{typeof sample?.source === "string" ? sample.source : "未知"} · 采样：{formatTimestamp(sample?.capturedAt)}{sampleAge !== undefined ? ` · ${Math.floor(sampleAge / 1000)}秒前` : ""}</span>
-            <span>主机连接：{monitoringState || "等待数据"}</span>
-            <span>数据：{dataStatus === "LOADING" ? "加载中" : dataStatus === "ERROR" ? "读取失败" : dataStatus === "AVAILABLE" ? "实时" : dataStatus === "STALE" ? "已过期" : dataStatus === "DEGRADED" ? "已降级" : "暂无"}</span>
-          </div>
-        </CardContent>
-      </Card>
-      {current.error && <ErrorCard error={current.error} />}
-      {!current.loading && !current.error && dataStatus !== "AVAILABLE" && (
-        <Card className={dataStatus === "DEGRADED" || dataStatus === "STALE" ? "border-amber-300" : "border-dashed"}>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
-            <div>
-              <p className="font-medium">{dataStatus === "NO_DATA" ? "暂无监控数据" : dataStatus === "STALE" ? "监控数据已过期" : "监控已降级"}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{String(currentEnvelope.errorCode || "等待主机上报并完成 Prometheus 首次采样")}</p>
-            </div>
-            <Button size="sm" variant="outline" onClick={current.reload}>重新获取</Button>
-          </CardContent>
-        </Card>
-      )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {[
           ["realtime", "core.monitoringRealtime"],
           ["15m", "core.fifteenMinutes"],
@@ -1188,9 +1122,17 @@ export function MonitoringPage({
             {t(label)}
           </Button>
         ))}
+        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>{tx("目标", "Target")}：{hostName}</span>
+          <span>{tx("历史存储", "History store")}</span>
+          <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>
+            {monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}
+          </Badge>
+          {range !== "realtime" ? <Button size="sm" variant="outline" onClick={history.reload} loading={history.loading || history.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button> : null}
+        </div>
       </div>
       {range === "realtime" ? (
-        <MonitorSummary sample={dataStatus === "AVAILABLE" ? sample : undefined} />
+        <LiveMonitor hostId={hostId || ""} enabled={Boolean(hostId && hostReady)} />
       ) : (
         <HistoryCharts
           points={history.data?.points || []}
@@ -1203,134 +1145,46 @@ export function MonitoringPage({
 }
 
 function GlobalMonitoringPage() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const overview = useV8Query(
     (signal) => v8Api.getMonitoringOverview({ signal }).then((response) => requireSuccess(response, t("core.operationFailed"))),
     [t],
     { passSignal: true, dedupKey: "monitoring-overview", cacheTtlMs: 5000 },
   );
+  useTaskPolling({ enabled: true, intervalMs: 15000, onPoll: overview.reload });
   const body = record(overview.data?.overview);
   const hostState = record(body.hosts);
   const hosts = arrayValue(hostState.items);
   const availability = record(body.availability);
   const prometheus = record(body.prometheus);
   const metrics = record(body.metrics);
+  const none = tx("暂无", "N/A");
   const metricValue = (key: string) => {
     const metric = record(metrics[key]);
-    return metric.available === false ? "暂无" : formatPercent(metric.value, 1);
+    return metric.available === false ? none : formatPercent(metric.value, 1);
   };
   return <div className="space-y-6">
-    <PageHeader title="全局监控" description="查看所有有权访问主机的实时健康状态与 Prometheus 数据。" />
+    <PageHeader title={tx("全局监控", "Fleet monitoring")} description={tx("查看所有有权访问主机的实时健康状态与历史数据，每 15 秒自动刷新。", "Live health and history for every host you can access. Refreshes every 15 seconds.")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
     {overview.error ? <ErrorCard error={overview.error} /> : null}
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Metric icon={Server} label="主机总数" value={stringValue(hostState.total)} />
-      <Metric icon={CheckCircle2} label="在线主机" value={stringValue(hostState.online)} />
-      <Metric icon={XCircle} label="离线 / 降级" value={stringValue(hostState.offline)} />
-      <Metric icon={Activity} label="当前告警" value={stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)} />
+      <Metric icon={Server} label={tx("主机总数", "Hosts")} value={stringValue(hostState.total)} />
+      <Metric icon={CheckCircle2} label={tx("在线主机", "Online")} value={stringValue(hostState.online)} />
+      <Metric icon={XCircle} label={tx("离线 / 降级", "Offline / degraded")} value={stringValue(hostState.offline)} />
+      <Metric icon={Activity} label={tx("当前告警", "Active alerts")} value={stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)} />
     </div>
-    <Card><CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm"><span>Prometheus</span><Badge variant={String(prometheus.state).toLowerCase() === "available" ? "success" : "warning"}>{stringValue(prometheus.state, "未配置")}</Badge><span className="text-muted-foreground">监控总状态：{stringValue(availability.state, "暂无")}</span></CardContent></Card>
+    <Card><CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm"><span>{tx("历史存储", "History store")}</span><Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{stringValue(prometheus.state, tx("未配置", "Not configured"))}</Badge><span className="text-muted-foreground">{tx("监控总状态", "Overall")}：{stringValue(availability.state, none)}</span></CardContent></Card>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-      <Metric icon={Activity} label="平均 CPU" value={metricValue("cpu")} />
-      <Metric icon={Activity} label="平均内存" value={metricValue("memory")} />
-      <Metric icon={Activity} label="平均磁盘" value={metricValue("disk")} />
-      <Metric icon={Activity} label="平均负载" value={String(record(metrics.load).available === false ? "暂无" : record(metrics.load).value ?? "暂无")} />
-      <Metric icon={Wifi} label="网络接收" value={formatRate(record(metrics.networkReceive).value)} />
-      <Metric icon={Wifi} label="网络发送" value={formatRate(record(metrics.networkTransmit).value)} />
+      <Metric icon={Activity} label={tx("平均 CPU", "Avg CPU")} value={metricValue("cpu")} />
+      <Metric icon={Activity} label={tx("平均内存", "Avg memory")} value={metricValue("memory")} />
+      <Metric icon={Activity} label={tx("平均磁盘", "Avg disk")} value={metricValue("disk")} />
+      <Metric icon={Activity} label={tx("平均负载", "Avg load")} value={String(record(metrics.load).available === false ? none : record(metrics.load).value ?? none)} />
+      <Metric icon={Wifi} label={tx("网络接收", "Network in")} value={formatRate(record(metrics.networkReceive).value)} />
+      <Metric icon={Wifi} label={tx("网络发送", "Network out")} value={formatRate(record(metrics.networkTransmit).value)} />
     </div>
-    <Card><CardHeader><CardTitle>主机监控状态</CardTitle><CardDescription>连接在线不代表监控已就绪；只有收到 Prometheus 首样本才会标记 READY。</CardDescription></CardHeader><CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>主机</TableHead><TableHead>连接</TableHead><TableHead>监控状态</TableHead><TableHead>CPU</TableHead><TableHead>内存</TableHead><TableHead>磁盘</TableHead><TableHead>最后采样</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>加载中…</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; return <TableRow key={String(host.hostId || index)}><TableCell className="max-w-[220px] truncate">{stringValue(host.name || host.hostId)}</TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || "暂无"}</Badge></TableCell><TableCell>{formatPercent(record(metrics.cpu).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.memory).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.disk).value, 1)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>暂无可访问主机</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
+    <Card><CardHeader><CardTitle>{tx("主机监控状态", "Host monitoring status")}</CardTitle><CardDescription>{tx("连接在线不代表监控已就绪；收到首个样本后才会标记 READY。", "A connected host is READY only after its first sample arrives.")}</CardDescription></CardHeader><CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("连接", "Connection")}</TableHead><TableHead>{tx("监控状态", "Monitoring")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("最后采样", "Last sample")}</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>{tx("加载中…", "Loading…")}</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; return <TableRow key={String(host.hostId || index)}><TableCell className="max-w-[220px] truncate">{stringValue(host.name || host.hostId)}</TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || none}</Badge></TableCell><TableCell>{formatPercent(record(metrics.cpu).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.memory).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.disk).value, 1)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>{tx("暂无可访问主机", "No accessible hosts")}</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
   </div>;
 }
 
-function percentValue(value: unknown) {
-  return formatPercent(value, 1);
-}
-function MonitorSummary({ sample }: { sample?: MonitorSample }) {
-  const { t } = useI18n();
-  if (!sample) {
-    return <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">暂无监控数据，等待 Agent 或 SSH 采集器上报首个样本。</CardContent></Card>;
-  }
-  const current = record(sample);
-  const cpu = current.cpu;
-  const memory = current.memory;
-  const disks = arrayValue(current.disk);
-  const disk = disks.reduce((largest, item) => Number(item.usage || item.percent || 0) > Number(largest.usage || largest.percent || 0) ? item : largest, {} as JsonRecord);
-  const networks = arrayValue(current.network);
-  const sumKnown = (primary: string, fallback: string) => {
-    const values = networks.map((item) => item[primary] ?? item[fallback]).filter((value) => typeof value === "number" && Number.isFinite(value)) as number[];
-    return values.length ? values.reduce((total, value) => total + value, 0) : undefined;
-  };
-  const network = { rxRate: sumKnown("receiveRateBytes", "rxRate"), txRate: sumKnown("transmitRateBytes", "txRate") };
-  const load = current.load;
-  const cpuUsage = record(cpu).usage ?? record(cpu).percent;
-  const memoryUsage = record(memory).usage ?? record(memory).percent;
-  const diskUsage = disk.usage ?? disk.percent;
-  const loadValue =
-    record(load).load1 ??
-    record(load).one ??
-    record(load).average1 ??
-    record(load).value;
-  const loadFive = record(load).load5 ?? record(load).five ?? record(load).average5;
-  const loadFifteen = record(load).load15 ?? record(load).fifteen ?? record(load).average15;
-  const networkValue =
-    network.rxRate !== undefined || network.txRate !== undefined
-      ? `${formatRate(network.rxRate)} / ${formatRate(network.txRate)}`
-      : "—（未采集速率）";
-  return (
-    <>
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Metric
-        icon={Activity}
-        label={t("core.cpu")}
-        value={percentValue(cpuUsage)}
-      />
-      <Metric
-        icon={Activity}
-        label={t("core.memory")}
-        value={percentValue(memoryUsage)}
-      />
-      <Metric
-        icon={Activity}
-        label={t("dashboard.disk")}
-        value={percentValue(diskUsage)}
-      />
-      <Metric
-        icon={Activity}
-        label={t("core.systemLoad")}
-        value={`${stringValue(loadValue)} / ${stringValue(loadFive)} / ${stringValue(loadFifteen)}`}
-      />
-      <Metric icon={Wifi} label="网络接收 / 发送速率（B/s）" value={networkValue} />
-      <Metric
-        icon={Activity}
-        label={t("core.uptime")}
-        value={formatDuration(current.uptimeSeconds)}
-      />
-      <Metric
-        icon={Activity}
-        label={t("core.tcpConnections")}
-        value={stringValue(current.tcpConnections)}
-      />
-      <Metric
-        icon={Activity}
-        label={t("hosts.lastHeartbeat")}
-        value={formatTimestamp(sample?.capturedAt)}
-      />
-      </section>
-      <Card>
-      <CardHeader><CardTitle className="text-sm">{t("core.metricDetails")}</CardTitle><CardDescription>{t("core.metricDetailsDescription")}</CardDescription></CardHeader>
-      <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric icon={Activity} label="CPU user / system / IOWait / idle" value={`${percentValue(record(cpu).user)} / ${percentValue(record(cpu).system)} / ${percentValue(record(cpu).iowait)} / ${percentValue(record(cpu).idle)}`} />
-        <Metric icon={Activity} label="Memory total / available / cache" value={`${formatBytes(record(memory).totalBytes)} / ${formatBytes(record(memory).availableBytes)} / ${formatBytes(record(memory).cacheBytes)}`} />
-        <Metric icon={Activity} label="Swap used / total" value={`${formatBytes(record(current.swap).usedBytes)} / ${formatBytes(record(current.swap).totalBytes)}`} />
-        <Metric icon={Wifi} label="Data source" value={`${stringValue(sample?.source, "unknown")} · ${formatTimestamp(sample?.capturedAt)}`} />
-      </CardContent>
-      </Card>
-      {disks.length > 0 && <Card>
-        <CardHeader><CardTitle className="text-sm">磁盘挂载点</CardTitle><CardDescription>按挂载点显示容量，缺少 IO 采集时明确保留暂无数据。</CardDescription></CardHeader>
-        <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>挂载点</TableHead><TableHead>已用</TableHead><TableHead>容量</TableHead><TableHead>使用率</TableHead></TableRow></TableHeader><TableBody>{disks.map((item, index) => <TableRow key={`${String(item.mount || item.filesystem || "disk")}-${index}`}><TableCell>{stringValue(item.mount || item.filesystem)}</TableCell><TableCell>{formatBytes(item.usedBytes)}</TableCell><TableCell>{formatBytes(item.totalBytes)}</TableCell><TableCell>{formatPercent(item.usage ?? item.percent, 1)}</TableCell></TableRow>)}</TableBody></Table></CardContent>
-      </Card>}
-    </>
-  );
-}
 function HistoryCharts({
   points,
   loading,
@@ -1364,6 +1218,11 @@ function HistoryCharts({
       </>}
     </div>
   );
+}
+
+function NoMetricData() {
+  const { tx } = useI18n();
+  return <>{tx("暂无该指标数据", "No data for this metric")}</>;
 }
 
 function metricRecord(value: unknown) {
@@ -1402,7 +1261,7 @@ function MetricChart({
 }) {
   const values = points.map((point) => metricValue(point, metricKey));
   const numeric = values.filter((value): value is number => value !== undefined);
-  if (!numeric.length) return <Card><CardHeader className="pb-2"><CardTitle className="text-sm">{label}</CardTitle></CardHeader><CardContent className="py-10 text-center text-sm text-muted-foreground">暂无该指标数据</CardContent></Card>;
+  if (!numeric.length) return <Card><CardHeader className="pb-2"><CardTitle className="text-sm">{label}</CardTitle></CardHeader><CardContent className="py-10 text-center text-sm text-muted-foreground"><NoMetricData /></CardContent></Card>;
   const maximum = Math.max(...numeric, 1);
   const minimum = Math.min(...numeric, 0);
   const spread = maximum - minimum || 1;
@@ -1421,7 +1280,7 @@ function MetricChart({
     return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
   }).join(" ");
   const average = numeric.reduce((sum, value) => sum + value, 0) / numeric.length;
-  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {minimum.toFixed(1)} · avg {average.toFixed(1)} · max {maximum.toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { if (value === undefined) return null; const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color} tabIndex={0} aria-label={`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg><div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{formatTimestamp(points[0]?.capturedAt)}</span><span>范围 {minimum.toFixed(1)}–{maximum.toFixed(1)} {unit}</span><span>{formatTimestamp(points[points.length - 1]?.capturedAt)}</span></div></CardContent></Card>;
+  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {minimum.toFixed(1)} · avg {average.toFixed(1)} · max {maximum.toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { if (value === undefined) return null; const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color} tabIndex={0} aria-label={`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg><div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{formatTimestamp(points[0]?.capturedAt)}</span><span>{minimum.toFixed(1)}–{maximum.toFixed(1)} {unit}</span><span>{formatTimestamp(points[points.length - 1]?.capturedAt)}</span></div></CardContent></Card>;
 }
 
 export function OperationsPage({

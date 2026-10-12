@@ -66,7 +66,11 @@ func (h *MonitoringV8Handler) Current(c *gin.Context) {
 		writeMonitoringError(c, err)
 		return
 	}
-	sample, err := h.Monitor.Collect(c.Request.Context(), actor, hostID)
+	ctx := c.Request.Context()
+	if c.Query("live") == "1" {
+		ctx = monitoring.WithLive(ctx)
+	}
+	sample, err := h.Monitor.Collect(ctx, actor, hostID)
 	if err != nil {
 		writeMonitoringError(c, err)
 		return
