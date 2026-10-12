@@ -43,6 +43,30 @@ func TestDecodeRealLingYunStructuredToolStream(t *testing.T) {
 	}
 }
 
+// Recorded from glm-5.2 (reasoning deltas, usage-only trailer chunk) and
+// gpt-5.5 (prompt-filter preamble, split arguments) behind OpenAI-compatible
+// gateways.
+func TestDecodeRecordedGatewayToolStreams(t *testing.T) {
+	for _, file := range []string{"testdata/glm_tool_stream.txt", "testdata/gpt55_tool_stream.txt"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := decodeProviderTools(strings.NewReader(string(data)), "text/event-stream")
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		// glm-5.2 may narrate before calling ("我来为您查看…"); the call must still decode.
+		_, calls := providerToolCalls(decoded)
+		if len(calls) != 1 || calls[0].Name != "panel_overview" || calls[0].ID == "" || len(calls[0].Arguments) != 0 {
+			t.Fatalf("%s: calls=%+v", file, calls)
+		}
+		if _, err := decodeProviderTools(strings.NewReader(strings.ReplaceAll(string(data), `"finish_reason":"tool_calls"`, `"finish_reason":null`)), "text/event-stream"); err == nil {
+			t.Fatalf("%s: stream without a finish reason was accepted", file)
+		}
+	}
+}
+
 func TestNativeStreamAliasesInvokeCanonicalToolAndReturnResult(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/lingyun-native-tool.sse")
 	if err != nil {
