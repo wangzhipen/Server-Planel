@@ -618,7 +618,8 @@ DB_MIGRATION_ATTEMPTED=0
 # bytes differ; the installer preserves enrollment and keeps its own backup.
 # Best effort: the Agent may be enrolled to another panel and must not fail a
 # healthy control-plane upgrade.
-if [ -f "$V8_AGENT_BIN_PATH" ] && [ -f "$REL_DIR/deploy/agent/install-v8-linux.sh" ]; then
+# An unenrolled Agent (no config) has nothing to refresh.
+if [ -f "$V8_AGENT_BIN_PATH" ] && [ -f /etc/server-panel-agent-v8/config.json ] && [ -f "$REL_DIR/deploy/agent/install-v8-linux.sh" ]; then
   if [ "$(sha256sum "$V8_AGENT_BIN_PATH" | awk '{print $1}')" != "$agent_hash" ]; then
     sh "$REL_DIR/deploy/agent/install-v8-linux.sh" "$REL_DIR/server-panel-agent" || echo "warning: dedicated V8 Agent refresh failed; it keeps running the previous build" >&2
   fi

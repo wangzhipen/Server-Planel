@@ -1,8 +1,14 @@
 package ai
 
 import (
+	"context"
+	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"time"
 )
 
@@ -10,8 +16,10 @@ import (
 // keeps DNS, TCP and TLS connections pooled across chat, capability probes and
 // provider health checks while retaining the caller's context cancellation.
 // TLS verification stays enabled because TLSClientConfig is intentionally nil.
-var providerTransport = &http.Transport{
-	Proxy:                 http.ProxyFromEnvironment,
+var providerTransport http.RoundTripper = &retryTransport{base: baseProviderTransport, attempts: 3}
+
+var baseProviderTransport = &http.Transport{
+	Proxy:                 providerProxy,
 	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 	ForceAttemptHTTP2:     true,
 	MaxIdleConns:          64,
@@ -19,7 +27,9 @@ var providerTransport = &http.Transport{
 	MaxConnsPerHost:       32,
 	IdleConnTimeout:       90 * time.Second,
 	TLSHandshakeTimeout:   10 * time.Second,
-	ResponseHeaderTimeout: 90 * time.Second,
+	// Hosted reasoning models can take well over a minute before the first
+	// byte when a large tool catalogue is attached.
+	ResponseHeaderTimeout: 180 * time.Second,
 	ExpectContinueTimeout: 1 * time.Second,
 }
 
@@ -31,4 +41,69 @@ func NewProviderHTTPClient(timeout time.Duration) *http.Client {
 		timeout = providerStreamTimeout
 	}
 	return &http.Client{Transport: providerTransport, Timeout: timeout}
+}
+
+// providerProxy routes AI traffic through PANEL_AI_PROXY when set (for hosts
+// whose direct path to the provider is unreliable), else the standard
+// HTTPS_PROXY/NO_PROXY environment.
+func providerProxy(request *http.Request) (*url.URL, error) {
+	if raw := strings.TrimSpace(os.Getenv("PANEL_AI_PROXY")); raw != "" {
+		return url.Parse(raw)
+	}
+	return http.ProxyFromEnvironment(request)
+}
+
+// retryTransport retries a request whose connection could not be
+// established (dial, TLS handshake, reset before any response). Once a
+// response arrives it is returned as-is; HTTP errors are never retried here.
+type retryTransport struct {
+	base     http.RoundTripper
+	attempts int
+}
+
+func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	var lastErr error
+	for attempt := 0; attempt < t.attempts; attempt++ {
+		current := request
+		if attempt > 0 {
+			if request.Body != nil && request.GetBody == nil {
+				return nil, lastErr
+			}
+			current = request.Clone(request.Context())
+			if request.GetBody != nil {
+				body, err := request.GetBody()
+				if err != nil {
+					return nil, lastErr
+				}
+				current.Body = body
+			}
+			select {
+			case <-request.Context().Done():
+				return nil, request.Context().Err()
+			case <-time.After(time.Duration(attempt) * 700 * time.Millisecond):
+			}
+		}
+		response, err := t.base.RoundTrip(current)
+		if err == nil {
+			return response, nil
+		}
+		lastErr = err
+		if !retriableTransportError(request.Context(), err) {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func retriableTransportError(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		// A response-header timeout means the provider accepted the request;
+		// retrying would double the work and the wait.
+		return !strings.Contains(err.Error(), "awaiting headers")
+	}
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "connection reset") || strings.Contains(err.Error(), "handshake") || strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "no such host") || strings.Contains(err.Error(), "broken pipe")
 }

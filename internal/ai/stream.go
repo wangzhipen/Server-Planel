@@ -37,7 +37,7 @@ const (
 	// Hosted reasoning models may spend more than a minute preparing a
 	// response when the read-only host context is attached. Keep streaming
 	// requests bounded without rejecting a healthy, slower provider.
-	providerStreamTimeout = 180 * time.Second
+	providerStreamTimeout = 600 * time.Second
 )
 
 type requestIDContextKey struct{}
