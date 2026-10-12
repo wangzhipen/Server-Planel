@@ -21,6 +21,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
@@ -44,6 +45,7 @@ type Deps struct {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
 	Memory     *ai.MemoryStore
+	Market     *marketrun.Service
 	Prometheus func(context.Context) string
 }
 
@@ -135,6 +137,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 				ai.LocalTool{Name: "list_audit", ReadOnly: true, Description: "查看最近的审计日志（谁在什么时候做了什么操作）。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "limit": integer("数量，默认 30")}), Run: d.listAudit},
 			)
 		}
+		tools = append(tools, d.marketTools(admin)...)
 		available := tools[:0]
 		for _, tool := range tools {
 			if d.supports(tool.Name) {
@@ -163,6 +166,8 @@ func (d *Deps) supports(name string) bool {
 		return d.Docker != nil
 	case "memory_save":
 		return d.Memory != nil
+	case "market_search", "market_check", "market_installed", "market_install":
+		return d.Market != nil
 	}
 	return d.Hosts != nil
 }

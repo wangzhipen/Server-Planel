@@ -587,7 +587,7 @@ func main() {
 		}
 		return result.Output, nil
 	}
-	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerService, Agents: agents, Memory: aiMemory, Prometheus: func(ctx context.Context) string {
+	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerService, Agents: agents, Memory: aiMemory, Market: marketService, Prometheus: func(ctx context.Context) string {
 		if prometheusManager == nil {
 			return "not_configured"
 		}
