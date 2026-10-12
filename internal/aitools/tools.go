@@ -24,6 +24,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
@@ -46,6 +47,7 @@ type Deps struct {
 	}
 	Memory     *ai.MemoryStore
 	Market     *marketrun.Service
+	PortMap    *portmap.Service
 	Prometheus func(context.Context) string
 }
 
@@ -138,6 +140,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			)
 		}
 		tools = append(tools, d.marketTools(admin)...)
+		tools = append(tools, d.portMapTools(admin)...)
 		available := tools[:0]
 		for _, tool := range tools {
 			if d.supports(tool.Name) {
@@ -168,6 +171,8 @@ func (d *Deps) supports(name string) bool {
 		return d.Memory != nil
 	case "market_search", "market_check", "market_installed", "market_install":
 		return d.Market != nil
+	case "port_mappings_list", "port_mapping_test", "port_mapping_create":
+		return d.PortMap != nil
 	}
 	return d.Hosts != nil
 }

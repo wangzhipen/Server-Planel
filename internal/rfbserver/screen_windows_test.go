@@ -46,3 +46,23 @@ func TestCaptureInteractiveScreen(t *testing.T) {
 		}
 	}
 }
+
+// TestClipboardRoundTrip touches the real clipboard, so it only runs with
+// RFB_CLIPBOARD_TEST=1 and restores the previous text afterwards.
+func TestClipboardRoundTrip(t *testing.T) {
+	if os.Getenv("RFB_CLIPBOARD_TEST") != "1" {
+		t.Skip("set RFB_CLIPBOARD_TEST=1")
+	}
+	screen := &gdiScreen{}
+	before, seq, ok := screen.Clipboard()
+	if !ok {
+		t.Skip("clipboard unavailable")
+	}
+	defer screen.SetClipboard(before)
+	want := "远程桌面剪贴板 roundtrip ✓"
+	screen.SetClipboard(want)
+	got, next, ok := screen.Clipboard()
+	if !ok || got != want || next == seq {
+		t.Fatalf("clipboard got %q seq %d→%d ok=%v", got, seq, next, ok)
+	}
+}

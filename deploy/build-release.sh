@@ -47,6 +47,17 @@ case "$PACKAGE_POSIX" in "$OUT_POSIX/"*|"$SOURCE_POSIX/"*) echo "release package
 # cannot share a staging directory or empty one another's Vite output.
 mkdir "$OUT_POSIX"
 mkdir "$SOURCE_POSIX"
+# A failed build removes only what this run reserved, so the same version can
+# be rebuilt immediately instead of tripping the "already exists" guards.
+RELEASE_DONE=0
+cleanup_failed_release() {
+  status=$?
+  if [ "$status" -ne 0 ] && [ "$RELEASE_DONE" != 1 ]; then
+    rm -rf "$OUT_POSIX" "$SOURCE_POSIX" "$PACKAGE_POSIX"
+    echo "release build failed (exit $status); removed partial output" >&2
+  fi
+}
+trap cleanup_failed_release EXIT
 
 # Archive only committed source, avoiding untracked developer files. Omit the
 # previous React output: the candidate bundle is generated fresh below.
@@ -151,3 +162,4 @@ fi
 "$PACKAGE_PYTHON" "$PACKAGE_TOOL" "$OUT_NATIVE" "$PACKAGE_NATIVE"
 echo "release built at $OUT_POSIX"
 echo "release package at $PACKAGE_POSIX"
+RELEASE_DONE=1

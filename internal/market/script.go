@@ -424,7 +424,7 @@ if [ "$CUR" = "$PREFIX" ] || [ ! -e "$BASE/$APP/current" ]; then
   else rm -f "$BASE/$APP/current"; for l in /usr/local/bin/*; do [ -L "$l" ] || continue; case "$(readlink "$l")" in "$BASE/$APP"/*) rm -f "$l";; esac; done
     rm -f "/etc/profile.d/sp-$APP.sh"; rmdir "$BASE/$APP" 2>/dev/null; fi
 fi
-if [ "$PURGE" = true ]; then rm -rf "$DATA"; info "removed data $DATA"; elif [ -d "$DATA" ]; then info "kept data $DATA"; result data "$DATA"; fi
+if [ "$PURGE" = true ]; then rm -rf "$DATA"; rmdir "$(dirname "$DATA")" 2>/dev/null; info "removed data $DATA"; elif [ -d "$DATA" ]; then info "kept data $DATA"; result data "$DATA"; fi
 `)
 	}
 	b.WriteString(`rm -f "$REC"
@@ -515,11 +515,12 @@ func LaunchCommand(script, job string) (string, error) {
 	payload := base64.StdEncoding.EncodeToString([]byte(script))
 	return fmt.Sprintf(`umask 022; J=%s
 mkdir -p "$J" || exit 1; chmod 755 %s %s/jobs "$J"
+find %s/jobs -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null
 printf '%%s' '%s' | base64 -d > "$J/run.sh" || { echo "cannot write job script"; exit 1; }
 : > "$J/log"; chmod 644 "$J/log"; rm -f "$J/exit"
 RUN="cd /; sh $J/run.sh >> $J/log 2>&1; echo \$? > $J/exit.tmp; mv $J/exit.tmp $J/exit"
 if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && systemd-run --unit="sp-market-%s" --description="Server Panel market job" /bin/sh -c "$RUN" >/dev/null 2>&1; then echo "@@STARTED systemd"; exit 0; fi
 nohup setsid /bin/sh -c "$RUN" >/dev/null 2>&1 &
 echo "@@STARTED background"
-`, quote(j), StateRoot, StateRoot, payload, job), nil
+`, quote(j), StateRoot, StateRoot, StateRoot, payload, job), nil
 }

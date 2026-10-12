@@ -40,7 +40,10 @@ var (
 
 const (
 	smCXScreen     = 0
-	smCYScreen     = 1
+	smXVirtual     = 76
+	smYVirtual     = 77
+	smCXVirtual    = 78
+	smCYVirtual    = 79
 	srcCopy        = 0x00CC0020
 	captureBlt     = 0x40000000
 	cursorShowing  = 0x1
@@ -106,6 +109,8 @@ type gdiScreen struct {
 	memDC   uintptr
 	bitmap  uintptr
 	bits    []byte
+	originX int
+	originY int
 	width   int
 	height  int
 	buttons uint8
@@ -125,8 +130,13 @@ func NewScreen() (Screen, error) {
 func (s *gdiScreen) Capture() (*Frame, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	w, _, _ := procGetSystemMetrics.Call(smCXScreen)
-	h, _, _ := procGetSystemMetrics.Call(smCYScreen)
+	// The virtual screen spans every monitor; its origin can be negative
+	// when a display sits left of or above the primary one.
+	vx, _, _ := procGetSystemMetrics.Call(smXVirtual)
+	vy, _, _ := procGetSystemMetrics.Call(smYVirtual)
+	w, _, _ := procGetSystemMetrics.Call(smCXVirtual)
+	h, _, _ := procGetSystemMetrics.Call(smCYVirtual)
+	s.originX, s.originY = int(int32(vx)), int(int32(vy))
 	width, height := int(int32(w)), int(int32(h))
 	if width <= 0 || height <= 0 {
 		return nil, errors.New("display has no size")
@@ -154,7 +164,7 @@ func (s *gdiScreen) Capture() (*Frame, error) {
 		s.width, s.height = width, height
 	}
 	old, _, _ := procSelectObject.Call(s.memDC, s.bitmap)
-	ok, _, _ := procBitBlt.Call(s.memDC, 0, 0, uintptr(width), uintptr(height), screenDC, 0, 0, srcCopy|captureBlt)
+	ok, _, _ := procBitBlt.Call(s.memDC, 0, 0, uintptr(width), uintptr(height), screenDC, uintptr(s.originX), uintptr(s.originY), srcCopy|captureBlt)
 	if ok != 0 {
 		s.drawCursor()
 	}
@@ -174,7 +184,7 @@ func (s *gdiScreen) drawCursor() {
 		return
 	}
 	icon := iconInfo{}
-	x, y := info.X, info.Y
+	x, y := info.X-int32(s.originX), info.Y-int32(s.originY)
 	if ok, _, _ := procGetIconInfo.Call(uintptr(info.Cursor), uintptr(unsafe.Pointer(&icon))); ok != 0 {
 		x -= int32(icon.XHotspot)
 		y -= int32(icon.YHotspot)
@@ -207,6 +217,9 @@ func (s *gdiScreen) Close() {
 }
 
 func (s *gdiScreen) Pointer(x, y int, buttons uint8) {
+	s.mu.Lock()
+	x, y = x+s.originX, y+s.originY
+	s.mu.Unlock()
 	procSetCursorPos.Call(uintptr(x), uintptr(y))
 	s.mu.Lock()
 	previous := s.buttons

@@ -13,29 +13,6 @@ import {
   type RouteKey,
 } from "@/app/routes";
 import { DashboardPage } from "@/pages/dashboard-page";
-import { HostsPage } from "@/pages/hosts-page";
-import { DiagnosticPage } from "@/pages/diagnostic-page";
-import { ServicesPage } from "@/pages/services-page";
-import { SoftwarePage } from "@/pages/software-page";
-import { MCPPage } from "@/pages/mcp-page";
-import { PluginsPage } from "@/pages/plugins-page";
-import { DeploymentsPage } from "@/pages/deployments-page";
-import { ApplicationCenterPage } from "@/pages/application-center-page";
-import {
-  HostWorkspacePage,
-  MonitoringPage,
-  SettingsPage,
-} from "@/pages/core-pages";
-import {
-  ProductAuditPage,
-  ProductTasksPage,
-  ProductTransfersPage,
-} from "@/pages/control-pages";
-import { ProviderRegistryPage } from "@/pages/provider-registry-page";
-import { UserManagementPage } from "@/pages/user-management-page";
-import { GlobalSearchPage } from "@/pages/global-search-page";
-import { NotificationsPage } from "@/pages/notifications-page";
-import { PenetrationPage } from "@/pages/penetration-page";
 import {
   AppErrorBoundary,
   RouteErrorBoundary,
@@ -58,6 +35,101 @@ import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
 // fetched only when their route or floating assistant is actually opened.
+const HostsPage = lazy(() =>
+  import("@/pages/hosts-page").then((module) => ({
+    default: module.HostsPage,
+  })),
+);
+const DiagnosticPage = lazy(() =>
+  import("@/pages/diagnostic-page").then((module) => ({
+    default: module.DiagnosticPage,
+  })),
+);
+const ServicesPage = lazy(() =>
+  import("@/pages/services-page").then((module) => ({
+    default: module.ServicesPage,
+  })),
+);
+const SoftwarePage = lazy(() =>
+  import("@/pages/software-page").then((module) => ({
+    default: module.SoftwarePage,
+  })),
+);
+const MCPPage = lazy(() =>
+  import("@/pages/mcp-page").then((module) => ({
+    default: module.MCPPage,
+  })),
+);
+const PluginsPage = lazy(() =>
+  import("@/pages/plugins-page").then((module) => ({
+    default: module.PluginsPage,
+  })),
+);
+const DeploymentsPage = lazy(() =>
+  import("@/pages/deployments-page").then((module) => ({
+    default: module.DeploymentsPage,
+  })),
+);
+const ApplicationCenterPage = lazy(() =>
+  import("@/pages/application-center-page").then((module) => ({
+    default: module.ApplicationCenterPage,
+  })),
+);
+const HostWorkspacePage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.HostWorkspacePage,
+  })),
+);
+const MonitoringPage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.MonitoringPage,
+  })),
+);
+const SettingsPage = lazy(() =>
+  import("@/pages/core-pages").then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const ProductAuditPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductAuditPage,
+  })),
+);
+const ProductTasksPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductTasksPage,
+  })),
+);
+const ProductTransfersPage = lazy(() =>
+  import("@/pages/control-pages").then((module) => ({
+    default: module.ProductTransfersPage,
+  })),
+);
+const ProviderRegistryPage = lazy(() =>
+  import("@/pages/provider-registry-page").then((module) => ({
+    default: module.ProviderRegistryPage,
+  })),
+);
+const UserManagementPage = lazy(() =>
+  import("@/pages/user-management-page").then((module) => ({
+    default: module.UserManagementPage,
+  })),
+);
+const GlobalSearchPage = lazy(() =>
+  import("@/pages/global-search-page").then((module) => ({
+    default: module.GlobalSearchPage,
+  })),
+);
+const NotificationsPage = lazy(() =>
+  import("@/pages/notifications-page").then((module) => ({
+    default: module.NotificationsPage,
+  })),
+);
+const PenetrationPage = lazy(() =>
+  import("@/pages/penetration-page").then((module) => ({
+    default: module.PenetrationPage,
+  })),
+);
 const DockerPage = lazy(() =>
   import("@/pages/docker-page").then((module) => ({
     default: module.DockerPage,

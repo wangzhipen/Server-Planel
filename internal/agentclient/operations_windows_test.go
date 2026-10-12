@@ -23,7 +23,7 @@ func TestWindowsPowerShellOperationUsesFixedExecutableAndStreamsOutput(t *testin
 	// while the shell initializes. Keep the assertion strict, but allow the
 	// service-hosted process a bounded startup window before declaring the
 	// streaming path broken.
-	deadline := time.After(30 * time.Second)
+	deadline := time.After(45 * time.Second)
 	for {
 		select {
 		case frame := <-frames:

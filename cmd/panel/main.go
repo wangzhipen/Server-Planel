@@ -622,6 +622,7 @@ func main() {
 	if err := portMapService.Start(); err != nil {
 		log.Printf("port forwarding rules could not be loaded: %v", err)
 	}
+	aiTools.PortMap = portMapService
 	hostConnections.ConfigureHostAccess(hostResolver, directResolver)
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
 	directFileRoots := parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS"))

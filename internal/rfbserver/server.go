@@ -125,7 +125,12 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 	st := &state{format: serverFormat, quality: 6}
 	wake := make(chan struct{}, 1)
 	readErr := make(chan error, 1)
-	go func() { readErr <- readClient(reader, st, screen, wake) }()
+	// Messages produced by the reader (clipboard replies) are written by this
+	// goroutine only, so frame updates and cut-text never interleave.
+	outbox := make(chan []byte, 8)
+	clip := newClipSync(screen)
+	go func() { readErr <- readClient(reader, st, screen, wake, outbox, clip) }()
+	ticks := 0
 
 	previous := first
 	sentSize := [2]int{first.Width, first.Height}
@@ -140,8 +145,27 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 				return nil
 			}
 			return err
+		case msg := <-outbox:
+			if _, err := writer.Write(msg); err != nil {
+				return err
+			}
+			if err := writer.Flush(); err != nil {
+				return err
+			}
+			continue
 		case <-wake:
 		case <-ticker.C:
+			ticks++
+			if clip != nil && ticks%12 == 0 {
+				if msg := clip.poll(); msg != nil {
+					if _, err := writer.Write(msg); err != nil {
+						return err
+					}
+					if err := writer.Flush(); err != nil {
+						return err
+					}
+				}
+			}
 		}
 		st.mu.Lock()
 		pending, full := st.pending, st.full
@@ -240,7 +264,7 @@ func handshake(reader *bufio.Reader, writer *bufio.Writer) error {
 	return err
 }
 
-func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- struct{}) error {
+func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- struct{}, outbox chan<- []byte, clip *clipSync) error {
 	notify := func() {
 		select {
 		case wake <- struct{}{}:
@@ -282,6 +306,14 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 					resize = true
 				case enc >= encQuality0 && enc <= encQuality9:
 					quality = int(enc - encQuality0)
+				case enc == encExtendedClipboard && clip != nil:
+					clip.mu.Lock()
+					first := !clip.extended
+					clip.extended = true
+					clip.mu.Unlock()
+					if first {
+						outbox <- capsMessage()
+					}
 				}
 			}
 			st.mu.Lock()
@@ -313,12 +345,35 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 			if _, err := io.ReadFull(reader, buffer[:7]); err != nil {
 				return err
 			}
-			length := int64(binary.BigEndian.Uint32(buffer[3:7]))
-			if length < 0 || length > 1<<20 {
+			length := int64(int32(binary.BigEndian.Uint32(buffer[3:7])))
+			extended := length < 0
+			if extended {
+				length = -length
+			}
+			if length > maxClipboard+1024 {
 				return errors.New("clipboard payload too large")
 			}
-			if _, err := io.CopyN(io.Discard, reader, length); err != nil {
+			payload := make([]byte, length)
+			if _, err := io.ReadFull(reader, payload); err != nil {
 				return err
+			}
+			if clip == nil {
+				continue
+			}
+			if !extended {
+				runes := make([]rune, len(payload))
+				for i, b := range payload {
+					runes[i] = rune(b)
+				}
+				clip.setFromClient(string(runes))
+				continue
+			}
+			reply, err := clip.handleExtended(payload)
+			if err != nil {
+				return err
+			}
+			if reply != nil {
+				outbox <- reply
 			}
 		default:
 			return fmt.Errorf("unsupported RFB client message %d", kind)
