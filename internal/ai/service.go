@@ -39,6 +39,8 @@ type TraceEvent struct {
 	RequestID string
 	Stage     string
 	ElapsedMS int64
+	// Detail is a short, redacted failure reason (never prompt or output).
+	Detail string
 }
 
 // MCPTool is the provider-neutral, JSON-safe projection of a server-owned V8

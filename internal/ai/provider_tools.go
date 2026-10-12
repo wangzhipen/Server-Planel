@@ -130,9 +130,20 @@ func decodeProviderTools(reader io.Reader, contentType string, onContent ...func
 					part = &toolParts{}
 					parts[int(index)] = part
 				}
-				part.id.WriteString(textValue(call["id"]))
+				// Some gateways repeat the id and name in every chunk; only the
+				// arguments are streamed incrementally.
+				if id := textValue(call["id"]); id != "" && part.id.Len() == 0 {
+					part.id.WriteString(id)
+				}
 				fn, _ := call["function"].(map[string]any)
-				part.name.WriteString(textValue(fn["name"]))
+				if name := textValue(fn["name"]); name != "" && part.name.String() != name && !strings.HasSuffix(part.name.String(), name) {
+					if part.name.Len() == 0 || !strings.HasPrefix(name, part.name.String()) {
+						part.name.WriteString(name)
+					} else {
+						part.name.Reset()
+						part.name.WriteString(name)
+					}
+				}
 				part.args.WriteString(textValue(fn["arguments"]))
 			}
 		}
@@ -157,10 +168,14 @@ func decodeProviderTools(reader io.Reader, contentType string, onContent ...func
 	for _, index := range indices {
 		part := parts[index]
 		var args map[string]any
-		if part.id.Len() == 0 || part.name.Len() == 0 || json.Unmarshal([]byte(part.args.String()), &args) != nil || args == nil {
+		raw := strings.TrimSpace(part.args.String())
+		if raw == "" {
+			raw = "{}"
+		}
+		if part.id.Len() == 0 || part.name.Len() == 0 || json.Unmarshal([]byte(raw), &args) != nil || args == nil {
 			return nil, errors.New("AI provider tool call is incomplete")
 		}
-		calls = append(calls, map[string]any{"id": part.id.String(), "type": "function", "function": map[string]any{"name": part.name.String(), "arguments": part.args.String()}})
+		calls = append(calls, map[string]any{"id": part.id.String(), "type": "function", "function": map[string]any{"name": part.name.String(), "arguments": raw}})
 	}
 	return map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content.String(), "tool_calls": calls}, "finish_reason": finishReason}}}, nil
 }

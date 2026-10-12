@@ -378,6 +378,10 @@ func main() {
 		// Timing markers intentionally contain no prompt, provider key, host
 		// output, or tool payload. The request ID is emitted by the V8 gateway
 		// and SSE stream so slow phases can be correlated without leaking data.
+		if event.Detail != "" {
+			log.Printf("ai trace request_id=%s stage=%s elapsed_ms=%d detail=%q", event.RequestID, event.Stage, event.ElapsedMS, event.Detail)
+			return
+		}
 		log.Printf("ai trace request_id=%s stage=%s elapsed_ms=%d", event.RequestID, event.Stage, event.ElapsedMS)
 	}, Context: func(ctx context.Context, userID, role, hostID, contextType string) (string, error) {
 		user := hosts.User{ID: userID, Role: role}

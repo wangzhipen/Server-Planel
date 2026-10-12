@@ -156,6 +156,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				status = "canceled"
 			}
+			if s.cfg.Trace != nil {
+				s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "error", ElapsedMS: time.Since(started).Milliseconds(), Detail: truncate(redact(err.Error()), 240)})
+			}
 			_ = s.emitStatus(ctx, output, started, status)
 		}
 	}()
