@@ -82,7 +82,8 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 	}
 	if files != nil {
 		callbacks.File = func(ctx context.Context, actor hosts.User, tool, hostID string, args map[string]any) (any, error) {
-			remotePath := validatedMutationPath(stringArg(args, "path"))
+			roots := mutationRoots(services, actor, hostID)
+			remotePath := validatedMutationPath(stringArg(args, "path"), roots)
 			if remotePath == "" {
 				return nil, errors.New("file path is outside the V8 allowed roots")
 			}
@@ -97,7 +98,7 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			case "file.mkdir":
 				err = files.Mkdir(ctx, actor, hostID, remotePath)
 			case "file.move":
-				target := validatedMutationPath(stringArg(args, "target"))
+				target := validatedMutationPath(stringArg(args, "target"), roots)
 				if target == "" {
 					return nil, errors.New("file target is outside the V8 allowed roots")
 				}
@@ -207,12 +208,33 @@ func appMutationResult(instance coreapp.AppInstance, deployment coreapp.AppDeplo
 	return result
 }
 
-func validatedMutationPath(value string) string {
+// mutationRoots returns the directories MCP file tools may change on a host:
+// the same server-owned roots that bound the file manager, plus the panel's
+// acceptance roots. Agent hosts additionally enforce their own allowed roots.
+func mutationRoots(services Services, actor hosts.User, hostID string) []string {
+	roots := []string{"/opt/server-panel/acceptance/v8", "/var/lib/server-panel/data"}
+	if configured, ok := services.DirectFileRoots[hostID]; ok && len(configured) > 0 {
+		roots = append(roots, configured...)
+	} else {
+		roots = append(roots, services.DirectFileRoots["*"]...)
+	}
+	if services.Hosts != nil {
+		if host, err := services.Hosts.AuthorizeHost(actor, hostID); err == nil && strings.EqualFold(host.ConnectionMode, "agent") {
+			roots = append(roots, "/")
+		}
+	}
+	return roots
+}
+
+func validatedMutationPath(value string, roots []string) string {
 	value = path.Clean(strings.TrimSpace(value))
 	if value == "." || !path.IsAbs(value) || strings.Contains(value, "\x00") {
 		return ""
 	}
-	for _, root := range []string{"/opt/server-panel/acceptance/v8", "/var/lib/server-panel/data"} {
+	for _, root := range roots {
+		if path.Clean(root) == "/" {
+			return value
+		}
 		root = path.Clean(root)
 		if value == root || strings.HasPrefix(value, root+"/") {
 			return value

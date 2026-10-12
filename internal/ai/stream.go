@@ -674,7 +674,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				toolStatus = "confirmation_required"
 			}
 			if invokeErr != nil {
-				toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "status": "failed"}
+				toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "detail": truncate(redact(invokeErr).Error(), 300), "status": "failed"}
 				toolStatus = "failed"
 			} else {
 				toolContent = mcp.FilterSensitive(result)
@@ -847,7 +847,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			toolStatus = "confirmation_required"
 		}
 		if invokeErr != nil {
-			toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "status": "failed"}
+			toolContent = map[string]any{"error": "MCP tool invocation failed", "errorCode": mcp.ErrorCode(invokeErr), "detail": truncate(redact(invokeErr).Error(), 300), "status": "failed"}
 			toolStatus = "failed"
 		} else {
 			toolContent = mcp.FilterSensitive(result)

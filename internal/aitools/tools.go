@@ -285,6 +285,11 @@ func (d *Deps) overview(ctx context.Context, call ai.LocalCall) (any, error) {
 				rows[index]["error"] = truncate(sampleErr.Error(), 160)
 				return
 			}
+			if strings.EqualFold(sample.ConnectionStatus, "offline") {
+				rows[index]["reachable"] = false
+				rows[index]["error"] = "agent offline; last sample at " + sample.CapturedAt.UTC().Format(time.RFC3339) + " is stale and must not be reported as current"
+				return
+			}
 			maxDisk := 0.0
 			maxMount := ""
 			for _, disk := range sample.Disk {
@@ -359,6 +364,9 @@ func (d *Deps) hostMetrics(ctx context.Context, call ai.LocalCall) (any, error) 
 	}
 	result := sampleSummary(sample)
 	result["hostId"] = hostID
+	if strings.EqualFold(sample.ConnectionStatus, "offline") {
+		return map[string]any{"hostId": hostID, "online": false, "note": "Agent 离线，以下为离线前最后一次样本，不代表当前状态", "lastSample": result}, nil
+	}
 	return result, nil
 }
 
@@ -607,6 +615,17 @@ func (d *Deps) saveMemory(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 		entry.Scope, entry.HostID, entry.ScopeID = ai.MemoryHost, hostID, hostID
 	}
+	// "记住…" is also captured verbatim by the chat pipeline; do not store
+	// the same fact twice.
+	if existing, err := d.Memory.Retrieve(ctx, ai.MemoryQuery{UserID: call.UserID, HostID: entry.HostID, Limit: 50}); err == nil {
+		normalized := normalizeMemory(content)
+		for _, item := range existing {
+			value := normalizeMemory(item.Value)
+			if value != "" && (strings.Contains(value, normalized) || strings.Contains(normalized, value)) {
+				return map[string]any{"saved": true, "id": item.ID, "scope": item.Scope, "key": item.Key, "note": "already remembered"}, nil
+			}
+		}
+	}
 	saved, err := d.Memory.Put(ctx, entry)
 	if err != nil {
 		return nil, err
@@ -623,4 +642,12 @@ func truncate(value string, limit int) string {
 		cut--
 	}
 	return value[:cut] + "…"
+}
+
+func normalizeMemory(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, prefix := range []string{"请记住：", "请记住:", "请记住", "记住：", "记住:", "记住", "remember:", "remember that", "remember"} {
+		value = strings.TrimSpace(strings.TrimPrefix(value, prefix))
+	}
+	return strings.TrimRight(value, "。.!！ ")
 }
