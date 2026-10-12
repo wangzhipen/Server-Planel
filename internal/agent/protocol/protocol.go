@@ -102,6 +102,10 @@ type OperationRequest struct {
 	Root     string `json:"root,omitempty"`
 	Proxy    string `json:"proxy,omitempty"`
 	Port     int    `json:"port,omitempty"`
+	// Market jobs: app version, job id and the log offset for status reads.
+	Version string `json:"version,omitempty"`
+	Job     string `json:"job,omitempty"`
+	Offset  int64  `json:"offset,omitempty"`
 }
 
 type OperationResponse struct {

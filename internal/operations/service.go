@@ -85,6 +85,8 @@ func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID st
 		}
 	case "processes":
 		target = strconv.Itoa(request.PID)
+	case "market":
+		target = strings.TrimSpace(request.Name + " " + request.Version + " " + request.Job)
 	}
 	outcome := "success"
 	message := area + " " + action + " completed"
@@ -117,6 +119,9 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 	if area == "firewall" {
 		return action == "open" || action == "close"
 	}
+	if area == "market" {
+		return marketMutations[action]
+	}
 	return false
 }
 
@@ -139,6 +144,13 @@ func validate(request protocol.OperationRequest) error {
 		if err := validateFirewallRequest(request); err != nil {
 			return err
 		}
+	}
+	if area == "market" {
+		if err := validateMarketRequest(request); err != nil {
+			return err
+		}
+	} else if request.Version != "" || request.Job != "" || request.Offset != 0 {
+		return ErrInvalidRequest
 	}
 	if request.Name != "" && !safeName(request.Name) {
 		return ErrInvalidRequest
@@ -445,6 +457,9 @@ func commandFor(osName string, request protocol.OperationRequest) (string, error
 }
 
 func unixCommand(request protocol.OperationRequest) (string, error) {
+	if request.Area == "market" {
+		return marketCommand(request)
+	}
 	name, pid := shellQuote(request.Name), fmt.Sprintf("%d", request.PID)
 	var command string
 	switch request.Area {

@@ -57,6 +57,8 @@ type Service struct {
 	// be presented as an independent success state.
 	TaskCenter *taskcenter.Service
 	Audit      audit.Recorder
+	// Market runs software-market tasks (software "market:<id>").
+	Market MarketExecutor
 
 	mu      sync.Mutex
 	running map[string]context.CancelFunc
@@ -338,6 +340,9 @@ func (s *Service) newTask(user hosts.User, hostID, operation, softwareID, versio
 	if s == nil || s.Hosts == nil || s.Store == nil {
 		return Task{}, ErrUnavailable
 	}
+	if IsMarketTask(softwareID) {
+		return s.newMarketTask(user, hostID, operation, softwareID, version)
+	}
 	if operation != "install" && operation != "uninstall" && operation != "upgrade" && operation != "repair" {
 		return Task{}, ErrInvalidTask
 	}
@@ -615,6 +620,7 @@ func (s *Service) recordAudit(task Task, outcome, message string) {
 
 func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task Task) {
 	var host hosts.Host
+	var summary string
 	err := ErrUnavailable
 	if s.Hosts != nil {
 		host, err = s.Hosts.AuthorizeHost(user, task.HostID)
@@ -652,7 +658,7 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 				}
 				return logErr
 			})
-			err = s.Executor.Execute(ctx, user, host, task, func(stream, message string) error {
+			appendLog := func(stream, message string) error {
 				if logErr != nil {
 					return logErr
 				}
@@ -662,7 +668,12 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 					s.OnLog(context.Background(), task, stream, message)
 				}
 				return logErr
-			})
+			}
+			if IsMarketTask(task.Software) {
+				summary, err = s.executeMarket(ctx, user, host, task, appendLog)
+			} else {
+				err = s.Executor.Execute(ctx, user, host, task, appendLog)
+			}
 			if err == nil && logErr != nil {
 				err = logErr
 			}
@@ -677,7 +688,7 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 				// Require that observation before recording a lifecycle task as
 				// successful; test executors without inventory retain their prior
 				// contract and are still useful for unit-level task semantics.
-				if _, inventoryCapable := s.Executor.(InventoryExecutor); inventoryCapable {
+				if _, inventoryCapable := s.Executor.(InventoryExecutor); inventoryCapable && !IsMarketTask(task.Software) {
 					_, err = s.Verify(ctx, user, task.HostID, task.Software, task.Version, task.Operation)
 				}
 			}
@@ -706,14 +717,18 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 		}
 		return
 	}
-	if finished, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", "软件部署与验证完成", nil, s.now()); finishErr != nil {
+	doneMessage := "软件部署与验证完成"
+	if summary != "" {
+		doneMessage = summary
+	}
+	if finished, finishErr := s.Store.Finish(context.Background(), task.ID, Success, "completed", "", "", doneMessage, nil, s.now()); finishErr != nil {
 		s.recordAudit(task, "failed", "软件任务终态持久化失败")
 		return
 	} else if syncErr := s.syncLifecycle(context.Background(), finished); syncErr != nil {
 		s.failLifecycle(context.Background(), finished, "任务中心状态同步失败")
 		s.recordAudit(task, "failed", "任务中心状态同步失败")
 	} else {
-		s.recordAudit(task, "success", "软件部署与验证完成")
+		s.recordAudit(task, "success", doneMessage)
 	}
 }
 

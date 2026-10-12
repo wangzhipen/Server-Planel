@@ -43,17 +43,18 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
-	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
@@ -95,15 +96,15 @@ type Services struct {
 	DirectFileRoots map[string][]string
 	// DirectDesktopDial reaches a Direct SSH host's loopback VNC port.
 	DirectDesktopDial func(ctx context.Context, user hosts.User, hostID string, port int) (net.Conn, error)
-	Hosts           *hosts.AccessResolver
-	HostManager     *hosts.Service
-	Dashboard       *dashboard.Service
-	Operations      *hostoperations.Service
-	Audit           *audit.Service
-	StaticDir       string
-	StaticFS        fs.FS
-	ProxyPolicy     TrustedProxyPolicy
-	Monitor         monitoringCollector
+	Hosts             *hosts.AccessResolver
+	HostManager       *hosts.Service
+	Dashboard         *dashboard.Service
+	Operations        *hostoperations.Service
+	Audit             *audit.Service
+	StaticDir         string
+	StaticFS          fs.FS
+	ProxyPolicy       TrustedProxyPolicy
+	Monitor           monitoringCollector
 	// Metrics is the bounded Prometheus scrape registry. It is separate from
 	// the user-facing monitoring service so an unavailable Prometheus backend
 	// cannot block login, hosts, terminal or task operations.
@@ -120,6 +121,7 @@ type Services struct {
 	TransferCoordinator  *transfer.Coordinator
 	RemoteDesktop        *remote.RemoteDesktopService
 	Software             *software.Service
+	Market               *marketrun.Service
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
@@ -972,6 +974,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
+	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
@@ -1135,6 +1138,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/settings/panel" && (method == http.MethodGet || method == http.MethodPut) {
 		return "admin", true
 	}
+	if path == "/api/v8/market/catalog" && method == http.MethodGet {
+		return "authenticated", true
+	}
 	if path == "/api/v8/features" && method == http.MethodGet {
 		return "authenticated", true
 	}
@@ -1289,6 +1295,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "admin", true
 			case len(parts) == 3 && parts[1] == "operations" && method == http.MethodPost:
 				return "host-access", true
+			case len(parts) == 3 && parts[1] == "market" && (parts[2] == "check" || parts[2] == "installed") && method == http.MethodGet:
+				return "host-access", true
+			case len(parts) == 3 && parts[1] == "market" && (parts[2] == "install" || parts[2] == "uninstall") && method == http.MethodPost:
+				return "admin", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodPost:

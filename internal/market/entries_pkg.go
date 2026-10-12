@@ -1,0 +1,153 @@
+package market
+
+import "strings"
+
+// pkgApp is a distribution-package app: the version is whatever the host's
+// repositories provide, reported after install.
+type pkgApp struct {
+	id, name, cat, zh, en, site string
+	rhel, debian, alpine        string
+	epel                        bool
+	unit                        map[string]string // family -> unit; "" = no service
+	noStart                     bool
+	port                        int
+	bin                         string
+	config                      string
+	req                         Req
+	post                        string
+}
+
+func (p pkgApp) entry() Entry {
+	packages := map[string]string{}
+	query := map[string]string{}
+	for family, value := range map[string]string{"rhel": p.rhel, "debian": p.debian, "alpine": p.alpine} {
+		if value != "" {
+			packages[family] = value
+			query[family] = firstWord(value)
+		}
+	}
+	r := recipe{Packages: packages, Query: query, Epel: p.epel, Bin: p.bin, Post: p.post}
+	if len(p.unit) > 0 {
+		r.Units = []Unit{{ByFamily: p.unit, NoStart: p.noStart}}
+	}
+	if p.port > 0 && !p.noStart {
+		r.Port = true
+		if r.Post != "" {
+			r.Post += "\n"
+		}
+		r.Post += "PORT=" + itoa(p.port)
+	}
+	if p.bin != "" {
+		r.Version = p.bin + " --version 2>&1 | head -n1"
+		if strings.Contains(p.bin, " ") {
+			r.Version = "{ " + p.bin + "; } 2>&1 | head -n1"
+			r.Bin = firstWord(p.bin)
+		}
+	}
+	if p.config != "" {
+		r.Results = append(r.Results, `result config "`+p.config+`"`)
+	}
+	var ports []int
+	if p.port > 0 {
+		ports = []int{p.port}
+	}
+	families := []string{}
+	for family := range packages {
+		families = append(families, family)
+	}
+	req := p.req
+	if len(req.Families) == 0 {
+		req.Families = families
+	}
+	return Entry{ID: p.id, Name: p.name, Category: p.cat, Summary: p.zh, SummaryEn: p.en, Website: p.site, Kind: KindPackage,
+		Ports: ports, Req: req, Verified: "repository GPG", recipe: r,
+		Lines: []Line{{ID: "repo", Label: "系统仓库 / distribution", Fallback: []string{"repo"}}}}
+}
+
+func firstWord(s string) string {
+	for i, r := range s {
+		if r == ' ' {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [12]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+var packageApps = []pkgApp{
+	// network services
+	{id: "httpd", name: "Apache HTTP Server", cat: "web", zh: "发行版仓库中的 Apache httpd（与 Nginx 同时安装时注意 80 端口）。", en: "Apache httpd from the distribution (mind port 80 next to Nginx).", site: "https://httpd.apache.org/", rhel: "httpd", debian: "apache2", alpine: "apache2", unit: map[string]string{"rhel": "httpd", "debian": "apache2", "alpine": "apache2"}, port: 80, bin: "httpd -v || apache2 -v", config: "/etc/httpd/conf/httpd.conf"},
+	{id: "rabbitmq", name: "RabbitMQ", cat: "mq", zh: "AMQP 消息队列（发行版 / EPEL 仓库，含 Erlang 运行时）。", en: "AMQP broker from the distribution or EPEL, with Erlang.", site: "https://www.rabbitmq.com/", rhel: "rabbitmq-server", debian: "rabbitmq-server", epel: true, unit: map[string]string{"rhel": "rabbitmq-server", "debian": "rabbitmq-server"}, port: 5672, req: Req{MinMemoryMB: 1024}},
+	{id: "openvpn", name: "OpenVPN", cat: "network", zh: "经典 SSL VPN；安装后需按需编写 server.conf 再启动 openvpn@server。", en: "Classic SSL VPN; write server.conf, then start openvpn@server.", site: "https://openvpn.net/", rhel: "openvpn", debian: "openvpn", alpine: "openvpn", epel: true, bin: "openvpn", config: "/etc/openvpn"},
+	{id: "wireguard", name: "WireGuard", cat: "network", zh: "现代内核级 VPN 工具（wg / wg-quick）；内核 5.6+ 自带模块。", en: "Modern kernel VPN tools (wg / wg-quick); kernels 5.6+ include the module.", site: "https://www.wireguard.com/", rhel: "wireguard-tools", debian: "wireguard-tools", alpine: "wireguard-tools", epel: true, bin: "wg", config: "/etc/wireguard"},
+	{id: "squid", name: "Squid", cat: "network", zh: "HTTP 正向代理与缓存。", en: "HTTP forward proxy and cache.", site: "http://www.squid-cache.org/", rhel: "squid", debian: "squid", alpine: "squid", unit: map[string]string{"rhel": "squid", "debian": "squid", "alpine": "squid"}, port: 3128, bin: "squid -v", config: "/etc/squid/squid.conf"},
+	{id: "dnsmasq", name: "dnsmasq", cat: "network", zh: "轻量 DNS 缓存与 DHCP 服务（与 systemd-resolved 同时使用时注意 53 端口）。", en: "Lightweight DNS cache and DHCP (mind port 53 with systemd-resolved).", site: "https://thekelleys.org.uk/dnsmasq/doc.html", rhel: "dnsmasq", debian: "dnsmasq", alpine: "dnsmasq", unit: map[string]string{"rhel": "dnsmasq", "debian": "dnsmasq", "alpine": "dnsmasq"}, port: 53, bin: "dnsmasq", config: "/etc/dnsmasq.conf"},
+	{id: "bind", name: "BIND 9", cat: "network", zh: "权威与递归 DNS 服务器（named）。", en: "Authoritative and recursive DNS server (named).", site: "https://www.isc.org/bind/", rhel: "bind bind-utils", debian: "bind9 bind9-utils", alpine: "bind", unit: map[string]string{"rhel": "named", "debian": "named", "alpine": "named"}, port: 53, bin: "named -v", config: "/etc/named.conf"},
+	{id: "vsftpd", name: "vsftpd", cat: "network", zh: "安全的 FTP 服务器。", en: "Secure FTP server.", site: "https://security.appspot.com/vsftpd.html", rhel: "vsftpd", debian: "vsftpd", alpine: "vsftpd", unit: map[string]string{"rhel": "vsftpd", "debian": "vsftpd", "alpine": "vsftpd"}, port: 21, config: "/etc/vsftpd/vsftpd.conf"},
+	{id: "samba", name: "Samba", cat: "network", zh: "Windows 文件共享（SMB/CIFS）。", en: "Windows file sharing (SMB/CIFS).", site: "https://www.samba.org/", rhel: "samba", debian: "samba", alpine: "samba", unit: map[string]string{"rhel": "smb", "debian": "smbd", "alpine": "samba"}, port: 445, bin: "smbd -V", config: "/etc/samba/smb.conf"},
+	{id: "nfs", name: "NFS Server", cat: "network", zh: "Linux 网络文件系统服务端。", en: "Linux network file system server.", site: "https://linux-nfs.org/", rhel: "nfs-utils", debian: "nfs-kernel-server", alpine: "nfs-utils", unit: map[string]string{"rhel": "nfs-server", "debian": "nfs-server", "alpine": "nfs"}, port: 2049, config: "/etc/exports"},
+	{id: "postfix", name: "Postfix", cat: "network", zh: "邮件传输代理（SMTP）。", en: "Mail transfer agent (SMTP).", site: "https://www.postfix.org/", rhel: "postfix", debian: "postfix", alpine: "postfix", unit: map[string]string{"rhel": "postfix", "debian": "postfix", "alpine": "postfix"}, port: 25, config: "/etc/postfix/main.cf"},
+	{id: "chrony", name: "Chrony", cat: "network", zh: "NTP 时间同步服务。", en: "NTP time synchronisation.", site: "https://chrony-project.org/", rhel: "chrony", debian: "chrony", alpine: "chrony", unit: map[string]string{"rhel": "chronyd", "debian": "chrony", "alpine": "chronyd"}, bin: "chronyd -v", config: "/etc/chrony.conf"},
+	{id: "keepalived", name: "Keepalived", cat: "network", zh: "VRRP 高可用与虚拟 IP；按需编辑配置后启动。", en: "VRRP high availability and virtual IPs; edit the config, then start it.", site: "https://www.keepalived.org/", rhel: "keepalived", debian: "keepalived", alpine: "keepalived", unit: map[string]string{"rhel": "keepalived", "debian": "keepalived", "alpine": "keepalived"}, noStart: true, bin: "keepalived -v", config: "/etc/keepalived/keepalived.conf"},
+	{id: "fail2ban", name: "Fail2ban", cat: "network", zh: "根据日志自动封禁暴力破解来源。", en: "Bans brute-force sources found in logs.", site: "https://github.com/fail2ban/fail2ban", rhel: "fail2ban", debian: "fail2ban", alpine: "fail2ban", epel: true, unit: map[string]string{"rhel": "fail2ban", "debian": "fail2ban", "alpine": "fail2ban"}, bin: "fail2ban-client --version", config: "/etc/fail2ban/jail.local"},
+	{id: "certbot", name: "Certbot", cat: "network", zh: "Let's Encrypt 证书申请与续期工具。", en: "Let's Encrypt certificate client.", site: "https://certbot.eff.org/", rhel: "certbot", debian: "certbot", alpine: "certbot", epel: true, bin: "certbot"},
+	{id: "frr", name: "FRRouting", cat: "network", zh: "BGP/OSPF 等动态路由协议套件。", en: "Routing suite for BGP, OSPF and more.", site: "https://frrouting.org/", rhel: "frr", debian: "frr", alpine: "frr", unit: map[string]string{"rhel": "frr", "debian": "frr", "alpine": "frr"}, noStart: true, config: "/etc/frr"},
+	{id: "node-exporter", name: "Node Exporter", cat: "monitoring", zh: "Prometheus 主机指标采集器（发行版 / EPEL）。", en: "Prometheus host metrics exporter (distribution or EPEL).", site: "https://prometheus.io/", rhel: "golang-github-prometheus-node-exporter", debian: "prometheus-node-exporter", alpine: "prometheus-node-exporter", epel: true, unit: map[string]string{"rhel": "node_exporter", "debian": "prometheus-node-exporter", "alpine": "node-exporter"}, port: 9100},
+	{id: "zabbix-agent", name: "Zabbix Agent", cat: "monitoring", zh: "Zabbix 监控客户端（发行版 / EPEL）。", en: "Zabbix monitoring agent (distribution or EPEL).", site: "https://www.zabbix.com/", rhel: "zabbix-agent", debian: "zabbix-agent", alpine: "zabbix-agent", epel: true, unit: map[string]string{"rhel": "zabbix-agent", "debian": "zabbix-agent", "alpine": "zabbix-agentd"}, port: 10050, config: "/etc/zabbix/zabbix_agentd.conf"},
+	{id: "docker-ce", name: "Docker CE", cat: "devops", zh: "Docker 官方社区版（阿里云 docker-ce 仓库），含 Compose 插件；已安装发行版旧 Docker 时需先卸载。", en: "Official Docker CE (Aliyun docker-ce repository) with the Compose plugin; remove an old distribution Docker first.", site: "https://www.docker.com/", rhel: "docker-ce docker-ce-cli containerd.io docker-compose-plugin", unit: map[string]string{"rhel": "docker"}, bin: "docker", req: Req{Arch: amdArm, MinKernel: "3.10", MinMemoryMB: 1024}},
+	{id: "git", name: "Git", cat: "tools", zh: "分布式版本控制。", en: "Distributed version control.", site: "https://git-scm.com/", rhel: "git", debian: "git", alpine: "git", bin: "git"},
+	{id: "htop", name: "htop", cat: "tools", zh: "交互式进程查看器。", en: "Interactive process viewer.", rhel: "htop", debian: "htop", alpine: "htop", epel: true, bin: "htop"},
+	{id: "tmux", name: "tmux", cat: "tools", zh: "终端复用器，断线后会话不丢失。", en: "Terminal multiplexer that survives disconnects.", rhel: "tmux", debian: "tmux", alpine: "tmux", bin: "tmux -V"},
+	{id: "iperf3", name: "iperf3", cat: "tools", zh: "网络带宽测试。", en: "Network bandwidth testing.", rhel: "iperf3", debian: "iperf3", alpine: "iperf3", bin: "iperf3"},
+	{id: "mtr", name: "mtr", cat: "tools", zh: "结合 ping 与 traceroute 的链路诊断。", en: "Path diagnostics combining ping and traceroute.", rhel: "mtr", debian: "mtr-tiny", alpine: "mtr", bin: "mtr"},
+	{id: "tcpdump", name: "tcpdump", cat: "tools", zh: "命令行抓包工具。", en: "Command-line packet capture.", rhel: "tcpdump", debian: "tcpdump", alpine: "tcpdump", bin: "tcpdump"},
+	{id: "nmap", name: "Nmap", cat: "tools", zh: "端口扫描与网络发现（仅限授权网络）。", en: "Port scanning and discovery (authorised networks only).", rhel: "nmap", debian: "nmap", alpine: "nmap", bin: "nmap"},
+	{id: "sysstat", name: "sysstat", cat: "tools", zh: "iostat / sar / pidstat 性能统计。", en: "iostat, sar and pidstat.", rhel: "sysstat", debian: "sysstat", alpine: "sysstat", bin: "iostat -V"},
+	{id: "jq", name: "jq", cat: "tools", zh: "命令行 JSON 处理器。", en: "Command-line JSON processor.", rhel: "jq", debian: "jq", alpine: "jq", epel: true, bin: "jq"},
+	{id: "rsync", name: "rsync", cat: "tools", zh: "增量文件同步。", en: "Incremental file sync.", rhel: "rsync", debian: "rsync", alpine: "rsync", bin: "rsync"},
+	{id: "lsof", name: "lsof", cat: "tools", zh: "查看进程打开的文件与端口。", en: "Lists open files and ports per process.", rhel: "lsof", debian: "lsof", alpine: "lsof", bin: "lsof -v"},
+	{id: "vim", name: "Vim", cat: "tools", zh: "文本编辑器。", en: "Text editor.", rhel: "vim-enhanced", debian: "vim", alpine: "vim", bin: "vim"},
+	{id: "net-tools", name: "net-tools", cat: "tools", zh: "ifconfig / netstat / route 等传统网络命令。", en: "ifconfig, netstat, route and friends.", rhel: "net-tools", debian: "net-tools", alpine: "net-tools", bin: "netstat"},
+	{id: "dnsutils", name: "DNS 工具 (dig)", cat: "tools", zh: "dig / nslookup / host。", en: "dig, nslookup and host.", rhel: "bind-utils", debian: "dnsutils", alpine: "bind-tools", bin: "dig -v"},
+	{id: "traceroute", name: "traceroute", cat: "tools", zh: "路由追踪。", en: "Route tracing.", rhel: "traceroute", debian: "traceroute", alpine: "traceroute", bin: "traceroute"},
+	{id: "iftop", name: "iftop", cat: "tools", zh: "按连接实时查看网卡带宽。", en: "Live bandwidth per connection.", rhel: "iftop", debian: "iftop", alpine: "iftop", epel: true, bin: "iftop"},
+	{id: "ncdu", name: "ncdu", cat: "tools", zh: "交互式磁盘占用分析。", en: "Interactive disk usage analyser.", rhel: "ncdu", debian: "ncdu", alpine: "ncdu", epel: true, bin: "ncdu"},
+	{id: "tree", name: "tree", cat: "tools", zh: "以树状显示目录。", en: "Directory tree listing.", rhel: "tree", debian: "tree", alpine: "tree", bin: "tree"},
+	{id: "unzip", name: "zip / unzip", cat: "tools", zh: "ZIP 压缩与解压。", en: "ZIP compression tools.", rhel: "zip unzip", debian: "zip unzip", alpine: "zip unzip", bin: "unzip"},
+}
+
+func packageEntries() []Entry {
+	out := make([]Entry, 0, len(packageApps))
+	for _, p := range packageApps {
+		e := p.entry()
+		if p.id == "docker-ce" {
+			e.recipe.Repo = `case "$FAMILY" in rhel)
+  if rpm -q docker >/dev/null 2>&1 || rpm -q docker-common >/dev/null 2>&1; then fail "已安装发行版 Docker（$(rpm -q docker 2>/dev/null)），请先卸载后再安装 Docker CE / remove the distribution docker package first"; fi
+  fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
+  sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo ;;
+esac`
+			e.Sources = []string{"mirrors.aliyun.com"}
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+var catalog = func() []Entry {
+	all := append([]Entry{}, languageEntries...)
+	all = append(all, serverEntries...)
+	return append(all, packageEntries()...)
+}()

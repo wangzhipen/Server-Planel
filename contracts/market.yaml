@@ -1,0 +1,58 @@
+version: v8
+name: market
+routes:
+  - name: market.catalog
+    method: GET
+    path: /api/v8/market/catalog
+    response: V8MarketCatalog
+    permission: authenticated
+  - name: market.check
+    method: GET
+    path: /api/v8/hosts/{hostId}/market/check
+    response: V8MarketCheck
+    permission: host-access
+  - name: market.installed
+    method: GET
+    path: /api/v8/hosts/{hostId}/market/installed
+    response: V8MarketInstalled
+    permission: host-access
+  - name: market.install
+    method: POST
+    path: /api/v8/hosts/{hostId}/market/install
+    request: V8MarketActionInput
+    response: V8MarketActionResult
+    permission: admin
+  - name: market.uninstall
+    method: POST
+    path: /api/v8/hosts/{hostId}/market/uninstall
+    request: V8MarketActionInput
+    response: V8MarketActionResult
+    permission: admin
+schema:
+  V8MarketCatalog:
+    fields:
+      success: boolean
+      categories: object[]
+      apps: object[]
+      updatedAt: string?
+      refreshing: boolean
+      discoveryFailures: object?
+  V8MarketCheck:
+    fields:
+      success: boolean
+      check: object
+  V8MarketInstalled:
+    fields:
+      success: boolean
+      installed: object[]
+  V8MarketActionInput:
+    fields:
+      appId: string
+      version: string
+      confirm: boolean
+  V8MarketActionResult:
+    fields:
+      success: boolean
+      task: object?
+      reasons: object[]?
+      message: string?

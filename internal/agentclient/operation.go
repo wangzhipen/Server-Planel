@@ -168,6 +168,8 @@ func unprivilegedReadOperation(request protocol.OperationRequest) bool {
 		return action == "list"
 	case "ports":
 		return action == "list" || action == "connections"
+	case "market":
+		return hostoperations.IsMarketRead(action)
 	case "network":
 		switch action {
 		case "status", "interfaces", "routes", "dns", "ports", "connections":

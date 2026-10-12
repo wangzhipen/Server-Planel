@@ -1,0 +1,521 @@
+package market
+
+import (
+	"encoding/base64"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// prelude is shared by install and uninstall scripts. Identifiers arrive
+// validated (see ValidateVersion / ValidJob) and are single-quoted.
+const prelude = `set -u
+umask 022
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+BASE=` + AppsRoot + `; DATAROOT=` + DataRoot + `; STATE=` + StateRoot + `
+PREFIX="$BASE/$APP/$V"; DATA="$DATAROOT/$APP/$LINE"; WORK="$STATE/work/$JOB"
+JAVA_HOME="${JAVA_HOME:-}"; PORT=""; SERVICES=""; VERIFIED=no; CHECKSUM=""; USED_URL=""
+stage(){ printf '@@STAGE %s\n' "$1"; }
+step(){ printf '\n==> %s\n' "$*"; }
+info(){ printf '    %s\n' "$*"; }
+warn(){ printf 'WARN: %s\n' "$*"; }
+fail(){ printf '@@ERROR %s\n' "$*"; exit 1; }
+result(){ printf '@@RESULT %s=%s\n' "$1" "$2"; }
+ver_ge(){ [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$2" ]; }
+gen_password(){ head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' | cut -c1-24; }
+case "$(uname -m)" in x86_64|amd64) A=amd64 M=x86_64 NX=x64 JX=x64;; aarch64|arm64) A=arm64 M=aarch64 NX=arm64 JX=aarch64;; *) A=$(uname -m) M=$A NX=$A JX=$A;; esac
+GLIBC=$(ldd --version 2>&1 | head -n1 | grep -oE '[0-9]+\.[0-9]+$' || true)
+KVER=$(uname -r | cut -d- -f1)
+ID=""; ID_LIKE=""; VERSION_ID=""; [ -r /etc/os-release ] && . /etc/os-release
+OSID=${ID:-unknown}; OSVER=${VERSION_ID:-0}; ELV=${OSVER%%.*}
+case " $OSID ${ID_LIKE:-} " in *" rhel "*|*" centos "*|*" fedora "*|*" rocky "*|*" almalinux "*|*" ol "*|*" anolis "*|*" openEuler "*|*" opencloudos "*|*" kylin "*) FAMILY=rhel;; *" debian "*|*" ubuntu "*) FAMILY=debian;; *" alpine "*) FAMILY=alpine;; *) FAMILY=unknown;; esac
+PM=none; for p in dnf yum apt-get apk; do command -v $p >/dev/null 2>&1 && { PM=$p; break; }; done
+NPROC=$(nproc 2>/dev/null || echo 2)
+HAS_SYSTEMD=0; [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && HAS_SYSTEMD=1
+APT_UPDATED=0
+pkg_install(){ [ -n "$*" ] || return 0; info "installing packages: $*"
+  case $PM in
+  apt-get) [ $APT_UPDATED = 1 ] || { DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; APT_UPDATED=1; }; DEBIAN_FRONTEND=noninteractive apt-get install -y -q $* ;;
+  dnf) dnf install -y -q $* ;;
+  yum) yum install -y -q --setopt=skip_if_unavailable=true $* ;;
+  apk) apk add --no-cache $* ;;
+  *) fail "未找到受支持的包管理器 / no supported package manager" ;;
+  esac >>"$WORK/packages.log" 2>&1 || { tail -n 30 "$WORK/packages.log"; fail "软件包安装失败 / package installation failed: $*"; }; }
+pkg_try(){ pkg_install "$@" 2>/dev/null || true; }
+pkg_remove(){ [ -n "$*" ] || return 0; info "removing packages: $*"
+  case $PM in apt-get) DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $* ;; dnf) dnf remove -y -q $* ;; yum) yum remove -y -q $* ;; apk) apk del $* ;; esac >>"$WORK/packages.log" 2>&1 || { tail -n 30 "$WORK/packages.log"; fail "软件包卸载失败 / package removal failed: $*"; }; }
+pkg_version(){ case $PM in yum|dnf) rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$1" 2>/dev/null | head -n1 ;; apt-get) dpkg-query -W -f='${Version}\n' "$1" 2>/dev/null ;; apk) apk info -e -v "$1" 2>/dev/null ;; esac; }
+need_tool(){ command -v "$1" >/dev/null 2>&1 || pkg_install "$2"; }
+enable_epel(){ [ "$FAMILY" = rhel ] || return 0; rpm -q epel-release >/dev/null 2>&1 && return 0; [ -f /etc/yum.repos.d/epel.repo ] && return 0
+  info "enabling EPEL (Aliyun mirror)"
+  if [ "$ELV" = 7 ]; then EB="https://mirrors.aliyun.com/epel/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/\$releasever/Everything/\$basearch"; fi
+  printf '[epel]\nname=EPEL (Aliyun mirror)\nbaseurl=%s\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-%s\nenabled=1\n' "$EB" "$ELV" > /etc/yum.repos.d/epel.repo; }
+fetch(){ out=$1; shift; for u in "$@"; do info "GET $u"; t0=$(date +%s)
+    if command -v curl >/dev/null 2>&1; then curl -fL --connect-timeout 20 --retry 2 --retry-delay 2 -sS -o "$out" "$u"; else wget -q -O "$out" "$u"; fi
+    if [ $? = 0 ] && [ -s "$out" ]; then USED_URL=$u; info "downloaded $(du -h "$out" | cut -f1) in $(( $(date +%s) - t0 ))s"; return 0; fi
+    warn "download failed: $u"; done; return 1; }
+fetch_text(){ if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 -m 180 "$1" 2>/dev/null; else wget -q -O - "$1" 2>/dev/null; fi; }
+parse_sum(){ t=$(printf '%s\n' "$1" | head -n 20); f=$(printf '%s\n' "$t" | awk 'NR==1{print tolower($1)}')
+  case ${#f} in 40|64|128) case "$f" in *[!0-9a-f]*) ;; *) echo "$f"; return;; esac;; esac
+  printf '%s' "$t" | sed 's/^[^:]*://' | tr -d ' \n\r\t' | tr 'A-F' 'a-f' | grep -oE '^[0-9a-f]+'; }
+digest(){ case ${#2} in 40) sha1sum "$1";; 128) sha512sum "$1";; *) sha256sum "$1";; esac | awk '{print $1}'; }
+port_used(){ if command -v ss >/dev/null 2>&1; then ss -ltn 2>/dev/null | awk 'NR>1{print $4}' | grep -Eq "[:.]$1\$"; else netstat -ltn 2>/dev/null | awk 'NR>2{print $4}' | grep -Eq "[:.]$1\$"; fi; }
+port_taken(){ port_used "$1" && return 0; for f in "$STATE"/installed/*; do [ -f "$f" ] || continue; [ "$f" = "$STATE/installed/$APP@$V" ] && continue; grep -qx "port=$1" "$f" && return 0; done; return 1; }
+free_port(){ p=$1; while port_taken "$p"; do p=$((p+1)); done; echo "$p"; }
+wait_port(){ i=0; while [ $i -lt "$2" ]; do port_used "$1" && return 0; sleep 1; i=$((i+1)); done; return 1; }
+ensure_user(){ id "$1" >/dev/null 2>&1 && return 0; useradd --system --home-dir "${2:-/nonexistent}" --no-create-home --shell /sbin/nologin "$1" 2>/dev/null || useradd -r -s /sbin/nologin "$1" 2>/dev/null || adduser -S -D -H "$1" 2>/dev/null || fail "无法创建系统用户 $1 / cannot create user $1"; }
+java_major(){ "$1" -version 2>&1 | head -n1 | sed -E 's/.*version "([0-9]+)(\.([0-9]+))?.*/\1 \3/' | awk '{ if ($1 == 1) print $2; else print $1 }'; }
+find_java(){ for d in $(ls -d "$BASE"/jdk/*/ 2>/dev/null | grep -v /current/ | sort -rV); do d=${d%/}; [ -x "$d/bin/java" ] || continue; [ "$(java_major "$d/bin/java")" -ge "$1" ] 2>/dev/null && { JAVA_HOME=$d; return 0; }; done
+  j=$(command -v java 2>/dev/null) || return 1; j=$(readlink -f "$j"); [ "$(java_major "$j")" -ge "$1" ] 2>/dev/null || return 1
+  JAVA_HOME=$(dirname "$(dirname "$j")"); case "$JAVA_HOME" in */jre) JAVA_HOME=${JAVA_HOME%/jre};; esac; return 0; }
+use_gcc(){ cur=$(gcc -dumpversion 2>/dev/null | cut -d. -f1); [ -n "$cur" ] && [ "$cur" -ge "$1" ] && return 0
+  for e in $(ls -d /opt/rh/devtoolset-*/enable /opt/rh/gcc-toolset-*/enable 2>/dev/null | sort -t- -k2 -rn); do n=$(echo "$e" | grep -oE 'toolset-[0-9]+' | cut -d- -f2)
+    if [ "$n" -ge "$1" ]; then set +u; . "$e"; set -u; info "using $(gcc --version | head -n1) from $(dirname "$e")"; return 0; fi; done
+  fail "需要 gcc >= $1（当前 ${cur:-未安装}），请先安装 devtoolset/gcc-toolset / gcc >= $1 required (found ${cur:-none})"; }
+quiet(){ info "\$ $*"; ( "$@" ) >>"$WORK/build.log" 2>&1 & qp=$!; qs=0
+  while kill -0 $qp 2>/dev/null; do sleep 2; qs=$((qs + 2)); [ $((qs % 30)) = 0 ] && info "... ${qs}s: $(tail -n1 "$WORK/build.log" 2>/dev/null | cut -c1-140)"; done
+  wait $qp || { echo "---- build.log (last 60 lines) ----"; tail -n 60 "$WORK/build.log"; fail "命令失败 / command failed: $1"; }; }
+mkdir -p "$WORK" "$STATE/installed"; chmod 755 "$STATE" "$STATE/installed" 2>/dev/null
+`
+
+func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+func scriptHeader(e Entry, version, line, job, op string) string {
+	return "#!/bin/sh\nAPP=" + quote(e.ID) + "; V=" + quote(version) + "; LINE=" + quote(line) + "; JOB=" + quote(job) + "; OP=" + quote(op) + "; KIND=" + quote(string(e.Kind)) + "\n" + prelude
+}
+
+func familyCase(values map[string]string, variable string) string {
+	if len(values) == 0 {
+		return variable + "=\"\"\n"
+	}
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(variable + "=\"\"; case \"$FAMILY\" in ")
+	for _, k := range keys {
+		b.WriteString(k + ") " + variable + "=\"" + values[k] + "\";; ")
+	}
+	b.WriteString("esac\n")
+	return b.String()
+}
+
+func unitName(e Entry, u Unit) string {
+	switch {
+	case u.Name != "":
+		return u.Name
+	case len(u.ByFamily) > 0:
+		return ""
+	case u.Suffix != "":
+		return "sp-$APP-$LINE-" + u.Suffix
+	default:
+		return "sp-$APP-$LINE"
+	}
+}
+
+func unitScript(e Entry, u Unit) string {
+	var b strings.Builder
+	if len(u.ByFamily) > 0 {
+		b.WriteString(familyCase(u.ByFamily, "U"))
+	} else {
+		b.WriteString("U=\"" + unitName(e, u) + "\"\n")
+	}
+	b.WriteString(`[ -n "$U" ] && SERVICES="${SERVICES:+$SERVICES,}$U"` + "\n")
+	if u.Exec == "" {
+		// Distribution unit: enable it and (unless it needs site config) start it.
+		b.WriteString(`if [ -n "$U" ] && [ $HAS_SYSTEMD = 1 ]; then systemctl daemon-reload; systemctl enable "$U" >/dev/null 2>&1 || warn "cannot enable $U"`)
+		if !u.NoStart {
+			b.WriteString(`; systemctl restart "$U" || { journalctl -u "$U" -n 30 --no-pager 2>/dev/null; fail "服务 $U 启动失败 / $U failed to start"; }; info "started $U"`)
+		} else {
+			b.WriteString(`; info "$U is enabled; edit its configuration, then start it"`)
+		}
+		b.WriteString("; fi\n")
+		return b.String()
+	}
+	userLine, typ, wd := "", u.Type, u.WorkDir
+	if u.User != "" && u.User != "root" {
+		userLine = "User=" + u.User + "\n"
+	}
+	if typ == "" {
+		typ = "simple"
+	}
+	if wd == "" {
+		wd = "$PREFIX"
+	}
+	var env strings.Builder
+	for _, item := range u.Env {
+		env.WriteString("Environment=\"" + item + "\"\n")
+	}
+	extra := strings.Join(u.Extra, "\n")
+	if extra != "" {
+		extra += "\n"
+	}
+	b.WriteString(`if [ $HAS_SYSTEMD = 1 ]; then
+cat > "/etc/systemd/system/$U.service" <<SPUNIT
+[Unit]
+Description=Server Panel market: $APP $V
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=` + typ + `
+` + userLine + `WorkingDirectory=` + wd + `
+` + env.String() + `ExecStart=` + u.Exec + `
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65535
+` + extra + `
+[Install]
+WantedBy=multi-user.target
+SPUNIT
+systemctl daemon-reload; systemctl enable "$U" >/dev/null 2>&1
+systemctl restart "$U" || { journalctl -u "$U" -n 40 --no-pager 2>/dev/null; fail "服务 $U 启动失败 / $U failed to start"; }
+info "service $U started"
+else warn "未检测到 systemd，已安装但未注册服务 / no systemd: installed without a service"; fi
+`)
+	return b.String()
+}
+
+func formatSelect(format string) string { return format }
+
+const downloadAndVerify = `[ -n "${FILE:-}" ] || FILE=$(basename "${URLS%% *}" | sed 's/[?].*//')
+STRIP=${STRIP:-1}; SUMKIND=${SUMKIND:-none}; SUMS=${SUMS:-}
+case "${FORMAT:-tgz}" in txz|xz) need_tool xz xz;; tbz) need_tool bzip2 bzip2;; zip) need_tool unzip unzip;; esac
+need_tool tar tar; command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || pkg_install curl
+stage downloading
+OUT="$WORK/$FILE"; rm -f "$OUT"
+fetch "$OUT" $URLS || fail "下载失败（所有镜像均不可用） / download failed from every mirror"
+stage verifying_artifact
+EXPECT=""
+case "$SUMKIND" in
+file) for s in $SUMS; do t=$(fetch_text "$s") || continue; EXPECT=$(parse_sum "$t"); case ${#EXPECT} in 40|64|128) break;; *) EXPECT="";; esac; done ;;
+sums) for s in $SUMS; do t=$(fetch_text "$s") || continue; EXPECT=$(printf '%s\n' "$t" | grep -F "$FILE" | grep -v -F "$FILE." | head -n1 | awk '{print tolower($1)}'); [ -n "$EXPECT" ] && break; done ;;
+go) EXPECT=$(fetch_text 'https://golang.google.cn/dl/?mode=json&include=all' | tr -d ' \n\r\t' | grep -oE "\"filename\":\"$FILE\"[^}]*" | grep -oE '"sha256":"[0-9a-f]{64}"' | head -n1 | grep -oE '[0-9a-f]{64}') ;;
+adoptium) t=$(fetch_text "https://api.adoptium.net/v3/assets/latest/$LINE/hotspot?architecture=$JX&image_type=jdk&os=linux&vendor=eclipse")
+  case "$t" in *"$FILE"*) EXPECT=$(printf '%s' "$t" | tr -d ' \n\r\t' | grep -oE '"checksum":"[0-9a-f]{64}"' | head -n1 | grep -oE '[0-9a-f]{64}');; esac ;;
+esac
+if [ -n "$EXPECT" ]; then ACTUAL=$(digest "$OUT" "$EXPECT")
+  [ "$ACTUAL" = "$EXPECT" ] || fail "校验和不匹配 / checksum mismatch: expected $EXPECT, got $ACTUAL"
+  VERIFIED=yes; CHECKSUM=$EXPECT; info "checksum verified (${#EXPECT} hex digits)"
+else CHECKSUM=$(sha256sum "$OUT" | awk '{print $1}'); warn "源站未提供可用的校验和，已通过 HTTPS 下载并记录 SHA-256 / no publisher checksum available; recorded SHA-256 $CHECKSUM"; fi
+extract(){ dest=$1; mkdir -p "$dest"
+  case "${FORMAT:-tgz}" in
+  tgz) tar -xzf "$OUT" -C "$dest" --strip-components="$STRIP" --no-same-owner ;;
+  txz) tar -xJf "$OUT" -C "$dest" --strip-components="$STRIP" --no-same-owner ;;
+  tbz) tar -xjf "$OUT" -C "$dest" --strip-components="$STRIP" --no-same-owner ;;
+  zip) rm -rf "$WORK/unz"; unzip -q "$OUT" -d "$WORK/unz" || return 1; src="$WORK/unz"
+       [ "$STRIP" = 1 ] && src=$(find "$WORK/unz" -mindepth 1 -maxdepth 1 -type d | head -n1); cp -a "$src"/. "$dest"/ ;;
+  raw) mkdir -p "$dest/bin"; cp "$OUT" "$dest/bin/$RAWNAME" && chmod 755 "$dest/bin/$RAWNAME" ;;
+  xz) mkdir -p "$dest/bin"; xz -dc "$OUT" > "$dest/bin/$RAWNAME" && chmod 755 "$dest/bin/$RAWNAME" ;;
+  war) mkdir -p "$dest/lib"; cp "$OUT" "$dest/lib/$FILE" ;;
+  esac; }
+`
+
+// InstallScript is the complete root script for one install job.
+func InstallScript(appID, version, job string) (string, error) {
+	e, line, err := ValidateVersion(appID, version)
+	if err != nil {
+		return "", err
+	}
+	if !ValidJob(job) {
+		return "", ErrInvalidJob
+	}
+	req := e.Effective(line)
+	r := e.recipe
+	var b strings.Builder
+	b.WriteString(scriptHeader(e, version, line.ID, job, "install"))
+	fmt.Fprintf(&b, "MIN_GLIBC=%s; MIN_KERNEL=%s; MIN_MEM=%d; MIN_DISK=%d; JAVA_NEED=%d; GCC_NEED=%d; GLIBC217=%t\n",
+		quote(req.MinGlibc), quote(req.MinKernel), req.MinMemoryMB, req.MinDiskMB, req.Java, req.Gcc, req.Glibc217)
+	b.WriteString(`stage preflight
+step "预检 / preflight: $APP $V ($KIND) — $(uname -sr), glibc ${GLIBC:-?}, ${PRETTY_NAME:-$OSID $OSVER}"
+[ "$(id -u)" = 0 ] || fail "需要 root 权限 / root is required"
+`)
+	if len(req.Arch) > 0 {
+		b.WriteString(`case "$A" in ` + strings.Join(req.Arch, "|") + `) ;; *) fail "不支持的 CPU 架构 $(uname -m) / unsupported architecture";; esac` + "\n")
+	}
+	b.WriteString(`if [ -n "$MIN_GLIBC" ] && [ "$GLIBC217" != true ] && [ "$KIND" != package ]; then ver_ge "${GLIBC:-0}" "$MIN_GLIBC" || fail "需要 glibc >= $MIN_GLIBC（当前 ${GLIBC:-未知}） / glibc >= $MIN_GLIBC required"; fi
+if [ -n "$MIN_KERNEL" ]; then ver_ge "$KVER" "$MIN_KERNEL" || fail "需要 Linux 内核 >= $MIN_KERNEL（当前 $KVER） / kernel >= $MIN_KERNEL required"; fi
+MEM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); [ "$MEM" -ge "$MIN_MEM" ] || fail "内存不足：需要 ${MIN_MEM} MB，当前 ${MEM} MB / not enough memory"
+mkdir -p "$BASE"; FREE=$(df -Pm "$BASE" | awk 'NR==2{print $4}'); [ "$FREE" -ge "$MIN_DISK" ] || fail "磁盘空间不足：需要 ${MIN_DISK} MB，$BASE 剩余 ${FREE} MB / not enough disk space"
+info "memory ${MEM} MB, free disk ${FREE} MB on $BASE, ${NPROC} CPU"
+`)
+	// Reinstalling: stop this line's services first so ports and files free up.
+	for _, u := range r.Units {
+		if u.Exec != "" {
+			b.WriteString(`[ $HAS_SYSTEMD = 1 ] && systemctl stop "` + unitName(e, u) + `" >/dev/null 2>&1` + "\n")
+		}
+	}
+	b.WriteString("stage resolving_dependencies\n")
+	if r.Select != "" && e.Kind == KindPackage {
+		b.WriteString(r.Select + "\n")
+	}
+	if r.Epel {
+		b.WriteString("enable_epel\n")
+	}
+	if r.Repo != "" {
+		b.WriteString(r.Repo + "\n")
+	}
+	b.WriteString(familyCase(r.Deps, "DEPS"))
+	b.WriteString("pkg_install $DEPS\n")
+	if e.Kind == KindSource {
+		b.WriteString(`if [ "$GCC_NEED" -gt 0 ]; then use_gcc "$GCC_NEED"; else command -v gcc >/dev/null 2>&1 || fail "缺少 gcc / gcc is missing"; fi` + "\n")
+	}
+	if req.Java > 0 {
+		b.WriteString(`find_java "$JAVA_NEED" || fail "需要 Java $JAVA_NEED+：请先在软件市场安装 OpenJDK $JAVA_NEED 或更高版本 / Java $JAVA_NEED+ is required: install OpenJDK first"
+info "JAVA_HOME=$JAVA_HOME (Java $(java_major "$JAVA_HOME/bin/java"))"
+`)
+	}
+	switch e.Kind {
+	case KindBinary, KindSource:
+		b.WriteString(r.Select + "\n" + downloadAndVerify + "stage installing\n")
+		if e.Kind == KindSource {
+			b.WriteString(`SRC="$WORK/src"; rm -rf "$SRC"; extract "$SRC" || fail "解压失败 / extract failed"
+rm -rf "$PREFIX"; mkdir -p "$PREFIX"; cd "$SRC" || fail "missing source"
+` + r.Build + `
+cd /
+`)
+		} else {
+			b.WriteString(`rm -rf "$PREFIX.new"; extract "$PREFIX.new" || fail "解压失败 / extract failed"
+rm -rf "$PREFIX"; mv "$PREFIX.new" "$PREFIX"
+`)
+		}
+		b.WriteString(`info "installed into $PREFIX"` + "\n")
+	case KindInstaller:
+		b.WriteString(`rm -rf "$PREFIX"; mkdir -p "$PREFIX"` + "\n" + r.Install + "\n")
+	case KindPackage:
+		b.WriteString("stage installing\n" + familyCase(r.Packages, "PKGS"))
+		b.WriteString(`[ -n "$PKGS" ] || fail "此系统（$FAMILY）没有可用的软件包定义 / no package for this distribution"
+pkg_install $PKGS
+`)
+	}
+	b.WriteString("stage configuring\n")
+	if e.Kind != KindPackage {
+		b.WriteString(`cd "$PREFIX"` + "\n")
+	}
+	if r.Post != "" {
+		b.WriteString(r.Post + "\n")
+	}
+	if e.Kind != KindPackage {
+		b.WriteString(`ln -sfn "$PREFIX" "$BASE/$APP/current"` + "\n")
+		for _, bin := range r.Bins {
+			b.WriteString(`[ -e "$PREFIX/` + bin + `" ] && ln -sfn "$BASE/$APP/current/` + bin + `" "/usr/local/bin/` + lastPath(bin) + `"` + "\n")
+		}
+	}
+	if len(r.Profile) > 0 {
+		b.WriteString("cat > \"/etc/profile.d/sp-$APP.sh\" <<'SPPROFILE'\n" + strings.Join(r.Profile, "\n") + "\nSPPROFILE\n")
+	}
+	b.WriteString("cd /\nstage starting\n")
+	for _, u := range r.Units {
+		b.WriteString(unitScript(e, u))
+	}
+	b.WriteString("stage health_check\n")
+	wait := r.Wait
+	if wait == 0 {
+		wait = 60
+	}
+	started := false
+	for _, u := range r.Units {
+		if !u.NoStart {
+			started = true
+		}
+	}
+	if r.Port && started {
+		fmt.Fprintf(&b, `if [ -n "$PORT" ] && [ $HAS_SYSTEMD = 1 ]; then info "waiting for port $PORT (up to %ds)"; wait_port "$PORT" %d || { for u in $(echo "$SERVICES" | tr , ' '); do journalctl -u "$u" -n 40 --no-pager 2>/dev/null; done; fail "服务未在 %d 秒内监听端口 $PORT / the service did not listen on $PORT"; }; info "port $PORT is listening"; fi`+"\n", wait, wait, wait)
+	}
+	if started {
+		b.WriteString(`if [ $HAS_SYSTEMD = 1 ]; then sleep 2; for u in $(echo "$SERVICES" | tr , ' '); do st=$(systemctl is-active "$u" 2>/dev/null); [ "$st" = active ] || { journalctl -u "$u" -n 40 --no-pager 2>/dev/null; fail "服务 $u 状态为 $st / $u is $st"; }; done; fi` + "\n")
+	}
+	if r.AfterStart != "" {
+		b.WriteString(r.AfterStart + "\n")
+	}
+	b.WriteString("stage verifying_runtime\n")
+	if r.Version != "" {
+		b.WriteString(`VER_OUT=$( { ` + r.Version + `; } 2>&1 | head -n 2 | tr '\n' ' ' | sed 's/ *$//')` + "\n")
+	} else {
+		b.WriteString(`VER_OUT=""` + "\n")
+	}
+	if e.Kind == KindPackage {
+		b.WriteString(familyCase(r.Query, "QPKG"))
+		b.WriteString(`PV=$(pkg_version "$QPKG"); [ -n "$PV" ] || fail "安装后未检测到软件包 $QPKG / package $QPKG is not installed"; VER_OUT="${VER_OUT:-$PV}"; result package "$QPKG $PV"; result packages "$PKGS"` + "\n")
+		if r.Bin != "" {
+			b.WriteString(`BIN=$(command -v ` + r.Bin + ` 2>/dev/null); [ -n "$BIN" ] && result bin "$BIN"` + "\n")
+		}
+	}
+	b.WriteString(`[ -n "$VER_OUT" ] || fail "无法读取安装后的版本 / cannot read the installed version"
+info "version: $VER_OUT"
+result version "$VER_OUT"
+`)
+	if e.Kind != KindPackage {
+		b.WriteString(`result dir "$PREFIX"` + "\n")
+		b.WriteString(`[ -d "$DATA" ] && result data "$DATA"` + "\n")
+		if e.Kind != KindInstaller {
+			b.WriteString(`result checksum "$CHECKSUM"; result verified "$VERIFIED"; result source "$USED_URL"` + "\n")
+		}
+	}
+	b.WriteString(`[ -n "$SERVICES" ] && result service "$SERVICES"
+[ -n "$PORT" ] && result port "$PORT"
+`)
+	for _, line := range r.Results {
+		b.WriteString(line + "\n")
+	}
+	if len(r.Profile) > 0 {
+		b.WriteString(`result env "/etc/profile.d/sp-$APP.sh"` + "\n")
+	}
+	b.WriteString(`if [ -n "$SERVICES" ] && [ $HAS_SYSTEMD = 1 ]; then ST=""; for u in $(echo "$SERVICES" | tr , ' '); do ST="${ST:+$ST, }$u: $(systemctl is-active "$u" 2>/dev/null)"; done; result status "$ST"; fi
+{ printf 'app=%s\nversion=%s\nline=%s\nkind=%s\ndir=%s\nservice=%s\nport=%s\ninstalled=%s\nreported=%s\n' "$APP" "$V" "$LINE" "$KIND" "$PREFIX" "$SERVICES" "$PORT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VER_OUT"; [ "$KIND" = package ] && printf 'packages=%s\n' "$PKGS"; } > "$STATE/installed/$APP@$V"
+chmod 644 "$STATE/installed/$APP@$V"
+rm -rf "$WORK/src" "$WORK/unz" "$WORK/$FILE" 2>/dev/null
+step "完成 / done"
+`)
+	return b.String(), nil
+}
+
+func lastPath(p string) string {
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// UninstallScript removes one installed version; data survives unless purge.
+func UninstallScript(appID, version, job string, purge bool) (string, error) {
+	e, line, err := ValidateVersion(appID, version)
+	if err != nil {
+		return "", err
+	}
+	if !ValidJob(job) {
+		return "", ErrInvalidJob
+	}
+	r := e.recipe
+	var b strings.Builder
+	b.WriteString(scriptHeader(e, version, line.ID, job, "uninstall"))
+	fmt.Fprintf(&b, "PURGE=%t\n", purge)
+	b.WriteString(`stage preflight
+[ "$(id -u)" = 0 ] || fail "需要 root 权限 / root is required"
+REC="$STATE/installed/$APP@$V"
+[ -f "$REC" ] || [ -d "$PREFIX" ] || fail "$APP $V 未通过软件市场安装 / $APP $V is not installed by the market"
+SERVICES=$(sed -n 's/^service=//p' "$REC" 2>/dev/null)
+step "卸载 / uninstall: $APP $V"
+stage installing
+for u in $(echo "$SERVICES" | tr , ' '); do [ $HAS_SYSTEMD = 1 ] || break; systemctl disable --now "$u" >/dev/null 2>&1; info "stopped $u"
+  case "$u" in sp-*) rm -f "/etc/systemd/system/$u.service";; esac; done
+[ $HAS_SYSTEMD = 1 ] && systemctl daemon-reload
+`)
+	if e.Kind == KindPackage {
+		if r.Select != "" {
+			b.WriteString(r.Select + "\n")
+		}
+		b.WriteString(`PKGS=$(sed -n 's/^packages=//p' "$REC" 2>/dev/null)` + "\n")
+		b.WriteString(`[ -n "$PKGS" ] || { ` + strings.TrimSuffix(familyCase(r.Packages, "PKGS"), "\n") + `; }` + "\n")
+		b.WriteString("pkg_remove $PKGS\n")
+	} else {
+		b.WriteString(`for l in /usr/local/bin/*; do [ -L "$l" ] || continue; case "$(readlink "$l")" in "$PREFIX"/*) rm -f "$l";; esac; done
+rm -rf "$PREFIX"; info "removed $PREFIX"
+CUR=$(readlink "$BASE/$APP/current" 2>/dev/null || true)
+if [ "$CUR" = "$PREFIX" ] || [ ! -e "$BASE/$APP/current" ]; then
+  NEXT=$(ls -d "$BASE/$APP"/*/ 2>/dev/null | grep -v '/current/$' | sed 's#/$##' | sort -V | tail -n1)
+  if [ -n "$NEXT" ]; then ln -sfn "$NEXT" "$BASE/$APP/current"; info "current version is now $(basename "$NEXT")"
+  else rm -f "$BASE/$APP/current"; for l in /usr/local/bin/*; do [ -L "$l" ] || continue; case "$(readlink "$l")" in "$BASE/$APP"/*) rm -f "$l";; esac; done
+    rm -f "/etc/profile.d/sp-$APP.sh"; rmdir "$BASE/$APP" 2>/dev/null; fi
+fi
+if [ "$PURGE" = true ]; then rm -rf "$DATA"; info "removed data $DATA"; elif [ -d "$DATA" ]; then info "kept data $DATA"; result data "$DATA"; fi
+`)
+	}
+	b.WriteString(`rm -f "$REC"
+stage verifying_runtime
+result removed "$APP $V"
+step "完成 / done"
+`)
+	return b.String(), nil
+}
+
+// ProbeScript reports host facts for compatibility checks. It runs without
+// root and only reads.
+func ProbeScript() string {
+	hosts := strings.Join(AllSources(), " ")
+	return `LC_ALL=C; export LC_ALL
+ID=""; ID_LIKE=""; VERSION_ID=""; PRETTY_NAME=""; [ -r /etc/os-release ] && . /etc/os-release
+echo "os.id=$ID"; echo "os.like=$ID_LIKE"; echo "os.version=$VERSION_ID"; echo "os.pretty=$PRETTY_NAME"
+echo "kernel=$(uname -r)"; echo "arch=$(uname -m)"
+L=$(ldd --version 2>&1 | head -n1); case "$L" in *musl*) echo "libc=musl";; *) echo "libc=glibc"; echo "glibc=$(echo "$L" | grep -oE '[0-9]+\.[0-9]+$')";; esac
+echo "cpus=$(nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo)"
+awk '/^MemTotal/{printf "mem.total=%d\n", $2/1024} /^MemAvailable/{printf "mem.avail=%d\n", $2/1024}' /proc/meminfo
+D=/opt; [ -d ` + AppsRoot + ` ] && D=` + AppsRoot + `; echo "disk.free=$(df -Pm "$D" 2>/dev/null | awk 'NR==2{print $4}')"
+echo "load1=$(cut -d' ' -f1 /proc/loadavg)"
+if [ -d /run/systemd/system ]; then echo systemd=1; else echo systemd=0; fi
+for p in dnf yum apt-get apk zypper; do command -v $p >/dev/null 2>&1 && { echo "pm=$p"; break; }; done
+echo "gcc=$(gcc -dumpversion 2>/dev/null)"
+echo "gcc.toolsets=$(ls -d /opt/rh/devtoolset-*/enable /opt/rh/gcc-toolset-*/enable 2>/dev/null | grep -oE 'toolset-[0-9]+' | cut -d- -f2 | sort -n | tr '\n' ' ')"
+echo "openssl=$(openssl version 2>/dev/null | awk '{print $2}')"
+command -v java >/dev/null 2>&1 && echo "java.raw=$(java -version 2>&1 | head -n1)"
+for d in ` + AppsRoot + `/jdk/*/; do [ -x "$d/bin/java" ] && echo "java.market=$(basename "$d")"; done 2>/dev/null
+echo "uid=$(id -u)"; if sudo -n true >/dev/null 2>&1; then echo sudo=1; else echo sudo=0; fi
+echo "ports=$( { ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null; } | awk '{print $4}' | grep -oE '[0-9]+$' | sort -un | tr '\n' ' ')"
+echo "tools=$(for t in curl wget tar xz bzip2 unzip make perl git systemctl; do command -v $t >/dev/null 2>&1 && printf '%s ' $t; done)"
+command -v rpm >/dev/null 2>&1 && { v=$(rpm -q docker 2>/dev/null) && echo "docker.distro=$v"; }
+command -v getenforce >/dev/null 2>&1 && echo "selinux=$(getenforce 2>/dev/null)"
+for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] && echo "installed=$(basename "$f")"; done 2>/dev/null
+for h in ` + hosts + `; do ( c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "https://$h/" 2>/dev/null); echo "net.$h=${c:-000}" ) & done; wait
+`
+}
+
+// ListScript prints every install record with its live service state.
+func ListScript() string {
+	return `for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] || continue; echo "## $(basename "$f")"; cat "$f"
+s=$(sed -n 's/^service=//p' "$f"); for u in $(echo "$s" | tr , ' '); do echo "status.$u=$(systemctl is-active "$u" 2>/dev/null)"; done; done 2>/dev/null; true
+`
+}
+
+func jobDir(job string) string { return StateRoot + "/jobs/" + job }
+
+// StatusScript returns the log from offset, the next offset and, once the
+// job finished and the log is drained, its exit code.
+func StatusScript(job string, offset int64) (string, error) {
+	if !ValidJob(job) || offset < 0 {
+		return "", ErrInvalidJob
+	}
+	j := jobDir(job)
+	return fmt.Sprintf(`J=%s; O=%d
+[ -f "$J/log" ] || { echo "@@NOJOB"; exit 0; }
+DONE=""; [ -f "$J/exit" ] && DONE=$(cat "$J/exit")
+T=$(mktemp 2>/dev/null || echo /tmp/sp-market-$$); tail -c +$((O + 1)) "$J/log" 2>/dev/null | head -c 65536 > "$T"; N=$(wc -c < "$T" | tr -d ' ')
+echo "@@NEXT $((O + N))"
+if [ -n "$DONE" ] && [ "$N" -lt 65536 ]; then echo "@@EXIT $DONE"; fi
+echo "@@LOG"; cat "$T"; rm -f "$T"
+`, quote(j), offset), nil
+}
+
+// CancelScript stops a running job (root).
+func CancelScript(job string) (string, error) {
+	if !ValidJob(job) {
+		return "", ErrInvalidJob
+	}
+	return fmt.Sprintf(`J=%s
+systemctl stop "sp-market-%s" >/dev/null 2>&1
+pkill -f "$J/run.sh" >/dev/null 2>&1
+[ -f "$J/exit" ] || { echo "@@ERROR 已取消 / cancelled" >> "$J/log"; echo 130 > "$J/exit"; }
+echo cancelled
+`, quote(jobDir(job)), job), nil
+}
+
+// LaunchCommand starts a job script detached from the caller (a systemd
+// transient unit when available) so it survives the SSH session or the Agent
+// broker. It must run as root.
+func LaunchCommand(script, job string) (string, error) {
+	if !ValidJob(job) {
+		return "", ErrInvalidJob
+	}
+	j := jobDir(job)
+	payload := base64.StdEncoding.EncodeToString([]byte(script))
+	return fmt.Sprintf(`umask 022; J=%s
+mkdir -p "$J" || exit 1; chmod 755 %s %s/jobs "$J"
+printf '%%s' '%s' | base64 -d > "$J/run.sh" || { echo "cannot write job script"; exit 1; }
+: > "$J/log"; chmod 644 "$J/log"; rm -f "$J/exit"
+RUN="cd /; sh $J/run.sh >> $J/log 2>&1; echo \$? > $J/exit.tmp; mv $J/exit.tmp $J/exit"
+if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 && systemd-run --unit="sp-market-%s" --description="Server Panel market job" /bin/sh -c "$RUN" >/dev/null 2>&1; then echo "@@STARTED systemd"; exit 0; fi
+nohup setsid /bin/sh -c "$RUN" >/dev/null 2>&1 &
+echo "@@STARTED background"
+`, quote(j), StateRoot, StateRoot, payload, job), nil
+}
