@@ -264,7 +264,7 @@ func interfaceAddresses() map[string][]string {
 	return result
 }
 func topProcesses() []monitoring.ProcessSample {
-	b, err := exec.Command("ps", "-eo", "pid,user,comm,%cpu,%mem", "--sort=-%cpu").Output()
+	b, err := exec.Command("ps", "-eo", "pid,user:32,comm,%cpu,%mem", "--sort=-%cpu").Output()
 	if err != nil {
 		return []monitoring.ProcessSample{}
 	}

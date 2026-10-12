@@ -491,7 +491,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         tx("这个面板有哪些功能，分别怎么用？", "What can this panel do and how do I use it?"),
       ];
   const memoryRows = (memories.data?.memories || []) as Array<Record<string, unknown>>;
-  const noProvider = !providers.loading && !providerOptions.length;
+  // Only claim "no provider" after the list actually loaded (a hidden dock does not fetch).
+  const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
 
   const sidebar = (
     <aside className={`flex min-h-0 flex-col gap-3 ${docked ? "border-b p-3" : "border-r p-3"}`}>
