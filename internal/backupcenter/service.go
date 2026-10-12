@@ -719,6 +719,8 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 	item := Artifact{ID: artifactID, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: partialPath, Format: "zip", CreatedAt: now, State: ArtifactPending, Verification: VerificationNotVerified, ManifestVersion: manifestVersion, Metadata: map[string]string{"planId": request.PlanID}}
 	if request.Source.Kind == SourceDatabase {
 		item.Format, item.ManifestVersion = "sql", ""
+	} else if remoteFilesSource(request.Source) {
+		item.Format, item.ManifestVersion = "tar.gz", ""
 	}
 	attempt := request.Attempt
 	if attempt < 1 {
@@ -933,6 +935,7 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 		if buildErr != nil {
 			return buildErr
 		}
+		format = "zip"
 		checksum, _, err = sha256FileContext(ctx, item.Path)
 		if err != nil {
 			return err
