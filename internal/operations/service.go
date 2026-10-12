@@ -78,7 +78,7 @@ func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID st
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	target := ""
 	switch area {
-	case "website", "cron", "services":
+	case "website", "cron", "services", "firewall":
 		target = strings.TrimSpace(request.Domain)
 		if area != "website" {
 			target = strings.TrimSpace(request.Name)
@@ -114,6 +114,9 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 	if area == "website" {
 		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable"
 	}
+	if area == "firewall" {
+		return action == "open" || action == "close"
+	}
 	return false
 }
 
@@ -124,8 +127,18 @@ func validate(request protocol.OperationRequest) error {
 	if area == "" || action == "" {
 		return ErrInvalidRequest
 	}
-	if area != "website" && request.Port != 0 {
+	if area != "website" && area != "network" && request.Port != 0 {
 		return ErrInvalidRequest
+	}
+	if area == "network" {
+		if err := validateNetworkRequest(request); err != nil {
+			return err
+		}
+	}
+	if area == "firewall" {
+		if err := validateFirewallRequest(request); err != nil {
+			return err
+		}
 	}
 	if request.Name != "" && !safeName(request.Name) {
 		return ErrInvalidRequest
@@ -471,7 +484,12 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		default:
 			return "", ErrInvalidRequest
 		}
+	case "firewall":
+		return firewallCommand(request)
 	case "network":
+		if IsNetworkTool(request.Action) {
+			return networkToolCommand(request)
+		}
 		switch request.Action {
 		case "status":
 			command = "ip -brief address; ip route; (resolvectl status 2>/dev/null || cat /etc/resolv.conf)"

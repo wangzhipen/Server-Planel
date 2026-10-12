@@ -159,6 +159,7 @@ func unprivilegedReadOperation(request protocol.OperationRequest) bool {
 		case "status", "interfaces", "routes", "dns", "ports", "connections":
 			return true
 		}
+		return hostoperations.IsNetworkTool(action)
 	}
 	return false
 }

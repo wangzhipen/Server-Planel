@@ -47,6 +47,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { FirewallPanel, NetworkToolsPanel } from "./network-tools";
 import { useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
@@ -835,7 +836,7 @@ function NetworkOutputPage({
   capability: string;
   actions: string[];
 }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   return (
     <Shell
       area={area}
@@ -849,6 +850,7 @@ function NetworkOutputPage({
     >
       {(state) => {
         return (
+          <>
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -872,7 +874,7 @@ function NetworkOutputPage({
                       disabled={!state.ready || state.busy}
                       onClick={() => void state.run(action)}
                     >
-                    {action === "connections" ? t("core.connections") : t("core.list")}
+                    {networkActionLabel(action, tx) || (action === "connections" ? t("core.connections") : t("core.list"))}
                     </Button>
                   ))}
                   <Button
@@ -894,10 +896,21 @@ function NetworkOutputPage({
               />
             </CardContent>
           </Card>
+          {area === "network" ? <>
+            <NetworkToolsPanel hostId={state.hostId} enabled={state.ready} />
+            <FirewallPanel hostId={state.hostId} enabled={state.ready} />
+          </> : null}
+          </>
         );
       }}
     </Shell>
   );
+}
+
+function networkActionLabel(action: string, tx: (zh: string, en: string) => string) {
+  const labels: Record<string, [string, string]> = { status: ["概览", "Overview"], interfaces: ["网卡", "Interfaces"], routes: ["路由", "Routes"], dns: ["DNS", "DNS"], ports: ["监听端口", "Listening ports"], connections: ["连接", "Connections"] };
+  const label = labels[action];
+  return label ? tx(label[0], label[1]) : "";
 }
 
 export function NetworkPage({
