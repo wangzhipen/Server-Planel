@@ -336,6 +336,15 @@ func (c *SSHConnection) Close() error {
 // SSH transport. Callers retain the existing strict host-key and credential
 // boundary established by Connect; neither material is exposed to the file
 // protocol.
+// DialLocal opens a TCP stream from the remote host to address (normally a
+// loopback service such as a localhost-only VNC server).
+func (c *SSHConnection) DialLocal(address string) (net.Conn, error) {
+	if c == nil || c.client == nil {
+		return nil, ErrSSHConnect
+	}
+	return c.client.Dial("tcp", address)
+}
+
 func (c *SSHConnection) OpenSFTP() (*sftp.Client, error) {
 	if c == nil || c.client == nil {
 		return nil, ErrSSHConnect

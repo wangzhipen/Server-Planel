@@ -1,9 +1,18 @@
 package agenttunnel
 
 import (
+	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/gorilla/websocket"
 
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -18,6 +27,8 @@ type DesktopPathHandler struct {
 	Desktop interface {
 		Get(string, string) (remote.Session, error)
 	}
+	// Direct dials the loopback VNC port of a Direct SSH host.
+	Direct func(ctx context.Context, user hosts.User, hostID string, port int) (net.Conn, error)
 }
 
 func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -54,6 +65,10 @@ func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http
 		http.Error(writer, "desktop session unavailable", http.StatusNotFound)
 		return
 	}
+	if session.Transport == "direct" {
+		h.serveDirect(writer, request, hosts.User{ID: user.ID, Role: user.Role}, session)
+		return
+	}
 	query := request.URL.Query()
 	query.Set("hostId", session.HostID)
 	query.Set("purpose", string(session.Protocol))
@@ -61,4 +76,70 @@ func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http
 	clone := request.Clone(request.Context())
 	clone.URL = &url.URL{Path: "/ws/v8/agent", RawQuery: query.Encode()}
 	h.Browser.ServeHTTP(writer, clone)
+}
+
+// serveDirect relays the noVNC WebSocket (binary RFB frames) to the host's
+// loopback VNC server through the host's SSH connection.
+func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *http.Request, user hosts.User, session remote.Session) {
+	if h.Direct == nil {
+		http.Error(writer, "direct desktop unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	_, portText, err := net.SplitHostPort(session.Target)
+	port, _ := strconv.Atoi(portText)
+	if err != nil || port == 0 {
+		http.Error(writer, "desktop session unavailable", http.StatusNotFound)
+		return
+	}
+	dialCtx, cancel := context.WithTimeout(request.Context(), 20*time.Second)
+	conn, err := h.Direct(dialCtx, user, session.HostID, port)
+	cancel()
+	if err != nil {
+		http.Error(writer, "desktop target unreachable", http.StatusBadGateway)
+		return
+	}
+	defer conn.Close()
+	upgrader := websocket.Upgrader{ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10, CheckOrigin: browserOrigin, Subprotocols: []string{"binary"}}
+	socket, err := upgrader.Upgrade(writer, request, nil)
+	if err != nil {
+		return
+	}
+	defer socket.Close()
+	var once sync.Once
+	done := make(chan struct{})
+	stop := func() { once.Do(func() { close(done); _ = conn.Close(); _ = socket.Close() }) }
+	go func() {
+		defer stop()
+		buffer := make([]byte, 64<<10)
+		for {
+			n, readErr := conn.Read(buffer)
+			if n > 0 {
+				if writeErr := socket.WriteMessage(websocket.BinaryMessage, buffer[:n]); writeErr != nil {
+					return
+				}
+			}
+			if readErr != nil {
+				if readErr != io.EOF {
+					_ = socket.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, "desktop closed"), time.Now().Add(time.Second))
+				}
+				return
+			}
+		}
+	}()
+	go func() {
+		defer stop()
+		for {
+			kind, data, readErr := socket.ReadMessage()
+			if readErr != nil {
+				return
+			}
+			if kind != websocket.BinaryMessage && kind != websocket.TextMessage {
+				continue
+			}
+			if _, writeErr := conn.Write(data); writeErr != nil {
+				return
+			}
+		}
+	}()
+	<-done
 }

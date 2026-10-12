@@ -175,6 +175,19 @@ func (h *DesktopHandler) Provision(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid desktop provision request"})
 		return
 	}
+	if input.Password != "" {
+		if !input.Confirm {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "state": "confirmation_required", "message": "desktop provisioning requires confirm=true"})
+			return
+		}
+		result, err := h.service.ProvisionDirect(c.Request.Context(), actor, c.Param("hostId"), remote.DirectProvisionRequest{Password: input.Password, Desktop: strings.ToLower(strings.TrimSpace(input.Desktop))})
+		if err != nil {
+			c.JSON(http.StatusConflict, gin.H{"success": false, "state": result.State, "message": result.Message})
+			return
+		}
+		c.JSON(http.StatusAccepted, gin.H{"success": true, "state": result.State, "message": result.Message})
+		return
+	}
 	result, err := h.service.Provision(c.Request.Context(), actor, c.Param("hostId"), remote.DesktopProtocol(strings.ToLower(strings.TrimSpace(input.Provider))), input.Confirm)
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "state": result.State, "message": result.Message})

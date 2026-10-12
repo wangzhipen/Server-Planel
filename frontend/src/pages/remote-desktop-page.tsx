@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Monitor, RefreshCw, Settings2, ShieldCheck, Square } from "lucide-react";
+import { Camera, ClipboardPaste, Copy, Download, Eye, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square } from "lucide-react";
 import type RFB from "@novnc/novnc";
 import { v8Api, v8DesktopWebSocketURL, type DesktopTarget, type V8RemoteDesktopStatus } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -9,6 +9,7 @@ import { errorMessage } from "@/errors";
 import { canConnectDesktop, type DesktopProtocol as RenderableDesktopProtocol } from "@/lib/remote-desktop-readiness";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { useToast } from "@/components/ui/toast";
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
@@ -35,7 +36,7 @@ function statusMessage(status: V8RemoteDesktopStatus | undefined, t: (key: strin
     NO_GUI: t("remoteDesktop.noGui"), RDP_UNSUPPORTED: t("remoteDesktop.rdpUnsupported"), VNC_NOT_INSTALLED: t("remoteDesktop.vncNotInstalled"),
     VNC_SERVICE_STOPPED: t("remoteDesktop.vncServiceStopped"), VNC_LISTENER_MISSING: t("remoteDesktop.vncListenerMissing"),
   };
-  return messages[status.reasonCode] || t("remoteDesktop.unavailable");
+  return messages[status.reasonCode] || status.reason || t("remoteDesktop.unavailable");
 }
 
 function statusTone(status: V8RemoteDesktopStatus | undefined): "ready" | "offline" | "error" | "degraded" {
@@ -47,7 +48,8 @@ function statusTone(status: V8RemoteDesktopStatus | undefined): "ready" | "offli
 }
 
 export function RemoteDesktopPage() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
   const { selectedHostId } = useAppStore();
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true, retry: 0 });
   const hostId = selectedHostId || "";
@@ -70,6 +72,14 @@ export function RemoteDesktopPage() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [canvasSize, setCanvasSize] = useState<{ width: number; height: number } | null>(null);
   const [firstVisibleMs, setFirstVisibleMs] = useState<number | null>(null);
+  const [viewOnly, setViewOnly] = useState(false);
+  const [scaled, setScaled] = useState(true);
+  const [remoteClipboard, setRemoteClipboard] = useState("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [vncPassword, setVncPassword] = useState("");
+  const [desktopKind, setDesktopKind] = useState<"light" | "xfce">("light");
+  const [provisioning, setProvisioning] = useState(false);
   const displayRef = useRef<HTMLDivElement | null>(null);
   const rfbRef = useRef<RFB | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -78,9 +88,12 @@ export function RemoteDesktopPage() {
   const connectTimeoutRef = useRef<number | null>(null);
   const framebufferTimeoutRef = useRef<number | null>(null);
   const framebufferReadyRef = useRef(false);
+  const lastCredentialRef = useRef({ username: "", password: "", domain: "" });
   const targetQuery = useMemo(() => ({ targetMode, targetHost: targetMode === "lan" ? targetHost.trim() : "", targetPort: targetPort ? Number(targetPort) : undefined }), [targetMode, targetHost, targetPort]);
-  const status = useV8Query(`desktop-status:${hostId}:${targetMode}:${targetHost.trim()}:${targetPort}`, (signal) => hostId ? v8Api.getDesktopStatus(hostId, { signal, query: targetQuery }) : Promise.resolve(undefined as V8RemoteDesktopStatus | undefined), [hostId, targetMode, targetHost, targetPort], { enabled: Boolean(hostId), passSignal: true, retry: 0, staleWhileRevalidate: false, timeoutMs: 5000 });
+  const status = useV8Query(`desktop-status:${hostId}:${targetMode}:${targetHost.trim()}:${targetPort}`, (signal) => hostId ? v8Api.getDesktopStatus(hostId, { signal, query: targetQuery }) : Promise.resolve(undefined as V8RemoteDesktopStatus | undefined), [hostId, targetMode, targetHost, targetPort], { enabled: Boolean(hostId), passSignal: true, retry: 0, staleWhileRevalidate: true, timeoutMs: 15000 });
   const statusData = status.data;
+  const direct = statusData?.transport === "direct";
+  const provisioningActive = statusData?.state === "provisioning";
   const rdp = capability(statusData?.rdp);
   const vnc = capability(statusData?.vnc);
   const availableRenderers = useMemo<ReadonlySet<RenderableDesktopProtocol>>(() => RFBConstructor ? new Set(["vnc"]) : new Set(), []);
@@ -92,6 +105,13 @@ export function RemoteDesktopPage() {
   const effectiveProtocol = protocol === "auto" ? recommendedProtocol : protocol;
   const rendererUnavailable = statusData?.desktopReady === true && effectiveProtocol === "rdp" && !availableRenderers.has("rdp");
   const readyToConnect = Boolean(hostId && canConnectDesktop({ selection: protocol, recommendedProtocol, desktopReady: statusData?.desktopReady === true, targetMode, availableRenderers, hostProtocolReady }) && !busy && !session);
+  const canProvision = direct && !statusData?.desktopReady && ["VNC_NOT_INSTALLED", "VNC_SERVICE_STOPPED", "VNC_LISTENER_MISSING"].includes(statusData?.reasonCode || "");
+
+  useEffect(() => {
+    if (!provisioningActive) return;
+    const timer = window.setInterval(() => status.reload(), 5000);
+    return () => window.clearInterval(timer);
+  }, [provisioningActive, status]);
 
   const stopTimers = useCallback(() => {
     if (canvasWatchRef.current !== null) window.clearInterval(canvasWatchRef.current);
@@ -110,11 +130,15 @@ export function RemoteDesktopPage() {
   useEffect(() => { void closeSession(); }, [hostId, targetMode]);
   useEffect(() => { if (!startedAt || !busy) return; const timer = window.setInterval(() => setElapsedMs(Math.max(0, performance.now() - startedAt)), 250); return () => window.clearInterval(timer); }, [busy, startedAt]);
   useEffect(() => {
-    // Keep the port implicit while the Agent is offline. Once the backend has
-    // selected a real protocol, mirror its default so AUTO does not pin the
-    // browser to an arbitrary VNC port from an offline placeholder response.
-    if (targetMode === "local" && statusData?.recommendedProtocol && statusData.target.port && !targetPort) setTargetPort(String(statusData.target.port));
-  }, [statusData, targetMode, targetPort]);
+    if (targetMode === "local" && statusData?.recommendedProtocol && statusData.target.port && !targetPort && !direct) setTargetPort(String(statusData.target.port));
+  }, [statusData, targetMode, targetPort, direct]);
+  useEffect(() => { if (rfbRef.current) rfbRef.current.viewOnly = viewOnly; }, [viewOnly]);
+  useEffect(() => {
+    const rfb = rfbRef.current;
+    if (!rfb) return;
+    rfb.scaleViewport = scaled;
+    rfb.clipViewport = !scaled;
+  }, [scaled]);
 
   const watchCanvas = useCallback((attempt: number, started: number) => {
     if (canvasWatchRef.current !== null) window.clearInterval(canvasWatchRef.current);
@@ -128,7 +152,7 @@ export function RemoteDesktopPage() {
       try {
         const pixels = canvas.getContext("2d")?.getImageData(0, 0, Math.min(48, canvas.width), Math.min(48, canvas.height)).data;
         if (pixels && Array.from(pixels).some((value) => value !== 0)) { framebufferReadyRef.current = true; if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current); setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started)); setPhase("connected"); }
-      } catch { /* canvas security/readback is optional */ }
+      } catch { /* canvas readback is optional */ }
     }, 100);
   }, []);
   const connectVNC = useCallback(async (created: { id: string; websocketPath?: string }, credential: { username: string; password: string; domain: string }, attempt: number, started: number) => {
@@ -136,70 +160,175 @@ export function RemoteDesktopPage() {
     target.replaceChildren(); const settings = qualitySettings(quality);
     if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
-    rfb.scaleViewport = true; rfb.resizeSession = false; rfb.showDotCursor = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
+    rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = true; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
-    rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); } });
+    rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
     rfb.addEventListener("securityfailure", () => { if (attemptRef.current === attempt) { setMessage(t("remoteDesktop.vncAuthFailed")); setConnection("error"); setPhase("error"); void closeSession(); } });
-    rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt && connection !== "error") { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); } });
+    rfb.addEventListener("clipboard", (event: Event) => { const text = (event as CustomEvent<{ text?: string }>).detail?.text; if (typeof text === "string") setRemoteClipboard(text); });
+    rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); sessionRef.current = null; setSession(null); } });
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
-  }, [closeSession, connection, quality, stopTimers, t, watchCanvas]);
+  }, [closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
 
-  async function start() {
+  async function start(reuseCredential = false) {
     if (!readyToConnect) return;
+    const credential = reuseCredential ? lastCredentialRef.current : { username, password, domain };
+    lastCredentialRef.current = credential;
     const attempt = attemptRef.current + 1; attemptRef.current = attempt; const started = performance.now();
     const controller = new AbortController(); abortRef.current = controller;
-    setStartedAt(started); setElapsedMs(0); setCanvasSize(null); setFirstVisibleMs(null); setMessage(""); setSettingsOpen(false); setBusy(true); setConnection("connecting"); setPhase("preparing");
+    setStartedAt(started); setElapsedMs(0); setCanvasSize(null); setFirstVisibleMs(null); setMessage(""); setSettingsOpen(false); setBusy(true); setConnection("connecting"); setPhase("preparing"); setRemoteClipboard("");
     try {
-      const target: DesktopTarget = { mode: targetMode, host: targetMode === "lan" ? targetHost.trim() : undefined, port: targetPort ? Number(targetPort) : 0 };
-      const response = await v8Api.createDesktopSession(hostId, { protocol, username, password, domain, width: 1280, height: 720, target }, { signal: controller.signal });
+      const target: DesktopTarget = { mode: targetMode, host: targetMode === "lan" ? targetHost.trim() : undefined, port: targetPort && !direct ? Number(targetPort) : 0 };
+      const response = await v8Api.createDesktopSession(hostId, { protocol, username: credential.username, password: credential.password, domain: credential.domain, width: 1280, height: 720, target }, { signal: controller.signal });
       if (attemptRef.current !== attempt) return; setPassword("");
       if (response.success !== true || !response.session?.id) throw new Error(t("remoteDesktop.createFailed"));
       if (response.session.protocol === "rdp") { await v8Api.closeDesktopSession(response.session.id).catch(() => undefined); throw new Error(t("remoteDesktop.rdpRendererRequired")); }
       const created = { id: response.session.id, protocol: response.session.protocol, websocketPath: response.session.websocketPath }; sessionRef.current = created; setSession(created); setPhase("connecting");
-      await connectVNC(created, { username, password, domain }, attempt, started);
+      await connectVNC(created, credential, attempt, started);
     } catch (error) { if (attemptRef.current !== attempt || controller.signal.aborted) return; setPassword(""); setBusy(false); setConnection("error"); setPhase("error"); setMessage(errorMessage(error, t)); }
     finally { if (attemptRef.current === attempt && abortRef.current === controller) abortRef.current = null; }
   }
+
+  async function reconnect() {
+    await closeSession();
+    window.setTimeout(() => void start(true), 300);
+  }
+
+  async function provision() {
+    if (vncPassword.length < 6 || vncPassword.length > 8) {
+      toast(tx("VNC 密码需要 6–8 位", "The VNC password must be 6–8 characters"));
+      return;
+    }
+    setProvisioning(true);
+    try {
+      const result = await v8Api.provisionDesktop(hostId, { provider: "vnc", confirm: true, password: vncPassword, desktop: desktopKind });
+      if (result.success !== true) throw new Error(result.message || tx("安装请求失败", "Install request failed"));
+      setPassword(vncPassword);
+      setVncPassword("");
+      toast(tx("已开始安装 VNC 桌面", "VNC desktop installation started"), tx("安装完成后即可连接，密码已填入连接设置。", "Connect when it finishes; the password is pre-filled."));
+      status.reload();
+    } catch (error) {
+      toast(tx("安装失败", "Install failed"), errorMessage(error, t));
+    } finally {
+      setProvisioning(false);
+    }
+  }
+
+  function sendPaste() {
+    const rfb = rfbRef.current;
+    if (!rfb || !pasteText) return;
+    rfb.clipboardPasteFrom(pasteText);
+    toast(tx("已发送到远程剪贴板", "Sent to the remote clipboard"), tx("在远程桌面中按 Ctrl+V 粘贴。", "Press Ctrl+V on the remote desktop to paste."));
+    setPasteOpen(false);
+    setPasteText("");
+  }
+
+  async function pasteFromLocalClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) setPasteText(text);
+    } catch {
+      toast(tx("无法读取本地剪贴板", "Cannot read the local clipboard"), tx("请手动粘贴到输入框。", "Paste it into the box manually."));
+    }
+  }
+
+  function screenshot() {
+    const canvas = displayRef.current?.querySelector("canvas");
+    if (!canvas) return;
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = canvas.toDataURL("image/png");
+      anchor.download = `desktop-${hostLabel}-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+      anchor.click();
+    } catch {
+      toast(tx("截图失败", "Screenshot failed"));
+    }
+  }
+
   const phaseLabel: Record<DesktopPhase, string> = { idle: "", preparing: t("remoteDesktop.phasePreparing"), connecting: t("remoteDesktop.phaseConnecting"), authenticating: t("remoteDesktop.phaseAuthenticating"), receiving: t("remoteDesktop.phaseReceiving"), connected: t("remoteDesktop.phaseConnected"), stopping: t("remoteDesktop.phaseStopping"), error: t("remoteDesktop.phaseError") };
-  const tone = rendererUnavailable ? "degraded" : statusTone(statusData);
-  const toneStyles = {
-    ready: "bg-emerald-500",
-    offline: "bg-slate-400",
-    error: "bg-red-500",
-    degraded: "bg-amber-400",
-  } as const;
+  const tone = provisioningActive ? "degraded" : rendererUnavailable ? "degraded" : statusTone(statusData);
+  const toneStyles = { ready: "bg-emerald-500", offline: "bg-slate-400", error: "bg-red-500", degraded: "bg-amber-400" } as const;
   const selectedHost = hosts.data?.hosts.find((host) => host.id === hostId);
   const hostLabel = selectedHost?.name || selectedHost?.address || hostId || t("remoteDesktop.host");
   const toggleFullscreen = () => {
-    const element = displayRef.current;
+    const element = displayRef.current?.parentElement;
     if (!element) return;
     if (document.fullscreenElement) void document.exitFullscreen();
     else void element.requestFullscreen?.();
   };
   const connected = Boolean(session || busy);
-  const statusLabel = status.error ? t("remoteDesktop.statusUnavailable") : rendererUnavailable ? t("remoteDesktop.rdpRendererUnavailable") : statusData?.desktopReady ? t("remoteDesktop.ready") : statusMessage(statusData, t);
-  const credentialFields = <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/15 p-3 sm:grid-cols-3" data-ai-avoid-ai><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.usernameLabel")}</span><input className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" aria-label={t("remoteDesktop.usernameLabel")} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={username} onChange={(event) => setUsername(event.target.value)} /></label><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.domainLabel")}</span><input className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" aria-label={t("remoteDesktop.domainLabel")} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={domain} onChange={(event) => setDomain(event.target.value)} /></label><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.passwordLabel")}</span><input className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" aria-label={t("remoteDesktop.passwordLabel")} placeholder={t("remoteDesktop.passwordLabel")} type="password" autoComplete="off" disabled={busy || Boolean(session)} value={password} onChange={(event) => setPassword(event.target.value)} /><span className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"><ShieldCheck className="h-3 w-3" />{t("remoteDesktop.credentialHint")}</span></label><label className="space-y-1 text-xs sm:col-span-3 sm:max-w-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.quality")}</span><select className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" value={quality} disabled={busy || Boolean(session)} onChange={(event) => setQuality(event.target.value as DesktopQuality)}><option value="auto">{t("remoteDesktop.qualityAuto")}</option><option value="balanced">{t("remoteDesktop.qualityBalanced")}</option><option value="low">{t("remoteDesktop.qualityLow")}</option><option value="high">{t("remoteDesktop.qualityHigh")}</option></select></label></div>;
-  const diagnostics = <details className="group rounded-lg border border-border/60 bg-muted/10" data-ai-avoid-ai><summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/30"><span className="mr-2 inline-block transition group-open:rotate-90">›</span>{t("remoteDesktop.viewDiagnostics")}</summary><div className="grid gap-2 border-t border-border/50 px-3 py-3 text-xs sm:grid-cols-2 lg:grid-cols-5"><span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.agentOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktop.agentStatus")}: {statusData?.agentOnline ? t("remoteDesktop.ok") : t("remoteDesktop.agentOffline")}</span><span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.relayOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktop.secureChannel")}: {statusData?.relayOnline ? t("remoteDesktop.ok") : t("remoteDesktop.relayOffline")}</span><span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${vnc.listener === true ? "bg-emerald-500" : "bg-slate-400"}`} />VNC {t("remoteDesktop.service")}: {vnc.listener === true ? t("remoteDesktop.ok") : t("remoteDesktop.unavailable")}</span><span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${protocol === "rdp" && !rdpReady ? "bg-amber-400" : "bg-emerald-500"}`} />{t("remoteDesktop.protocol")}: {recommended}</span><span className="flex items-center gap-1.5">{t("remoteDesktop.credentials")}: {session ? t("remoteDesktop.sessionOnly") : t("remoteDesktop.onDemand")}</span>{statusData?.updatedAt && <span className="text-muted-foreground sm:col-span-2">{t("remoteDesktop.lastChecked")}: {new Date(statusData.updatedAt).toLocaleTimeString()}</span>}</div></details>;
-  const config = <><div className="grid gap-3 sm:grid-cols-[1.15fr_0.85fr]" data-ai-avoid-ai><div className="min-w-0 space-y-1.5 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetMode")}</span><div className="grid h-9 grid-cols-2 rounded-lg border border-border/80 bg-muted/30 p-0.5" role="group" aria-label={t("remoteDesktop.targetMode")}><button type="button" disabled={busy || Boolean(session)} aria-pressed={targetMode === "local"} className={`rounded-md px-2 text-xs transition ${targetMode === "local" ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setTargetMode("local"); setTargetPort(""); }}>{t("remoteDesktop.localTarget")}</button><button type="button" disabled={busy || Boolean(session)} aria-pressed={targetMode === "lan"} className={`rounded-md px-2 text-xs transition ${targetMode === "lan" ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setTargetMode("lan"); setTargetPort(""); }}>{t("remoteDesktop.lanTarget")}</button></div></div><label className="min-w-0 space-y-1.5 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.protocol")}</span><select className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" value={protocol} disabled={busy || Boolean(session)} onChange={(event) => setProtocol(event.target.value as DesktopProtocol)}><option value="auto">{t("remoteDesktop.auto")}</option><option value="vnc" disabled={!vncReady}>VNC{vncReady ? "" : " · " + t("remoteDesktop.unavailable")}</option><option value="rdp" disabled={!rdpReady}>RDP{rdpReady ? "" : " · " + t("remoteDesktop.unavailable")}</option></select><span className="block truncate text-[11px] text-muted-foreground">{t("remoteDesktop.recommended", { value: recommended })}</span></label></div>{targetMode === "lan" && <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/15 p-3 sm:grid-cols-[1fr_10rem]" data-ai-avoid-ai><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetHost")}</span><input className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" value={targetHost} disabled={busy || Boolean(session)} placeholder="192.168.x.x 或 hostname" onChange={(event) => setTargetHost(event.target.value)} /></label><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetPort")}</span><input className="h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm" type="number" min={1} max={65535} value={targetPort} disabled={busy || Boolean(session)} placeholder={statusData?.target.port ? String(statusData.target.port) : "5900"} onChange={(event) => setTargetPort(event.target.value)} /></label></div>}</>;
-  return <div className={`mx-auto w-full ${connected ? "max-w-[1500px]" : "max-w-5xl"} space-y-3`}>
+  const statusLabel = provisioningActive ? tx("正在安装 VNC 桌面…", "Installing the VNC desktop…") : status.error ? t("remoteDesktop.statusUnavailable") : rendererUnavailable ? t("remoteDesktop.rdpRendererUnavailable") : statusData?.desktopReady ? t("remoteDesktop.ready") : statusMessage(statusData, t);
+  const transportLabel = direct ? tx("SSH 隧道（VNC 仅监听本机，不对外暴露）", "SSH tunnel (VNC listens on localhost only)") : t("remoteDesktop.secureConnection");
+  const field = "h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm";
+  const passwordField = <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{direct ? tx("VNC 密码", "VNC password") : t("remoteDesktop.passwordLabel")}</span><input className={field} type="password" autoComplete="off" disabled={busy || Boolean(session)} value={password} onChange={(event) => setPassword(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void start(); }} /><span className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"><ShieldCheck className="h-3 w-3" />{t("remoteDesktop.credentialHint")}</span></label>;
+  const credentialFields = <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/15 p-3 sm:grid-cols-3" data-ai-avoid-ai>
+    {!direct && <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.usernameLabel")}</span><input className={field} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={username} onChange={(event) => setUsername(event.target.value)} /></label>}
+    {!direct && <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.domainLabel")}</span><input className={field} placeholder={t("remoteDesktop.optional")} disabled={busy || Boolean(session)} value={domain} onChange={(event) => setDomain(event.target.value)} /></label>}
+    {passwordField}
+    <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.quality")}</span><select className={field} value={quality} disabled={busy || Boolean(session)} onChange={(event) => setQuality(event.target.value as DesktopQuality)}><option value="auto">{t("remoteDesktop.qualityAuto")}</option><option value="balanced">{t("remoteDesktop.qualityBalanced")}</option><option value="low">{t("remoteDesktop.qualityLow")}</option><option value="high">{t("remoteDesktop.qualityHigh")}</option></select></label>
+  </div>;
+  const diagnostics = <details className="group rounded-lg border border-border/60 bg-muted/10" data-ai-avoid-ai><summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground"><span className="mr-2 inline-block transition group-open:rotate-90">›</span>{t("remoteDesktop.viewDiagnostics")}</summary><div className="grid gap-2 border-t border-border/50 px-3 py-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+    {direct ? <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.relayOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{tx("SSH 连接", "SSH connection")}: {statusData?.relayOnline ? t("remoteDesktop.ok") : tx("不可用", "unavailable")}</span> : <>
+      <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.agentOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktop.agentStatus")}: {statusData?.agentOnline ? t("remoteDesktop.ok") : t("remoteDesktop.agentOffline")}</span>
+      <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.relayOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktop.secureChannel")}: {statusData?.relayOnline ? t("remoteDesktop.ok") : t("remoteDesktop.relayOffline")}</span>
+    </>}
+    <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${vnc.listener === true ? "bg-emerald-500" : "bg-slate-400"}`} />VNC: {vnc.listener === true ? `${t("remoteDesktop.ok")} · 127.0.0.1:${String(vnc.port || statusData?.target.port || "")}` : vnc.installed === true ? tx("已安装，未运行", "installed, not running") : tx("未安装", "not installed")}</span>
+    <span>RDP: {tx("浏览器端暂不支持 RDP，请使用 VNC", "RDP is not rendered in the browser yet; use VNC")}</span>
+    {statusData?.reason && <span className="text-muted-foreground sm:col-span-2 lg:col-span-4">{statusData.reason}</span>}
+    {statusData?.updatedAt && <span className="text-muted-foreground sm:col-span-2">{t("remoteDesktop.lastChecked")}: {new Date(statusData.updatedAt).toLocaleTimeString()}</span>}
+  </div></details>;
+  const config = <><div className="grid gap-3 sm:grid-cols-[1.15fr_0.85fr]" data-ai-avoid-ai>
+    {!direct && <div className="min-w-0 space-y-1.5 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetMode")}</span><div className="grid h-9 grid-cols-2 rounded-lg border border-border/80 bg-muted/30 p-0.5" role="group"><button type="button" disabled={busy || Boolean(session)} aria-pressed={targetMode === "local"} className={`rounded-md px-2 text-xs transition ${targetMode === "local" ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setTargetMode("local"); setTargetPort(""); }}>{t("remoteDesktop.localTarget")}</button><button type="button" disabled={busy || Boolean(session)} aria-pressed={targetMode === "lan"} className={`rounded-md px-2 text-xs transition ${targetMode === "lan" ? "bg-background font-medium text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setTargetMode("lan"); setTargetPort(""); }}>{t("remoteDesktop.lanTarget")}</button></div></div>}
+    <label className="min-w-0 space-y-1.5 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.protocol")}</span><select className={field} value={protocol} disabled={busy || Boolean(session)} onChange={(event) => setProtocol(event.target.value as DesktopProtocol)}><option value="auto">{t("remoteDesktop.auto")}</option><option value="vnc" disabled={!vncReady}>VNC{vncReady ? "" : " · " + t("remoteDesktop.unavailable")}</option><option value="rdp" disabled={!rdpReady}>RDP{rdpReady ? "" : " · " + t("remoteDesktop.unavailable")}</option></select><span className="block truncate text-[11px] text-muted-foreground">{t("remoteDesktop.recommended", { value: recommended })}</span></label>
+  </div>{targetMode === "lan" && !direct && <div className="grid gap-3 rounded-lg border border-border/60 bg-muted/15 p-3 sm:grid-cols-[1fr_10rem]" data-ai-avoid-ai><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetHost")}</span><input className={field} value={targetHost} disabled={busy || Boolean(session)} placeholder={tx("192.168.x.x 或主机名", "192.168.x.x or a hostname")} onChange={(event) => setTargetHost(event.target.value)} /></label><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.targetPort")}</span><input className={field} type="number" min={1} max={65535} value={targetPort} disabled={busy || Boolean(session)} placeholder={statusData?.target.port ? String(statusData.target.port) : "5900"} onChange={(event) => setTargetPort(event.target.value)} /></label></div>}</>;
+  const provisionPanel = canProvision && <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3" data-ai-avoid-ai>
+    <div>
+      <p className="text-sm font-medium">{tx("一键安装 VNC 桌面", "Install a VNC desktop")}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{tx("将在主机上安装 TigerVNC，只监听 127.0.0.1:5901，并通过 SSH 隧道连接，不会对外开放端口。需要以 root 登录的 SSH 凭据。", "Installs TigerVNC listening only on 127.0.0.1:5901 and reached through SSH; no port is opened. Requires a root SSH login.")}</p>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+      <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("设置 VNC 密码（6–8 位）", "VNC password (6–8 characters)")}</span><input className={field} type="password" autoComplete="new-password" maxLength={8} value={vncPassword} onChange={(event) => setVncPassword(event.target.value)} /></label>
+      <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("桌面环境", "Desktop")}</span><select className={field} value={desktopKind} onChange={(event) => setDesktopKind(event.target.value as "light" | "xfce")}><option value="light">{tx("轻量（终端窗口，安装快）", "Light (terminal window, fast)")}</option><option value="xfce">{tx("完整 Xfce 桌面（约 200–400MB）", "Full Xfce desktop (about 200–400 MB)")}</option></select></label>
+      <Button size="sm" onClick={() => void provision()} disabled={provisioning || vncPassword.length < 6}>{provisioning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("安装并启动", "Install and start")}</Button>
+    </div>
+  </div>;
+  const toolbarButton = "h-8 px-2.5 text-xs";
+  return <div className={`mx-auto w-full ${connected ? "max-w-[1600px]" : "max-w-5xl"} space-y-3`}>
     <Card className="overflow-hidden border-border/70 shadow-sm">
       <CardContent className="space-y-4 p-4 md:p-5">
         {!connected ? <>
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold"><span className={`h-2 w-2 rounded-full ${toneStyles[tone]}`} aria-hidden="true" />{statusLabel}</div><p className="mt-1 text-xs text-muted-foreground">{rendererUnavailable ? t("remoteDesktop.rdpRendererRequired") : statusData?.desktopReady ? `${recommended} · ${t("remoteDesktop.secureConnection")}` : statusData?.reasonCode === "AGENT_OFFLINE" ? t("remoteDesktop.agentDisconnected") : tone === "offline" || status.error ? t("remoteDesktop.unavailableHint") : t("remoteDesktop.summary")}</p></div>{targetMode === "lan" && statusData?.desktopReady && <span className="text-xs text-muted-foreground">{t("remoteDesktop.addressValid")}</span>}</div>
-          {status.loading && <div className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><Loader2 className="h-3 w-3 animate-spin" />{t("remoteDesktop.loading")}</div>}
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold">{provisioningActive ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" /> : <span className={`h-2 w-2 rounded-full ${toneStyles[tone]}`} aria-hidden="true" />}{statusLabel}</div><p className="mt-1 text-xs text-muted-foreground">{provisioningActive ? statusData?.reason : statusData?.desktopReady ? `${recommended} · ${transportLabel}` : direct ? tx("SSH 直连主机：远程桌面通过 SSH 隧道连接主机本地的 VNC 服务。", "Direct SSH host: the desktop is tunnelled to the host's local VNC server over SSH.") : statusData?.reasonCode === "AGENT_OFFLINE" ? t("remoteDesktop.agentDisconnected") : t("remoteDesktop.summary")}</p></div></div>
+          {status.loading && !statusData && <div className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><Loader2 className="h-3 w-3 animate-spin" />{t("remoteDesktop.loading")}</div>}
+          {provisionPanel}
           {settingsOpen && <div className="space-y-3">{config}{credentialFields}</div>}
+          {!settingsOpen && statusData?.desktopReady && <div className="max-w-xs">{passwordField}</div>}
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
           <div className="flex flex-wrap items-center gap-2" data-ai-avoid-ai><Button type="button" size="sm" disabled={!readyToConnect} onClick={() => void start()}>{busy && <Loader2 className="h-3 w-3 animate-spin" />}{busy ? phaseLabel[phase] || t("remoteDesktop.connecting") : t("remoteDesktop.connect")}</Button><Button type="button" size="sm" variant="outline" onClick={() => status.reload()}><RefreshCw className="h-3 w-3" />{t("remoteDesktop.diagnose")}</Button><Button type="button" size="sm" variant="ghost" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)}><Settings2 className="h-3 w-3" />{t("remoteDesktop.settings")}</Button></div>
           {diagnostics}
         </> : <>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="flex min-w-0 items-center gap-2"><Monitor className="h-4 w-4 text-primary" /><div className="min-w-0"><p className="truncate text-sm font-semibold">{hostLabel}</p><p className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{phaseLabel[phase] || t("remoteDesktop.phaseConnected")} · {(session?.protocol || recommended).toUpperCase()} · {t("remoteDesktop.secureConnection")}</p></div></div><div className="flex items-center gap-2 text-xs text-muted-foreground">{busy && <span>{t("remoteDesktop.elapsed", { value: (elapsedMs / 1000).toFixed(1) + "s" })}</span>}{firstVisibleMs !== null && <span>{t("remoteDesktop.firstVisible", { value: (firstVisibleMs / 1000).toFixed(1) + "s" })}</span>}{canvasSize && <span>{canvasSize.width + "×" + canvasSize.height}</span>}<Button type="button" size="sm" variant="outline" onClick={toggleFullscreen} aria-label={t("remoteDesktop.fullscreen")} title={t("remoteDesktop.fullscreen")}><Monitor className="h-3.5 w-3.5" />{t("remoteDesktop.fullscreen")}</Button><Button type="button" size="sm" variant="destructive" onClick={() => void closeSession()}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button></div></div>
-          {settingsOpen && <div className="space-y-3">{config}{credentialFields}</div>}
+          <div className="flex flex-wrap items-center justify-between gap-3" data-ai-avoid-ai>
+            <div className="flex min-w-0 items-center gap-2"><Monitor className="h-4 w-4 text-primary" /><div className="min-w-0"><p className="truncate text-sm font-semibold">{hostLabel}</p><p className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{phaseLabel[phase] || t("remoteDesktop.phaseConnected")} · {(session?.protocol || recommended).toUpperCase()} · {transportLabel}{canvasSize ? ` · ${canvasSize.width}×${canvasSize.height}` : ""}{firstVisibleMs !== null ? ` · ${tx("首帧", "first frame")} ${(firstVisibleMs / 1000).toFixed(1)}s` : busy ? ` · ${(elapsedMs / 1000).toFixed(1)}s` : ""}</p></div></div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => rfbRef.current?.sendCtrlAltDel()} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setPasteOpen((value) => !value)} disabled={viewOnly}><ClipboardPaste className="h-3.5 w-3.5" />{tx("发送文本", "Send text")}</Button>
+              <Button size="sm" variant={viewOnly ? "default" : "outline"} className={toolbarButton} onClick={() => setViewOnly((value) => !value)} aria-pressed={viewOnly}>{viewOnly ? <Eye className="h-3.5 w-3.5" /> : <MousePointer2 className="h-3.5 w-3.5" />}{viewOnly ? tx("只读中", "View only") : tx("可操作", "Interactive")}</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setScaled((value) => !value)}><Scaling className="h-3.5 w-3.5" />{scaled ? tx("适应窗口", "Fit") : tx("原始大小", "1:1")}</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={screenshot}><Camera className="h-3.5 w-3.5" />{tx("截图", "Screenshot")}</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{t("remoteDesktop.fullscreen")}</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => void reconnect()}><RefreshCw className="h-3.5 w-3.5" />{tx("重连", "Reconnect")}</Button>
+              <Button size="sm" variant="destructive" className={toolbarButton} onClick={() => void closeSession()}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
+            </div>
+          </div>
+          {pasteOpen && <div className="space-y-2 rounded-lg border bg-muted/20 p-3" data-ai-avoid-ai>
+            <p className="text-xs text-muted-foreground">{tx("文本会写入远程剪贴板，然后在远程桌面中按 Ctrl+V 粘贴。", "The text is placed on the remote clipboard; press Ctrl+V on the remote desktop.")}</p>
+            <textarea value={pasteText} onChange={(event) => setPasteText(event.target.value)} rows={3} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" />
+            <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到远程", "Send")}</Button><Button size="sm" variant="outline" onClick={() => void pasteFromLocalClipboard()}>{tx("读取本地剪贴板", "Read local clipboard")}</Button></div>
+          </div>}
+          {remoteClipboard && <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs" data-ai-avoid-ai><span className="shrink-0 text-muted-foreground">{tx("远程剪贴板：", "Remote clipboard:")}</span><code className="min-w-0 flex-1 truncate">{remoteClipboard}</code><Button size="sm" variant="ghost" className="h-7" onClick={() => void navigator.clipboard.writeText(remoteClipboard).then(() => toast(tx("已复制到本地", "Copied locally")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>}
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
-          <div className="flex items-center gap-2" data-ai-avoid-ai><Button type="button" size="sm" variant="ghost" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)}><Settings2 className="h-3 w-3" />{t("remoteDesktop.settings")}</Button></div>
-          {diagnostics}
         </>}
       </CardContent>
     </Card>
-    {connected && <section className="overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm" data-ai-avoid-ai><div ref={displayRef} className="aspect-video max-h-[min(72vh,820px)] min-h-[260px] w-full overflow-hidden bg-black" aria-label={t("remoteDesktop.display")} /></section>}
+    {connected && <section className="overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm" data-ai-avoid-ai><div ref={displayRef} className={`${scaled ? "aspect-video max-h-[min(78vh,900px)]" : "h-[78vh] overflow-auto"} min-h-[260px] w-full bg-black`} aria-label={t("remoteDesktop.display")} /></section>}
+    <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：点击画面后键盘输入会发送到远程；按 Ctrl+Alt+Del 请使用工具栏按钮。", "Tip: click the screen to send keyboard input; use the toolbar for Ctrl+Alt+Del.")}</p>
   </div>;
 }

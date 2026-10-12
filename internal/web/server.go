@@ -92,6 +92,8 @@ type Services struct {
 	HostKey      ssh.HostKeyCallback
 	// DirectFileRoots bounds Direct SSH file access and directory backups.
 	DirectFileRoots map[string][]string
+	// DirectDesktopDial reaches a Direct SSH host's loopback VNC port.
+	DirectDesktopDial func(ctx context.Context, user hosts.User, hostID string, port int) (net.Conn, error)
 	Hosts           *hosts.AccessResolver
 	HostManager     *hosts.Service
 	Dashboard       *dashboard.Service
@@ -972,7 +974,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// Keep the desktop path registered even in a reduced test/development
 	// server; the handler then returns an explicit unavailable response rather
 	// than a misleading 404 for a valid V8 contract route.
-	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop}))
+	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop, Direct: s.services.DirectDesktopDial}))
 	// The VM console is a separate serial channel from desktop sessions. It is
 	// authorized against the VM record itself so Host workspace unlinking does
 	// not change instance ownership.

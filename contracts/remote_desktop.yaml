@@ -106,6 +106,8 @@ schema:
     fields:
       provider: string
       confirm: boolean
+      password: string?
+      desktop: string?
   V8DesktopProvisionResult:
     fields:
       success: boolean

@@ -14,6 +14,10 @@ declare module "@novnc/novnc" {
     qualityLevel: number;
     compressionLevel: number;
     desktopName: string;
+    focusOnClick: boolean;
+    clipboardPasteFrom(text: string): void;
+    sendKey(keysym: number, code: string | null, down?: boolean): void;
+    focus(): void;
     disconnect(): void;
     sendCtrlAltDel(): void;
     sendCredentials(credentials: RFBCredentials): void;

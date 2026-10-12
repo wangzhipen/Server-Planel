@@ -24,6 +24,70 @@ type RemoteDesktopService struct {
 	}
 	desktop   *Desktop
 	transport interface{ Online(string) bool }
+	direct    DirectDesktop
+}
+
+// DirectDesktop serves VNC on Direct SSH hosts: capability probing over SSH,
+// and an optional one-shot provisioning of a localhost-only VNC server.
+type DirectDesktop interface {
+	Probe(context.Context, hosts.User, string) (Capability, error)
+	Provision(context.Context, hosts.User, string, DirectProvisionRequest) error
+	ProvisionStatus(string) (state, message string)
+}
+
+type DirectProvisionRequest struct {
+	Password string
+	// Desktop is "light" (terminal session, base repositories only) or
+	// "xfce" (full Xfce desktop; may need EPEL on RHEL-family hosts).
+	Desktop string
+}
+
+var ErrProvisionPassword = errors.New("a VNC password of 6-8 characters is required")
+
+// SetDirectDesktop enables remote desktop on Direct SSH hosts.
+func (s *RemoteDesktopService) SetDirectDesktop(direct DirectDesktop) {
+	if s != nil {
+		s.direct = direct
+	}
+}
+
+func (s *RemoteDesktopService) directStatus(ctx context.Context, user hosts.User, host hosts.Host) RemoteDesktopStatus {
+	status := RemoteDesktopStatus{HostID: host.ID, Transport: "direct", RelayOnline: true, RecommendedProtocol: ProtocolVNC, Target: DesktopTarget{Mode: TargetLocal, Host: "127.0.0.1", Port: 5901}, State: "offline", UpdatedAt: time.Now().UTC()}
+	status.Revision = status.UpdatedAt.UnixNano()
+	if state, message := s.direct.ProvisionStatus(host.ID); state == "running" {
+		status.State, status.ReasonCode, status.Reason = "provisioning", "VNC_PROVISIONING", message
+		return status
+	} else if state == "failed" {
+		status.Reason = message
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	capability, err := s.direct.Probe(probeCtx, user, host.ID)
+	if err != nil {
+		status.RelayOnline = false
+		status.ReasonCode, status.Reason = ReasonTargetUnreachable, "无法通过 SSH 连接主机"
+		return status
+	}
+	status.VNC = capability.Protocols[ProtocolVNC]
+	if status.VNC.Port > 0 {
+		status.Target.Port = status.VNC.Port
+	}
+	switch {
+	case status.VNC.Listener:
+		status.DesktopReady, status.State, status.ReasonCode = true, "ready", ReasonDesktopReady
+		status.Reason = "VNC 服务已就绪（经 SSH 隧道连接）"
+	case status.VNC.Installed:
+		status.ReasonCode = ReasonVNCServiceStopped
+		if status.Reason == "" {
+			status.Reason = "已安装 VNC，但没有在 5900/5901 端口监听"
+		}
+	default:
+		status.ReasonCode = ReasonVNCNotInstalled
+		if status.Reason == "" {
+			status.Reason = "主机尚未安装 VNC 服务，可一键安装"
+		}
+	}
+	return status
 }
 
 func NewRemoteDesktopService(authorizer interface {
@@ -64,6 +128,9 @@ func (s *RemoteDesktopService) Status(ctx context.Context, user hosts.User, host
 	host, err := s.hosts.AuthorizeHost(user, hostID)
 	if err != nil {
 		return RemoteDesktopStatus{}, err
+	}
+	if s.direct != nil && !strings.EqualFold(host.ConnectionMode, "agent") {
+		return s.directStatus(ctx, user, host), nil
 	}
 	if target.Mode == "" {
 		target.Mode = TargetLocal
@@ -264,6 +331,24 @@ func (s *RemoteDesktopService) ConnectAsWithTarget(ctx context.Context, user hos
 	if target.Mode != "" && target.Mode != TargetLocal && target.Mode != TargetLAN {
 		return Session{}, ErrInvalidTarget
 	}
+	if s.direct != nil && !strings.EqualFold(host.ConnectionMode, "agent") {
+		if target.Mode == TargetLAN {
+			return Session{}, ErrInvalidTarget
+		}
+		capability, probeErr := s.direct.Probe(ctx, user, hostID)
+		if probeErr != nil {
+			return Session{}, ErrUnavailable
+		}
+		item := capability.Protocols[ProtocolVNC]
+		if !item.Listener {
+			return Session{}, ErrUnsupportedProtocol
+		}
+		session, openErr := s.desktop.OpenWithTarget(ctx, user, hostID, ProtocolVNC, capability, credential, DesktopTarget{Mode: TargetLocal, Port: item.Port})
+		if openErr != nil {
+			return Session{}, openErr
+		}
+		return s.desktop.markDirect(session.ID), nil
+	}
 	// Reject an unsafe LAN destination before checking liveness so callers get
 	// a deterministic 400 instead of an offline transport error.
 	if target.Mode == TargetLAN {
@@ -427,6 +512,11 @@ func (s *RemoteDesktopService) Provision(ctx context.Context, user hosts.User, h
 	if !confirm {
 		return ProvisionResult{State: "confirmation_required", Message: "desktop provisioning requires confirm=true"}, ErrProvisionUnavailable
 	}
+	if s.direct != nil {
+		if host, err := s.hosts.AuthorizeHost(user, hostID); err == nil && !strings.EqualFold(host.ConnectionMode, "agent") {
+			return ProvisionResult{State: "use_direct_provision", Message: "Direct SSH hosts are provisioned with ProvisionDirect"}, ErrProvisionUnavailable
+		}
+	}
 	if provider != ProtocolAuto && provider != ProtocolRDP && provider != ProtocolVNC {
 		return ProvisionResult{State: "unsupported_provider"}, ErrInvalidProtocol
 	}
@@ -444,4 +534,26 @@ func (s *RemoteDesktopService) Provision(ctx context.Context, user hosts.User, h
 		return ProvisionResult{State: "rdp_service_required", Message: "enable an OS-supported RDP service before connecting"}, ErrProvisionUnavailable
 	}
 	return ProvisionResult{State: "vnc_server_required", Message: "install and configure a localhost VNC server, then refresh capabilities"}, ErrProvisionUnavailable
+}
+
+// ProvisionDirect installs and starts a localhost-only VNC server on a Direct
+// SSH host. It runs asynchronously; Status reports progress.
+func (s *RemoteDesktopService) ProvisionDirect(ctx context.Context, user hosts.User, hostID string, request DirectProvisionRequest) (ProvisionResult, error) {
+	if s == nil || s.direct == nil || s.hosts == nil {
+		return ProvisionResult{State: "unsupported"}, ErrProvisionUnavailable
+	}
+	host, err := s.hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return ProvisionResult{}, err
+	}
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		return ProvisionResult{State: "agent_host", Message: "Agent hosts run unprivileged; install a VNC server on the host itself"}, ErrProvisionUnavailable
+	}
+	if length := len(request.Password); length < 6 || length > 8 {
+		return ProvisionResult{State: "password_required", Message: ErrProvisionPassword.Error()}, ErrProvisionPassword
+	}
+	if err := s.direct.Provision(ctx, user, hostID, request); err != nil {
+		return ProvisionResult{State: "failed", Message: err.Error()}, err
+	}
+	return ProvisionResult{State: "started", Message: "VNC installation started"}, nil
 }

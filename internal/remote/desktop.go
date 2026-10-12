@@ -88,6 +88,8 @@ type Session struct {
 	Provider      string          `json:"provider,omitempty"`
 	Status        string          `json:"status"`
 	WebSocketPath string          `json:"websocketPath"`
+	// Transport is "direct" for an SSH-tunnelled session, else the Agent.
+	Transport string `json:"transport,omitempty"`
 	Target        string          `json:"-"`
 	TargetSpec    DesktopTarget   `json:"-"`
 	Width         int             `json:"width,omitempty"`
@@ -352,4 +354,13 @@ func targetFor(protocol DesktopProtocol, cap Capability) string {
 		}
 	}
 	return fmt.Sprintf("127.0.0.1:%d", port)
+}
+
+func (d *Desktop) markDirect(id string) Session {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	session := d.sessions[id]
+	session.Transport = "direct"
+	d.sessions[id] = session
+	return session
 }

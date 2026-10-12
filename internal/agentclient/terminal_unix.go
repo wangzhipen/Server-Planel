@@ -42,7 +42,8 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, command, args...)
-	cmd.Env = append(os.Environ(), "LANG=C.UTF-8", "LC_ALL=C.UTF-8")
+	locale := utf8Locale()
+	cmd.Env = append(os.Environ(), "LANG="+locale, "LC_ALL="+locale)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	if err = cmd.Start(); err != nil {
@@ -60,4 +61,22 @@ func (t *unixTerminal) Close() error                    { return t.pty.Close() }
 func (t *unixTerminal) Wait() error                     { return t.command.Wait() }
 func (t *unixTerminal) Resize(cols, rows int) error {
 	return unix.IoctlSetWinsize(int(t.pty.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Col: uint16(cols), Row: uint16(rows)})
+}
+
+// utf8Locale picks a UTF-8 locale the host actually has: C.UTF-8 is missing
+// on older distributions (CentOS 7), where en_US.UTF-8 is the usual one.
+func utf8Locale() string {
+	for _, candidate := range []struct{ name, path string }{
+		{"C.UTF-8", "/usr/lib/locale/C.UTF-8"},
+		{"C.UTF-8", "/usr/lib/locale/C.utf8"},
+		{"en_US.UTF-8", "/usr/lib/locale/en_US.utf8"},
+	} {
+		if _, err := os.Stat(candidate.path); err == nil {
+			return candidate.name
+		}
+	}
+	if _, err := os.Stat("/usr/lib/locale/locale-archive"); err == nil {
+		return "en_US.UTF-8"
+	}
+	return "C.UTF-8"
 }
