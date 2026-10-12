@@ -1,0 +1,250 @@
+version: v8
+name: account
+routes:
+  - name: account.profile
+    method: GET
+    path: /api/v8/account
+    response: V8AccountProfile
+    permission: authenticated
+  - name: account.update
+    method: PUT
+    path: /api/v8/account
+    request: V8AccountUpdate
+    response: V8AccountProfile
+    permission: authenticated
+  - name: account.password
+    method: PUT
+    path: /api/v8/account/password
+    request: V8AccountPassword
+    response: V8Result
+    permission: authenticated
+  - name: account.mfa.setup
+    method: POST
+    path: /api/v8/account/mfa/setup
+    response: V8MFASetup
+    permission: authenticated
+  - name: account.mfa.enable
+    method: POST
+    path: /api/v8/account/mfa/enable
+    request: V8MFACode
+    response: V8Result
+    permission: authenticated
+  - name: account.mfa.disable
+    method: POST
+    path: /api/v8/account/mfa/disable
+    request: V8MFADisable
+    response: V8Result
+    permission: authenticated
+  - name: account.sessions
+    method: GET
+    path: /api/v8/account/sessions
+    response: V8SessionList
+    permission: authenticated
+  - name: account.sessions.revoke
+    method: DELETE
+    path: /api/v8/account/sessions
+    response: V8RevokeResult
+    permission: authenticated
+  - name: account.session.revoke
+    method: DELETE
+    path: /api/v8/account/sessions/{sessionId}
+    response: V8RevokeResult
+    permission: authenticated
+  - name: users.batch
+    method: POST
+    path: /api/v8/users/batch
+    request: V8UserBatch
+    response: V8UserBatchResult
+    permission: admin
+  - name: users.profile
+    method: PUT
+    path: /api/v8/users/{userId}/profile
+    request: V8UserProfileInput
+    response: V8Result
+    permission: admin
+  - name: users.unlock
+    method: POST
+    path: /api/v8/users/{userId}/unlock
+    response: V8Result
+    permission: admin
+  - name: users.mfa.reset
+    method: POST
+    path: /api/v8/users/{userId}/mfa/reset
+    response: V8Result
+    permission: admin
+  - name: users.sessions
+    method: GET
+    path: /api/v8/users/{userId}/sessions
+    response: V8SessionList
+    permission: admin
+  - name: users.sessions.revoke
+    method: DELETE
+    path: /api/v8/users/{userId}/sessions
+    response: V8RevokeResult
+    permission: admin
+  - name: users.session.revoke
+    method: DELETE
+    path: /api/v8/users/{userId}/sessions/{sessionId}
+    response: V8RevokeResult
+    permission: admin
+  - name: users.logins
+    method: GET
+    path: /api/v8/users/{userId}/logins
+    response: V8LoginHistory
+    permission: admin
+  - name: users.groups
+    method: GET
+    path: /api/v8/users/{userId}/host-groups
+    response: V8UserGroups
+    permission: admin
+  - name: users.groups.set
+    method: PUT
+    path: /api/v8/users/{userId}/host-groups
+    request: V8UserGroupsInput
+    response: V8Result
+    permission: admin
+  - name: hostgroups.list
+    method: GET
+    path: /api/v8/host-groups
+    response: V8HostGroupList
+    permission: authenticated
+  - name: hostgroups.create
+    method: POST
+    path: /api/v8/host-groups
+    request: V8HostGroupInput
+    response: V8HostGroupResult
+    permission: admin
+  - name: hostgroups.update
+    method: PUT
+    path: /api/v8/host-groups/{groupId}
+    request: V8HostGroupInput
+    response: V8HostGroupResult
+    permission: admin
+  - name: hostgroups.delete
+    method: DELETE
+    path: /api/v8/host-groups/{groupId}
+    response: V8Result
+    permission: admin
+  - name: hosttags.create
+    method: POST
+    path: /api/v8/host-tags
+    request: V8HostTagInput
+    response: V8HostTagResult
+    permission: admin
+  - name: hosttags.delete
+    method: DELETE
+    path: /api/v8/host-tags/{tagId}
+    response: V8Result
+    permission: admin
+  - name: hostmeta.set
+    method: PUT
+    path: /api/v8/hosts/{hostId}/meta
+    request: V8HostMetaInput
+    response: V8HostMetaResult
+    permission: admin
+  - name: settings.security
+    method: GET
+    path: /api/v8/settings/security
+    response: V8SecuritySettings
+    permission: admin
+  - name: settings.security.update
+    method: PUT
+    path: /api/v8/settings/security
+    request: V8SecuritySettingsInput
+    response: V8SecuritySettings
+    permission: admin
+schema:
+  V8AccountProfile:
+    fields:
+      success: boolean
+      profile: object
+      policy: object
+  V8AccountUpdate:
+    fields:
+      displayName: string?
+      email: string?
+  V8AccountPassword:
+    fields:
+      currentPassword: string
+      newPassword: string
+  V8MFASetup:
+    fields:
+      success: boolean
+      secret: string
+      otpauthUrl: string
+  V8MFACode:
+    fields:
+      code: string
+  V8MFADisable:
+    fields:
+      password: string
+  V8SessionList:
+    fields:
+      success: boolean
+      sessions: object[]
+  V8RevokeResult:
+    fields:
+      success: boolean
+      revoked: integer
+  V8UserBatch:
+    fields:
+      action: string
+      userIds: string[]
+  V8UserBatchResult:
+    fields:
+      success: boolean
+      results: object[]
+  V8UserProfileInput:
+    fields:
+      displayName: string?
+      email: string?
+      note: string?
+  V8LoginHistory:
+    fields:
+      success: boolean
+      events: object[]
+  V8UserGroups:
+    fields:
+      success: boolean
+      groupIds: string[]
+  V8UserGroupsInput:
+    fields:
+      groupIds: string[]
+  V8HostGroupList:
+    fields:
+      success: boolean
+      groups: object[]
+      tags: object[]
+      hosts: object[]
+  V8HostGroupInput:
+    fields:
+      name: string
+      description: string?
+  V8HostGroupResult:
+    fields:
+      success: boolean
+      group: object
+  V8HostTagInput:
+    fields:
+      name: string
+      color: string?
+  V8HostTagResult:
+    fields:
+      success: boolean
+      tag: object
+  V8HostMetaInput:
+    fields:
+      groupId: string?
+      tagIds: string[]
+  V8HostMetaResult:
+    fields:
+      success: boolean
+      meta: object
+  V8SecuritySettings:
+    fields:
+      success: boolean
+      policy: object
+      clientAddress: string
+  V8SecuritySettingsInput:
+    fields:
+      policy: object

@@ -1,0 +1,550 @@
+package notification
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/smtp"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// External notification channels: DingTalk / WeCom / Feishu group robots,
+// e-mail over SMTP, and a generic HTTP(S) webhook. Configured by admins;
+// secrets (robot URLs carry their token) are sealed at rest.
+
+const channelsKey = "notify.channels"
+
+// Event kinds a channel can subscribe to.
+const (
+	EventTaskFailed    = "task.failed"
+	EventTaskSucceeded = "task.success"
+	EventAlertFiring   = "alert.firing"
+	EventAlertResolved = "alert.resolved"
+	EventSecurity      = "security"
+)
+
+// EventKinds lists every subscribable kind, in display order.
+var EventKinds = []string{EventTaskFailed, EventTaskSucceeded, EventAlertFiring, EventAlertResolved, EventSecurity}
+
+// Channel is one destination. URL, Secret and SMTPPassword are sealed when
+// stored and never returned to the browser.
+type Channel struct {
+	ID           string   `json:"id"`
+	Type         string   `json:"type"`
+	Name         string   `json:"name"`
+	Enabled      bool     `json:"enabled"`
+	Events       []string `json:"events"`
+	URL          string   `json:"url,omitempty"`
+	Secret       string   `json:"secret,omitempty"`
+	SMTPHost     string   `json:"smtpHost,omitempty"`
+	SMTPPort     int      `json:"smtpPort,omitempty"`
+	SMTPUser     string   `json:"smtpUser,omitempty"`
+	SMTPPassword string   `json:"smtpPassword,omitempty"`
+	SMTPSecurity string   `json:"smtpSecurity,omitempty"`
+	From         string   `json:"from,omitempty"`
+	To           []string `json:"to,omitempty"`
+	LastStatus   string   `json:"lastStatus,omitempty"`
+	LastError    string   `json:"lastError,omitempty"`
+	LastAt       string   `json:"lastAt,omitempty"`
+}
+
+// PublicChannel is the browser view: secrets replaced by presence flags.
+type PublicChannel struct {
+	Channel
+	URLHint         string `json:"urlHint,omitempty"`
+	HasURL          bool   `json:"hasUrl"`
+	HasSecret       bool   `json:"hasSecret"`
+	HasSMTPPassword bool   `json:"hasSmtpPassword"`
+}
+
+// Message is one notification.
+type Message struct {
+	Kind  string
+	Title string
+	Text  string
+	Level string
+}
+
+// Sealer protects channel secrets at rest.
+type Sealer struct {
+	Seal func(string) (string, error)
+	Open func(string) (string, error)
+}
+
+// Channels stores and dispatches external notifications.
+type Channels struct {
+	Store  SettingStore
+	Sealer Sealer
+	Client *http.Client
+	mu     sync.Mutex
+	slots  chan struct{}
+}
+
+func NewChannels(store SettingStore, sealer Sealer) *Channels {
+	return &Channels{Store: store, Sealer: sealer, slots: make(chan struct{}, 8)}
+}
+
+var errChannels = errors.New("notification channels unavailable")
+
+func (c *Channels) seal(value string) (string, error) {
+	if value == "" {
+		return "", nil
+	}
+	if c.Sealer.Seal == nil {
+		return "", errors.New("secret encryption is unavailable")
+	}
+	sealed, err := c.Sealer.Seal(value)
+	return "sealed:" + sealed, err
+}
+
+func (c *Channels) open(value string) string {
+	if !strings.HasPrefix(value, "sealed:") || c.Sealer.Open == nil {
+		return ""
+	}
+	plain, err := c.Sealer.Open(strings.TrimPrefix(value, "sealed:"))
+	if err != nil {
+		return ""
+	}
+	return plain
+}
+
+func (c *Channels) load(ctx context.Context) ([]Channel, error) {
+	if c == nil || c.Store == nil {
+		return nil, errChannels
+	}
+	raw, ok, err := c.Store.Get(ctx, channelsKey)
+	if err != nil || !ok || raw == "" {
+		return []Channel{}, err
+	}
+	items := []Channel{}
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, fmt.Errorf("%w: stored channels are unreadable", ErrInvalid)
+	}
+	return items, nil
+}
+
+func (c *Channels) save(ctx context.Context, items []Channel) error {
+	raw, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return c.Store.SetMany(ctx, map[string]string{channelsKey: string(raw)})
+}
+
+// List returns the channels without secrets.
+func (c *Channels) List(ctx context.Context) ([]PublicChannel, error) {
+	items, err := c.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PublicChannel, 0, len(items))
+	for _, item := range items {
+		public := PublicChannel{Channel: item, HasURL: item.URL != "", HasSecret: item.Secret != "", HasSMTPPassword: item.SMTPPassword != ""}
+		if plain := c.open(item.URL); plain != "" {
+			if parsed, err := url.Parse(plain); err == nil {
+				public.URLHint = parsed.Scheme + "://" + parsed.Host + parsed.EscapedPath()
+				if len(public.URLHint) > 60 {
+					public.URLHint = public.URLHint[:60] + "…"
+				}
+			}
+		}
+		public.URL, public.Secret, public.SMTPPassword = "", "", ""
+		out = append(out, public)
+	}
+	return out, nil
+}
+
+// Replace stores the full channel list. Empty secret fields keep the stored
+// value of the channel with the same id, so the browser never needs them.
+func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicChannel, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(incoming) > 20 {
+		return nil, fmt.Errorf("%w: at most 20 channels", ErrInvalid)
+	}
+	current, err := c.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	previous := map[string]Channel{}
+	for _, item := range current {
+		previous[item.ID] = item
+	}
+	next := make([]Channel, 0, len(incoming))
+	for _, item := range incoming {
+		old, known := previous[item.ID]
+		if !known || item.ID == "" {
+			item.ID = newChannelID()
+		}
+		item.Name = strings.TrimSpace(item.Name)
+		item.Type = strings.TrimSpace(item.Type)
+		events := []string{}
+		for _, kind := range item.Events {
+			for _, valid := range EventKinds {
+				if kind == valid {
+					events = append(events, kind)
+				}
+			}
+		}
+		item.Events = events
+		for _, field := range []struct {
+			value *string
+			old   string
+		}{{&item.URL, old.URL}, {&item.Secret, old.Secret}, {&item.SMTPPassword, old.SMTPPassword}} {
+			if strings.TrimSpace(*field.value) == "" {
+				*field.value = field.old
+				continue
+			}
+			sealed, err := c.seal(strings.TrimSpace(*field.value))
+			if err != nil {
+				return nil, err
+			}
+			*field.value = sealed
+		}
+		item.LastStatus, item.LastError, item.LastAt = old.LastStatus, old.LastError, old.LastAt
+		if err := c.validate(item); err != nil {
+			return nil, err
+		}
+		next = append(next, item)
+	}
+	if err := c.save(ctx, next); err != nil {
+		return nil, err
+	}
+	return c.List(ctx)
+}
+
+func newChannelID() string {
+	raw := make([]byte, 6)
+	_, _ = rand.Read(raw)
+	return "ch-" + hex.EncodeToString(raw)
+}
+
+func (c *Channels) validate(item Channel) error {
+	if item.Name == "" || len(item.Name) > 64 {
+		return fmt.Errorf("%w: channel name is required", ErrInvalid)
+	}
+	switch item.Type {
+	case "dingtalk", "wecom", "feishu", "webhook":
+		plain := c.open(item.URL)
+		if plain == "" {
+			return fmt.Errorf("%w: %s needs a URL", ErrInvalid, item.Name)
+		}
+		return validateChannelURL(item.Type, plain)
+	case "email":
+		if strings.TrimSpace(item.SMTPHost) == "" || item.SMTPPort <= 0 || item.SMTPPort > 65535 {
+			return fmt.Errorf("%w: %s needs an SMTP host and port", ErrInvalid, item.Name)
+		}
+		if _, err := mail.ParseAddress(item.From); err != nil {
+			return fmt.Errorf("%w: invalid sender address", ErrInvalid)
+		}
+		if len(item.To) == 0 || len(item.To) > 20 {
+			return fmt.Errorf("%w: 1 to 20 recipients", ErrInvalid)
+		}
+		for _, to := range item.To {
+			if _, err := mail.ParseAddress(to); err != nil {
+				return fmt.Errorf("%w: invalid recipient %q", ErrInvalid, to)
+			}
+		}
+		switch item.SMTPSecurity {
+		case "", "starttls", "tls", "none":
+		default:
+			return fmt.Errorf("%w: smtpSecurity must be starttls, tls or none", ErrInvalid)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: unknown channel type %q", ErrInvalid, item.Type)
+}
+
+func validateChannelURL(kind, raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || parsed.User != nil || len(raw) > 1024 {
+		return fmt.Errorf("%w: invalid URL", ErrInvalid)
+	}
+	want := map[string]string{"dingtalk": "oapi.dingtalk.com", "wecom": "qyapi.weixin.qq.com", "feishu": "open.feishu.cn"}[kind]
+	if want != "" {
+		if parsed.Scheme != "https" || !strings.EqualFold(parsed.Hostname(), want) {
+			return fmt.Errorf("%w: %s robot URLs must start with https://%s/", ErrInvalid, kind, want)
+		}
+		return nil
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return fmt.Errorf("%w: webhook URL must be http or https", ErrInvalid)
+	}
+	return nil
+}
+
+// safeDialer refuses link-local and unspecified targets (cloud metadata).
+func safeDialer() *net.Dialer {
+	return &net.Dialer{Timeout: 5 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip := net.ParseIP(host)
+		if ip == nil || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return errors.New("destination address is not allowed")
+		}
+		return nil
+	}}
+}
+
+func (c *Channels) httpClient() *http.Client {
+	if c.Client != nil {
+		return c.Client
+	}
+	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safeDialer().DialContext, TLSHandshakeTimeout: 5 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// Notify sends message to every enabled channel subscribed to its kind. It
+// returns immediately; delivery runs on a small bounded worker pool.
+func (c *Channels) Notify(message Message) {
+	if c == nil || c.Store == nil {
+		return
+	}
+	items, err := c.load(context.Background())
+	if err != nil {
+		return
+	}
+	for _, item := range items {
+		if !item.Enabled || !subscribed(item, message.Kind) {
+			continue
+		}
+		select {
+		case c.slots <- struct{}{}:
+			go func(item Channel) {
+				defer func() { <-c.slots }()
+				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+				defer cancel()
+				c.record(ctx, item.ID, c.send(ctx, item, message))
+			}(item)
+		default:
+		}
+	}
+}
+
+func subscribed(item Channel, kind string) bool {
+	for _, event := range item.Events {
+		if event == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// Test sends a test message to one channel synchronously.
+func (c *Channels) Test(ctx context.Context, id string) error {
+	items, err := c.load(ctx)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.ID == id {
+			err := c.send(ctx, item, Message{Kind: "test", Title: "Server Panel 通知测试", Text: "这是一条测试消息，说明通知渠道配置正确。\nThis is a test message from Server Panel.", Level: "info"})
+			c.record(ctx, id, err)
+			return err
+		}
+	}
+	return fmt.Errorf("%w: channel not found", ErrInvalid)
+}
+
+func (c *Channels) record(ctx context.Context, id string, sendErr error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	items, err := c.load(ctx)
+	if err != nil {
+		return
+	}
+	for i := range items {
+		if items[i].ID == id {
+			items[i].LastAt = time.Now().UTC().Format(time.RFC3339)
+			items[i].LastStatus, items[i].LastError = "success", ""
+			if sendErr != nil {
+				items[i].LastStatus, items[i].LastError = "failed", truncate(sendErr.Error(), 200)
+			}
+		}
+	}
+	_ = c.save(ctx, items)
+}
+
+func truncate(value string, limit int) string {
+	if len(value) <= limit {
+		return value
+	}
+	return value[:limit]
+}
+
+func levelMark(level string) string {
+	switch level {
+	case "critical", "error", "failed":
+		return "🔴"
+	case "warning":
+		return "🟠"
+	case "success", "resolved":
+		return "🟢"
+	}
+	return "🔵"
+}
+
+func (c *Channels) send(ctx context.Context, item Channel, message Message) error {
+	title := levelMark(message.Level) + " " + message.Title
+	switch item.Type {
+	case "dingtalk":
+		target := c.open(item.URL)
+		if secret := c.open(item.Secret); secret != "" {
+			stamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
+			mac := hmac.New(sha256.New, []byte(secret))
+			mac.Write([]byte(stamp + "\n" + secret))
+			target += "&timestamp=" + stamp + "&sign=" + url.QueryEscape(base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+		}
+		return c.postJSON(ctx, target, map[string]any{"msgtype": "markdown", "markdown": map[string]string{"title": message.Title, "text": "### " + title + "\n\n" + strings.ReplaceAll(message.Text, "\n", "\n\n")}}, "errcode")
+	case "wecom":
+		return c.postJSON(ctx, c.open(item.URL), map[string]any{"msgtype": "markdown", "markdown": map[string]string{"content": "**" + title + "**\n" + message.Text}}, "errcode")
+	case "feishu":
+		body := map[string]any{"msg_type": "text", "content": map[string]string{"text": title + "\n" + message.Text}}
+		if secret := c.open(item.Secret); secret != "" {
+			stamp := strconv.FormatInt(time.Now().Unix(), 10)
+			mac := hmac.New(sha256.New, []byte(stamp+"\n"+secret))
+			body["timestamp"], body["sign"] = stamp, base64.StdEncoding.EncodeToString(mac.Sum(nil))
+		}
+		return c.postJSON(ctx, c.open(item.URL), body, "code")
+	case "webhook":
+		return c.postJSON(ctx, c.open(item.URL), map[string]any{"kind": message.Kind, "title": message.Title, "text": message.Text, "level": message.Level, "sentAt": time.Now().UTC().Format(time.RFC3339)}, "")
+	case "email":
+		return c.sendMail(ctx, item, title, message.Text)
+	}
+	return fmt.Errorf("unknown channel type %q", item.Type)
+}
+
+// postJSON posts body and, when codeField is set, also requires the robot's
+// JSON reply to carry a zero error code.
+func (c *Channels) postJSON(ctx context.Context, target string, body any, codeField string) error {
+	if target == "" {
+		return errors.New("channel URL is not configured")
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
+	if err != nil {
+		return errors.New("invalid channel URL")
+	}
+	request.Header.Set("Content-Type", "application/json; charset=utf-8")
+	request.Header.Set("User-Agent", "ServerPanel-Notify")
+	response, err := c.httpClient().Do(request)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return fmt.Errorf("could not reach the receiver: %v", urlErr.Err)
+		}
+		return err
+	}
+	defer response.Body.Close()
+	reply, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("receiver returned HTTP %d", response.StatusCode)
+	}
+	if codeField == "" {
+		return nil
+	}
+	var decoded map[string]any
+	if json.Unmarshal(reply, &decoded) != nil {
+		return nil
+	}
+	if code, ok := decoded[codeField].(float64); ok && code != 0 {
+		detail, _ := decoded["errmsg"].(string)
+		if detail == "" {
+			detail, _ = decoded["msg"].(string)
+		}
+		return fmt.Errorf("receiver rejected the message (%v): %s", code, truncate(detail, 120))
+	}
+	return nil
+}
+
+func (c *Channels) sendMail(ctx context.Context, item Channel, subject, body string) error {
+	address := net.JoinHostPort(item.SMTPHost, strconv.Itoa(item.SMTPPort))
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(20 * time.Second)
+	}
+	dialer := safeDialer()
+	dialer.Deadline = deadline
+	var conn net.Conn
+	var err error
+	tlsConfig := &tls.Config{ServerName: item.SMTPHost, MinVersion: tls.VersionTLS12}
+	if item.SMTPSecurity == "tls" {
+		conn, err = tls.DialWithDialer(dialer, "tcp", address, tlsConfig)
+	} else {
+		conn, err = dialer.DialContext(ctx, "tcp", address)
+	}
+	if err != nil {
+		return fmt.Errorf("could not reach the SMTP server: %v", err)
+	}
+	_ = conn.SetDeadline(deadline)
+	client, err := smtp.NewClient(conn, item.SMTPHost)
+	if err != nil {
+		conn.Close()
+		return err
+	}
+	defer client.Close()
+	if item.SMTPSecurity == "" || item.SMTPSecurity == "starttls" {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			return errors.New("the SMTP server does not offer STARTTLS; choose TLS or none")
+		}
+		if err := client.StartTLS(tlsConfig); err != nil {
+			return err
+		}
+	}
+	if item.SMTPUser != "" {
+		if err := client.Auth(smtp.PlainAuth("", item.SMTPUser, c.open(item.SMTPPassword), item.SMTPHost)); err != nil {
+			return fmt.Errorf("SMTP authentication failed: %v", err)
+		}
+	}
+	from, _ := mail.ParseAddress(item.From)
+	if err := client.Mail(from.Address); err != nil {
+		return err
+	}
+	for _, to := range item.To {
+		parsed, _ := mail.ParseAddress(to)
+		if err := client.Rcpt(parsed.Address); err != nil {
+			return fmt.Errorf("recipient %s refused: %v", parsed.Address, err)
+		}
+	}
+	writer, err := client.Data()
+	if err != nil {
+		return err
+	}
+	headers := "From: " + from.String() + "\r\nTo: " + strings.Join(item.To, ", ") + "\r\nSubject: " + mime.BEncoding.Encode("utf-8", subject) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\n\r\n"
+	encoded := base64.StdEncoding.EncodeToString([]byte(body))
+	var wrapped strings.Builder
+	for len(encoded) > 76 {
+		wrapped.WriteString(encoded[:76] + "\r\n")
+		encoded = encoded[76:]
+	}
+	wrapped.WriteString(encoded + "\r\n")
+	if _, err := writer.Write([]byte(headers + wrapped.String())); err != nil {
+		return err
+	}
+	if err := writer.Close(); err != nil {
+		return err
+	}
+	return client.Quit()
+}

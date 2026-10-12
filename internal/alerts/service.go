@@ -29,6 +29,16 @@ type Service struct {
 	Store      Repository
 	Now        func() time.Time
 	Prometheus *monitoring.PrometheusClient
+	// OnTransition is told when an alert starts firing or a firing alert
+	// resolves (pending alerts that clear are not reported).
+	OnTransition func(Instance, State)
+}
+
+func (s *Service) transition(item Instance, state State) {
+	if s.OnTransition != nil {
+		item.State = state
+		go s.OnTransition(item, state)
+	}
 }
 
 func NewService(hostReader HostReader, store Repository) *Service {
@@ -308,6 +318,9 @@ func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, 
 		if err != nil {
 			return err
 		}
+		if state == Firing {
+			s.transition(created, Firing)
+		}
 		return s.Store.AppendEvent(ctx, Event{InstanceID: created.ID, Type: state, Message: lifecycleMessage(state, rule.Name), OccurredAt: now, CreatedAt: now})
 	}
 	active.LastObservedAt, active.CurrentValue = now, value
@@ -322,6 +335,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, 
 			if err != nil {
 				return err
 			}
+			s.transition(updated, Firing)
 			return s.Store.AppendEvent(ctx, Event{InstanceID: updated.ID, Type: Firing, Message: lifecycleMessage(Firing, rule.Name), OccurredAt: now, CreatedAt: now})
 		}
 		_, err := s.Store.UpdateInstance(ctx, active)
@@ -345,6 +359,7 @@ func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, 
 			if err != nil {
 				return err
 			}
+			s.transition(updated, Resolved)
 			return s.Store.AppendEvent(ctx, Event{InstanceID: updated.ID, Type: Resolved, Message: updated.ResolvedReason, OccurredAt: now, CreatedAt: now})
 		}
 		_, err := s.Store.UpdateInstance(ctx, active)

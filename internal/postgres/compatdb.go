@@ -191,6 +191,8 @@ var booleanColumns = map[string]struct{}{
 	"official":                {},
 	"optional":                {},
 	"password_reset_required": {},
+	"must_change_password":    {},
+	"totp_enabled":            {},
 	"read_only":               {},
 	"reasoning":               {},
 	"rollback_available":      {},

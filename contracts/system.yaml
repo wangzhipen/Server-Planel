@@ -1,0 +1,103 @@
+version: v8
+name: system
+routes:
+  - name: settings.system
+    method: GET
+    path: /api/v8/settings/system
+    response: V8SystemSettings
+    permission: admin
+  - name: settings.system.update
+    method: PUT
+    path: /api/v8/settings/system
+    request: V8SystemSettingsInput
+    response: V8SystemSettings
+    permission: admin
+  - name: settings.system.update-check
+    method: POST
+    path: /api/v8/settings/system/update-check
+    response: V8UpdateCheck
+    permission: admin
+  - name: settings.ai
+    method: GET
+    path: /api/v8/settings/ai
+    response: V8AISettings
+    permission: authenticated
+  - name: settings.ai.update
+    method: PUT
+    path: /api/v8/settings/ai
+    request: V8AISettingsInput
+    response: V8AISettings
+    permission: admin
+  - name: settings.export
+    method: GET
+    path: /api/v8/settings/export
+    response: V8SettingsExport
+    permission: admin
+  - name: settings.import
+    method: POST
+    path: /api/v8/settings/import
+    request: V8SettingsImport
+    response: V8SettingsImportResult
+    permission: admin
+  - name: notifications.channels
+    method: GET
+    path: /api/v8/notifications/channels
+    response: V8NotifyChannels
+    permission: admin
+  - name: notifications.channels.update
+    method: PUT
+    path: /api/v8/notifications/channels
+    request: V8NotifyChannelsInput
+    response: V8NotifyChannels
+    permission: admin
+  - name: notifications.channels.test
+    method: POST
+    path: /api/v8/notifications/channels/test
+    request: V8NotifyChannelTest
+    response: V8Result
+    permission: admin
+schema:
+  V8SystemSettings:
+    fields:
+      success: boolean
+      system: object
+      runtime: object
+  V8SystemSettingsInput:
+    fields:
+      system: object
+  V8UpdateCheck:
+    fields:
+      success: boolean
+      result: object
+  V8AISettings:
+    fields:
+      success: boolean
+      ai: object
+      usage: object[]
+  V8AISettingsInput:
+    fields:
+      ai: object
+  V8SettingsExport:
+    fields:
+      success: boolean
+      document: object
+  V8SettingsImport:
+    fields:
+      document: object
+      includeSecurity: boolean?
+      dryRun: boolean?
+  V8SettingsImportResult:
+    fields:
+      success: boolean
+      applied: string[]
+  V8NotifyChannels:
+    fields:
+      success: boolean
+      channels: object[]
+      events: string[]
+  V8NotifyChannelsInput:
+    fields:
+      channels: object[]
+  V8NotifyChannelTest:
+    fields:
+      channelId: string

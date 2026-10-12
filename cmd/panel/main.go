@@ -45,11 +45,11 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/market"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
-	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
@@ -99,6 +99,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("configure credential resolver: %v", err)
 	}
+	// MFA secrets are sealed with the same key as host credentials.
+	auth.SetSecretBox(auth.SecretBox{Seal: credentialResolver.EncryptSecret, Open: credentialResolver.DecryptSecret})
 	authService := auth.NewService(auth.NewPostgresStore(database), 2*time.Hour)
 	go func() {
 		// Expired sessions cannot authenticate; purge them hourly so the table

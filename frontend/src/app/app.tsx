@@ -1,3 +1,4 @@
+import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -281,7 +282,9 @@ function AppFrame() {
       homeLabel={t("nav.dashboard.label")}
       onHome={() => window.location.assign(appPath("/"))}
     >
-      <AppContent />
+      <AccountGate>
+        <AppContent />
+      </AccountGate>
     </AppErrorBoundary>
   );
 }

@@ -47,6 +47,10 @@ type Principal struct {
 	ID       string
 	Username string
 	Role     string
+	// Restricted is "password" or "mfa" while the account must first change
+	// its password or enable two-factor authentication; only the account
+	// routes are admitted until then.
+	Restricted string
 }
 
 type Authenticator func(context.Context, *http.Request) (Principal, error)

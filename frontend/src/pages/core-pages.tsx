@@ -1,3 +1,6 @@
+import { AccountSection } from "@/pages/account-settings";
+import { SecuritySection } from "@/pages/security-settings";
+import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
   lazy,
@@ -359,6 +362,7 @@ function useV8Hosts(preferredHostId?: string) {
     hostReadyMessage,
     hostAvailabilityState: availabilityState,
     isAdmin,
+    session: session.data?.user as { username?: string; role?: string } | undefined,
     readinessMessage: (name: string) => {
       if (capabilities.loading) return t("core.loading");
       if (capabilities.error) return hostAvailabilityMessage(availabilityState, t, { isAdmin, capability: name, connectionMode }) || errorMessage(capabilities.error, t);
@@ -1819,10 +1823,10 @@ export function UsersPage() {
   );
 }
 
-export type SettingsSection = "general" | "appearance" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
+export type SettingsSection = "account" | "system" | "general" | "appearance" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
 export function SettingsPage({ section = "general" }: { section?: SettingsSection } = {}) {
-  const { t, language, setLanguage } = useI18n();
+  const { t, tx, language, setLanguage } = useI18n();
   const { toast } = useToast();
   const { mode, setMode } = useTheme();
   const settings = useV8Query(() => v8Api.getSettings(), []);
@@ -1835,7 +1839,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   );
   const agentContext = useV8Hosts();
   const isAdmin = agentContext.isAdmin;
-  const currentSection: SettingsSection = section === "advanced" && !isAdmin ? "general" : section;
+  const currentSection: SettingsSection = (section === "advanced" || section === "system") && !isAdmin ? "general" : section;
   const [value, setValue] = useState<JsonRecord>({});
   const [webhookEndpoint, setWebhookEndpoint] = useState("");
   const [webhookEnabled, setWebhookEnabled] = useState(false);
@@ -1990,13 +1994,14 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     );
   });
   const visibleFields = currentSection === "general"
-    ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
+    ? settingFields.filter((field) => ["defaultDir", "toastDuration", "terminalFontSize"].includes(field.key))
     : currentSection === "agent"
-      ? settingFields.filter((field) => ["terminalFontSize", "softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
+      ? settingFields.filter((field) => ["softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
       : currentSection === "runtime"
-        ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays"].includes(field.key))
+        ? settingFields.filter((field) => ["monitorInterval", "monitorSampleIntervalSeconds", "monitorRetentionDays", "monitorMaxConcurrency", "alertHistoryRetentionDays", "notificationHistoryRetentionDays", "auditHistoryRetentionDays"].includes(field.key))
         : [];
   const settingsSections: Array<{ key: SettingsSection; label: string }> = [
+    { key: "account", label: tx("我的账号", "My account") },
     { key: "general", label: t("settings.sections.general") },
     { key: "appearance", label: t("settings.sections.appearance") },
     { key: "members", label: t("settings.sections.members") },
@@ -2004,7 +2009,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "ai", label: t("settings.sections.ai") },
     { key: "notifications", label: t("settings.sections.notifications") },
     { key: "security", label: t("settings.sections.security") },
-    ...(isAdmin ? [{ key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
+    ...(isAdmin ? [{ key: "system" as const, label: tx("系统", "System") }, { key: "advanced" as const, label: t("settings.sections.advanced") }] : []),
     { key: "about", label: t("settings.sections.about") },
   ];
   const runtimeState = runtime.data ? compareRuntimeContract(runtime.data) : undefined;
@@ -2082,8 +2087,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t(`settings.sections.${currentSection}`)}
-        description={t(`settings.sectionDescriptions.${currentSection}`)}
+        title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : t(`settings.sections.${currentSection}`)}
+        description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
         actions={
           ["general", "runtime", "agent"].includes(currentSection) && <Button onClick={save} disabled={settings.loading || !settings.data}>
             <CheckCircle2 className="h-4 w-4" />
@@ -2098,7 +2103,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </a>
         ))}
       </nav>
-      {settings.error && <ErrorCard error={settings.error} />}
+      {settings.error && currentSection !== "account" && currentSection !== "security" && <ErrorCard error={settings.error} />}
+      {currentSection === "account" && <AccountSection />}
       {currentSection === "general" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.generalSettings")}</CardTitle>
@@ -2196,15 +2202,16 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
               {webhookError && <span className="ml-2">{webhookError}</span>}
             </p>}
           </div>}
+          {isAdmin && <ChannelsSection />}
         </CardContent>
       </Card>}
-      {currentSection === "security" && <Card>
+      {currentSection === "security" && (isAdmin ? <SecuritySection /> : <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.security")}</CardTitle>
-          <CardDescription>{t("settings.securityDescription")}</CardDescription>
+          <CardDescription>{tx("面板的密码策略和登录保护由管理员设置。你可以在「我的账号」中修改密码、开启两步验证和管理登录设备。", "Administrators set the password and sign-in policy. Change your password, enable two-factor authentication and manage devices under My account.")}</CardDescription>
         </CardHeader>
-        <CardContent className="text-sm text-muted-foreground">{t("settings.securityDescription")}</CardContent>
-      </Card>}
+        <CardContent><a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/settings/account")}>{tx("前往我的账号", "Open My account")}</a></CardContent>
+      </Card>)}
       {currentSection === "advanced" && isAdmin && <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.advanced")}</CardTitle>
@@ -2225,6 +2232,10 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <SettingsInfoItem label={t("settings.productName")} value="Server Panel V8" />
           <SettingsInfoItem label={t("settings.version")} value={runtime.data?.version || "—"} />
+          <SettingsInfoItem label={t("settings.commit")} value={(runtime.data?.commit || "—").slice(0, 12)} mono />
+          <SettingsInfoItem label={t("settings.runtimeStatus")} value={runtimeStatusLabel} />
+          <SettingsInfoItem label={tx("当前用户", "Signed in as")} value={`${agentContext.session?.username || "—"}`} />
+          <SettingsInfoItem label={tx("界面语言", "Language")} value={language === "en-US" ? "English" : tx("中文", "Chinese")} />
           <p className="text-sm text-muted-foreground sm:col-span-2">{t("settings.aboutTechnicalHint")}</p>
         </CardContent>
       </Card>}
@@ -2293,12 +2304,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
       </Card>
       <SettingsFieldsCard fields={visibleFields} value={value} onChange={setValue} />
       </>}
-      {currentSection === "ai" && <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.aiTitle")}</CardTitle>
-          <CardDescription>{t("settings.aiDescription")}</CardDescription>
-        </CardHeader>
-      </Card>}
+      {currentSection === "ai" && <AISection isAdmin={isAdmin} />}
+      {currentSection === "system" && isAdmin && <SystemSection />}
     </div>
   );
 }

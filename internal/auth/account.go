@@ -1,0 +1,736 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/mail"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Roles. "member" operates the hosts granted to it; "readonly" can only look.
+const (
+	RoleAdmin    = "admin"
+	RoleMember   = "member"
+	RoleReadOnly = "readonly"
+)
+
+func validRole(role string) bool {
+	return role == RoleAdmin || role == RoleMember || role == RoleReadOnly
+}
+
+// Profile is the self-service view of an account.
+type Profile struct {
+	ID                 string `json:"id"`
+	Username           string `json:"username"`
+	Role               string `json:"role"`
+	DisplayName        string `json:"displayName"`
+	Email              string `json:"email"`
+	MFAEnabled         bool   `json:"mfaEnabled"`
+	MustChangePassword bool   `json:"mustChangePassword"`
+	MFASetupRequired   bool   `json:"mfaSetupRequired"`
+	PasswordChangedAt  string `json:"passwordChangedAt,omitempty"`
+	PasswordExpiresAt  string `json:"passwordExpiresAt,omitempty"`
+	LastLoginAt        string `json:"lastLoginAt,omitempty"`
+}
+
+// SessionInfo describes one sign-in session without exposing its token.
+type SessionInfo struct {
+	ID         string `json:"id"`
+	ClientIP   string `json:"clientIp"`
+	UserAgent  string `json:"userAgent"`
+	CreatedAt  string `json:"createdAt"`
+	LastSeenAt string `json:"lastSeenAt,omitempty"`
+	ExpiresAt  string `json:"expiresAt"`
+	Current    bool   `json:"current"`
+}
+
+// LoginEvent is one sign-in or sign-out record from the audit log.
+type LoginEvent struct {
+	At       string `json:"at"`
+	Action   string `json:"action"`
+	Outcome  string `json:"outcome"`
+	ClientIP string `json:"clientIp,omitempty"`
+	Message  string `json:"message,omitempty"`
+}
+
+// UserProfileUpdate carries optional admin edits; nil means unchanged.
+type UserProfileUpdate struct {
+	DisplayName, Email, Note *string
+}
+
+type accountFlags struct {
+	MustChangePassword bool
+	PasswordChangedAt  time.Time
+	MFAEnabled         bool
+	SealedTOTP         string
+	LastLoginAt        time.Time
+	DisplayName, Email string
+	Username, Role     string
+}
+
+type sessionRow struct {
+	TokenHash, ClientIP, UserAgent string
+	CreatedAt, ExpiresAt, LastSeen time.Time
+}
+
+// accountStore is the optional durable extension used by the account,
+// lockout, MFA and session features. Stores without it fail closed.
+type accountStore interface {
+	loginState(ctx context.Context, username string) (id string, lockedUntil time.Time, found bool, err error)
+	recordLoginFailure(ctx context.Context, id string, max int, lock time.Duration) (bool, error)
+	clearLoginFailures(ctx context.Context, id string) error
+	accountFlags(ctx context.Context, id string) (accountFlags, error)
+	setMustChangePassword(ctx context.Context, id string, value bool) error
+	setPasswordChecked(ctx context.Context, id, password string, mustChange bool) error
+	updateProfile(ctx context.Context, id string, update UserProfileUpdate) error
+	setTOTP(ctx context.Context, id, sealed string, enabled bool) error
+	createSessionWithMeta(ctx context.Context, session Session, clientIP, userAgent string) error
+	listSessions(ctx context.Context, userID string) ([]sessionRow, error)
+	deleteSessions(ctx context.Context, userID string, tokenHashes []string, all bool, keep string) (int, error)
+	touchSession(ctx context.Context, tokenHash string, at time.Time) error
+	unlock(ctx context.Context, id string) error
+	loginHistory(ctx context.Context, id, username string, limit int) ([]LoginEvent, error)
+	userGroups(ctx context.Context, id string) ([]string, error)
+	setUserGroups(ctx context.Context, id string, groupIDs []string) error
+}
+
+type pendingMFA struct {
+	userID, clientIP, userAgent string
+	expires                     time.Time
+	attempts                    int
+}
+
+// SecretBox seals the TOTP secret at rest (the credential encryption key).
+type SecretBox struct {
+	Seal func(string) (string, error)
+	Open func(string) (string, error)
+}
+
+var secretBox SecretBox
+
+// SetSecretBox installs the at-rest sealing for MFA secrets.
+func SetSecretBox(box SecretBox) { secretBox = box }
+
+func seal(value string) (string, error) {
+	if secretBox.Seal == nil {
+		return "plain:" + value, nil
+	}
+	sealed, err := secretBox.Seal(value)
+	if err != nil {
+		return "", err
+	}
+	return "sealed:" + sealed, nil
+}
+
+func unseal(value string) (string, error) {
+	switch {
+	case value == "":
+		return "", nil
+	case strings.HasPrefix(value, "plain:"):
+		return strings.TrimPrefix(value, "plain:"), nil
+	case strings.HasPrefix(value, "sealed:"):
+		if secretBox.Open == nil {
+			return "", errors.New("MFA secret key is unavailable")
+		}
+		return secretBox.Open(strings.TrimPrefix(value, "sealed:"))
+	}
+	return "", errors.New("unknown MFA secret format")
+}
+
+func (s *Service) accounts() (accountStore, error) {
+	if s == nil {
+		return nil, ErrUnavailable
+	}
+	store, ok := s.store.(accountStore)
+	if !ok {
+		return nil, ErrUnavailable
+	}
+	return store, nil
+}
+
+// SessionID derives the public identifier of a session from its stored hash.
+func SessionID(tokenHash string) string {
+	sum := sha256.Sum256([]byte("session-id:" + tokenHash))
+	return hex.EncodeToString(sum[:8])
+}
+
+// TokenSessionID returns the public session id for a raw cookie token.
+func TokenSessionID(token string) string { return SessionID(tokenKey(token)) }
+
+// LoginInput is one sign-in attempt.
+type LoginInput struct {
+	Username, Password, ClientAddress, UserAgent string
+}
+
+// SignIn applies the address allowlist, lockout and MFA policy around the
+// password check. When MFA is enabled it returns ErrMFARequired together with
+// a short-lived pending token for CompleteMFA.
+func (s *Service) SignIn(ctx context.Context, input LoginInput) (Session, User, string, error) {
+	policy := s.Policy(ctx)
+	if !policy.AddressAllowed(input.ClientAddress) {
+		return Session{}, User{}, "", ErrAddressDenied
+	}
+	accounts, _ := s.accounts()
+	lockFor := time.Duration(policy.LockoutMinutes) * time.Minute
+	var knownID string
+	if accounts != nil {
+		id, lockedUntil, found, err := accounts.loginState(ctx, input.Username)
+		if err != nil {
+			return Session{}, User{}, "", err
+		}
+		if found {
+			knownID = id
+			if lockedUntil.After(s.now()) {
+				return Session{}, User{}, "", ErrLocked
+			}
+		}
+	}
+	user, err := s.store.Authenticate(ctx, input.Username, input.Password)
+	if err != nil {
+		if accounts != nil && knownID != "" && policy.MaxFailedLogins > 0 {
+			if locked, failErr := accounts.recordLoginFailure(ctx, knownID, policy.MaxFailedLogins, lockFor); failErr == nil && locked {
+				return Session{}, User{}, "", ErrLocked
+			}
+		}
+		return Session{}, User{}, "", ErrUnauthorized
+	}
+	if accounts != nil {
+		flags, err := accounts.accountFlags(ctx, user.ID)
+		if err != nil {
+			return Session{}, User{}, "", err
+		}
+		if flags.MFAEnabled {
+			token, err := s.newPending(pendingMFA{userID: user.ID, clientIP: input.ClientAddress, userAgent: input.UserAgent, expires: s.now().Add(5 * time.Minute)})
+			if err != nil {
+				return Session{}, User{}, "", err
+			}
+			return Session{}, user, token, ErrMFARequired
+		}
+		_ = accounts.clearLoginFailures(ctx, user.ID)
+	}
+	session, err := s.issueSession(ctx, user, policy, input.ClientAddress, input.UserAgent)
+	return session, user, "", err
+}
+
+// CompleteMFA finishes a sign-in that SignIn paused for a one-time code.
+func (s *Service) CompleteMFA(ctx context.Context, pendingToken, code, clientAddress string) (Session, User, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return Session{}, User{}, err
+	}
+	key := tokenKey(pendingToken)
+	s.pendingMu.Lock()
+	item, ok := s.pending[key]
+	if ok && (item.expires.Before(s.now()) || item.clientIP != clientAddress) {
+		delete(s.pending, key)
+		ok = false
+	}
+	s.pendingMu.Unlock()
+	if !ok {
+		return Session{}, User{}, ErrUnauthorized
+	}
+	flags, err := accounts.accountFlags(ctx, item.userID)
+	if err != nil {
+		return Session{}, User{}, ErrUnauthorized
+	}
+	secret, err := unseal(flags.SealedTOTP)
+	if err != nil || !verifyTOTP(secret, code, s.now()) {
+		policy := s.Policy(ctx)
+		s.pendingMu.Lock()
+		item.attempts++
+		if item.attempts >= 5 {
+			delete(s.pending, key)
+		} else {
+			s.pending[key] = item
+		}
+		s.pendingMu.Unlock()
+		if policy.MaxFailedLogins > 0 {
+			if locked, _ := accounts.recordLoginFailure(ctx, item.userID, policy.MaxFailedLogins, time.Duration(policy.LockoutMinutes)*time.Minute); locked {
+				s.dropPending(key)
+				return Session{}, User{}, ErrLocked
+			}
+		}
+		return Session{}, User{}, ErrInvalidCode
+	}
+	s.dropPending(key)
+	user, err := s.store.User(ctx, item.userID)
+	if err != nil || !user.Enabled {
+		return Session{}, User{}, ErrUnauthorized
+	}
+	_ = accounts.clearLoginFailures(ctx, user.ID)
+	session, err := s.issueSession(ctx, user, s.Policy(ctx), item.clientIP, item.userAgent)
+	return session, user, err
+}
+
+func (s *Service) newPending(item pendingMFA) (string, error) {
+	raw := make([]byte, 24)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	s.pendingMu.Lock()
+	defer s.pendingMu.Unlock()
+	if s.pending == nil {
+		s.pending = map[string]pendingMFA{}
+	}
+	for key, value := range s.pending {
+		if value.expires.Before(s.now()) {
+			delete(s.pending, key)
+		}
+	}
+	s.pending[tokenKey(token)] = item
+	return token, nil
+}
+
+func (s *Service) dropPending(key string) {
+	s.pendingMu.Lock()
+	delete(s.pending, key)
+	s.pendingMu.Unlock()
+}
+
+func (s *Service) issueSession(ctx context.Context, user User, policy Policy, clientIP, userAgent string) (Session, error) {
+	if manager, ok := s.store.(userManager); ok {
+		_ = manager.touchLogin(ctx, user.ID)
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return Session{}, err
+	}
+	session := Session{Token: base64.RawURLEncoding.EncodeToString(raw), UserID: user.ID, ExpiresAt: s.now().Add(policy.SessionTTL(s.ttl))}
+	persisted := session
+	persisted.Token = tokenKey(session.Token)
+	var err error
+	if accounts, accErr := s.accounts(); accErr == nil {
+		if len(userAgent) > 300 {
+			userAgent = userAgent[:300]
+		}
+		err = accounts.createSessionWithMeta(ctx, persisted, clientIP, userAgent)
+	} else {
+		err = s.store.CreateSession(ctx, persisted)
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+// decorate fills the policy-derived flags of an authenticated user.
+func (s *Service) decorate(ctx context.Context, user User) User {
+	accounts, err := s.accounts()
+	if err != nil {
+		return user
+	}
+	flags, err := accounts.accountFlags(ctx, user.ID)
+	if err != nil {
+		return user
+	}
+	policy := s.cachedPolicy(ctx)
+	user.MustChangePassword = flags.MustChangePassword || passwordExpired(policy, flags.PasswordChangedAt, s.now())
+	user.MFASetupRequired = policy.RequireMFAForAdmins && user.Role == RoleAdmin && !flags.MFAEnabled
+	return user
+}
+
+func passwordExpired(policy Policy, changed, now time.Time) bool {
+	return policy.PasswordExpiryDays > 0 && !changed.IsZero() && now.After(changed.Add(time.Duration(policy.PasswordExpiryDays)*24*time.Hour))
+}
+
+func (s *Service) cachedPolicy(ctx context.Context) Policy {
+	s.touchMu.Lock()
+	if s.policyCache != nil && s.now().Before(s.policyCachedAt.Add(10*time.Second)) {
+		policy := *s.policyCache
+		s.touchMu.Unlock()
+		return policy
+	}
+	s.touchMu.Unlock()
+	policy := s.Policy(ctx)
+	s.touchMu.Lock()
+	s.policyCache, s.policyCachedAt = &policy, s.now()
+	s.touchMu.Unlock()
+	return policy
+}
+
+// InvalidatePolicy drops the cached policy after a settings change.
+func (s *Service) InvalidatePolicy() {
+	s.touchMu.Lock()
+	s.policyCache = nil
+	s.touchMu.Unlock()
+}
+
+func (s *Service) touch(ctx context.Context, token string) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return
+	}
+	key := tokenKey(token)
+	now := s.now()
+	s.touchMu.Lock()
+	if s.touched == nil {
+		s.touched = map[string]time.Time{}
+	}
+	last, seen := s.touched[key]
+	if seen && now.Sub(last) < time.Minute {
+		s.touchMu.Unlock()
+		return
+	}
+	if len(s.touched) > 10000 {
+		s.touched = map[string]time.Time{}
+	}
+	s.touched[key] = now
+	s.touchMu.Unlock()
+	_ = accounts.touchSession(ctx, key, now)
+}
+
+// Profile returns the caller's own account view.
+func (s *Service) Profile(ctx context.Context, userID string) (Profile, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return Profile{}, err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return Profile{}, ErrUserNotFound
+	}
+	policy := s.Policy(ctx)
+	profile := Profile{ID: userID, Username: flags.Username, Role: flags.Role, DisplayName: flags.DisplayName, Email: flags.Email, MFAEnabled: flags.MFAEnabled}
+	profile.MustChangePassword = flags.MustChangePassword || passwordExpired(policy, flags.PasswordChangedAt, s.now())
+	profile.MFASetupRequired = policy.RequireMFAForAdmins && flags.Role == RoleAdmin && !flags.MFAEnabled
+	if !flags.PasswordChangedAt.IsZero() {
+		profile.PasswordChangedAt = flags.PasswordChangedAt.UTC().Format(time.RFC3339)
+		if policy.PasswordExpiryDays > 0 {
+			profile.PasswordExpiresAt = flags.PasswordChangedAt.Add(time.Duration(policy.PasswordExpiryDays) * 24 * time.Hour).UTC().Format(time.RFC3339)
+		}
+	}
+	if !flags.LastLoginAt.IsZero() {
+		profile.LastLoginAt = flags.LastLoginAt.UTC().Format(time.RFC3339)
+	}
+	return profile, nil
+}
+
+func cleanProfileField(value *string, limit int, email bool) (*string, error) {
+	if value == nil {
+		return nil, nil
+	}
+	clean := strings.TrimSpace(*value)
+	if len([]rune(clean)) > limit || strings.ContainsAny(clean, "\x00\r\n") {
+		return nil, fmt.Errorf("%w: field too long or contains control characters", ErrInvalidUserInput)
+	}
+	if email && clean != "" {
+		if address, err := mail.ParseAddress(clean); err != nil || address.Address != clean {
+			return nil, fmt.Errorf("%w: invalid email address", ErrInvalidUserInput)
+		}
+	}
+	return &clean, nil
+}
+
+// UpdateProfile changes profile fields; Note is only honoured for admins.
+func (s *Service) UpdateProfile(ctx context.Context, userID string, update UserProfileUpdate) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	if update.DisplayName, err = cleanProfileField(update.DisplayName, 64, false); err != nil {
+		return err
+	}
+	if update.Email, err = cleanProfileField(update.Email, 254, true); err != nil {
+		return err
+	}
+	if update.Note, err = cleanProfileField(update.Note, 500, false); err != nil {
+		return err
+	}
+	return accounts.updateProfile(ctx, userID, update)
+}
+
+// ChangeOwnPassword verifies the current password, applies the policy, stores
+// the new password and signs out every other session of the user.
+func (s *Service) ChangeOwnPassword(ctx context.Context, userID, currentToken, current, next string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+	if _, err := s.store.Authenticate(ctx, flags.Username, current); err != nil {
+		return ErrPasswordMismatch
+	}
+	if current == next {
+		return fmt.Errorf("%w: the new password must differ from the current one", ErrWeakPassword)
+	}
+	if err := s.Policy(ctx).CheckPassword(next); err != nil {
+		return err
+	}
+	if err := accounts.setPasswordChecked(ctx, userID, next, false); err != nil {
+		return err
+	}
+	_, err = accounts.deleteSessions(ctx, userID, nil, true, tokenKey(currentToken))
+	return err
+}
+
+// AdminSetPassword is the administrator reset: policy applies, every session
+// of the user ends, and mustChange forces a new password at next sign-in.
+func (s *Service) AdminSetPassword(ctx context.Context, userID, password string, mustChange bool) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return s.SetPassword(ctx, userID, password)
+	}
+	if err := s.Policy(ctx).CheckPassword(password); err != nil {
+		return err
+	}
+	if err := accounts.setPasswordChecked(ctx, userID, password, mustChange); err != nil {
+		return err
+	}
+	_, err = accounts.deleteSessions(ctx, userID, nil, true, "")
+	return err
+}
+
+// CreateUserWith creates a user honouring the password policy and profile.
+func (s *Service) CreateUserWith(ctx context.Context, username, password, role string, mustChange bool, update UserProfileUpdate) (ManagedUser, error) {
+	if err := s.Policy(ctx).CheckPassword(password); err != nil {
+		return ManagedUser{}, err
+	}
+	user, err := s.CreateUser(ctx, username, password, role)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	if accounts, accErr := s.accounts(); accErr == nil {
+		if mustChange {
+			if err := accounts.setMustChangePassword(ctx, user.ID, true); err != nil {
+				return user, err
+			}
+			user.MustChangePassword = true
+		}
+		if update.DisplayName != nil || update.Email != nil || update.Note != nil {
+			if err := s.UpdateProfile(ctx, user.ID, update); err != nil {
+				return user, err
+			}
+		}
+	}
+	return user, nil
+}
+
+// BeginMFASetup creates a new, not yet active TOTP secret for the user.
+func (s *Service) BeginMFASetup(ctx context.Context, userID string) (string, string, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return "", "", err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return "", "", ErrUserNotFound
+	}
+	if flags.MFAEnabled {
+		return "", "", fmt.Errorf("%w: two-factor authentication is already enabled", ErrInvalidUserInput)
+	}
+	secret, err := newTOTPSecret()
+	if err != nil {
+		return "", "", err
+	}
+	sealed, err := seal(secret)
+	if err != nil {
+		return "", "", err
+	}
+	if err := accounts.setTOTP(ctx, userID, sealed, false); err != nil {
+		return "", "", err
+	}
+	return secret, totpURL("Server Panel", flags.Username, secret), nil
+}
+
+// EnableMFA activates the pending secret after the user proves one code.
+func (s *Service) EnableMFA(ctx context.Context, userID, code string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+	secret, err := unseal(flags.SealedTOTP)
+	if err != nil || secret == "" {
+		return fmt.Errorf("%w: start the setup first", ErrInvalidUserInput)
+	}
+	if !verifyTOTP(secret, code, s.now()) {
+		return ErrInvalidCode
+	}
+	return accounts.setTOTP(ctx, userID, flags.SealedTOTP, true)
+}
+
+// DisableMFA turns two-factor off after re-checking the password.
+func (s *Service) DisableMFA(ctx context.Context, userID, password string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return ErrUserNotFound
+	}
+	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
+		return ErrPasswordMismatch
+	}
+	return accounts.setTOTP(ctx, userID, "", false)
+}
+
+// ResetMFA is the administrator recovery for a lost authenticator.
+func (s *Service) ResetMFA(ctx context.Context, userID string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	return accounts.setTOTP(ctx, userID, "", false)
+}
+
+// Unlock clears a temporary lockout.
+func (s *Service) Unlock(ctx context.Context, userID string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	return accounts.unlock(ctx, userID)
+}
+
+// Sessions lists the user's live sessions; currentToken marks the caller's.
+func (s *Service) Sessions(ctx context.Context, userID, currentToken string) ([]SessionInfo, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return nil, err
+	}
+	rows, err := accounts.listSessions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	current := ""
+	if currentToken != "" {
+		current = tokenKey(currentToken)
+	}
+	out := make([]SessionInfo, 0, len(rows))
+	for _, row := range rows {
+		if !row.ExpiresAt.After(s.now()) {
+			continue
+		}
+		info := SessionInfo{ID: SessionID(row.TokenHash), ClientIP: row.ClientIP, UserAgent: row.UserAgent, CreatedAt: row.CreatedAt.UTC().Format(time.RFC3339), ExpiresAt: row.ExpiresAt.UTC().Format(time.RFC3339), Current: row.TokenHash == current}
+		if !row.LastSeen.IsZero() {
+			info.LastSeenAt = row.LastSeen.UTC().Format(time.RFC3339)
+		}
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out, nil
+}
+
+// RevokeSession ends one session by public id; empty id ends all sessions of
+// the user except keepToken (when given).
+func (s *Service) RevokeSession(ctx context.Context, userID, sessionID, keepToken string) (int, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return 0, err
+	}
+	keep := ""
+	if keepToken != "" {
+		keep = tokenKey(keepToken)
+	}
+	if sessionID == "" {
+		return accounts.deleteSessions(ctx, userID, nil, true, keep)
+	}
+	rows, err := accounts.listSessions(ctx, userID)
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range rows {
+		if SessionID(row.TokenHash) == sessionID {
+			return accounts.deleteSessions(ctx, userID, []string{row.TokenHash}, false, "")
+		}
+	}
+	return 0, ErrUserNotFound
+}
+
+// LoginHistory returns recent sign-in events for one user.
+func (s *Service) LoginHistory(ctx context.Context, userID string, limit int) ([]LoginEvent, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return nil, err
+	}
+	flags, err := accounts.accountFlags(ctx, userID)
+	if err != nil {
+		return nil, ErrUserNotFound
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	return accounts.loginHistory(ctx, userID, flags.Username, limit)
+}
+
+// UserGroups / SetUserGroups manage host-group grants.
+func (s *Service) UserGroups(ctx context.Context, userID string) ([]string, error) {
+	accounts, err := s.accounts()
+	if err != nil {
+		return nil, err
+	}
+	return accounts.userGroups(ctx, userID)
+}
+
+func (s *Service) SetUserGroups(ctx context.Context, userID string, groupIDs []string) error {
+	accounts, err := s.accounts()
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	clean := []string{}
+	for _, id := range groupIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		clean = append(clean, id)
+	}
+	return accounts.setUserGroups(ctx, userID, clean)
+}
+
+// BatchResult reports per-user outcomes of a bulk action.
+type BatchResult struct {
+	ID      string `json:"id"`
+	Success bool   `json:"success"`
+	Message string `json:"message,omitempty"`
+}
+
+// BatchUsers applies enable/disable/delete to many users; actorID is never
+// changed so an administrator cannot lock themselves out in bulk.
+func (s *Service) BatchUsers(ctx context.Context, actorID, action string, ids []string) ([]BatchResult, error) {
+	if action != "enable" && action != "disable" && action != "delete" {
+		return nil, fmt.Errorf("%w: action must be enable, disable or delete", ErrInvalidUserInput)
+	}
+	if len(ids) == 0 || len(ids) > 500 {
+		return nil, fmt.Errorf("%w: select between 1 and 500 users", ErrInvalidUserInput)
+	}
+	results := make([]BatchResult, 0, len(ids))
+	for _, id := range ids {
+		result := BatchResult{ID: id}
+		var err error
+		switch {
+		case id == actorID:
+			err = errors.New("cannot change your own account in a batch")
+		case action == "delete":
+			err = s.SoftDeleteUser(ctx, id)
+		case action == "disable":
+			_, err = s.UpdateUser(ctx, id, "", "disabled")
+		default:
+			_, err = s.UpdateUser(ctx, id, "", "active")
+		}
+		if err != nil {
+			result.Message = err.Error()
+		} else {
+			result.Success = true
+		}
+		results = append(results, result)
+	}
+	return results, nil
+}

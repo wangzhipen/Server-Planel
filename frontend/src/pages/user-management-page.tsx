@@ -1,528 +1,508 @@
-import { useState, type FormEvent } from "react";
-import {
-  Check,
-  KeyRound,
-  Loader2,
-  RefreshCw,
-  Shield,
-  Trash2,
-  UserPlus,
-} from "lucide-react";
-
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight, KeyRound, Loader2, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
+import { hostGroupApi, passwordProblem, userAdminApi, type HostGroup, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
-import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
-import { statusLabel } from "@/i18n/status";
-import { errorMessage } from "@/errors";
-import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/toast";
+import { useI18n } from "@/i18n";
+import { formatTimestamp } from "@/lib/formatters";
+import { SessionsTable } from "@/pages/account-settings";
 
-type Row = Record<string, any>;
-function rows(value: unknown, key: string): Row[] {
-  const data =
-    value && typeof value === "object"
-      ? (value as Record<string, unknown>)
-      : {};
-  return Array.isArray(data[key]) ? (data[key] as Row[]) : [];
+const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
+const PAGE_SIZE = 20;
+
+type Filter = "all" | "active" | "disabled" | "locked" | "mustChange" | "noMfa";
+
+function message(error: unknown) {
+  return error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : String(error);
 }
-function display(row: Row, ...keys: string[]) {
-  for (const key of keys)
-    if (row[key] !== undefined && row[key] !== null && row[key] !== "")
-      return String(row[key]);
-  return "—";
-}
-function isEnabled(row: Row) {
-  const status = display(row, "status").toLowerCase();
-  return (
-    row.enabled === true ||
-    status === "active" ||
-    status === "enabled" ||
-    status === "online"
-  );
-}
-function statusVariant(row: Row) {
-  return isEnabled(row) ? ("success" as const) : ("secondary" as const);
-}
-function requireSuccess<T extends { success: boolean }>(
-  response: T,
-  message: string,
-) {
-  if (response.success !== true) throw new Error(message);
-  return response;
+
+function isLocked(user: ManagedUser) {
+  return Boolean(user.lockedUntil);
 }
 
 export function UserManagementPage() {
-  const { t } = useI18n();
+  const { tx } = useI18n();
   const { toast } = useToast();
-  const users = useV8Query(
-    (signal) =>
-      v8Api
-        .listUsers({ signal })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [],
-    { passSignal: true, dedupKey: "user-management-users" },
-  );
-  const hosts = useV8Query(
-    (signal) =>
-      v8Api
-        .listHosts({ signal })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [],
-    { passSignal: true, dedupKey: "hosts-list" },
-  );
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState("member");
-  const [selected, setSelected] = useState<Row | null>(null);
-  const [access, setAccess] = useState<string[]>([]);
-  const [pendingDelete, setPendingDelete] = useState<Row | null>(null);
-  const [pendingStatus, setPendingStatus] = useState<Row | null>(null);
-  const [pendingReset, setPendingReset] = useState<Row | null>(null);
-  const [resetPassword, setResetPassword] = useState("");
-  const [acting, setActing] = useState(false);
-  const [message, setMessage] = useState("");
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    setActing(true);
+  const [confirm, confirmDialog] = useConfirm();
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [groups, setGroups] = useState<HostGroup[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState<"all" | Role>("all");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [creating, setCreating] = useState(false);
+  const [detail, setDetail] = useState<ManagedUser | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [selfId, setSelfId] = useState("");
+
+  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读", "Read-only") : tx("运维成员", "Operator"));
+
+  async function reload() {
+    setLoading(true);
     try {
-      requireSuccess(
-        await v8Api.createUser({ username, password, role }),
-        t("core.operationFailed"),
-      );
-      setUsername("");
-      setPassword("");
-      setMessage(t("core.userCreated"));
-      users.reload();
+      const [list, meta] = await Promise.all([userAdminApi.list(), hostGroupApi.list().catch(() => ({ groups: [] as HostGroup[] }))]);
+      setUsers(list.users || []);
+      setGroups(meta.groups || []);
+      setLoadError("");
     } catch (error) {
-      setMessage(errorMessage(error, t));
+      setLoadError(message(error));
     } finally {
-      setActing(false);
+      setLoading(false);
     }
   }
-  async function showAccess(user: Row) {
-    const id = display(user, "id", "userId");
-    if (id === "—") return;
-    setSelected(user);
-    try {
-      const result = requireSuccess(
-        await v8Api.listUserHosts(id),
-        t("core.operationFailed"),
-      );
-      setAccess(result.hostIds || []);
-    } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
-    }
+  useEffect(() => {
+    void reload();
+    v8Api.getCurrentSession().then((r) => setSelfId(String((r as { user?: { id?: string } }).user?.id || ""))).catch(() => undefined);
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return users.filter((user) => {
+      if (role !== "all" && user.role !== role) return false;
+      if (filter === "active" && user.status !== "active") return false;
+      if (filter === "disabled" && user.status === "active") return false;
+      if (filter === "locked" && !isLocked(user)) return false;
+      if (filter === "mustChange" && !user.mustChangePassword) return false;
+      if (filter === "noMfa" && user.mfaEnabled) return false;
+      if (!needle) return true;
+      return [user.username, user.displayName, user.email, user.note].some((value) => (value || "").toLowerCase().includes(needle));
+    });
+  }, [users, query, role, filter]);
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages - 1);
+  const visible = filtered.slice(current * PAGE_SIZE, current * PAGE_SIZE + PAGE_SIZE);
+  useEffect(() => setPage(0), [query, role, filter]);
+  const counts = useMemo(() => ({
+    total: users.length,
+    admins: users.filter((u) => u.role === "admin" && u.status === "active").length,
+    disabled: users.filter((u) => u.status !== "active").length,
+    locked: users.filter(isLocked).length,
+  }), [users]);
+  const allVisibleSelected = visible.length > 0 && visible.every((u) => selected.has(u.id));
+
+  function toggle(id: string) {
+    setSelected((items) => {
+      const next = new Set(items);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   }
-  async function toggleHost(hostId: string) {
-    if (!selected) return;
-    const id = display(selected, "id", "userId");
+
+  async function batch(action: "enable" | "disable" | "delete") {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const verb = action === "delete" ? tx("删除", "delete") : action === "disable" ? tx("禁用", "disable") : tx("启用", "enable");
+    const ok = await confirm(tx("确定要{verb}选中的 {n} 个用户吗？{extra}", "{verb} {n} selected users?{extra}", { verb, n: ids.length, extra: action === "delete" ? tx("删除后其登录会话立即失效，此操作不可撤销。", " Their sessions end immediately; this cannot be undone.") : "" }), { destructive: action !== "enable", confirmLabel: verb });
+    if (!ok) return;
+    setBusy(true);
     try {
-      if (access.includes(hostId)) {
-        requireSuccess(
-          await v8Api.revokeUserHost(id, hostId),
-          t("core.operationFailed"),
-        );
-        setAccess((items) => items.filter((item) => item !== hostId));
-      } else {
-        requireSuccess(
-          await v8Api.grantUserHost(id, { hostId }),
-          t("core.operationFailed"),
-        );
-        setAccess((items) => [...items, hostId]);
-      }
+      const result = await userAdminApi.batch(action, ids);
+      const failed = result.results.filter((r) => !r.success);
+      toast(failed.length ? tx("部分完成：{ok} 成功，{bad} 失败", "Partly done: {ok} ok, {bad} failed", { ok: ids.length - failed.length, bad: failed.length }) : tx("已完成", "Done"), failed.map((r) => `${users.find((u) => u.id === r.id)?.username || r.id}: ${r.message}`).join("; "));
+      setSelected(new Set());
+      await reload();
     } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
-    }
-  }
-  async function updateStatus() {
-    if (!pendingStatus) return;
-    const id = display(pendingStatus, "id", "userId");
-    setActing(true);
-    try {
-      requireSuccess(
-        await v8Api.updateUser(id, {
-          status: isEnabled(pendingStatus) ? "disabled" : "active",
-        }),
-        t("core.operationFailed"),
-      );
-      toast(
-        isEnabled(pendingStatus)
-          ? t("core.userDisabled")
-          : t("core.userEnabled"),
-      );
-      users.reload();
-    } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
+      toast(tx("操作失败", "Operation failed"), message(error));
     } finally {
-      setPendingStatus(null);
-      setActing(false);
+      setBusy(false);
     }
   }
-  async function reset() {
-    if (!pendingReset || !resetPassword.trim()) return;
-    const id = display(pendingReset, "id", "userId");
-    setActing(true);
+
+  async function changeRole(user: ManagedUser, next: Role) {
+    if (next === user.role) return;
+    if (!(await confirm(tx("把 {user} 的角色改为「{role}」？", "Change {user}'s role to {role}?", { user: user.username, role: roleLabel(next) })))) return;
     try {
-      requireSuccess(
-        await v8Api.resetUserPassword(id, { password: resetPassword }),
-        t("core.operationFailed"),
-      );
-      toast(t("core.passwordReset"));
-      setPendingReset(null);
-      setResetPassword("");
+      await userAdminApi.update(user.id, { role: next });
+      toast(tx("角色已更新", "Role updated"));
+      await reload();
     } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
-    } finally {
-      setActing(false);
+      toast(tx("操作失败", "Operation failed"), message(error));
     }
   }
-  async function remove() {
-    if (!pendingDelete) return;
-    const id = display(pendingDelete, "id", "userId");
-    setActing(true);
-    try {
-      requireSuccess(await v8Api.deleteUser(id), t("core.operationFailed"));
-      toast(t("core.userDeleted"));
-      users.reload();
-    } catch (error) {
-      toast(t("core.operationFailed"), errorMessage(error, t));
-    } finally {
-      setPendingDelete(null);
-      setActing(false);
-    }
-  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {confirmDialog}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("nav.users.label")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("core.userManagementDescription")}
-          </p>
+          <p className="text-2xl font-semibold tracking-tight">{tx("用户管理", "Users")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tx("管理面板账号、角色、主机/主机组授权、登录会话和安全状态。", "Manage panel accounts, roles, host and host-group access, sessions and security state.")}</p>
         </div>
-        <Button variant="outline" onClick={users.reload}>
-          <RefreshCw className="h-4 w-4" />
-          {t("common.refresh")}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
+          <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
+        </div>
       </div>
+
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {[
+          { label: tx("全部用户", "All users"), value: counts.total, key: "all" as Filter },
+          { label: tx("有效管理员", "Active admins"), value: counts.admins, key: "all" as Filter },
+          { label: tx("已禁用", "Disabled"), value: counts.disabled, key: "disabled" as Filter },
+          { label: tx("已锁定", "Locked"), value: counts.locked, key: "locked" as Filter },
+        ].map((item, index) => (
+          <button key={index} type="button" onClick={() => { setFilter(item.key); if (index === 1) setRole("admin"); }} className="rounded-xl border bg-card p-3 text-left hover:border-primary/40">
+            <p className="text-xs text-muted-foreground">{item.label}</p>
+            <p className="mt-1 text-xl font-semibold">{item.value}</p>
+          </button>
+        ))}
+      </div>
+
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <UserPlus className="h-4 w-4" />
-            {t("core.create")}
-          </CardTitle>
-          <CardDescription>
-            {t("core.userSecurityNote")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-3 md:grid-cols-4" onSubmit={create}>
-            <input
-              required
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder={t("core.user")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            />
-            <input
-              required
-              minLength={8}
-              type="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder={t("core.passwordMinLength")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            />
-            <select
-              value={role}
-              onChange={(event) => setRole(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="member">{t("core.member")}</option>
-              <option value="admin">{t("core.admin")}</option>
+        <CardContent className="space-y-4 pt-5">
+          <div className="flex flex-col gap-2 md:flex-row">
+            <label className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input className={`${field} pl-9`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tx("搜索用户名、显示名、邮箱、备注", "Search username, name, email, note")} aria-label={tx("搜索用户", "Search users")} />
+            </label>
+            <select className={`${field} md:w-40`} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} aria-label={tx("角色", "Role")}>
+              <option value="all">{tx("全部角色", "All roles")}</option>
+              <option value="admin">{roleLabel("admin")}</option>
+              <option value="member">{roleLabel("member")}</option>
+              <option value="readonly">{roleLabel("readonly")}</option>
             </select>
-            <Button type="submit" disabled={acting}>
-              {acting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("core.create")}
-            </Button>
-          </form>
-          {message && (
-            <p className="mt-3 text-sm text-muted-foreground">{message}</p>
+            <select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
+              <option value="all">{tx("全部状态", "All states")}</option>
+              <option value="active">{tx("正常", "Active")}</option>
+              <option value="disabled">{tx("已禁用", "Disabled")}</option>
+              <option value="locked">{tx("已锁定", "Locked")}</option>
+              <option value="mustChange">{tx("需改密码", "Must change password")}</option>
+              <option value="noMfa">{tx("未开两步验证", "No two-factor")}</option>
+            </select>
+          </div>
+
+          {selected.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+              <span>{tx("已选 {n} 个", "{n} selected", { n: selected.size })}</span>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("enable")}>{tx("启用", "Enable")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void batch("disable")}>{tx("禁用", "Disable")}</Button>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void batch("delete")}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>{tx("取消选择", "Clear")}</Button>
+            </div>
           )}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("core.list")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {users.loading ? (
+
+          {loading && !users.length ? (
             <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
-          ) : users.error ? (
-            <p className="text-sm text-red-600">
-              {errorMessage(users.error, t)}
-            </p>
+          ) : loadError ? (
+            <p className="text-sm text-destructive">{loadError}</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("core.user")}</TableHead>
-                  <TableHead>{t("core.role")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("core.lastSeen")}</TableHead>
-                  <TableHead className="text-right">
-                    {t("core.actions")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows(users.data, "users").map((user, index) => {
-                  const id = display(user, "id", "userId");
-                  const enabled = isEnabled(user);
-                  return (
-                    <TableRow key={id === "—" ? index : id}>
-                      <TableCell className="font-medium">
-                        {display(user, "username", "name")}
-                      </TableCell>
-                      <TableCell>
-                        <select
-                          aria-label={t("core.userRole")}
-                          value={display(user, "role")}
-                          onChange={(event) =>
-                            void v8Api
-                              .updateUser(id, { role: event.target.value })
-                              .then((response) => {
-                                requireSuccess(
-                                  response,
-                                  t("core.operationFailed"),
-                                );
-                                toast(t("core.userRoleUpdated"));
-                                users.reload();
-                              })
-                              .catch((error) =>
-                                toast(
-                                  t("core.operationFailed"),
-                                  errorMessage(error, t),
-                                ),
-                              )
-                          }
-                          className="h-8 rounded border bg-background px-2 text-xs"
-                        >
-                          <option value="member">{t("core.member")}</option>
-                          <option value="admin">{t("core.admin")}</option>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="w-8 py-2"><input type="checkbox" aria-label={tx("全选本页", "Select page")} checked={allVisibleSelected} onChange={() => setSelected((items) => {
+                      const next = new Set(items);
+                      visible.forEach((u) => (allVisibleSelected ? next.delete(u.id) : u.id !== selfId && next.add(u.id)));
+                      return next;
+                    })} /></th>
+                    <th className="py-2 pr-3">{tx("用户", "User")}</th>
+                    <th className="py-2 pr-3">{tx("角色", "Role")}</th>
+                    <th className="py-2 pr-3">{tx("状态", "Status")}</th>
+                    <th className="py-2 pr-3">{tx("授权", "Access")}</th>
+                    <th className="py-2 pr-3">{tx("最近登录", "Last sign-in")}</th>
+                    <th className="py-2 text-right">{tx("操作", "Actions")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((user) => (
+                    <tr key={user.id} className="border-t align-top">
+                      <td className="py-3"><input type="checkbox" disabled={user.id === selfId} aria-label={user.username} checked={selected.has(user.id)} onChange={() => toggle(user.id)} /></td>
+                      <td className="py-3 pr-3">
+                        <button type="button" className="text-left" onClick={() => setDetail(user)}>
+                          <span className="font-medium hover:underline">{user.username}</span>
+                          {user.id === selfId && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}
+                          {(user.displayName || user.email) && <span className="block text-xs text-muted-foreground">{[user.displayName, user.email].filter(Boolean).join(" · ")}</span>}
+                        </button>
+                      </td>
+                      <td className="py-3 pr-3">
+                        <select className="h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
+                          <option value="admin">{roleLabel("admin")}</option>
+                          <option value="member">{roleLabel("member")}</option>
+                          <option value="readonly">{roleLabel("readonly")}</option>
                         </select>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={statusVariant(user)}>
-                          {statusLabel(display(user, "status", "enabled"), t)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {display(user, "lastLogin", "lastSeen", "updatedAt")}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void showAccess(user)}
-                          >
-                            <KeyRound className="h-4 w-4" />
-                            {t("core.hostPermission")}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => setPendingStatus(user)}
-                          >
-                            {enabled ? t("core.disable") : t("core.enable")}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setPendingReset(user);
-                              setResetPassword("");
-                            }}
-                          >
-                            {t("core.resetPassword")}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setPendingDelete(user)}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            {t("core.delete")}
-                          </Button>
+                      </td>
+                      <td className="py-3 pr-3">
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant={user.status === "active" ? "success" : "secondary"}>{user.status === "active" ? tx("正常", "Active") : tx("已禁用", "Disabled")}</Badge>
+                          {isLocked(user) && <Badge variant="danger"><Lock className="mr-1 h-3 w-3" />{tx("锁定中", "Locked")}</Badge>}
+                          {user.mustChangePassword && <Badge variant="warning">{tx("需改密码", "Must change")}</Badge>}
+                          {user.mfaEnabled ? <Badge variant="outline"><ShieldCheck className="mr-1 h-3 w-3" />2FA</Badge> : null}
                         </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                      </td>
+                      <td className="py-3 pr-3 text-xs text-muted-foreground">
+                        {user.role === "admin" ? tx("全部主机", "All hosts") : tx("{h} 台主机 · {g} 个组", "{h} hosts · {g} groups", { h: user.hostCount, g: user.groupIds.length })}
+                        {user.sessionCount > 0 && <span className="block">{tx("{n} 个在线会话", "{n} active sessions", { n: user.sessionCount })}</span>}
+                      </td>
+                      <td className="py-3 pr-3 whitespace-nowrap text-xs">{formatTimestamp(user.lastLoginAt)}</td>
+                      <td className="py-3 text-right"><Button size="sm" variant="outline" onClick={() => setDetail(user)}><UserCog className="h-3.5 w-3.5" />{tx("管理", "Manage")}</Button></td>
+                    </tr>
+                  ))}
+                  {!visible.length && <tr><td colSpan={7} className="py-10 text-center text-sm text-muted-foreground">{tx("没有符合条件的用户", "No users match")}</td></tr>}
+                </tbody>
+              </table>
+            </div>
           )}
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{tx("共 {n} 个，当前第 {p}/{t} 页", "{n} users · page {p} of {t}", { n: filtered.length, p: current + 1, t: pages })}</span>
+            <div className="flex gap-1">
+              <Button size="sm" variant="outline" disabled={current === 0} onClick={() => setPage(current - 1)} aria-label={tx("上一页", "Previous page")}><ChevronLeft className="h-4 w-4" /></Button>
+              <Button size="sm" variant="outline" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} aria-label={tx("下一页", "Next page")}><ChevronRight className="h-4 w-4" /></Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Shield className="h-4 w-4 text-primary" />
-        {t("core.userBackendSecurityNote")}
+
+      <CreateUserDialog open={creating} onOpenChange={setCreating} onCreated={() => void reload()} roleLabel={roleLabel} />
+      <Drawer open={Boolean(detail)} onOpenChange={(open) => !open && setDetail(null)}>
+        <DrawerContent className="w-full max-w-2xl overflow-y-auto">
+          {detail && <UserDetail key={detail.id} user={detail} self={detail.id === selfId} groups={groups} roleLabel={roleLabel} onChanged={() => void reload()} onClosed={() => { setDetail(null); void reload(); }} />}
+        </DrawerContent>
+      </Drawer>
+    </div>
+  );
+}
+
+function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: () => void; roleLabel: (role: string) => string }) {
+  const { tx } = useI18n();
+  const [form, setForm] = useState({ username: "", password: "", role: "member" as Role, displayName: "", email: "", note: "", mustChangePassword: true });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const problem = form.password ? passwordProblem(form.password, { passwordMinLength: 8, passwordRequireMixed: false }) : null;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await userAdminApi.create({ ...form, username: form.username.trim() });
+      setForm({ username: "", password: "", role: "member", displayName: "", email: "", note: "", mustChangePassword: true });
+      onOpenChange(false);
+      onCreated();
+    } catch (err) {
+      setError(message(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const set = (key: keyof typeof form) => (event: { target: { value: string } }) => setForm((value) => ({ ...value, [key]: event.target.value }));
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        <form onSubmit={submit} className="flex max-h-[85vh] flex-col gap-4">
+          <DialogHeader>
+            <DialogTitle>{tx("新建用户", "New user")}</DialogTitle>
+            <DialogDescription>{tx("密码需符合「设置 → 安全」中的密码策略。建议勾选首次登录修改密码。", "The password must satisfy Settings → Security. Requiring a change at first sign-in is recommended.")}</DialogDescription>
+          </DialogHeader>
+          <DialogBody className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("用户名", "Username")}</span><input className={field} required maxLength={64} autoComplete="off" value={form.username} onChange={set("username")} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("初始密码", "Initial password")}</span><input className={field} required type="password" autoComplete="new-password" value={form.password} onChange={set("password")} aria-invalid={Boolean(problem)} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("角色", "Role")}</span>
+              <select className={field} value={form.role} onChange={set("role")}>
+                <option value="member">{roleLabel("member")}</option>
+                <option value="readonly">{roleLabel("readonly")}</option>
+                <option value="admin">{roleLabel("admin")}</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={field} maxLength={64} value={form.displayName} onChange={set("displayName")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={field} type="email" maxLength={254} value={form.email} onChange={set("email")} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><input className={field} maxLength={500} value={form.note} onChange={set("note")} /></label>
+            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : tx("运维成员可操作被授权的主机（创建后在「管理」里授权主机或主机组）。", "Operators work on the hosts granted to them (grant hosts or groups under Manage).")}
+            </p>
+            {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{tx("取消", "Cancel")}</Button>
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { user: ManagedUser; self: boolean; groups: HostGroup[]; roleLabel: (role: string) => string; onChanged: () => void; onClosed: () => void }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [profile, setProfile] = useState({ displayName: user.displayName, email: user.email, note: user.note });
+  const [password, setPassword] = useState("");
+  const [mustChange, setMustChange] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [hosts, setHosts] = useState<Array<{ id: string; name: string; address: string }>>([]);
+  const [hostAccess, setHostAccess] = useState<string[]>([]);
+  const [groupAccess, setGroupAccess] = useState<string[]>(user.groupIds);
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [logins, setLogins] = useState<LoginEvent[]>([]);
+  const [hostFilter, setHostFilter] = useState("");
+
+  async function run(action: () => Promise<unknown>, ok: string, after?: () => void) {
+    setBusy(true);
+    try {
+      await action();
+      toast(ok);
+      after?.();
+      onChanged();
+    } catch (error) {
+      toast(tx("操作失败", "Operation failed"), message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const loadSessions = () => userAdminApi.sessions(user.id).then((r) => setSessions(r.sessions || [])).catch(() => setSessions([]));
+  useEffect(() => {
+    v8Api.listHosts().then((r) => setHosts(((r as { hosts?: Array<{ id: string; name: string; address: string }> }).hosts || []))).catch(() => undefined);
+    userAdminApi.hosts(user.id).then((r) => setHostAccess(r.hostIds || [])).catch(() => undefined);
+    userAdminApi.groups(user.id).then((r) => setGroupAccess(r.groupIds || [])).catch(() => undefined);
+    void loadSessions();
+    userAdminApi.logins(user.id).then((r) => setLogins(r.events || [])).catch(() => undefined);
+  }, [user.id]);
+
+  async function toggleHost(hostId: string) {
+    const granted = hostAccess.includes(hostId);
+    try {
+      if (granted) await userAdminApi.revokeHost(user.id, hostId);
+      else await userAdminApi.grantHost(user.id, hostId);
+      setHostAccess((items) => (granted ? items.filter((id) => id !== hostId) : [...items, hostId]));
+      onChanged();
+    } catch (error) {
+      toast(tx("操作失败", "Operation failed"), message(error));
+    }
+  }
+  async function toggleGroup(groupId: string) {
+    const next = groupAccess.includes(groupId) ? groupAccess.filter((id) => id !== groupId) : [...groupAccess, groupId];
+    try {
+      await userAdminApi.setGroups(user.id, next);
+      setGroupAccess(next);
+      onChanged();
+    } catch (error) {
+      toast(tx("操作失败", "Operation failed"), message(error));
+    }
+  }
+  const shownHosts = hosts.filter((h) => !hostFilter || `${h.name} ${h.address}`.toLowerCase().includes(hostFilter.toLowerCase()));
+
+  return (
+    <div className="space-y-5 p-1">
+      {confirmDialog}
+      <div>
+        <p className="text-lg font-semibold">{user.username}{self && <Badge className="ml-2" variant="outline">{tx("你", "You")}</Badge>}</p>
+        <p className="text-sm text-muted-foreground">{roleLabel(user.role)} · {tx("创建于", "Created")} {formatTimestamp(user.createdAt)} · {tx("最近登录", "Last sign-in")} {formatTimestamp(user.lastLoginAt)}</p>
       </div>
-      <Dialog
-        open={Boolean(selected)}
-        onOpenChange={(open) => !open && setSelected(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("core.hostAccessTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("core.userHostAccessDescription", {
-                user: display(selected || {}, "username", "name"),
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            {hosts.data?.hosts.map((host) => (
-              <button
-                type="button"
-                key={host.id}
-                onClick={() => void toggleHost(host.id)}
-                className="flex w-full items-center justify-between rounded-md border p-3 text-left hover:bg-muted/50"
-              >
-                <span>{host.name || host.address}</span>
-                {access.includes(host.id) ? (
-                  <Check className="h-4 w-4 text-emerald-600" />
-                ) : (
-                  <span className="text-xs text-muted-foreground">
-                    {t("core.notAuthorized")}
-                  </span>
-                )}
-              </button>
-            ))}
+      <Tabs defaultValue="profile">
+        <TabsList>
+          <TabsTrigger value="profile">{tx("资料与安全", "Profile & security")}</TabsTrigger>
+          <TabsTrigger value="access">{tx("主机权限", "Host access")}</TabsTrigger>
+          <TabsTrigger value="sessions">{tx("会话", "Sessions")} ({sessions.length})</TabsTrigger>
+          <TabsTrigger value="logins">{tx("登录记录", "Sign-ins")}</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="profile" className="space-y-5 pt-4">
+          <form className="grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void run(() => userAdminApi.profile(user.id, profile), tx("资料已保存", "Profile saved")); }}>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={field} maxLength={64} value={profile.displayName} onChange={(e) => setProfile((v) => ({ ...v, displayName: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={field} type="email" maxLength={254} value={profile.email} onChange={(e) => setProfile((v) => ({ ...v, email: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注（仅管理员可见）", "Note (admins only)")}</span><input className={field} maxLength={500} value={profile.note} onChange={(e) => setProfile((v) => ({ ...v, note: e.target.value }))} /></label>
+            <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{tx("保存资料", "Save profile")}</Button></div>
+          </form>
+
+          <div className="space-y-2 rounded-lg border p-4">
+            <p className="flex items-center gap-2 font-medium"><KeyRound className="h-4 w-4" />{tx("重置密码", "Reset password")}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={`${field} max-w-xs`} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} />
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={mustChange} onChange={(e) => setMustChange(e.target.checked)} />{tx("下次登录必须修改", "Must change at next sign-in")}</label>
+              <Button variant="outline" disabled={busy || !password} onClick={async () => {
+                if (await confirm(tx("重置 {user} 的密码？该用户的所有登录会话会立即退出。", "Reset {user}'s password? All their sessions end now.", { user: user.username }))) {
+                  await run(() => userAdminApi.resetPassword(user.id, password, mustChange), tx("密码已重置", "Password reset"), () => { setPassword(""); void loadSessions(); });
+                }
+              }}>{tx("重置", "Reset")}</Button>
+            </div>
           </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={Boolean(pendingStatus)}
-        onOpenChange={(open) => !open && setPendingStatus(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {isEnabled(pendingStatus || {})
-                ? t("core.confirmDisableUser")
-                : t("core.confirmEnableUser")}
-            </DialogTitle>
-            <DialogDescription>
-              {t("core.userStatusChangeDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPendingStatus(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant={
-                isEnabled(pendingStatus || {}) ? "destructive" : "default"
-              }
-              disabled={acting}
-              onClick={() => void updateStatus()}
-            >
-              {t("common.confirm")}
-            </Button>
+
+          <div className="flex flex-wrap gap-2">
+            {isLocked(user) && <Button variant="outline" disabled={busy} onClick={() => void run(() => userAdminApi.unlock(user.id), tx("已解除锁定", "Unlocked"))}><Lock className="h-4 w-4" />{tx("解除锁定（至 {t}）", "Unlock (until {t})", { t: formatTimestamp(user.lockedUntil) })}</Button>}
+            {user.mfaEnabled && <Button variant="outline" disabled={busy} onClick={async () => {
+              if (await confirm(tx("重置 {user} 的两步验证？用于用户丢失身份验证器的情况，重置后可只凭密码登录。", "Reset {user}'s two-factor authentication? Use this when the authenticator is lost; they can then sign in with the password alone.", { user: user.username }), { destructive: true })) await run(() => userAdminApi.resetMfa(user.id), tx("两步验证已重置", "Two-factor reset"));
+            }}><ShieldOff className="h-4 w-4" />{tx("重置两步验证", "Reset two-factor")}</Button>}
+            {!self && <Button variant="outline" disabled={busy} onClick={async () => {
+              const disable = user.status === "active";
+              if (await confirm(disable ? tx("禁用 {user}？其登录会话会立即失效。", "Disable {user}? Their sessions stop working now.", { user: user.username }) : tx("启用 {user}？", "Enable {user}?", { user: user.username }), { destructive: disable })) await run(() => userAdminApi.update(user.id, { status: disable ? "disabled" : "active" }), disable ? tx("已禁用", "Disabled") : tx("已启用", "Enabled"), onClosed);
+            }}>{user.status === "active" ? tx("禁用账号", "Disable account") : tx("启用账号", "Enable account")}</Button>}
+            {!self && <Button variant="destructive" disabled={busy} onClick={async () => {
+              if (await confirm(tx("删除用户 {user}？此操作不可撤销。", "Delete user {user}? This cannot be undone.", { user: user.username }), { destructive: true, confirmLabel: tx("删除", "Delete") })) await run(() => userAdminApi.remove(user.id), tx("用户已删除", "User deleted"), onClosed);
+            }}><Trash2 className="h-4 w-4" />{tx("删除用户", "Delete user")}</Button>}
           </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={Boolean(pendingReset)}
-        onOpenChange={(open) => !open && setPendingReset(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("core.resetUserPassword")}</DialogTitle>
-            <DialogDescription>
-              {t("core.resetPasswordDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <input
-            required
-            minLength={8}
-            type="password"
-            autoComplete="new-password"
-            value={resetPassword}
-            onChange={(event) => setResetPassword(event.target.value)}
-            placeholder={t("core.passwordMinLength")}
-            className="h-10 w-full rounded-md border bg-background px-3"
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPendingReset(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => void reset()}
-              disabled={acting || resetPassword.length < 8}
-            >
-              {t("common.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-      <Dialog
-        open={Boolean(pendingDelete)}
-        onOpenChange={(open) => !open && setPendingDelete(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("core.confirmAction")}</DialogTitle>
-            <DialogDescription>
-              {t("core.deleteUserDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPendingDelete(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={acting}
-              onClick={() => void remove()}
-            >
-              {t("core.delete")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+        </TabsContent>
+
+        <TabsContent value="access" className="space-y-5 pt-4">
+          {user.role === "admin" ? (
+            <p className="text-sm text-muted-foreground">{tx("管理员可以访问全部主机，无需单独授权。", "Admins can reach every host; no grants needed.")}</p>
+          ) : (
+            <>
+              <div className="space-y-2">
+                <p className="font-medium">{tx("按主机组授权", "Grant by host group")}</p>
+                <p className="text-xs text-muted-foreground">{tx("授权一个组后，组内现在和以后加入的主机都可访问。主机组在「主机」页管理。", "A group grant covers every host in the group, now and later. Manage groups on the Hosts page.")}</p>
+                {groups.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {groups.map((group) => (
+                      <label key={group.id} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-sm ${groupAccess.includes(group.id) ? "border-primary bg-primary/10" : ""}`}>
+                        <input type="checkbox" checked={groupAccess.includes(group.id)} onChange={() => void toggleGroup(group.id)} />{group.name}
+                      </label>
+                    ))}
+                  </div>
+                ) : <p className="text-sm text-muted-foreground">{tx("还没有主机组。", "No host groups yet.")}</p>}
+              </div>
+              <div className="space-y-2">
+                <p className="font-medium">{tx("单台主机授权", "Individual hosts")} <span className="text-xs font-normal text-muted-foreground">({hostAccess.length})</span></p>
+                <input className={field} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={tx("筛选主机", "Filter hosts")} aria-label={tx("筛选主机", "Filter hosts")} />
+                <div className="max-h-80 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {shownHosts.map((host) => (
+                    <label key={host.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+                      <input type="checkbox" checked={hostAccess.includes(host.id)} onChange={() => void toggleHost(host.id)} />
+                      <span className="font-medium">{host.name}</span><span className="text-xs text-muted-foreground">{host.address}</span>
+                    </label>
+                  ))}
+                  {!shownHosts.length && <p className="p-2 text-sm text-muted-foreground">{tx("没有主机", "No hosts")}</p>}
+                </div>
+              </div>
+            </>
+          )}
+        </TabsContent>
+
+        <TabsContent value="sessions" className="space-y-3 pt-4">
+          <SessionsTable sessions={sessions} busy={busy} onRevoke={(session) => void run(() => userAdminApi.revokeSession(user.id, session.id), tx("已退出该会话", "Session signed out"), () => void loadSessions())} />
+          {sessions.some((s) => !s.current) && <Button variant="outline" disabled={busy} onClick={async () => {
+            if (await confirm(tx("让 {user} 在所有设备上退出登录？", "Sign {user} out everywhere?", { user: user.username }))) await run(() => userAdminApi.revokeSessions(user.id), tx("已全部退出", "Signed out everywhere"), () => void loadSessions());
+          }}>{tx("全部强制下线", "Sign out everywhere")}</Button>}
+        </TabsContent>
+
+        <TabsContent value="logins" className="pt-4">
+          {logins.length ? (
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2 pr-3">{tx("时间", "Time")}</th><th className="py-2 pr-3">{tx("事件", "Event")}</th><th className="py-2 pr-3">{tx("结果", "Result")}</th><th className="py-2">{tx("来源地址", "From")}</th></tr></thead>
+              <tbody>
+                {logins.map((event, index) => (
+                  <tr key={index} className="border-t">
+                    <td className="py-2 pr-3 whitespace-nowrap">{formatTimestamp(event.at)}</td>
+                    <td className="py-2 pr-3">{event.action === "auth.logout" ? tx("退出", "Sign-out") : event.action === "auth.mfa" ? tx("两步验证", "Two-factor") : tx("登录", "Sign-in")}<span className="block text-xs text-muted-foreground">{event.message}</span></td>
+                    <td className="py-2 pr-3"><Badge variant={event.outcome === "success" ? "success" : "danger"}>{event.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
+                    <td className="py-2 font-mono text-xs">{event.clientIp || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <p className="text-sm text-muted-foreground">{tx("暂无登录记录。", "No sign-in records yet.")}</p>}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -547,6 +547,27 @@ BEGIN
        AND COALESCE(o.payload_json->>'computeReleased','false') <> 'true';
   END IF;
 END $$;
+-- Account features (profile, forced password change, lockout, TOTP, session
+-- metadata, host-group grants). Additive and idempotent within schema 27.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_count integer NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until timestamptz;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret text NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled boolean NOT NULL DEFAULT false;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS client_ip text NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent text NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
+CREATE INDEX IF NOT EXISTS sessions_user_id ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS user_host_group_permissions (
+ user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ group_id text NOT NULL REFERENCES host_groups(id) ON DELETE CASCADE,
+ created_at timestamptz NOT NULL,
+ PRIMARY KEY(user_id, group_id)
+);
 INSERT INTO schema_version(version, applied_at) VALUES (27, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

@@ -33,6 +33,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
+	v8generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -55,12 +56,12 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
-	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
@@ -132,6 +133,7 @@ type Services struct {
 	TaskCenter           *taskcenter.Service
 	VMLab                *vmlab.Service
 	Notifications        *notification.Service
+	NotifyChannels       *notification.Channels
 	LogCenter            *logcenter.Service
 	HealthChecks         *healthcheck.Service
 	Inventory            *inventory.Service
@@ -385,6 +387,39 @@ func NewServer(services Services) *Server {
 	}
 	if services.HostMeta == nil {
 		services.HostMeta = hostmeta.NewPostgresService(services.Database)
+	}
+	if services.NotifyChannels == nil && services.Settings != nil && services.Settings.Store != nil {
+		sealer := notification.Sealer{}
+		if services.Credentials != nil {
+			sealer = notification.Sealer{Seal: services.Credentials.EncryptSecret, Open: services.Credentials.DecryptSecret}
+		}
+		services.NotifyChannels = notification.NewChannels(services.Settings.Store, sealer)
+	}
+	if services.Alerts != nil && services.NotifyChannels != nil && services.Alerts.OnTransition == nil {
+		channels := services.NotifyChannels
+		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
+			channels.Notify(alertMessage(item, state))
+		}
+	}
+	if services.Settings != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if value, err := services.Settings.AISettings(ctx); err == nil {
+			ai.SetToolRounds(value.ToolRounds)
+		}
+		if value, err := services.Settings.SystemSettings(ctx); err == nil && services.PortMap != nil && value.PortRangeMin > 0 && value.PortRangeMax >= value.PortRangeMin {
+			services.PortMap.SetPortRange(value.PortRangeMin, value.PortRangeMax)
+		}
+		cancel()
+	}
+	if services.Auth != nil && services.Settings != nil {
+		settingsService := services.Settings
+		services.Auth.SetPolicySource(func(ctx context.Context) auth.Policy {
+			policy, err := settingsService.SecurityPolicy(ctx)
+			if err != nil {
+				return auth.DefaultPolicy()
+			}
+			return policy
+		})
 	}
 	if services.Plugins == nil {
 		services.Plugins = plugin.NewPostgresService(services.Database)
@@ -696,6 +731,9 @@ func NewServer(services Services) *Server {
 				}
 			}
 			server.publishRuntimeEventDetailed(runtimecontract.Event{UserID: event.UserID, Type: eventType, Resource: string(event.Source), HostID: event.HostID, TaskID: event.TaskID, Data: map[string]any{"status": event.Status, "progress": event.Progress}})
+			if !event.Created && server.services.NotifyChannels != nil && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Interrupted) {
+				server.services.NotifyChannels.Notify(server.taskMessage(event))
+			}
 			if !event.Created && (event.Status == taskcenter.Success || event.Status == taskcenter.Failed || event.Status == taskcenter.Cancelled || event.Status == taskcenter.Interrupted) && server.services.Notifications != nil {
 				select {
 				case server.notificationSlots <- struct{}{}:
@@ -835,7 +873,13 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if err != nil {
 				return v8server.Principal{}, err
 			}
-			return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role}, nil
+			restricted := ""
+			if user.MustChangePassword {
+				restricted = "password"
+			} else if user.MFASetupRequired {
+				restricted = "mfa"
+			}
+			return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
 		}
 	}
 	authorize := func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
@@ -844,6 +888,15 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		permission, covered := v8RoutePermission(path, request.Method)
 		if !covered {
 			return errors.New("V8 route permission is not configured")
+		}
+		if principal.Restricted != "" && !restrictedAccountAllowed(path) {
+			if principal.Restricted == "mfa" {
+				return errors.New("two-factor authentication must be enabled first")
+			}
+			return errors.New("password change required")
+		}
+		if principal.Role == auth.RoleReadOnly && !readOnlyAllowed(path, request.Method) {
+			return errors.New("read-only account")
 		}
 		switch permission {
 		case "authenticated":
@@ -973,6 +1026,17 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	gateway.API().GET("/hosts/:hostId/files/download", fileDownloads.Serve)
 
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {
+		return map[string]any{"version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
+	})
+	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
+	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)
+	v8api.RegisterAccountRoutes(gateway.API(), v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
+		if cookie, err := request.Cookie(sessionCookie); err == nil {
+			return cookie.Value
+		}
+		return ""
+	}))
 	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
@@ -1480,7 +1544,77 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", true
 		}
 	}
+	return contractRoutePermission(path, method)
+}
+
+// contractRoutePermission resolves routes of contracts whose permission is
+// taken verbatim from the YAML (account, user extras, host groups, security
+// settings) instead of a hand-written branch above.
+func contractRoutePermission(path, method string) (string, bool) {
+	for _, route := range v8generated.Routes() {
+		if route.Method != method || !contractDrivenRoute(route.Name) {
+			continue
+		}
+		if contractPathMatches(route.Path, path) {
+			return route.Permission, true
+		}
+	}
 	return "", false
+}
+
+func contractDrivenRoute(name string) bool {
+	for _, prefix := range []string{"account.", "users.batch", "users.profile", "users.unlock", "users.mfa.", "users.sessions", "users.session.", "users.logins", "users.groups", "hostgroups.", "hosttags.", "hostmeta.", "settings.security", "settings.system", "settings.ai", "settings.export", "settings.import", "notifications.channels"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func contractPathMatches(template, path string) bool {
+	want := strings.Split(strings.Trim(template, "/"), "/")
+	got := strings.Split(strings.Trim(path, "/"), "/")
+	if len(want) != len(got) {
+		return false
+	}
+	for i := range want {
+		if strings.HasPrefix(want[i], "{") && strings.HasSuffix(want[i], "}") {
+			if got[i] == "" {
+				return false
+			}
+			continue
+		}
+		if want[i] != got[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// restrictedAccountAllowed lists what an account that must change its
+// password (or enable MFA) may still reach.
+func restrictedAccountAllowed(path string) bool {
+	return path == "/api/v8/session" || path == "/api/v8/account" || strings.HasPrefix(path, "/api/v8/account/") || path == "/api/v8/runtime/modules" || path == "/api/v8/features"
+}
+
+// readOnlyAllowed: read-only accounts may read everything they can see, use
+// their own account, and chat with the assistant (which then only gets
+// read-only tools). Interactive channels (terminal, files, desktop, VM
+// console) are refused because they can change the host.
+func readOnlyAllowed(path, method string) bool {
+	if strings.HasPrefix(path, "/ws/") {
+		return false
+	}
+	if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
+		return true
+	}
+	for _, prefix := range []string{"/api/v8/account", "/api/v8/ai/chat", "/api/v8/ai/conversations", "/api/v8/ai/memory"} {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	// Marking notifications read/unread only changes the caller's own state.
+	return strings.HasPrefix(path, "/api/v8/notifications/read") || strings.HasPrefix(path, "/api/v8/notifications/unread")
 }
 
 // v8DatabaseRoutePermission mirrors the generated database contract exactly.
@@ -2544,19 +2678,56 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	username := request.FormValue("username")
-	if s.loginRateLimit != nil && !s.loginRateLimit.AllowKey(request, "login:"+s.services.ProxyPolicy.ClientAddress(request)) {
+	clientAddress := s.services.ProxyPolicy.ClientAddress(request)
+	if s.loginRateLimit != nil && !s.loginRateLimit.AllowKey(request, "login:"+clientAddress) {
 		s.renderLoginPage(writer, http.StatusTooManyRequests, username, "登录请求过于频繁，请稍后重试。")
 		return
 	}
-	session, _, err := s.services.Auth.Login(request.Context(), username, request.FormValue("password"))
-	if err != nil {
-		s.recordAudit(request.Context(), auth.User{ID: "unknown", Username: username, Role: "unknown"}, "auth.login", "", "", "failed", "authentication failed")
+	unknown := auth.User{ID: "unknown", Username: username, Role: "unknown"}
+	if pending := request.FormValue("mfa_token"); pending != "" {
+		session, user, err := s.services.Auth.CompleteMFA(request.Context(), pending, request.FormValue("code"), clientAddress)
+		switch {
+		case errors.Is(err, auth.ErrInvalidCode):
+			s.recordAudit(request.Context(), unknown, "auth.mfa", "", clientAddress, "failed", "invalid one-time code")
+			renderLogin(writer, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, CredentialError: "验证码不正确，请重新输入当前显示的 6 位数字。"})
+			return
+		case errors.Is(err, auth.ErrLocked):
+			s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
+			s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
+			s.renderLoginPage(writer, http.StatusForbidden, username, "多次验证失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
+			return
+		case err != nil:
+			s.renderLoginPage(writer, http.StatusUnauthorized, username, "两步验证已过期，请重新输入账号和密码。")
+			return
+		}
+		s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (two-factor)")
+		s.finishLogin(writer, request, session)
+		return
+	}
+	session, user, pending, err := s.services.Auth.SignIn(request.Context(), auth.LoginInput{Username: username, Password: request.FormValue("password"), ClientAddress: clientAddress, UserAgent: request.UserAgent()})
+	switch {
+	case errors.Is(err, auth.ErrMFARequired):
+		renderLogin(writer, http.StatusOK, loginPageData{Username: user.Username, MFAToken: pending})
+		return
+	case errors.Is(err, auth.ErrLocked):
+		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
+		s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
+		s.renderLoginPage(writer, http.StatusForbidden, username, "多次登录失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
+		return
+	case errors.Is(err, auth.ErrAddressDenied):
+		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "address not allowed")
+		s.renderLoginPage(writer, http.StatusForbidden, username, "当前网络地址不在允许登录的范围内，请联系管理员。")
+		return
+	case err != nil:
+		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "authentication failed")
 		s.renderLoginPage(writer, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。")
 		return
 	}
-	if user, userErr := s.services.Auth.CurrentUser(request.Context(), session.Token); userErr == nil {
-		s.recordAudit(request.Context(), user, "auth.login", "", "", "success", "login succeeded")
-	}
+	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded")
+	s.finishLogin(writer, request, session)
+}
+
+func (s *Server) finishLogin(writer http.ResponseWriter, request *http.Request, session auth.Session) {
 	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
@@ -2564,6 +2735,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 type loginPageData struct {
 	Username        string
 	CredentialError string
+	MFAToken        string
 }
 
 func (s *Server) renderLoginPage(writer http.ResponseWriter, status int, username, credentialError string) {
@@ -2572,7 +2744,7 @@ func (s *Server) renderLoginPage(writer http.ResponseWriter, status int, usernam
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 	if cookie, err := request.Cookie(sessionCookie); err == nil {
 		if user, userErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value); userErr == nil {
-			s.recordAudit(request.Context(), user, "auth.logout", "", "", "success", "logout succeeded")
+			s.recordAudit(request.Context(), user, "auth.logout", "", s.services.ProxyPolicy.ClientAddress(request), "success", "logout succeeded")
 		}
 		if err := s.services.Auth.Logout(request.Context(), cookie.Value); err != nil {
 			http.Error(writer, "退出登录失败，请重试", http.StatusInternalServerError)

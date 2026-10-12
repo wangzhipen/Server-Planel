@@ -141,8 +141,13 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		}
 		tools = append(tools, d.marketTools(admin)...)
 		tools = append(tools, d.portMapTools(admin)...)
+		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {
+			// Read-only accounts only get tools that cannot change a host.
+			if readOnlyRole && !tool.ReadOnly {
+				continue
+			}
 			if d.supports(tool.Name) {
 				available = append(available, tool)
 			}

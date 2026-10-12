@@ -49,6 +49,11 @@
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  // call reaches any contract route that has no dedicated helper yet.
+  function call(method, path, payload, options) {
+    var base = Object.assign({}, options, { method: method });
+    return request(path, payload === undefined ? base : jsonOptions(base, payload));
+  }
   function hostRequest(path, hostID, options) {
     return request(path, options).catch(function (error) {
       var message = error && error.body && typeof error.body.message === "string" ? error.body.message.toLowerCase() : "";
@@ -279,6 +284,7 @@
   function deleteDatabaseBackup(hostID, backupID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backups/" + encodeURIComponent(backupID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload || {})); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
+    call: call,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
     getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
@@ -321,6 +327,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "56e3d940f77c1f8089bbd728d581b25211b562646241ed1e3cec86fa5cd20578"
+    contractHash: "03c83cce0a6c133ea12b24aadb6a8c9ef1604f98092fabd6b42c96b4c6673e39"
   });
 })(globalThis);

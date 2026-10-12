@@ -1,0 +1,339 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/notification"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/gin-gonic/gin"
+)
+
+// SystemHandler serves the System, AI, notification-channel and
+// import/export settings.
+type SystemHandler struct {
+	settings *settings.Service
+	auth     *auth.Service
+	ai       *ai.Service
+	channels *notification.Channels
+	portMap  *portmap.Service
+	audit    *audit.Service
+	runtime  func() map[string]any
+	client   *http.Client
+	// ClientAddress resolves the caller's address (trusted-proxy aware).
+	ClientAddress func(*http.Request) string
+}
+
+func NewSystemHandler(settingsService *settings.Service, authService *auth.Service, aiService *ai.Service, channels *notification.Channels, portMap *portmap.Service, auditService *audit.Service, runtime func() map[string]any) *SystemHandler {
+	return &SystemHandler{settings: settingsService, auth: authService, ai: aiService, channels: channels, portMap: portMap, audit: auditService, runtime: runtime, client: &http.Client{Timeout: 10 * time.Second}}
+}
+
+func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
+	group.GET(generated.GinPath("settings.system"), h.System)
+	group.PUT(generated.GinPath("settings.system.update"), h.SaveSystem)
+	group.POST(generated.GinPath("settings.system.update-check"), h.UpdateCheck)
+	group.GET(generated.GinPath("settings.ai"), h.AI)
+	group.PUT(generated.GinPath("settings.ai.update"), h.SaveAI)
+	group.GET(generated.GinPath("settings.export"), h.Export)
+	group.POST(generated.GinPath("settings.import"), h.Import)
+	group.GET(generated.GinPath("notifications.channels"), h.Channels)
+	group.PUT(generated.GinPath("notifications.channels.update"), h.SaveChannels)
+	group.POST(generated.GinPath("notifications.channels.test"), h.TestChannel)
+}
+
+func (h *SystemHandler) principal(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if h == nil || h.settings == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "settings unavailable"})
+		return server.Principal{}, false
+	}
+	return principal, true
+}
+
+func (h *SystemHandler) record(c *gin.Context, p server.Principal, action, message string) {
+	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: p.ID, Username: p.Username, Role: p.Role, Action: action, Target: "settings", Outcome: "success", Message: message})
+}
+
+func writeSettingsError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, settings.ErrInvalid), errors.Is(err, notification.ErrInvalid), errors.Is(err, auth.ErrInvalidUserInput):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "settings operation failed"})
+	}
+}
+
+func (h *SystemHandler) runtimeInfo() map[string]any {
+	info := map[string]any{}
+	if h.runtime != nil {
+		info = h.runtime()
+	}
+	if h.portMap != nil {
+		low, high := h.portMap.PortRange()
+		info["portRange"] = gin.H{"min": low, "max": high}
+		info["portMapListenHost"] = h.portMap.BindHost
+	}
+	return info
+}
+
+// ApplySystem pushes saved system settings into running services.
+func (h *SystemHandler) ApplySystem(value settings.System) {
+	if h.portMap != nil && value.PortRangeMin > 0 && value.PortRangeMax >= value.PortRangeMin {
+		h.portMap.SetPortRange(value.PortRangeMin, value.PortRangeMax)
+	}
+}
+
+func (h *SystemHandler) System(c *gin.Context) {
+	if _, ok := h.principal(c); !ok {
+		return
+	}
+	value, err := h.settings.SystemSettings(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "system": value, "runtime": h.runtimeInfo()})
+}
+
+func (h *SystemHandler) SaveSystem(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		System settings.System `json:"system"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid system settings"})
+		return
+	}
+	value, err := h.settings.SaveSystemSettings(c.Request.Context(), input.System)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.ApplySystem(value)
+	h.record(c, p, "settings.system.update", "system settings saved")
+	c.JSON(http.StatusOK, gin.H{"success": true, "system": value, "runtime": h.runtimeInfo()})
+}
+
+// UpdateCheck reads the configured update manifest: JSON with version and
+// optional notes/url/publishedAt.
+func (h *SystemHandler) UpdateCheck(c *gin.Context) {
+	if _, ok := h.principal(c); !ok {
+		return
+	}
+	value, err := h.settings.SystemSettings(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	current, _ := h.runtimeInfo()["version"].(string)
+	result := gin.H{"current": current, "checkedAt": time.Now().UTC().Format(time.RFC3339)}
+	if value.UpdateManifestURL == "" {
+		result["status"] = "unconfigured"
+		c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+		return
+	}
+	request, err := http.NewRequestWithContext(c.Request.Context(), http.MethodGet, value.UpdateManifestURL, nil)
+	if err != nil {
+		writeSettingsError(c, settings.ErrInvalid)
+		return
+	}
+	response, err := h.client.Do(request)
+	if err != nil {
+		result["status"], result["error"] = "unreachable", "could not reach the update source"
+		c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+		return
+	}
+	defer response.Body.Close()
+	var manifest struct {
+		Version     string `json:"version"`
+		Notes       string `json:"notes"`
+		URL         string `json:"url"`
+		PublishedAt string `json:"publishedAt"`
+	}
+	if response.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&manifest) != nil || manifest.Version == "" {
+		result["status"], result["error"] = "invalid", "the update source did not return a valid manifest"
+		c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+		return
+	}
+	result["latest"], result["notes"], result["url"], result["publishedAt"] = manifest.Version, manifest.Notes, manifest.URL, manifest.PublishedAt
+	if strings.TrimPrefix(manifest.Version, "v") == strings.TrimPrefix(current, "v") {
+		result["status"] = "current"
+	} else {
+		result["status"] = "available"
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+func (h *SystemHandler) AI(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	value, err := h.settings.AISettings(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	if value.ToolRounds == 0 {
+		value.ToolRounds = ai.ToolRounds()
+	}
+	usage := []ai.UsageBreakdown{}
+	if p.Role == auth.RoleAdmin && h.ai != nil {
+		if items, err := h.ai.UsageBreakdown(c.Request.Context(), time.Now().Add(-30*24*time.Hour)); err == nil {
+			usage = items
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": usage})
+}
+
+func (h *SystemHandler) SaveAI(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		AI settings.AI `json:"ai"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI settings"})
+		return
+	}
+	value, err := h.settings.SaveAISettings(c.Request.Context(), input.AI)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	ai.SetToolRounds(value.ToolRounds)
+	h.record(c, p, "settings.ai.update", "assistant settings saved")
+	c.JSON(http.StatusOK, gin.H{"success": true, "ai": value, "usage": []ai.UsageBreakdown{}})
+}
+
+func (h *SystemHandler) Export(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	version, _ := h.runtimeInfo()["version"].(string)
+	document, err := h.settings.ExportAll(c.Request.Context(), version)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "settings.export", "settings exported")
+	c.JSON(http.StatusOK, gin.H{"success": true, "document": document})
+}
+
+func (h *SystemHandler) Import(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Document        settings.Export `json:"document"`
+		IncludeSecurity bool            `json:"includeSecurity"`
+		DryRun          bool            `json:"dryRun"`
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid settings document"})
+		return
+	}
+	if input.IncludeSecurity && h.ClientAddress != nil && !input.Document.Security.Normalize().AddressAllowed(h.ClientAddress(c.Request)) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "the imported allowlist does not include your current address"})
+		return
+	}
+	applied, err := h.settings.ImportAll(c.Request.Context(), input.Document, input.IncludeSecurity, input.DryRun)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	if !input.DryRun {
+		h.ApplySystem(input.Document.System)
+		ai.SetToolRounds(input.Document.AI.ToolRounds)
+		if h.auth != nil {
+			h.auth.InvalidatePolicy()
+		}
+		h.record(c, p, "settings.import", "settings imported: "+strings.Join(applied, ","))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "applied": applied})
+}
+
+func (h *SystemHandler) channelsReady(c *gin.Context) bool {
+	if h.channels == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "notification channels unavailable"})
+		return false
+	}
+	return true
+}
+
+func (h *SystemHandler) Channels(c *gin.Context) {
+	if _, ok := h.principal(c); !ok || !h.channelsReady(c) {
+		return
+	}
+	items, err := h.channels.List(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "channels": items, "events": notification.EventKinds})
+}
+
+func (h *SystemHandler) SaveChannels(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.channelsReady(c) {
+		return
+	}
+	var input struct {
+		Channels []notification.Channel `json:"channels"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid channels"})
+		return
+	}
+	items, err := h.channels.Replace(c.Request.Context(), input.Channels)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "notifications.channels.update", "notification channels saved")
+	c.JSON(http.StatusOK, gin.H{"success": true, "channels": items, "events": notification.EventKinds})
+}
+
+func (h *SystemHandler) TestChannel(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok || !h.channelsReady(c) {
+		return
+	}
+	var input generated.V8NotifyChannelTest
+	if err := c.ShouldBindJSON(&input); err != nil || input.ChannelId == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "channelId required"})
+		return
+	}
+	if err := h.channels.Test(c.Request.Context(), input.ChannelId); err != nil {
+		if errors.Is(err, notification.ErrInvalid) {
+			writeSettingsError(c, err)
+			return
+		}
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	h.record(c, p, "notifications.channels.test", input.ChannelId)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}

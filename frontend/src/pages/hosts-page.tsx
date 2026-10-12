@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   Copy,
@@ -13,6 +13,8 @@ import {
   Server,
   Sparkles,
 } from "lucide-react";
+import { FolderTree } from "lucide-react";
+import { HostGroupsPanel, HostMetaChips, HostMetaDialog, useHostMeta } from "@/components/host-groups";
 import { v8Api, type V8HostCapabilities } from "@/api/v8";
 import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { reconcileHostSelection, useAppStore } from "@/stores/app-store";
@@ -106,6 +108,14 @@ export function HostsPage({
     { passSignal: true, dedupKey: "session" },
   );
   const isAdmin = session.data?.user?.role === "admin";
+  const hostMeta = useHostMeta();
+  const [groupFilter, setGroupFilter] = useState("all");
+  const [metaHost, setMetaHost] = useState<{ id: string; name: string } | null>(null);
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    hostMeta.byHost.forEach((meta) => meta.group && counts.set(meta.group.id, (counts.get(meta.group.id) || 0) + 1));
+    return counts;
+  }, [hostMeta.byHost]);
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -587,8 +597,17 @@ export function HostsPage({
             {hosts.loading && (
               <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             )}
+            {isAdmin && <HostGroupsPanel groups={hostMeta.groups} tags={hostMeta.tags} counts={groupCounts} onChanged={hostMeta.reload} />}
+            {metaHost && <HostMetaDialog open hostId={metaHost.id} hostName={metaHost.name} groups={hostMeta.groups} tags={hostMeta.tags} meta={hostMeta.byHost.get(metaHost.id)} onOpenChange={(open) => !open && setMetaHost(null)} onSaved={hostMeta.reload} />}
+            {(hostMeta.groups.length > 0 || hostMeta.tags.length > 0) && <label className="flex items-center gap-2 text-sm">{localize("分组/标签", "Group / tag")}<select aria-label={localize("按分组或标签筛选", "Filter by group or tag")} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} className="h-9 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option><option value="none">{localize("未分组", "Ungrouped")}</option>{hostMeta.groups.map((group) => <option key={group.id} value={`g:${group.id}`}>{group.name}</option>)}{hostMeta.tags.map((tag) => <option key={tag.id} value={`t:${tag.id}`}>#{tag.name}</option>)}</select></label>}
             <label className="flex items-center gap-2 text-sm">{localize("管理状态", "Management state")}<select aria-label={localize("筛选管理状态", "Filter by management state")} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-9 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option><option value="enabled">{localize("启用", "Enable")}</option><option value="disabled">{localize("停用", "Disable")}</option></select></label>
-            {hosts.data?.hosts.filter((host) => statusFilter === "all" || host.enabled === (statusFilter === "enabled")).map((host) => (
+            {hosts.data?.hosts.filter((host) => statusFilter === "all" || host.enabled === (statusFilter === "enabled")).filter((host) => {
+              if (groupFilter === "all") return true;
+              const meta = hostMeta.byHost.get(host.id);
+              if (groupFilter === "none") return !meta?.group;
+              if (groupFilter.startsWith("g:")) return meta?.group?.id === groupFilter.slice(2);
+              return Boolean(meta?.tags.some((tag) => tag.id === groupFilter.slice(2)));
+            }).map((host) => (
               <div
                 key={host.id}
                 data-host-record={host.id}
@@ -614,12 +633,13 @@ export function HostsPage({
                     <p className="mt-1 truncate text-xs text-muted-foreground">
                       {host.address} · {host.os || t("hosts.systemUnknown")}
                     </p>
+                    <HostMetaChips meta={hostMeta.byHost.get(host.id)} />
                   </div>
                   <Badge variant="secondary" title={localize("管理启用状态，不代表在线或会话就绪", "Management state; not an online or session-ready indicator")}>
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
                   </Badge>
                 </button>
-                <div className="flex w-full flex-wrap justify-end gap-1">{isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); }}>{host.enabled ? localize("停用", "Disable") : localize("重新启用", "Re-enable")}</Button>}
+                <div className="flex w-full flex-wrap justify-end gap-1">{isAdmin && <Button size="sm" variant="ghost" onClick={() => setMetaHost({ id: host.id, name: host.name || host.address })}><FolderTree className="h-4 w-4" />{localize("分组", "Group")}</Button>}{isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); }}>{host.enabled ? localize("停用", "Disable") : localize("重新启用", "Re-enable")}</Button>}
                   <Button
                     size="sm"
                     variant="outline"

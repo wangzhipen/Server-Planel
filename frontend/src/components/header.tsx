@@ -48,7 +48,7 @@ export function Header({
   tasksOpen?: boolean;
 }) {
   const { theme, toggleTheme } = useTheme();
-  const { language, setLanguage, t } = useI18n();
+  const { language, setLanguage, t, tx } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const hosts = useV8Query(
@@ -115,7 +115,8 @@ export function Header({
   const username = String(
     currentUser.username || currentUser.name || t("header.currentSession"),
   );
-  const role = String(currentUser.role || t("header.roleUnavailable"));
+  const rawRole = String(currentUser.role || "");
+  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维成员", "Operator") : rawRole === "readonly" ? tx("只读", "Read-only") : rawRole || t("header.roleUnavailable");
   return (
     <header className="sticky top-0 z-40 flex min-h-[3.75rem] items-center justify-between gap-3 border-b border-border/70 bg-card/70 px-4 backdrop-blur-xl supports-[backdrop-filter]:bg-card/60 md:px-5">
       <div className="flex min-w-0 items-center gap-3">
@@ -218,7 +219,7 @@ export function Header({
                   className="min-h-10 w-full rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
                   onClick={() => {
                     setUserMenuOpen(false);
-                    onNavigate("/settings");
+                    onNavigate("/settings/account");
                   }}
                 >
                   {t("header.personalSettings")}

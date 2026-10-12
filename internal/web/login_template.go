@@ -63,6 +63,19 @@ const v8LoginTemplate = `<!doctype html>
       <div class="brand-footer">安全登录后继续使用已授权的运维功能</div>
     </section>
     <section class="login-column" aria-labelledby="login-title">
+      {{if .MFAToken}}
+      <form class="login-card" method="post" action="/login" autocomplete="off" data-mode="mfa">
+        <span class="login-badge"><i aria-hidden="true"></i>两步验证</span>
+        <h2 class="login-heading" id="login-title">输入验证码</h2>
+        <p class="login-subtitle">账号 <strong>{{.Username}}</strong> 已开启两步验证，请输入身份验证器应用中的 6 位数字。</p>
+        {{if .CredentialError}}<p class="form-error" role="alert" aria-live="polite">{{.CredentialError}}</p>{{end}}
+        <input type="hidden" name="mfa_token" value="{{.MFAToken}}">
+        <input type="hidden" name="username" value="{{.Username}}">
+        <div class="field"><label for="mfa-code">验证码</label><input id="mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code" placeholder="123456"></div>
+        <button class="submit-button" id="login-submit" type="submit">验证并登录</button>
+        <p class="field-hint"><a href="/login">返回重新输入账号密码</a> · 验证码 5 分钟内有效，丢失验证器请联系管理员重置。</p>
+      </form>
+      {{else}}
       <form class="login-card" method="post" action="/login" autocomplete="on">
         <span class="login-badge"><i aria-hidden="true"></i>控制台在线</span>
         <h2 class="login-heading" id="login-title">登录控制台</h2>
@@ -75,11 +88,13 @@ const v8LoginTemplate = `<!doctype html>
         <p class="field-hint"><a href="/app">检查当前登录会话</a> · 网络失败时返回此页后可手动重试，不会自动重复登录。</p>
         <p class="form-footer"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>登录受到保护。请勿在共享设备上保存密码。</p>
       </form>
+      {{end}}
     </section>
   </main>
   <script>
   (()=>{
     const form=document.querySelector('.login-card');
+    if(form.dataset.mode==='mfa'){const code=document.getElementById('mfa-code');const button=document.getElementById('login-submit');code.focus();form.addEventListener('submit',()=>{button.disabled=true;button.textContent='正在验证…'});return}
     const password=document.getElementById('password');
     const toggle=document.getElementById('password-toggle');
     const submit=document.getElementById('login-submit');

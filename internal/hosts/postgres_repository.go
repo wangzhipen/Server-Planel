@@ -16,6 +16,14 @@ func NewPostgresAccessResolver(database *sql.DB) *AccessResolver {
 		if err != sql.ErrNoRows {
 			return false, err
 		}
+		// Host-group grants cover every host currently bound to the group.
+		err = database.QueryRow("SELECT 1 FROM user_host_group_permissions g JOIN host_group_bindings b ON b.group_id=g.group_id WHERE g.user_id=$1 AND b.host_id=$2 LIMIT 1", userID, hostID).Scan(&value)
+		if err == nil {
+			return true, nil
+		}
+		if err != sql.ErrNoRows {
+			return false, err
+		}
 		err = database.QueryRow("SELECT 1 FROM user_host_access WHERE user_id=$1 AND host_id=$2", userID, hostID).Scan(&value)
 		if err == sql.ErrNoRows {
 			return false, nil

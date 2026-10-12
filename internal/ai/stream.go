@@ -562,7 +562,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		streamed.WriteString(text)
 		streamErr = writeEvent(output, streamEvent{Type: "delta", Content: text})
 	}
-	for round := 0; round < maxToolRounds; round++ {
+	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}
@@ -789,7 +789,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	}
 	var final string
 	awaitingConfirmation := false
-	for round := 0; round < maxToolRounds; round++ {
+	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}

@@ -28,6 +28,9 @@ func (h *SessionHandler) Current(c *gin.Context) {
 			"id":       principal.ID,
 			"username": principal.Username,
 			"role":     principal.Role,
+			// restricted is "password" or "mfa" until the account completes
+			// the required step; the UI then shows only that step.
+			"restricted": principal.Restricted,
 		},
 	})
 }

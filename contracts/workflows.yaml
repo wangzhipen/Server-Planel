@@ -245,6 +245,10 @@ schema:
       username: string
       password: string
       role: string
+      displayName: string?
+      email: string?
+      note: string?
+      mustChangePassword: boolean?
   V8UserUpdate:
     fields:
       role: string?
@@ -252,6 +256,7 @@ schema:
   V8PasswordInput:
     fields:
       password: string
+      mustChangePassword: boolean?
   V8UserResult:
     fields:
       success: boolean

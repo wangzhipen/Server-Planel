@@ -95,12 +95,26 @@ type Service struct {
 	MaxPort  int
 	BindHost string
 
-	mu    sync.Mutex
-	rules map[string]*runtime
+	mu      sync.Mutex
+	rangeMu sync.RWMutex
+	rules   map[string]*runtime
+}
+
+// PortRange reports the range new listeners are allocated from.
+func (s *Service) PortRange() (int, int) { return s.portRange() }
+
+// SetPortRange changes the allocation range for new mappings; existing
+// listeners keep their ports.
+func (s *Service) SetPortRange(low, high int) {
+	s.rangeMu.Lock()
+	s.MinPort, s.MaxPort = low, high
+	s.rangeMu.Unlock()
 }
 
 func (s *Service) portRange() (int, int) {
+	s.rangeMu.RLock()
 	low, high := s.MinPort, s.MaxPort
+	s.rangeMu.RUnlock()
 	if low <= 0 {
 		low = 20000
 	}

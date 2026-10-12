@@ -83,6 +83,7 @@ var migrationColumns = map[string][]string{
 	"docker_images":                 {"id", "host_id", "image_id", "repository", "tag", "size", "created_at"},
 	"user_host_access":              {"user_id", "host_id", "created_at"},
 	"user_host_permissions":         {"id", "user_id", "host_id", "created_at"},
+	"user_host_group_permissions":   {"user_id", "group_id", "created_at"},
 	"sessions":                      {"token_hash", "user_id", "selected_host_id", "expires_at", "created_at"},
 	"monitoring_samples":            {"host_id", "captured_at", "cpu_usage", "memory_usage", "disk_usage", "disk_io_read", "disk_io_write", "network_receive", "network_transmit", "load_one", "process_count"},
 	"monitoring_settings":           {"id", "enabled", "retention_days", "prometheus_url", "grafana_enabled", "grafana_url", "collection_mode", "updated_at"},

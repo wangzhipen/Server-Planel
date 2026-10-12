@@ -30,8 +30,8 @@ func (s *sqliteStore) createUserManaged(ctx context.Context, username, password,
 	if username == "" || password == "" {
 		return ManagedUser{}, errors.New("username and password are required")
 	}
-	if role != "admin" && role != "member" {
-		return ManagedUser{}, errors.New("role must be admin or member")
+	if !validRole(role) {
+		return ManagedUser{}, errors.New("role must be admin, member or readonly")
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {
@@ -63,8 +63,8 @@ func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (
 	}
 	newRole, newStatus := current.Role, current.Status
 	if role != "" {
-		if role != "admin" && role != "member" {
-			return ManagedUser{}, errors.New("role must be admin or member")
+		if !validRole(role) {
+			return ManagedUser{}, errors.New("role must be admin, member or readonly")
 		}
 		newRole = role
 	}

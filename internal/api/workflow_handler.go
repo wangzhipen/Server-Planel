@@ -387,7 +387,14 @@ func (h *WorkflowHandler) CreateUser(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid user request"})
 		return
 	}
-	item, err := h.auth.CreateUser(c.Request.Context(), input.Username, input.Password, input.Role)
+	profile := auth.UserProfileUpdate{}
+	for target, value := range map[**string]string{&profile.DisplayName: input.DisplayName, &profile.Email: input.Email, &profile.Note: input.Note} {
+		if value = strings.TrimSpace(value); value != "" {
+			copied := value
+			*target = &copied
+		}
+	}
+	item, err := h.auth.CreateUserWith(c.Request.Context(), strings.TrimSpace(input.Username), input.Password, input.Role, input.MustChangePassword, profile)
 	if err != nil {
 		h.userError(c, err)
 		return
@@ -423,7 +430,7 @@ func (h *WorkflowHandler) ResetPassword(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid password request"})
 		return
 	}
-	if err := h.auth.SetPassword(c.Request.Context(), c.Param("userId"), input.Password); err != nil {
+	if err := h.auth.AdminSetPassword(c.Request.Context(), c.Param("userId"), input.Password, input.MustChangePassword); err != nil {
 		h.userError(c, err)
 		return
 	}
@@ -575,7 +582,7 @@ func (h *WorkflowHandler) userError(c *gin.Context, err error) {
 		status, message = http.StatusConflict, "user already exists"
 	case errors.Is(err, auth.ErrUnavailable):
 		status, message = http.StatusServiceUnavailable, "user management unavailable"
-	case errors.Is(err, auth.ErrInvalidUserInput):
+	case errors.Is(err, auth.ErrInvalidUserInput), errors.Is(err, auth.ErrWeakPassword):
 		status, message = http.StatusBadRequest, err.Error()
 	}
 	c.JSON(status, gin.H{"success": false, "message": message})

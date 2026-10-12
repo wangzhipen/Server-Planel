@@ -32,6 +32,16 @@ type ManagedUser struct {
 	Status      string `json:"status"`
 	LastLoginAt string `json:"lastLoginAt,omitempty"`
 	CreatedAt   string `json:"createdAt,omitempty"`
+	// Account details filled by the PostgreSQL store.
+	DisplayName        string   `json:"displayName"`
+	Email              string   `json:"email"`
+	Note               string   `json:"note"`
+	MFAEnabled         bool     `json:"mfaEnabled"`
+	MustChangePassword bool     `json:"mustChangePassword"`
+	LockedUntil        string   `json:"lockedUntil,omitempty"`
+	HostCount          int      `json:"hostCount"`
+	GroupIDs           []string `json:"groupIds"`
+	SessionCount       int      `json:"sessionCount"`
 }
 
 // userManager is implemented by the durable store. The in-memory store used by

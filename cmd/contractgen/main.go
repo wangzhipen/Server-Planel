@@ -154,6 +154,11 @@ func generatedClient(hash string) string {
     return Object.assign({}, options, { headers: headers, body: JSON.stringify(payload) });
   }
   function pathWithID(path, key, value) { return path.replace(key, encodeURIComponent(value)); }
+  // call reaches any contract route that has no dedicated helper yet.
+  function call(method, path, payload, options) {
+    var base = Object.assign({}, options, { method: method });
+    return request(path, payload === undefined ? base : jsonOptions(base, payload));
+  }
   function hostRequest(path, hostID, options) {
     return request(path, options).catch(function (error) {
       var message = error && error.body && typeof error.body.message === "string" ? error.body.message.toLowerCase() : "";
@@ -384,6 +389,7 @@ func generatedClient(hash string) string {
   function deleteDatabaseBackup(hostID, backupID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/backups/" + encodeURIComponent(backupID), hostID, jsonOptions(Object.assign({}, options, { method: "DELETE" }), payload || {})); }
   root.SERVER_PANEL_V8_API = Object.freeze({
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
+    call: call,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
     getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
     getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
@@ -459,6 +465,7 @@ func generatedTypes(source contractSource) string {
 	}
 	b.WriteString("export interface V8RequestOptions { query?: string | Record<string, string | number | boolean | undefined>; signal?: AbortSignal; method?: string; headers?: Record<string, string>; body?: unknown; baseURL?: string; }\n")
 	b.WriteString("export declare const SERVER_PANEL_V8_API: {\n")
+	b.WriteString("  call<T = any>(method: string, path: string, payload?: unknown, options?: V8RequestOptions): Promise<T>;\n")
 	b.WriteString("  getCurrentSession(options?: V8RequestOptions): Promise<V8SessionCurrent>;\n")
 	b.WriteString("  listCredentials(options?: V8RequestOptions): Promise<V8CredentialList>;\n")
 	b.WriteString("  createCredential(payload: V8CredentialInput, options?: V8RequestOptions): Promise<V8CredentialResult>;\n")

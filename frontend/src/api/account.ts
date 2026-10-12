@@ -1,0 +1,178 @@
+import { v8Api } from "@/api/v8";
+
+/** Typed wrappers for the account, user-administration extras, host groups
+ * and security policy routes (contracts/account.yaml). */
+
+export type Role = "admin" | "member" | "readonly";
+
+export interface AccountProfile {
+  id: string;
+  username: string;
+  role: Role;
+  displayName: string;
+  email: string;
+  mfaEnabled: boolean;
+  mustChangePassword: boolean;
+  mfaSetupRequired: boolean;
+  passwordChangedAt?: string;
+  passwordExpiresAt?: string;
+  lastLoginAt?: string;
+}
+
+export interface PasswordRules {
+  passwordMinLength: number;
+  passwordRequireMixed: boolean;
+  passwordExpiryDays: number;
+  requireMfaForAdmins: boolean;
+}
+
+export interface SessionInfo {
+  id: string;
+  clientIp: string;
+  userAgent: string;
+  createdAt: string;
+  lastSeenAt?: string;
+  expiresAt: string;
+  current: boolean;
+}
+
+export interface ManagedUser {
+  id: string;
+  username: string;
+  role: Role;
+  status: string;
+  lastLoginAt?: string;
+  createdAt?: string;
+  displayName: string;
+  email: string;
+  note: string;
+  mfaEnabled: boolean;
+  mustChangePassword: boolean;
+  lockedUntil?: string;
+  hostCount: number;
+  groupIds: string[];
+  sessionCount: number;
+}
+
+export interface LoginEvent {
+  at: string;
+  action: string;
+  outcome: string;
+  clientIp?: string;
+  message?: string;
+}
+
+export interface HostGroup {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface HostTag {
+  id: string;
+  name: string;
+  color?: string;
+}
+
+export interface HostMeta {
+  hostId: string;
+  group?: HostGroup;
+  tags: HostTag[];
+}
+
+export interface SecurityPolicy {
+  passwordMinLength: number;
+  passwordRequireMixed: boolean;
+  passwordExpiryDays: number;
+  maxFailedLogins: number;
+  lockoutMinutes: number;
+  sessionTimeoutMinutes: number;
+  allowedNetworks: string[];
+  requireMfaForAdmins: boolean;
+}
+
+type Options = { signal?: AbortSignal };
+const id = (value: string) => encodeURIComponent(value);
+
+export const accountApi = {
+  profile: (options?: Options) =>
+    v8Api.call<{ success: boolean; profile: AccountProfile; policy: PasswordRules }>("GET", "/api/v8/account", undefined, options),
+  updateProfile: (payload: { displayName?: string; email?: string }) =>
+    v8Api.call<{ success: boolean; profile: AccountProfile }>("PUT", "/api/v8/account", payload),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    v8Api.call<{ success: boolean }>("PUT", "/api/v8/account/password", { currentPassword, newPassword }),
+  mfaSetup: () => v8Api.call<{ success: boolean; secret: string; otpauthUrl: string }>("POST", "/api/v8/account/mfa/setup"),
+  mfaEnable: (code: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/enable", { code }),
+  mfaDisable: (password: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/disable", { password }),
+  sessions: (options?: Options) =>
+    v8Api.call<{ success: boolean; sessions: SessionInfo[] }>("GET", "/api/v8/account/sessions", undefined, options),
+  revokeOtherSessions: () => v8Api.call<{ success: boolean; revoked: number }>("DELETE", "/api/v8/account/sessions"),
+  revokeSession: (sessionId: string) =>
+    v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/account/sessions/${id(sessionId)}`),
+};
+
+export const userAdminApi = {
+  list: (options?: Options) => v8Api.call<{ success: boolean; users: ManagedUser[] }>("GET", "/api/v8/users", undefined, options),
+  create: (payload: { username: string; password: string; role: Role; displayName?: string; email?: string; note?: string; mustChangePassword?: boolean }) =>
+    v8Api.call<{ success: boolean; user: ManagedUser }>("POST", "/api/v8/users", payload),
+  update: (userId: string, payload: { role?: Role; status?: string }) =>
+    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}`, payload),
+  profile: (userId: string, payload: { displayName?: string; email?: string; note?: string }) =>
+    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/profile`, payload),
+  resetPassword: (userId: string, password: string, mustChangePassword: boolean) =>
+    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/password`, { password, mustChangePassword }),
+  remove: (userId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/${id(userId)}`),
+  batch: (action: "enable" | "disable" | "delete", userIds: string[]) =>
+    v8Api.call<{ success: boolean; results: Array<{ id: string; success: boolean; message?: string }> }>("POST", "/api/v8/users/batch", { action, userIds }),
+  unlock: (userId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/unlock`),
+  resetMfa: (userId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/mfa/reset`),
+  sessions: (userId: string) => v8Api.call<{ success: boolean; sessions: SessionInfo[] }>("GET", `/api/v8/users/${id(userId)}/sessions`),
+  revokeSessions: (userId: string) => v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/users/${id(userId)}/sessions`),
+  revokeSession: (userId: string, sessionId: string) =>
+    v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/users/${id(userId)}/sessions/${id(sessionId)}`),
+  logins: (userId: string) => v8Api.call<{ success: boolean; events: LoginEvent[] }>("GET", `/api/v8/users/${id(userId)}/logins`),
+  hosts: (userId: string) => v8Api.call<{ success: boolean; hostIds: string[] }>("GET", `/api/v8/users/${id(userId)}/hosts`),
+  grantHost: (userId: string, hostId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/hosts`, { hostId }),
+  revokeHost: (userId: string, hostId: string) =>
+    v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/${id(userId)}/hosts/${id(hostId)}`),
+  groups: (userId: string) => v8Api.call<{ success: boolean; groupIds: string[] }>("GET", `/api/v8/users/${id(userId)}/host-groups`),
+  setGroups: (userId: string, groupIds: string[]) =>
+    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/host-groups`, { groupIds }),
+};
+
+export const hostGroupApi = {
+  list: (options?: Options) =>
+    v8Api.call<{ success: boolean; groups: HostGroup[]; tags: HostTag[]; hosts: HostMeta[] }>("GET", "/api/v8/host-groups", undefined, options),
+  createGroup: (name: string, description = "") =>
+    v8Api.call<{ success: boolean; group: HostGroup }>("POST", "/api/v8/host-groups", { name, description }),
+  updateGroup: (groupId: string, name: string, description = "") =>
+    v8Api.call<{ success: boolean; group: HostGroup }>("PUT", `/api/v8/host-groups/${id(groupId)}`, { name, description }),
+  deleteGroup: (groupId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/host-groups/${id(groupId)}`),
+  createTag: (name: string, color = "") => v8Api.call<{ success: boolean; tag: HostTag }>("POST", "/api/v8/host-tags", { name, color }),
+  deleteTag: (tagId: string) => v8Api.call<{ success: boolean }>("DELETE", `/api/v8/host-tags/${id(tagId)}`),
+  setHostMeta: (hostId: string, groupId: string, tagIds: string[]) =>
+    v8Api.call<{ success: boolean; meta: HostMeta }>("PUT", `/api/v8/hosts/${id(hostId)}/meta`, { groupId, tagIds }),
+};
+
+export const securityApi = {
+  get: (options?: Options) =>
+    v8Api.call<{ success: boolean; policy: SecurityPolicy; clientAddress: string }>("GET", "/api/v8/settings/security", undefined, options),
+  save: (policy: SecurityPolicy) =>
+    v8Api.call<{ success: boolean; policy: SecurityPolicy; clientAddress: string }>("PUT", "/api/v8/settings/security", { policy }),
+};
+
+/** Mirrors auth.Policy.CheckPassword so forms can explain a rejection early. */
+export function passwordProblem(password: string, rules: Pick<PasswordRules, "passwordMinLength" | "passwordRequireMixed">): string | null {
+  const minimum = Math.max(8, rules.passwordMinLength || 8);
+  if ([...password].length < minimum) return `min:${minimum}`;
+  if (rules.passwordRequireMixed && !(/\p{L}/u.test(password) && /\p{N}/u.test(password))) return "mixed";
+  return null;
+}
+
+/** Short device description from a user agent string. */
+export function describeAgent(agent: string): string {
+  if (!agent) return "—";
+  const browser = /Edg\//.test(agent) ? "Edge" : /Chrome\//.test(agent) ? "Chrome" : /Firefox\//.test(agent) ? "Firefox" : /Safari\//.test(agent) ? "Safari" : /curl|python|Go-http/i.test(agent) ? "Script" : "Browser";
+  const os = /Windows/.test(agent) ? "Windows" : /Mac OS X|Macintosh/.test(agent) ? "macOS" : /Android/.test(agent) ? "Android" : /iPhone|iPad/.test(agent) ? "iOS" : /Linux/.test(agent) ? "Linux" : "";
+  return os ? `${browser} · ${os}` : browser;
+}

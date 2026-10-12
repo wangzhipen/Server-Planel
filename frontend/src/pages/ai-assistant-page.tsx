@@ -249,9 +249,15 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const host = hostList.find((item) => item.id === id);
     return host?.name || host?.address || id;
   }, [hostList]);
+  // Administrator defaults (Settings → AI) win over "first enabled provider".
+  const defaults = useV8Query("ai-defaults", () => v8Api.call<{ ai?: { defaultProviderId?: string; defaultModel?: string } }>("GET", "/api/v8/settings/ai"), [], { retry: 0, cacheTtlMs: 60000 });
   useEffect(() => {
-    if (!providerId && providerOptions.length) setProviderId(providerID(selectAIProvider(providers.data) || providerOptions[0]));
-  }, [providerId, providerOptions, providers.data]);
+    if (providerId || !providerOptions.length || defaults.loading) return;
+    const preferred = defaults.data?.ai?.defaultProviderId;
+    const match = preferred ? providerOptions.find((item) => providerID(item) === preferred) : undefined;
+    setProviderId(providerID(match || selectAIProvider(providers.data) || providerOptions[0]));
+    if (match && defaults.data?.ai?.defaultModel) setModel(defaults.data.ai.defaultModel);
+  }, [providerId, providerOptions, providers.data, defaults.loading, defaults.data]);
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
   }, [items]);

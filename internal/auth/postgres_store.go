@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/scrypt"
@@ -109,7 +110,12 @@ func (s *postgresStore) UserByUsername(ctx context.Context, username string) (Us
 }
 
 func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,'') FROM users WHERE deleted_at IS NULL ORDER BY created_at`)
+	rows, err := s.database.QueryContext(ctx, `SELECT u.id,u.username,u.role,u.status,COALESCE(u.last_login_at::text,''),COALESCE(u.created_at::text,''),
+ u.display_name,u.email,u.note,u.totp_enabled,u.must_change_password,CASE WHEN u.locked_until > CURRENT_TIMESTAMP THEN u.locked_until::text ELSE '' END,
+ (SELECT COUNT(*) FROM user_host_permissions p WHERE p.user_id=u.id),
+ COALESCE((SELECT string_agg(g.group_id, ',' ORDER BY g.created_at) FROM user_host_group_permissions g WHERE g.user_id=u.id),''),
+ (SELECT COUNT(*) FROM sessions x WHERE x.user_id=u.id AND x.expires_at > CURRENT_TIMESTAMP)
+ FROM users u WHERE u.deleted_at IS NULL ORDER BY u.created_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -117,8 +123,13 @@ func (s *postgresStore) listUsers(ctx context.Context) ([]ManagedUser, error) {
 	result := []ManagedUser{}
 	for rows.Next() {
 		var user ManagedUser
-		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt); err != nil {
+		var groups string
+		if err := rows.Scan(&user.ID, &user.Username, &user.Role, &user.Status, &user.LastLoginAt, &user.CreatedAt, &user.DisplayName, &user.Email, &user.Note, &user.MFAEnabled, &user.MustChangePassword, &user.LockedUntil, &user.HostCount, &groups, &user.SessionCount); err != nil {
 			return nil, err
+		}
+		user.GroupIDs = []string{}
+		if groups != "" {
+			user.GroupIDs = strings.Split(groups, ",")
 		}
 		result = append(result, user)
 	}
@@ -129,8 +140,8 @@ func (s *postgresStore) createUserManaged(ctx context.Context, username, passwor
 	if username == "" || password == "" {
 		return ManagedUser{}, fmt.Errorf("%w: username and password are required", ErrInvalidUserInput)
 	}
-	if role != "admin" && role != "member" {
-		return ManagedUser{}, fmt.Errorf("%w: role must be admin or member", ErrInvalidUserInput)
+	if !validRole(role) {
+		return ManagedUser{}, fmt.Errorf("%w: role must be admin, member or readonly", ErrInvalidUserInput)
 	}
 	salt, hash, err := hashPassword(password)
 	if err != nil {
@@ -160,8 +171,8 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 	}
 	newRole, newStatus := current.Role, current.Status
 	if role != "" {
-		if role != "admin" && role != "member" {
-			return ManagedUser{}, fmt.Errorf("%w: role must be admin or member", ErrInvalidUserInput)
+		if !validRole(role) {
+			return ManagedUser{}, fmt.Errorf("%w: role must be admin, member or readonly", ErrInvalidUserInput)
 		}
 		newRole = role
 	}

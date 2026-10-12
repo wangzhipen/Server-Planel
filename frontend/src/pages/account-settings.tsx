@@ -1,0 +1,308 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
+import { accountApi, describeAgent, passwordProblem, type AccountProfile, type PasswordRules, type SessionInfo } from "@/api/account";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useI18n } from "@/i18n";
+import { formatTimestamp as formatDateTime } from "@/lib/formatters";
+
+const input = "h-10 w-full rounded-md border bg-background px-3 text-sm";
+
+function errorText(error: unknown) {
+  if (error && typeof error === "object" && "message" in error) return String((error as { message: unknown }).message);
+  return String(error);
+}
+
+export function useAccountProfile() {
+  const [state, setState] = useState<{ profile?: AccountProfile; policy?: PasswordRules; error?: string; loading: boolean }>({ loading: true });
+  const reload = () => {
+    setState((current) => ({ ...current, loading: true }));
+    accountApi
+      .profile()
+      .then((response) => setState({ profile: response.profile, policy: response.policy, loading: false }))
+      .catch((error) => setState({ error: errorText(error), loading: false }));
+  };
+  useEffect(reload, []);
+  return { ...state, reload };
+}
+
+export function PasswordChangeCard({ policy, forced, onChanged }: { policy?: PasswordRules; forced?: boolean; onChanged?: () => void }) {
+  const { tx } = useI18n();
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const rules = policy || { passwordMinLength: 8, passwordRequireMixed: false, passwordExpiryDays: 0, requireMfaForAdmins: false };
+  const problem = next ? passwordProblem(next, rules) : null;
+  const problemText = problem?.startsWith("min:")
+    ? tx("至少 {n} 个字符", "At least {n} characters", { n: problem.slice(4) })
+    : problem === "mixed"
+      ? tx("需同时包含字母和数字", "Must contain letters and digits")
+      : "";
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (next !== confirm) {
+      setMessage({ ok: false, text: tx("两次输入的新密码不一致", "The new passwords do not match") });
+      return;
+    }
+    if (problem) {
+      setMessage({ ok: false, text: problemText });
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      await accountApi.changePassword(current, next);
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+      setMessage({ ok: true, text: tx("密码已修改，其他设备上的登录已退出。", "Password changed. Other sessions were signed out.") });
+      onChanged?.();
+    } catch (error) {
+      setMessage({ ok: false, text: errorText(error) });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("修改密码", "Change password")}</CardTitle>
+        <CardDescription>
+          {forced
+            ? tx("管理员要求你设置新密码，或密码已超过有效期。完成后才能继续使用面板。", "An administrator requires a new password, or yours has expired. Set one to continue.")
+            : tx("修改后会退出你在其他设备上的登录。", "Changing it signs you out everywhere else.")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid gap-3 md:max-w-md" onSubmit={submit}>
+          <input className={input} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} placeholder={tx("当前密码", "Current password")} aria-label={tx("当前密码", "Current password")} />
+          <input className={input} type="password" autoComplete="new-password" required value={next} onChange={(e) => setNext(e.target.value)} placeholder={tx("新密码", "New password")} aria-label={tx("新密码", "New password")} aria-invalid={Boolean(problem)} />
+          <input className={input} type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={tx("再次输入新密码", "Repeat new password")} aria-label={tx("再次输入新密码", "Repeat new password")} />
+          <p className="text-xs text-muted-foreground">
+            {tx("要求：至少 {n} 位", "Rules: at least {n} characters", { n: Math.max(8, rules.passwordMinLength) })}
+            {rules.passwordRequireMixed ? tx("，包含字母和数字", ", letters and digits") : ""}
+            {problemText && <span className="ml-2 text-destructive">{problemText}</span>}
+          </p>
+          <div><Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存新密码", "Save new password")}</Button></div>
+          {message && <p role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</p>}
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function QrImage({ text }: { text: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let alive = true;
+    import("qrcode-generator").then((module) => {
+      const qrcode = (module as unknown as { default: typeof import("qrcode-generator") }).default ?? module;
+      const code = (qrcode as unknown as (type: number, level: string) => { addData(d: string): void; make(): void; createSvgTag(o: { cellSize: number; margin: number; scalable?: boolean }): string })(0, "M");
+      code.addData(text);
+      code.make();
+      if (alive) setSvg(code.createSvgTag({ cellSize: 4, margin: 2, scalable: true }));
+    }).catch(() => setSvg(""));
+    return () => { alive = false; };
+  }, [text]);
+  if (!svg) return null;
+  return <div className="h-44 w-44 rounded-md border bg-white p-1 [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />;
+}
+
+export function MFACard({ profile, onChanged, forced }: { profile: AccountProfile; onChanged: () => void; forced?: boolean }) {
+  const { tx } = useI18n();
+  const [setup, setSetup] = useState<{ secret: string; url: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  async function run(action: () => Promise<unknown>, ok: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+      setMessage({ ok: true, text: ok });
+      return true;
+    } catch (error) {
+      setMessage({ ok: false, text: errorText(error) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {profile.mfaEnabled ? <ShieldCheck className="h-4 w-4 text-emerald-600" /> : <ShieldOff className="h-4 w-4" />}
+          {tx("两步验证", "Two-factor authentication")}
+          <Badge variant={profile.mfaEnabled ? "success" : "secondary"}>{profile.mfaEnabled ? tx("已开启", "On") : tx("未开启", "Off")}</Badge>
+        </CardTitle>
+        <CardDescription>
+          {forced
+            ? tx("安全策略要求管理员开启两步验证，完成后才能继续使用面板。", "The security policy requires administrators to enable two-factor authentication before continuing.")
+            : tx("登录时除密码外还需输入身份验证器（如 Google Authenticator、Microsoft Authenticator、1Password）中的 6 位数字。", "Sign-in also asks for a 6-digit code from an authenticator app.")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!profile.mfaEnabled && !setup && (
+          <Button disabled={busy} onClick={async () => {
+            setBusy(true);
+            setMessage(null);
+            try {
+              const result = await accountApi.mfaSetup();
+              setSetup({ secret: result.secret, url: result.otpauthUrl });
+            } catch (error) {
+              setMessage({ ok: false, text: errorText(error) });
+            } finally {
+              setBusy(false);
+            }
+          }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
+        )}
+        {!profile.mfaEnabled && setup && (
+          <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
+            <QrImage text={setup.url} />
+            <div className="space-y-3 text-sm">
+              <p>{tx("1. 用身份验证器扫描二维码，或手动输入密钥：", "1. Scan the QR code, or enter this key manually:")}</p>
+              <code className="block break-all rounded-md bg-muted px-3 py-2 font-mono text-xs">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
+              <p>{tx("2. 输入应用中显示的 6 位数字完成绑定：", "2. Enter the 6-digit code shown in the app:")}</p>
+              <div className="flex flex-wrap gap-2">
+                <input className={`${input} w-40 font-mono`} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" aria-label={tx("验证码", "Code")} />
+                <Button disabled={busy || code.replace(/\s/g, "").length !== 6} onClick={async () => {
+                  if (await run(() => accountApi.mfaEnable(code), tx("两步验证已开启，下次登录生效。", "Two-factor authentication is on from the next sign-in."))) {
+                    setSetup(null);
+                    setCode("");
+                    onChanged();
+                  }
+                }}>{tx("确认开启", "Enable")}</Button>
+              </div>
+            </div>
+          </div>
+        )}
+        {profile.mfaEnabled && (
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={`${input} w-56`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tx("输入密码以关闭", "Password to turn off")} aria-label={tx("密码", "Password")} />
+            <Button variant="outline" disabled={busy || !password} onClick={async () => {
+              if (await run(() => accountApi.mfaDisable(password), tx("两步验证已关闭。", "Two-factor authentication is off."))) {
+                setPassword("");
+                onChanged();
+              }
+            }}>{tx("关闭两步验证", "Turn off")}</Button>
+          </div>
+        )}
+        {message && <p role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SessionsTable({ sessions, onRevoke, busy }: { sessions: SessionInfo[]; onRevoke: (session: SessionInfo) => void; busy?: boolean }) {
+  const { tx } = useI18n();
+  if (!sessions.length) return <p className="text-sm text-muted-foreground">{tx("没有有效的登录会话。", "No active sessions.")}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr><th className="py-2 pr-3">{tx("设备", "Device")}</th><th className="py-2 pr-3">{tx("地址", "Address")}</th><th className="py-2 pr-3">{tx("登录时间", "Signed in")}</th><th className="py-2 pr-3">{tx("最近活动", "Last active")}</th><th className="py-2 pr-3">{tx("到期", "Expires")}</th><th /></tr>
+        </thead>
+        <tbody>
+          {sessions.map((session) => (
+            <tr key={session.id} className="border-t">
+              <td className="py-2 pr-3" title={session.userAgent}>{describeAgent(session.userAgent)}{session.current && <Badge className="ml-2" variant="success">{tx("当前", "This device")}</Badge>}</td>
+              <td className="py-2 pr-3 font-mono text-xs">{session.clientIp || "—"}</td>
+              <td className="py-2 pr-3 whitespace-nowrap">{formatDateTime(session.createdAt)}</td>
+              <td className="py-2 pr-3 whitespace-nowrap">{session.lastSeenAt ? formatDateTime(session.lastSeenAt) : "—"}</td>
+              <td className="py-2 pr-3 whitespace-nowrap">{formatDateTime(session.expiresAt)}</td>
+              <td className="py-2 text-right">{!session.current && <Button size="sm" variant="outline" disabled={busy} onClick={() => onRevoke(session)}><LogOut className="h-3.5 w-3.5" />{tx("退出", "Sign out")}</Button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function OwnSessionsCard() {
+  const { tx } = useI18n();
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const reload = () => { accountApi.sessions().then((r) => setSessions(r.sessions || [])).catch((e) => setMessage(errorText(e))); };
+  useEffect(reload, []);
+  async function act(action: () => Promise<unknown>) {
+    setBusy(true);
+    try { await action(); reload(); } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><MonitorSmartphone className="h-4 w-4" />{tx("登录设备", "Signed-in devices")}</CardTitle>
+        <CardDescription>{tx("发现不认识的设备时，立即将其退出并修改密码。", "If you see a device you don't recognize, sign it out and change your password.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <SessionsTable sessions={sessions} busy={busy} onRevoke={(s) => void act(() => accountApi.revokeSession(s.id))} />
+        {sessions.filter((s) => !s.current).length > 0 && <Button variant="outline" disabled={busy} onClick={() => void act(() => accountApi.revokeOtherSessions())}>{tx("退出其他所有设备", "Sign out all other devices")}</Button>}
+        {message && <p className="text-sm text-destructive">{message}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
+  const { tx } = useI18n();
+  const [displayName, setDisplayName] = useState(profile.displayName);
+  const [email, setEmail] = useState(profile.email);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读", "Read-only") : tx("运维成员", "Operator");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><UserRound className="h-4 w-4" />{tx("个人资料", "Profile")}</CardTitle>
+        <CardDescription>{profile.username} · {roleLabel}{profile.lastLoginAt ? ` · ${tx("上次登录", "Last sign-in")} ${formatDateTime(profile.lastLoginAt)}` : ""}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="grid gap-3 md:max-w-xl md:grid-cols-2" onSubmit={async (event) => {
+          event.preventDefault();
+          setBusy(true);
+          setMessage(null);
+          try {
+            await accountApi.updateProfile({ displayName, email });
+            setMessage({ ok: true, text: tx("已保存", "Saved") });
+            onSaved();
+          } catch (error) {
+            setMessage({ ok: false, text: errorText(error) });
+          } finally {
+            setBusy(false);
+          }
+        }}>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("显示名称", "Display name")}</span><input className={input} maxLength={64} value={displayName} onChange={(e) => setDisplayName(e.target.value)} /></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("邮箱", "Email")}</span><input className={input} type="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <div className="flex items-center gap-3 md:col-span-2">
+            <Button type="submit" disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
+            {profile.passwordExpiresAt && <span className="text-xs text-muted-foreground">{tx("密码到期：", "Password expires: ")}{formatDateTime(profile.passwordExpiresAt)}</span>}
+            {message && <span role="status" className={`text-sm ${message.ok ? "text-emerald-600" : "text-destructive"}`}>{message.text}</span>}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Settings → My account. */
+export function AccountSection() {
+  const { tx } = useI18n();
+  const account = useAccountProfile();
+  if (account.loading && !account.profile) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  if (!account.profile) return <p className="text-sm text-destructive">{account.error || tx("无法读取账号信息", "Could not load the account")}</p>;
+  return (
+    <div className="space-y-6">
+      <ProfileCard profile={account.profile} onSaved={account.reload} />
+      <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
+      <MFACard profile={account.profile} onChanged={account.reload} />
+      <OwnSessionsCard />
+    </div>
+  );
+}

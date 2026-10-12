@@ -3,7 +3,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -19,6 +18,13 @@ var (
 type User struct {
 	ID, Username, Role, Password string
 	Enabled                      bool
+	// MustChangePassword is set when an administrator requires a new
+	// password or the password is older than the policy allows; the gateway
+	// then only admits the self-service password change.
+	MustChangePassword bool
+	// MFASetupRequired is set for administrators while the policy requires
+	// two-factor authentication and they have not enabled it yet.
+	MFASetupRequired bool
 }
 type Session struct {
 	Token, UserID, SelectedHostID string
@@ -72,9 +78,18 @@ func (s *Service) AdminExists(ctx context.Context, username string) (bool, error
 func userID(username string) string { return "local-admin:" + tokenKey(username) }
 
 type Service struct {
-	store Store
-	ttl   time.Duration
-	now   func() time.Time
+	store        Store
+	ttl          time.Duration
+	now          func() time.Time
+	policySource PolicySource
+	pendingMu    sync.Mutex
+	pending      map[string]pendingMFA
+	touchMu      sync.Mutex
+	touched      map[string]time.Time
+	// policyCache keeps the per-request flag computation off the settings
+	// table; InvalidatePolicy drops it after a save.
+	policyCache    *Policy
+	policyCachedAt time.Time
 }
 
 func NewService(store Store, ttl time.Duration) *Service {
@@ -85,17 +100,12 @@ func (s *Service) Login(ctx context.Context, username, password string) (Session
 	if err != nil {
 		return Session{}, User{}, ErrUnauthorized
 	}
-	if manager, ok := s.store.(userManager); ok {
-		_ = manager.touchLogin(ctx, user.ID)
+	policy := Policy{SessionTimeoutMinutes: 0}
+	if s.policySource != nil {
+		policy = s.Policy(ctx)
 	}
-	bytes := make([]byte, 32)
-	if _, err = rand.Read(bytes); err != nil {
-		return Session{}, User{}, err
-	}
-	session := Session{Token: base64.RawURLEncoding.EncodeToString(bytes), UserID: user.ID, ExpiresAt: s.now().Add(s.ttl)}
-	persisted := session
-	persisted.Token = tokenKey(session.Token)
-	if err = s.store.CreateSession(ctx, persisted); err != nil {
+	session, err := s.issueSession(ctx, user, policy, "", "")
+	if err != nil {
 		return Session{}, User{}, err
 	}
 	return session, user, nil
@@ -113,7 +123,8 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 	if err != nil || !user.Enabled {
 		return User{}, ErrUnauthorized
 	}
-	return user, nil
+	s.touch(ctx, token)
+	return s.decorate(ctx, user), nil
 }
 
 // User returns the current persisted identity for source adapters that need
