@@ -42,7 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -197,7 +197,7 @@ export function HostsPage({
       );
       acceptedCreation.current = response.host.id;
       const persisted = requireSuccess(await v8Api.getHost(response.host.id), t("core.operationFailed"));
-      if (persisted.host.enabled !== draft.enabled) throw new Error("已保存状态不一致，请刷新核对");
+      if (persisted.host.enabled !== draft.enabled) throw new Error(localize("已保存状态不一致，请刷新核对", "The saved state does not match; refresh and check"));
       const createdHostId = response.host.id;
       acceptedCreation.current = null;
       pendingSelection.current = createdHostId;
@@ -309,7 +309,7 @@ export function HostsPage({
         t("core.operationFailed"),
       );
       const persisted = requireSuccess(await v8Api.getHost(editing), t("core.operationFailed"));
-      if (persisted.host.enabled !== draft.enabled) throw new Error("已保存状态不一致，请刷新核对");
+      if (persisted.host.enabled !== draft.enabled) throw new Error(localize("已保存状态不一致，请刷新核对", "The saved state does not match; refresh and check"));
       toast(t("core.saveSuccess"));
       setEditing(null);
       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
@@ -330,9 +330,9 @@ export function HostsPage({
     try {
       requireSuccess(await v8Api.updateHost(host.id, { ...host, credentialId: "", enabled: pendingState.enabled }), t("core.operationFailed"));
       const persisted = requireSuccess(await v8Api.getHost(host.id), t("core.operationFailed"));
-      if (persisted.host.enabled !== pendingState.enabled) throw new Error("状态未确认，请刷新后重试");
+      if (persisted.host.enabled !== pendingState.enabled) throw new Error(localize("状态未确认，请刷新后重试", "State not confirmed; refresh and retry"));
       refreshHosts(); setPendingState(null);
-      toast(persisted.host.enabled ? "主机已启用" : "主机已停用", "管理状态已保存，不代表连接检测成功或远程服务器启停。");
+      toast(persisted.host.enabled ? localize("主机已启用", "Host enabled") : localize("主机已停用", "Host disabled"), localize("管理状态已保存，不代表连接检测成功或远程服务器启停。", "The management state is saved; it does not mean the connection check passed or the server was started or stopped."));
     } catch (error) { setStateError(errorMessage(error, t)); }
     finally { mutationLock.current = false; setHostActionBusy(null); }
   }
@@ -349,7 +349,7 @@ export function HostsPage({
         result.agent?.status === "online"
           ? t("hosts.testPassed")
           : t("hosts.testUnavailable"),
-        `${result.agent?.status || t("common.unknown")} · 检查的是已保存配置，测试不会保存编辑内容。`,
+        localize("{status} · 检查的是已保存配置，测试不会保存编辑内容。", "{status} · this checks the saved settings; testing does not save your edits.", { status: String(result.agent?.status || t("common.unknown")) }),
       );
       if (hostId === selectedHostId) capabilities.reload();
       refreshHosts();
@@ -562,11 +562,11 @@ export function HostsPage({
                   )}
                 </div>
               )}
-              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />启用面板管理与访问</span><span className="block text-xs text-muted-foreground">停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。</span></label>
+              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{localize("启用面板管理与访问", "Enable panel management and access")}</span><span className="block text-xs text-muted-foreground">{localize("停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。", "Disabling refuses new access, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input. It does not shut down the server, stop the Agent or change networking.")}</span></label>
               <div className="flex gap-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {editing ? t("core.save") : acceptedCreation.current ? "核对已创建记录" : t("core.create")}
+                  {editing ? t("core.save") : acceptedCreation.current ? localize("核对已创建记录", "Check the created record") : t("core.create")}
                 </Button>
                 {editing && (
                   <Button
@@ -587,7 +587,7 @@ export function HostsPage({
             {hosts.loading && (
               <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
             )}
-            <label className="flex items-center gap-2 text-sm">管理状态<select aria-label="筛选管理状态" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-9 rounded-md border bg-background px-2"><option value="all">全部</option><option value="enabled">启用</option><option value="disabled">停用</option></select></label>
+            <label className="flex items-center gap-2 text-sm">{localize("管理状态", "Management state")}<select aria-label={localize("筛选管理状态", "Filter by management state")} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-9 rounded-md border bg-background px-2"><option value="all">{localize("全部", "All")}</option><option value="enabled">{localize("启用", "Enable")}</option><option value="disabled">{localize("停用", "Disable")}</option></select></label>
             {hosts.data?.hosts.filter((host) => statusFilter === "all" || host.enabled === (statusFilter === "enabled")).map((host) => (
               <div
                 key={host.id}
@@ -615,16 +615,16 @@ export function HostsPage({
                       {host.address} · {host.os || t("hosts.systemUnknown")}
                     </p>
                   </div>
-                  <Badge variant="secondary" title="管理启用状态，不代表在线或会话就绪">
+                  <Badge variant="secondary" title={localize("管理启用状态，不代表在线或会话就绪", "Management state; not an online or session-ready indicator")}>
                     {host.enabled ? t("hosts.enabled") : t("hosts.disabled")}
                   </Badge>
                 </button>
-                <div className="flex w-full flex-wrap justify-end gap-1">{isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); }}>{host.enabled ? "停用" : "重新启用"}</Button>}
+                <div className="flex w-full flex-wrap justify-end gap-1">{isAdmin && <Button size="sm" variant="outline" disabled={hostActionBusy !== null} onClick={() => { setPendingState({ id: host.id, enabled: !host.enabled }); setStateError(null); }}>{host.enabled ? localize("停用", "Disable") : localize("重新启用", "Re-enable")}</Button>}
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={!host.enabled}
-                    disabledReason="主机已停用，请在主机管理重新启用"
+                    disabledReason={localize("主机已停用，请在主机管理重新启用", "Host is disabled; re-enable it in Hosts")}
                     onClick={() =>
                       onNavigate(
                         `/hosts/${encodeURIComponent(host.id)}/overview`,
@@ -637,7 +637,7 @@ export function HostsPage({
                     size="sm"
                     variant="ghost"
                     disabled={testing !== null || !host.enabled}
-                    disabledReason={!host.enabled ? "主机已停用，请先重新启用后测试连接" : undefined}
+                    disabledReason={!host.enabled ? localize("主机已停用，请先重新启用后测试连接", "Host is disabled; re-enable it before testing the connection") : undefined}
                     onClick={() => void testHost(host.id)}
                   >
                     <PlugZap className="h-4 w-4" />
@@ -647,7 +647,7 @@ export function HostsPage({
                     size="sm"
                     variant="ghost"
                     disabled={!isAdmin || hostActionBusy !== null}
-                    disabledReason={!isAdmin ? "仅管理员可以修改主机配置" : undefined}
+                    disabledReason={!isAdmin ? localize("仅管理员可以修改主机配置", "Only admins can change host settings") : undefined}
                     onClick={() => beginEdit(host)}
                   >
                     <Pencil className="h-4 w-4" />
@@ -672,7 +672,7 @@ export function HostsPage({
                     size="sm"
                     variant="ghost"
                     disabled={!isAdmin || hostActionBusy !== null}
-                    disabledReason={!isAdmin ? "仅管理员可以删除主机" : undefined}
+                    disabledReason={!isAdmin ? localize("仅管理员可以删除主机", "Only admins can delete hosts") : undefined}
                     onClick={() => setPendingDelete(host.id)}
                   >
                     {t("core.delete")}
@@ -707,7 +707,7 @@ export function HostsPage({
             </div>
           </CardHeader>
           <CardContent>
-            {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{selectedHost.address} · 连接方式：{selectedHost.connectionMode} · 未检测连接状态</div>) : !selectedHostId ? (
+            {selectedHost?.enabled === false ? (<div role="status" className="rounded-md border p-3 text-sm">{localize("主机已停用：管理员可编辑元数据、重新启用；业务访问继续被拒绝。地址：{address} · 连接方式：{mode} · 未检测连接状态", "The host is disabled: admins can edit its details or re-enable it; access stays refused. Address: {address} · connection: {mode} · connection not checked", { address: selectedHost.address, mode: String(selectedHost.connectionMode) })}</div>) : !selectedHostId ? (
               <EmptyState label={t("common.chooseHost")} />
             ) : capabilities.loading ? (
               <div className="flex justify-center py-12">
@@ -865,7 +865,7 @@ export function HostsPage({
           )}
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? "重新启用主机" : "停用主机"}</DialogTitle><DialogDescription>只改变面板管理与访问。停用拒绝新连接，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}，请核对当前状态后重试。</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>取消</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? "正在保存…" : stateError ? "重试" : "确认"}</Button></div></DialogContent></Dialog>
+      <Dialog open={Boolean(pendingState)} onOpenChange={(open) => { if (!open && !hostActionBusy) setPendingState(null); }}><DialogContent><DialogHeader><DialogTitle>{pendingState?.enabled ? localize("重新启用主机", "Re-enable host") : localize("停用主机", "Disable host")}</DialogTitle><DialogDescription>{localize("只改变面板管理与访问。停用拒绝新连接，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent。启用不会证明在线。未保存文件请先保存。", "Only panel management and access change. Disabling refuses new connections, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input; it does not shut down the server or stop the Agent. Enabling does not prove the host is online. Save unsaved files first.")}</DialogDescription></DialogHeader>{stateError && <p role="alert" className="text-sm text-destructive">{stateError}{localize("，请核对当前状态后重试。", "; check the current state and retry.")}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={hostActionBusy !== null} onClick={() => setPendingState(null)}>{localize("取消", "Cancel")}</Button><Button disabled={hostActionBusy !== null} onClick={() => void changeManagementState()}>{hostActionBusy === "state" ? localize("正在保存…", "Saving…") : stateError ? localize("重试", "Retry") : localize("确认", "Confirm")}</Button></div></DialogContent></Dialog>
     </div>
   );
 }

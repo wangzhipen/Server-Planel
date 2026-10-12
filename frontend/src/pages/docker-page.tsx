@@ -38,7 +38,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DockerRegistryPanel } from "./docker-registry";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -244,9 +244,9 @@ export function DockerPage({
       action: "project_policy_get", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
     }, { signal }), t("core.operationFailed"));
     const envelope = response.response as { docker?: { output?: string; success?: boolean } };
-    if (!envelope?.docker?.success || !envelope.docker.output) throw new Error("镜像与资源策略未返回");
+    if (!envelope?.docker?.success || !envelope.docker.output) throw new Error(localize("镜像与资源策略未返回", "The image and resource policy was not returned"));
     const policy = JSON.parse(envelope.docker.output) as { images: string[]; cpuMilli: number; memoryMiB: number; portMin: number; portMax: number };
-    if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error("镜像与资源策略不可用");
+    if (!Array.isArray(policy.images) || policy.images.some(image => typeof image !== "string") || !Number.isFinite(policy.cpuMilli) || !Number.isFinite(policy.memoryMiB)) throw new Error(localize("镜像与资源策略不可用", "The image and resource policy is unavailable"));
     return { hostId: activeHostId, policy };
   }, [activeHostId, effectiveHostReady], { enabled: Boolean(activeHostId && effectiveHostReady), passSignal: true });
   const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
@@ -257,7 +257,7 @@ export function DockerPage({
   function prepareContainer() {
     try {
       const command = JSON.parse(containerCommand);
-      if (!Array.isArray(command) || command.some(value => typeof value !== "string") || command.length > 32) throw new Error("启动命令须为不超过32项的JSON字符串数组；留空数组使用镜像默认命令");
+      if (!Array.isArray(command) || command.some(value => typeof value !== "string") || command.length > 32) throw new Error(localize("启动命令须为不超过32项的JSON字符串数组；留空数组使用镜像默认命令", "The command must be a JSON array of at most 32 strings; an empty array uses the image default"));
       setCreateError("");
       setPendingAction({ action: "create", containerName: acceptanceName.trim(), imageRef: acceptanceImage, commandProfile: "managed-default", cpuMilli: acceptanceCPU, memoryMiB: acceptanceMemory, command, ports: containerPorts.split(/\r?\n/).map(value => value.trim()).filter(Boolean), dataTarget });
     } catch (error) { setCreateError(errorMessage(error, t)); }
@@ -406,7 +406,7 @@ export function DockerPage({
     actionLock.current = true; setActing(true);
     try {
       const result = await waitForDockerTask(activeTaskId, activeTaskHostId);
-      if (result.status === "pending") { setCreateError("原任务仍在执行；继续查询原任务，不会重新提交写操作"); return; }
+      if (result.status === "pending") { setCreateError(localize("原任务仍在执行；继续查询原任务，不会重新提交写操作", "The original task is still running; keep checking it. The change will not be resubmitted")); return; }
       setTaskUnresolved(false);
       setCreateError(result.status === "success" ? "" : result.errorMessage || result.message || t("core.operationFailed"));
       snapshot.reload();
@@ -514,30 +514,30 @@ export function DockerPage({
       {activeHostId ? <DockerRegistryPanel hostId={activeHostId} enabled={effectiveHostReady && Boolean(host?.running)} onChanged={() => snapshot.reload()} /> : null}
 		<Card>
 		  <CardHeader>
-			<CardTitle>创建受管容器</CardTitle>
-			<CardDescription>选择管理员批准的镜像与资源。容器使用非特权用户、只读系统盘和受控数据目录；不提供宿主路径、设备或特权模式。</CardDescription>
+			<CardTitle>{localize("创建受管容器", "Create managed container")}</CardTitle>
+			<CardDescription>{localize("选择管理员批准的镜像与资源。容器使用非特权用户、只读系统盘和受控数据目录；不提供宿主路径、设备或特权模式。", "Pick an admin-approved image and resources. Containers run as an unprivileged user with a read-only root filesystem and a managed data directory; host paths, devices and privileged mode are not offered.")}</CardDescription>
 		  </CardHeader>
 		  <CardContent className="space-y-3">
 			<div className="grid gap-2 md:grid-cols-4">
-			  <input aria-label="容器名称" value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="my-site" className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <select aria-label="批准的镜像" value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-                <option value="">选择批准的镜像</option>
+			  <input aria-label={localize("容器名称", "Container name")} value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="my-site" className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <select aria-label={localize("批准的镜像", "Approved image")} value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+                <option value="">{localize("选择批准的镜像", "Choose an approved image")}</option>
                 {createPolicy?.images.map(image => <option key={image} value={image}>{image}</option>)}
 			  </select>
-			  <input aria-label="CPU限制（毫核）" type="number" min={50} max={createPolicy?.cpuMilli || 2000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
-			  <input aria-label="内存限制（MiB）" type="number" min={32} max={createPolicy?.memoryMiB || 1024} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label={localize("CPU限制（毫核）", "CPU limit (millicores)")} type="number" min={50} max={createPolicy?.cpuMilli || 2000} value={acceptanceCPU} onChange={(event) => setAcceptanceCPU(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
+			  <input aria-label={localize("内存限制（MiB）", "Memory limit (MiB)")} type="number" min={32} max={createPolicy?.memoryMiB || 1024} value={acceptanceMemory} onChange={(event) => setAcceptanceMemory(Number(event.target.value))} className="h-10 rounded-md border bg-background px-3 text-sm" />
 			</div>
-            <label className="block space-y-1 text-sm">镜像启动命令（JSON数组；[]使用镜像默认命令）<textarea aria-label="容器启动命令" value={containerCommand} onChange={event => setContainerCommand(event.target.value)} rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
+            <label className="block space-y-1 text-sm">{localize("镜像启动命令（JSON数组；[]使用镜像默认命令）", "Command (JSON array; [] uses the image default)")}<textarea aria-label={localize("容器启动命令", "Container command")} value={containerCommand} onChange={event => setContainerCommand(event.target.value)} rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="block space-y-1 text-sm">端口映射（每行IP:宿主端口:容器端口）<textarea aria-label="容器端口映射" value={containerPorts} onChange={event => setContainerPorts(event.target.value)} placeholder="127.0.0.1:43128:8080" rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
-              <label className="block space-y-1 text-sm">持久数据目录<select aria-label="容器数据目录" value={dataTarget} onChange={event => setDataTarget(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3"><option value="">不挂载持久数据</option>{["/data", "/srv", "/app/data", "/usr/share/nginx/html"].map(target => <option key={target} value={target}>{target}</option>)}</select></label>
+              <label className="block space-y-1 text-sm">{localize("端口映射（每行IP:宿主端口:容器端口）", "Port mappings (one IP:host port:container port per line)")}<textarea aria-label={localize("容器端口映射", "Container port mappings")} value={containerPorts} onChange={event => setContainerPorts(event.target.value)} placeholder="127.0.0.1:43128:8080" rows={2} className="w-full rounded-md border bg-background p-2 font-mono text-xs" /></label>
+              <label className="block space-y-1 text-sm">{localize("持久数据目录", "Persistent data directory")}<select aria-label={localize("容器数据目录", "Container data directory")} value={dataTarget} onChange={event => setDataTarget(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3"><option value="">{localize("不挂载持久数据", "No persistent data")}</option>{["/data", "/srv", "/app/data", "/usr/share/nginx/html"].map(target => <option key={target} value={target}>{target}</option>)}</select></label>
             </div>
-            <p className="text-xs text-muted-foreground">名称为32字符内的小写字母、数字和连字符，以字母开头。{createPolicy && `端口范围 ${createPolicy.portMin}–${createPolicy.portMax}，CPU上限 ${createPolicy.cpuMilli} 毫核，内存上限 ${createPolicy.memoryMiB} MiB。`}数据目录由服务端按用户和容器分配，删除容器默认保留数据。镜像或应用需要其他权限时，请选择正式支持的模板。</p>
-            {(createError || containerPolicy.error) && <p role="alert" className="text-sm text-destructive">{createError || errorMessage(containerPolicy.error, t)} <Button variant="outline" size="sm" onClick={containerPolicy.reload}>重新读取策略</Button></p>}
+            <p className="text-xs text-muted-foreground">{localize("名称为32字符内的小写字母、数字和连字符，以字母开头。", "Names are up to 32 lowercase letters, digits and hyphens, starting with a letter. ")}{createPolicy && localize("端口范围 {min}–{max}，CPU上限 {cpu} 毫核，内存上限 {memory} MiB。", "Ports {min}–{max}, CPU up to {cpu} millicores, memory up to {memory} MiB. ", { min: createPolicy.portMin, max: createPolicy.portMax, cpu: createPolicy.cpuMilli, memory: createPolicy.memoryMiB })}{localize("数据目录由服务端按用户和容器分配，删除容器默认保留数据。镜像或应用需要其他权限时，请选择正式支持的模板。", "The server assigns the data directory per user and container; deleting a container keeps its data by default. If an image needs more privileges, use a supported template.")}</p>
+            {(createError || containerPolicy.error) && <p role="alert" className="text-sm text-destructive">{createError || errorMessage(containerPolicy.error, t)} <Button variant="outline" size="sm" onClick={containerPolicy.reload}>{localize("重新读取策略", "Reload policy")}</Button></p>}
 			<div className="flex flex-wrap items-center gap-2">
-			  <Button disabled={!effectiveHostReady || !canManagePanelContainers || acting || taskUnresolved && activeTaskHostId === activeHostId || !createPolicy || !/^[a-z][a-z0-9-]{0,31}$/.test(acceptanceName.trim()) || !createPolicy.images.includes(acceptanceImage) || acceptanceCPU < 50 || acceptanceCPU > createPolicy.cpuMilli || acceptanceMemory < 32 || acceptanceMemory > createPolicy.memoryMiB} onClick={prepareContainer}>{acting ? "正在执行…" : "创建容器"}</Button>
+			  <Button disabled={!effectiveHostReady || !canManagePanelContainers || acting || taskUnresolved && activeTaskHostId === activeHostId || !createPolicy || !/^[a-z][a-z0-9-]{0,31}$/.test(acceptanceName.trim()) || !createPolicy.images.includes(acceptanceImage) || acceptanceCPU < 50 || acceptanceCPU > createPolicy.cpuMilli || acceptanceMemory < 32 || acceptanceMemory > createPolicy.memoryMiB} onClick={prepareContainer}>{acting ? localize("正在执行…", "Running…") : localize("创建容器", "Create container")}</Button>
 			  {activeTaskId && activeTaskHostId === activeHostId && <span className="text-xs text-muted-foreground">{t("docker.activeTask")}: {activeTaskId}</span>}
-              {taskUnresolved && activeTaskHostId === activeHostId && <Button variant="outline" disabled={acting} onClick={() => void resumeTask()}>查询原任务</Button>}
+              {taskUnresolved && activeTaskHostId === activeHostId && <Button variant="outline" disabled={acting} onClick={() => void resumeTask()}>{localize("查询原任务", "Check original task")}</Button>}
 			  {connectionMode === "agent" && !host?.writeReady && <span className="text-xs text-amber-700">{t("docker.agentWriteUnavailable")}</span>}
 			</div>
 		  </CardContent>

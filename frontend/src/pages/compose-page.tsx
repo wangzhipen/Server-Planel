@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
@@ -350,7 +350,7 @@ export function ComposePage({
             <p className="text-xs text-muted-foreground">{t("compose.projectBoundary")}</p>
             <Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_save", true)}>{t("compose.saveProject")}</Button>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => askDiscard(() => void run("project_read"))}>{t("compose.readProject")}</Button>
-            <p className="text-xs text-muted-foreground" role="status">{dirty ? "配置有未保存修改；保存完成后才更新基线" : "配置与当前保存基线一致"}。下线保留项目文件及受控数据，不等于删除数据。</p>
+            <p className="text-xs text-muted-foreground" role="status">{dirty ? localize("配置有未保存修改；保存完成后才更新基线", "Unsaved changes; the baseline updates after saving") : localize("配置与当前保存基线一致", "Matches the saved baseline")}{localize("。下线保留项目文件及受控数据，不等于删除数据。", ". Taking a project down keeps its files and managed data; it does not delete data.")}</p>
             <Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_logs")}>{t("compose.projectLogs")}</Button>
             {isAdmin && <details><summary>{t("compose.imagePolicy")}</summary><textarea aria-label={t("compose.imagePolicy")} rows={4} disabled={acting || Boolean(acceptedTask.current)} value={policy} onChange={(event) => setPolicy(event.target.value)} className="my-2 w-full rounded-md border bg-background p-3 font-mono text-xs" /><Button disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_set", true)}>{t("compose.savePolicy")}</Button><Button variant="outline" disabled={!hostReady || acting || Boolean(acceptedTask.current)} onClick={() => void run("project_policy_get")}>{t("compose.readPolicy")}</Button></details>}
           </div>}
@@ -479,8 +479,8 @@ export function ComposePage({
         </CardContent>
       </Card>
       <Dialog open={Boolean(leaveAction)} onOpenChange={open => {if (!open) setLeaveAction(null);}}>
-        <DialogContent><DialogHeader><DialogTitle>有未保存的项目配置</DialogTitle><DialogDescription>离开或重新读取会丢弃当前修改。已接受的任务会继续执行，请从任务中心查询。</DialogDescription></DialogHeader>
-          <DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>继续编辑</Button><Button variant="destructive" onClick={() => {const action = leaveAction; setLeaveAction(null); action?.();}}>明确放弃修改</Button></DialogFooter>
+        <DialogContent><DialogHeader><DialogTitle>{localize("有未保存的项目配置", "Unsaved project configuration")}</DialogTitle><DialogDescription>{localize("离开或重新读取会丢弃当前修改。已接受的任务会继续执行，请从任务中心查询。", "Leaving or reloading discards your changes. Accepted tasks keep running; check them in the task center.")}</DialogDescription></DialogHeader>
+          <DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>{localize("继续编辑", "Keep editing")}</Button><Button variant="destructive" onClick={() => {const action = leaveAction; setLeaveAction(null); action?.();}}>{localize("明确放弃修改", "Discard changes")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

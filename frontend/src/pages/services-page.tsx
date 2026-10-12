@@ -42,7 +42,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
@@ -402,9 +402,9 @@ export function ServicesPage({
                         {service.canRestart
                           ? " · " + t("common.canChange")
                           : service.managementPolicy === "protected"
-                            ? " · 受保护（保障主机连通，禁止操作）"
+                            ? localize(" · 受保护（保障主机连通，禁止操作）", " · protected (keeps the host reachable; actions blocked)")
                             : service.managementPolicy === "view-only"
-                              ? " · 仅查看（可通过 PANEL_V8_MANAGED_SERVICES 开放）"
+                              ? localize(" · 仅查看（可通过 PANEL_V8_MANAGED_SERVICES 开放）", " · view only (allow via PANEL_V8_MANAGED_SERVICES)")
                               : " · " + t("common.readOnlyPermission")}
                       </TableCell>
                       <TableCell>

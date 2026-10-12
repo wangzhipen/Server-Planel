@@ -65,7 +65,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import {
@@ -612,7 +612,7 @@ export function HostWorkspacePage({
     stringValue(system.os || host?.os, ""),
     stringValue(system.kernel, ""),
     stringValue(system.architecture, ""),
-    record(system.memory).total ? `内存 ${stringValue(record(system.memory).total)}` : "",
+    record(system.memory).total ? localize("内存 {value}", "Memory {value}", { value: stringValue(record(system.memory).total) }) : "",
     agent?.lastHeartbeat ? `${t("hosts.lastHeartbeat")} ${formatTimestamp(agent.lastHeartbeat)}` : "",
   ].filter(Boolean).join(" · ");
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
@@ -626,7 +626,7 @@ export function HostWorkspacePage({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate !text-lg font-bold">{host?.name || host?.address || t("core.workspace")}</h2>
               <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
-              <Badge variant="secondary">{connectionMode === "direct" ? "SSH 直连" : "Agent"}</Badge>
+              <Badge variant="secondary">{connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}</Badge>
             </div>
             <p className="num mt-1 truncate text-xs text-muted-foreground" title={hostSummary}>{hostSummary}</p>
           </div>
@@ -636,7 +636,7 @@ export function HostWorkspacePage({
             {!compact && <Button size="sm" variant="outline" onClick={() => onNavigate("/hosts")}><ArrowLeft className="h-4 w-4" />{t("nav.hosts.label")}</Button>}
           </div>
         </div>
-        <nav aria-label="主机模块" className="flex gap-5 overflow-x-auto border-t border-border/70 px-5">
+        <nav aria-label={localize("主机模块", "Host modules")} className="flex gap-5 overflow-x-auto border-t border-border/70 px-5">
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
             return (
@@ -928,7 +928,7 @@ function WorkspaceOverview({
         <RingMetric
           label={t("dashboard.cpu")}
           value={stringValue((system.cpuUsage ?? system.cpuPercent ?? system.cpuModel) || null)}
-          detail={/\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ? `${/\((\d+) cores?\)/.exec(String(system.cpuModel))![1]} 核` : ""}
+          detail={/\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ? localize("{count} 核", "{count} cores", { count: /\((\d+) cores?\)/.exec(String(system.cpuModel))![1] }) : ""}
           color="stroke-primary"
         />
         <RingMetric
@@ -992,7 +992,7 @@ function RingMetric({ label, value, detail, color }: { label: string; value: str
   const stroke = percent === undefined ? "stroke-muted-foreground/30" : percent >= 90 ? "stroke-destructive" : percent >= 75 ? "stroke-warning" : color;
   return (
     <Card className="flex items-center gap-4 p-4">
-      <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${label} ${percent === undefined ? "未知" : `${percent}%`}`} className="shrink-0">
+      <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`${label} ${percent === undefined ? localize("未知", "unknown") : `${percent}%`}`} className="shrink-0">
         <circle cx="38" cy="38" r="30" fill="none" className="stroke-muted" strokeWidth="8" />
         <circle cx="38" cy="38" r="30" fill="none" className={`${stroke} transition-[stroke-dasharray] duration-700`} strokeWidth="8" strokeLinecap="round" strokeDasharray={`${((percent ?? 0) / 100) * circumference} ${circumference}`} transform="rotate(-90 38 38)" />
         <text x="38" y="43" textAnchor="middle" className="num fill-foreground" fontSize="15" fontWeight="600">{percent === undefined ? "—" : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`}</text>

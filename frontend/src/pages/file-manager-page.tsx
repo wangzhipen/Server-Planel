@@ -57,7 +57,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
@@ -395,7 +395,7 @@ export function FileManagerPage({
   useEffect(() => {
     socketGenerationRef.current++;
     listGeneration.current++;
-    const aborted = new DOMException("主机已切换", "AbortError");
+    const aborted = new DOMException(localize("主机已切换", "Host switched"), "AbortError");
     rejectPendingFileRequests(aborted);
     socketRef.current?.close(); socketRef.current = null;
     queueRef.current = Promise.resolve(); operationRef.current = null;
@@ -413,12 +413,12 @@ export function FileManagerPage({
   function requestFile(request: Frame, timeout = 30_000, owner?: symbol) {
     const generation = socketGenerationRef.current;
     const execute = () => new Promise<Frame>((resolve, reject) => {
-      if (owner && operationRef.current !== owner || generation !== socketGenerationRef.current) { reject(new DOMException("连接已变更", "AbortError")); return; }
+      if (owner && operationRef.current !== owner || generation !== socketGenerationRef.current) { reject(new DOMException(localize("连接已变更", "Connection changed"), "AbortError")); return; }
       const pending: PendingFileRequest = { resolve, reject, timer: 0 };
       pendingRef.current.push(pending);
       pending.timer = window.setTimeout(() => {
         // No correlation IDs in this protocol: do not associate a late reply with another operation.
-        rejectPendingFileRequests(new Error("请求超时，结果尚未核验；请重新连接并查询后再决定是否重试"));
+        rejectPendingFileRequests(new Error(localize("请求超时，结果尚未核验；请重新连接并查询后再决定是否重试", "Request timed out and the result is unverified; reconnect and check before retrying")));
         socketGenerationRef.current++; socketRef.current?.close(); socketRef.current = null;
         setSocket(null); setConnecting(false);
       }, timeout);
@@ -504,7 +504,7 @@ export function FileManagerPage({
         if (draft) void requestFile({ action: "read", path: draft.path, offset: 0, length: MAX_TEXT_BYTES }).then((read) => {
           if (generation !== socketGenerationRef.current) return;
           const value = object(read.payload);
-          if (textReadError(value.content, undefined, value.eof) || value.content !== draft.baseline) throw new Error("重连后远端文件已变化或无法完整读取；草稿已保留，请复制草稿并重新核对，未执行覆盖");
+          if (textReadError(value.content, undefined, value.eof) || value.content !== draft.baseline) throw new Error(localize("重连后远端文件已变化或无法完整读取；草稿已保留，请复制草稿并重新核对，未执行覆盖", "After reconnecting, the remote file changed or could not be fully read. Your draft is kept; copy it and re-check. Nothing was overwritten"));
           setEditor((current) => current?.path === draft.path ? { ...current, generation, revision: typeof value.revision === "string" ? value.revision : undefined } : current);
         }).catch(recordError);
       }).catch(recordError);
@@ -533,14 +533,14 @@ export function FileManagerPage({
         if (streamed.action === "download.chunk") {
           if (typeof streamed.data === "string" && downloadRef.current) {
             const chunk = fromBase64(streamed.data);
-            if (downloadRef.current.bytes + chunk.byteLength > 8 * 1024 * 1024) throw new Error("文件超过页面内存下载上限，请刷新大小后使用浏览器原生下载");
+            if (downloadRef.current.bytes + chunk.byteLength > 8 * 1024 * 1024) throw new Error(localize("文件超过页面内存下载上限，请刷新大小后使用浏览器原生下载", "The file exceeds the in-page download limit; refresh its size and use the browser download"));
             const transfer = downloadRef.current;
-            if (Number(streamed.sequence || 0) !== transfer.sequence || Number(streamed.offset || 0) !== transfer.bytes) throw new Error("下载块顺序不一致，未确认结果");
+            if (Number(streamed.sequence || 0) !== transfer.sequence || Number(streamed.offset || 0) !== transfer.bytes) throw new Error(localize("下载块顺序不一致，未确认结果", "Download chunks arrived out of order; result not confirmed"));
             transfer.sequence++; transfer.bytes += chunk.byteLength;
             transfer.chunks.push(new Blob([chunk]));
             if (!transfer.progressFrame) transfer.progressFrame = requestAnimationFrame(() => {
               transfer.progressFrame = undefined;
-              if (downloadRef.current === transfer) setDownloadProgress((v) => v ? { ...v, bytes: transfer.bytes, stage: "正在接收" } : v);
+              if (downloadRef.current === transfer) setDownloadProgress((v) => v ? { ...v, bytes: transfer.bytes, stage: localize("正在接收", "Receiving") } : v);
             });
           }
           return;
@@ -562,7 +562,7 @@ export function FileManagerPage({
   );
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || operationRef.current) return;
-    if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError("文件超过 256 KiB，请下载查看；不会打开截断编辑器"); return; }
+    if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError(localize("文件超过 256 KiB，请下载查看；不会打开截断编辑器", "The file is larger than 256 KiB; download it to view. A truncated editor is never opened")); return; }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
@@ -611,11 +611,11 @@ export function FileManagerPage({
   }
   async function confirmRename() {
     if (!pendingRename?.path || !renameName.trim() || !path) return;
-    const invalid = moveMode ? (!/^(\/|[A-Za-z]:[\\/])/.test(renameName) ? "移动目标必须是允许根内的完整路径" : "") : fileNameError(renameName);
+    const invalid = moveMode ? (!/^(\/|[A-Za-z]:[\\/])/.test(renameName) ? localize("移动目标必须是允许根内的完整路径", "The move target must be a full path inside an allowed root") : "") : fileNameError(renameName);
     if (invalid) { setNameError(invalid); return; }
     const target = moveMode ? renameName : `${path.replace(/[\\/]$/, "")}/${renameName}`;
-    if (target === pendingRename.path) { setNameError("名称或路径未改变"); return; }
-    if (entries.some((e) => e.path === target)) { setNameError("目标已存在；重命名或移动不会覆盖现有文件"); return; }
+    if (target === pendingRename.path) { setNameError(localize("名称或路径未改变", "The name or path did not change")); return; }
+    if (entries.some((e) => e.path === target)) { setNameError(localize("目标已存在；重命名或移动不会覆盖现有文件", "The target exists; rename and move never overwrite existing files")); return; }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
@@ -625,15 +625,15 @@ export function FileManagerPage({
       const separator = Math.max(target.lastIndexOf("/"), target.lastIndexOf("\\"));
       const parentPath = target.slice(0, separator) || "/";
       const destination = await request({ action: "list", path: parentPath });
-      if (!Array.isArray(destination.payload)) throw new Error("无法核对目标目录，未执行移动");
-      if ((destination.payload as Entry[]).some((e) => e.path === target || e.name === target.slice(separator + 1))) throw new Error("目标已存在，未覆盖现有文件");
+      if (!Array.isArray(destination.payload)) throw new Error(localize("无法核对目标目录，未执行移动", "Unable to check the target directory; nothing was moved"));
+      if ((destination.payload as Entry[]).some((e) => e.path === target || e.name === target.slice(separator + 1))) throw new Error(localize("目标已存在，未覆盖现有文件", "The target exists; the existing file was not overwritten"));
       await request({ action: moveMode ? "move" : "rename", path: pendingRename.path, target });
       setPendingRename(null);
       setRenameName("");
       loadPath(path);
       toast(t("core.operationSuccess"));
     } catch (value) {
-      setNameError(value instanceof Error ? value.message : "操作失败，输入已保留"); recordError(value);
+      setNameError(value instanceof Error ? value.message : localize("操作失败，输入已保留", "The operation failed; your input is kept")); recordError(value);
     } finally {
       finishOperation(operation);
     }
@@ -645,15 +645,15 @@ export function FileManagerPage({
     setError("");
     try {
       const results = await runFileBatch(pendingDelete, async (entry) => {
-        if (!entry.path) throw new Error("文件路径缺失");
+        if (!entry.path) throw new Error(localize("文件路径缺失", "File path missing"));
         await request({ action: entry.directory ? "rmdir" : "delete", path: entry.path });
       });
       if (operationRef.current !== operation) return;
       setDeleteResults(results); setPendingDelete(null); setSelected([]);
       void loadPath(path, false);
       const failed = results.filter((item) => !item.success).length;
-      if (failed) setError(`删除完成：${results.length - failed} 项成功，${failed} 项失败，请查看逐项结果`);
-      else toast("所选项目已删除并返回确认结果");
+      if (failed) setError(localize("删除完成：{ok} 项成功，{failed} 项失败，请查看逐项结果", "Delete finished: {ok} succeeded, {failed} failed; see the per-item results", { ok: results.length - failed, failed }));
+      else toast(localize("所选项目已删除并返回确认结果", "The selected items were deleted and confirmed"));
     } catch (value) {
       recordError(value);
     } finally {
@@ -662,26 +662,26 @@ export function FileManagerPage({
   }
   async function changePermissions() {
     if (!permissionEntry?.path || operationRef.current) return;
-    if (!/^[0-7]{3}$/.test(permissionMode)) { setPermissionError("请输入三位八进制权限，例如 640；不支持特殊权限位"); return; }
+    if (!/^[0-7]{3}$/.test(permissionMode)) { setPermissionError(localize("请输入三位八进制权限，例如 640；不支持特殊权限位", "Enter a three-digit octal mode, e.g. 640; special bits are not supported")); return; }
     const operation = beginOperation(); if (!operation) return;
     const target = permissionEntry.path;
     setPermissionError("");
     try {
       await requestFile({ action: "chmod", path: target, mode: permissionMode }, undefined, operation);
       const readback = object((await requestFile({ action: "stat", path: target }, undefined, operation)).payload);
-      if (readback.mode !== permissionMode) throw new Error("权限读回不一致，不能确认修改成功");
+      if (readback.mode !== permissionMode) throw new Error(localize("权限读回不一致，不能确认修改成功", "The mode read back differs; the change cannot be confirmed"));
       setPermissionEntry(null);
-      toast("权限已修改并读回核验");
+      toast(localize("权限已修改并读回核验", "Permissions changed and verified"));
       void loadPath(path);
-    } catch (value) { setPermissionError(value instanceof Error ? value.message : "权限修改失败"); }
+    } catch (value) { setPermissionError(value instanceof Error ? value.message : localize("权限修改失败", "Failed to change permissions")); }
     finally { finishOperation(operation); }
   }
   async function saveFile(overwrite = false) {
     if (!editor || operationRef.current) return false;
     const current = editor;
-    if (current.generation !== socketGenerationRef.current) { setError("连接已变化，需先重连并核对远端版本；草稿已保留"); return false; }
+    if (current.generation !== socketGenerationRef.current) { setError(localize("连接已变化，需先重连并核对远端版本；草稿已保留", "The connection changed; reconnect and check the remote version first. Your draft is kept")); return false; }
     const bytes = new TextEncoder().encode(current.content);
-    if (bytes.length >= MAX_TEXT_BYTES) { setError("文本达到 256 KiB 边界，无法保证完整读回；草稿已保留"); return false; }
+    if (bytes.length >= MAX_TEXT_BYTES) { setError(localize("文本达到 256 KiB 边界，无法保证完整读回；草稿已保留", "The text reaches the 256 KiB limit and cannot be fully read back; your draft is kept")); return false; }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     setError("");
@@ -689,14 +689,14 @@ export function FileManagerPage({
     try {
       const beforeWrite = object((await request({ action: "read", path: current.path, offset: 0, length: MAX_TEXT_BYTES })).payload);
       const invalid = textReadError(beforeWrite.content, undefined, beforeWrite.eof);
-      if (invalid) throw new Error(invalid + "；草稿已保留");
+      if (invalid) throw new Error(invalid + localize("；草稿已保留", "; your draft is kept"));
       if (!overwrite && beforeWrite.content !== current.baseline) {
         setConflictContent(beforeWrite.content as string);
-        setOverwriteNames([current.name + "（远端内容已改变）"]);
+        setOverwriteNames([current.name + localize("（远端内容已改变）", " (remote content changed)")]);
         setOverwriteAction(() => () => void saveFile(true));
         return false;
       }
-      if (typeof beforeWrite.revision !== "string" || (!overwrite && !current.revision)) throw new Error("当前执行器未提供版本保护，请更新 Agent 后保存；草稿已保留");
+      if (typeof beforeWrite.revision !== "string" || (!overwrite && !current.revision)) throw new Error(localize("当前执行器未提供版本保护，请更新 Agent 后保存；草稿已保留", "This executor has no version protection; update the Agent before saving. Your draft is kept"));
       await request({
         action: "write",
         expectedRevision: overwrite ? beforeWrite.revision : current.revision,
@@ -705,10 +705,10 @@ export function FileManagerPage({
       });
       const verification = await request({ action: "read", path: current.path, offset: 0, length: MAX_TEXT_BYTES });
       const readback = object(verification.payload);
-      if (readback.content !== current.content) throw new Error("写入已返回，但内容核验不一致；草稿已保留，请重新读取确认");
+      if (readback.content !== current.content) throw new Error(localize("写入已返回，但内容核验不一致；草稿已保留，请重新读取确认", "The write returned but the content does not match; your draft is kept. Reload to check"));
       if (current.generation !== socketGenerationRef.current) return false;
       setEditor((value) => value && value.path === current.path ? { ...value, baseline: current.content, revision: typeof readback.revision === "string" ? readback.revision : undefined } : value);
-      toast("文件已保存，读回内容核验一致");
+      toast(localize("文件已保存，读回内容核验一致", "File saved and verified"));
       retryRef.current = null;
       void loadPath(path);
       return true;
@@ -719,7 +719,7 @@ export function FileManagerPage({
           const latest = object((await request({ action: "read", path: current.path, offset: 0, length: MAX_TEXT_BYTES })).payload);
           if (!textReadError(latest.content, undefined, latest.eof)) setConflictContent(latest.content as string);
         } catch { setConflictContent(null); }
-        setOverwriteNames([current.name + "（保存时远端版本发生变化，草稿已保留）"]);
+        setOverwriteNames([current.name + localize("（保存时远端版本发生变化，草稿已保留）", " (the remote version changed while saving; your draft is kept)")]);
         setOverwriteAction(() => () => void saveFile(true));
       }
       recordError(value);
@@ -797,7 +797,7 @@ export function FileManagerPage({
     const files = Array.from(event.target.files || []); event.target.value = "";
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
-    if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError("上传名称不合法或与目录冲突，请更名后重试"); return; }
+    if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
     if (conflicts.length) { setOverwriteNames(conflicts.map((f) => f.name)); setOverwriteAction(() => () => void uploadFiles(files)); }
     else void uploadFiles(files);
   }
@@ -829,7 +829,7 @@ export function FileManagerPage({
           succeeded = (await transferUpload(item, file, path, operation)) || succeeded;
       }
       if (succeeded) {
-        toast("上传完成；请查看每个文件的确认结果，失败项不会计为成功");
+        toast(localize("上传完成；请查看每个文件的确认结果，失败项不会计为成功", "Upload finished; check each file's result. Failed items are not counted as uploaded"));
         void loadPath(path);
       }
     } catch (value) {
@@ -895,7 +895,7 @@ export function FileManagerPage({
   async function download(entry: Entry) {
     if (!entry.path || operationRef.current) return;
     if ((entry.size ?? 0) > 256 * 1024 * 1024) {
-      setError("当前受控下载最多支持 256 MiB；此文件超过上限，请使用产品支持的其他传输方式。");
+      setError(localize("当前受控下载最多支持 256 MiB；此文件超过上限，请使用产品支持的其他传输方式。", "Managed downloads support up to 256 MiB; this file is larger. Use another supported transfer method."));
       return;
     }
     if ((entry.size ?? 0) > 8 * 1024 * 1024) {
@@ -903,31 +903,31 @@ export function FileManagerPage({
       anchor.href = `/api/v8/hosts/${encodeURIComponent(host.hostId)}/files/download?path=${encodeURIComponent(entry.path)}`;
       anchor.download = entry.name || "download";
       anchor.click();
-      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, native: true, stage: "已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。" });
+      setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, native: true, stage: localize("已请求浏览器下载；服务端先准备并校验文件，保存进度与取消请使用浏览器下载管理。失败时不会生成完整文件，不自动重试。", "Browser download requested; the server prepares and checks the file first. Use the browser's download manager for progress and cancel. A failed download never produces a complete file and is not retried.") });
       return;
     }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     downloadRef.current = { chunks: [], name: entry.name || "download", bytes: 0, sequence: 0 };
-    setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: "准备下载" });
+    setDownloadProgress({ name: entry.name || "download", bytes: 0, total: entry.size, stage: localize("准备下载", "Preparing download") });
     try {
       const final = await request({ action: "download", path: entry.path, offset: 0, length: 64 * 1024, sequence: 0 }, 120_000);
-      if (object(final.payload).action !== "download.finalize") throw new Error("未收到下载完成事件，不能确认结果");
+      if (object(final.payload).action !== "download.finalize") throw new Error(localize("未收到下载完成事件，不能确认结果", "No completion event received; the result cannot be confirmed"));
       const result = downloadRef.current;
-      if (!result) throw new Error("下载连接已失效");
+      if (!result) throw new Error(localize("下载连接已失效", "The download connection is gone"));
       const received = result.bytes;
-      if (Number(object(final.payload).sequence || 0) !== result.sequence) throw new Error("下载完成序号不一致，未生成文件");
-      if (entry.size !== undefined && received !== entry.size) throw new Error("下载字节数与已知大小不一致，未生成文件，请刷新后重试");
+      if (Number(object(final.payload).sequence || 0) !== result.sequence) throw new Error(localize("下载完成序号不一致，未生成文件", "The completion sequence does not match; no file was produced"));
+      if (entry.size !== undefined && received !== entry.size) throw new Error(localize("下载字节数与已知大小不一致，未生成文件，请刷新后重试", "Downloaded bytes do not match the known size; no file was produced. Refresh and retry"));
       const anchor = document.createElement("a"); const url = URL.createObjectURL(new Blob(result.chunks));
       anchor.href = url; anchor.download = result.name; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setDownloadProgress((v) => v ? { ...v, bytes: received, stage: "接收完成，已交给浏览器保存（并非内容哈希核验）" } : v);
-    } catch (value) { if (!(value instanceof Error && value.name === "AbortError")) { recordError(value); setDownloadProgress((v) => v ? { ...v, stage: "下载失败，可重新开始" } : v); } }
+      setDownloadProgress((v) => v ? { ...v, bytes: received, stage: localize("接收完成，已交给浏览器保存（并非内容哈希核验）", "Received and handed to the browser to save (not hash-verified)") } : v);
+    } catch (value) { if (!(value instanceof Error && value.name === "AbortError")) { recordError(value); setDownloadProgress((v) => v ? { ...v, stage: localize("下载失败，可重新开始", "Download failed; you can start again") } : v); } }
     finally { if (downloadRef.current?.progressFrame) cancelAnimationFrame(downloadRef.current.progressFrame); downloadRef.current = null; finishOperation(operation); }
   }
   function cancelDownload() {
-    rejectPendingFileRequests(new DOMException("下载已取消", "AbortError"));
+    rejectPendingFileRequests(new DOMException(localize("下载已取消", "Download cancelled"), "AbortError"));
     socketGenerationRef.current++; socketRef.current?.close(); socketRef.current = null; setSocket(null);
-    downloadRef.current = null; setDownloadProgress((v) => v ? { ...v, stage: "已取消；重新下载会从头开始" } : v);
+    downloadRef.current = null; setDownloadProgress((v) => v ? { ...v, stage: localize("已取消；重新下载会从头开始", "Cancelled; a new download starts from the beginning") } : v);
   }
   const parent =
     path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "") ||
@@ -954,18 +954,18 @@ export function FileManagerPage({
   async function createEntry(overwrite = false) {
     const invalid = fileNameError(newName); if (invalid) { setNameError(invalid); return; }
     const collision = entries.find((e) => e.name === newName);
-    if (collision && (creation === "directory" || collision.directory)) { setNameError("名称已存在，请选择其他名称"); return; }
+    if (collision && (creation === "directory" || collision.directory)) { setNameError(localize("名称已存在，请选择其他名称", "The name exists; choose another")); return; }
     if (collision && !overwrite) { setOverwriteNames([newName]); setOverwriteAction(() => () => void createEntry(true)); return; }
     const operation = beginOperation(); if (!operation) return;
     const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
     try {
       await request(creation === "directory" ? { action: "mkdir", path: `${path.replace(/[\\/]$/, "")}/${newName}` } : { action: "write", path: `${path.replace(/[\\/]$/, "")}/${newName}`, data: base64(new ArrayBuffer(0)) });
-      setCreation(null); setNewName(""); void loadPath(path); toast("创建已返回确认结果");
-    } catch (value) { setNameError(value instanceof Error ? value.message : "创建失败，输入已保留"); recordError(value); }
+      setCreation(null); setNewName(""); void loadPath(path); toast(localize("创建已返回确认结果", "Created and confirmed"));
+    } catch (value) { setNameError(value instanceof Error ? value.message : localize("创建失败，输入已保留", "Create failed; your input is kept")); recordError(value); }
     finally { finishOperation(operation); }
   }
   const uploadItems = [...uploads, ...recoveredTransfers];
-  const fileUnavailable = !socket ? "请先连接文件会话" : busy ? "当前操作尚未完成" : listing ? "正在读取目录" : undefined;
+  const fileUnavailable = !socket ? localize("请先连接文件会话", "Connect a file session first") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : listing ? localize("正在读取目录", "Reading directory") : undefined;
   return (
     <div className="space-y-3" data-testid="file-manager">
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
@@ -993,7 +993,7 @@ export function FileManagerPage({
               ))}
             </select>
           )}
-          <Button onClick={connect} loading={connecting} loadingLabel="正在连接" disabled={!ready || Boolean(socket)} disabledReason={!ready ? message : socket ? "文件连接已建立" : undefined}>
+          <Button onClick={connect} loading={connecting} loadingLabel={localize("正在连接", "Connecting")} disabled={!ready || Boolean(socket)} disabledReason={!ready ? message : socket ? localize("文件连接已建立", "File session connected") : undefined}>
             <FolderOpen className="h-4 w-4" />
             {t("core.connect")}
           </Button>
@@ -1060,7 +1060,7 @@ export function FileManagerPage({
                                         (item.uploaded / item.size) * 100,
                                       )
                                     : 0,
-                                ) + "%" : `已传 ${formatBytes(item.uploaded)}`
+                                ) + "%" : localize("已传 {size}", "{size} sent", { size: formatBytes(item.uploaded) })
                               : t("status.pending")}
                   </span>
                 </div>
@@ -1070,7 +1070,7 @@ export function FileManagerPage({
                   {item.speed ? formatRate(item.speed) : "—"}
                 </div>
                   <div className="flex flex-wrap gap-2">
-                    {item.taskId && <a className="text-xs text-primary underline" href={`/app/tasks?taskId=${encodeURIComponent(item.taskId)}`}>查看已接受任务</a>}
+                    {item.taskId && <a className="text-xs text-primary underline" href={`/app/tasks?taskId=${encodeURIComponent(item.taskId)}`}>{localize("查看已接受任务", "View the accepted task")}</a>}
                     {item.source === "server" &&
                       (item.status === "pending" ||
                         item.status === "paused") && (
@@ -1080,7 +1080,7 @@ export function FileManagerPage({
                           onClick={() => void resumeServerTransfer(item)}
                           disabled={busy}
                         >
-                          按任务能力恢复
+                          {localize("按任务能力恢复", "Resume (task supports it)")}
                         </Button>
                       )}
                     {item.source === "server" &&
@@ -1105,7 +1105,7 @@ export function FileManagerPage({
                         onClick={() => void retryUpload(item)}
                         disabled={busy}
                       >
-                        重新开始（从头上传）
+                        {localize("重新开始（从头上传）", "Restart (upload from the beginning)")}
                       </Button>
                     )}
                   </div>
@@ -1142,7 +1142,7 @@ export function FileManagerPage({
               size="sm"
               variant="outline"
               onClick={() => loadPath(parent)}
-              disabled={!socket || !path || parent === path || busy || listing} disabledReason={fileUnavailable || (parent === path ? "已在允许访问的根目录" : undefined)}
+              disabled={!socket || !path || parent === path || busy || listing} disabledReason={fileUnavailable || (parent === path ? localize("已在允许访问的根目录", "Already at an allowed root") : undefined)}
             >
               {t("core.up")}
             </Button>
@@ -1165,7 +1165,7 @@ export function FileManagerPage({
               {t("core.newFile")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => uploadInputRef.current?.click()} disabled={!socket || busy || listing} disabledReason={fileUnavailable}><Upload className="h-4 w-4" />{t("core.upload")}</Button>
-            <input ref={uploadInputRef} type="file" aria-label="上传文件" multiple className="hidden" onChange={upload} disabled={!socket || busy || listing} />
+            <input ref={uploadInputRef} type="file" aria-label={localize("上传文件", "Upload files")} multiple className="hidden" onChange={upload} disabled={!socket || busy || listing} />
             <Button
               size="sm"
               variant="outline"
@@ -1224,7 +1224,7 @@ export function FileManagerPage({
                       <TableCell>
                         <input
                           type="checkbox"
-                          aria-label={`选择 ${entry.name || entry.path}`}
+                          aria-label={localize("选择 {name}", "Select {name}", { name: entry.name || entry.path || "" })}
                           checked={checked}
                           onChange={() =>
                             setSelected((values) =>
@@ -1257,7 +1257,7 @@ export function FileManagerPage({
                         {entry.directory ? "—" : formatBytes(entry.size)}
                       </TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
-                        <span title={!entry.permissions && !entry.mode ? "当前传输未提供权限元数据；不是默认开放权限" : undefined}>{stringValue(entry.permissions || entry.mode)}</span>
+                        <span title={!entry.permissions && !entry.mode ? localize("当前传输未提供权限元数据；不是默认开放权限", "This transport provides no permission metadata; it does not mean the file is open") : undefined}>{stringValue(entry.permissions || entry.mode)}</span>
                       </TableCell>
                       <TableCell>{formatTimestamp(entry.modifiedAt)}</TableCell>
                       <TableCell>
@@ -1266,19 +1266,19 @@ export function FileManagerPage({
                             size="sm"
                             variant="ghost"
                             disabled={busy || listing || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)}
-                            disabledReason={fileCapabilities.noReplaceMove !== true ? "当前执行器未声明目标不覆盖能力" : entry.directory && fileCapabilities.directoryMove === false ? "当前 SFTP 不支持安全目录移动" : undefined}
+                            disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : entry.directory && fileCapabilities.directoryMove === false ? localize("当前 SFTP 不支持安全目录移动", "This SFTP server does not support safe directory moves") : undefined}
                             onClick={() => beginRename(entry)}
                           >
                             <Pencil className="h-4 w-4" />
                             {t("core.rename")}
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? "当前执行器未声明目标不覆盖能力" : entry.directory && fileCapabilities.directoryMove === false ? "当前 SFTP 不支持安全目录移动" : undefined} onClick={() => beginRename(entry, true)}>移动</Button>
-                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? "当前执行器未声明权限修改能力；请检查版本或平台支持" : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>权限</Button>
+                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : entry.directory && fileCapabilities.directoryMove === false ? localize("当前 SFTP 不支持安全目录移动", "This SFTP server does not support safe directory moves") : undefined} onClick={() => beginRename(entry, true)}>{localize("移动", "Move")}</Button>
+                          <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? localize("当前执行器未声明权限修改能力；请检查版本或平台支持", "This executor does not declare permission changes; check its version or platform") : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>{localize("权限", "Permissions")}</Button>
                           <Button
                             size="sm"
                             variant="ghost"
                             disabled={Boolean(entry.directory) || busy || listing}
-                            disabledReason={entry.directory ? "目录不支持文本编辑或直接下载" : busy ? "当前操作尚未完成" : undefined}
+                            disabledReason={entry.directory ? localize("目录不支持文本编辑或直接下载", "Directories cannot be edited or downloaded directly") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
                             onClick={() => void openFile(entry)}
                           >
                             {t("core.edit")}
@@ -1287,7 +1287,7 @@ export function FileManagerPage({
                             size="sm"
                             variant="ghost"
                             disabled={Boolean(entry.directory) || busy || listing}
-                            disabledReason={entry.directory ? "目录不支持文本编辑或直接下载" : busy ? "当前操作尚未完成" : undefined}
+                            disabledReason={entry.directory ? localize("目录不支持文本编辑或直接下载", "Directories cannot be edited or downloaded directly") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
                             onClick={() => download(entry)}
                           >
                             <Download className="h-4 w-4" />
@@ -1307,14 +1307,14 @@ export function FileManagerPage({
           )}
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">文本编辑支持完整 UTF-8 文件（小于 256 KiB）；{fileCapabilities.chmod === true ? "支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。" : fileCapabilities.chmod === false ? "当前连接不支持受控权限修改。" : "权限修改能力尚未确认。"}重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB，超过 8 MiB 交由浏览器下载管理。</p>
-      {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">正在执行并等待真实响应…</p>}
-      {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : "（总大小未知）"}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>取消下载</Button>}</section>}
-      {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label="逐项删除结果">{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? "已删除" : `失败 · ${result.error}`}</p>)}</section>}
-      <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? "新建目录" : "新建文件"}</DialogTitle><DialogDescription>在当前目录创建，名称不能包含路径分隔符。</DialogDescription></DialogHeader><input aria-label="新建名称" autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>取消</Button><Button loading={busy} loadingLabel="正在创建" onClick={() => void createEntry()}>创建</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>确认覆盖已有文件</DialogTitle><DialogDescription>以下文件内容将被替换，不能用此操作覆盖目录。</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>比较远端内容与当前草稿</summary><p>远端内容</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>当前草稿</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>保留原文件</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>确认覆盖</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(permissionEntry)} onOpenChange={(open) => { if (!busy && !open) setPermissionEntry(null); }}><DialogContent><DialogHeader><DialogTitle>修改所选对象权限</DialogTitle><DialogDescription>仅此文件或目录，不递归。不修改所有者及 setuid、setgid、sticky 位；使用当前连接账号权限。</DialogDescription></DialogHeader><DialogBody><p className="break-all">{permissionEntry?.path}</p><p>当前权限：{permissionEntry?.mode || "未知"}</p><label htmlFor="file-permission-mode">普通权限（000–777）</label><input className="w-full rounded-md border bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" id="file-permission-mode" value={permissionMode} onChange={event => setPermissionMode(event.target.value)} maxLength={3} inputMode="numeric" aria-invalid={Boolean(permissionError)} />{permissionError && <p role="alert" className="text-destructive">{permissionError}</p>}</DialogBody><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPermissionEntry(null)}>取消</Button><Button loading={busy} disabled={busy || fileCapabilities.chmod !== true} onClick={() => void changePermissions()}>修改并核验</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(leaveAction)} onOpenChange={(open) => { if (!open) setLeaveAction(null); }}><DialogContent onCloseAutoFocus={(event) => { if (editorRef.current) { event.preventDefault(); editorInputRef.current?.focus(); } }}><DialogHeader><DialogTitle>{busy ? "操作尚未完成" : "文件有未保存修改"}</DialogTitle><DialogDescription>{busy ? "请等待当前操作返回。保存或上传进行中不能无提示离开。" : "草稿仅保留在当前会话内，不会写入本地存储。"}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>继续编辑</Button><Button variant="destructive" disabled={busy} disabledReason={busy ? "请等待操作完成" : undefined} onClick={() => { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); }}>放弃并离开</Button><Button disabled={busy || !editor || !socket} loading={busy} loadingLabel="等待操作完成" onClick={async () => { if (await saveFile()) { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); } }}>保存后离开</Button></DialogFooter></DialogContent></Dialog>
+      <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB，超过 8 MiB 交由浏览器下载管理。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB; files over 8 MiB go through the browser's download manager.")}</p>
+      {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{localize("正在执行并等待真实响应…", "Running and waiting for the actual response…")}</p>}
+      {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : localize("（总大小未知）", " (total size unknown)")}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>{localize("取消下载", "Cancel download")}</Button>}</section>}
+      {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label={localize("逐项删除结果", "Per-item delete results")}>{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? localize("已删除", "Deleted") : localize("失败 · {error}", "Failed · {error}", { error: String(result.error) })}</p>)}</section>}
+      <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? localize("新建目录", "New folder") : localize("新建文件", "New file")}</DialogTitle><DialogDescription>{localize("在当前目录创建，名称不能包含路径分隔符。", "Created in the current directory; the name cannot contain path separators.")}</DialogDescription></DialogHeader><input aria-label={localize("新建名称", "New name")} autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} loadingLabel={localize("正在创建", "Creating")} onClick={() => void createEntry()}>{localize("创建", "Create")}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("确认覆盖已有文件", "Overwrite existing files?")}</DialogTitle><DialogDescription>{localize("以下文件内容将被替换，不能用此操作覆盖目录。", "These files will be replaced. Directories cannot be overwritten this way.")}</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>{localize("比较远端内容与当前草稿", "Compare the remote content with your draft")}</summary><p>{localize("远端内容", "Remote content")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>{localize("当前草稿", "Your draft")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>{localize("版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。", "Version checks only coordinate operations through this executor and cannot stop other programs writing at the same time. Overwriting still checks the version just read.")}</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>{localize("保留原文件", "Keep the original")}</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>{localize("确认覆盖", "Overwrite")}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(permissionEntry)} onOpenChange={(open) => { if (!busy && !open) setPermissionEntry(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("修改所选对象权限", "Change permissions")}</DialogTitle><DialogDescription>{localize("仅此文件或目录，不递归。不修改所有者及 setuid、setgid、sticky 位；使用当前连接账号权限。", "Only this file or directory, not recursive. Owner and setuid/setgid/sticky bits are unchanged; runs as the connected account.")}</DialogDescription></DialogHeader><DialogBody><p className="break-all">{permissionEntry?.path}</p><p>{localize("当前权限：", "Current mode: ")}{permissionEntry?.mode || localize("未知", "unknown")}</p><label htmlFor="file-permission-mode">{localize("普通权限（000–777）", "Mode (000–777)")}</label><input className="w-full rounded-md border bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" id="file-permission-mode" value={permissionMode} onChange={event => setPermissionMode(event.target.value)} maxLength={3} inputMode="numeric" aria-invalid={Boolean(permissionError)} />{permissionError && <p role="alert" className="text-destructive">{permissionError}</p>}</DialogBody><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPermissionEntry(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} disabled={busy || fileCapabilities.chmod !== true} onClick={() => void changePermissions()}>{localize("修改并核验", "Change and verify")}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(leaveAction)} onOpenChange={(open) => { if (!open) setLeaveAction(null); }}><DialogContent onCloseAutoFocus={(event) => { if (editorRef.current) { event.preventDefault(); editorInputRef.current?.focus(); } }}><DialogHeader><DialogTitle>{busy ? localize("操作尚未完成", "Operation in progress") : localize("文件有未保存修改", "Unsaved changes")}</DialogTitle><DialogDescription>{busy ? localize("请等待当前操作返回。保存或上传进行中不能无提示离开。", "Wait for the current operation to return. You cannot leave silently while saving or uploading.") : localize("草稿仅保留在当前会话内，不会写入本地存储。", "Drafts live only in this session and are never written to local storage.")}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" onClick={() => setLeaveAction(null)}>{localize("继续编辑", "Keep editing")}</Button><Button variant="destructive" disabled={busy} disabledReason={busy ? localize("请等待操作完成", "Wait for the operation to finish") : undefined} onClick={() => { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); }}>{localize("放弃并离开", "Discard and leave")}</Button><Button disabled={busy || !editor || !socket} loading={busy} loadingLabel={localize("等待操作完成", "Waiting for the operation")} onClick={async () => { if (await saveFile()) { const action = leaveAction; setLeaveAction(null); editorRef.current = null; setEditor(null); action?.(); } }}>{localize("保存后离开", "Save and leave")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog
         open={Boolean(editor)}
         onOpenChange={(open) => !open && closeEditor()}
@@ -1330,7 +1330,7 @@ export function FileManagerPage({
           <Textarea
             ref={editorInputRef}
             disabled={busy}
-            aria-label="文件内容"
+            aria-label={localize("文件内容", "File content")}
             onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); event.stopPropagation(); void saveFile(); } }}
             value={editor?.content || ""}
             onChange={(event) =>
@@ -1343,12 +1343,12 @@ export function FileManagerPage({
           </DialogBody>
           {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <span className="mr-auto text-xs text-muted-foreground" role="status">{busy ? "正在保存或读取，请稍候" : dirty ? "有未保存修改" : "内容与已保存版本一致"}</span>
+            <span className="mr-auto text-xs text-muted-foreground" role="status">{busy ? localize("正在保存或读取，请稍候", "Saving or reading, please wait") : dirty ? localize("有未保存修改", "Unsaved changes") : localize("内容与已保存版本一致", "Matches the saved version")}</span>
             <Button variant="outline" onClick={closeEditor}>
               {t("common.cancel")}
             </Button>
-            {!socket && <Button variant="outline" onClick={connect} loading={connecting} loadingLabel="正在重新连接" disabled={!ready}>重新连接并核对文件</Button>}
-            <Button onClick={() => void saveFile()} loading={busy} loadingLabel="正在核验保存" disabled={!dirty || !socket} disabledReason={!dirty ? "内容未改变" : !socket ? "连接已断开，请重新连接后核对文件" : undefined}>
+            {!socket && <Button variant="outline" onClick={connect} loading={connecting} loadingLabel={localize("正在重新连接", "Reconnecting")} disabled={!ready}>{localize("重新连接并核对文件", "Reconnect and check the file")}</Button>}
+            <Button onClick={() => void saveFile()} loading={busy} loadingLabel={localize("正在核验保存", "Saving and verifying")} disabled={!dirty || !socket} disabledReason={!dirty ? localize("内容未改变", "No changes") : !socket ? localize("连接已断开，请重新连接后核对文件", "Disconnected; reconnect and check the file") : undefined}>
               {t("core.save")}
             </Button>
           </DialogFooter>
@@ -1360,11 +1360,11 @@ export function FileManagerPage({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{moveMode ? "移动到指定路径" : t("core.renameFile")}</DialogTitle>
+            <DialogTitle>{moveMode ? localize("移动到指定路径", "Move to path") : t("core.renameFile")}</DialogTitle>
             <DialogDescription>{t("core.renameDescription")}</DialogDescription>
           </DialogHeader>
           <input
-            aria-label={moveMode ? "移动目标完整路径" : "新名称"}
+            aria-label={moveMode ? localize("移动目标完整路径", "Full target path") : localize("新名称", "New name")}
             aria-invalid={Boolean(nameError)}
             value={renameName}
             onChange={(event) => setRenameName(event.target.value)}

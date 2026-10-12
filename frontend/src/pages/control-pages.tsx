@@ -13,7 +13,7 @@ import {
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -815,7 +815,7 @@ export function ProductAuditPage() {
           />
           <label className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border bg-background px-3 text-sm text-muted-foreground">
             <input type="checkbox" checked={showRequests} onChange={(event) => setShowRequests(event.target.checked)} />
-            显示接口请求日志
+            {localize("显示接口请求日志", "Show API request log")}
           </label>
           <Button variant="outline" onClick={audit.reload}>
             <RefreshCw className="h-4 w-4" />
@@ -843,7 +843,7 @@ export function ProductAuditPage() {
                   <TableHead>{t("core.user")}</TableHead>
                   <TableHead>{t("core.actions")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>目标</TableHead>
+                  <TableHead>{localize("目标", "Target")}</TableHead>
                   <TableHead>{t("core.details")}</TableHead>
                 </TableRow>
               </TableHeader>

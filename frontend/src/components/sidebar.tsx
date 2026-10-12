@@ -2,16 +2,16 @@ import { motion } from "framer-motion";
 import { Activity, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 
 /** Global product areas grouped the way operators think about them. Host
  * modules (terminal, files, docker, ...) live in the host workspace instead. */
-export const NAV_GROUPS: Array<{ title: string; keys: RouteKey[] }> = [
-  { title: "概览", keys: ["dashboard", "hosts", "monitor", "notifications"] },
-  { title: "运维", keys: ["apps", "deployments", "vmlab", "penetration", "tasks"] },
-  { title: "数据", keys: ["backups"] },
-  { title: "智能", keys: ["ai", "diagnostic", "mcp", "plugins"] },
-  { title: "系统", keys: ["users", "audit", "settings"] },
+export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[] }> = [
+  { title: "概览", en: "Overview", keys: ["dashboard", "hosts", "monitor", "notifications"] },
+  { title: "运维", en: "Operations", keys: ["apps", "deployments", "vmlab", "penetration", "tasks"] },
+  { title: "数据", en: "Data", keys: ["backups"] },
+  { title: "智能", en: "Intelligence", keys: ["ai", "diagnostic", "mcp", "plugins"] },
+  { title: "系统", en: "System", keys: ["users", "audit", "settings"] },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
@@ -43,7 +43,7 @@ function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey
 }
 
 export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleCompact }: { activeRoute: RouteKey; onNavigate: (path: string) => void; compact?: boolean; onToggleCompact?: () => void }) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   return (
     <aside className={cn("surface-rail relative z-30 flex h-full shrink-0 flex-col border-r border-white/5 py-4 transition-[width] duration-200", compact ? "w-[4.25rem] items-center px-2" : "w-60 px-3")}>
       <div className={cn("flex items-center", compact ? "justify-center" : "gap-3 px-2")}>
@@ -59,7 +59,7 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
       <nav aria-label={t("app.workspace")} className={cn("mt-3 min-h-0 flex-1 overflow-y-auto", compact ? "w-full" : "")}>
         {NAV_GROUPS.map((group) => (
           <div key={group.title} className={compact ? "mt-3 border-t border-white/10 pt-3 first:border-t-0" : "mt-4"}>
-            {!compact && <p className="px-3 pb-1.5 text-[11px] font-medium tracking-[0.14em] text-rail-foreground/50">{group.title}</p>}
+            {!compact && <p className="px-3 pb-1.5 text-[11px] font-medium tracking-[0.14em] text-rail-foreground/50">{tx(group.title, group.en)}</p>}
             <div className="space-y-0.5">
               {group.keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={compact} onNavigate={onNavigate} />)}
             </div>
@@ -71,11 +71,11 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
         <button
           type="button"
           onClick={onToggleCompact}
-          aria-label={compact ? "展开导航" : "收起导航"}
-          title={compact ? "展开导航" : "收起导航"}
+          aria-label={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
+          title={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
           className={cn("mt-3 flex h-9 items-center rounded-lg text-[13px] text-rail-foreground/70 transition-colors hover:bg-white/[0.06] hover:text-white", compact ? "w-full justify-center" : "gap-3 px-3")}
         >
-          {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />收起导航</>}
+          {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />{localize("收起导航", "Collapse navigation")}</>}
         </button>
       )}
     </aside>

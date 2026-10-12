@@ -21,7 +21,7 @@ import {
 import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { PageHeader } from "@/components/page-header";
@@ -452,7 +452,7 @@ function TemplateView({
             <CardDescription>{t("apps.installDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label className="block space-y-1.5"><span className="text-sm font-medium">实例名称</span><input aria-label="实例名称" value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder="my-web" className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">为本次实例使用独立名称；模板名称不是实例身份。</span></label>
+            <label className="block space-y-1.5"><span className="text-sm font-medium">{localize("实例名称", "Instance name")}</span><input aria-label={localize("实例名称", "Instance name")} value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder="my-web" className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">{localize("为本次实例使用独立名称；模板名称不是实例身份。", "Use a distinct name for this instance; the template name is not its identity.")}</span></label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{t("apps.host")}</span>
               <select
@@ -489,7 +489,7 @@ function TemplateView({
               {t("apps.preflight")}
             </Button>
             {preflight && preflightInputs === inputIdentity && <PreflightPanel value={preflight} checks={checks} />}
-            {operationError && <p role="alert" className="text-sm text-destructive">{operationError}；输入已保留，请核对原因后重新预检。</p>}
+            {operationError && <p role="alert" className="text-sm text-destructive">{operationError}{localize("；输入已保留，请核对原因后重新预检。", "; your input is kept. Check the reason and run the preflight again.")}</p>}
             <details className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">{t("apps.advancedSettings")}</summary>
               <div className="mt-4 space-y-5">
@@ -1246,7 +1246,7 @@ function InstanceView({
           </div>
         </DialogContent>
       </Dialog>
-      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}。先刷新原实例和关联任务，核对是否已执行；不要重复提交结果不明的操作。</p>}
+      {actionError && <p role="alert" className="text-sm text-destructive">{actionError}{localize("。先刷新原实例和关联任务，核对是否已执行；不要重复提交结果不明的操作。", ". Refresh the instance and its tasks to see whether it ran; do not resubmit an operation with an unknown result.")}</p>}
       <Dialog open={uninstallOpen} onOpenChange={setUninstallOpen}>
         <DialogContent>
           <DialogHeader>
@@ -1384,7 +1384,7 @@ function ConfigurationCard({
     );
   }, [instance.id]);
   async function save() {
-    if (!(await confirm(t("apps.confirmConfig"), { title: "确认保存配置" }))) return;
+    if (!(await confirm(t("apps.confirmConfig"), { title: localize("确认保存配置", "Save configuration?") }))) return;
     setBusy(true);
     try {
       const response = await v8Api.updateAppConfig(instance.id, {

@@ -44,11 +44,19 @@ export function createInlineTranslator(language: Language = LANGUAGE_MANIFEST.de
   return (zh: string, en: string, values?: Record<string, string | number>) => interpolate(language === "en-US" ? en : zh, values);
 }
 
+let activeLanguage: Language = LANGUAGE_MANIFEST.defaultLanguage;
+
+/** Inline bilingual text outside the hook (helpers, thrown errors). Follows the provider's language; components re-render on change because they consume the context. */
+export function localize(zh: string, en: string, values?: Record<string, string | number>) {
+  return createInlineTranslator(activeLanguage)(zh, en, values);
+}
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(() => {
     const stored = window.localStorage.getItem("server-panel-language") as Language | null;
     return stored && LANGUAGE_MANIFEST.supportedLanguages.includes(stored) ? stored : LANGUAGE_MANIFEST.defaultLanguage;
   });
+  activeLanguage = language;
   const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language]);
   return createElement(I18nContext.Provider, { value }, children);
 }

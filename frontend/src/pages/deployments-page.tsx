@@ -20,7 +20,7 @@ import {
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -870,7 +870,7 @@ function TaskCard({
               </div>
               <Progress value={deploymentProgressAvailable(task) ? task.progress : undefined} className="mt-3" />
               <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
-                <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : "等待后端进度"}</span>
+                <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : localize("等待后端进度", "Waiting for progress")}</span>
                 <span className="truncate">
                   {deploymentError(task.error, t) ||
                     t("deployments.safeBoundary")}

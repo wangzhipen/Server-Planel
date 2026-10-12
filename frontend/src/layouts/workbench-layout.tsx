@@ -5,7 +5,7 @@ import { Header } from "@/components/header";
 import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
 import { Button } from "@/components/ui/button";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { useAppStore } from "@/stores/app-store";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { v8Api, type V8Host } from "@/api/v8";
@@ -81,12 +81,12 @@ function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; con
 function connectionLabel(value: string, t: (key: string) => string) {
   if (value === "online") return statusLabel("online", t);
   if (value === "offline" || value === "disabled") return statusLabel(value, t);
-  if (value === "connecting") return "连接中";
-  if (value === "degraded") return "部分可用";
-  if (value === "auth_failed") return "认证失败";
-  if (value === "host_key_failed") return "主机密钥异常";
-  if (value === "timeout") return "连接超时";
-  if (value === "permission_denied") return "无权访问";
+  if (value === "connecting") return localize("连接中", "Connecting");
+  if (value === "degraded") return localize("部分可用", "Degraded");
+  if (value === "auth_failed") return localize("认证失败", "Authentication failed");
+  if (value === "host_key_failed") return localize("主机密钥异常", "Host key mismatch");
+  if (value === "timeout") return localize("连接超时", "Timed out");
+  if (value === "permission_denied") return localize("无权访问", "Access denied");
   return statusLabel(value, t);
 }
 
@@ -130,15 +130,15 @@ function HostResourceTree({
   return (
     <div data-testid="workbench-host-tree" className="flex h-full min-h-0 flex-col">
       <div className="flex h-[3.75rem] shrink-0 items-center justify-between border-b border-border/70 px-3">
-        <div className="flex min-w-0 items-center gap-2.5 text-[13px] font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-foreground"><FolderTree className="h-4 w-4" /></span><span className="truncate">主机资源</span></div>
-        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="收起主机资源树" title="收起主机资源树" onClick={onCollapse}><ChevronLeft className="h-4 w-4" /></Button>
+        <div className="flex min-w-0 items-center gap-2.5 text-[13px] font-semibold"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-accent-foreground"><FolderTree className="h-4 w-4" /></span><span className="truncate">{localize("主机资源", "Host resources")}</span></div>
+        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={localize("收起主机资源树", "Collapse host tree")} title={localize("收起主机资源树", "Collapse host tree")} onClick={onCollapse}><ChevronLeft className="h-4 w-4" /></Button>
       </div>
       <label className="relative mx-3 mt-3 block">
         <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="搜索主机或模块" aria-label="搜索主机或模块" className="h-9 w-full rounded-lg border bg-background/80 pl-8 pr-2 text-xs" />
+        <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder={localize("搜索主机或模块", "Search hosts or modules")} aria-label={localize("搜索主机或模块", "Search hosts or modules")} className="h-9 w-full rounded-lg border bg-background/80 pl-8 pr-2 text-xs" />
       </label>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 pt-3">
-        <p className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground"><span>主机</span><span className="rounded-full bg-muted px-1.5 text-[10px] font-medium">{hosts.length}</span></p>
+        <p className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground"><span>{localize("主机", "Hosts")}</span><span className="rounded-full bg-muted px-1.5 text-[10px] font-medium">{hosts.length}</span></p>
         {visibleHosts.map((host) => {
           const isExpanded = expanded.has(host.id) || Boolean(needle);
           const selected = activeHostId === host.id;
@@ -150,11 +150,11 @@ function HostResourceTree({
           });
           return <div key={host.id} data-workbench-host={host.id} className="mb-1">
             <div className={`group flex min-w-0 items-center rounded-lg transition-colors ${selected ? "bg-accent/80 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]" : "hover:bg-muted/80"}`}>
-              <button type="button" aria-label={`${isExpanded ? "折叠" : "展开"} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
+              <button type="button" aria-label={`${isExpanded ? localize("折叠", "Collapse") : localize("展开", "Expand")} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
               <button type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-9 min-w-0 flex-1 items-center gap-2 text-left">
                 <span className="status-dot" data-status={(() => { const value = hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined); return value === "online" ? "online" : value === "offline" ? "offline" : "unknown"; })()} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{host.name || host.address}</span>
-                <span className="max-w-20 truncate pr-2 text-[11px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? "未检测" : statusLabel("disabled", t)}</span>
+                <span className="max-w-20 truncate pr-2 text-[11px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? localize("未检测", "Not checked") : statusLabel("disabled", t)}</span>
               </button>
             </div>
             {isExpanded && <div className="mb-1 ml-[1.1rem] mt-0.5 border-l border-border/80 pl-2">
@@ -164,16 +164,16 @@ function HostResourceTree({
                 const path = `/hosts/${encodeURIComponent(host.id)}/${module.section}`;
                 const isActive = pathHostId(activePath) === host.id && appRelativePath(activePath).split("?", 1)[0].endsWith(`/${module.section}`);
                 const Icon = item.icon;
-                return <button key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : "主机已停用，请在主机管理重新启用"} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
+                return <button key={module.section} data-workbench-module={module.section} type="button" disabled={!host.enabled} title={host.enabled ? t(item.labelKey) : localize("主机已停用，请在主机管理重新启用", "Host is disabled; re-enable it in Hosts")} aria-current={isActive ? "page" : undefined} onClick={() => openHost(host.id, module.section)} className={`relative flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition-colors disabled:opacity-50 ${isActive ? "bg-primary/10 font-semibold text-primary before:absolute before:-left-[9px] before:top-1.5 before:h-5 before:w-[2px] before:rounded-full before:bg-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{t(item.labelKey)}</span></button>;
               })}
             </div>}
           </div>;
         })}
-        {loading && <p role="status" className="px-2 py-3 text-xs text-muted-foreground">正在加载主机…</p>}
-        {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">主机列表加载失败：{error.message}</p><button type="button" className="mt-1 text-primary underline" onClick={onRetry}>重试</button></div>}
-        {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">尚未添加主机。<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>添加主机</button></p>}
-        {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的主机或模块。</p>}
-        {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />添加或管理主机</button>}
+        {loading && <p role="status" className="px-2 py-3 text-xs text-muted-foreground">{localize("正在加载主机…", "Loading hosts…")}</p>}
+        {!loading && error && <div role="alert" className="mx-1 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs"><p className="text-destructive">{localize("主机列表加载失败：{message}", "Failed to load hosts: {message}", { message: error.message })}</p><button type="button" className="mt-1 text-primary underline" onClick={onRetry}>{localize("重试", "Retry")}</button></div>}
+        {!loading && !error && hosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{localize("尚未添加主机。", "No hosts yet.")}<button className="ml-1 text-primary underline" onClick={() => onOpen("/hosts")}>{localize("添加主机", "Add host")}</button></p>}
+        {!loading && !error && hosts.length > 0 && visibleHosts.length === 0 && <p className="px-2 py-3 text-xs text-muted-foreground">{localize("没有匹配的主机或模块。", "No matching hosts or modules.")}</p>}
+        {!!hosts.length && <button type="button" onClick={() => onOpen("/hosts")} className="mt-1.5 flex h-9 w-full items-center gap-2 rounded-lg border border-dashed border-border px-2 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-accent/50 hover:text-accent-foreground"><Plus className="h-4 w-4" />{localize("添加或管理主机", "Add or manage hosts")}</button>}
       </div>
     </div>
   );
@@ -237,7 +237,7 @@ export function WorkbenchLayout({
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
     (signal) => activeHostId ? v8Api.getHostWorkspace(activeHostId, { signal }).then((result) => {
-      if (result.success !== true) throw new Error("无法读取主机连接状态");
+      if (result.success !== true) throw new Error(localize("无法读取主机连接状态", "Unable to read the host connection status"));
       return result;
     }) : Promise.resolve(undefined),
     [activeHostId, activeHost?.enabled],
@@ -311,11 +311,11 @@ export function WorkbenchLayout({
       <Sidebar compact={navCollapsed || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
-        {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label="调整主机资源树宽度" tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
+        {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={localize("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
-      {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title="展开主机资源树" aria-label="展开主机资源树" onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
+      {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? "连接状态获取失败" : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1 p-2 md:p-3">
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-elev2">
@@ -327,15 +327,15 @@ export function WorkbenchLayout({
                 const host = tab.hostId ? hosts.find((item) => item.id === tab.hostId) : undefined;
                 const label = host ? `${host.name || host.address} · ${tab.title}` : tab.title;
                 return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group relative flex h-full max-w-60 min-w-32 shrink-0 items-center rounded-t-lg border border-b-0 transition-colors ${active ? "border-border/80 bg-card text-foreground after:absolute after:inset-x-3 after:top-0 after:h-[2px] after:rounded-b-full after:bg-primary" : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"}`}>
-                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · Alt+方向键排序`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 px-3 text-left text-xs font-medium active:cursor-grabbing"><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{label}</span></button>
-                  {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={`关闭 ${label}`} title={`关闭 ${label}`} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
+                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · ${localize("Alt+方向键排序", "Alt+arrow keys to reorder")}`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 px-3 text-left text-xs font-medium active:cursor-grabbing"><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{label}</span></button>
+                  {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={localize("关闭 {label}", "Close {label}", { label })} title={localize("关闭 {label}", "Close {label}", { label })} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
                 </div>;
               })}
-              <Button type="button" size="icon" variant="ghost" className="mb-1.5 h-7 w-7 shrink-0 self-center" aria-label="打开当前主机终端" title="打开当前主机终端" disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
+              <Button type="button" size="icon" variant="ghost" className="mb-1.5 h-7 w-7 shrink-0 self-center" aria-label={localize("打开当前主机终端", "Open a terminal on the current host")} title={localize("打开当前主机终端", "Open a terminal on the current host")} disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
               <div className="mb-1.5 ml-auto flex shrink-0 items-center gap-1 self-center border-l border-border/70 pl-1.5">
-                {splitPath && <select aria-label="分屏标签" value={splitPath} onChange={(event) => onSplitPathChange(event.target.value)} className="h-7 max-w-40 rounded border bg-background px-1 text-[10px]">{tabs.filter((tab) => tab.path !== activePath).map((tab) => <option key={tab.path} value={tab.path}>{tab.title}</option>)}</select>}
-                <Button type="button" size="icon" variant={splitPath ? "secondary" : "ghost"} className="h-7 w-7" title={splitPath ? "关闭分屏" : "左右分屏"} aria-label={splitPath ? "关闭分屏" : "左右分屏"} disabled={!splitPath && tabs.length < 2} onClick={onToggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
-                <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title="切换分屏方向" aria-label="切换分屏方向" disabled={!splitPath} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}>{splitDirection === "columns" ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</Button>
+                {splitPath && <select aria-label={localize("分屏标签", "Split tab")} value={splitPath} onChange={(event) => onSplitPathChange(event.target.value)} className="h-7 max-w-40 rounded border bg-background px-1 text-[10px]">{tabs.filter((tab) => tab.path !== activePath).map((tab) => <option key={tab.path} value={tab.path}>{tab.title}</option>)}</select>}
+                <Button type="button" size="icon" variant={splitPath ? "secondary" : "ghost"} className="h-7 w-7" title={splitPath ? localize("关闭分屏", "Close split") : localize("左右分屏", "Split view")} aria-label={splitPath ? localize("关闭分屏", "Close split") : localize("左右分屏", "Split view")} disabled={!splitPath && tabs.length < 2} onClick={onToggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
+                <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title={localize("切换分屏方向", "Toggle split direction")} aria-label={localize("切换分屏方向", "Toggle split direction")} disabled={!splitPath} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}>{splitDirection === "columns" ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</Button>
               </div>
             </div>
             <div ref={panesRef} className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
@@ -360,21 +360,21 @@ export function WorkbenchLayout({
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
-                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">主机已停用，业务访问被拒绝。当前标签草稿保留。<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>前往主机管理</button></div>}<WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{localize("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{localize("前往主机管理", "Go to Hosts")}</button></div>}<WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
                 </div>;
               })}
-              {splitPath && <div role="separator" aria-label="调整分屏大小" aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
+              {splitPath && <div role="separator" aria-label={localize("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
             </div>
             <div className="shrink-0 border-t border-border/70 bg-card/90">
               {bottomOpen && <>
-                <div role="separator" aria-label="调整任务面板高度" aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
+                <div role="separator" aria-label={localize("调整任务面板高度", "Resize task panel")} aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
                 <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto border-b p-3">
-                  <div className="mb-2 flex items-center gap-1"><button type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</button><button type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</button><button type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label="收起任务与传输" onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></button></div>
+                  <div className="mb-2 flex items-center gap-1"><button type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</button><button type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</button><button type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label={localize("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></button></div>
                   <div className="workbench-bottom-content">{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</div>
                 </div>
               </>}
                 <div className="flex h-9 items-center gap-2 px-3 text-xs text-muted-foreground">
-                <ListTodo className="h-4 w-4 text-primary" /><button type="button" className="font-medium hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "tasks") setBottomOpen(false); else { setBottomTab("tasks"); setBottomOpen(true); } }}>{t("nav.tasks.label")}</button><span className="text-muted-foreground">·</span><button type="button" className="hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "transfers") setBottomOpen(false); else { setBottomTab("transfers"); setBottomOpen(true); } }}>{t("nav.transfers.label")}</button><span className="ml-auto text-[10px] text-muted-foreground">{bottomOpen ? "展开中" : "点击查看"}</span>
+                <ListTodo className="h-4 w-4 text-primary" /><button type="button" className="font-medium hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "tasks") setBottomOpen(false); else { setBottomTab("tasks"); setBottomOpen(true); } }}>{t("nav.tasks.label")}</button><span className="text-muted-foreground">·</span><button type="button" className="hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "transfers") setBottomOpen(false); else { setBottomTab("transfers"); setBottomOpen(true); } }}>{t("nav.transfers.label")}</button><span className="ml-auto text-[10px] text-muted-foreground">{bottomOpen ? localize("展开中", "expanded") : localize("点击查看", "click to view")}</span>
               </div>
             </div>
           </div>
@@ -383,8 +383,8 @@ export function WorkbenchLayout({
       <aside ref={aiDockRef} data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l border-border/70 bg-card/80 backdrop-blur transition-[width] duration-200 ${aiOpen ? "w-[min(360px,30vw)] min-w-[300px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
         <WorkbenchVisibilityProvider active={aiOpen}><div className="h-full min-w-[290px] p-2"><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("core.loading")}</div>}><AIAssistantPage mode="docked" initialContext={aiContextFromPath(activePath, activeRoute)} initialSource={activePath} onClose={() => setAiOpen(false)} /></Suspense></div></WorkbenchVisibilityProvider>
       </aside>
-      {!aiOpen && <button type="button" className="hidden w-10 shrink-0 place-items-center border-l border-border/70 bg-card/60 text-primary transition-colors hover:bg-accent xl:grid" title="展开 AI 助手" aria-label="展开 AI 助手" onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
-      <div className="sr-only" aria-live="polite">{activeHost ? `当前主机 ${activeHost.name || activeHost.address}` : "未选择主机"}</div>
+      {!aiOpen && <button type="button" className="hidden w-10 shrink-0 place-items-center border-l border-border/70 bg-card/60 text-primary transition-colors hover:bg-accent xl:grid" title={localize("展开 AI 助手", "Expand AI assistant")} aria-label={localize("展开 AI 助手", "Expand AI assistant")} onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
+      <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
     </div>
   );
 }

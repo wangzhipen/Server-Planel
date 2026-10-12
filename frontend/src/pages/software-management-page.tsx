@@ -14,7 +14,7 @@ import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
-import { useI18n } from "@/i18n";
+import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -302,12 +302,12 @@ export function SoftwareManagementPage({
       tasks.reload();
       const started = await v8Api.startSoftwareTask(taskId);
       if (started.success !== true) throw new Error(t("core.operationFailed"));
-      toast("任务已接受", `任务 ${taskId}；等待实际安装及结果核验`);
+      toast(localize("任务已接受", "Task accepted"), localize("任务 {id}；等待实际安装及结果核验", "Task {id}; waiting for the install and its verification", { id: taskId }));
       tasks.reload();
       installed.reload();
     } catch (error) {
       setSubmissionError(acceptedTask
-        ? `任务 ${acceptedTask} 已创建，启动响应未确认。请查看原任务后继续，不要重复安装。${errorMessage(error, t)}`
+        ? localize("任务 {id} 已创建，启动响应未确认。请查看原任务后继续，不要重复安装。{error}", "Task {id} was created but its start was not confirmed. Check that task before continuing; do not install again. {error}", { id: String(acceptedTask), error: errorMessage(error, t) })
         : errorMessage(error, t));
       tasks.reload();
     } finally {
@@ -376,10 +376,10 @@ export function SoftwareManagementPage({
           )}
           <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto_auto]">
             <input
-              aria-label="搜索软件"
+              aria-label={localize("搜索软件", "Search software")}
               value={catalogQuery}
               onChange={(event) => setCatalogQuery(event.target.value)}
-              placeholder="搜索名称、ID或描述"
+              placeholder={localize("搜索名称、ID或描述", "Search name, ID or description")}
               className="h-10 rounded-md border bg-background px-3 text-sm md:col-span-2"
             />
             <select
@@ -440,7 +440,7 @@ export function SoftwareManagementPage({
               <p className="font-medium">
                 <span>{display(selected.name || selected.id)}</span>{" "}
                 <Badge variant={selectedInstallable ? "success" : "warning"}>
-                  {selectedInstallable ? "可安装" : "仅目录"}
+                  {selectedInstallable ? localize("可安装", "Installable") : localize("仅目录", "Catalog only")}
                 </Badge>
               </p>
               {compatibilityStatus && (
@@ -457,7 +457,7 @@ export function SoftwareManagementPage({
               {compatibility.data && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   {display(compatibilityRecord.platform ? JSON.stringify(compatibilityRecord.platform) : "")}
-                  {compatibilityRecord.recommended ? ` · 推荐 ${display(compatibilityRecord.recommended)}` : ""}
+                  {compatibilityRecord.recommended ? localize(" · 推荐 {version}", " · recommended {version}", { version: display(compatibilityRecord.recommended) }) : ""}
                 </p>
               )}
               {Array.isArray(compatibilityRecord.checks) && compatibilityRecord.checks.length > 0 && (
@@ -546,7 +546,7 @@ export function SoftwareManagementPage({
                   <TableHead>{t("core.action")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
                   <TableHead>{t("core.updatedAt")}</TableHead>
-                  <TableHead>任务详情</TableHead>
+                  <TableHead>{localize("任务详情", "Task details")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -570,7 +570,7 @@ export function SoftwareManagementPage({
                     <TableCell>
                       {formatTimestamp(item.updatedAt || item.createdAt)}
                     </TableCell>
-                    <TableCell><Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>阶段与日志</Button></TableCell>
+                    <TableCell><Button variant="outline" size="sm" onClick={() => setObservedTaskId(String(item.id))}>{localize("阶段与日志", "Stages and logs")}</Button></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -658,7 +658,7 @@ function SoftwareTaskObservation({ taskId }: { taskId: string }) {
     if (entry.stream !== "progress") continue;
     try { progress = JSON.parse(String(entry.message)); } catch { /* Old text logs remain readable below. */ }
   }
-  const stages: Record<string, string> = { queued: "等待启动", preflight: "资源与权限预检", downloading: "下载", verifying_artifact: "校验下载文件", transferring: "传输至目标主机", verifying_transfer: "目标传输校验", installing: "安装", verifying_runtime: "核验实际版本与清单", completed: "完成", failed: "失败", cancelled: "已取消", timeout: "超时" };
+  const stages: Record<string, string> = { queued: localize("等待启动", "Waiting to start"), preflight: localize("资源与权限预检", "Resource and permission preflight"), downloading: localize("下载", "Downloading"), verifying_artifact: localize("校验下载文件", "Verifying download"), transferring: localize("传输至目标主机", "Transferring to host"), verifying_transfer: localize("目标传输校验", "Verifying transfer"), installing: localize("安装", "Installing"), verifying_runtime: localize("核验实际版本与清单", "Verifying installed version and manifest"), completed: localize("完成", "Completed"), failed: localize("失败", "Failed"), cancelled: localize("已取消", "Cancelled"), timeout: localize("超时", "Timed out") };
   const stage = String(value.phase || "queued");
   const download = progress?.stage === "downloading" && stage === "downloading";
   const downloaded = Number(progress?.downloadedBytes || 0);
@@ -669,26 +669,26 @@ function SoftwareTaskObservation({ taskId }: { taskId: string }) {
     try {
       const response = action === "start" ? await v8Api.startSoftwareTask(taskId) : await v8Api.cancelSoftwareTask(taskId);
       requireSuccess(response, t("core.operationFailed"));
-    } catch (error) { setActionError(`${errorMessage(error, t)}；请查询此任务确认状态，不要重新提交安装。`); }
+    } catch (error) { setActionError(localize("{error}；请查询此任务确认状态，不要重新提交安装。", "{error}; check this task's state and do not resubmit the install.", { error: errorMessage(error, t) })); }
     finally { actionLock.current = false; setBusy(false); task.reload(); logs.reload(); }
   }
-  return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label="软件任务详情">
+  return <section className="mb-4 space-y-3 rounded-md border p-3" aria-label={localize("软件任务详情", "Software task details")}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">任务 {taskId} · {String(value.hostName || value.hostId || "等待主机信息")}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
+      <div className="min-w-0"><p className="break-all text-xs text-muted-foreground">{localize("任务", "Task")} {taskId} · {String(value.hostName || value.hostId || localize("等待主机信息", "waiting for host"))}</p><p role="status" className="text-sm">{stages[stage] || stage} · {statusLabel(String(value.status || "pending"), t)}</p></div>
       <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>刷新原任务</Button>
-        {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>继续此任务</Button>}
-        {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? "等待安全取消" : "请求取消"}</Button>}
+        <Button size="sm" variant="outline" onClick={() => { task.reload(); logs.reload(); }}>{localize("刷新原任务", "Refresh task")}</Button>
+        {value.status === "pending" && <Button size="sm" disabled={busy} onClick={() => void act("start")}>{localize("继续此任务", "Continue this task")}</Button>}
+        {active && <Button size="sm" variant="outline" disabled={busy || Boolean(value.cancelRequested)} onClick={() => void act("cancel")}>{value.cancelRequested ? localize("等待安全取消", "Waiting for safe cancel") : localize("请求取消", "Request cancel")}</Button>}
       </div>
     </div>
     {download && <div className="space-y-1 text-xs" role="status">
-      <p>{formatBytes(downloaded)}{total > 0 ? ` / ${formatBytes(total)}` : " · 总大小未知"} · {formatBytes(progress?.bytesPerSecond || 0)}/s · 网络尝试 {progress?.attempt || 1}</p>
-      {total > 0 && <progress className="w-full" value={downloaded} max={total} aria-label="真实下载字节进度" />}
+      <p>{formatBytes(downloaded)}{total > 0 ? ` / ${formatBytes(total)}` : localize(" · 总大小未知", " · total size unknown")} · {formatBytes(progress?.bytesPerSecond || 0)}/s · {localize("网络尝试 {count}", "attempt {count}", { count: progress?.attempt || 1 })}</p>
+      {total > 0 && <progress className="w-full" value={downloaded} max={total} aria-label={localize("真实下载字节进度", "Downloaded bytes")} />}
       {progress?.message && <p>{String(progress.message)}</p>}
     </div>}
     {(actionError || task.error || logs.error || value.errorMessage) && <p role="alert" className="break-words text-sm text-destructive">{actionError || value.errorMessage || errorMessage(task.error || logs.error, t)}</p>}
-    <p className="text-xs text-muted-foreground">离开页面不会取消已接受任务。取消为有界安全请求；终态以服务端核验为准。失败后重新安装是新任务，不等于断点续传。</p>
-    <pre tabIndex={0} aria-label="软件任务日志" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || "暂无日志"}</pre>
-    <p className="text-xs text-muted-foreground">仅保留最近 500 条日志；完整结果可在任务中心定位。{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>继续读取后续日志</Button>}</p>
+    <p className="text-xs text-muted-foreground">{localize("离开页面不会取消已接受任务。取消为有界安全请求；终态以服务端核验为准。失败后重新安装是新任务，不等于断点续传。", "Leaving the page does not cancel an accepted task. Cancel is a bounded, safe request; the final state is what the server verifies. Reinstalling after a failure starts a new task, not a resume.")}</p>
+    <pre tabIndex={0} aria-label={localize("软件任务日志", "Software task log")} className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{logRows.filter(entry => entry.stream !== "progress").map(entry => `${formatTimestamp(entry.createdAt)} ${String(entry.message || "")}`).join("\n") || localize("暂无日志", "No logs yet")}</pre>
+    <p className="text-xs text-muted-foreground">{localize("仅保留最近 500 条日志；完整结果可在任务中心定位。", "Only the latest 500 log lines are kept; find the full result in the task center.")}{logs.data?.more && <Button variant="outline" size="sm" onClick={logs.reload}>{localize("继续读取后续日志", "Load more logs")}</Button>}</p>
   </section>;
 }
