@@ -324,6 +324,10 @@ rollback_release() {
   if [ "$PANEL_SERVICE_UNIT_WAS_PRESENT" = 1 ]; then
     install -o root -g root -m 644 "$BACKUP_DIR/server-panel.service" "$PANEL_SERVICE_UNIT_PATH"
   fi
+  # A hardening drop-in introduced by this upgrade must not outlive it.
+  if [ "${LEGACY_HARDENING_CREATED:-0}" = 1 ] && [ -n "${LEGACY_HARDENING_DROPIN:-}" ]; then
+    rm -f -- "$LEGACY_HARDENING_DROPIN"
+  fi
   systemctl daemon-reload || true
   if [ "$PANEL_WAS_ACTIVE" = 1 ]; then
     systemctl start server-panel.service || true
@@ -465,13 +469,21 @@ install -o root -g root -m 644 "$PANEL_SERVICE_UNIT" "$PANEL_SERVICE_UNIT_PATH"
 systemd_version=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')
 case "$systemd_version" in (''|*[!0-9]*) systemd_version=999 ;; esac
 LEGACY_HARDENING_DROPIN="$STATIC_RUNTIME_DROPIN_DIR/10-legacy-systemd-hardening.conf"
+LEGACY_HARDENING_CREATED=0
 if [ "$systemd_version" -lt 232 ]; then
-  cat > "$LEGACY_HARDENING_DROPIN" <<EOF
-# Managed by deploy/upgrade.sh for systemd $systemd_version.
-[Service]
-ProtectSystem=full
-ReadWriteDirectories=-/var/lib/server-panel -/var/log/server-panel -/etc/server-panel
-EOF
+  # systemd 219 has no "-" (ignore-missing) prefix for ReadWriteDirectories=,
+  # so list only directories that exist now.
+  legacy_rw_dirs=""
+  for legacy_dir in /var/lib/server-panel /var/log/server-panel /etc/server-panel; do
+    if [ -d "$legacy_dir" ] && [ ! -L "$legacy_dir" ]; then legacy_rw_dirs="$legacy_rw_dirs $legacy_dir"; fi
+  done
+  [ -e "$LEGACY_HARDENING_DROPIN" ] || LEGACY_HARDENING_CREATED=1
+  {
+    echo "# Managed by deploy/upgrade.sh for systemd $systemd_version."
+    echo "[Service]"
+    echo "ProtectSystem=full"
+    if [ -n "$legacy_rw_dirs" ]; then echo "ReadWriteDirectories=${legacy_rw_dirs# }"; fi
+  } > "$LEGACY_HARDENING_DROPIN"
   chmod 644 "$LEGACY_HARDENING_DROPIN"
 fi
 systemctl daemon-reload
