@@ -208,7 +208,7 @@ export interface AIAssistantPageProps {
 }
 
 export function AIAssistantPage({ mode = "page", initialContext = "ai", initialSource = "", onClose }: AIAssistantPageProps) {
-  const { tx } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const docked = mode === "docked";
@@ -288,7 +288,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
       if (docked) setHistoryOpen(false);
     } catch (error) {
-      toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error));
+      toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
     }
   }
 
@@ -299,7 +299,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       if (id === conversationId) newConversation();
       conversations.reload();
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error));
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
     }
   }
 
@@ -311,7 +311,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setRenaming(null);
       conversations.reload();
     } catch (error) {
-      toast(tx("重命名失败", "Rename failed"), errorMessage(error));
+      toast(tx("重命名失败", "Rename failed"), errorMessage(error, t));
     }
   }
 
@@ -324,7 +324,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setMemoryDraft("");
       memories.reload();
     } catch (error) {
-      toast(tx("记忆未保存", "Memory not saved"), errorMessage(error));
+      toast(tx("记忆未保存", "Memory not saved"), errorMessage(error, t));
     }
   }
 
@@ -333,7 +333,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       await v8Api.deleteAIMemory(id);
       memories.reload();
     } catch (error) {
-      toast(tx("删除失败", "Delete failed"), errorMessage(error));
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
     }
   }
 
@@ -421,8 +421,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.pending));
     } catch (error) {
       const aborted = controller.signal.aborted;
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error)}`) } : item)));
-      if (!aborted) toast(tx("AI 请求失败", "AI request failed"), errorMessage(error));
+      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error, t)}`) } : item)));
+      if (!aborted) toast(tx("AI 请求失败", "AI request failed"), errorMessage(error, t));
     } finally {
       abortRef.current = null;
       setSending(false);
@@ -458,7 +458,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       void send(`执行${ok ? "成功" : "失败"}。输出：\n\`\`\`\n${body}\n\`\`\`\n请根据结果继续分析，必要时给出下一步。`, { note: `${ok ? tx("已执行", "Ran") : tx("执行失败", "Failed")}：${label}` });
     } catch (error) {
       markTool(tool, "failed");
-      toast(tx("执行失败", "Action failed"), errorMessage(error));
+      toast(tx("执行失败", "Action failed"), errorMessage(error, t));
     } finally {
       setActionBusy(false);
     }
