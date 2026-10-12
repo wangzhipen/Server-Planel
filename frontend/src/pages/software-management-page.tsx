@@ -360,18 +360,20 @@ export function SoftwareManagementPage({
           </Button>
         </div>
       </div>
-      {!ready && (
-        <HostAvailabilityNotice state={host.availabilityState} message={message} />
-      )}
       <Tabs defaultValue="market">
         <TabsList>
           <TabsTrigger value="market"><Store className="h-4 w-4" />{localize("软件市场", "Software market")}</TabsTrigger>
           <TabsTrigger value="classic"><Package className="h-4 w-4" />{localize("系统软件包", "System packages")}</TabsTrigger>
         </TabsList>
         <TabsContent value="market">
-          <SoftwareMarket hostId={host.hostId} ready={ready} isAdmin={isAdmin} />
+          {/* The market runs its own per-host compatibility check, so the
+              classic package-manager capability does not gate it. */}
+          <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} />
         </TabsContent>
         <TabsContent value="classic" className="space-y-6">
+          {!ready && (
+            <HostAvailabilityNotice state={host.availabilityState} message={message} />
+          )}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
