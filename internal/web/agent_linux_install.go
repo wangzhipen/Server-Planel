@@ -70,7 +70,7 @@ func (s *Server) linuxAgentArtifact(writer http.ResponseWriter, request *http.Re
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	name := strings.TrimPrefix(request.URL.Path, "/api/v8/agent/linux/")
+	name := strings.TrimPrefix(request.URL.Path, "/agent/linux/")
 	if name == "install.sh" {
 		s.linuxBootstrapScript(writer, request)
 		return
@@ -117,8 +117,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/agent" "$work/systemd"
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$PANEL_URL/api/v8/agent/linux/$1" -o "$2"
-  else wget -q -O "$2" "$PANEL_URL/api/v8/agent/linux/$1"; fi
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$PANEL_URL/agent/linux/$1" -o "$2"
+  else wget -q -O "$2" "$PANEL_URL/agent/linux/$1"; fi
 }
 echo "Downloading the Agent from $PANEL_URL ..."
 fetch server-panel-agent "$work/server-panel-agent"
@@ -160,7 +160,7 @@ func (s *Server) linuxInstallCommand(request *http.Request, token, hostID, agent
 	if agentID != "" {
 		environment += " AGENT_ID=" + shellSingleQuote(agentID)
 	}
-	return "curl -fsSL " + shellSingleQuote(panelURL+"/api/v8/agent/linux/install.sh") + " | sudo " + environment + " sh"
+	return "curl -fsSL " + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | sudo " + environment + " sh"
 }
 
 func shellSingleQuote(value string) string {

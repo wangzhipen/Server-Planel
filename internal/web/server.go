@@ -1814,7 +1814,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
-	s.mux.HandleFunc("/api/v8/agent/linux/", s.linuxAgentArtifact)
+	// Bootstrap scripts are fetched by a host's shell, which has no panel
+	// session, so they live outside the authenticated /api/v8 gateway.
+	s.mux.HandleFunc("/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
+	s.mux.HandleFunc("/agent/linux/", s.linuxAgentArtifact)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
 	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))
@@ -2069,7 +2072,7 @@ func (s *Server) windowsInstallCommand(request *http.Request, token string) stri
 	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""
 	}
-	bootstrapURL := panelURL + "/api/v8/agent/windows/bootstrap.ps1"
+	bootstrapURL := panelURL + "/agent/windows/bootstrap.ps1"
 	return "$p=Join-Path $env:TEMP ('server-panel-v4-bootstrap-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; & $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token)
 }
 
