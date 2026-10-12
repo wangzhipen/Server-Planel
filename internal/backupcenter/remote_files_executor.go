@@ -1,7 +1,10 @@
 package backupcenter
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -9,36 +12,69 @@ import (
 	"io"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 )
 
-// ErrRemoteFilesUnsupported is returned for Agent hosts: directory backups are
-// streamed over the host's Direct SSH channel only.
-var ErrRemoteFilesUnsupported = errors.New("directory backup requires a Direct SSH host")
+// ErrRemoteFilesUnsupported is returned when a host has neither a Direct SSH
+// channel nor an Agent shell and file channel for directory backups.
+var ErrRemoteFilesUnsupported = errors.New("directory backup is not available for this host")
 
-const remoteFilesBackupTimeout = 30 * time.Minute
+const (
+	remoteFilesBackupTimeout = 30 * time.Minute
+	// The Agent shell is bounded by the host executor (10 minutes).
+	agentFilesTimeout = 10 * time.Minute
+	// agentStagingDir is owned by the unprivileged Agent account and lies in
+	// its default file roots, so archives can be pulled and pushed through the
+	// Agent file channel.
+	agentStagingDir = "/opt/server-panel/apps/.server-panel-software-artifacts"
+	maxPatterns     = 64
+	verifySamples   = 40
+)
 
-// FilesExecutor backs up a directory or file that lives on a managed host.
+// FilesExecutor backs up and restores a directory or file that lives on a
+// managed host.
 type FilesExecutor interface {
 	Preflight(context.Context, hosts.User, Source) (map[string]string, error)
 	Backup(context.Context, hosts.User, Source, string) (DatabaseBackupResult, error)
+	// RestoreTarget validates the directory the archive is extracted into
+	// (the source's parent when requested is empty) and reports whether the
+	// archived top-level entry already exists there.
+	RestoreTarget(ctx context.Context, actor hosts.User, source Source, requested string) (target string, exists bool, err error)
+	Restore(ctx context.Context, actor hosts.User, source Source, archivePath, targetDir string) error
+	VerifyRestore(ctx context.Context, actor hosts.User, source Source, archivePath, targetDir string) error
 }
 
-// RemoteFilesExecutor streams `tar -czf -` over Direct SSH into the artifact
-// store. Sources are limited to the server-owned roots that also bound the
-// file manager (PANEL_V4_DIRECT_ALLOWED_ROOTS), so a backup can never read
-// more of a host than an operator could browse.
+// HostShell runs a fixed, server-generated command through the host's Agent
+// shell and reports its exit code.
+type HostShell func(ctx context.Context, actor hosts.User, hostID, command string, timeout time.Duration) (output string, exitCode int, err error)
+
+// AgentFileTransfer moves files through the Agent's file channel.
+type AgentFileTransfer interface {
+	DownloadVerified(ctx context.Context, user hosts.User, hostID, remotePath, destination string) (int64, string, error)
+	UploadFile(ctx context.Context, user hosts.User, hostID, remotePath, source string) error
+}
+
+// RemoteFilesExecutor archives a host directory with tar. Direct SSH hosts
+// stream the archive over SSH; Agent hosts build it in the Agent's private
+// staging directory and transfer it over the Agent file channel. Direct
+// sources are limited to the server-owned roots that also bound the file
+// manager (PANEL_V4_DIRECT_ALLOWED_ROOTS); Agent sources are read with the
+// Agent account's own permissions.
 type RemoteFilesExecutor struct {
-	Hosts   *hosts.AccessResolver
-	Direct  *remote.DirectResolver
-	SSH     *remote.SSHClient
-	HostKey ssh.HostKeyCallback
-	Roots   map[string][]string
+	Hosts      *hosts.AccessResolver
+	Direct     *remote.DirectResolver
+	SSH        *remote.SSHClient
+	HostKey    ssh.HostKeyCallback
+	Roots      map[string][]string
+	Shell      HostShell
+	AgentFiles AgentFileTransfer
 }
 
 // remoteFilesSource reports whether a files source targets a managed host
@@ -57,10 +93,12 @@ func (e *RemoteFilesExecutor) allowedRoots(hostID string) []string {
 	return e.Roots["*"]
 }
 
-// remotePath validates the requested path against the host's allowed roots
-// using purely lexical rules; the remote side then confirms it exists.
-func (e *RemoteFilesExecutor) remotePath(source Source) (string, error) {
-	raw := strings.TrimSpace(source.Path)
+// agentDeniedPrefixes are pseudo or panel-owned trees that never make sense
+// as backup sources or restore targets.
+var agentDeniedPrefixes = []string{"/proc", "/sys", "/dev", "/run", "/etc/server-panel-agent", "/etc/server-panel-agent-v8", agentStagingDir}
+
+func lexicalPath(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
 	if raw == "" || !strings.HasPrefix(raw, "/") || strings.ContainsAny(raw, "\x00\n\r") {
 		return "", ErrInvalid
 	}
@@ -69,8 +107,26 @@ func (e *RemoteFilesExecutor) remotePath(source Source) (string, error) {
 			return "", ErrInvalid
 		}
 	}
-	clean := path.Clean(raw)
-	roots := e.allowedRoots(source.HostID)
+	return path.Clean(raw), nil
+}
+
+func (e *RemoteFilesExecutor) checkPath(hostID, mode, raw string) (string, error) {
+	clean, err := lexicalPath(raw)
+	if err != nil {
+		return "", err
+	}
+	if mode == "agent" {
+		if clean == "/" {
+			return "", fmt.Errorf("%w: the filesystem root cannot be archived as one unit", ErrInvalid)
+		}
+		for _, denied := range agentDeniedPrefixes {
+			if clean == denied || strings.HasPrefix(clean, denied+"/") {
+				return "", fmt.Errorf("%w: %s cannot be backed up or restored", ErrInvalid, denied)
+			}
+		}
+		return clean, nil
+	}
+	roots := e.allowedRoots(hostID)
 	if len(roots) == 0 {
 		return "", fmt.Errorf("%w: no allowed directories are configured for this host (PANEL_V4_DIRECT_ALLOWED_ROOTS)", ErrInvalid)
 	}
@@ -83,17 +139,93 @@ func (e *RemoteFilesExecutor) remotePath(source Source) (string, error) {
 	return "", fmt.Errorf("%w: path is outside the host's allowed directories", ErrInvalid)
 }
 
-func (e *RemoteFilesExecutor) connect(ctx context.Context, actor hosts.User, hostID string) (*remote.SSHConnection, error) {
-	if e == nil || e.Hosts == nil || e.Direct == nil || e.SSH == nil || e.HostKey == nil {
-		return nil, ErrUnavailable
+// remotePath validates a Direct SSH source path against the allowed roots
+// using purely lexical rules; the remote side then confirms it exists.
+func (e *RemoteFilesExecutor) remotePath(source Source) (string, error) {
+	return e.checkPath(source.HostID, "direct", source.Path)
+}
+
+// validPatterns bounds include/exclude rules. Includes are relative to the
+// backed-up directory; excludes are tar patterns such as "node_modules" or
+// "*.log".
+func validPatterns(values []string, relative bool) ([]string, error) {
+	if len(values) > maxPatterns {
+		return nil, fmt.Errorf("%w: at most %d include/exclude rules are allowed", ErrInvalid, maxPatterns)
+	}
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		if len(value) > 256 || strings.ContainsAny(value, "\x00\n\r") {
+			return nil, fmt.Errorf("%w: invalid include/exclude rule", ErrInvalid)
+		}
+		if relative {
+			for _, segment := range strings.Split(value, "/") {
+				if segment == ".." {
+					return nil, fmt.Errorf("%w: include rules must stay inside the directory", ErrInvalid)
+				}
+			}
+			value = strings.TrimPrefix(path.Clean("/"+value), "/")
+			if value == "" || strings.HasPrefix(value, "../") || value == ".." {
+				return nil, fmt.Errorf("%w: include rules must stay inside the directory", ErrInvalid)
+			}
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}
+
+// tarCreateScript archives target relative to its parent so the archive has
+// one top-level entry. GNU tar exit status 1 ("file changed as we read it")
+// still produces a complete archive of a live directory and is accepted;
+// unreadable files are a hard failure so a backup never silently misses data.
+func tarCreateScript(target string, includes, excludes []string, output string) string {
+	base := path.Base(target)
+	members := []string{shellQuote(base)}
+	if len(includes) > 0 {
+		members = members[:0]
+		for _, include := range includes {
+			members = append(members, shellQuote(base+"/"+include))
+		}
+	}
+	var options strings.Builder
+	for _, exclude := range excludes {
+		options.WriteString(" --exclude=" + shellQuote(exclude))
+	}
+	return "LC_ALL=C; export LC_ALL\n" +
+		"cd -- " + shellQuote(path.Dir(target)) + " || exit 2\n" +
+		"set --\n" +
+		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --warning=no-file-changed --warning=no-file-removed --warning=no-file-shrank --numeric-owner; fi\n" +
+		"tar \"$@\" -czf " + shellQuote(output) + options.String() + " -- " + strings.Join(members, " ") + "\n" +
+		"rc=$?\n[ \"$rc\" -eq 1 ] && rc=0\nexit $rc"
+}
+
+func (e *RemoteFilesExecutor) hostMode(ctx context.Context, actor hosts.User, hostID string) (string, error) {
+	if e == nil || e.Hosts == nil {
+		return "", ErrUnavailable
 	}
 	host, err := e.Hosts.AuthorizeHost(actor, hostID)
 	if err != nil {
-		return nil, ErrRestoreNotAllowed
+		return "", ErrRestoreNotAllowed
 	}
-	if host.ConnectionMode != "direct" {
-		return nil, ErrRemoteFilesUnsupported
+	switch host.ConnectionMode {
+	case "agent":
+		if e.Shell == nil || e.AgentFiles == nil {
+			return "", ErrRemoteFilesUnsupported
+		}
+		return "agent", nil
+	case "direct":
+		if e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+			return "", ErrUnavailable
+		}
+		return "direct", nil
 	}
+	return "", ErrRemoteFilesUnsupported
+}
+
+func (e *RemoteFilesExecutor) connect(ctx context.Context, actor hosts.User, hostID string) (*remote.SSHConnection, error) {
 	connection, err := e.Direct.Resolve(ctx, actor, hostID)
 	if err != nil {
 		return nil, err
@@ -101,64 +233,397 @@ func (e *RemoteFilesExecutor) connect(ctx context.Context, actor hosts.User, hos
 	return e.SSH.Connect(ctx, connection, e.HostKey)
 }
 
-func (e *RemoteFilesExecutor) Preflight(ctx context.Context, actor hosts.User, source Source) (map[string]string, error) {
-	target, err := e.remotePath(source)
-	if err != nil {
-		return nil, err
+// run executes a short server-owned command over the host's channel.
+func (e *RemoteFilesExecutor) run(ctx context.Context, actor hosts.User, hostID, mode, command string, timeout time.Duration) (string, error) {
+	if mode == "agent" {
+		output, code, err := e.Shell(ctx, actor, hostID, command, timeout)
+		if err != nil {
+			return output, err
+		}
+		if code != 0 {
+			return output, fmt.Errorf("%w: %s", ErrInvalid, tailText(output, 400))
+		}
+		return output, nil
 	}
-	client, err := e.connect(ctx, actor, source.HostID)
+	client, err := e.connect(ctx, actor, hostID)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	defer client.Close()
-	output, err := client.Run(ctx, "LC_ALL=C; if [ -e "+shellQuote(target)+" ]; then du -sk -- "+shellQuote(target)+" 2>/dev/null | cut -f1; else echo missing; fi")
+	return client.Run(ctx, command)
+}
+
+func (e *RemoteFilesExecutor) Preflight(ctx context.Context, actor hosts.User, source Source) (map[string]string, error) {
+	mode, err := e.hostMode(ctx, actor, source.HostID)
 	if err != nil {
 		return nil, err
 	}
-	value := strings.TrimSpace(output)
-	if value == "missing" || value == "" {
+	target, err := e.checkPath(source.HostID, mode, source.Path)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = validPatterns(source.Includes, true); err != nil {
+		return nil, err
+	}
+	if _, err = validPatterns(source.Excludes, false); err != nil {
+		return nil, err
+	}
+	// Report size and how many entries the backup identity cannot read, so
+	// an incomplete backup is visible before it runs.
+	output, err := e.run(ctx, actor, source.HostID, mode, "LC_ALL=C; if [ -e "+shellQuote(target)+" ]; then du -sk -- "+shellQuote(target)+" 2>/dev/null | tail -n 1 | cut -f1; echo \"unreadable=$(find "+shellQuote(target)+" ! -readable 2>/dev/null | head -n 1000 | wc -l)\"; else echo missing; fi", 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(output, "\r", "")), "\n")
+	if len(lines) == 0 || lines[0] == "missing" || strings.TrimSpace(lines[0]) == "" {
 		return nil, fmt.Errorf("%w: path does not exist on the host", ErrInvalid)
 	}
-	return map[string]string{"detail": "远程路径可读取，约 " + value + " KiB（压缩前）"}, nil
+	detail := "远程路径可读取，约 " + strings.TrimSpace(lines[0]) + " KiB（压缩前）"
+	if mode == "agent" {
+		detail += "，通过 Agent 通道传输"
+	} else {
+		detail += "，通过 SSH 流式传输"
+	}
+	for _, line := range lines[1:] {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "unreadable="); ok && value != "0" {
+			return nil, fmt.Errorf("%w: %s entries under the path are not readable by the %s account; the backup would be incomplete", ErrInvalid, value, map[string]string{"agent": "Agent", "direct": "SSH"}[mode])
+		}
+	}
+	return map[string]string{"detail": detail}, nil
+}
+
+func randomToken() string {
+	var raw [8]byte
+	_, _ = rand.Read(raw[:])
+	return hex.EncodeToString(raw[:])
 }
 
 func (e *RemoteFilesExecutor) Backup(ctx context.Context, actor hosts.User, source Source, destination string) (result DatabaseBackupResult, err error) {
-	target, err := e.remotePath(source)
+	mode, err := e.hostMode(ctx, actor, source.HostID)
 	if err != nil {
 		return result, err
 	}
-	client, err := e.connect(ctx, actor, source.HostID)
+	target, err := e.checkPath(source.HostID, mode, source.Path)
 	if err != nil {
 		return result, err
+	}
+	includes, err := validPatterns(source.Includes, true)
+	if err != nil {
+		return result, err
+	}
+	excludes, err := validPatterns(source.Excludes, false)
+	if err != nil {
+		return result, err
+	}
+	if mode == "agent" {
+		err = e.agentBackup(ctx, actor, source.HostID, target, includes, excludes, destination)
+	} else {
+		err = e.directBackup(ctx, actor, source.HostID, target, includes, excludes, destination)
+	}
+	if err != nil {
+		_ = os.Remove(destination)
+		return result, err
+	}
+	summary, err := inspectArchive(destination)
+	if err != nil {
+		_ = os.Remove(destination)
+		return result, fmt.Errorf("%w: archive verification failed: %v", ErrInvalid, err)
+	}
+	if summary.entries == 0 {
+		_ = os.Remove(destination)
+		return result, fmt.Errorf("%w: remote archive is empty", ErrInvalid)
+	}
+	checksum, size, err := fileDigest(destination)
+	if err != nil {
+		return result, err
+	}
+	metadata := map[string]string{
+		"remotePath": target, "transport": map[string]string{"agent": "agent", "direct": "direct-ssh"}[mode],
+		"entries": strconv.Itoa(summary.entries), "files": strconv.Itoa(summary.files), "contentBytes": strconv.FormatInt(summary.bytes, 10),
+		"topLevel": summary.topLevel,
+	}
+	if len(includes) > 0 {
+		metadata["includes"] = strings.Join(includes, ",")
+	}
+	if len(excludes) > 0 {
+		metadata["excludes"] = strings.Join(excludes, ",")
+	}
+	return DatabaseBackupResult{Size: size, Checksum: checksum, Format: "tar.gz", Metadata: metadata}, nil
+}
+
+func (e *RemoteFilesExecutor) directBackup(ctx context.Context, actor hosts.User, hostID, target string, includes, excludes []string, destination string) error {
+	client, err := e.connect(ctx, actor, hostID)
+	if err != nil {
+		return err
 	}
 	defer client.Close()
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return result, err
+		return err
 	}
-	hash := sha256.New()
-	counter := &countingWriter{}
-	writeErr := client.RunToWriter(ctx, "LC_ALL=C tar -czf - -C "+shellQuote(path.Dir(target))+" -- "+shellQuote(path.Base(target)), io.MultiWriter(file, hash, counter), remoteFilesBackupTimeout)
-	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
-		_ = os.Remove(destination)
-		return result, errors.Join(writeErr, closeErr)
-	}
-	if counter.n == 0 {
-		_ = os.Remove(destination)
-		return result, fmt.Errorf("%w: remote archive is empty", ErrInvalid)
-	}
-	return DatabaseBackupResult{
-		Size:     counter.n,
-		Checksum: hex.EncodeToString(hash.Sum(nil)),
-		Format:   "tar.gz",
-		Metadata: map[string]string{"remotePath": target, "transport": "direct-ssh"},
-	}, nil
+	writeErr := client.RunToWriter(ctx, tarCreateScript(target, includes, excludes, "-"), file, remoteFilesBackupTimeout)
+	return errors.Join(writeErr, file.Close())
 }
 
-type countingWriter struct{ n int64 }
+func (e *RemoteFilesExecutor) agentBackup(ctx context.Context, actor hosts.User, hostID, target string, includes, excludes []string, destination string) (err error) {
+	staging := agentStagingDir + "/.backup-" + randomToken() + ".tar.gz"
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _, _ = e.Shell(cleanupCtx, actor, hostID, "rm -f -- "+shellQuote(staging), 20*time.Second)
+	}()
+	script := "umask 077\n" + tarCreateScript(target, includes, excludes, staging)
+	output, code, err := e.Shell(ctx, actor, hostID, script, agentFilesTimeout)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("%w: tar failed on the host (exit %d): %s", ErrInvalid, code, tailText(output, 600))
+	}
+	_, _, err = e.AgentFiles.DownloadVerified(ctx, actor, hostID, staging, destination)
+	return err
+}
 
-func (w *countingWriter) Write(p []byte) (int, error) {
-	w.n += int64(len(p))
-	return len(p), nil
+// RestoreTarget resolves the extraction directory and reports whether the
+// archived top-level entry already exists there.
+func (e *RemoteFilesExecutor) RestoreTarget(ctx context.Context, actor hosts.User, source Source, requested string) (string, bool, error) {
+	mode, err := e.hostMode(ctx, actor, source.HostID)
+	if err != nil {
+		return "", false, err
+	}
+	original, err := e.checkPath(source.HostID, mode, source.Path)
+	if err != nil {
+		return "", false, err
+	}
+	targetDir := path.Dir(original)
+	if strings.TrimSpace(requested) != "" {
+		if targetDir, err = e.checkPath(source.HostID, mode, requested); err != nil {
+			return "", false, err
+		}
+	}
+	entry := path.Join(targetDir, path.Base(original))
+	output, err := e.run(ctx, actor, source.HostID, mode, "if [ -e "+shellQuote(entry)+" ]; then echo exists; else echo absent; fi", time.Minute)
+	if err != nil {
+		return "", false, err
+	}
+	return targetDir, strings.Contains(output, "exists"), nil
+}
+
+func tarExtractScript(targetDir, input string) string {
+	return "LC_ALL=C; export LC_ALL\n" +
+		"mkdir -p -- " + shellQuote(targetDir) + " && cd -- " + shellQuote(targetDir) + " || exit 2\n" +
+		"set --\n" +
+		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --numeric-owner; fi\n" +
+		"tar \"$@\" -xzpf " + shellQuote(input)
+}
+
+func (e *RemoteFilesExecutor) Restore(ctx context.Context, actor hosts.User, source Source, archivePath, targetDir string) error {
+	mode, err := e.hostMode(ctx, actor, source.HostID)
+	if err != nil {
+		return err
+	}
+	if targetDir, err = e.checkPath(source.HostID, mode, targetDir); err != nil {
+		return err
+	}
+	if _, err = inspectArchive(archivePath); err != nil {
+		return fmt.Errorf("%w: archive is not readable: %v", ErrInvalid, err)
+	}
+	if mode == "agent" {
+		staging := agentStagingDir + "/.restore-" + randomToken() + ".tar.gz"
+		defer func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			_, _, _ = e.Shell(cleanupCtx, actor, source.HostID, "rm -f -- "+shellQuote(staging), 20*time.Second)
+		}()
+		if err = e.AgentFiles.UploadFile(ctx, actor, source.HostID, staging, archivePath); err != nil {
+			return err
+		}
+		output, code, runErr := e.Shell(ctx, actor, source.HostID, tarExtractScript(targetDir, staging), agentFilesTimeout)
+		if runErr != nil {
+			return runErr
+		}
+		if code != 0 {
+			return fmt.Errorf("%w: extraction failed on the host (exit %d): %s", ErrInvalid, code, tailText(output, 600))
+		}
+		return nil
+	}
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	client, err := e.connect(ctx, actor, source.HostID)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	_, err = client.RunFromReader(ctx, tarExtractScript(targetDir, "-"), file, remoteFilesBackupTimeout)
+	return err
+}
+
+// VerifyRestore checks that the restored tree exists and that a sample of
+// archived regular files is present with the archived sizes.
+func (e *RemoteFilesExecutor) VerifyRestore(ctx context.Context, actor hosts.User, source Source, archivePath, targetDir string) error {
+	mode, err := e.hostMode(ctx, actor, source.HostID)
+	if err != nil {
+		return err
+	}
+	if targetDir, err = e.checkPath(source.HostID, mode, targetDir); err != nil {
+		return err
+	}
+	summary, err := inspectArchive(archivePath)
+	if err != nil {
+		return err
+	}
+	var script strings.Builder
+	script.WriteString("cd -- " + shellQuote(targetDir) + " || exit 2\n[ -e " + shellQuote(summary.topLevel) + " ] || { echo missing-top; exit 3; }\n")
+	for _, sample := range summary.samples {
+		script.WriteString("printf '%s\\n' \"$(stat -c %s -- " + shellQuote(sample.name) + " 2>/dev/null || echo -)\"\n")
+	}
+	output, err := e.run(ctx, actor, source.HostID, mode, script.String(), 2*time.Minute)
+	if err != nil {
+		return fmt.Errorf("restored tree verification failed: %w", err)
+	}
+	lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(output, "\r", "")), "\n")
+	if len(summary.samples) > 0 && len(lines) < len(summary.samples) {
+		return fmt.Errorf("%w: restored tree verification returned incomplete output", ErrInvalid)
+	}
+	offset := len(lines) - len(summary.samples)
+	for index, sample := range summary.samples {
+		got := strings.TrimSpace(lines[offset+index])
+		if got != strconv.FormatInt(sample.size, 10) {
+			return fmt.Errorf("%w: restored file %s has size %s, archive has %d", ErrInvalid, sample.name, got, sample.size)
+		}
+	}
+	return nil
+}
+
+type archiveSample struct {
+	name string
+	size int64
+}
+
+type archiveSummary struct {
+	entries, files int
+	bytes          int64
+	topLevel       string
+	samples        []archiveSample
+}
+
+// inspectArchive reads the whole gzip/tar stream, which proves the archive is
+// complete, and collects a bounded, evenly spread sample of regular files.
+func inspectArchive(archivePath string) (archiveSummary, error) {
+	var summary archiveSummary
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return summary, err
+	}
+	defer file.Close()
+	zipped, err := gzip.NewReader(file)
+	if err != nil {
+		return summary, err
+	}
+	defer zipped.Close()
+	reader := tar.NewReader(zipped)
+	var all []archiveSample
+	for {
+		header, nextErr := reader.Next()
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
+		if nextErr != nil {
+			return summary, nextErr
+		}
+		name := strings.TrimPrefix(path.Clean(header.Name), "./")
+		if summary.topLevel == "" {
+			summary.topLevel, _, _ = strings.Cut(name, "/")
+		}
+		summary.entries++
+		if header.Typeflag == tar.TypeReg {
+			summary.files++
+			summary.bytes += header.Size
+			if len(all) < 4096 {
+				all = append(all, archiveSample{name: name, size: header.Size})
+			}
+		}
+		if _, copyErr := io.Copy(io.Discard, reader); copyErr != nil {
+			return summary, copyErr
+		}
+	}
+	if len(all) <= verifySamples {
+		summary.samples = all
+	} else {
+		step := float64(len(all)) / float64(verifySamples)
+		for index := 0; index < verifySamples; index++ {
+			summary.samples = append(summary.samples, all[int(float64(index)*step)])
+		}
+	}
+	return summary, nil
+}
+
+func fileDigest(filePath string) (string, int64, error) {
+	file, err := os.Open(filePath)
+	if err != nil {
+		return "", 0, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), size, nil
+}
+
+func tailText(value string, limit int) string {
+	value = strings.TrimSpace(strings.ReplaceAll(value, "\r", ""))
+	if len(value) <= limit {
+		return value
+	}
+	return "…" + value[len(value)-limit:]
+}
+
+// remoteFilesInPlace reports whether a host directory restore extracts back
+// over the original location, which requires a safety backup first.
+func remoteFilesInPlace(source Source, targetDir string) bool {
+	if !remoteFilesSource(source) {
+		return false
+	}
+	original, err := lexicalPath(source.Path)
+	if err != nil {
+		return false
+	}
+	return path.Dir(original) == path.Clean(targetDir)
+}
+
+func (s *Service) remoteFilesRestorePlan(ctx context.Context, actor hosts.User, artifactID string, item Artifact, targetPath string) RestorePlan {
+	plan := RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, SourceKind: item.Source.Kind,
+		Steps:     []string{"校验 Artifact SHA256 与归档结构", "检查目标主机路径与覆盖冲突", "通过 SSH / Agent 通道传输并解压", "抽样比对恢复后的文件大小"},
+		Conflicts: []string{}, Warnings: []string{}, RequiresConfirm: true, Cancellable: false, CanExecute: true}
+	if s.FilesExecutor == nil {
+		plan.Warnings = append(plan.Warnings, "主机目录恢复执行器未配置")
+		plan.CanExecute = false
+		return plan
+	}
+	target, exists, err := s.FilesExecutor.RestoreTarget(ctx, actor, item.Source, targetPath)
+	if err != nil {
+		plan.Warnings = append(plan.Warnings, "目标路径预检未通过: "+safeError(err))
+		plan.CanExecute = false
+		return plan
+	}
+	plan.TargetPath = target
+	if exists {
+		plan.Conflicts = append(plan.Conflicts, "目标位置已存在同名目录：恢复会覆盖归档中的同名文件，归档外的文件保留")
+	}
+	if remoteFilesInPlace(item.Source, target) {
+		plan.RequiresSafetyBackup = exists
+		if exists {
+			plan.Warnings = append(plan.Warnings, "原位恢复：执行前会先对当前目录创建安全备份，失败时可一键回滚")
+		}
+	}
+	if item.Verification != VerificationVerified {
+		plan.Warnings = append(plan.Warnings, "Artifact 尚未完成完整性校验")
+		plan.CanExecute = false
+	}
+	return plan
 }

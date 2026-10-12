@@ -1199,7 +1199,7 @@ func (s *Service) RestorePlanWithTarget(ctx context.Context, actor hosts.User, a
 		return RestorePlan{}, err
 	}
 	if remoteFilesSource(item.Source) {
-		return RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, SourceKind: item.Source.Kind, Steps: []string{"下载 tar.gz 归档", "在目标主机上手动解压"}, Conflicts: []string{}, Warnings: []string{"远程主机目录备份暂不支持一键恢复，请下载归档后在目标主机上解压恢复"}, RequiresConfirm: true, CanExecute: false}, nil
+		return s.remoteFilesRestorePlan(ctx, actor, artifactID, item, targetPath), nil
 	}
 	if item.Source.Kind == SourceDatabase {
 		targetDatabase = strings.TrimSpace(targetDatabase)
@@ -1412,14 +1412,22 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 			return job, task, err
 		}
 	}
-	err = restoreArchiveContext(ctx, item.Path, plan.TargetPath, request.Force)
+	if remoteFilesSource(item.Source) {
+		err = s.FilesExecutor.Restore(ctx, actor, item.Source, item.Path, plan.TargetPath)
+	} else {
+		err = restoreArchiveContext(ctx, item.Path, plan.TargetPath, request.Force)
+	}
 	if err != nil {
 		return job, task, err
 	}
 	if err = ctx.Err(); err != nil {
 		return job, task, err
 	}
-	err = verifyRestoredTarget(item.Path, plan.TargetPath)
+	if remoteFilesSource(item.Source) {
+		err = s.FilesExecutor.VerifyRestore(ctx, actor, item.Source, item.Path, plan.TargetPath)
+	} else {
+		err = verifyRestoredTarget(item.Path, plan.TargetPath)
+	}
 	if err != nil {
 		return job, task, err
 	}

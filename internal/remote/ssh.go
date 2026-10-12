@@ -535,6 +535,51 @@ func (c *SSHConnection) RunToWriter(ctx context.Context, command string, stdout 
 	}
 }
 
+// RunFromReader executes a fixed, server-generated command and streams stdin
+// from reader (for example an archive restored from the artifact store).
+// Output is kept bounded for diagnostics only.
+func (c *SSHConnection) RunFromReader(ctx context.Context, command string, stdin io.Reader, timeout time.Duration) (string, error) {
+	if c == nil || c.client == nil {
+		return "", ErrSSHConnect
+	}
+	if strings.TrimSpace(command) == "" || stdin == nil {
+		return "", errors.New("remote streaming command is invalid")
+	}
+	session, err := c.client.NewSession()
+	if err != nil {
+		return "", fmt.Errorf("%w: create SSH session: %v", ErrSSHConnect, err)
+	}
+	defer session.Close()
+	var output bytes.Buffer
+	limited := &limitedWriter{writer: &output, remaining: 16 << 10}
+	session.Stdout = limited
+	session.Stderr = limited
+	session.Stdin = stdin
+	done := make(chan error, 1)
+	go func() { done <- session.Run(command) }()
+	if timeout <= 0 {
+		timeout = c.options.CommandTimeout
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case runErr := <-done:
+		if runErr != nil {
+			if detail := strings.TrimSpace(output.String()); detail != "" {
+				return output.String(), fmt.Errorf("%w: %s", ErrSSHRemoteCommand, detail)
+			}
+			return output.String(), fmt.Errorf("%w: %v", ErrSSHRemoteCommand, runErr)
+		}
+		return output.String(), nil
+	case <-ctx.Done():
+		_ = session.Close()
+		return output.String(), ctx.Err()
+	case <-timer.C:
+		_ = session.Close()
+		return output.String(), ErrTimeout
+	}
+}
+
 // RunWithEnv executes a fixed, server-generated command with transient
 // environment values. Values are sent through SSH session requests instead of
 // being interpolated into the command line, which keeps database passwords out

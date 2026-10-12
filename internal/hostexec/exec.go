@@ -195,7 +195,10 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 			opened = true
 			// Disable echo first so the command line does not pollute the output;
 			// the begin marker separates any prompt noise from real output.
-			if err := sendInput("stty -echo 2>/dev/null; printf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"); err != nil {
+			// Prompts are cleared on their own line first: a multi-line
+			// command is parsed as a whole, so clearing PS2 on the same line
+			// would come too late to suppress continuation prompts.
+			if err := sendInput("PS1=; PS2=; stty -echo 2>/dev/null\nprintf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"); err != nil {
 				return result, err
 			}
 		case "data":

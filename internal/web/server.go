@@ -43,6 +43,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
@@ -465,10 +466,19 @@ func NewServer(services Services) *Server {
 		})
 	}
 	if services.BackupCenter.FilesExecutor == nil {
-		services.BackupCenter.FilesExecutor = &backupcenter.RemoteFilesExecutor{
+		files := &backupcenter.RemoteFilesExecutor{
 			Hosts: services.Hosts, Direct: remote.NewDirectResolver(services.Hosts, services.Credentials),
 			SSH: services.SSH, HostKey: services.HostKey, Roots: services.DirectFileRoots,
+			AgentFiles: fileWorkspace,
 		}
+		// Agent hosts build directory archives in the Agent's staging area
+		// through its shell and transfer them over the file channel.
+		shell := &hostexec.Executor{Hosts: services.Hosts, Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
+		files.Shell = func(ctx context.Context, actor hosts.User, hostID, command string, timeout time.Duration) (string, int, error) {
+			result, err := shell.Run(ctx, actor, hostID, command, timeout)
+			return result.Output, result.ExitCode, err
+		}
+		services.BackupCenter.FilesExecutor = files
 	}
 	if services.BackupCenter.ApplicationExecutor == nil {
 		services.BackupCenter.ApplicationExecutor = backupcenter.NewRemoteApplicationExecutor(backupcenter.RemoteApplicationExecutorOptions{

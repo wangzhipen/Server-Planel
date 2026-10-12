@@ -827,7 +827,7 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		return err
 	}
 	var safety Artifact
-	if item.Source.Kind == SourcePanel || item.Source.Kind == SourceDatabase || item.Source.Kind == SourceApplication {
+	if item.Source.Kind == SourcePanel || item.Source.Kind == SourceDatabase || item.Source.Kind == SourceApplication || (job.Force && remoteFilesInPlace(item.Source, job.TargetPath)) {
 		if err = s.updateRestore(&job, RestoreBackingUpCurrent, "safety_backup", 15, CheckpointValidated, "创建恢复前安全备份"); err != nil {
 			return err
 		}
@@ -877,6 +877,11 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 			return ErrUnsupported
 		}
 		err = s.ApplicationExecutor.Restore(ctx, actor, item.Source, item.Path)
+	} else if remoteFilesSource(item.Source) {
+		if s.FilesExecutor == nil {
+			return ErrUnsupported
+		}
+		err = s.FilesExecutor.Restore(ctx, actor, item.Source, item.Path, job.TargetPath)
 	} else {
 		err = restoreArchiveContext(ctx, item.Path, job.TargetPath, job.Force)
 	}
@@ -903,6 +908,8 @@ func (s *Service) runRestoreTask(ctx context.Context, actor hosts.User, job Rest
 		err = s.DatabaseExecutor.VerifyRestore(ctx, actor, item.Source, job.TargetDatabase)
 	} else if item.Source.Kind == SourceApplication {
 		err = s.ApplicationExecutor.VerifyRestore(ctx, actor, item.Source)
+	} else if remoteFilesSource(item.Source) {
+		err = s.FilesExecutor.VerifyRestore(ctx, actor, item.Source, item.Path, job.TargetPath)
 	} else {
 		err = verifyRestoredTarget(item.Path, job.TargetPath)
 	}
@@ -1181,6 +1188,14 @@ func (s *Service) runRollbackTask(ctx context.Context, actor hosts.User, job Res
 		err = s.ApplicationExecutor.Restore(ctx, actor, safety.Source, safety.Path)
 		if err == nil {
 			err = s.ApplicationExecutor.VerifyRestore(ctx, actor, safety.Source)
+		}
+	} else if remoteFilesSource(item.Source) {
+		if s.FilesExecutor == nil {
+			return ErrUnsupported
+		}
+		err = s.FilesExecutor.Restore(ctx, actor, safety.Source, safety.Path, job.TargetPath)
+		if err == nil {
+			err = s.FilesExecutor.VerifyRestore(ctx, actor, safety.Source, safety.Path, job.TargetPath)
 		}
 	} else {
 		err = restoreArchiveContext(ctx, safety.Path, job.TargetPath, true)
