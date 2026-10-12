@@ -98,6 +98,29 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
+// mergeImageTags folds rows that share an image ID (one image, several tags)
+// into one row: the snapshot keeps UNIQUE(host_id, image_id), and a single
+// re-tagged image previously failed the whole Docker refresh.
+func mergeImageTags(images []Image) []Image {
+	merged := make([]Image, 0, len(images))
+	index := map[string]int{}
+	for _, item := range images {
+		id := strings.TrimSpace(item.ImageID)
+		position, seen := index[id]
+		if !seen || id == "" {
+			index[id] = len(merged)
+			merged = append(merged, item)
+			continue
+		}
+		reference := strings.TrimSpace(item.Repository) + ":" + strings.TrimSpace(item.Tag)
+		combined := merged[position].Tag + ", " + reference
+		if len(combined) <= 256 {
+			merged[position].Tag = combined
+		}
+	}
+	return merged
+}
+
 func (s *Service) Replace(ctx context.Context, hostID string, host Host, containers []Container, images []Image) error {
 	if s == nil || s.Store == nil || strings.TrimSpace(hostID) == "" || len(containers) > 5000 || len(images) > 5000 {
 		return ErrInvalid
@@ -134,6 +157,7 @@ func (s *Service) Replace(ctx context.Context, hostID string, host Host, contain
 			containers[i].CreatedAt = host.UpdatedAt
 		}
 	}
+	images = mergeImageTags(images)
 	for i := range images {
 		images[i].HostID = hostID
 		images[i].ImageID = strings.TrimSpace(images[i].ImageID)

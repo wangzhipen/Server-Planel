@@ -132,7 +132,7 @@ func (e *RemoteFilesExecutor) Backup(ctx context.Context, actor hosts.User, sour
 		return result, err
 	}
 	defer client.Close()
-	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return result, err
 	}

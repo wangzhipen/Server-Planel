@@ -695,7 +695,7 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, err
 	}
-	if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
+	if (request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles) && !remoteFilesSource(request.Source) {
 		if _, err = canonicalExistingPath(request.Source.Path, s.AllowedRoots); err != nil {
 			return Artifact{}, taskcenter.Task{}, err
 		}
@@ -916,6 +916,16 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 		if format == "" {
 			format = "zip"
 		}
+	} else if remoteFilesSource(job.Source) {
+		if s.FilesExecutor == nil {
+			return ErrUnsupported
+		}
+		result, backupErr := s.FilesExecutor.Backup(ctx, actor, job.Source, item.Path)
+		if backupErr != nil {
+			return backupErr
+		}
+		size, checksum, format = result.Size, strings.TrimSpace(result.Checksum), strings.TrimSpace(result.Format)
+		metadata = result.Metadata
 	} else {
 		var buildErr error
 		var manifest archiveManifest
