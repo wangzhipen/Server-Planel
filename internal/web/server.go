@@ -1814,6 +1814,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
+	s.mux.HandleFunc("/api/v8/agent/linux/", s.linuxAgentArtifact)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
 	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))
@@ -2024,7 +2025,7 @@ func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *htt
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	network := s.runtimeMetadataForRequest(request)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token), "linuxInstallCommand": s.linuxInstallCommand(request, token, host.ID, id), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
 // agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
@@ -2055,7 +2056,7 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	network := s.runtimeMetadataForRequest(request)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token), "linuxInstallCommand": s.linuxInstallCommand(request, token, "", ""), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
 func (s *Server) windowsInstallCommand(request *http.Request, token string) string {

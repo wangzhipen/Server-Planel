@@ -186,6 +186,7 @@ schema:
       registrationToken: string
       expiresInSeconds: integer
       installCommand: string
+      linuxInstallCommand: string?
       panelScheme: string
       panelBaseURL: string
       websocketScheme: string

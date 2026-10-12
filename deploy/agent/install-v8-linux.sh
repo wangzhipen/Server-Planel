@@ -68,6 +68,7 @@ if [ ! -f "$CONFIG" ]; then
   set -- register --panel-url "$PANEL_URL" --config "$CONFIG" --token-stdin
   if [ -n "${HOST_ID:-}" ]; then set -- "$@" --host-id "$HOST_ID"; fi
   if [ -n "${AGENT_ID:-}" ]; then set -- "$@" --agent-id "$AGENT_ID"; fi
+  if [ -n "${ALLOWED_ROOTS:-}" ]; then set -- "$@" --allowed-roots "$ALLOWED_ROOTS"; fi
   "$BIN_DIR/server-panel-agent" "$@"
   chown "$ACCOUNT:$ACCOUNT" "$CONFIG"
   chmod 0600 "$CONFIG"

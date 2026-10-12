@@ -109,9 +109,18 @@ func register(args []string) {
 	agentID := flags.String("agent-id", "", "Panel-issued Agent ID")
 	configPath := flags.String("config", defaultConfigPath(), "config path")
 	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
+	roots := flags.String("allowed-roots", "", "colon or comma separated absolute directories the file manager may use")
 	flags.Parse(args)
 	if *panel == "" {
 		log.Fatal("panel-url is required")
+	}
+	var allowedRoots []string
+	for _, root := range strings.FieldsFunc(*roots, func(r rune) bool { return r == ':' || r == ',' }) {
+		root = filepath.Clean(strings.TrimSpace(root))
+		if !filepath.IsAbs(root) || root == "/" {
+			log.Fatalf("allowed root %q must be an absolute directory other than /", root)
+		}
+		allowedRoots = append(allowedRoots, root)
 	}
 	if !*tokenStdin {
 		log.Fatal("registration token must be supplied through standard input; use the installer or pipe a token into server-panel-agent register with --token-stdin")
@@ -128,6 +137,9 @@ func register(args []string) {
 	registered, err := agentclient.Register(context.Background(), config, string(tokenBytes), identity)
 	if err != nil {
 		log.Fatal("registration failed: ", err)
+	}
+	if len(allowedRoots) > 0 {
+		registered.AllowedRoots = allowedRoots
 	}
 	if err = saveConfig(*configPath, registered); err != nil {
 		log.Fatal("save credential: ", err)

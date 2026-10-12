@@ -58,7 +58,7 @@ function requireSuccess<T extends { success: boolean }>(
 
 type AgentEnrollmentDisplay = Pick<
   Awaited<ReturnType<typeof v8Api.issueHostAgentEnrollmentToken>>,
-  "agentId" | "hostId" | "registrationToken" | "expiresInSeconds" | "panelBaseURL" | "agentEndpoint"
+  "agentId" | "hostId" | "registrationToken" | "expiresInSeconds" | "panelBaseURL" | "agentEndpoint" | "linuxInstallCommand"
 >;
 
 function statusVariant(status?: string) {
@@ -374,8 +374,8 @@ export function HostsPage({
       if (response.hostId !== hostId || !response.agentId || !response.registrationToken) {
         throw new Error(t("hosts.agentEnrollmentFailed"));
       }
-      // Keep only the one-time fields needed by this dialog. In particular,
-      // the response's installCommand embeds the token and is never retained.
+      // Keep only the one-time fields needed by this dialog. The Linux
+      // one-liner embeds the same token and is masked until revealed.
       setAgentEnrollment({
         agentId: response.agentId,
         hostId: response.hostId,
@@ -383,6 +383,7 @@ export function HostsPage({
         expiresInSeconds: response.expiresInSeconds,
         panelBaseURL: response.panelBaseURL,
         agentEndpoint: response.agentEndpoint,
+        linuxInstallCommand: response.linuxInstallCommand,
       });
       setShowAgentEnrollmentToken(false);
       refreshHosts();
@@ -829,6 +830,7 @@ export function HostsPage({
                   </Button>
                 </div>
               </div>
+              {agentEnrollment.linuxInstallCommand ? <LinuxInstallCommand command={agentEnrollment.linuxInstallCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
               <div className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs sm:grid-cols-2">
                 <p><span className="text-muted-foreground">{t("hosts.agentId")}: </span><span className="font-mono break-all">{agentEnrollment.agentId}</span></p>
                 <p><span className="text-muted-foreground">Host ID: </span><span className="font-mono break-all">{agentEnrollment.hostId}</span></p>
@@ -1017,6 +1019,25 @@ function EmptyState({ label }: { label: string }) {
       <Activity className="mb-3 h-6 w-6" />
       {label}
 
+    </div>
+  );
+}
+
+function LinuxInstallCommand({ command, token, reveal }: { command: string; token: string; reveal: boolean }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const shown = reveal ? command : command.split(token).join("••••••••");
+  return (
+    <div className="space-y-1.5 rounded-md border border-primary/30 bg-primary/5 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium">{tx("Linux 一键安装（在目标主机上以 root 执行）", "Linux one-line install (run as root on the target host)")}</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(command).then(() => toast(tx("安装命令已复制", "Install command copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
+          <Copy className="h-4 w-4" />
+          {tx("复制命令", "Copy command")}
+        </Button>
+      </div>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-slate-950 p-2 font-mono text-[11px] leading-5 text-slate-100">{shown}</pre>
+      <p className="text-[11px] text-muted-foreground">{tx("脚本会从本面板下载与当前版本一致的 Agent 并校验 SHA-256，安装为受限的系统服务；检测到 Docker 时会一并安装受限 Docker 代理。默认允许的文件目录：/var/www、/tmp、/var/log、/opt/server-panel/apps，可用 ALLOWED_ROOTS=目录1:目录2 覆盖。", "The script downloads the Agent matching this panel, verifies its SHA-256 and installs it as a restricted service; with Docker present it also installs the restricted Docker broker. Default file roots: /var/www, /tmp, /var/log, /opt/server-panel/apps; override with ALLOWED_ROOTS=dir1:dir2.")}</p>
     </div>
   );
 }

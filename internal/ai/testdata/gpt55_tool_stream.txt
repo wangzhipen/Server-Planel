@@ -1,0 +1,12 @@
+data: {"choices":[],"created":0,"id":"","model":"","object":"","prompt_filter_results":[{"prompt_index":0,"content_filter_results":{"defender_for_ai":{"detected":false,"filtered":false,"details":{}},"hate":{"filtered":false,"severity":"safe"},"jailbreak":{"detected":false,"filtered":false},"self_harm":{"filtered":false,"severity":"safe"},"sexual":{"filtered":false,"severity":"safe"},"violence":{"filtered":false,"severity":"safe"}}}]}
+
+data: {"choices":[{"content_filter_results":{},"delta":{"content":null,"refusal":null,"role":"assistant","tool_calls":[{"function":{"arguments":"","name":"panel_overview"},"id":"call_Ddoyq8WJeWwtmbkMYSpTCglf","index":0,"type":"function"}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1791790069,"id":"chatcmpl-EY4jld7kylFVsDlTtCmZuv66RBEDb","model":"gpt-5.5-2026-04-24","obfuscation":"","object":"chat.completion.chunk","service_tier":"default","system_fingerprint":null,"usage":null}
+
+data: {"choices":[{"content_filter_results":{"protected_material_text":{"detected":false,"filtered":false}},"delta":{"tool_calls":[{"function":{"arguments":"{}"},"index":0}]},"finish_reason":null,"index":0,"logprobs":null}],"created":1791790069,"id":"chatcmpl-EY4jld7kylFVsDlTtCmZuv66RBEDb","model":"gpt-5.5-2026-04-24","obfuscation":"o4v8TTF7YwCmrB","object":"chat.completion.chunk","service_tier":"default","system_fingerprint":null,"usage":null}
+
+data: {"choices":[{"content_filter_results":{},"delta":{},"finish_reason":"tool_calls","index":0,"logprobs":null}],"created":1791790069,"id":"chatcmpl-EY4jld7kylFVsDlTtCmZuv66RBEDb","model":"gpt-5.5-2026-04-24","obfuscation":"O7WM21ZfZK5AdY","object":"chat.completion.chunk","service_tier":"default","system_fingerprint":null,"usage":null}
+
+data: {"choices":[],"created":1791790069,"id":"chatcmpl-EY4jld7kylFVsDlTtCmZuv66RBEDb","latency_checkpoint":{"engine_tbt_ms":11,"engine_ttft_ms":175,"engine_ttlt_ms":1327,"pre_inference_ms":68,"service_tbt_ms":11,"service_ttft_ms":320,"service_ttlt_ms":1477,"user_visible_ttft_ms":252},"model":"gpt-5.5-2026-04-24","obfuscation":"TBXRTdM2k","object":"chat.completion.chunk","routing":{"serving_pipereplica":"d20260901192200-f762a73e-prefill-r13-dp0-prefill"},"service_tier":"default","system_fingerprint":null,"usage":{"completion_tokens":104,"completion_tokens_details":{"accepted_prediction_tokens":0,"audio_tokens":0,"reasoning_tokens":84,"rejected_prediction_tokens":0},"prompt_tokens":123,"prompt_tokens_details":{"audio_tokens":0,"cached_tokens":0},"total_tokens":227}}
+
+data: [DONE]
+
