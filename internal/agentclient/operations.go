@@ -251,6 +251,9 @@ const (
 
 type tcpOpenRequest struct {
 	Target string `json:"target"`
+	// Mode "lan" lets an administrator's port-forward rule reach private
+	// addresses on the host's network (still never public or metadata).
+	Mode string `json:"mode,omitempty"`
 }
 
 type desktopOpenRequest struct {
@@ -264,7 +267,11 @@ func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame,
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target is required"})
 		return
 	}
-	target, err := o.targets.ValidateTarget(parent, request.Target)
+	policy := o.targets
+	if strings.EqualFold(strings.TrimSpace(request.Mode), "lan") {
+		policy.AllowPrivate = true
+	}
+	target, err := policy.ValidateTarget(parent, request.Target)
 	if err != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target denied"})
 		return

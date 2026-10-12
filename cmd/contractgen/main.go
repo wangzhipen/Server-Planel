@@ -362,6 +362,11 @@ func generatedClient(hash string) string {
   function listMarketInstalled(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/installed", hostID, options); }
   function installMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/install", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function uninstallMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/uninstall", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPortMappings(options) { return request("/api/v8/port-mappings", options); }
+  function createPortMapping(payload, options) { return request("/api/v8/port-mappings", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePortMapping(mappingID, payload, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deletePortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), Object.assign({}, options, { method: "DELETE" })); }
+  function testPortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID) + "/test", Object.assign({}, options, { method: "POST" })); }
   function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + querySuffix(options && options.query), hostID, options); }
   function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + querySuffix(options && options.query), hostID, options); }
@@ -408,7 +413,7 @@ func generatedClient(hash string) string {
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
-    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp,
+    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
     createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
     updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
@@ -638,6 +643,11 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  listMarketInstalled(hostID: string, options?: V8RequestOptions): Promise<V8MarketInstalled>;\n")
 	b.WriteString("  installMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;\n")
 	b.WriteString("  uninstallMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;\n")
+	b.WriteString("  listPortMappings(options?: V8RequestOptions): Promise<V8PortMappingList>;\n")
+	b.WriteString("  createPortMapping(payload: V8PortMappingInput, options?: V8RequestOptions): Promise<V8PortMappingResult>;\n")
+	b.WriteString("  updatePortMapping(mappingID: string, payload: V8PortMappingToggle, options?: V8RequestOptions): Promise<V8PortMappingResult>;\n")
+	b.WriteString("  deletePortMapping(mappingID: string, options?: V8RequestOptions): Promise<V8Result>;\n")
+	b.WriteString("  testPortMapping(mappingID: string, options?: V8RequestOptions): Promise<V8PortMappingTest>;\n")
 	b.WriteString("  listDatabaseDatabases(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabaseUsers(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabasePermissions(hostID: string, user: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")

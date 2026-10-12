@@ -118,6 +118,21 @@ func (s *Service) Dial(ctx context.Context, user hosts.User, hostID string, port
 	return &tunnelConn{Conn: conn, release: client.Close}, nil
 }
 
+// DialAddress opens a direct-tcpip stream from the host to address (used by
+// port forwarding). Callers enforce the target policy.
+func (s *Service) DialAddress(ctx context.Context, user hosts.User, hostID, address string) (net.Conn, error) {
+	client, err := s.connect(ctx, user, hostID)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := client.DialLocal(address)
+	if err != nil {
+		_ = client.Close()
+		return nil, err
+	}
+	return &tunnelConn{Conn: conn, release: client.Close}, nil
+}
+
 type tunnelConn struct {
 	net.Conn
 	once    sync.Once

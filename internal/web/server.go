@@ -55,6 +55,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
@@ -122,6 +123,7 @@ type Services struct {
 	RemoteDesktop        *remote.RemoteDesktopService
 	Software             *software.Service
 	Market               *marketrun.Service
+	PortMap              *portmap.Service
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
@@ -975,6 +977,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
+	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
@@ -1140,6 +1143,20 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/market/catalog" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/port-mappings" {
+		switch method {
+		case http.MethodGet:
+			return "authenticated", true
+		case http.MethodPost:
+			return "admin", true
+		}
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/port-mappings/"); ok && rest != "" {
+		id, action, _ := strings.Cut(rest, "/")
+		if id != "" && !strings.Contains(action, "/") && ((action == "" && (method == http.MethodPatch || method == http.MethodDelete)) || (action == "test" && method == http.MethodPost)) {
+			return "admin", true
+		}
 	}
 	if path == "/api/v8/features" && method == http.MethodGet {
 		return "authenticated", true

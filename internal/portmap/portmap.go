@@ -1,0 +1,511 @@
+// Package portmap implements intranet port forwarding ("内网穿透"): the Panel
+// listens on a port and relays each accepted connection to a service on, or
+// reachable from, a managed host — through the Agent tunnel for Agent hosts
+// and through SSH direct-tcpip for Direct SSH hosts. Rules are created by
+// administrators and every listener only accepts clients from its allowlist.
+package portmap
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unicode"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+var (
+	ErrNotFound     = errors.New("port mapping not found")
+	ErrInvalid      = errors.New("invalid port mapping")
+	ErrPortInUse    = errors.New("listen port is already used by another mapping")
+	ErrPortRange    = errors.New("listen port is outside the allowed range")
+	ErrTargetDenied = errors.New("target must be a loopback or private-network address")
+)
+
+// Dialer opens a stream from the managed host to target ("ip:port").
+type Dialer func(ctx context.Context, user hosts.User, host hosts.Host, target string, lan bool) (net.Conn, error)
+
+type Rule struct {
+	ID         string    `json:"id"`
+	HostID     string    `json:"hostId"`
+	Name       string    `json:"name"`
+	TargetHost string    `json:"targetHost"`
+	TargetPort int       `json:"targetPort"`
+	ListenPort int       `json:"listenPort"`
+	AllowFrom  []string  `json:"allowFrom"`
+	Enabled    bool      `json:"enabled"`
+	CreatedBy  string    `json:"createdBy"`
+	CreatedAt  time.Time `json:"createdAt"`
+}
+
+type Status struct {
+	Rule
+	HostName       string     `json:"hostName"`
+	ConnectionMode string     `json:"connectionMode"`
+	Listening      bool       `json:"listening"`
+	ListenError    string     `json:"listenError,omitempty"`
+	Active         int64      `json:"active"`
+	Total          int64      `json:"total"`
+	Rejected       int64      `json:"rejected"`
+	BytesIn        int64      `json:"bytesIn"`
+	BytesOut       int64      `json:"bytesOut"`
+	LastError      string     `json:"lastError,omitempty"`
+	LastConnected  *time.Time `json:"lastConnectedAt,omitempty"`
+}
+
+type TestResult struct {
+	OK        bool   `json:"ok"`
+	LatencyMs int64  `json:"latencyMs"`
+	Banner    string `json:"banner,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Transport string `json:"transport"`
+}
+
+type runtime struct {
+	rule                             Rule
+	allow                            []netip.Prefix
+	listener                         net.Listener
+	listenErr                        string
+	active, total, rejected, in, out atomic.Int64
+	mu                               sync.Mutex
+	lastError                        string
+	lastAt                           *time.Time
+}
+
+type Service struct {
+	Path     string
+	Hosts    *hosts.AccessResolver
+	Dial     Dialer
+	MinPort  int
+	MaxPort  int
+	BindHost string
+
+	mu    sync.Mutex
+	rules map[string]*runtime
+}
+
+func (s *Service) portRange() (int, int) {
+	low, high := s.MinPort, s.MaxPort
+	if low <= 0 {
+		low = 20000
+	}
+	if high < low {
+		high = low + 999
+	}
+	return low, high
+}
+
+// Start loads persisted rules and opens listeners for the enabled ones.
+func (s *Service) Start() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rules = map[string]*runtime{}
+	data, err := os.ReadFile(s.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var rules []Rule
+	if err := json.Unmarshal(data, &rules); err != nil {
+		return err
+	}
+	for _, rule := range rules {
+		item := &runtime{rule: rule, allow: parseAllow(rule.AllowFrom)}
+		s.rules[rule.ID] = item
+		if rule.Enabled {
+			s.listen(item)
+		}
+	}
+	return nil
+}
+
+func (s *Service) saveLocked() error {
+	rules := make([]Rule, 0, len(s.rules))
+	for _, item := range s.rules {
+		rules = append(rules, item.rule)
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].CreatedAt.Before(rules[j].CreatedAt) })
+	data, err := json.MarshalIndent(rules, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.Path)
+}
+
+func parseAllow(values []string) []netip.Prefix {
+	out := []netip.Prefix{}
+	for _, value := range values {
+		if prefix, err := parseCIDR(value); err == nil {
+			out = append(out, prefix)
+		}
+	}
+	return out
+}
+
+func parseCIDR(value string) (netip.Prefix, error) {
+	value = strings.TrimSpace(value)
+	if !strings.Contains(value, "/") {
+		addr, err := netip.ParseAddr(value)
+		if err != nil {
+			return netip.Prefix{}, err
+		}
+		return netip.PrefixFrom(addr, addr.BitLen()), nil
+	}
+	prefix, err := netip.ParsePrefix(value)
+	return prefix.Masked(), err
+}
+
+// classifyTarget accepts loopback (served on the host itself) and private
+// addresses (the host's LAN); everything else would turn the Panel into an
+// open egress proxy.
+func classifyTarget(value string) (string, bool, error) {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.EqualFold(value, "localhost") {
+		return "127.0.0.1", false, nil
+	}
+	addr, err := netip.ParseAddr(strings.Trim(value, "[]"))
+	if err != nil {
+		return "", false, ErrTargetDenied
+	}
+	addr = addr.Unmap()
+	switch {
+	case addr.IsLoopback():
+		return addr.String(), false, nil
+	case addr.IsPrivate():
+		return addr.String(), true, nil
+	}
+	return "", false, ErrTargetDenied
+}
+
+type Input struct {
+	HostID     string   `json:"hostId"`
+	Name       string   `json:"name"`
+	TargetHost string   `json:"targetHost"`
+	TargetPort int      `json:"targetPort"`
+	ListenPort int      `json:"listenPort"`
+	AllowFrom  []string `json:"allowFrom"`
+	Enabled    *bool    `json:"enabled"`
+}
+
+func (s *Service) Create(user hosts.User, input Input) (Status, error) {
+	host, err := s.Hosts.AuthorizeHost(user, strings.TrimSpace(input.HostID))
+	if err != nil {
+		return Status{}, err
+	}
+	target, _, err := classifyTarget(input.TargetHost)
+	if err != nil {
+		return Status{}, err
+	}
+	if input.TargetPort < 1 || input.TargetPort > 65535 {
+		return Status{}, fmt.Errorf("%w: target port", ErrInvalid)
+	}
+	if len(input.AllowFrom) == 0 {
+		return Status{}, fmt.Errorf("%w: allowFrom needs at least one address or CIDR", ErrInvalid)
+	}
+	for _, value := range input.AllowFrom {
+		if _, err := parseCIDR(value); err != nil {
+			return Status{}, fmt.Errorf("%w: allowFrom %q", ErrInvalid, value)
+		}
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		name = fmt.Sprintf("%s:%d", target, input.TargetPort)
+	}
+	if len([]rune(name)) > 64 {
+		return Status{}, fmt.Errorf("%w: name too long", ErrInvalid)
+	}
+	low, high := s.portRange()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	used := map[int]bool{}
+	for _, item := range s.rules {
+		used[item.rule.ListenPort] = true
+	}
+	port := input.ListenPort
+	if port == 0 {
+		for candidate := low; candidate <= high; candidate++ {
+			if !used[candidate] && portFree(s.BindHost, candidate) {
+				port = candidate
+				break
+			}
+		}
+		if port == 0 {
+			return Status{}, ErrPortRange
+		}
+	} else if port < low || port > high {
+		return Status{}, ErrPortRange
+	} else if used[port] {
+		return Status{}, ErrPortInUse
+	}
+	enabled := input.Enabled == nil || *input.Enabled
+	idBytes := make([]byte, 8)
+	_, _ = rand.Read(idBytes)
+	rule := Rule{ID: "pm-" + hex.EncodeToString(idBytes), HostID: host.ID, Name: name, TargetHost: target, TargetPort: input.TargetPort, ListenPort: port, AllowFrom: input.AllowFrom, Enabled: enabled, CreatedBy: user.ID, CreatedAt: time.Now().UTC()}
+	item := &runtime{rule: rule, allow: parseAllow(rule.AllowFrom)}
+	s.rules[rule.ID] = item
+	if enabled {
+		s.listen(item)
+	}
+	if err := s.saveLocked(); err != nil {
+		s.stop(item)
+		delete(s.rules, rule.ID)
+		return Status{}, err
+	}
+	return s.status(item, host), nil
+}
+
+func portFree(bind string, port int) bool {
+	ln, err := net.Listen("tcp", net.JoinHostPort(bindOrAll(bind), strconv.Itoa(port)))
+	if err != nil {
+		return false
+	}
+	_ = ln.Close()
+	return true
+}
+
+func bindOrAll(bind string) string {
+	if strings.TrimSpace(bind) == "" {
+		return "0.0.0.0"
+	}
+	return bind
+}
+
+func (s *Service) get(user hosts.User, id string) (*runtime, hosts.Host, error) {
+	s.mu.Lock()
+	item := s.rules[id]
+	s.mu.Unlock()
+	if item == nil {
+		return nil, hosts.Host{}, ErrNotFound
+	}
+	host, err := s.Hosts.AuthorizeHost(user, item.rule.HostID)
+	if err != nil {
+		return nil, hosts.Host{}, ErrNotFound
+	}
+	return item, host, nil
+}
+
+func (s *Service) SetEnabled(user hosts.User, id string, enabled bool) (Status, error) {
+	item, host, err := s.get(user, id)
+	if err != nil {
+		return Status{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item.rule.Enabled = enabled
+	if enabled && item.listener == nil {
+		s.listen(item)
+	}
+	if !enabled {
+		s.stop(item)
+	}
+	if err := s.saveLocked(); err != nil {
+		return Status{}, err
+	}
+	return s.status(item, host), nil
+}
+
+func (s *Service) Delete(user hosts.User, id string) error {
+	item, _, err := s.get(user, id)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stop(item)
+	delete(s.rules, id)
+	return s.saveLocked()
+}
+
+// List returns the rules on hosts the user may access.
+func (s *Service) List(user hosts.User) []Status {
+	s.mu.Lock()
+	items := make([]*runtime, 0, len(s.rules))
+	for _, item := range s.rules {
+		items = append(items, item)
+	}
+	s.mu.Unlock()
+	out := []Status{}
+	for _, item := range items {
+		host, err := s.Hosts.AuthorizeHost(user, item.rule.HostID)
+		if err != nil {
+			continue
+		}
+		out = append(out, s.status(item, host))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+func (s *Service) status(item *runtime, host hosts.Host) Status {
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	return Status{Rule: item.rule, HostName: host.Name, ConnectionMode: host.ConnectionMode, Listening: item.listener != nil, ListenError: item.listenErr, Active: item.active.Load(), Total: item.total.Load(), Rejected: item.rejected.Load(), BytesIn: item.in.Load(), BytesOut: item.out.Load(), LastError: item.lastError, LastConnected: item.lastAt}
+}
+
+// Test dials the target once and reads whatever greeting it sends.
+func (s *Service) Test(ctx context.Context, user hosts.User, id string) (TestResult, error) {
+	item, host, err := s.get(user, id)
+	if err != nil {
+		return TestResult{}, err
+	}
+	transport := "ssh"
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		transport = "agent"
+	}
+	started := time.Now()
+	conn, err := s.dial(ctx, item, host)
+	if err != nil {
+		return TestResult{OK: false, Error: err.Error(), Transport: transport, LatencyMs: time.Since(started).Milliseconds()}, nil
+	}
+	defer conn.Close()
+	latency := time.Since(started).Milliseconds()
+	_ = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+	buffer := make([]byte, 256)
+	n, _ := conn.Read(buffer)
+	return TestResult{OK: true, LatencyMs: latency, Banner: printable(buffer[:n]), Transport: transport}, nil
+}
+
+func printable(data []byte) string {
+	text := strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || (unicode.IsPrint(r) && r != unicode.ReplacementChar) {
+			return r
+		}
+		return -1
+	}, string(data))
+	return strings.TrimSpace(text)
+}
+
+func (s *Service) dial(ctx context.Context, item *runtime, host hosts.Host) (net.Conn, error) {
+	if s.Dial == nil {
+		return nil, errors.New("port forwarding transport unavailable")
+	}
+	item.mu.Lock()
+	rule := item.rule
+	item.mu.Unlock()
+	target, lan, err := classifyTarget(rule.TargetHost)
+	if err != nil {
+		return nil, err
+	}
+	dialCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	// Connections act as the administrator who created the rule; access is
+	// re-checked so a disabled host or revoked grant stops forwarding.
+	user := hosts.User{ID: rule.CreatedBy, Role: "admin"}
+	if _, err := s.Hosts.AuthorizeHost(user, rule.HostID); err != nil {
+		return nil, err
+	}
+	return s.Dial(dialCtx, user, host, net.JoinHostPort(target, strconv.Itoa(rule.TargetPort)), lan)
+}
+
+// listen must be called with s.mu held.
+func (s *Service) listen(item *runtime) {
+	ln, err := net.Listen("tcp", net.JoinHostPort(bindOrAll(s.BindHost), strconv.Itoa(item.rule.ListenPort)))
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	if err != nil {
+		item.listenErr = err.Error()
+		return
+	}
+	item.listener, item.listenErr = ln, ""
+	go s.serve(item, ln)
+}
+
+// stop must be called with s.mu held.
+func (s *Service) stop(item *runtime) {
+	item.mu.Lock()
+	ln := item.listener
+	item.listener = nil
+	item.mu.Unlock()
+	if ln != nil {
+		_ = ln.Close()
+	}
+}
+
+func (s *Service) allowed(item *runtime, addr net.Addr) bool {
+	tcp, ok := addr.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	ip, ok := netip.AddrFromSlice(tcp.IP)
+	if !ok {
+		return false
+	}
+	ip = ip.Unmap()
+	for _, prefix := range item.allow {
+		if prefix.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) serve(item *runtime, ln net.Listener) {
+	for {
+		client, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		if !s.allowed(item, client.RemoteAddr()) {
+			item.rejected.Add(1)
+			_ = client.Close()
+			continue
+		}
+		go s.relay(item, client)
+	}
+}
+
+func (s *Service) relay(item *runtime, client net.Conn) {
+	defer client.Close()
+	item.total.Add(1)
+	item.active.Add(1)
+	defer item.active.Add(-1)
+	now := time.Now().UTC()
+	item.mu.Lock()
+	item.lastAt = &now
+	hostID := item.rule.HostID
+	item.mu.Unlock()
+	host, err := s.Hosts.AuthorizeHost(hosts.User{ID: item.rule.CreatedBy, Role: "admin"}, hostID)
+	var upstream net.Conn
+	if err == nil {
+		upstream, err = s.dial(context.Background(), item, host)
+	}
+	if err != nil {
+		item.mu.Lock()
+		item.lastError = err.Error()
+		item.mu.Unlock()
+		log.Printf("portmap %s: %v", item.rule.ID, err)
+		return
+	}
+	defer upstream.Close()
+	item.mu.Lock()
+	item.lastError = ""
+	item.mu.Unlock()
+	done := make(chan struct{}, 2)
+	go func() { n, _ := io.Copy(upstream, client); item.in.Add(n); done <- struct{}{} }()
+	go func() { n, _ := io.Copy(client, upstream); item.out.Add(n); done <- struct{}{} }()
+	<-done
+}

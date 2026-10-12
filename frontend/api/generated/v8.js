@@ -257,6 +257,11 @@
   function listMarketInstalled(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/installed", hostID, options); }
   function installMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/install", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function uninstallMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/uninstall", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listPortMappings(options) { return request("/api/v8/port-mappings", options); }
+  function createPortMapping(payload, options) { return request("/api/v8/port-mappings", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function updatePortMapping(mappingID, payload, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
+  function deletePortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), Object.assign({}, options, { method: "DELETE" })); }
+  function testPortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID) + "/test", Object.assign({}, options, { method: "POST" })); }
   function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + querySuffix(options && options.query), hostID, options); }
   function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + querySuffix(options && options.query), hostID, options); }
@@ -303,7 +308,7 @@
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
-    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp,
+    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
     createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
     updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
@@ -316,6 +321,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "788873546c51eed28c70d41f0b7233076c12cab7e607f6cd6c917bec1003edd9"
+    contractHash: "808664a8797b018f556f9e44d96519cfab59302ac6b5a2ad05e1482bdb458b4a"
   });
 })(globalThis);

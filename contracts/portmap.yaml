@@ -1,0 +1,58 @@
+version: v8
+name: portmap
+routes:
+  - name: portmap.list
+    method: GET
+    path: /api/v8/port-mappings
+    response: V8PortMappingList
+    permission: authenticated
+  - name: portmap.create
+    method: POST
+    path: /api/v8/port-mappings
+    request: V8PortMappingInput
+    response: V8PortMappingResult
+    permission: admin
+  - name: portmap.update
+    method: PATCH
+    path: /api/v8/port-mappings/{mappingId}
+    request: V8PortMappingToggle
+    response: V8PortMappingResult
+    permission: admin
+  - name: portmap.delete
+    method: DELETE
+    path: /api/v8/port-mappings/{mappingId}
+    response: V8Result
+    permission: admin
+  - name: portmap.test
+    method: POST
+    path: /api/v8/port-mappings/{mappingId}/test
+    response: V8PortMappingTest
+    permission: admin
+schema:
+  V8PortMappingList:
+    fields:
+      success: boolean
+      mappings: object[]
+      clientAddress: string
+      listenHost: string
+      portRange: object
+  V8PortMappingInput:
+    fields:
+      hostId: string
+      name: string
+      targetHost: string
+      targetPort: integer
+      listenPort: integer?
+      allowFrom: string[]
+      enabled: boolean?
+  V8PortMappingToggle:
+    fields:
+      enabled: boolean
+  V8PortMappingResult:
+    fields:
+      success: boolean
+      mapping: object
+  V8PortMappingTest:
+    fields:
+      success: boolean
+      result: object

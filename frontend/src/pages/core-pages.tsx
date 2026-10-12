@@ -600,8 +600,12 @@ export function HostWorkspacePage({
     )?.reason || "";
     return capabilityUnavailableMessage(capability, connectionMode, t, reason);
   };
-  const current = workspaceSections.includes(section as WorkspaceSection)
-    ? (section as WorkspaceSection)
+  // Short aliases (`/hosts/:id/desktop`, `/monitor`) share route keys with the
+  // header; without them the page title and the selected tab disagree.
+  const sectionAlias: Record<string, WorkspaceSection> = { desktop: "remote-desktop", monitor: "monitoring", dashboard: "overview" };
+  const requestedSection = sectionAlias[section] ?? section;
+  const current = workspaceSections.includes(requestedSection as WorkspaceSection)
+    ? (requestedSection as WorkspaceSection)
     : "overview";
   useEffect(() => {
     if (!compact) setSelectedHostId(hostId, { syncUrl: false });
