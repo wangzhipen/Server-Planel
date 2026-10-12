@@ -1765,6 +1765,11 @@ export declare const SERVER_PANEL_V8_API: {
   cancelSoftwareTask(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskResult>;
   getSoftwareTaskLogs(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskLogs>;
   getSoftwareTaskEvents(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskEvents>;
+  listMarketCatalog(options?: V8RequestOptions): Promise<V8MarketCatalog>;
+  checkMarketHost(hostID: string, options?: V8RequestOptions): Promise<V8MarketCheck>;
+  listMarketInstalled(hostID: string, options?: V8RequestOptions): Promise<V8MarketInstalled>;
+  installMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;
+  uninstallMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;
   listDatabaseDatabases(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;
   listDatabaseUsers(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;
   listDatabasePermissions(hostID: string, user: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;

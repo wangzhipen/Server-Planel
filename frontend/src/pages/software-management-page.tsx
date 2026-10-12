@@ -7,6 +7,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  Store,
 } from "lucide-react";
 
 import { v8Api, type V8Host } from "@/api/v8";
@@ -14,6 +15,8 @@ import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { SoftwareMarket } from "@/pages/software-market";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
@@ -170,6 +173,8 @@ export function SoftwareManagementPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const host = useSoftwareHost(preferredHostId);
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const isAdmin = session.data?.user.role === "admin";
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;
   const [catalogQuery, setCatalogQuery] = useState("");
@@ -358,6 +363,15 @@ export function SoftwareManagementPage({
       {!ready && (
         <HostAvailabilityNotice state={host.availabilityState} message={message} />
       )}
+      <Tabs defaultValue="market">
+        <TabsList>
+          <TabsTrigger value="market"><Store className="h-4 w-4" />{localize("软件市场", "Software market")}</TabsTrigger>
+          <TabsTrigger value="classic"><Package className="h-4 w-4" />{localize("系统软件包", "System packages")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="market">
+          <SoftwareMarket hostId={host.hostId} ready={ready} isAdmin={isAdmin} />
+        </TabsContent>
+        <TabsContent value="classic" className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -611,6 +625,8 @@ export function SoftwareManagementPage({
           </div>
         </DialogContent>
       </Dialog>
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

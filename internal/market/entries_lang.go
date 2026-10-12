@@ -78,7 +78,7 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 			{ID: "1.24", Fallback: []string{"1.24.9"}},
 			{ID: "1.25", Fallback: []string{"1.25.14"}},
 		},
-		discover: discovery{URL: "https://golang.google.cn/dl/?mode=json&include=all", Pattern: `"version":\s*"go(\d+\.\d+(?:\.\d+)?)"`, Keep: 2, AutoLine: 2, MaxLines: 4},
+		discover: discovery{URL: "https://golang.google.cn/dl/?mode=json&include=all", Pattern: `"version":\s*"go(\d+\.\d+(?:\.\d+)?)"`, Keep: 2, AutoLine: 2, MaxLines: 2},
 		recipe: recipe{
 			Select:  `FILE=go$V.linux-$A.tar.gz; URLS="https://mirrors.aliyun.com/golang/$FILE https://golang.google.cn/dl/$FILE"; SUMKIND=go; FORMAT=tgz; STRIP=1`,
 			Bins:    []string{"bin/go", "bin/gofmt"},
@@ -129,7 +129,7 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 			{ID: "8", Req: Req{Java: 8}},
 			{ID: "9", Req: Req{Java: 17}, Fallback: []string{"9.8.1"}},
 		},
-		discover: discovery{URL: "https://mirrors.cloud.tencent.com/gradle/", Pattern: `gradle-(\d+\.\d+(?:\.\d+)?)-bin\.zip"`, Keep: 2, AutoLine: 1, MaxLines: 2},
+		discover: discovery{URL: "https://mirrors.cloud.tencent.com/gradle/", Pattern: `gradle-(\d+\.\d+(?:\.\d+)?)-bin\.zip"`, Keep: 2, AutoLine: 1, MaxLines: 2, MinLine: "8"},
 		recipe: recipe{
 			Select:  `FILE=gradle-$V-bin.zip; URLS="https://mirrors.cloud.tencent.com/gradle/$FILE https://services.gradle.org/distributions/$FILE"; SUMS="https://services.gradle.org/distributions/$FILE.sha256 https://mirrors.cloud.tencent.com/gradle/$FILE.sha256"; SUMKIND=file; FORMAT=zip; STRIP=1`,
 			Bins:    []string{"bin/gradle"},
@@ -141,7 +141,7 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		Summary: "高性能 JavaScript/TypeScript 运行时与包管理器（需要 Linux 内核 5.1+）。", SummaryEn: "Fast JavaScript/TypeScript runtime and package manager (needs Linux 5.1+).",
 		Sources: []string{"registry.npmmirror.com"}, Verified: "SHASUMS256.txt", Req: Req{Arch: amdArm, MinKernel: "5.1", MinDiskMB: 150},
 		Lines:    []Line{{ID: "1", Fallback: []string{"1.4.3"}}},
-		discover: discovery{URL: "https://registry.npmmirror.com/-/binary/bun/", Pattern: `bun-v(\d+\.\d+\.\d+)/`, Keep: 3, AutoLine: 1, MaxLines: 2},
+		discover: discovery{URL: "https://registry.npmmirror.com/-/binary/bun/", Pattern: `bun-v(\d+\.\d+\.\d+)/`, Keep: 3, AutoLine: 1, MaxLines: 2, MinLine: "1"},
 		recipe: recipe{
 			Select: `case "$NX" in x64) BX=x64;; *) BX=aarch64;; esac
 B=https://registry.npmmirror.com/-/binary/bun/bun-v$V; FILE=bun-linux-$BX.zip; URLS="$B/$FILE"; SUMS="$B/SHASUMS256.txt"; SUMKIND=sums; FORMAT=zip; STRIP=1`,

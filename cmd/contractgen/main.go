@@ -137,6 +137,7 @@ func generatedClient(hash string) string {
     var error = new Error(detail || (prefix + ": " + response.status));
     error.status = response.status;
     if (detail) error.body = { message: detail };
+    if (payload && Array.isArray(payload.reasons)) error.body = Object.assign({}, error.body, { reasons: payload.reasons });
     var requestID = response.headers && response.headers.get("X-Request-ID");
     if (requestID) error.requestId = requestID;
     return error;
@@ -356,6 +357,11 @@ func generatedClient(hash string) string {
   function startSoftwareTask(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/start", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function cancelSoftwareTask(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/cancel", "{taskId}", taskID), Object.assign({}, options, { method: "POST" })); }
   function getSoftwareTaskLogs(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/logs", "{taskId}", taskID) + querySuffix(options && options.query), options); }
+  function listMarketCatalog(options) { return request("/api/v8/market/catalog" + querySuffix(options && options.query), options); }
+  function checkMarketHost(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/check" + querySuffix(options && options.query), hostID, options); }
+  function listMarketInstalled(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/installed", hostID, options); }
+  function installMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/install", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function uninstallMarketApp(hostID, payload, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/market/uninstall", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + querySuffix(options && options.query), hostID, options); }
   function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + querySuffix(options && options.query), hostID, options); }
@@ -402,6 +408,7 @@ func generatedClient(hash string) string {
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
+    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
     createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
     updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
@@ -626,6 +633,11 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  cancelSoftwareTask(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskResult>;\n")
 	b.WriteString("  getSoftwareTaskLogs(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskLogs>;\n")
 	b.WriteString("  getSoftwareTaskEvents(taskID: string, options?: V8RequestOptions): Promise<V8SoftwareTaskEvents>;\n")
+	b.WriteString("  listMarketCatalog(options?: V8RequestOptions): Promise<V8MarketCatalog>;\n")
+	b.WriteString("  checkMarketHost(hostID: string, options?: V8RequestOptions): Promise<V8MarketCheck>;\n")
+	b.WriteString("  listMarketInstalled(hostID: string, options?: V8RequestOptions): Promise<V8MarketInstalled>;\n")
+	b.WriteString("  installMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;\n")
+	b.WriteString("  uninstallMarketApp(hostID: string, payload: V8MarketActionInput, options?: V8RequestOptions): Promise<V8MarketActionResult>;\n")
 	b.WriteString("  listDatabaseDatabases(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabaseUsers(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabasePermissions(hostID: string, user: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
