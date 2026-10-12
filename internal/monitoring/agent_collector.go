@@ -50,10 +50,10 @@ func (c *AgentCollector) Collect(ctx context.Context, user hosts.User, hostID st
 	if err := json.Unmarshal(record.LatestSample, &sample); err != nil {
 		return Sample{}, ErrAgentNoData
 	}
-	if c.Live != nil && isLive(ctx) && record.Status == "online" && strings.EqualFold(sample.OS, "linux") {
+	if c.Live != nil && isLive(ctx) && record.Status == "online" && unixLike(sample.OS) {
 		if live, liveErr := c.collectLive(ctx, user, host.ID); liveErr == nil {
 			// Keep identity fields the shell script does not report.
-			live.OSVersion, live.Architecture = sample.OSVersion, firstNonEmpty(live.Architecture, sample.Architecture)
+			live.OS, live.OSVersion, live.Architecture = sample.OS, sample.OSVersion, firstNonEmpty(live.Architecture, sample.Architecture)
 			sample = live
 		}
 	}
@@ -121,7 +121,6 @@ func (c *AgentCollector) collectLive(ctx context.Context, user hosts.User, hostI
 	if err != nil {
 		return Sample{}, err
 	}
-	sample.OS = "linux"
 	c.rates.apply(hostID, &sample)
 	return sample, nil
 }
@@ -133,4 +132,11 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// unixLike reports whether the Agent's OS (a distribution name such as
+// "CentOS Linux" or "Ubuntu") can run the POSIX collector script.
+func unixLike(os string) bool {
+	os = strings.ToLower(os)
+	return os != "" && !strings.Contains(os, "windows") && !strings.Contains(os, "darwin") && !strings.Contains(os, "mac")
 }
