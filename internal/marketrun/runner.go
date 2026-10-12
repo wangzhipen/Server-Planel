@@ -53,8 +53,8 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 	defer cancel()
 	_ = log("system", fmt.Sprintf("%s %s %s → %s", task.Operation, entry.Name, task.Version, nonEmpty(host.Name, host.Address)))
 	launch := protocol.OperationRequest{Area: "market", Action: task.Operation, Name: appID, Version: task.Version, Job: task.ID, Confirm: true}
-	if task.Operation == "purge" {
-		launch.Action, launch.Scope = "uninstall", "purge"
+	if IsPurge(task) {
+		launch.Scope = "purge"
 	}
 	started, err := r.Ops.Run(ctx, user, host.ID, launch)
 	if err != nil {
@@ -179,7 +179,7 @@ func orderedResults(order []string, values map[string]string) []resultItem {
 }
 
 func summary(task software.Task, entry market.Entry, r map[string]string) string {
-	if task.Operation == "purge" {
+	if IsPurge(task) {
 		return fmt.Sprintf("已卸载 %s %s 并删除数据", entry.Name, task.Version)
 	}
 	if task.Operation == "uninstall" {
@@ -415,4 +415,9 @@ func (s *Service) Start(ctx context.Context, user hosts.User, hostID, operation,
 	delete(s.probes, hostID)
 	s.mu.Unlock()
 	return s.Software.Get(ctx, user, task.ID)
+}
+
+// IsPurge reports an uninstall that also deletes the app's data directory.
+func IsPurge(task software.Task) bool {
+	return task.Operation == "uninstall" && task.TargetDir == market.DataRoot
 }

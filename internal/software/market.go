@@ -50,7 +50,13 @@ func (s *Service) newMarketTask(user hosts.User, hostID, operation, softwareID, 
 	if !host.Enabled || strings.Contains(strings.ToLower(host.OS), "windows") {
 		return Task{}, fmt.Errorf("%w: the software market needs a Linux host", ErrUnavailable)
 	}
-	return Task{UserID: user.ID, HostID: host.ID, HostName: host.Name, HostAddress: host.Address, Operation: operation, Software: market.SoftwarePrefix + appID, Version: strings.TrimSpace(version), TargetDir: market.AppsRoot, Status: Pending, Phase: "queued"}, nil
+	// A purge is stored as an uninstall whose target is the data root, which
+	// keeps the task table's operation constraint unchanged.
+	target := market.AppsRoot
+	if operation == "purge" {
+		operation, target = "uninstall", market.DataRoot
+	}
+	return Task{UserID: user.ID, HostID: host.ID, HostName: host.Name, HostAddress: host.Address, Operation: operation, Software: market.SoftwarePrefix + appID, Version: strings.TrimSpace(version), TargetDir: target, Status: Pending, Phase: "queued"}, nil
 }
 
 // executeMarket runs a market task and returns the completion summary.
