@@ -19,7 +19,7 @@ type ContextBudget struct {
 	EvidenceChars   int
 }
 
-var DefaultContextBudget = ContextBudget{SystemChars: 6000, RecentChars: 12000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
+var DefaultContextBudget = ContextBudget{SystemChars: 6000, RecentChars: 24000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
 
 type AIContextBuildRequest struct {
 	UserID         string
@@ -64,7 +64,10 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 	if b.Context != nil && (strings.TrimSpace(request.HostID) != "" || strings.TrimSpace(request.Page) != "") {
 		evidence, err := b.Context(ctx, request.UserID, request.Role, request.HostID, request.Page)
 		if err != nil {
-			return result, err
+			// An offline host or a slow collector must not make the assistant
+			// unusable; the model is told the live context is missing and can
+			// still use tools or answer general questions.
+			evidence = "platformContextUnavailable=true reason=" + truncate(err.Error(), 200)
 		}
 		bounded := truncate(evidence, budget.EvidenceChars)
 		result.EvidenceTruncated = len(bounded) < len(evidence)

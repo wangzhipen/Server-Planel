@@ -22,6 +22,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
+	"github.com/dapenginfo/server-panel-v4/internal/aitools"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
@@ -34,6 +35,7 @@ import (
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
@@ -552,7 +554,17 @@ func main() {
 		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
-	aiService.SetMemoryStore(ai.NewPostgresMemoryStore(database))
+	aiMemory := ai.NewPostgresMemoryStore(database)
+	aiService.SetMemoryStore(aiMemory)
+	hostExecutor := &hostexec.Executor{Hosts: hostResolver, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
+	aiTools := &aitools.Deps{Hosts: hostResolver, Monitor: monitorService, Exec: hostExecutor, Operations: operationService, Alerts: alertService, Tasks: taskCenterService, Audit: auditService, Docker: dockerService, Agents: agents, Memory: aiMemory, Prometheus: func(ctx context.Context) string {
+		if prometheusManager == nil {
+			return "not_configured"
+		}
+		status := prometheusManager.Status(ctx)
+		return fmt.Sprintf("mode=%s state=%s ready=%v", status.Mode, status.State, status.Ready)
+	}}
+	aiService.SetLocalTools(aiTools.Toolset())
 	aiService.SetSummaryStore(ai.NewPostgresSummaryStore(database))
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {

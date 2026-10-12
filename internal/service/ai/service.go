@@ -277,3 +277,67 @@ func (s *Service) DeleteProviderCapabilityOverride(ctx context.Context, actor ho
 	}
 	return s.engine.DeleteProviderCapabilityOverride(ctx, providerID, model)
 }
+
+// AgentEngine is implemented by the core AI engine: confirmed panel actions,
+// provider model discovery and user-authored memory.
+type AgentEngine interface {
+	ConfirmAction(context.Context, string, string, string) (map[string]any, error)
+	RejectAction(string, string)
+	ProviderModels(context.Context, string) ([]string, error)
+	SaveMemory(context.Context, string, string, string, string) (core.MemoryEntry, error)
+}
+
+func (s *Service) agentEngine() (AgentEngine, error) {
+	if s == nil || s.engine == nil {
+		return nil, core.ErrUnavailable
+	}
+	engine, ok := s.engine.(AgentEngine)
+	if !ok {
+		return nil, core.ErrUnavailable
+	}
+	return engine, nil
+}
+
+func (s *Service) ConfirmAction(ctx context.Context, actor hosts.User, token string) (map[string]any, error) {
+	engine, err := s.agentEngine()
+	if err != nil {
+		return nil, err
+	}
+	result, err := engine.ConfirmAction(ctx, actor.ID, actor.Role, token)
+	outcome := "success"
+	if err != nil || result["status"] != "success" {
+		outcome = "failed"
+	}
+	target, _ := result["tool"].(string)
+	hostID, _ := result["hostId"].(string)
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.confirm", HostID: hostID, Target: target, Outcome: outcome, Message: "AI action confirmed by user"})
+	return result, err
+}
+
+func (s *Service) RejectAction(actor hosts.User, token string) error {
+	engine, err := s.agentEngine()
+	if err != nil {
+		return err
+	}
+	engine.RejectAction(actor.ID, token)
+	return nil
+}
+
+func (s *Service) ProviderModels(ctx context.Context, providerID string) ([]string, error) {
+	engine, err := s.agentEngine()
+	if err != nil {
+		return nil, err
+	}
+	return engine.ProviderModels(ctx, providerID)
+}
+
+func (s *Service) SaveMemory(ctx context.Context, actor hosts.User, hostID, key, content string) (core.MemoryEntry, error) {
+	engine, err := s.agentEngine()
+	if err != nil {
+		return core.MemoryEntry{}, err
+	}
+	if err := s.authorizeHost(actor, hostID); err != nil {
+		return core.MemoryEntry{}, err
+	}
+	return engine.SaveMemory(ctx, actor.ID, hostID, key, content)
+}

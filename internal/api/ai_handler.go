@@ -56,6 +56,10 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.ops.execute"), handler.ExecuteOps)
 	group.POST(generated.GinPath("ai.ops.observe"), handler.ObserveOps)
 	group.POST(generated.GinPath("ai.ops.cancel"), handler.CancelOps)
+	group.GET(generated.GinPath("ai.provider.models"), handler.ProviderModels)
+	group.POST(generated.GinPath("ai.memory.create"), handler.CreateMemory)
+	group.POST(generated.GinPath("ai.action.confirm"), handler.ConfirmAction)
+	group.POST(generated.GinPath("ai.action.reject"), handler.RejectAction)
 }
 
 func (h *AIHandler) PlanOps(c *gin.Context) {
@@ -612,4 +616,71 @@ func aiErrorCode(err error) string {
 	default:
 		return "AI_INTERNAL_ERROR"
 	}
+}
+
+func (h *AIHandler) ProviderModels(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	models, err := h.service.ProviderModels(c.Request.Context(), c.Param("providerId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "models": models})
+}
+
+func (h *AIHandler) CreateMemory(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AIMemoryInput
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.Content) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "memory content is required"})
+		return
+	}
+	entry, err := h.service.SaveMemory(c.Request.Context(), actor, input.HostID, input.Key, input.Content)
+	if err != nil {
+		if errors.Is(err, core.ErrMemorySensitive) {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "记忆内容疑似包含密码或密钥，未保存"})
+			return
+		}
+		if errors.Is(err, core.ErrMemoryInvalid) {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "记忆内容无效或过长"})
+			return
+		}
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "memory": gin.H{"id": entry.ID, "key": entry.Key, "value": entry.Value, "scope": entry.Scope, "hostId": entry.HostID}})
+}
+
+func (h *AIHandler) ConfirmAction(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.ConfirmAction(c.Request.Context(), actor, c.Param("actionToken"))
+	if err != nil {
+		if errors.Is(err, core.ErrActionNotFound) || errors.Is(err, core.ErrActionDenied) {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "该操作不存在、已执行或已过期，请让 AI 重新生成"})
+			return
+		}
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "action": result})
+}
+
+func (h *AIHandler) RejectAction(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.RejectAction(actor, c.Param("actionToken")); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

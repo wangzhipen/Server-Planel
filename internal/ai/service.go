@@ -52,6 +52,7 @@ type MCPTool struct {
 	Risk         string
 	Confirmation string
 	Status       string
+	local        *LocalTool
 }
 
 // MCPConfirmation is the browser-safe result of a server-side action plan.
@@ -63,6 +64,10 @@ type MCPConfirmation struct {
 	HostID    string    `json:"hostId"`
 	Risk      string    `json:"risk"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// Source is "ai" for panel-owned actions (confirmed through the AI action
+	// endpoint) and "mcp" for MCP plans (confirmed through MCP invoke).
+	Source  string `json:"source,omitempty"`
+	Summary string `json:"summary,omitempty"`
 }
 
 type MCPBridge struct {
@@ -82,6 +87,8 @@ type Service struct {
 	summary    *SummaryStore
 	mcp        MCPBridge
 	inspection *InspectionEngine
+	local      LocalToolset
+	actions    actionStore
 	initErr    error
 	// schemaBootstrap is enabled only for the isolated SQLite/test
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;

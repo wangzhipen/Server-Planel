@@ -1,0 +1,273 @@
+// Package hostexec runs one shell command on a managed host over the host's
+// own channel: Direct SSH, or an interactive shell opened through the Agent
+// tunnel. It is the single execution seam for AI diagnostics and confirmed
+// AI actions; callers decide whether a command may run without confirmation
+// (see ReadOnly).
+package hostexec
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"golang.org/x/crypto/ssh"
+)
+
+var (
+	ErrUnavailable = errors.New("host command execution is unavailable")
+	ErrInvalid     = errors.New("host command is invalid")
+)
+
+const (
+	DefaultTimeout = 60 * time.Second
+	MaxTimeout     = 10 * time.Minute
+	maxOutputBytes = 256 << 10
+)
+
+// Result is the bounded outcome of one command. ExitCode is -1 when the
+// command did not report a status (timeout or a broken channel).
+type Result struct {
+	HostID     string `json:"hostId"`
+	Command    string `json:"command"`
+	Output     string `json:"output"`
+	ExitCode   int    `json:"exitCode"`
+	Transport  string `json:"transport"`
+	DurationMS int64  `json:"durationMs"`
+	Truncated  bool   `json:"truncated,omitempty"`
+	TimedOut   bool   `json:"timedOut,omitempty"`
+}
+
+type Executor struct {
+	Hosts    *hosts.AccessResolver
+	Direct   *remote.DirectResolver
+	SSH      remote.Connector
+	HostKey  ssh.HostKeyCallback
+	Sessions *agentsession.Manager
+	Tunnel   *agenttunnel.Manager
+}
+
+// Run executes command on hostID as the host's connection identity (root or
+// the configured SSH user for Direct hosts, the unprivileged Agent account for
+// Agent hosts). stderr is merged into the output.
+func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	command = strings.TrimSpace(command)
+	if command == "" || len(command) > 8192 || strings.ContainsRune(command, 0) {
+		return Result{}, ErrInvalid
+	}
+	if e == nil || e.Hosts == nil {
+		return Result{}, ErrUnavailable
+	}
+	host, err := e.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Result{}, hosts.ErrDenied
+	}
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	if timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	started := time.Now()
+	var result Result
+	if strings.EqualFold(host.ConnectionMode, "agent") {
+		result, err = e.runAgent(ctx, user, host.ID, command, timeout)
+	} else {
+		result, err = e.runDirect(ctx, user, host.ID, command, timeout)
+	}
+	result.HostID, result.Command = host.ID, command
+	result.DurationMS = time.Since(started).Milliseconds()
+	return result, err
+}
+
+func newMarker() string {
+	buffer := make([]byte, 6)
+	_, _ = rand.Read(buffer)
+	return hex.EncodeToString(buffer)
+}
+
+// wrap runs the command in a subshell and prints a marker with its exit
+// status. The marker is assembled by printf at run time, so an echoed copy of
+// the input line (interactive PTY) never matches it.
+func wrap(command, marker string) string {
+	return "( " + command + "\n) 2>&1 </dev/null; printf '\\n__%s_%s__%d\\n' AIX " + marker + " \"$?\""
+}
+
+func parse(raw, marker string) (string, int, bool) {
+	token := "__AIX_" + marker + "__"
+	index := strings.LastIndex(raw, token)
+	if index < 0 {
+		return raw, -1, false
+	}
+	rest := raw[index+len(token):]
+	end := strings.IndexAny(rest, "\r\n")
+	if end >= 0 {
+		rest = rest[:end]
+	}
+	code, err := strconv.Atoi(strings.TrimSpace(rest))
+	if err != nil {
+		code = -1
+	}
+	return strings.TrimRight(raw[:index], "\r\n"), code, true
+}
+
+func (e *Executor) runDirect(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	result := Result{Transport: "direct-ssh", ExitCode: -1}
+	if e.Direct == nil || e.SSH == nil || e.HostKey == nil {
+		return result, ErrUnavailable
+	}
+	connection, err := e.Direct.Resolve(ctx, user, hostID)
+	if err != nil {
+		return result, err
+	}
+	client, err := e.SSH.Connect(ctx, connection, e.HostKey)
+	if err != nil {
+		return result, err
+	}
+	defer client.Close()
+	marker := newMarker()
+	writer := &boundedBuffer{limit: maxOutputBytes}
+	runErr := client.RunToWriter(ctx, "sh -c "+shellQuote(wrap(command, marker)), writer, timeout)
+	output, code, ok := parse(writer.String(), marker)
+	result.Output, result.ExitCode, result.Truncated = output, code, writer.truncated
+	if runErr != nil && !ok {
+		if errors.Is(runErr, remote.ErrTimeout) || errors.Is(runErr, context.DeadlineExceeded) {
+			result.TimedOut = true
+			return result, nil
+		}
+		return result, runErr
+	}
+	return result, nil
+}
+
+func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	result := Result{Transport: "agent-shell", ExitCode: -1}
+	if e.Sessions == nil || e.Tunnel == nil {
+		return result, ErrUnavailable
+	}
+	session, err := e.Sessions.Open(ctx, user, hostID, agentsession.Shell)
+	if err != nil {
+		return result, err
+	}
+	defer e.Sessions.Close(session.ID)
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	channel, err := e.Tunnel.OpenContext(runCtx, session)
+	if err != nil {
+		return result, err
+	}
+	defer e.Tunnel.Close(session.ID)
+	marker := newMarker()
+	opened := false
+	var output boundedBuffer
+	output.limit = maxOutputBytes
+	sendInput := func(text string) error {
+		payload, _ := json.Marshal(text)
+		return channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Purpose: string(agentsession.Shell), Payload: payload})
+	}
+	for {
+		frame, receiveErr := channel.Receive(runCtx)
+		if receiveErr != nil {
+			if runCtx.Err() != nil && ctx.Err() == nil {
+				result.TimedOut = true
+				result.Output, _, _ = parse(stripPrompt(output.String(), marker), marker)
+				result.Truncated = output.truncated
+				return result, nil
+			}
+			return result, receiveErr
+		}
+		switch frame.Type {
+		case "opened":
+			if opened {
+				continue
+			}
+			opened = true
+			// Disable echo first so the command line does not pollute the output;
+			// the begin marker separates any prompt noise from real output.
+			if err := sendInput("stty -echo 2>/dev/null; printf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"); err != nil {
+				return result, err
+			}
+		case "data":
+			var text string
+			if json.Unmarshal(frame.Payload, &text) != nil {
+				text = string(frame.Payload)
+			}
+			output.WriteString(text)
+			if value, code, ok := parse(stripPrompt(output.String(), marker), marker); ok {
+				result.Output, result.ExitCode, result.Truncated = value, code, output.truncated
+				return result, nil
+			}
+		case "error":
+			if frame.Error != "" {
+				return result, errors.New(frame.Error)
+			}
+			return result, ErrUnavailable
+		case "closed", "exit":
+			value, code, _ := parse(stripPrompt(output.String(), marker), marker)
+			result.Output, result.ExitCode, result.Truncated = value, code, output.truncated
+			return result, nil
+		}
+	}
+}
+
+// stripPrompt drops everything up to and including the begin marker line.
+func stripPrompt(raw, marker string) string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	token := "__AIB_" + marker + "__"
+	if index := strings.Index(raw, token); index >= 0 {
+		raw = strings.TrimLeft(raw[index+len(token):], "\r\n")
+	}
+	return raw
+}
+
+type boundedBuffer struct {
+	mu        sync.Mutex
+	builder   strings.Builder
+	limit     int
+	truncated bool
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	b.WriteString(string(p))
+	return len(p), nil
+}
+
+func (b *boundedBuffer) WriteString(value string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.limit > 0 && b.builder.Len()+len(value) > b.limit {
+		remaining := b.limit - b.builder.Len()
+		if remaining > 0 {
+			b.builder.WriteString(value[:remaining])
+		}
+		b.truncated = true
+		return
+	}
+	b.builder.WriteString(value)
+}
+
+func (b *boundedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.builder.String()
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
+}
+
+// Describe is a short human label for audit records.
+func Describe(result Result) string {
+	return fmt.Sprintf("exit=%d transport=%s duration=%dms", result.ExitCode, result.Transport, result.DurationMS)
+}

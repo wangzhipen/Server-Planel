@@ -145,7 +145,7 @@ function pageFor(
   if (route === "compose") return <ComposePage />;
   // Inside the workbench the AI tab hosts the full conversation view; the
   // "page" mode only renders a floating launcher and left the tab empty.
-  if (route === "ai") return <div className="mx-auto h-full min-h-[520px] w-full max-w-4xl overflow-hidden rounded-xl border bg-card shadow-elev2"><AIAssistantPage mode="docked" initialContext="ai" initialSource={pathname} /></div>;
+  if (route === "ai") return <AIAssistantPage mode="page" initialContext="ai" initialSource={pathname} />;
   if (route === "desktop") return <RemoteDesktopPage />;
   if (route === "diagnostic") return <DiagnosticPage />;
   if (route === "services") return <ServicesPage />;

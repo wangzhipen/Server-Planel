@@ -308,14 +308,14 @@ func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
 	}
 }
 
-func TestStreamKeepsOrdinaryQuestionOnStreamingChatPath(t *testing.T) {
+func TestStreamOffersToolsAndAnswersWithoutCallingThem(t *testing.T) {
 	var payload map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
-		writer.Header().Set("Content-Type", "text/event-stream")
-		_, _ = writer.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"ready\"}}]}\n\ndata: [DONE]\n\n"))
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ready"}}]}`))
 	}))
 	defer upstream.Close()
 	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: upstream.URL, Model: "test-model", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
@@ -324,7 +324,7 @@ func TestStreamKeepsOrdinaryQuestionOnStreamingChatPath(t *testing.T) {
 			return []MCPTool{{Name: "linux.host.info", Description: "read host", ReadOnly: true, Parameters: map[string]any{"type": "object"}}}
 		},
 		Invoke: func(context.Context, string, string, string, string, map[string]any) (any, error) {
-			t.Fatal("ordinary chat must not invoke an MCP tool")
+			t.Fatal("the model did not request a tool")
 			return nil, nil
 		},
 	})
@@ -332,11 +332,11 @@ func TestStreamKeepsOrdinaryQuestionOnStreamingChatPath(t *testing.T) {
 	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "请用一句话说明当前主机连接状态"}}}, &output); err != nil {
 		t.Fatal(err)
 	}
-	if _, hasTools := payload["tools"]; hasTools {
-		t.Fatalf("ordinary chat unexpectedly sent a tool envelope: %#v", payload)
+	if _, hasTools := payload["tools"]; !hasTools {
+		t.Fatalf("the model must be offered tools so it can gather evidence: %#v", payload)
 	}
-	if payload["stream"] != true || !strings.Contains(output.String(), "ready") || !strings.Contains(output.String(), `"type":"delta"`) {
-		t.Fatalf("ordinary chat did not stream: payload=%#v output=%q", payload, output.String())
+	if !strings.Contains(output.String(), "ready") || !strings.Contains(output.String(), `"type":"delta"`) {
+		t.Fatalf("answer missing: %q", output.String())
 	}
 }
 

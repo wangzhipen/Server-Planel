@@ -21,6 +21,8 @@ interface I18nContextValue {
   language: Language;
   setLanguage: (language: Language) => void;
   t: (key: TranslationKey, values?: Record<string, string | number>) => string;
+  /** Inline bilingual text: picks the variant for the active language. */
+  tx: (zh: string, en: string, values?: Record<string, string | number>) => string;
 }
 
 function readPath(tree: TranslationTree, key: string): unknown {
@@ -38,12 +40,16 @@ export function createTranslator(language: Language = LANGUAGE_MANIFEST.defaultL
   };
 }
 
+export function createInlineTranslator(language: Language = LANGUAGE_MANIFEST.defaultLanguage) {
+  return (zh: string, en: string, values?: Record<string, string | number>) => interpolate(language === "en-US" ? en : zh, values);
+}
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [language, setLanguage] = useState<Language>(() => {
     const stored = window.localStorage.getItem("server-panel-language") as Language | null;
     return stored && LANGUAGE_MANIFEST.supportedLanguages.includes(stored) ? stored : LANGUAGE_MANIFEST.defaultLanguage;
   });
-  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }, t: createTranslator(language) }), [language]);
+  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language]);
   return createElement(I18nContext.Provider, { value }, children);
 }
 

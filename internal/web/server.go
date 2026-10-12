@@ -1328,7 +1328,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			}
 		case "/api/v8/ai/memory":
-			if method == http.MethodGet {
+			if method == http.MethodGet || method == http.MethodPost {
 				return "authenticated", true
 			}
 		case "/api/v8/ai/ops/plans":
@@ -1351,6 +1351,12 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			}
 		}
+		if strings.HasPrefix(path, "/api/v8/ai/actions/") {
+			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/actions/"), "/")
+			if len(parts) == 2 && parts[0] != "" && (parts[1] == "confirm" || parts[1] == "reject") && method == http.MethodPost {
+				return "authenticated", true
+			}
+		}
 		if strings.HasPrefix(path, "/api/v8/ai/memory/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/memory/"), "/")
 			if len(parts) == 1 && parts[0] != "" && method == http.MethodDelete {
@@ -1364,6 +1370,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			case len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete):
 				return "admin", true
+			case len(parts) == 2 && parts[1] == "models" && method == http.MethodGet:
+				return "authenticated", true
 			case len(parts) == 2 && parts[1] == "capability" && (method == http.MethodGet || method == http.MethodPost):
 				return "admin", true
 			case len(parts) == 2 && parts[1] == "capability-override" && (method == http.MethodGet || method == http.MethodPost || method == http.MethodDelete):

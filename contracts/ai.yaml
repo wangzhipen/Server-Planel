@@ -132,6 +132,27 @@ routes:
     path: /api/v8/ai/ops/plans/{planId}/cancel
     response: V8AIOpsPlanResult
     permission: authenticated
+  - name: ai.provider.models
+    method: GET
+    path: /api/v8/ai/providers/{providerId}/models
+    response: V8AIModelList
+    permission: authenticated
+  - name: ai.memory.create
+    method: POST
+    path: /api/v8/ai/memory
+    request: V8AIMemoryInput
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.action.confirm
+    method: POST
+    path: /api/v8/ai/actions/{actionToken}/confirm
+    response: V8AIActionResult
+    permission: authenticated
+  - name: ai.action.reject
+    method: POST
+    path: /api/v8/ai/actions/{actionToken}/reject
+    response: V8AIResult
+    permission: authenticated
 schema:
   V8AIProviderList:
     fields:
@@ -236,3 +257,16 @@ schema:
     fields:
       success: boolean
       plan: object
+  V8AIModelList:
+    fields:
+      success: boolean
+      models: string[]
+  V8AIMemoryInput:
+    fields:
+      key: string?
+      content: string
+      hostId: string?
+  V8AIActionResult:
+    fields:
+      success: boolean
+      action: object

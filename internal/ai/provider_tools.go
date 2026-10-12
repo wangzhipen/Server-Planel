@@ -60,7 +60,7 @@ func validatedProviderToolCalls(payload map[string]any) (string, []providerToolC
 
 // decodeProviderTools preserves structured calls for gateways that stream even
 // when stream=false. An incomplete stream cannot authorize execution.
-func decodeProviderTools(reader io.Reader, contentType string) (map[string]any, error) {
+func decodeProviderTools(reader io.Reader, contentType string, onContent ...func(string)) (map[string]any, error) {
 	if !strings.Contains(strings.ToLower(contentType), "text/event-stream") {
 		data, err := io.ReadAll(io.LimitReader(reader, maxProviderBody+1))
 		if err != nil {
@@ -111,7 +111,13 @@ func decodeProviderTools(reader io.Reader, contentType string) (map[string]any, 
 				finishReason = finish
 			}
 			delta, _ := choice["delta"].(map[string]any)
-			content.WriteString(textValue(delta["content"]))
+			text := textValue(delta["content"])
+			content.WriteString(text)
+			if text != "" {
+				for _, callback := range onContent {
+					callback(text)
+				}
+			}
 			calls, _ := delta["tool_calls"].([]any)
 			for _, rawCall := range calls {
 				call, _ := rawCall.(map[string]any)
@@ -134,7 +140,9 @@ func decodeProviderTools(reader io.Reader, contentType string) (map[string]any, 
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	if !done || !finished {
+	// A plain answer only needs the [DONE] marker (some gateways omit
+	// finish_reason); tool calls additionally need an explicit finish.
+	if !done || (!finished && (len(parts) > 0 || content.Len() == 0)) {
 		return nil, errors.New("AI provider tool stream ended before completion")
 	}
 	if len(parts) > 0 && finishReason != "tool_calls" {

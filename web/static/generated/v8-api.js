@@ -184,6 +184,10 @@
   function deleteAIConversation(conversationID, options) { return request(pathWithID("/api/v8/ai/conversations/{conversationId}", "{conversationId}", conversationID), Object.assign({}, options, { method: "DELETE" })); }
   function listAIMemory(options) { return request("/api/v8/ai/memory" + querySuffix(options && options.query), options); }
   function deleteAIMemory(memoryID, options) { return request(pathWithID("/api/v8/ai/memory/{memoryId}", "{memoryId}", memoryID), Object.assign({}, options, { method: "DELETE" })); }
+  function createAIMemory(payload, options) { return request("/api/v8/ai/memory", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listAIProviderModels(providerID, options) { return request(pathWithID("/api/v8/ai/providers/{providerId}/models", "{providerId}", providerID), options); }
+  function confirmAIAction(actionToken, options) { return request(pathWithID("/api/v8/ai/actions/{actionToken}/confirm", "{actionToken}", actionToken), jsonOptions(Object.assign({}, options, { method: "POST" }), {})); }
+  function rejectAIAction(actionToken, options) { return request(pathWithID("/api/v8/ai/actions/{actionToken}/reject", "{actionToken}", actionToken), jsonOptions(Object.assign({}, options, { method: "POST" }), {})); }
   async function chatAI(payload, options) {
     options = jsonOptions(Object.assign({}, options, { method: "POST" }), payload);
     var response = await fetch((options.baseURL || "") + "/api/v8/ai/chat", Object.assign({}, options, { credentials: "include" }));
@@ -277,7 +281,8 @@
     testAIProvider: testAIProvider,
     listAIConversations: listAIConversations, createAIConversation: createAIConversation,
     getAIConversation: getAIConversation, updateAIConversation: updateAIConversation, deleteAIConversation: deleteAIConversation,
-    listAIMemory: listAIMemory, deleteAIMemory: deleteAIMemory,
+    listAIMemory: listAIMemory, deleteAIMemory: deleteAIMemory, createAIMemory: createAIMemory,
+    listAIProviderModels: listAIProviderModels, confirmAIAction: confirmAIAction, rejectAIAction: rejectAIAction,
     chatAI: chatAI, diagnoseAI: diagnoseAI, getAICapability: getAICapability, testAICapability: testAICapability,
     getAICapabilityOverride: getAICapabilityOverride, saveAICapabilityOverride: saveAICapabilityOverride, deleteAICapabilityOverride: deleteAICapabilityOverride,
     planAIOps: planAIOps, getAIOpsPlan: getAIOpsPlan, executeAIOpsPlan: executeAIOpsPlan, observeAIOpsPlan: observeAIOpsPlan, cancelAIOpsPlan: cancelAIOpsPlan,
@@ -304,6 +309,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "5b8ecbf5a9a51e24d0ce21015428b6afba7dcef004946f6b1cc4b494b1a15784"
+    contractHash: "1a0e61de00b54d0c6e114094b01d20143056c54650666cad9aa7ff58317d9b72"
   });
 })(globalThis);
