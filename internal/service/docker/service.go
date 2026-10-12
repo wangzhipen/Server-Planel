@@ -114,7 +114,7 @@ func validateRequestForHost(ctx context.Context, controller Controller, actor ho
 // HTTP disconnect cannot erase their lifecycle or verification result.
 func IsTrackedMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "project_save", "project_policy_set", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_save", "project_policy_set", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "image_pull", "registry_mirrors_set", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
@@ -510,6 +510,18 @@ func VerifyMutation(snapshot core.Snapshot, request protocol.DockerRequest) erro
 		}
 		return nil
 	}
+	if action == "image_pull" {
+		ref := strings.TrimSpace(request.ImageRef)
+		if strings.Contains(ref, "@") {
+			return nil
+		}
+		for _, image := range snapshot.Images {
+			if normalizeImageName(image.Repository+":"+image.Tag) == normalizeImageName(ref) {
+				return nil
+			}
+		}
+		return errors.New("pulled image is not listed on the host")
+	}
 	if action != "create" && action != "start" && action != "stop" && action != "restart" && action != "remove" {
 		// The mandatory refresh above is still required for every Docker write.
 		// The closed container actions below add target-specific verification.
@@ -651,4 +663,14 @@ func VerifyProjectMutation(r protocol.DockerRequest, output string) error {
 		return nil
 	}
 	return nil
+}
+
+// normalizeImageName drops the implicit Docker Hub registry and library
+// namespace so "busybox:1.36" matches "docker.io/library/busybox:1.36".
+func normalizeImageName(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, prefix := range []string{"docker.io/", "index.docker.io/", "registry-1.docker.io/"} {
+		value = strings.TrimPrefix(value, prefix)
+	}
+	return strings.TrimPrefix(value, "library/")
 }

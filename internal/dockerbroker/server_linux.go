@@ -161,7 +161,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeResult(w, http.StatusBadRequest, protocol.DockerResponse{Error: "Docker request is invalid"})
 		return
 	}
-	if (strings.HasPrefix(request.Action, "project_") || request.Action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile) && uid != 0 {
+	if (strings.HasPrefix(request.Action, "project_") || request.Action == "registry_mirrors_set" || request.Action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile) && uid != 0 {
 		pid, ok := r.Context().Value(peerPIDKey{}).(int32)
 		if !ok || h.agentProcess == nil || !h.agentProcess(r.Context(), pid) {
 			writeResult(w, http.StatusForbidden, protocol.DockerResponse{Error: "Project operations require the authenticated privileged product channel"})
@@ -180,6 +180,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "create" || strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_") {
 		timeout = 120 * time.Second
+	}
+	if extended := dockerpolicy.RegistryActionTimeout(action); extended > 0 {
+		timeout = extended
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), timeout)
 	defer cancel()
@@ -203,6 +206,14 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	}
 	if strings.HasPrefix(action, "compose_") {
 		return h.executeCompose(ctx, request)
+	}
+	switch action {
+	case "image_pull":
+		return h.pullImage(ctx, request.ImageRef)
+	case "registry_mirrors":
+		return h.registryMirrors(ctx)
+	case "registry_mirrors_set":
+		return h.setRegistryMirrors(ctx, request.Mirrors, request.Restart)
 	}
 	if IsMutation(action) && action != "create" {
 		containerID, err := h.requireManagedContainer(ctx, strings.TrimSpace(request.ContainerID))

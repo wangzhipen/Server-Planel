@@ -47,6 +47,8 @@ if ! getent group "$BROKER_GROUP" >/dev/null 2>&1; then
 fi
 backup=/var/lib/server-panel-agent-installer/docker-$(date -u +%Y%m%dT%H%M%SZ)-$$
 install -d -o root -g root -m 0700 "$backup"
+# The broker unit grants write access to /etc/docker (registry mirrors only).
+install -d -m 0755 /etc/docker
 for path in "$BROKER_BIN_PATH" "$BROKER_UNIT_PATH" /etc/server-panel-docker-broker.env "$AGENT_DROPIN"; do
   if [ -f "$path" ]; then cp -p "$path" "$backup/$(basename "$path")"; fi
 done

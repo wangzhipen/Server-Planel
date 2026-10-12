@@ -247,6 +247,11 @@ type DockerRequest struct {
 	HealthTimeout  int               `json:"healthTimeout,omitempty"`
 	Tail           int               `json:"tail,omitempty"`
 	Confirm        bool              `json:"confirm,omitempty"`
+	// Mirrors replaces the Docker daemon's registry-mirrors list
+	// (registry_mirrors_set). Restart restarts the daemon when a reload
+	// does not apply them.
+	Mirrors []string `json:"mirrors,omitempty"`
+	Restart bool     `json:"restart,omitempty"`
 }
 
 type DockerStatus struct {
@@ -300,6 +305,11 @@ type DockerResponse struct {
 	Logs       []string          `json:"logs,omitempty"`
 	Output     string            `json:"output,omitempty"`
 	Error      string            `json:"error,omitempty"`
+	// Mirrors are the configured registry mirrors (daemon.json) and
+	// ActiveMirrors those the running daemon reports.
+	Mirrors         []string `json:"mirrors,omitempty"`
+	ActiveMirrors   []string `json:"activeMirrors,omitempty"`
+	RestartRequired bool     `json:"restartRequired,omitempty"`
 }
 
 // DatabaseRequest is a closed, structured MySQL/MariaDB/PostgreSQL management protocol.

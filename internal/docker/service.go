@@ -206,7 +206,7 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 		return ErrInvalid
 	}
 	imageValid := safeImageReference(request.ImageRef)
-	if action == "create" && request.CommandProfile == ManagedCommandProfile {
+	if action == "create" && request.CommandProfile == ManagedCommandProfile || action == "image_pull" {
 		imageValid = safeManagedImageReference(request.ImageRef)
 	}
 	if request.ImageRef != "" && !imageValid {
@@ -288,6 +288,21 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	case "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		if !request.Confirm || request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
 			return ErrInvalid
+		}
+		return nil
+	case "image_pull":
+		if !request.Confirm || request.ImageRef == "" {
+			return errors.New("docker image pull confirmation or image reference is invalid")
+		}
+		return nil
+	case "registry_mirrors":
+		return nil
+	case "registry_mirrors_set":
+		if !request.Confirm {
+			return errors.New("registry mirror change confirmation is required")
+		}
+		if _, err := NormalizeMirrors(request.Mirrors); err != nil {
+			return err
 		}
 		return nil
 	case "health_http":

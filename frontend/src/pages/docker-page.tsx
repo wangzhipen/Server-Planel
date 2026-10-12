@@ -37,6 +37,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DockerRegistryPanel } from "./docker-registry";
 import { useI18n } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
@@ -510,6 +511,7 @@ export function DockerPage({
           value={snapshot.data ? String(snapshot.data.images.length) : "—"}
         />
       </section>
+      {activeHostId ? <DockerRegistryPanel hostId={activeHostId} enabled={effectiveHostReady && Boolean(host?.running)} onChanged={() => snapshot.reload()} /> : null}
 		<Card>
 		  <CardHeader>
 			<CardTitle>创建受管容器</CardTitle>

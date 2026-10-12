@@ -67,6 +67,22 @@ func ValidateRequest(request protocol.DockerRequest) error {
 			return ErrDenied
 		}
 		return nil
+	case "image_pull":
+		// Pulling only adds image layers; it cannot start or change a
+		// container. The reference is validated by the public contract.
+		if !request.Confirm {
+			return ErrDenied
+		}
+		return nil
+	case "registry_mirrors":
+		return nil
+	case "registry_mirrors_set":
+		// Only the registry-mirrors key of daemon.json is rewritten, with
+		// validated http(s) URLs (see dockerpolicy.NormalizeMirrors).
+		if !request.Confirm {
+			return ErrDenied
+		}
+		return nil
 	case "compose_validate", "compose_services", "compose_ps":
 		if !safeAcceptanceComposePath(request.ComposeFile) {
 			return ErrDenied
@@ -267,7 +283,7 @@ func safeComposeCommand(value any) bool {
 
 func IsMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "project_policy_set", "project_save", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_policy_set", "project_save", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "image_pull", "registry_mirrors_set", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false

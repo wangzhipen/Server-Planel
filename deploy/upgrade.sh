@@ -593,6 +593,17 @@ if [ "$BROKER_WAS_ACTIVE" = 1 ]; then
     running_broker_hash=$(sha256sum "/proc/$broker_pid/exe" 2>/dev/null | awk '{print $1}' || true)
   fi
 fi
+# Keep an installed broker unit aligned with the release (for example the
+# /etc/docker write grant used by registry mirror changes).
+broker_unit_installed=/etc/systemd/system/$BROKER_SERVICE
+broker_unit_candidate=$REL_DIR/deploy/systemd/server-panel-docker-broker.service
+if [ -f "$broker_unit_installed" ] && [ -f "$broker_unit_candidate" ] && ! cmp -s "$broker_unit_candidate" "$broker_unit_installed"; then
+  cp -p "$broker_unit_installed" "$BACKUP_DIR/server-panel-docker-broker.service"
+  install -d -m 0755 /etc/docker
+  install -o root -g root -m 644 "$broker_unit_candidate" "$broker_unit_installed"
+  systemctl daemon-reload
+  running_broker_hash=unit-changed
+fi
 if [ "$candidate_broker_hash" != "$installed_broker_hash" ] || [ "$candidate_broker_hash" != "$running_broker_hash" ]; then
   if ! install -o root -g root -m 755 "$REL_DIR/server-panel-docker-broker" "$BROKER_BIN_PATH"; then
     echo "failed to publish Docker broker - rolling back" >&2

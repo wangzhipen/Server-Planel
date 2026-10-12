@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	dockerpolicy "github.com/dapenginfo/server-panel-v4/internal/docker"
 )
 
 const maxResponseBytes = 1 << 20
@@ -42,6 +43,9 @@ func Request(ctx context.Context, socket string, request protocol.DockerRequest)
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "create" || (strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_")) {
 		timeout = 122 * time.Second
+	}
+	if extended := dockerpolicy.RegistryActionTimeout(action); extended > 0 {
+		timeout = extended + 2*time.Second
 	}
 	client := &http.Client{Transport: transport, Timeout: timeout}
 	defer transport.CloseIdleConnections()

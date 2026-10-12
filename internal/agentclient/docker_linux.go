@@ -44,6 +44,15 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 	if dockerbroker.IsMutation(request.Action) {
 		return protocol.DockerResponse{Error: "restricted Docker broker is unavailable"}
 	}
+	if strings.EqualFold(strings.TrimSpace(request.Action), "registry_mirrors") {
+		// Without the broker the mirrors are read with the Agent account's
+		// own permissions; changing them always requires the broker.
+		content, _ := os.ReadFile(dockerservice.DaemonConfigPath)
+		active, _ := runCommandContext(ctx, "docker", "info", "--format", "{{json .RegistryConfig.Mirrors}}")
+		response := protocol.DockerResponse{Success: true, Mirrors: dockerservice.ConfiguredMirrors(content), ActiveMirrors: dockerservice.ParseActiveMirrors(active)}
+		response.RestartRequired = !dockerservice.SameMirrors(response.Mirrors, response.ActiveMirrors)
+		return response
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "compose_install") {
 		return installCompose(ctx)
 	}

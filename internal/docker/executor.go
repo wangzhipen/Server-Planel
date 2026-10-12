@@ -253,8 +253,11 @@ func (e *SSHDockerExecutor) brokerRequest(ctx context.Context, request protocol.
 	if action == "create" || strings.HasPrefix(action, "compose_") || strings.HasPrefix(action, "project_") {
 		timeout = 122 * time.Second
 	}
+	if extended := RegistryActionTimeout(action); extended > 0 {
+		timeout = extended + 2*time.Second
+	}
 	command := directDockerBrokerPath + " --client-stdio"
-	if strings.HasPrefix(action, "project_") {
+	if strings.HasPrefix(action, "project_") || action == "registry_mirrors_set" {
 		command = "sudo -n -- " + command
 	}
 	output, err := client.RunInputWithTimeout(ctx, command, body, timeout)
@@ -945,6 +948,19 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.UninstallCompose(ctx)
 	case "compose_validate", "compose_ps", "compose_services", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return executor.ComposeAction(ctx, strings.ToLower(strings.TrimSpace(request.Action)), request.ComposeFile)
+	case "image_pull", "registry_mirrors", "registry_mirrors_set":
+		registry, ok := executor.(RegistryExecutor)
+		if !ok {
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
+		switch strings.ToLower(strings.TrimSpace(request.Action)) {
+		case "image_pull":
+			return registry.PullImage(ctx, request.ImageRef)
+		case "registry_mirrors":
+			return registry.RegistryMirrors(ctx)
+		default:
+			return registry.SetRegistryMirrors(ctx, request.Mirrors, request.Restart)
+		}
 	case "health_http", "health_tcp":
 		probe, ok := executor.(HealthProbeExecutor)
 		if !ok {

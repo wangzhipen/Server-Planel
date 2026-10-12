@@ -93,6 +93,8 @@ schema:
       brokerPolicy: string?
       tail: integer
       confirm: boolean
+      mirrors: string[]?
+      restart: boolean?
   V8DockerActionResult:
     fields:
       success: boolean

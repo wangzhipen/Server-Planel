@@ -21,6 +21,8 @@ PrivateDevices=true
 PrivateNetwork=true
 ProtectHome=true
 ProtectSystem=full
+# Registry mirror changes rewrite only /etc/docker/daemon.json.
+ReadWriteDirectories=/etc/docker
 RestrictAddressFamilies=AF_UNIX
 
 [Install]
