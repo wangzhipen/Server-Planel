@@ -93,6 +93,20 @@ func main() {
 		log.Fatalf("configure credential resolver: %v", err)
 	}
 	authService := auth.NewService(auth.NewPostgresStore(database), 2*time.Hour)
+	go func() {
+		// Expired sessions cannot authenticate; purge them hourly so the table
+		// does not grow without bound.
+		for {
+			purgeContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if removed, purgeErr := authService.PurgeExpiredSessions(purgeContext); purgeErr != nil {
+				log.Printf("purge expired sessions: %v", purgeErr)
+			} else if removed > 0 {
+				log.Printf("purged %d expired sessions", removed)
+			}
+			cancel()
+			time.Sleep(time.Hour)
+		}
+	}()
 	taskCenterStore := taskcenter.NewPostgresStore(database)
 	taskCenterService := taskcenter.NewService(taskCenterStore)
 	logCenterService := logcenter.NewService(logcenter.NewPostgresStore(database))
@@ -550,10 +564,11 @@ func main() {
 	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
 	hostConnections.ConfigureHostAccess(hostResolver, directResolver)
 	terminalHandler := &terminal.Handler{Auth: authService, Service: &terminal.Service{HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback}, Connections: terminal.NewConnectionCounter(), Audit: auditService}
-	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS")), Audit: auditService}
+	directFileRoots := parseDirectFileRoots(os.Getenv("PANEL_V4_DIRECT_ALLOWED_ROOTS"))
+	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: directFileRoots, Audit: auditService}
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, Software: softwareService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())

@@ -223,6 +223,7 @@ export function WorkbenchLayout({
   const [treeCollapsed, setTreeCollapsed] = useState(layout.treeCollapsed);
   const [aiOpen, setAiOpen] = useState(layout.aiOpen);
   const [navCollapsed, setNavCollapsed] = useState(layout.navCollapsed);
+  const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1920 : window.innerWidth);
   const [bottomOpen, setBottomOpen] = useState(layout.bottomOpen);
   const [bottomHeight, setBottomHeight] = useState(layout.bottomHeight);
   const [bottomTab, setBottomTab] = useState<"tasks" | "transfers">("tasks");
@@ -257,6 +258,7 @@ export function WorkbenchLayout({
   useEffect(() => {
     let previousWidth = window.innerWidth;
     const resize = () => {
+      setViewportWidth(window.innerWidth);
       if (previousWidth > 900 && window.innerWidth <= 900) {
         setAiOpen(false);
         setBottomOpen(false);
@@ -306,7 +308,7 @@ export function WorkbenchLayout({
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
-      <Sidebar compact={navCollapsed} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
+      <Sidebar compact={navCollapsed || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label="调整主机资源树宽度" tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}

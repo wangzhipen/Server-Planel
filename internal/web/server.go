@@ -4,6 +4,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -89,15 +90,17 @@ type Services struct {
 	Credentials  *credentials.Resolver
 	SSH          *remote.SSHClient
 	HostKey      ssh.HostKeyCallback
-	Hosts        *hosts.AccessResolver
-	HostManager  *hosts.Service
-	Dashboard    *dashboard.Service
-	Operations   *hostoperations.Service
-	Audit        *audit.Service
-	StaticDir    string
-	StaticFS     fs.FS
-	ProxyPolicy  TrustedProxyPolicy
-	Monitor      monitoringCollector
+	// DirectFileRoots bounds Direct SSH file access and directory backups.
+	DirectFileRoots map[string][]string
+	Hosts           *hosts.AccessResolver
+	HostManager     *hosts.Service
+	Dashboard       *dashboard.Service
+	Operations      *hostoperations.Service
+	Audit           *audit.Service
+	StaticDir       string
+	StaticFS        fs.FS
+	ProxyPolicy     TrustedProxyPolicy
+	Monitor         monitoringCollector
 	// Metrics is the bounded Prometheus scrape registry. It is separate from
 	// the user-facing monitoring service so an unavailable Prometheus backend
 	// cannot block login, hosts, terminal or task operations.
@@ -458,6 +461,12 @@ func NewServer(services Services) *Server {
 			Direct: remote.NewDirectResolver(services.Hosts, services.Credentials), SSH: services.SSH,
 			HostKey: services.HostKey, Sessions: services.AgentSessions, Tunnel: services.AgentTunnel,
 		})
+	}
+	if services.BackupCenter.FilesExecutor == nil {
+		services.BackupCenter.FilesExecutor = &backupcenter.RemoteFilesExecutor{
+			Hosts: services.Hosts, Direct: remote.NewDirectResolver(services.Hosts, services.Credentials),
+			SSH: services.SSH, HostKey: services.HostKey, Roots: services.DirectFileRoots,
+		}
 	}
 	if services.BackupCenter.ApplicationExecutor == nil {
 		services.BackupCenter.ApplicationExecutor = backupcenter.NewRemoteApplicationExecutor(backupcenter.RemoteApplicationExecutorOptions{
@@ -1791,7 +1800,7 @@ func (s *Server) routes() {
 	// intentionally outside the browser API gateway because a Prometheus
 	// server cannot present a panel session cookie.
 	if s.services.Metrics != nil {
-		s.mux.Handle("/metrics", s.services.Metrics.Handler())
+		s.mux.Handle("/metrics", metricsAccessGuard(s.services.Metrics.Handler(), os.Getenv("PANEL_V8_METRICS_TOKEN")))
 	}
 	s.mux.HandleFunc("/login", s.login)
 	s.mux.HandleFunc("/logout", s.logout)
@@ -2556,6 +2565,31 @@ func ValidateStaticDir(path string) error {
 	}
 	return nil
 }
+
+// metricsAccessGuard exposes host inventory metrics only to a local scraper
+// (the managed Prometheus) or to a caller presenting PANEL_V8_METRICS_TOKEN.
+// The socket peer is used, never forwarded headers, so a proxy cannot widen it.
+func metricsAccessGuard(next http.Handler, token string) http.Handler {
+	token = strings.TrimSpace(token)
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		host, _, err := net.SplitHostPort(request.RemoteAddr)
+		if err != nil {
+			host = request.RemoteAddr
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			next.ServeHTTP(writer, request)
+			return
+		}
+		presented := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer "))
+		if token != "" && subtle.ConstantTimeCompare([]byte(presented), []byte(token)) == 1 {
+			next.ServeHTTP(writer, request)
+			return
+		}
+		writer.Header().Set("WWW-Authenticate", `Bearer realm="server-panel-metrics"`)
+		http.Error(writer, "metrics require a local scraper or PANEL_V8_METRICS_TOKEN", http.StatusUnauthorized)
+	})
+}
+
 func renderLogin(writer http.ResponseWriter, status int, page loginPageData) {
 	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 	writer.Header().Set("Cache-Control", "no-store")

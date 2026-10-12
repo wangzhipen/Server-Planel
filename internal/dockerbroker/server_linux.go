@@ -516,13 +516,13 @@ func brokerArgs(request protocol.DockerRequest) []string {
 	ref := strings.TrimSpace(request.ContainerID)
 	switch action {
 	case "containers":
-		return []string{"ps", "-a", "--format", "{{json .}}"}
+		return []string{"ps", "-a", "--format", dockerpolicy.ContainerListFormat}
 	case "images":
-		return []string{"images", "--format", "{{json .}}"}
+		return []string{"images", "--format", dockerpolicy.ImageListFormat}
 	case "volumes":
-		return []string{"volume", "ls", "--format", "{{json .}}"}
+		return []string{"volume", "ls", "--format", dockerpolicy.VolumeListFormat}
 	case "networks":
-		return []string{"network", "ls", "--format", "{{json .}}"}
+		return []string{"network", "ls", "--format", dockerpolicy.NetworkListFormat}
 	case "network_inspect":
 		if request.NetworkID != "" {
 			return []string{"network", "inspect", "--format", "{{json .}}", request.NetworkID}

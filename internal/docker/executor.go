@@ -347,7 +347,7 @@ func (e *SSHDockerExecutor) ListContainers(ctx context.Context) (protocol.Docker
 	} else if brokerErr != nil {
 		return protocol.DockerResponse{}, brokerErr
 	}
-	output, err := e.run(ctx, "docker ps -a --format '{{json .}}'")
+	output, err := e.run(ctx, "docker ps -a --format "+shellQuote(ContainerListFormat))
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -462,7 +462,7 @@ func (e *SSHDockerExecutor) ListImages(ctx context.Context) (protocol.DockerResp
 	} else if brokerErr != nil {
 		return protocol.DockerResponse{}, brokerErr
 	}
-	output, err := e.run(ctx, "docker images --format '{{json .}}'")
+	output, err := e.run(ctx, "docker images --format "+shellQuote(ImageListFormat))
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -474,7 +474,7 @@ func (e *SSHDockerExecutor) ListVolumes(ctx context.Context) (protocol.DockerRes
 	} else if brokerErr != nil {
 		return protocol.DockerResponse{}, brokerErr
 	}
-	output, err := e.run(ctx, "docker volume ls --format '{{json .}}'")
+	output, err := e.run(ctx, "docker volume ls --format "+shellQuote(VolumeListFormat))
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -486,7 +486,7 @@ func (e *SSHDockerExecutor) ListNetworks(ctx context.Context) (protocol.DockerRe
 	} else if brokerErr != nil {
 		return protocol.DockerResponse{}, brokerErr
 	}
-	output, err := e.run(ctx, "docker network ls --format '{{json .}}'")
+	output, err := e.run(ctx, "docker network ls --format "+shellQuote(NetworkListFormat))
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -715,6 +715,16 @@ func nonEmptyFirstLine(value string) string {
 
 // ParseContainers/ParseImages/Inspect and logs helpers are shared by both
 // executor implementations so their output bounds and secret policy match.
+// List formats name every field explicitly: Docker before 17.x (e.g. the
+// CentOS 7 docker 1.13 package) renders "{{json .}}" as "{}" for list
+// commands, which made containers, images, volumes and networks look empty.
+const (
+	ContainerListFormat = `{"ID":{{json .ID}},"Names":{{json .Names}},"Image":{{json .Image}},"Status":{{json .Status}},"Ports":{{json .Ports}},"CreatedAt":{{json .CreatedAt}},"Labels":{{json .Labels}}}`
+	ImageListFormat     = `{"ID":{{json .ID}},"Repository":{{json .Repository}},"Tag":{{json .Tag}},"Size":{{json .Size}},"CreatedAt":{{json .CreatedAt}}}`
+	VolumeListFormat    = `{"Name":{{json .Name}},"Driver":{{json .Driver}},"Mountpoint":{{json .Mountpoint}}}`
+	NetworkListFormat   = `{"ID":{{json .ID}},"Name":{{json .Name}},"Driver":{{json .Driver}},"Scope":{{json .Scope}}}`
+)
+
 func ParseContainers(value string) []protocol.DockerContainer {
 	items := []protocol.DockerContainer{}
 	for _, line := range strings.Split(strings.TrimSpace(value), "\n") {

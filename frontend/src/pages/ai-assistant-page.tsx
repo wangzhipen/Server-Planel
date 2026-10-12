@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/confirm-dialog";
 import {
   FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -278,6 +279,7 @@ export function AIAssistantPage({
   initialSource = "",
   onClose,
 }: AIAssistantPageProps) {
+  const [confirm, confirmDialog] = useConfirm();
   const dockedOnly = mode === "docked";
   const floatingOnly = mode === "floating" || dockedOnly;
   const { t } = useI18n();
@@ -1106,7 +1108,7 @@ export function AIAssistantPage({
 
   async function confirmTool(token: string, tool: string, risk?: string, hostId?: string) {
     if (!token || !tool || sending) return;
-    if (risk?.toUpperCase() === "L3" && typeof window !== "undefined" && !window.confirm(t("ai.strongConfirmationPrompt"))) return;
+    if (risk?.toUpperCase() === "L3" && typeof window !== "undefined" && !(await confirm(t("ai.strongConfirmationPrompt"), { title: "高风险操作确认", confirmLabel: "确认执行", destructive: true }))) return;
     try {
       const targetHostId = hostId || selectedHostId;
       const result = await v8Api.invokeMCP({ hostId: targetHostId, tool, arguments: { confirmationToken: token } });
@@ -1126,6 +1128,7 @@ export function AIAssistantPage({
 
   return (
     <div className={dockedOnly ? "relative flex h-full min-h-0 flex-col" : "relative min-h-[calc(100vh-13rem)]"}>
+      {confirmDialog}
       {!floatingOpen && !floatingOnly ? (
         <div
           className="fixed z-50"

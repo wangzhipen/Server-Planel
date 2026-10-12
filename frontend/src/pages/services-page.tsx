@@ -401,7 +401,11 @@ export function ServicesPage({
                           : t("common.noLogPermission")}
                         {service.canRestart
                           ? " · " + t("common.canChange")
-                          : " · " + t("common.readOnlyPermission")}
+                          : service.managementPolicy === "protected"
+                            ? " · 受保护（保障主机连通，禁止操作）"
+                            : service.managementPolicy === "view-only"
+                              ? " · 仅查看（可通过 PANEL_V8_MANAGED_SERVICES 开放）"
+                              : " · " + t("common.readOnlyPermission")}
                       </TableCell>
                       <TableCell>
                         <div className="flex justify-end gap-1">

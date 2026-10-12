@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,6 +110,9 @@ type ServiceCapability struct {
 	CanEnable              bool   `json:"canEnable"`
 	CanDisable             bool   `json:"canDisable"`
 	RestartRequiresConfirm bool   `json:"restartRequiresConfirmation"`
+	// ManagementPolicy explains the action flags: "managed" (lifecycle
+	// allowed), "protected" (never mutable from the panel) or "view-only".
+	ManagementPolicy string `json:"managementPolicy"`
 }
 
 type Capabilities struct {
@@ -707,21 +711,71 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 	return software, services
 }
 
-func restartableService(name, status string) bool {
+// defaultManagedServices are application services an operator routinely
+// restarts. A trailing "*" matches a prefix (php7.4-fpm, tomcat9, ...).
+var defaultManagedServices = []string{
+	"docker", "containerd", "nginx", "openresty", "httpd", "apache2", "caddy",
+	"mysql", "mysqld", "mariadb", "postgresql*", "mongod", "redis", "redis-server", "memcached",
+	"php-fpm", "php*-fpm", "tomcat*", "supervisord", "supervisor", "pm2*",
+	"rabbitmq-server", "elasticsearch", "kafka", "zookeeper", "crond", "cron", "vsftpd", "named",
+}
+
+// defaultProtectedServices keep the host reachable and the panel running;
+// they are never mutable from the panel, whatever the managed list says.
+var defaultProtectedServices = []string{
+	"sshd", "ssh", "systemd-*", "dbus*", "networkmanager", "network", "networking", "firewalld",
+	"iptables", "nftables", "auditd", "polkit", "getty*", "serial-getty*", "server-panel*", "rh-postgresql*",
+}
+
+func servicePatterns(defaults []string, env string) []string {
+	patterns := append([]string{}, defaults...)
+	for _, value := range strings.FieldsFunc(os.Getenv(env), func(r rune) bool { return r == ',' || r == ';' || r == ' ' }) {
+		if value = strings.ToLower(strings.TrimSpace(value)); value != "" {
+			patterns = append(patterns, value)
+		}
+	}
+	return patterns
+}
+
+func matchesServicePattern(name string, patterns []string) bool {
+	name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), ".service"))
+	for _, pattern := range patterns {
+		pattern = strings.ToLower(pattern)
+		if prefix, suffix, glob := strings.Cut(pattern, "*"); glob {
+			if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, suffix) && len(name) >= len(prefix)+len(suffix) {
+				return true
+			}
+		} else if name == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+// serviceManagementPolicy decides whether lifecycle actions are offered.
+// PANEL_V8_MANAGED_SERVICES / PANEL_V8_PROTECTED_SERVICES extend the
+// defaults (comma separated, trailing "*" for prefixes).
+func serviceManagementPolicy(name, status string) string {
+	if matchesServicePattern(name, servicePatterns(defaultProtectedServices, "PANEL_V8_PROTECTED_SERVICES")) {
+		return "protected"
+	}
 	if strings.EqualFold(strings.TrimSpace(status), "unavailable") {
-		return false
+		return "view-only"
 	}
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "docker", "nginx", "mysql", "redis":
-		return true
-	default:
-		return false
+	if matchesServicePattern(name, servicePatterns(defaultManagedServices, "PANEL_V8_MANAGED_SERVICES")) {
+		return "managed"
 	}
+	return "view-only"
+}
+
+func restartableService(name, status string) bool {
+	return serviceManagementPolicy(name, status) == "managed"
 }
 
 func newServiceCapability(name, status string) ServiceCapability {
-	allowed := restartableService(name, status)
-	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, CanReload: allowed, CanEnable: allowed, CanDisable: allowed, RestartRequiresConfirm: allowed}
+	policy := serviceManagementPolicy(name, status)
+	allowed := policy == "managed"
+	return ServiceCapability{Name: name, Status: status, CanViewLogs: true, CanStart: allowed, CanStop: allowed, CanRestart: allowed, CanReload: allowed, CanEnable: allowed, CanDisable: allowed, RestartRequiresConfirm: allowed, ManagementPolicy: policy}
 }
 
 func serviceCapabilityAllows(services []ServiceCapability, name, action string) bool {

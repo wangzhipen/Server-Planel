@@ -900,12 +900,6 @@ function WorkspaceOverview({
   const { t } = useI18n();
   const system = record(record(capabilities).system);
   const agent = record(record(capabilities).agent);
-  const links: Array<[string, string]> = [
-    ["terminal", "core.terminal"],
-    ["files", "core.files"],
-    ["docker", "core.docker"],
-    ["remote-desktop", "remoteDesktop.title"],
-  ];
   const memory = record(system.memory);
   const disk = Array.isArray(system.disks)
     ? (system.disks[0] as JsonRecord | undefined)
@@ -929,7 +923,7 @@ function WorkspaceOverview({
     : stringValue(system.network || null);
   return (
     <div className="space-y-4">
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
         <RingMetric
           label={t("dashboard.cpu")}
           value={stringValue((system.cpuUsage ?? system.cpuPercent ?? system.cpuModel) || null)}
@@ -975,22 +969,6 @@ function WorkspaceOverview({
               </div>
             ))}
           </dl>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {links.map(([path, label]) => (
-              <Button
-                key={path}
-                variant="outline"
-                onClick={() =>
-                  onNavigate(
-                    `/hosts/${encodeURIComponent(host?.id || "")}/${path}`,
-                  )
-                }
-              >
-                {t(label)}
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            ))}
-          </div>
           <div className="mt-3 border-t pt-3">
             <Button
               variant="ghost"
@@ -1019,7 +997,7 @@ function RingMetric({ label, value, detail, color }: { label: string; value: str
         <text x="38" y="43" textAnchor="middle" className="num fill-foreground" fontSize="15" fontWeight="600">{percent === undefined ? "—" : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`}</text>
       </svg>
       <div className="min-w-0">
-        <p className="text-sm font-semibold">{label}</p>
+        <p className="whitespace-nowrap text-sm font-semibold">{label}</p>
         {detail && <p className="num mt-1 truncate text-xs text-muted-foreground" title={detail}>{detail}</p>}
       </div>
     </Card>

@@ -21,7 +21,7 @@ func TestDockerRequestUsesClosedArgumentVocabulary(t *testing.T) {
 		in   protocol.DockerRequest
 		want []string
 	}{
-		{name: "containers", in: protocol.DockerRequest{Action: "containers"}, want: []string{"ps", "-a", "--format", "{{json .}}"}},
+		{name: "containers", in: protocol.DockerRequest{Action: "containers"}, want: []string{"ps", "-a", "--format", dockerservice.ContainerListFormat}},
 		{name: "logs", in: protocol.DockerRequest{Action: "logs", ContainerID: "web-1", Tail: 50}, want: []string{"logs", "--tail", "50", "web-1"}},
 		{name: "inspect", in: protocol.DockerRequest{Action: "inspect", ContainerID: "web-1"}, want: []string{"inspect", "--format", "{{json .}}", "web-1"}},
 		{name: "compose", in: protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/deployments/task-1/compose.yml"}, want: []string{"-f", "/opt/server-panel/compose/deployments/task-1/compose.yml", "ps"}},

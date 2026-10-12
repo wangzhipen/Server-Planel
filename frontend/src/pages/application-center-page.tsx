@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -1309,6 +1310,7 @@ function ConfigurationCard({
   instance: V8AppInstance;
   onUpdated: () => void;
 }) {
+  const [confirm, confirmDialog] = useConfirm();
   const { t } = useI18n();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -1382,7 +1384,7 @@ function ConfigurationCard({
     );
   }, [instance.id]);
   async function save() {
-    if (!window.confirm(t("apps.confirmConfig"))) return;
+    if (!(await confirm(t("apps.confirmConfig"), { title: "确认保存配置" }))) return;
     setBusy(true);
     try {
       const response = await v8Api.updateAppConfig(instance.id, {
@@ -1406,6 +1408,7 @@ function ConfigurationCard({
   if (template.loading || template.error || !hasEditable) return null;
   return (
     <Card>
+      {confirmDialog}
       <CardHeader>
         <CardTitle>{t("apps.configuration")}</CardTitle>
         <CardDescription>{t("apps.secretNeverShown")}</CardDescription>

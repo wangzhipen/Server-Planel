@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -175,6 +176,31 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 		result.RemoteRefreshSkipped = true
 	}
 	result.Hosts.Total = len(items)
+	// Collect monitoring samples concurrently: done one host at a time, every
+	// unreachable host added its full SSH timeout to the dashboard response.
+	type collected struct {
+		sample monitoring.Sample
+		err    error
+	}
+	samples := make(map[string]collected, len(items))
+	if allowRemote && s.Monitor != nil {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, 8)
+		for _, host := range items {
+			wg.Add(1)
+			go func(hostID string) {
+				defer wg.Done()
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				sample, collectErr := s.Monitor.Collect(ctx, user, hostID)
+				mu.Lock()
+				samples[hostID] = collected{sample: sample, err: collectErr}
+				mu.Unlock()
+			}(host.ID)
+		}
+		wg.Wait()
+	}
 	for _, host := range items {
 		detail := HostDetail{ID: host.ID, Name: host.Name, Address: host.Address, Mode: host.ConnectionMode, OS: host.OS, Status: "offline", Monitoring: "unavailable", Tunnel: "unavailable", RemoteDesktop: "unavailable"}
 		if strings.Contains(strings.ToLower(host.OS), "windows") {
@@ -211,7 +237,8 @@ func (s *Service) Snapshot(ctx context.Context, user hosts.User) (Snapshot, erro
 			detail.Status, detail.Tunnel = "unknown", "direct"
 		}
 		if allowRemote && s.Monitor != nil {
-			if sample, collectErr := s.Monitor.Collect(ctx, user, host.ID); collectErr == nil {
+			if entry := samples[host.ID]; entry.err == nil {
+				sample := entry.sample
 				if host.ConnectionMode == "direct" {
 					result.Hosts.Unknown--
 					result.Hosts.Online++

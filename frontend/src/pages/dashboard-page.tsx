@@ -40,6 +40,24 @@ function tone(value: number | undefined) {
   return "";
 }
 
+/** Short local clock: "09:31" today, "10-11 09:31" otherwise. */
+function clock(value: unknown) {
+  const date = new Date(String(value || ""));
+  if (Number.isNaN(date.getTime()) || date.getFullYear() < 2000) return "—";
+  const hm = date.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const today = new Date();
+  return date.toDateString() === today.toDateString() ? hm : `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${hm}`;
+}
+
+/** Monitoring reasons arrive as English diagnostics; show operators Chinese. */
+function reasonText(reason: string | undefined) {
+  const value = String(reason || "").toLowerCase();
+  if (value.includes("stale")) return "监控数据已过期，主机长时间未上报";
+  if (value.includes("first prometheus sample")) return "等待首个监控样本";
+  if (value.includes("unreachable") || value.includes("ssh")) return "SSH 无法连接";
+  return reason || "主机暂时无法连接";
+}
+
 function greeting() {
   const hour = new Date().getHours();
   if (hour < 6) return "夜深了";
@@ -118,7 +136,7 @@ function TrendChart({ points }: { points: JsonRecord[] }) {
       <path d={area("cpu")} className="fill-primary" fillOpacity="0.12" />
       <path d={line("cpu")} fill="none" className="stroke-primary" strokeWidth="2" />
       {peak && peak.value > 0 && <g><line x1={x(peak.index)} x2={x(peak.index)} y1={top} y2={bottom} className="stroke-muted-foreground/50" strokeDasharray="3 4" /><circle cx={x(peak.index)} cy={y(peak.value)} r="4" className="fill-card stroke-primary" strokeWidth="2.5" /><text x={Math.min(x(peak.index) + 8, width - 120)} y={Math.max(y(peak.value) - 8, 18)} className="num fill-foreground" fontSize="12">峰值 CPU {peak.value.toFixed(1)}%</text></g>}
-      {ticks.map((index) => <text key={index} x={x(index)} y={height + 12} textAnchor={index === 0 ? "start" : index === rows.length - 1 ? "end" : "middle"} className="num fill-muted-foreground" fontSize="11">{formatTimestamp(rows[index].t).slice(-8, -3) || formatTimestamp(rows[index].t)}</text>)}
+      {ticks.map((index) => <text key={index} x={x(index)} y={height + 12} textAnchor={index === 0 ? "start" : index === rows.length - 1 ? "end" : "middle"} className="num fill-muted-foreground" fontSize="11">{clock(rows[index].t)}</text>)}
     </svg>
   );
 }
@@ -133,7 +151,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     return response;
   }), [], { passSignal: true, dedupKey: "dashboard-operations" });
   const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview" });
-  const tasks = useV8Query((signal) => v8Api.listTasks({ signal, query: "?limit=6" }), [], { passSignal: true, dedupKey: "dashboard-recent-tasks" });
+  const tasks = useV8Query((signal) => v8Api.listTasks({ signal, query: "?limit=30" }), [], { passSignal: true, dedupKey: "dashboard-recent-tasks" });
   const backups = useV8Query((signal) => v8Api.getBackupOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-backup-overview" });
   const apps = useV8Query((signal) => v8Api.listAppInstances({ signal }), [], { passSignal: true, dedupKey: "dashboard-app-instances" });
 
@@ -151,7 +169,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     { passSignal: true, enabled: Boolean(selectedTrendHost), dedupKey: `dashboard-trend:${selectedTrendHost}:${range}` },
   );
   const trendPoints = (record(trend.data).points as JsonRecord[] | undefined) || [];
-  const taskItems = (tasks.data?.tasks || []) as JsonRecord[];
+  const taskItems = ([...(tasks.data?.tasks || [])] as JsonRecord[]).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || ""))).slice(0, 6);
   const failedTasks = taskItems.filter((item) => String(item.status).toLowerCase() === "failed").length;
   const backupData = record(backups.data);
   const appInstances = apps.data?.instances || [];
@@ -167,11 +185,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     <div className="mx-auto max-w-[1600px] space-y-5">
       <header className="flex flex-wrap items-end gap-4">
         <div className="min-w-0">
-          <p className="text-[13px] text-muted-foreground">工作台 / 总览</p>
-          <h1 className="mt-1 !text-2xl font-bold tracking-tight">{greeting()}，{username}</h1>
+          <h1 className="!text-2xl font-bold tracking-tight">{greeting()}，{username}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {total} 台主机 · {online} 台在线 · {risks.length} 条待处理告警
-            {operations.data && <> · 同步于 {formatTimestamp(dashboard.capturedAt).slice(-8)}</>}
+            {operations.data && <> · 同步于 {clock(dashboard.capturedAt)}</>}
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -248,7 +265,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
                 <div className="flex items-center gap-2.5">
                   <span className="status-dot" data-status={isOnline ? "online" : host.status === "offline" || host.status === "stale" ? "offline" : "unknown"} />
                   <div className="min-w-0 flex-1"><p className="truncate text-[15px] font-semibold">{host.name || host.address}</p><p className="num truncate text-xs text-muted-foreground">{host.address}</p></div>
-                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", isOnline ? "bg-muted text-muted-foreground" : "bg-destructive/10 text-destructive")}>{isOnline ? (host.collectionMode === "agent" ? "Agent" : "直连") : statusLabel(host.status, t)}</span>
+                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs font-medium", isOnline ? "bg-muted text-muted-foreground" : "bg-destructive/10 text-destructive")}>{isOnline ? (host.collectionMode === "agent" ? "Agent" : "直连") : host.status === "stale" ? "离线" : statusLabel(host.status, t)}</span>
                 </div>
                 {isOnline ? (
                   <>
@@ -265,7 +282,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
                   </>
                 ) : (
                   <div className="mt-4 rounded-lg border border-dashed border-destructive/30 p-3">
-                    <p className="text-[13px] font-medium">{host.reason || "主机暂时无法连接"}</p>
+                    <p className="text-[13px] font-medium">{reasonText(host.reason)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">最后采样 {host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—"}。可重新注册 Agent 或改为 SSH 直连。</p>
                   </div>
                 )}
@@ -286,7 +303,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
                 <li key={String(task.id || index)} className={cn("relative ml-1.5 flex gap-3 border-l-2 pl-4", index < taskItems.length - 1 ? "pb-3.5" : "border-transparent")}>
                   <span className={cn("absolute -left-[7px] top-1 h-3 w-3 rounded-full border-2 border-card", dot)} />
                   <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{String(task.name || task.id)}</p><p className={cn("truncate text-xs", status === "failed" ? "text-destructive" : "text-muted-foreground")}>{statusLabel(status, t)}{task.message ? ` · ${String(task.message)}` : ""}</p></div>
-                  <span className="num shrink-0 text-xs text-muted-foreground">{formatTimestamp(task.createdAt).slice(-8, -3)}</span>
+                  <span className="num shrink-0 text-xs text-muted-foreground">{clock(task.createdAt)}</span>
                 </li>
               );
             })}

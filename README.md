@@ -11,16 +11,38 @@ in this cleanup.
 
 ## Run locally
 
+PostgreSQL is the only business-data store; the panel refuses to start without it.
+
 ```powershell
-$env:PANEL_V4_DB_PATH = "$PWD\data\v4-panel.db"
+$env:PANEL_DATABASE_URL = 'postgresql://panel:<password>@127.0.0.1:5432/panel?sslmode=disable'
 $env:PANEL_V4_STATIC_DIR = "$PWD\web\static"
+$env:PANEL_V4_ASSETS_MODE = 'filesystem'
 $env:PANEL_CREDENTIAL_ENCRYPTION_KEY = '<base64-encoded 32-byte key>'
 go run ./cmd/panel
 ```
 
-The panel performs SQLite migrations before serving requests. Existing data is
-preserved through `internal/migration`; old HTTP/WS runtimes and old frontend
-assets are not loaded.
+Schema migrations run through `server-panel-migrate` (and on startup); existing
+data is preserved through `internal/migration`.
+
+Frequently used settings (`/etc/server-panel.env` on a server):
+
+| Variable | Purpose |
+| --- | --- |
+| `PANEL_V4_BIND` | listen address, e.g. `0.0.0.0:3000` |
+| `PANEL_PROMETHEUS_URL` / `PANEL_PROMETHEUS_MODE` | monitoring history backend; `upgrade.sh` registers the panel as a scrape target in managed mode |
+| `PANEL_V4_DIRECT_ALLOWED_ROOTS` | `host-id=/a\|/b;*=/srv` directories the file manager and directory backups may use on Direct SSH hosts |
+| `PANEL_V8_MANAGED_SERVICES` / `PANEL_V8_PROTECTED_SERVICES` | extra services (comma separated, `name*` prefixes) that may / may never be started, stopped or restarted |
+| `PANEL_V8_METRICS_TOKEN` | bearer token for scraping `/metrics` from a non-local Prometheus (local scrapes need none) |
+
+## Deploy and roll back
+
+`deploy/build-release.sh` builds a verified release package; on the server run
+`RELEASE=<version> RUNTIME_VERSION=<version> bash deploy/upgrade.sh` from the
+extracted package. The upgrade takes a PostgreSQL dump first, rolls back on any
+failed health check, keeps the newest `KEEP_RELEASES` (2) releases and
+`KEEP_BACKUPS` (3) backups, and refreshes the dedicated V8 Agent.
+`deploy/rollback.sh` (`RESTORE_DB=1` to restore the dump) returns to the
+previous release.
 
 ## Build and gates
 
@@ -49,7 +71,7 @@ React page
   -> typed V8 Handler
   -> V8 Service
   -> Repository / Task Center
-  -> SQLite or Direct SSH / Agent
+  -> PostgreSQL or Direct SSH / Agent
   -> structured state and feedback
 ```
 

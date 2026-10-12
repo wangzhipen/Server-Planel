@@ -141,6 +141,31 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 	result.Hosts.Total = len(items)
 	result.Hosts.Items = make([]HostSummary, 0, len(items))
 	var cpu, memory, disk, load, rx, tx []float64
+	// Collect concurrently so one unreachable host does not add its SSH
+	// timeout to every overview request.
+	type collected struct {
+		sample Sample
+		err    error
+	}
+	samples := make(map[string]collected, len(items))
+	if s.Current != nil {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		slots := make(chan struct{}, 8)
+		for _, host := range items {
+			wg.Add(1)
+			go func(hostID string) {
+				defer wg.Done()
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				sample, collectErr := s.Current.Collect(ctx, user, hostID)
+				mu.Lock()
+				samples[hostID] = collected{sample: sample, err: collectErr}
+				mu.Unlock()
+			}(host.ID)
+		}
+		wg.Wait()
+	}
 	for _, host := range items {
 		mode := collectionMode(host)
 		agentState := "not_applicable"
@@ -154,7 +179,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 			if mode == string(CollectionAgent) {
 				item.AgentState = "unavailable"
 			}
-		} else if sample, collectErr := s.Current.Collect(ctx, user, host.ID); collectErr == nil && !sample.CapturedAt.IsZero() {
+		} else if sample, collectErr := samples[host.ID].sample, samples[host.ID].err; collectErr == nil && !sample.CapturedAt.IsZero() {
 			captured := sample.CapturedAt.UTC()
 			item.LastSampleAt = &captured
 			if sampleFresh(captured, now) {

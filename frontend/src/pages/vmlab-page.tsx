@@ -1,3 +1,4 @@
+import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CheckCircle2, Cpu, Download, HardDrive, Loader2, Play, Plus, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { v8Api, v8VMLabConsoleURL } from "@/api/v8";
@@ -51,6 +52,7 @@ function formatBytes(bytes: number) {
 }
 
 export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [confirm, confirmDialog] = useConfirm();
   const { t } = useI18n();
   const { toast } = useToast();
   const { setSelectedHostId } = useAppStore();
@@ -397,7 +399,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const deleteInstance = async (item: V8VMLabInstance, mode: "keep-disks" | "purge") => {
     if (deletingInstance) return;
     const confirmation = mode === "purge" ? t("vmlab.confirmPurge", { name: item.name }) : t("vmlab.confirmKeepDisks", { name: item.name });
-    if (!window.confirm(confirmation)) return;
+    if (!(await confirm(confirmation, { destructive: true }))) return;
     setDeletingInstance(item.id);
     setTaskError(undefined);
     try {
@@ -421,7 +423,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const manageWorkspaceHost = async (item: V8VMLabInstance, action: "remove" | "restore") => {
     if (deletingInstance) return;
     const confirmation = action === "remove" ? t("vmlab.confirmRemoveHost", { name: item.name }) : t("vmlab.confirmRestoreHost", { name: item.name });
-    if (!window.confirm(confirmation)) return;
+    if (!(await confirm(confirmation))) return;
     setDeletingInstance(item.id);
     setTaskError(undefined);
     try {
@@ -452,6 +454,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
 
   return (
     <div className="space-y-5">
+      {confirmDialog}
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="rounded-lg border bg-muted p-2"><Cpu className="h-5 w-5" /></span>

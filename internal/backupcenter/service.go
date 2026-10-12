@@ -38,6 +38,7 @@ type Service struct {
 	Tasks               *taskcenter.Service
 	DatabaseExecutor    DatabaseExecutor
 	ApplicationExecutor ApplicationExecutor
+	FilesExecutor       FilesExecutor
 	Audit               audit.Recorder
 	Now                 func() time.Time
 	mu                  sync.Mutex
@@ -296,7 +297,15 @@ func (s *Service) preflight(ctx context.Context, actor hosts.User, request Prefl
 			add("storage-writable", "PASS", "存储目录可写")
 		}
 	}
-	if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
+	if remoteFilesSource(request.Source) {
+		if s.FilesExecutor == nil {
+			add("source-path", "BLOCKED", "远程目录备份执行器未配置")
+		} else if details, probeErr := s.FilesExecutor.Preflight(ctx, actor, request.Source); probeErr != nil {
+			add("source-path", "BLOCKED", remoteFilesError(probeErr))
+		} else {
+			add("source-path", "PASS", details["detail"])
+		}
+	} else if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
 		if _, err := canonicalExistingPath(request.Source.Path, s.AllowedRoots); err != nil {
 			add("source-path", "BLOCKED", "源路径不存在或超出允许根目录")
 		} else {
@@ -458,7 +467,7 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, err
 	}
-	if request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles {
+	if (request.Source.Kind == SourcePanel || request.Source.Kind == SourceFiles) && !remoteFilesSource(request.Source) {
 		if _, err = canonicalExistingPath(request.Source.Path, s.AllowedRoots); err != nil {
 			return Artifact{}, taskcenter.Task{}, err
 		}
@@ -556,6 +565,20 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 			}
 		}
 		manifestVersionValue = manifestVersion
+	} else if remoteFilesSource(request.Source) {
+		if s.FilesExecutor == nil {
+			return Artifact{}, task, ErrUnsupported
+		}
+		destination = filepath.Join(storage.Root, id+".tar.gz")
+		result, backupErr := s.FilesExecutor.Backup(ctx, actor, request.Source, destination)
+		if backupErr != nil {
+			return Artifact{}, task, backupErr
+		}
+		size, checksum, format = result.Size, result.Checksum, result.Format
+		for key, value := range result.Metadata {
+			metadata[key] = value
+		}
+		manifestVersionValue = ""
 	} else {
 		var buildErr error
 		manifest, size, buildErr = buildArchive(request.Source, request.Source.Path, destination)
@@ -1027,6 +1050,29 @@ func (s *Service) completeBackupTask(actor hosts.User, taskID string, status tas
 	return nil
 }
 
+// remoteFilesError keeps preflight messages actionable without leaking
+// transport internals.
+func remoteFilesError(err error) string {
+	switch {
+	case errors.Is(err, ErrRemoteFilesUnsupported):
+		return "目录备份需要 SSH 直连主机，Agent 主机暂不支持"
+	case errors.Is(err, ErrRestoreNotAllowed):
+		return "无权访问该主机"
+	case errors.Is(err, ErrInvalid):
+		if strings.Contains(err.Error(), "allowed directories are configured") {
+			return "该主机未配置允许访问的目录（PANEL_V4_DIRECT_ALLOWED_ROOTS）"
+		}
+		if strings.Contains(err.Error(), "outside") {
+			return "路径不在该主机允许访问的目录内"
+		}
+		if strings.Contains(err.Error(), "does not exist") {
+			return "远程路径不存在"
+		}
+		return "路径无效，请填写绝对路径"
+	}
+	return safeError(err)
+}
+
 func verifyArtifactContext(ctx context.Context, path, checksum, format string) error {
 	actual, _, err := sha256FileContext(ctx, path)
 	if err != nil {
@@ -1037,6 +1083,9 @@ func verifyArtifactContext(ctx context.Context, path, checksum, format string) e
 	}
 	if strings.EqualFold(strings.TrimSpace(format), "zip") {
 		return verifyArchiveContext(ctx, path, checksum)
+	}
+	if strings.EqualFold(strings.TrimSpace(format), "tar.gz") {
+		return verifyTarGzContext(ctx, path)
 	}
 	return nil
 }
@@ -1135,6 +1184,9 @@ func (s *Service) RestorePlanWithTarget(ctx context.Context, actor hosts.User, a
 	}
 	if err := s.authorizeArtifact(actor, item); err != nil {
 		return RestorePlan{}, err
+	}
+	if remoteFilesSource(item.Source) {
+		return RestorePlan{ID: uuid.NewString(), ArtifactID: artifactID, SourceKind: item.Source.Kind, Steps: []string{"下载 tar.gz 归档", "在目标主机上手动解压"}, Conflicts: []string{}, Warnings: []string{"远程主机目录备份暂不支持一键恢复，请下载归档后在目标主机上解压恢复"}, RequiresConfirm: true, CanExecute: false}, nil
 	}
 	if item.Source.Kind == SourceDatabase {
 		targetDatabase = strings.TrimSpace(targetDatabase)

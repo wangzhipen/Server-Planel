@@ -261,13 +261,13 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		memory := strconv.Itoa(request.MemoryMiB) + "m"
 		return []string{"create", "--name", request.ContainerName, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
 	case "containers":
-		return []string{"ps", "-a", "--format", "{{json .}}"}
+		return []string{"ps", "-a", "--format", dockerservice.ContainerListFormat}
 	case "images":
-		return []string{"images", "--format", "{{json .}}"}
+		return []string{"images", "--format", dockerservice.ImageListFormat}
 	case "volumes":
-		return []string{"volume", "ls", "--format", "{{json .}}"}
+		return []string{"volume", "ls", "--format", dockerservice.VolumeListFormat}
 	case "networks":
-		return []string{"network", "ls", "--format", "{{json .}}"}
+		return []string{"network", "ls", "--format", dockerservice.NetworkListFormat}
 	case "network_inspect":
 		networkID := strings.TrimSpace(request.NetworkID)
 		if networkID == "" {

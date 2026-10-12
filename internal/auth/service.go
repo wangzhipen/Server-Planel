@@ -146,6 +146,19 @@ func (s *Service) SetSelectedHost(ctx context.Context, token, hostID string) err
 	}
 	return s.store.SelectHost(ctx, tokenKey(token), hostID)
 }
+
+// PurgeExpiredSessions deletes expired sessions when the store supports it;
+// expired rows already fail authentication, this only bounds table growth.
+func (s *Service) PurgeExpiredSessions(ctx context.Context) (int64, error) {
+	purger, ok := s.store.(interface {
+		PurgeExpiredSessions(context.Context) (int64, error)
+	})
+	if !ok {
+		return 0, nil
+	}
+	return purger.PurgeExpiredSessions(ctx)
+}
+
 func (s *Service) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return nil

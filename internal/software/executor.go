@@ -711,7 +711,40 @@ func directInventoryCommand(softwareID string) (string, error) {
 	if softwareID == "docker-compose" {
 		prefix = ManagedComposeInventoryProbe()
 	}
-	return prefix + directInventoryScript(packages), nil
+	script := directInventoryScript(packages)
+	if binaries := directInventoryBinaries[strings.TrimSpace(softwareID)]; len(binaries) > 0 {
+		script = strings.TrimSuffix(script, directInventoryAbsent) + directBinaryFallback(binaries) + directInventoryAbsent
+	}
+	return prefix + script, nil
+}
+
+// directInventoryAbsent is the closing line of directInventoryScript.
+const directInventoryAbsent = `printf 'absent\t\n'`
+
+// directInventoryBinaries detects source/tarball installs (e.g. MySQL under
+// /usr/local/mysql) that no package manager knows about.
+var directInventoryBinaries = map[string][]string{
+	"mysql":         {"mysqld"},
+	"mariadb":       {"mariadbd"},
+	"nginx":         {"nginx"},
+	"openresty":     {"openresty"},
+	"redis":         {"redis-server"},
+	"postgresql":    {"postgres"},
+	"memcached":     {"memcached"},
+	"mongodb":       {"mongod"},
+	"php":           {"php-fpm", "php"},
+	"elasticsearch": {"elasticsearch"},
+}
+
+func directBinaryFallback(binaries []string) string {
+	script := ""
+	for _, name := range binaries {
+		script += `bin=$(command -v ` + shellQuote(name) + ` 2>/dev/null || ls -1 /usr/local/*/bin/` + name + ` /usr/local/*/sbin/` + name + ` /opt/*/bin/` + name + ` /opt/*/sbin/` + name + ` 2>/dev/null | head -n 1); ` +
+			`if [ -n "$bin" ] && [ -x "$bin" ]; then version=$("$bin" --version 2>&1 || "$bin" -v 2>&1); ` +
+			`version=$(printf '%s' "$version" | grep -o '[0-9][0-9]*\.[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}' | head -n 1); ` +
+			`printf 'installed\t%s\n' "$version"; exit 0; fi; `
+	}
+	return script
 }
 
 type directInventoryPackageSet struct {

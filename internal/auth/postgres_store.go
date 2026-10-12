@@ -21,6 +21,15 @@ func NewPostgresStore(database *sql.DB) Store {
 	return &postgresStore{sqliteStore: &sqliteStore{database: database}}
 }
 
+// PurgeExpiredSessions removes sessions that can no longer authenticate.
+func (s *postgresStore) PurgeExpiredSessions(ctx context.Context) (int64, error) {
+	result, err := s.database.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < CURRENT_TIMESTAMP`)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (s *postgresStore) Authenticate(ctx context.Context, username, password string) (User, error) {
 	var user User
 	var salt, hash, status string

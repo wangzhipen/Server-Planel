@@ -26,6 +26,11 @@ VM_EXECUTOR_UNIT=${VM_EXECUTOR_UNIT:-./deploy/systemd/server-panel-vm-executor.s
 VM_EXECUTOR_INSTALLER=${VM_EXECUTOR_INSTALLER:-./deploy/agent/install-vm-executor.sh}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
+PANEL_ADMIN_BIN=${PANEL_ADMIN_BIN:-./server-panel-admin}
+V8_AGENT_INSTALLER=${V8_AGENT_INSTALLER:-./deploy/agent/install-v8-linux.sh}
+V8_AGENT_BIN_PATH=${V8_AGENT_BIN_PATH:-/usr/local/libexec/server-panel-v8/server-panel-agent}
+KEEP_RELEASES=${KEEP_RELEASES:-2}
+KEEP_BACKUPS=${KEEP_BACKUPS:-3}
 WEB_DIR=${WEB_DIR:-./web}
 RELEASE_MANIFEST=${RELEASE_MANIFEST:-./release-manifest.json}
 RELEASE_CHECKSUMS=${RELEASE_CHECKSUMS:-./SHA256SUMS}
@@ -349,6 +354,15 @@ install -m 755 "$VM_NAT_CONFIG" "$STAGE_DIR/deploy/vm/configure-nat-forwarding.s
 install -m 755 "$VM_PRIVATE_ENTRY_INSTALLER" "$STAGE_DIR/deploy/vm/install-private-panel-entry.sh"
 install -m 755 "$PANELCTL_BIN" "$STAGE_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
+# Operator tools ship with the release so admin bootstrap/recovery and the
+# dedicated V8 Agent refresh never need files from a build machine.
+if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
+if [ -f "$V8_AGENT_INSTALLER" ]; then
+  install -m 755 "$V8_AGENT_INSTALLER" "$STAGE_DIR/deploy/agent/install-v8-linux.sh"
+  for unit in server-panel-software-broker.service linux-agent.service; do
+    if [ -f "./deploy/systemd/$unit" ]; then install -m 644 "./deploy/systemd/$unit" "$STAGE_DIR/deploy/systemd/$unit"; fi
+  done
+fi
 # Keep the root-owned helper target stable across atomic release switches. Do
 # not overwrite it until the new Panel has passed health/ready; otherwise a
 # failed release could leave the old Panel pointing at a new helper.
@@ -445,6 +459,21 @@ if systemctl is-active --quiet server-panel.service; then
   exit 1
 fi
 install -o root -g root -m 644 "$PANEL_SERVICE_UNIT" "$PANEL_SERVICE_UNIT_PATH"
+# systemd < 232 (CentOS 7) silently ignores ProtectSystem=strict and
+# ReadWritePaths=, leaving the Panel unsandboxed. Apply the strongest
+# equivalent those versions understand.
+systemd_version=$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}')
+case "$systemd_version" in (''|*[!0-9]*) systemd_version=999 ;; esac
+LEGACY_HARDENING_DROPIN="$STATIC_RUNTIME_DROPIN_DIR/10-legacy-systemd-hardening.conf"
+if [ "$systemd_version" -lt 232 ]; then
+  cat > "$LEGACY_HARDENING_DROPIN" <<EOF
+# Managed by deploy/upgrade.sh for systemd $systemd_version.
+[Service]
+ProtectSystem=full
+ReadWriteDirectories=-/var/lib/server-panel -/var/log/server-panel -/etc/server-panel
+EOF
+  chmod 644 "$LEGACY_HARDENING_DROPIN"
+fi
 systemctl daemon-reload
 DB_MIGRATION_ATTEMPTED=1
 if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --schema "$REL_DIR/internal/migration/postgres_schema.sql"; then
@@ -572,6 +601,32 @@ if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
 fi
 
 DB_MIGRATION_ATTEMPTED=0
+
+# The dedicated V8 Agent lives outside the release tree. Refresh it when its
+# bytes differ; the installer preserves enrollment and keeps its own backup.
+# Best effort: the Agent may be enrolled to another panel and must not fail a
+# healthy control-plane upgrade.
+if [ -f "$V8_AGENT_BIN_PATH" ] && [ -f "$REL_DIR/deploy/agent/install-v8-linux.sh" ]; then
+  if [ "$(sha256sum "$V8_AGENT_BIN_PATH" | awk '{print $1}')" != "$agent_hash" ]; then
+    sh "$REL_DIR/deploy/agent/install-v8-linux.sh" "$REL_DIR/server-panel-agent" || echo "warning: dedicated V8 Agent refresh failed; it keeps running the previous build" >&2
+  fi
+fi
+
+# Keep release storage bounded: the running release plus its rollback target,
+# and the newest upgrade backups. Only directories this script created
+# (a VERSION file / a timestamp name) are ever considered.
+prune_count=0
+for old_release in $(ls -1dt "$RELEASES_DIR"/*/ 2>/dev/null); do
+  old_release=${old_release%/}
+  [ -f "$old_release/VERSION" ] || continue
+  [ "$old_release" = "$REL_DIR" ] && { prune_count=$((prune_count + 1)); continue; }
+  [ "$old_release" = "$PREV_LINK" ] && { prune_count=$((prune_count + 1)); continue; }
+  prune_count=$((prune_count + 1))
+  if [ "$prune_count" -gt "$KEEP_RELEASES" ]; then rm -rf -- "$old_release"; fi
+done
+for old_backup in $(ls -1d "$BASE/backup"/[0-9]*-[0-9]* 2>/dev/null | sort -r | tail -n +$((KEEP_BACKUPS + 1))); do
+  [ "$old_backup" = "$BACKUP_DIR" ] || rm -rf -- "$old_backup"
+done
 
 # Managed Prometheus is the only monitoring history backend, but a distribution
 # package ships a config that scrapes only itself, leaving every trend chart

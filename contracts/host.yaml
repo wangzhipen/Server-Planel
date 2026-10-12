@@ -259,6 +259,7 @@ schema:
       canEnable: boolean
       canDisable: boolean
       restartRequiresConfirmation: boolean
+      managementPolicy: string
   V8ServiceList:
     fields:
       success: boolean

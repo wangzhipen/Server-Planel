@@ -1,7 +1,9 @@
 package backupcenter
 
 import (
+	"archive/tar"
 	"archive/zip"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -533,6 +535,45 @@ func verifyRestoredTarget(archivePath, target string) error {
 		if !strings.EqualFold(checksum, hex.EncodeToString(hash.Sum(nil))) {
 			return fmt.Errorf("restored file checksum mismatch: %s", name)
 		}
+	}
+	return nil
+}
+
+// verifyTarGzContext walks a gzip-compressed tar stream end to end so a
+// truncated or corrupted remote archive fails verification.
+func verifyTarGzContext(ctx context.Context, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return ErrChecksum
+	}
+	defer gz.Close()
+	reader := tar.NewReader(gz)
+	entries := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return ErrChecksum
+		}
+		if _, err := io.Copy(io.Discard, reader); err != nil {
+			return ErrChecksum
+		}
+		if header != nil {
+			entries++
+		}
+	}
+	if entries == 0 {
+		return ErrChecksum
 	}
 	return nil
 }
