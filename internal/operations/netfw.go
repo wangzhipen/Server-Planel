@@ -85,7 +85,17 @@ func validateNetworkRequest(request protocol.OperationRequest) error {
 	return nil
 }
 
+// networkToolCommand wraps a diagnostic so its output is always returned:
+// an unreachable target is a result, not an operation failure.
 func networkToolCommand(request protocol.OperationRequest) (string, error) {
+	command, err := networkToolScript(request)
+	if err != nil {
+		return "", err
+	}
+	return "{ " + command + "\n} 2>&1; exit 0", nil
+}
+
+func networkToolScript(request protocol.OperationRequest) (string, error) {
 	target := strings.TrimSpace(request.Domain)
 	quoted := shellQuote(target)
 	switch strings.ToLower(strings.TrimSpace(request.Action)) {
@@ -147,13 +157,14 @@ func firewallCommand(request protocol.OperationRequest) (string, error) {
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "status" {
-		return firewallDetect + `echo "backend=$FW"
+		return "{ " + firewallDetect + `echo "backend=$FW"
 case "$FW" in
 firewalld) $S firewall-cmd --list-all 2>&1 ;;
 ufw) $S ufw status numbered 2>&1 ;;
 iptables) $S iptables -S INPUT 2>&1; echo; $S iptables -L INPUT -n --line-numbers 2>&1 | head -n 60 ;;
 *) echo "no firewall (firewalld, ufw or iptables) is active on this host" ;;
-esac`, nil
+esac
+} 2>&1; exit 0`, nil
 	}
 	low, high, proto, _ := ParsePortSpec(request.Name)
 	single := strconv.Itoa(low)
