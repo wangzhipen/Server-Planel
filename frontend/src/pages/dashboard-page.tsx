@@ -104,7 +104,7 @@ function Kpi({ label, value, suffix, badge, badgeTone, children }: { label: stri
 }
 
 /** CPU + memory area chart built from Prometheus range points. */
-function TrendChart({ points }: { points: JsonRecord[] }) {
+function TrendChart({ points, onShorterRange }: { points: JsonRecord[]; onShorterRange?: () => void }) {
   const rows = useMemo(() => {
     const map = new Map<string, { t: string; cpu?: number; memory?: number }>();
     for (const point of points) {
@@ -126,7 +126,7 @@ function TrendChart({ points }: { points: JsonRecord[] }) {
   const peak = rows.reduce<{ index: number; value: number } | undefined>((best, row, index) => row.cpu !== undefined && (!best || row.cpu > best.value) ? { index, value: row.cpu } : best, undefined);
   const ticks = rows.length > 1 ? [0, Math.floor((rows.length - 1) / 2), rows.length - 1] : [];
   if (rows.length < 2) {
-    return <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-center text-sm text-muted-foreground"><div><p className="font-medium text-foreground">监控历史正在积累</p><p className="mt-1">Prometheus 每 15 秒采样一次，几分钟后即可看到趋势。</p></div></div>;
+    return <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-center text-sm text-muted-foreground"><div><p className="font-medium text-foreground">{rows.length ? "该时间范围内的数据点还不够" : "监控历史正在积累"}</p><p className="mt-1">Prometheus 每 15 秒采样一次，几分钟后即可看到趋势。</p>{onShorterRange && <button type="button" onClick={onShorterRange} className="mt-3 rounded-lg border px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-accent/50">查看最近 1 小时</button>}</div></div>;
   }
   return (
     <svg viewBox={`0 0 ${width} ${height + 18}`} className="block h-auto w-full" role="img" aria-label="CPU 与内存使用率趋势图">
@@ -234,7 +234,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-primary" />CPU</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-[3px] bg-info" />内存</span>
           </div>
-          <div className="mt-3">{trend.loading && !trendPoints.length ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : <TrendChart points={trendPoints} />}</div>
+          <div className="mt-3">{trend.loading && !trendPoints.length ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : <TrendChart points={trendPoints} onShorterRange={range !== "1h" ? () => setRange("1h") : undefined} />}</div>
         </Card>
 
         <Card className="min-w-0 p-5">
