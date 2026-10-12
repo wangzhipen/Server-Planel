@@ -424,6 +424,78 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 	}
 }
 
+// hostConnectionsShim mirrors hostconnection.Manager.OpenAgent: configure
+// runs between session creation and the Agent open frame.
+type hostConnectionsShim struct {
+	sessions *agentsession.Manager
+	tunnel   *Manager
+}
+
+func (h hostConnectionsShim) OpenAgent(ctx context.Context, user hosts.User, hostID string, purpose agentsession.Purpose, configure ...func(*agentsession.Session)) (agentsession.Session, *Channel, error) {
+	session, err := h.sessions.Open(ctx, user, hostID, purpose)
+	if err != nil {
+		return agentsession.Session{}, nil, err
+	}
+	for _, apply := range configure {
+		apply(&session)
+	}
+	channel, err := h.tunnel.OpenContext(ctx, session)
+	return session, channel, err
+}
+
+func (h hostConnectionsShim) CloseAgent(sessionID string) {
+	h.tunnel.Close(sessionID)
+	h.sessions.Close(sessionID)
+}
+
+func TestBrowserDesktopOpenFrameCarriesResolvedTargetThroughHostConnections(t *testing.T) {
+	store := auth.NewMemoryStore()
+	store.AddUser(auth.User{ID: "operator", Username: "operator", Role: "member", Password: "password", Enabled: true})
+	authService := auth.NewService(store, time.Hour)
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", ConnectionMode: "agent", Enabled: true}), map[string][]string{"operator": {"host-1"}})
+	agents := desktopBrowserAgents{}
+	sessions := agentsession.New(resolver, agents)
+	tunnel := New(agents, sessions)
+	desktop := &browserDesktop{sessions: map[string]remote.Session{"builtin-vnc": {ID: "builtin-vnc", UserID: "operator", HostID: "host-1", Protocol: remote.ProtocolVNC, Target: "127.0.0.1:5901", TargetSpec: remote.DesktopTarget{Mode: remote.TargetLocal}}}}
+	mux := http.NewServeMux()
+	mux.Handle("/agent", tunnel)
+	mux.Handle("/browser", &BrowserHandler{Auth: authService, Sessions: sessions, Tunnel: tunnel, Agents: agents, Desktop: desktop, HostConnections: hostConnectionsShim{sessions: sessions, tunnel: tunnel}})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	base := "ws" + strings.TrimPrefix(server.URL, "http")
+	agentWS, _, err := websocket.DefaultDialer.Dial(base+"/agent?agentId=agent-1&hostId=host-1", http.Header{"Authorization": []string{"Agent credential"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agentWS.Close()
+	openSeen := make(chan protocol.TunnelFrame, 1)
+	go func() {
+		var open protocol.TunnelFrame
+		if agentWS.ReadJSON(&open) == nil {
+			_ = agentWS.WriteJSON(protocol.TunnelFrame{Type: "opened", SessionID: open.SessionID, Purpose: string(agentsession.VNC)})
+			openSeen <- open
+		}
+	}()
+	login, _, err := authService.Login(context.Background(), "operator", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := http.Header{"Cookie": []string{(&http.Cookie{Name: browserSessionCookie, Value: login.Token}).String()}}
+	browserWS, _, err := websocket.DefaultDialer.Dial(base+"/browser?hostId=host-1&purpose=vnc&desktopSessionId=builtin-vnc", headers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browserWS.Close()
+	select {
+	case open := <-openSeen:
+		if !strings.Contains(string(open.Payload), `"target":"127.0.0.1:5901"`) || !strings.Contains(string(open.Payload), `"mode":"local"`) {
+			t.Fatalf("open frame payload = %s; the desktop target must travel with the open frame", open.Payload)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Agent did not receive desktop open")
+	}
+}
+
 func TestFileAuditQueueWaitsForDownloadTerminalFrameAndStaysBounded(t *testing.T) {
 	queue := &fileAuditQueue{}
 	download := pendingFileAudit{action: "file.agent.download", record: true, awaitDownloadEnd: true}

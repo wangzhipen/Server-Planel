@@ -281,6 +281,9 @@ cd /
 rm -rf "$PREFIX"; mv "$PREFIX.new" "$PREFIX"
 `)
 		}
+		// Archives may ship 0750 trees; services run as their own users, so
+		// the install tree must be world-readable (secrets live under DATA).
+		b.WriteString(`chmod -R u+rwX,go+rX "$PREFIX"` + "\n")
 		b.WriteString(`info "installed into $PREFIX"` + "\n")
 	case KindInstaller:
 		b.WriteString(`rm -rf "$PREFIX"; mkdir -p "$PREFIX"` + "\n" + r.Install + "\n")
@@ -345,7 +348,8 @@ pkg_install $PKGS
 	}
 	b.WriteString(`[ -n "$VER_OUT" ] || fail "无法读取安装后的版本 / cannot read the installed version"
 info "version: $VER_OUT"
-result version "$VER_OUT"
+VER_NUM=$(printf '%s' "$VER_OUT" | grep -oE '[0-9]+(\.[0-9]+)+([._+-][0-9A-Za-z.]+)?' | head -n1)
+result version "${VER_NUM:-$VER_OUT}"
 `)
 	if e.Kind != KindPackage {
 		b.WriteString(`result dir "$PREFIX"` + "\n")
@@ -366,7 +370,7 @@ result version "$VER_OUT"
 	b.WriteString(`if [ -n "$SERVICES" ] && [ $HAS_SYSTEMD = 1 ]; then ST=""; for u in $(echo "$SERVICES" | tr , ' '); do ST="${ST:+$ST, }$u: $(systemctl is-active "$u" 2>/dev/null)"; done; result status "$ST"; fi
 { printf 'app=%s\nversion=%s\nline=%s\nkind=%s\ndir=%s\nservice=%s\nport=%s\ninstalled=%s\nreported=%s\n' "$APP" "$V" "$LINE" "$KIND" "$PREFIX" "$SERVICES" "$PORT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VER_OUT"; [ "$KIND" = package ] && printf 'packages=%s\n' "$PKGS"; } > "$STATE/installed/$APP@$V"
 chmod 644 "$STATE/installed/$APP@$V"
-rm -rf "$WORK/src" "$WORK/unz" "$WORK/$FILE" 2>/dev/null
+rm -rf "$WORK/src" "$WORK/unz" 2>/dev/null; [ -n "${FILE:-}" ] && rm -f "$WORK/$FILE"
 step "完成 / done"
 `)
 	return b.String(), nil

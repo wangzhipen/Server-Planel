@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Cpu, HardDrive, MemoryStick, Pause, Play, Wifi } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { AlertTriangle, CheckCircle2, Cpu, HardDrive, Network, Pause, Play, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatBytes, formatDuration, formatPercent, formatRate } from "@/lib/formatters";
 
 type JsonRecord = Record<string, unknown>;
+type Tone = "ok" | "warn" | "danger" | undefined;
 
 /** One point of the in-browser rolling window built from successive live samples. */
 export interface LivePoint {
@@ -23,9 +23,11 @@ export interface LivePoint {
   write?: number;
   iowait?: number;
 }
+type SeriesKey = Exclude<keyof LivePoint, "at">;
 
 const WINDOW = 120;
 const INTERVALS = [2, 5, 10, 30] as const;
+const TONE_COLOR = { ok: "#10b981", warn: "#f59e0b", danger: "#ef4444" } as const;
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : {};
@@ -71,57 +73,147 @@ export function appendLivePoint(points: LivePoint[], point: LivePoint, limit = W
   return next.length > limit ? next.slice(next.length - limit) : next;
 }
 
-function Spark({ points, keys, colors, max, format }: { points: LivePoint[]; keys: Array<keyof LivePoint>; colors: string[]; max?: number; format: (value?: number) => string }) {
-  const width = 600;
-  const height = 120;
-  const values = points.flatMap((point) => keys.map((key) => (key === "at" ? undefined : point[key]))).filter((value): value is number => value !== undefined);
-  const top = max ?? Math.max(1, ...values) * 1.15;
-  const last = points[points.length - 1];
+function tone(value: number | undefined, warn: number, danger: number): Tone {
+  if (value === undefined) return undefined;
+  return value >= danger ? "danger" : value >= warn ? "warn" : "ok";
+}
+function clock(at: number) {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+/** Ring gauge for a 0–100 utilisation value. */
+function Gauge({ label, value, detail, state }: { label: string; value?: number; detail?: string; state: Tone }) {
+  const radius = 34;
+  const circumference = 2 * Math.PI * radius;
+  const filled = (Math.min(100, Math.max(0, value ?? 0)) / 100) * circumference;
   return (
-    <div>
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-28 w-full" role="img">
-        {[0.25, 0.5, 0.75].map((ratio) => <line key={ratio} x1={0} x2={width} y1={height * ratio} y2={height * ratio} stroke="currentColor" strokeOpacity={0.08} />)}
-        {keys.map((key, index) => {
-          let pen = false;
-          const path = points.map((point, position) => {
-            const value = point[key];
-            if (value === undefined || key === "at") { pen = false; return ""; }
-            const x = points.length <= 1 ? width : (position / (WINDOW - 1)) * width + (WINDOW - points.length) / (WINDOW - 1) * width;
-            const y = height - Math.min(1, value / top) * (height - 6) - 3;
-            const command = pen ? "L" : "M";
-            pen = true;
-            return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
-          }).join(" ");
-          const area = path ? `${path} L${width},${height} L${(WINDOW - points.length) / (WINDOW - 1) * width},${height} Z` : "";
-          return <g key={String(key)}>{index === 0 && area ? <path d={area} fill={colors[index]} fillOpacity={0.08} /> : null}<path d={path} fill="none" stroke={colors[index]} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" /></g>;
-        })}
-      </svg>
-      <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-        {keys.map((key, index) => <span key={String(key)} className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: colors[index] }} />{format(last?.[key] as number | undefined)}</span>)}
-        <span className="ml-auto">max {format(max ?? (values.length ? Math.max(...values) : undefined))}</span>
+    <div className="flex flex-col items-center gap-1 text-center">
+      <div className="relative h-24 w-24">
+        <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90">
+          <circle cx={40} cy={40} r={radius} fill="none" stroke="currentColor" strokeOpacity={0.1} strokeWidth={7} />
+          {value !== undefined ? <circle cx={40} cy={40} r={radius} fill="none" stroke={TONE_COLOR[state ?? "ok"]} strokeWidth={7} strokeLinecap="round" strokeDasharray={`${filled} ${circumference}`} style={{ transition: "stroke-dasharray .6s ease" }} /> : null}
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-lg font-semibold tabular-nums">{value === undefined ? "—" : formatPercent(value)}</span>
+        </div>
+      </div>
+      <span className="text-sm font-medium">{label}</span>
+      {detail ? <span className="max-w-[9rem] truncate text-xs text-muted-foreground" title={detail}>{detail}</span> : null}
+    </div>
+  );
+}
+
+/** Thin horizontal meter used inside resource panels. */
+function Meter({ value, state }: { value?: number; state?: Tone }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%`, backgroundColor: TONE_COLOR[state ?? "ok"] }} />
+    </div>
+  );
+}
+
+function Row({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3 py-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-right font-medium tabular-nums">{value}{hint ? <span className="ml-1 text-xs font-normal text-muted-foreground">{hint}</span> : null}</span>
+    </div>
+  );
+}
+
+interface SeriesSpec { key: SeriesKey; label: string; color: string }
+interface ChartView { id: string; label: string; series: SeriesSpec[]; max?: number; format: (value?: number) => string }
+
+/** Large rolling chart with a hover crosshair and per-series min/avg/max. */
+function FocusChart({ points, view }: { points: LivePoint[]; view: ChartView }) {
+  const { tx } = useI18n();
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 800;
+  const height = 240;
+  const step = width / (WINDOW - 1);
+  const offset = (WINDOW - points.length) * step;
+  const values = points.flatMap((point) => view.series.map((serie) => point[serie.key])).filter((value): value is number => value !== undefined);
+  const top = view.max ?? Math.max(1, ...values) * 1.15;
+  const x = (index: number) => (points.length <= 1 ? width : offset + index * step);
+  const y = (value: number) => height - Math.min(1, value / top) * (height - 8) - 4;
+  const index = hover ?? points.length - 1;
+  const focus = points[index];
+
+  const onMove = (event: MouseEvent<HTMLDivElement>) => {
+    if (!points.length) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = ((event.clientX - rect.left) / rect.width) * width;
+    setHover(Math.max(0, Math.min(points.length - 1, Math.round((position - offset) / step))));
+  };
+
+  const stats = view.series.map((serie) => {
+    const series = points.map((point) => point[serie.key]).filter((value): value is number => value !== undefined);
+    return { ...serie, min: series.length ? Math.min(...series) : undefined, max: series.length ? Math.max(...series) : undefined, avg: series.length ? series.reduce((a, b) => a + b, 0) / series.length : undefined };
+  });
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+        {view.series.map((serie) => (
+          <div key={serie.key} className="flex items-baseline gap-2">
+            <span className="h-2.5 w-2.5 self-center rounded-full" style={{ backgroundColor: serie.color }} />
+            <span className="text-xs text-muted-foreground">{serie.label}</span>
+            <span className="text-xl font-semibold tabular-nums">{view.format(focus?.[serie.key])}</span>
+          </div>
+        ))}
+        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{focus ? (hover === null ? tx("最新 · {t}", "Latest · {t}", { t: clock(focus.at) }) : clock(focus.at)) : "—"}</span>
+      </div>
+      <div className="relative cursor-crosshair select-none" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-56 w-full sm:h-64" role="img" aria-label={view.label}>
+          {[0.25, 0.5, 0.75].map((ratio) => <line key={ratio} x1={0} x2={width} y1={height * ratio} y2={height * ratio} stroke="currentColor" strokeOpacity={0.07} />)}
+          {view.series.map((serie, position) => {
+            let pen = false;
+            const path = points.map((point, i) => {
+              const value = point[serie.key];
+              if (value === undefined) { pen = false; return ""; }
+              const command = pen ? "L" : "M";
+              pen = true;
+              return `${command}${x(i).toFixed(1)},${y(value).toFixed(1)}`;
+            }).join(" ");
+            const area = path && position === 0 ? `${path} L${width},${height} L${points.length <= 1 ? width : offset},${height} Z` : "";
+            return (
+              <g key={serie.key}>
+                {area ? <path d={area} fill={serie.color} fillOpacity={0.1} /> : null}
+                <path d={path} fill="none" stroke={serie.color} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+              </g>
+            );
+          })}
+          {hover !== null && focus ? <line x1={x(index)} x2={x(index)} y1={0} y2={height} stroke="currentColor" strokeOpacity={0.35} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" /> : null}
+        </svg>
+        {hover !== null && focus ? view.series.map((serie) => {
+          const value = focus[serie.key];
+          return value === undefined ? null : <span key={serie.key} className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background" style={{ left: `${(x(index) / width) * 100}%`, top: `${(y(value) / height) * 100}%`, backgroundColor: serie.color }} />;
+        }) : null}
+        {!points.length ? <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">{tx("等待样本…", "Waiting for samples…")}</div> : null}
+      </div>
+      <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+        <span>{points.length ? clock(points[0].at) : ""}</span>
+        <span>{tx("近 {n} 个样本", "Last {n} samples", { n: points.length })}</span>
+        <span>{points.length ? clock(points[points.length - 1].at) : ""}</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead><tr className="text-muted-foreground"><th className="py-1 text-left font-normal">{tx("指标", "Metric")}</th><th className="text-right font-normal">{tx("最小", "Min")}</th><th className="text-right font-normal">{tx("平均", "Avg")}</th><th className="text-right font-normal">{tx("最大", "Max")}</th></tr></thead>
+          <tbody>{stats.map((item) => <tr key={item.key} className="border-t"><td className="py-1.5"><span className="mr-2 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</td><td className="text-right tabular-nums">{view.format(item.min)}</td><td className="text-right tabular-nums">{view.format(item.avg)}</td><td className="text-right tabular-nums">{view.format(item.max)}</td></tr>)}</tbody>
+        </table>
       </div>
     </div>
   );
 }
 
-function Stat({ icon: Icon, label, value, detail, tone }: { icon: typeof Activity; label: string; value: string; detail?: string; tone?: "warn" | "danger" }) {
-  return (
-    <Card className={tone === "danger" ? "border-red-300 dark:border-red-900" : tone === "warn" ? "border-amber-300 dark:border-amber-900" : undefined}>
-      <CardContent className="flex items-start gap-3 py-4">
-        <Icon className="mt-0.5 h-4 w-4 text-muted-foreground" />
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">{label}</p>
-          <p className="text-xl font-semibold tabular-nums">{value}</p>
-          {detail ? <p className="truncate text-xs text-muted-foreground">{detail}</p> : null}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function tone(value: number | undefined, warn: number, danger: number) {
-  if (value === undefined) return undefined;
-  return value >= danger ? "danger" : value >= warn ? "warn" : undefined;
+/** Tiny inline trend line for a single series. */
+function Trend({ points, keyName, color, max }: { points: LivePoint[]; keyName: SeriesKey; color: string; max?: number }) {
+  const values = points.map((point) => point[keyName]);
+  const defined = values.filter((value): value is number => value !== undefined);
+  if (defined.length < 2) return <div className="h-8" />;
+  const top = max ?? Math.max(1, ...defined) * 1.1;
+  const path = values.map((value, i) => value === undefined ? "" : `${i === 0 || values[i - 1] === undefined ? "M" : "L"}${((i / (values.length - 1)) * 120).toFixed(1)},${(30 - Math.min(1, value / top) * 28 - 1).toFixed(1)}`).join(" ");
+  return <svg viewBox="0 0 120 30" preserveAspectRatio="none" className="h-8 w-full"><path d={path} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" /></svg>;
 }
 
 /**
@@ -134,6 +226,9 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   const [intervalSeconds, setIntervalSeconds] = useState<number>(() => {
     try { const stored = Number(window.localStorage.getItem("server-panel-monitor-interval")); return INTERVALS.includes(stored as (typeof INTERVALS)[number]) ? stored : 5; } catch { return 5; }
   });
+  const [view, setView] = useState<string>(() => {
+    try { return window.localStorage.getItem("server-panel-monitor-view") || "compute"; } catch { return "compute"; }
+  });
   const [paused, setPaused] = useState(false);
   const [points, setPoints] = useState<LivePoint[]>([]);
   const [sample, setSample] = useState<JsonRecord | undefined>();
@@ -144,6 +239,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
 
   useEffect(() => { setPoints([]); setSample(undefined); setEnvelope({}); setError(""); }, [hostId]);
   useEffect(() => { try { window.localStorage.setItem("server-panel-monitor-interval", String(intervalSeconds)); } catch { /* storage unavailable */ } }, [intervalSeconds]);
+  useEffect(() => { try { window.localStorage.setItem("server-panel-monitor-view", view); } catch { /* storage unavailable */ } }, [view]);
 
   const poll = useCallback(async () => {
     if (!hostId || !enabled || inflight.current) return;
@@ -175,6 +271,14 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
     return () => { window.clearInterval(timer); inflight.current?.abort(); inflight.current = null; };
   }, [enabled, hostId, intervalSeconds, paused, poll]);
 
+  const views = useMemo<ChartView[]>(() => [
+    { id: "compute", label: tx("CPU · 内存", "CPU · memory"), max: 100, format: (value) => formatPercent(value), series: [{ key: "cpu", label: "CPU", color: "#3b82f6" }, { key: "memory", label: tx("内存", "Memory"), color: "#8b5cf6" }, { key: "iowait", label: "IOWait", color: "#f59e0b" }] },
+    { id: "network", label: tx("网络", "Network"), format: formatRate, series: [{ key: "rx", label: tx("接收", "In"), color: "#10b981" }, { key: "tx", label: tx("发送", "Out"), color: "#0ea5e9" }] },
+    { id: "disk", label: tx("磁盘 IO", "Disk IO"), format: formatRate, series: [{ key: "read", label: tx("读取", "Read"), color: "#f97316" }, { key: "write", label: tx("写入", "Write"), color: "#ef4444" }] },
+    { id: "load", label: tx("负载", "Load"), format: (value) => value === undefined ? "—" : value.toFixed(2), series: [{ key: "load", label: tx("1 分钟负载", "1-min load"), color: "#ec4899" }] },
+  ], [tx]);
+  const activeView = views.find((item) => item.id === view) ?? views[0];
+
   const cpu = record(sample?.cpu);
   const memory = record(sample?.memory);
   const swap = record(sample?.swap);
@@ -187,9 +291,27 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   const fullest = disks.reduce<JsonRecord | undefined>((top, item) => (num(item.usage) ?? 0) > (num(top?.usage) ?? -1) ? item : top, undefined);
   const cores = num(cpu.cores);
   const loadPerCore = latest?.load !== undefined && cores ? latest.load / cores : undefined;
+  const swapUsage = num(swap.totalBytes) ? ((num(swap.usedBytes) ?? 0) / (num(swap.totalBytes) ?? 1)) * 100 : undefined;
   const source = String(sample?.source || envelope.source || "");
   const ageSeconds = latest ? Math.max(0, Math.round((Date.now() - latest.at) / 1000)) : undefined;
   const stale = ageSeconds !== undefined && ageSeconds > Math.max(60, intervalSeconds * 4);
+  const netFaults = networks.reduce((total, item) => total + (num(item.receiveErrors) ?? 0) + (num(item.transmitErrors) ?? 0) + (num(item.receiveDrops) ?? 0) + (num(item.transmitDrops) ?? 0), 0);
+
+  const cpuTone = tone(num(cpu.usage), 75, 90);
+  const memoryTone = tone(num(memory.usage), 80, 92);
+  const diskTone = tone(num(fullest?.usage), 80, 90);
+  const swapTone = tone(swapUsage, 50, 80);
+  const loadTone = tone(loadPerCore, 1, 2);
+  const issues = [
+    cpuTone && cpuTone !== "ok" ? { level: cpuTone, text: tx("CPU 使用率 {v}", "CPU at {v}", { v: formatPercent(cpu.usage) }) } : null,
+    memoryTone && memoryTone !== "ok" ? { level: memoryTone, text: tx("内存使用率 {v}", "Memory at {v}", { v: formatPercent(memory.usage) }) } : null,
+    diskTone && diskTone !== "ok" ? { level: diskTone, text: tx("{m} 已用 {v}", "{m} is {v} full", { m: String(fullest?.mount ?? "/"), v: formatPercent(fullest?.usage) }) } : null,
+    loadTone && loadTone !== "ok" ? { level: loadTone, text: tx("每核负载 {v}", "Load {v} per core", { v: loadPerCore?.toFixed(2) ?? "—" }) } : null,
+    swapTone && swapTone !== "ok" ? { level: swapTone, text: tx("Swap 使用 {v}", "Swap at {v}", { v: formatPercent(swapUsage) }) } : null,
+    netFaults ? { level: "warn" as const, text: tx("网卡错误/丢包 {n}", "{n} NIC errors/drops", { n: netFaults }) } : null,
+  ].filter((item): item is { level: "warn" | "danger"; text: string } => Boolean(item));
+  const verdict: "ok" | "warn" | "danger" = issues.some((item) => item.level === "danger") ? "danger" : issues.length ? "warn" : "ok";
+  const VerdictIcon = verdict === "danger" ? ShieldAlert : verdict === "warn" ? AlertTriangle : CheckCircle2;
 
   return (
     <div className="space-y-4">
@@ -215,42 +337,120 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
         <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">{fetching ? tx("正在采集首个样本…", "Collecting the first sample…") : tx("暂无监控数据，等待 Agent 或 SSH 采集器返回样本。", "No monitoring data yet. Waiting for the Agent or SSH collector.")}</CardContent></Card>
       ) : (
         <>
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat icon={Cpu} label={tx("CPU 使用率", "CPU usage")} value={formatPercent(cpu.usage)} detail={tx("{n} 核 · IOWait {w}", "{n} cores · IOWait {w}", { n: cores ?? "—", w: formatPercent(cpu.iowait) })} tone={tone(num(cpu.usage), 75, 90)} />
-            <Stat icon={MemoryStick} label={tx("内存使用率", "Memory usage")} value={formatPercent(memory.usage)} detail={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`} tone={tone(num(memory.usage), 80, 92)} />
-            <Stat icon={HardDrive} label={tx("磁盘（最满分区）", "Disk (fullest mount)")} value={formatPercent(fullest?.usage)} detail={fullest ? `${String(fullest.mount)} · ${formatBytes(fullest.freeBytes)} ${tx("可用", "free")}` : undefined} tone={tone(num(fullest?.usage), 80, 90)} />
-            <Stat icon={Activity} label={tx("系统负载 1/5/15", "Load 1/5/15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} detail={loadPerCore !== undefined ? tx("每核 {v}", "{v} per core", { v: loadPerCore.toFixed(2) }) : undefined} tone={tone(loadPerCore, 1, 2)} />
-            <Stat icon={Wifi} label={tx("网络 接收 / 发送", "Network in / out")} value={`${formatRate(latest?.rx)} / ${formatRate(latest?.tx)}`} detail={tx("TCP 连接 {n}", "{n} TCP connections", { n: String(sample.tcpConnections ?? "—") })} />
-            <Stat icon={HardDrive} label={tx("磁盘 读 / 写", "Disk read / write")} value={`${formatRate(latest?.read)} / ${formatRate(latest?.write)}`} />
-            <Stat icon={MemoryStick} label="Swap" value={`${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}`} tone={tone(num(swap.totalBytes) ? ((num(swap.usedBytes) ?? 0) / (num(swap.totalBytes) ?? 1)) * 100 : undefined, 50, 80)} />
-            <Stat icon={Activity} label={tx("运行时间 · 进程", "Uptime · processes")} value={formatDuration(sample.uptimeSeconds)} detail={tx("{n} 个进程", "{n} processes", { n: String(sample.processCount ?? "—") })} />
+          <section className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_1fr]">
+            <Card className="flex flex-col">
+              <CardHeader className="pb-2">
+                <div className={`flex items-center gap-3 rounded-lg px-3 py-2.5 ${verdict === "danger" ? "bg-red-500/10 text-red-700 dark:text-red-300" : verdict === "warn" ? "bg-amber-500/10 text-amber-700 dark:text-amber-300" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"}`}>
+                  <VerdictIcon className="h-5 w-5 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="font-semibold">{verdict === "danger" ? tx("存在风险", "At risk") : verdict === "warn" ? tx("需要关注", "Needs attention") : tx("运行良好", "Healthy")}</p>
+                    <p className="truncate text-xs opacity-80">{issues.length ? issues.map((item) => item.text).join(" · ") : tx("各项资源均在正常范围内", "All resources within normal range")}</p>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="grid flex-1 grid-cols-2 place-items-center gap-y-4 pt-2">
+                <Gauge label="CPU" value={num(cpu.usage)} state={cpuTone} detail={tx("{n} 核", "{n} cores", { n: cores ?? "—" })} />
+                <Gauge label={tx("内存", "Memory")} value={num(memory.usage)} state={memoryTone} detail={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`} />
+                <Gauge label={tx("磁盘", "Disk")} value={num(fullest?.usage)} state={diskTone} detail={fullest ? `${String(fullest.mount)} · ${formatBytes(fullest.freeBytes)} ${tx("可用", "free")}` : undefined} />
+                <Gauge label="Swap" value={swapUsage} state={swapTone} detail={num(swap.totalBytes) ? `${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}` : tx("未启用", "Disabled")} />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+                <CardTitle className="text-base">{tx("实时趋势", "Live trend")}</CardTitle>
+                <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                  {views.map((item) => (
+                    <button key={item.id} type="button" onClick={() => setView(item.id)} className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${item.id === activeView.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item.label}</button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent><FocusChart points={points} view={activeView} /></CardContent>
+            </Card>
           </section>
-          <section className="grid gap-3 lg:grid-cols-2">
-            <Card><CardHeader className="pb-1"><CardTitle className="text-sm">{tx("CPU 与内存（%）", "CPU and memory (%)")}</CardTitle></CardHeader><CardContent><Spark points={points} keys={["cpu", "memory", "iowait"]} colors={["#2563eb", "#7c3aed", "#f59e0b"]} max={100} format={(value) => formatPercent(value)} /></CardContent></Card>
-            <Card><CardHeader className="pb-1"><CardTitle className="text-sm">{tx("网络吞吐", "Network throughput")}</CardTitle></CardHeader><CardContent><Spark points={points} keys={["rx", "tx"]} colors={["#059669", "#0ea5e9"]} format={formatRate} /></CardContent></Card>
-            <Card><CardHeader className="pb-1"><CardTitle className="text-sm">{tx("磁盘 IO", "Disk IO")}</CardTitle></CardHeader><CardContent><Spark points={points} keys={["read", "write"]} colors={["#d97706", "#dc2626"]} format={formatRate} /></CardContent></Card>
-            <Card><CardHeader className="pb-1"><CardTitle className="text-sm">{tx("1 分钟负载", "1-minute load")}</CardTitle></CardHeader><CardContent><Spark points={points} keys={["load"]} colors={["#db2777"]} format={(value) => value === undefined ? "—" : value.toFixed(2)} /></CardContent></Card>
-          </section>
-          <section className="grid gap-3 xl:grid-cols-2">
+
+          <section className="grid gap-4 xl:grid-cols-3">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">{tx("资源占用最高的进程", "Top processes")}</CardTitle><CardDescription>{tx("按 CPU 排序", "Sorted by CPU")}</CardDescription></CardHeader>
-              <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>PID</TableHead><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("进程", "Process")}</TableHead><TableHead className="text-right">CPU</TableHead><TableHead className="text-right">{tx("内存", "Memory")}</TableHead></TableRow></TableHeader>
-                <TableBody>{processes.length ? processes.map((item, index) => <TableRow key={`${String(item.pid)}-${index}`}><TableCell className="tabular-nums">{String(item.pid ?? "—")}</TableCell><TableCell>{String(item.user ?? "—")}</TableCell><TableCell className="max-w-[220px] truncate font-mono text-xs">{String(item.name ?? "—")}</TableCell><TableCell className="text-right tabular-nums">{formatPercent(item.cpu)}</TableCell><TableCell className="text-right tabular-nums">{formatPercent(item.memory)}</TableCell></TableRow>) : <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">{tx("未采集到进程数据", "No process data")}</TableCell></TableRow>}</TableBody></Table></CardContent>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-blue-500" />{tx("计算", "Compute")}</CardTitle><CardDescription>{tx("负载、进程与运行时间", "Load, processes and uptime")}</CardDescription></CardHeader>
+              <CardContent className="space-y-3">
+                <div className="divide-y">
+                  <Row label={tx("负载 1 / 5 / 15", "Load 1 / 5 / 15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />
+                  <Row label={tx("每核负载", "Load per core")} value={loadPerCore !== undefined ? loadPerCore.toFixed(2) : "—"} hint={loadTone === "danger" ? tx("过载", "overloaded") : loadTone === "warn" ? tx("偏高", "high") : undefined} />
+                  <Row label="IOWait" value={formatPercent(cpu.iowait)} />
+                  <Row label={tx("运行时间", "Uptime")} value={formatDuration(sample.uptimeSeconds)} />
+                  <Row label={tx("进程数", "Processes")} value={String(sample.processCount ?? "—")} />
+                </div>
+                <Trend points={points} keyName="load" color="#ec4899" />
+                <div>
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("CPU 占用最高的进程", "Top processes by CPU")}</p>
+                  <div className="space-y-2">
+                    {processes.length ? processes.slice(0, 8).map((item, index) => (
+                      <div key={`${String(item.pid)}-${index}`} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className="min-w-0 truncate font-mono" title={String(item.name ?? "")}>{String(item.name ?? "—")}<span className="ml-1.5 text-muted-foreground">#{String(item.pid ?? "—")} · {String(item.user ?? "—")}</span></span>
+                          <span className="shrink-0 tabular-nums">{formatPercent(item.cpu)} <span className="text-muted-foreground">/ {formatPercent(item.memory)}</span></span>
+                        </div>
+                        <Meter value={Math.min(100, (num(item.cpu) ?? 0) / Math.max(1, cores ?? 1))} state="ok" />
+                      </div>
+                    )) : <p className="text-xs text-muted-foreground">{tx("未采集到进程数据", "No process data")}</p>}
+                  </div>
+                </div>
+              </CardContent>
             </Card>
+
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">{tx("网络接口", "Network interfaces")}</CardTitle><CardDescription>{tx("速率由相邻两次采样计算", "Rates are computed from consecutive samples")}</CardDescription></CardHeader>
-              <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tx("接口", "Interface")}</TableHead><TableHead>{tx("地址", "Address")}</TableHead><TableHead className="text-right">{tx("接收", "In")}</TableHead><TableHead className="text-right">{tx("发送", "Out")}</TableHead><TableHead className="text-right">{tx("错误/丢包", "Errors/drops")}</TableHead></TableRow></TableHeader>
-                <TableBody>{networks.length ? networks.map((item) => { const faults = (num(item.receiveErrors) ?? 0) + (num(item.transmitErrors) ?? 0) + (num(item.receiveDrops) ?? 0) + (num(item.transmitDrops) ?? 0); return <TableRow key={String(item.interface)}><TableCell className="font-mono text-xs">{String(item.interface)}</TableCell><TableCell className="max-w-[180px] truncate text-xs">{Array.isArray(item.addresses) ? item.addresses.join(", ") : "—"}</TableCell><TableCell className="text-right tabular-nums">{formatRate(item.receiveRateBytes)}</TableCell><TableCell className="text-right tabular-nums">{formatRate(item.transmitRateBytes)}</TableCell><TableCell className="text-right">{faults ? <Badge variant="warning">{faults}</Badge> : "0"}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">{tx("未采集到网络接口", "No interfaces")}</TableCell></TableRow>}</TableBody></Table></CardContent>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><HardDrive className="h-4 w-4 text-orange-500" />{tx("存储", "Storage")}</CardTitle><CardDescription>{tx("挂载点容量与块设备吞吐", "Mount capacity and block-device throughput")}</CardDescription></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
+                  <div><p className="text-xs text-muted-foreground">{tx("读取", "Read")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.read)}</p><Trend points={points} keyName="read" color="#f97316" /></div>
+                  <div><p className="text-xs text-muted-foreground">{tx("写入", "Write")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.write)}</p><Trend points={points} keyName="write" color="#ef4444" /></div>
+                </div>
+                <div className="space-y-3">
+                  {disks.length ? disks.map((item, index) => {
+                    const usage = num(item.usage);
+                    return (
+                      <div key={`${String(item.mount)}-${index}`} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className="min-w-0 truncate"><span className="font-mono font-medium">{String(item.mount ?? "—")}</span><span className="ml-1.5 text-muted-foreground">{String(item.filesystem ?? "")}</span></span>
+                          <span className="shrink-0 tabular-nums">{formatBytes(item.usedBytes)} / {formatBytes(item.totalBytes)} · {formatPercent(usage)}</span>
+                        </div>
+                        <Meter value={usage} state={tone(usage, 80, 90)} />
+                      </div>
+                    );
+                  }) : <p className="text-xs text-muted-foreground">{tx("未采集到挂载点", "No mounts")}</p>}
+                </div>
+                {diskIO.length ? (
+                  <div className="divide-y border-t pt-1">
+                    {diskIO.map((item) => <Row key={String(item.device)} label={String(item.device)} value={`${formatRate(item.readRateBytes)} ↓ · ${formatRate(item.writeRateBytes)} ↑`} />)}
+                  </div>
+                ) : null}
+              </CardContent>
             </Card>
+
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">{tx("磁盘挂载点", "Mounts")}</CardTitle></CardHeader>
-              <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tx("挂载点", "Mount")}</TableHead><TableHead>{tx("文件系统", "Filesystem")}</TableHead><TableHead className="text-right">{tx("已用 / 容量", "Used / size")}</TableHead><TableHead className="w-40">{tx("使用率", "Usage")}</TableHead></TableRow></TableHeader>
-                <TableBody>{disks.length ? disks.map((item, index) => { const usage = num(item.usage) ?? 0; return <TableRow key={`${String(item.mount)}-${index}`}><TableCell className="font-mono text-xs">{String(item.mount ?? "—")}</TableCell><TableCell className="max-w-[160px] truncate text-xs">{String(item.filesystem ?? "—")}</TableCell><TableCell className="text-right tabular-nums">{formatBytes(item.usedBytes)} / {formatBytes(item.totalBytes)}</TableCell><TableCell><div className="flex items-center gap-2"><div className="h-1.5 flex-1 overflow-hidden rounded bg-muted"><div className={`h-full ${usage >= 90 ? "bg-red-500" : usage >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, usage)}%` }} /></div><span className="w-12 text-right text-xs tabular-nums">{formatPercent(usage)}</span></div></TableCell></TableRow>; }) : <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{tx("未采集到挂载点", "No mounts")}</TableCell></TableRow>}</TableBody></Table></CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">{tx("块设备 IO", "Block device IO")}</CardTitle></CardHeader>
-              <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tx("设备", "Device")}</TableHead><TableHead className="text-right">{tx("读取速率", "Read")}</TableHead><TableHead className="text-right">{tx("写入速率", "Write")}</TableHead><TableHead className="text-right">{tx("累计读 / 写", "Total read / write")}</TableHead></TableRow></TableHeader>
-                <TableBody>{diskIO.length ? diskIO.map((item) => <TableRow key={String(item.device)}><TableCell className="font-mono text-xs">{String(item.device)}</TableCell><TableCell className="text-right tabular-nums">{formatRate(item.readRateBytes)}</TableCell><TableCell className="text-right tabular-nums">{formatRate(item.writeRateBytes)}</TableCell><TableCell className="text-right tabular-nums text-xs">{formatBytes(item.readBytes)} / {formatBytes(item.writeBytes)}</TableCell></TableRow>) : <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{tx("未采集到块设备", "No block devices")}</TableCell></TableRow>}</TableBody></Table></CardContent>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Network className="h-4 w-4 text-emerald-500" />{tx("网络", "Network")}</CardTitle><CardDescription>{tx("速率由相邻两次采样计算", "Rates are computed from consecutive samples")}</CardDescription></CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
+                  <div><p className="text-xs text-muted-foreground">{tx("接收", "In")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.rx)}</p><Trend points={points} keyName="rx" color="#10b981" /></div>
+                  <div><p className="text-xs text-muted-foreground">{tx("发送", "Out")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.tx)}</p><Trend points={points} keyName="tx" color="#0ea5e9" /></div>
+                </div>
+                <Row label={tx("TCP 连接", "TCP connections")} value={String(sample.tcpConnections ?? "—")} />
+                <div className="space-y-2">
+                  {networks.length ? networks.map((item) => {
+                    const faults = (num(item.receiveErrors) ?? 0) + (num(item.transmitErrors) ?? 0) + (num(item.receiveDrops) ?? 0) + (num(item.transmitDrops) ?? 0);
+                    const virtual = !physicalInterface(String(item.interface || ""));
+                    return (
+                      <div key={String(item.interface)} className={`rounded-md border px-3 py-2 ${virtual ? "opacity-60" : ""}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-medium">{String(item.interface)}</span>
+                          {faults ? <Badge variant="warning">{tx("错误/丢包 {n}", "{n} errors/drops", { n: faults })}</Badge> : virtual ? <span className="text-[11px] text-muted-foreground">{tx("虚拟", "virtual")}</span> : null}
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={Array.isArray(item.addresses) ? item.addresses.join(", ") : ""}>{Array.isArray(item.addresses) && item.addresses.length ? item.addresses.join(", ") : "—"}</p>
+                        <p className="mt-1 text-xs tabular-nums">↓ {formatRate(item.receiveRateBytes)} <span className="mx-1 text-muted-foreground">·</span> ↑ {formatRate(item.transmitRateBytes)}</p>
+                      </div>
+                    );
+                  }) : <p className="text-xs text-muted-foreground">{tx("未采集到网络接口", "No interfaces")}</p>}
+                </div>
+              </CardContent>
             </Card>
           </section>
         </>

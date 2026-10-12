@@ -47,6 +47,11 @@ func main() {
 		run(os.Args[2:])
 	case "inventory":
 		printInventory()
+	case "desktop-helper":
+		if err := agentclient.RunDesktopHelper(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "software-helper":
 		if err := runSoftwareHelper(os.Args[2:]); err != nil {
 			log.Fatal(err)

@@ -543,6 +543,11 @@ func (o *Operations) desktopOpenWithContext(ctx context.Context, cancel context.
 	if dial == nil {
 		dialer := &net.Dialer{Timeout: 5 * time.Second}
 		dial = func(ctx context.Context, address string) (net.Conn, error) {
+			if frame.Purpose == string(protocolPurposeVNC) && target.Port == builtinDesktopPort && isLoopbackTarget(target.Host) {
+				if available, _ := builtinDesktopAvailable(); available {
+					return dialBuiltinDesktop(ctx)
+				}
+			}
 			return dialer.DialContext(ctx, "tcp", address)
 		}
 	}
@@ -1339,4 +1344,9 @@ func agentEntryMode(info os.FileInfo) string {
 		return ""
 	}
 	return fileaccess.PermissionMetadata(info.Mode())
+}
+
+func isLoopbackTarget(host string) bool {
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
 }

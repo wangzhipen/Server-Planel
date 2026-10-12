@@ -206,7 +206,9 @@ func (m *Manager) Connect(ctx context.Context, connection remote.Connection, hos
 
 // OpenAgent authorizes and opens one multiplexed Agent channel. The caller
 // must close the returned channel/session using CloseAgent when finished.
-func (m *Manager) OpenAgent(ctx context.Context, user hosts.User, hostID string, purpose agentsession.Purpose) (agentsession.Session, *agenttunnel.Channel, error) {
+// OpenAgent opens an Agent session; configure runs before the open frame is
+// sent so purpose-specific targets travel with it.
+func (m *Manager) OpenAgent(ctx context.Context, user hosts.User, hostID string, purpose agentsession.Purpose, configure ...func(*agentsession.Session)) (agentsession.Session, *agenttunnel.Channel, error) {
 	if m == nil || m.Sessions == nil || m.Tunnel == nil {
 		return agentsession.Session{}, nil, ErrUnavailable
 	}
@@ -219,6 +221,9 @@ func (m *Manager) OpenAgent(ctx context.Context, user hosts.User, hostID string,
 	m.mu.Lock()
 	m.agentHosts[session.AgentID] = hostID
 	m.mu.Unlock()
+	for _, apply := range configure {
+		apply(&session)
+	}
 	channel, err := m.Tunnel.OpenContext(ctx, session)
 	if err != nil {
 		m.Sessions.Close(session.ID)

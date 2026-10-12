@@ -440,7 +440,7 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           <p className="font-medium">{String(value.softwareId || "").slice(7)} {String(value.version || "")}</p>
           <Badge variant={value.status === "success" ? "success" : value.status === "failed" ? "danger" : "default"}>{value.status === "success" ? tx("完成", "Done") : value.status === "failed" ? tx("失败", "Failed") : value.status === "cancelled" ? tx("已取消", "Cancelled") : tx("进行中", "Running")}</Badge>
           <span className="text-xs text-muted-foreground">{String(value.hostName || "")}</span>
-          {active && value.status && <Button size="sm" variant="outline" className="ml-auto" onClick={() => void v8Api.cancelSoftwareTask(taskId).then(() => task.reload())}>{tx("取消", "Cancel")}</Button>}
+          {active && Boolean(value.status) && <Button size="sm" variant="outline" className="ml-auto" onClick={() => void v8Api.cancelSoftwareTask(taskId).then(() => task.reload())}>{tx("取消", "Cancel")}</Button>}
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full transition-all duration-500", value.status === "failed" ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.max(3, progress)}%` }} /></div>
         <ol className="flex flex-wrap gap-1 text-[11px]">

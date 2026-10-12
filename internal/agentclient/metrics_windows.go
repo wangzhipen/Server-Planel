@@ -72,7 +72,30 @@ func remoteDesktopCapability(edition string) protocol.RemoteDesktop {
 			rdpEnabled = readErr == nil && denied == 0
 		}
 	}
-	return desktopCapabilityFromLocalServicesDetailed(home, rdpEnabled, rdpListening, vncListening, vncPort)
+	capability := desktopCapabilityFromLocalServicesDetailed(home, rdpEnabled, rdpListening, vncListening, vncPort)
+	if available, _ := builtinDesktopAvailable(); available {
+		withBuiltinDesktop(&capability, rdpEnabled && rdpListening && !home)
+	}
+	return capability
+}
+
+// withBuiltinDesktop advertises the Agent's own screen server as the VNC
+// provider. It needs no third-party server or password, so it is preferred
+// over a local VNC service; a working RDP server stays preferred on Pro.
+func withBuiltinDesktop(capability *protocol.RemoteDesktop, rdpPreferred bool) {
+	capability.VNC = &protocol.DesktopProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Installed: true, Running: true, Port: builtinDesktopPort, Provider: "agent-screen"}
+	hasVNC := false
+	for _, item := range capability.AvailableProtocols {
+		hasVNC = hasVNC || item == "vnc"
+	}
+	if !hasVNC {
+		capability.AvailableProtocols = append([]string{"vnc"}, capability.AvailableProtocols...)
+	}
+	capability.Supported, capability.Enabled, capability.Listening, capability.ServiceRunning = true, true, true, true
+	capability.Reason = ""
+	if !rdpPreferred {
+		capability.PreferredProtocol = "vnc"
+	}
 }
 
 // desktopCapabilityFromLocalServices keeps the protocol policy independent of

@@ -569,7 +569,7 @@ chown -R git "$DATA"`,
 		ID: "consul", Name: "Consul", Category: "devops", Kind: KindBinary, Website: "https://www.consul.io/",
 		Summary: "服务发现与配置中心，单节点 server 模式，UI 仅监听本机。", SummaryEn: "Service discovery and configuration; single-node server with the UI on localhost.",
 		Sources: []string{"releases.hashicorp.com"}, Verified: "SHA256SUMS", Req: Req{Arch: amdArm, MinMemoryMB: 256, MinDiskMB: 300}, Ports: []int{8500},
-		Lines:    []Line{{ID: "2.1", Fallback: []string{"2.1.0"}}},
+		Lines:    []Line{{ID: "2.0", Fallback: []string{"2.0.4"}}},
 		discover: discovery{URL: "https://releases.hashicorp.com/consul/", Pattern: `consul_(\d+\.\d+\.\d+)<`, Keep: 1, AutoLine: 2, MaxLines: 3},
 		recipe: recipe{
 			Select:  `B=https://releases.hashicorp.com/consul/$V; FILE=consul_${V}_linux_$A.zip; URLS="$B/$FILE"; SUMS="$B/consul_${V}_SHA256SUMS"; SUMKIND=sums; FORMAT=zip; STRIP=0`,

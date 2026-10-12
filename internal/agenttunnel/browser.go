@@ -29,7 +29,7 @@ type BrowserHandler struct {
 	Sessions        *agentsession.Manager
 	Tunnel          *Manager
 	HostConnections interface {
-		OpenAgent(context.Context, hosts.User, string, agentsession.Purpose) (agentsession.Session, *Channel, error)
+		OpenAgent(context.Context, hosts.User, string, agentsession.Purpose, ...func(*agentsession.Session)) (agentsession.Session, *Channel, error)
 		CloseAgent(string)
 	}
 	Agents interface {
@@ -183,27 +183,21 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			return
 		}
 	}
-	var session agentsession.Session
-	var channel *Channel
-	if h.HostConnections != nil {
-		session, channel, err = h.HostConnections.OpenAgent(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
-	} else {
-		session, err = h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
-	}
-	if err != nil {
-		http.Error(writer, browserError(err), browserStatus(err))
-		return
-	}
+	// The target must be on the session before the Agent "open" frame is
+	// sent: the Agent resolves the TCP/HTTP target or desktop endpoint from
+	// that frame and falls back to its defaults when it is missing.
+	target, targetScheme, targetMode := "", "", ""
 	if purpose == agentsession.TCP || purpose == agentsession.HTTP {
-		session.Target = request.URL.Query().Get("target")
-		session.TargetScheme = request.URL.Query().Get("scheme")
-	}
-	if h.HostConnections != nil {
-		defer h.HostConnections.CloseAgent(session.ID)
-	} else {
-		defer h.Sessions.Close(session.ID)
+		target = request.URL.Query().Get("target")
+		targetScheme = request.URL.Query().Get("scheme")
 	}
 	if purpose == agentsession.RDP || purpose == agentsession.VNC {
+		if h.Sessions != nil {
+			if authErr := h.Sessions.Authorize(hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose); authErr != nil {
+				http.Error(writer, browserError(authErr), browserStatus(authErr))
+				return
+			}
+		}
 		if h.Desktop == nil {
 			http.Error(writer, "desktop session unavailable", http.StatusServiceUnavailable)
 			return
@@ -217,8 +211,8 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		// The browser only presents the opaque session id. The server resolves
 		// the loopback target from the capability snapshot and carries it over
 		// the authenticated Agent tunnel.
-		session.Target = desktop.Target
-		session.TargetMode = string(desktop.TargetSpec.Mode)
+		target = desktop.Target
+		targetMode = string(desktop.TargetSpec.Mode)
 		defer h.Desktop.Close(desktopID)
 		if h.Agents == nil {
 			http.Error(writer, "desktop capability unavailable", http.StatusServiceUnavailable)
@@ -230,6 +224,26 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			http.Error(writer, "desktop protocol unavailable", http.StatusConflict)
 			return
 		}
+	}
+	withTarget := func(session *agentsession.Session) {
+		session.Target, session.TargetScheme, session.TargetMode = target, targetScheme, targetMode
+	}
+	var session agentsession.Session
+	var channel *Channel
+	if h.HostConnections != nil {
+		session, channel, err = h.HostConnections.OpenAgent(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose, withTarget)
+	} else {
+		session, err = h.Sessions.Open(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, hostID, purpose)
+		withTarget(&session)
+	}
+	if err != nil {
+		http.Error(writer, browserError(err), browserStatus(err))
+		return
+	}
+	if h.HostConnections != nil {
+		defer h.HostConnections.CloseAgent(session.ID)
+	} else {
+		defer h.Sessions.Close(session.ID)
 	}
 	if h.HostConnections == nil {
 		channel, err = h.Tunnel.OpenContext(request.Context(), session)
