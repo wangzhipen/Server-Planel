@@ -59,6 +59,9 @@ func classifyFailure(err error) Failure {
 	if errors.Is(err, ErrRestoreNotAllowed) || errors.Is(err, os.ErrPermission) {
 		return Failure{Code: "PERMISSION_DENIED", Category: FailurePermission, SafeMessage: "当前用户或运行环境没有执行权限", RecoveryAction: RecoveryNone}
 	}
+	if errors.Is(err, ErrTargetExists) {
+		return Failure{Code: "TARGET_EXISTS", Category: FailureResource, SafeMessage: "恢复目标已存在：确认覆盖后重试，或更换恢复目录", RecoveryAction: RecoveryNone}
+	}
 	if errors.Is(err, ErrArtifactLocked) || errors.Is(err, ErrConflict) {
 		return Failure{Code: "RESOURCE_BLOCKED", Category: FailureResource, SafeMessage: "目标资源正被其他任务占用，请处理后重试", RecoveryAction: RecoveryRetry, Retryable: true}
 	}

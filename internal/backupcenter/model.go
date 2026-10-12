@@ -14,6 +14,9 @@ var (
 	ErrInvalid            = errors.New("backup request is invalid")
 	ErrNotFound           = errors.New("backup resource does not exist")
 	ErrConflict           = errors.New("backup resource has a conflict")
+	// ErrTargetExists is a restore conflict the operator can resolve by
+	// confirming an overwrite; it still matches ErrConflict.
+	ErrTargetExists = fmt.Errorf("%w: restore target exists; confirm overwrite", ErrConflict)
 	ErrChecksum           = errors.New("backup checksum mismatch")
 	ErrUnsafePath         = errors.New("backup path is outside the allowed root")
 	ErrUnsupported        = errors.New("backup operation is unsupported")

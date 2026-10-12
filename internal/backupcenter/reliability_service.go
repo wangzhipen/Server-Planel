@@ -598,7 +598,7 @@ func (s *Service) executeRestoreAsync(ctx context.Context, actor hosts.User, art
 		return RestoreJob{}, taskcenter.Task{}, ErrConfirmation
 	}
 	if len(plan.Conflicts) > 0 && !request.Force {
-		return RestoreJob{}, taskcenter.Task{}, ErrConflict
+		return RestoreJob{}, taskcenter.Task{}, ErrTargetExists
 	}
 	if !plan.CanExecute {
 		return RestoreJob{}, taskcenter.Task{}, ErrPreflightBlocked

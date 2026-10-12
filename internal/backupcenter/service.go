@@ -1296,7 +1296,7 @@ func (s *Service) executeRestoreSync(ctx context.Context, actor hosts.User, arti
 		return RestoreJob{}, taskcenter.Task{}, ErrConfirmation
 	}
 	if len(plan.Conflicts) > 0 && !request.Force {
-		return RestoreJob{}, taskcenter.Task{}, ErrConflict
+		return RestoreJob{}, taskcenter.Task{}, ErrTargetExists
 	}
 	item, err := s.Repository.GetArtifact(ctx, artifactID)
 	if err != nil {

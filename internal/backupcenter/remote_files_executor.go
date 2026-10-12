@@ -402,9 +402,23 @@ func (e *RemoteFilesExecutor) RestoreTarget(ctx context.Context, actor hosts.Use
 		}
 	}
 	entry := path.Join(targetDir, path.Base(original))
-	output, err := e.run(ctx, actor, source.HostID, mode, "if [ -e "+shellQuote(entry)+" ]; then echo exists; else echo absent; fi", time.Minute)
+	// Check that the restoring identity (root over SSH, or the unprivileged
+	// Agent account) can create the tree and overwrite what already exists,
+	// so a restore is blocked up front instead of failing half-way.
+	script := "if [ -e " + shellQuote(entry) + " ]; then echo exists; echo \"unwritable=$(find " + shellQuote(entry) + " ! -writable 2>/dev/null | head -n 1000 | wc -l)\"; else echo absent; fi\n" +
+		"d=" + shellQuote(targetDir) + "; while [ ! -e \"$d\" ]; do d=$(dirname \"$d\"); done; [ -w \"$d\" ] || echo dir-readonly"
+	output, err := e.run(ctx, actor, source.HostID, mode, script, time.Minute)
 	if err != nil {
 		return "", false, err
+	}
+	account := map[string]string{"agent": "the Agent account", "direct": "the SSH user"}[mode]
+	if strings.Contains(output, "dir-readonly") {
+		return "", false, fmt.Errorf("%w: %s cannot write to %s; choose a writable restore directory", ErrInvalid, account, targetDir)
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "unwritable="); ok && value != "0" {
+			return "", false, fmt.Errorf("%w: %s entries under %s are not writable by %s; restore into another directory%s", ErrInvalid, value, entry, account, map[string]string{"agent": " or use a Direct SSH (root) connection", "direct": ""}[mode])
+		}
 	}
 	return targetDir, strings.Contains(output, "exists"), nil
 }
