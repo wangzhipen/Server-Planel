@@ -88,6 +88,9 @@ install -d -o root -g root -m 755 "$BASE" "$BASE/releases" "$BASE/backup" "$BASE
 chown root:root "$BASE" "$BASE/releases"
 chmod 755 "$BASE" "$BASE/releases"
 install -d -o server-panel -g server-panel -m 750 "$DATA" "$DATA/data" "$LOG"
+# server-panel.service lists this in ReadWritePaths; systemd refuses to start
+# the unit when it is missing.
+install -d -o root -g server-panel -m 750 /etc/server-panel
 
 # Preserve an existing data file when an installation is being re-run.
 STAMP=$(date +%Y%m%d-%H%M%S)
@@ -152,6 +155,12 @@ PANEL_AI_API_KEY=
 EOF
   chmod 600 "$ENV_FILE"
   echo "generated $ENV_FILE"
+elif ! grep -q '^PANEL_CREDENTIAL_ENCRYPTION_KEY=.' "$ENV_FILE"; then
+  # deps/setup.sh --write-env creates the file with only the dependency
+  # addresses; the credential key is still generated here, exactly once.
+  printf 'PANEL_CREDENTIAL_ENCRYPTION_KEY=%s\n' "$(head -c 32 /dev/urandom | base64)" >> "$ENV_FILE"
+  chmod 600 "$ENV_FILE"
+  echo "added PANEL_CREDENTIAL_ENCRYPTION_KEY to $ENV_FILE"
 fi
 
 # Fresh installs also need the checked-in PostgreSQL schema before the Panel

@@ -29,5 +29,26 @@ if [ "$tool" = "pg_restore" ] && [ "$#" -gt 0 ]; then
     exec docker exec -i $envs "$container" "$tool" "$@" < "$last"
   fi
 fi
+# pg_dump's output file is a host path too: drop -f/--file and write the
+# container's stdout to it instead.
+if [ "$tool" = "pg_dump" ]; then
+  out=""
+  take=0
+  first=1
+  for argument in "$@"; do
+    if [ "$first" -eq 1 ]; then set --; first=0; fi
+    if [ "$take" -eq 1 ]; then out=$argument; take=0; continue; fi
+    case "$argument" in
+      -f|--file) take=1 ;;
+      --file=*) out=${argument#--file=} ;;
+      -f?*) out=${argument#-f} ;;
+      *) set -- "$@" "$argument" ;;
+    esac
+  done
+  if [ -n "$out" ]; then
+    # shellcheck disable=SC2086
+    exec docker exec -i $envs "$container" "$tool" "$@" > "$out"
+  fi
+fi
 # shellcheck disable=SC2086
 exec docker exec -i $envs "$container" "$tool" "$@"
