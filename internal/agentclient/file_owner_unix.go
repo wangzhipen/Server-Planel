@@ -5,6 +5,7 @@ package agentclient
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -27,4 +28,27 @@ func preserveFileOwner(file *os.File, original os.FileInfo) error {
 	// A non-privileged connection that cannot preserve ownership must fail,
 	// not change the selected file's owner via a directory-level replacement.
 	return file.Chown(int(owner.Uid), int(owner.Gid))
+}
+
+// adoptParent gives a newly created entry its directory's owner and group and
+// conventional modes (0644 files, 0755 directories). The root broker uses it
+// so uploads into a web root are readable by the web server, instead of the
+// private 0600/0700 modes a non-root Agent keeps for its own files.
+func adoptParent(path string, directory bool) error {
+	parent, err := os.Stat(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	owner, ok := parent.Sys().(*syscall.Stat_t)
+	if !ok {
+		return errors.New("file ownership is unavailable")
+	}
+	mode := os.FileMode(0o644)
+	if directory {
+		mode = 0o755
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		return err
+	}
+	return os.Lchown(path, int(owner.Uid), int(owner.Gid))
 }

@@ -162,6 +162,7 @@ func (softwareBrokerExecutor) HandleFile(roots []string, frame protocol.TunnelFr
 	operations := brokerFiles.byRoots[key]
 	if operations == nil {
 		operations = agentclient.NewOperations(fileaccess.Policy{AllowedRoots: roots})
+		operations.AdoptParentOwnership()
 		brokerFiles.byRoots[key] = operations
 	}
 	brokerFiles.Unlock()

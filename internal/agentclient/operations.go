@@ -53,7 +53,14 @@ type Operations struct {
 	// brokerUploads remembers which uploads began in the broker so their
 	// chunks follow them there.
 	brokerUploads map[string]bool
+	// adoptParent makes new files and directories take their parent's owner
+	// and conventional modes; set only in the root broker.
+	adoptParent bool
 }
+
+// AdoptParentOwnership is for the root broker: entries it creates belong to
+// the directory's owner with 0644/0755 modes rather than root-only modes.
+func (o *Operations) AdoptParentOwnership() { o.adoptParent = true }
 
 // UseFileBroker routes file requests through a privileged helper so a
 // non-root Agent can manage the root-owned directories it is allowed to.
@@ -858,11 +865,18 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file write failed"})
 			return
 		}
+		if o.adoptParent && request.ExpectedRevision == "" {
+			_ = adoptParent(path, false)
+		}
 		result = map[string]any{"success": true, "size": len(data)}
 	case "mkdir":
+		_, statErr := os.Stat(path)
 		if err := os.MkdirAll(path, 0700); err != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "mkdir failed"})
 			return
+		}
+		if o.adoptParent && errors.Is(statErr, fs.ErrNotExist) {
+			_ = adoptParent(path, true)
 		}
 		result = map[string]bool{"success": true}
 	case "copy":
@@ -1094,6 +1108,9 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	}
 	if u.size > 0 && (u.written != u.size || info.Size() != u.size) {
 		return map[string]string{"error": "upload size mismatch"}
+	}
+	if o.adoptParent && u.created {
+		_ = adoptParent(u.path, false)
 	}
 	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
 }

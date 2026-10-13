@@ -11,13 +11,15 @@ import (
 
 func TestProbeCacheSharesConcurrentLoadsAndExpires(t *testing.T) {
 	cache := newProbeCache()
-	now := time.Unix(0, 0)
-	cache.now = func() time.Time { return now }
+	var clock atomic.Int64
+	cache.now = func() time.Time { return time.Unix(0, clock.Load()) }
+	advance := func(d time.Duration) { clock.Add(int64(d)) }
 	var calls atomic.Int32
 	release := make(chan struct{})
 	load := func(context.Context) (any, error) {
-		calls.Add(1)
-		<-release
+		if calls.Add(1) == 1 {
+			<-release
+		}
 		return "sample", nil
 	}
 	var wg sync.WaitGroup
@@ -30,7 +32,7 @@ func TestProbeCacheSharesConcurrentLoadsAndExpires(t *testing.T) {
 			}
 		}()
 	}
-	for cache.inflight("k") == false {
+	for !cache.inflight("k") {
 		time.Sleep(time.Millisecond)
 	}
 	close(release)
@@ -41,9 +43,18 @@ func TestProbeCacheSharesConcurrentLoadsAndExpires(t *testing.T) {
 	if _, err := cache.get(context.Background(), "k", load); err != nil || calls.Load() != 1 {
 		t.Fatalf("fresh entry was not reused: calls=%d err=%v", calls.Load(), err)
 	}
-	now = now.Add(directProbeTTL)
-	if _, err := cache.get(context.Background(), "k", load); err != nil || calls.Load() != 2 {
-		t.Fatalf("expired entry was reused: calls=%d err=%v", calls.Load(), err)
+	// Past the TTL the old value answers at once and one refresh runs behind it.
+	advance(directProbeTTL)
+	if value, err := cache.get(context.Background(), "k", load); err != nil || value != "sample" {
+		t.Fatalf("stale entry was not served: %v %v", value, err)
+	}
+	for !cache.settled("k") || calls.Load() != 2 {
+		time.Sleep(time.Millisecond)
+	}
+	// Too old to serve: the caller waits for a fresh probe.
+	advance(directProbeMaxStale)
+	if _, err := cache.get(context.Background(), "k", load); err != nil || calls.Load() != 3 {
+		t.Fatalf("over-stale entry was reused: calls=%d err=%v", calls.Load(), err)
 	}
 }
 
@@ -88,4 +99,12 @@ func (c *probeCache) inflight(key string) bool {
 	defer c.mu.Unlock()
 	_, ok := c.entries[key]
 	return ok
+}
+
+// settled reports whether no load or refresh is running for key.
+func (c *probeCache) settled(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[key]
+	return entry != nil && entry.loading == nil && !entry.refreshing
 }
