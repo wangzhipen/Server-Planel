@@ -36,6 +36,11 @@ import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
 // fetched only when their route or floating assistant is actually opened.
+const AgentGuidePage = lazy(() =>
+  import("@/pages/agent-guide-page").then((module) => ({
+    default: module.AgentGuidePage,
+  })),
+);
 const HostsPage = lazy(() =>
   import("@/pages/hosts-page").then((module) => ({
     default: module.HostsPage,
@@ -213,7 +218,8 @@ function pageFor(
   onNavigate: (path: string) => void,
   pathname = "",
 ) {
-  if (route === "hosts") return <HostsPage onNavigate={onNavigate} />;
+  if (route === "hosts")
+    return appRelativePath(pathname).startsWith("/agent-guide") ? <AgentGuidePage onNavigate={onNavigate} /> : <HostsPage onNavigate={onNavigate} />;
   if (route === "search") return <GlobalSearchPage onNavigate={onNavigate} />;
   if (route === "notifications")
     return <NotificationsPage onNavigate={onNavigate} />;

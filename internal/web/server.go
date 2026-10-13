@@ -1748,6 +1748,13 @@ func (s *Server) currentRuntimeMetadata() runtimecontract.Metadata {
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	s.setRuntimeHeaders(writer)
+	// The panel never frames itself; refusing frames everywhere stops another
+	// site from overlaying its confirm buttons (clickjacking).
+	header := writer.Header()
+	header.Set("X-Frame-Options", "DENY")
+	header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Referrer-Policy", "same-origin")
 	if s.services.V8Only {
 		if target, ok := v8PageAlias(request.URL.Path); ok && (request.Method == http.MethodGet || request.Method == http.MethodHead) {
 			if request.URL.RawQuery != "" {

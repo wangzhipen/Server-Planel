@@ -179,28 +179,29 @@ func (s *Service) SignIn(ctx context.Context, input LoginInput) (Session, User, 
 	}
 	accounts, _ := s.accounts()
 	lockFor := time.Duration(policy.LockoutMinutes) * time.Minute
-	var knownID string
+	// Wrong passwords lock only the address that sent them (see
+	// loginThrottle); the account-wide lock is kept for MFA failures, which
+	// already required the right password.
+	if accounts != nil && s.throttle.locked(input.Username, input.ClientAddress, s.now()) {
+		return Session{}, User{}, "", ErrLocked
+	}
 	if accounts != nil {
-		id, lockedUntil, found, err := accounts.loginState(ctx, input.Username)
+		_, lockedUntil, found, err := accounts.loginState(ctx, input.Username)
 		if err != nil {
 			return Session{}, User{}, "", err
 		}
-		if found {
-			knownID = id
-			if lockedUntil.After(s.now()) {
-				return Session{}, User{}, "", ErrLocked
-			}
+		if found && lockedUntil.After(s.now()) {
+			return Session{}, User{}, "", ErrLocked
 		}
 	}
 	user, err := s.store.Authenticate(ctx, input.Username, input.Password)
 	if err != nil {
-		if accounts != nil && knownID != "" && policy.MaxFailedLogins > 0 {
-			if locked, failErr := accounts.recordLoginFailure(ctx, knownID, policy.MaxFailedLogins, lockFor); failErr == nil && locked {
-				return Session{}, User{}, "", ErrLocked
-			}
+		if accounts != nil && s.throttle.fail(input.Username, input.ClientAddress, policy.MaxFailedLogins, lockFor, s.now()) {
+			return Session{}, User{}, "", ErrLocked
 		}
 		return Session{}, User{}, "", ErrUnauthorized
 	}
+	s.throttle.succeed(input.Username, input.ClientAddress)
 	if accounts != nil {
 		flags, err := accounts.accountFlags(ctx, user.ID)
 		if err != nil {

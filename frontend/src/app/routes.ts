@@ -356,6 +356,8 @@ export function hostIdFromPath(pathname: string): string | undefined {
 export function routeFromPath(pathname: string): RouteKey {
   pathname = appRelativePath(pathname);
   if (pathname.startsWith("/hosts")) return "hosts";
+  // The Agent setup guide belongs to Hosts but is not a host workspace.
+  if (pathname.startsWith("/agent-guide")) return "hosts";
   if (pathname.startsWith("/search")) return "search";
   if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/monitor")) return "monitor";

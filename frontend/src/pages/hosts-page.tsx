@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
+  BookOpen,
   Copy,
   Cpu,
   HardDrive,
@@ -49,6 +50,7 @@ import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
+import { appPath } from "@/app/routes";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 function requireSuccess<T extends { success: boolean }>(
@@ -110,6 +112,16 @@ export function HostsPage({
     { passSignal: true, dedupKey: "session" },
   );
   const isAdmin = session.data?.user?.role === "admin";
+  // The Agent guide's "Add an Agent host" button lands here with ?add=agent.
+  useEffect(() => {
+    if (!isAdmin || new URLSearchParams(window.location.search).get("add") !== "agent") return;
+    setEditing(null);
+    setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
+    setFormOpen(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("add");
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [isAdmin]);
   const hostMeta = useHostMeta();
   const [groupFilter, setGroupFilter] = useState("all");
   const [metaHost, setMetaHost] = useState<{ id: string; name: string } | null>(null);
@@ -444,6 +456,10 @@ export function HostsPage({
           {hosts.loading ? t("core.loading") : localize("共 {count} 台服务器", "{count} servers", { count: hosts.data?.hosts.length || 0 })}
         </p>
         <div className="ml-auto flex gap-2">
+          <Button variant="outline" onClick={() => onNavigate("/agent-guide")}>
+            <BookOpen className="h-4 w-4" />
+            {localize("Agent 接入指南", "Agent setup guide")}
+          </Button>
           {isAdmin && (
             <Button onClick={() => { setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); setFormOpen(true); }}>
               <Plus className="h-4 w-4" />
@@ -478,7 +494,10 @@ export function HostsPage({
           <DialogContent className="max-w-xl">
             <DialogHeader>
               <DialogTitle>{editing ? localize("编辑主机", "Edit host") : localize("添加主机", "Add host")}</DialogTitle>
-              <DialogDescription>{localize("Agent 模式：添加后在主机上运行一条安装命令即可接入；SSH 直连：需要一个登录凭据。", "Agent: run one install command on the host after adding it. Direct SSH: needs a login credential.")}</DialogDescription>
+              <DialogDescription>
+                {localize("Agent 模式：添加后在主机上运行一条安装命令即可接入；SSH 直连：需要一个登录凭据。", "Agent: run one install command on the host after adding it. Direct SSH: needs a login credential.")}{" "}
+                <button type="button" className="text-primary underline-offset-2 hover:underline" onClick={() => { setFormOpen(false); onNavigate("/agent-guide"); }}>{localize("查看 Agent 接入指南", "Read the Agent setup guide")}</button>
+              </DialogDescription>
             </DialogHeader>
             <form
               className="grid gap-3 sm:grid-cols-2"
@@ -861,6 +880,10 @@ export function HostsPage({
                 </div>
               </div>
               {agentEnrollment.linuxInstallCommand ? <LinuxInstallCommand command={agentEnrollment.linuxInstallCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
+              <p className="text-xs text-muted-foreground">
+                {localize("不知道怎么操作或安装失败？", "Not sure what to do, or the install failed?")}{" "}
+                <a href={appPath("/agent-guide")} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{localize("在新标签页打开 Agent 接入指南", "Open the Agent setup guide in a new tab")}</a>
+              </p>
               <div className="grid gap-2 rounded-md border bg-muted/20 p-3 text-xs sm:grid-cols-2">
                 <p><span className="text-muted-foreground">{t("hosts.agentId")}: </span><span className="font-mono break-all">{agentEnrollment.agentId}</span></p>
                 <p><span className="text-muted-foreground">Host ID: </span><span className="font-mono break-all">{agentEnrollment.hostId}</span></p>

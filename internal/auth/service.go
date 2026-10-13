@@ -90,6 +90,7 @@ type Service struct {
 	// table; InvalidatePolicy drops it after a save.
 	policyCache    *Policy
 	policyCachedAt time.Time
+	throttle       loginThrottle
 }
 
 func NewService(store Store, ttl time.Duration) *Service {

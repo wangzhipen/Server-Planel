@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -380,8 +381,8 @@ func (s *Service) CreateConversation(ctx context.Context, userID, title, hostID 
 	if err := s.ready(); err != nil {
 		return Conversation{}, err
 	}
-	userID, title, hostID = strings.TrimSpace(userID), strings.TrimSpace(title), strings.TrimSpace(hostID)
-	if userID == "" || title == "" || len(title) > 160 || len(hostID) > 128 {
+	userID, title, hostID = strings.TrimSpace(userID), clipTitle(strings.TrimSpace(title), 160), strings.TrimSpace(hostID)
+	if userID == "" || title == "" || len(hostID) > 128 {
 		return Conversation{}, ErrInvalid
 	}
 	now := s.cfg.Now().UTC()
@@ -450,12 +451,17 @@ func (s *Service) AddMessage(ctx context.Context, userID, conversationID string,
 	return message, err
 }
 
+// maxStoredMessageBytes bounds one stored message. It is generous on
+// purpose: a long report or a pasted log in Chinese is three bytes per
+// character, and the model context is trimmed separately.
+const maxStoredMessageBytes = 128 << 10
+
 func (s *Service) addMessageOnce(ctx context.Context, userID, conversationID string, item Message) (Message, bool, error) {
 	if err := s.ready(); err != nil {
 		return Message{}, false, err
 	}
 	item.Role, item.Content = strings.TrimSpace(item.Role), strings.TrimSpace(item.Content)
-	if (item.Role != "user" && item.Role != "assistant" && item.Role != "tool") || item.Content == "" || len(item.Content) > 12000 {
+	if (item.Role != "user" && item.Role != "assistant" && item.Role != "tool") || item.Content == "" || len(item.Content) > maxStoredMessageBytes {
 		return Message{}, false, ErrInvalid
 	}
 	return addMessageIdempotent(ctx, s.db, userID, conversationID, item)
@@ -510,3 +516,23 @@ func (s *Service) ProviderID() string {
 }
 
 func uuidString() string { return uuid.NewString() }
+
+// clipTitle shortens a title to at most limit bytes without splitting a
+// character. Titles are usually the start of the first question, and a
+// long Chinese question must still open a conversation.
+func clipTitle(title string, limit int) string {
+	if len(title) <= limit {
+		return title
+	}
+	cut := 0
+	for index := range title {
+		if index > limit {
+			break
+		}
+		cut = index
+	}
+	if next := cut + utf8.RuneLen([]rune(title[cut:])[0]); next <= limit {
+		cut = next
+	}
+	return strings.TrimSpace(title[:cut])
+}
