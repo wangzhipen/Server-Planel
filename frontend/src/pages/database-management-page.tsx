@@ -147,6 +147,22 @@ export function DatabaseManagementPage({
 
   const [saved, setSaved] = useState(() => (hostId ? readSaved(hostId) : undefined));
   useEffect(() => { setSaved(hostId ? readSaved(hostId) : undefined); }, [hostId]);
+  // The admin credential is stored on the panel server; the browser only
+  // remembers which one it used. A new browser (or cleared site data) picks
+  // up the server-side credential instead of asking for the password again.
+  const [switchingAccount, setSwitchingAccount] = useState(false);
+  const serverCredentialId = hostId ? `db-mysql-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120) : "";
+  const storedCredentials = useV8Query(
+    (signal) => (hostId && !saved ? v8Api.listCredentials({ signal }) : Promise.resolve(undefined)),
+    [hostId, Boolean(saved)],
+    { enabled: Boolean(hostId && !saved), passSignal: true, dedupKey: "credentials-list" },
+  );
+  useEffect(() => {
+    if (saved || switchingAccount || !hostId) return;
+    const items = ((storedCredentials.data as { credentials?: Array<{ id?: string; displayName?: string }> } | undefined)?.credentials) || [];
+    const match = items.find((item) => item.id === serverCredentialId);
+    if (match) setSaved({ credentialId: serverCredentialId, port: 3306, username: match.displayName || "" });
+  }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId]);
   const [login, setLogin] = useState({ username: "root", password: "", port: "3306" });
   const [connecting, setConnecting] = useState(false);
   const [tab, setTab] = useState<"databases" | "users">("databases");
@@ -210,6 +226,7 @@ export function DatabaseManagementPage({
 
   function disconnect() {
     try { window.localStorage.removeItem(credentialKey(hostId)); } catch { /* preference only */ }
+    setSwitchingAccount(true);
     setSaved(undefined);
   }
 
