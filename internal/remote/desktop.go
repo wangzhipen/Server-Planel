@@ -208,14 +208,17 @@ func (d *Desktop) OpenWithTarget(ctx context.Context, user hosts.User, hostID st
 	now := d.now().UTC()
 	d.mu.Lock()
 	d.cleanupExpiredLocked(now)
-	// The browser performs VNC authentication on the RFB stream. The panel
-	// only needs the credential long enough to create the request and must not
-	// retain it in the server-side session map.
-	_ = cred
+	// The browser performs VNC authentication on the RFB stream, so a VNC
+	// credential is never retained. Browser RDP authenticates inside guacd:
+	// the credential is held only until the bridge takes it, once.
+	keep := Credential{}
+	if protocol == ProtocolRDP {
+		keep = cred
+	}
 	if target.Mode == "" {
 		target.Mode = TargetLocal
 	}
-	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: resolved, TargetSpec: target, Width: 1280, Height: 720, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
+	s := Session{ID: base64.RawURLEncoding.EncodeToString(b), UserID: user.ID, HostID: hostID, Protocol: protocol, Provider: provider.Name(), Status: "connecting", WebSocketPath: "/ws/v8/desktop/" + base64.RawURLEncoding.EncodeToString(b), Target: resolved, TargetSpec: target, Width: 1280, Height: 720, Credential: keep, CreatedAt: now, ExpiresAt: now.Add(15 * time.Minute)}
 	d.sessions[s.ID] = s
 	d.mu.Unlock()
 	return s, nil
@@ -363,4 +366,29 @@ func (d *Desktop) markDirect(id string) Session {
 	session.Transport = "direct"
 	d.sessions[id] = session
 	return session
+}
+
+// TakeCredential returns an RDP session's credential and clears it, so it is
+// handed to guacd at most once.
+func (d *Desktop) TakeCredential(userID, id string) Credential {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	session, ok := d.sessions[id]
+	if !ok || session.UserID != userID {
+		return Credential{}
+	}
+	credential := session.Credential
+	session.Credential = Credential{}
+	d.sessions[id] = session
+	return credential
+}
+
+// Activate marks a session connected once its stream is established.
+func (d *Desktop) Activate(userID, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if session, ok := d.sessions[id]; ok && session.UserID == userID {
+		session.Status = "connected"
+		d.sessions[id] = session
+	}
 }

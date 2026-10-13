@@ -48,20 +48,35 @@ func Identity() (protocol.Identity, error) {
 
 func linuxDesktopCapability() protocol.RemoteDesktop {
 	cap := protocol.RemoteDesktop{}
+	// An RDP server such as xrdp creates its own X sessions, so it is usable
+	// even when the Agent runs without a display.
+	rdpReady := probeRDP(3389)
+	if rdpReady {
+		cap.RDP = &protocol.DesktopProtocolCapability{Supported: true, Enabled: true, ServiceRunning: true, Listener: true, Installed: true, Running: true, Port: 3389, Provider: "xrdp"}
+	}
+	markReady := func(preferred string, protocols ...string) protocol.RemoteDesktop {
+		cap.Supported, cap.Enabled, cap.ServiceRunning, cap.Listening = true, true, true, true
+		cap.PreferredProtocol = preferred
+		cap.AvailableProtocols = protocols
+		return cap
+	}
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		if rdpReady {
+			return markReady("rdp", "rdp")
+		}
 		cap.Reason = "Linux GUI session is unavailable"
 		return cap
 	}
 	vncPort, ready, _ := probeVNC([]int{5900, 5901})
 	cap.VNC = &protocol.DesktopProtocolCapability{Supported: ready, Enabled: ready, ServiceRunning: ready, Listener: ready, Installed: ready, Running: ready, Port: vncPort, Provider: "vnc"}
 	if ready {
-		cap.Supported = true
-		cap.Enabled = true
-		cap.ServiceRunning = true
-		cap.Listening = true
-		cap.PreferredProtocol = "vnc"
-		cap.AvailableProtocols = []string{"vnc"}
-		return cap
+		if rdpReady {
+			return markReady("vnc", "vnc", "rdp")
+		}
+		return markReady("vnc", "vnc")
+	}
+	if rdpReady {
+		return markReady("rdp", "rdp")
 	}
 	cap.Reason = "No localhost VNC service returned an RFB greeting"
 	cap.VNC.Reason = cap.Reason

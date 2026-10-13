@@ -684,7 +684,7 @@ done
 PROMETHEUS_CONFIG=${PROMETHEUS_CONFIG:-/etc/prometheus/prometheus.yml}
 prometheus_mode=$(sed -n 's/^PANEL_PROMETHEUS_MODE=//p' "$ENV_FILE" 2>/dev/null | tail -n 1)
 panel_metrics_port=$(sed -n 's/^PANEL_V4_BIND=.*:\([0-9][0-9]*\)$/\1/p' "$ENV_FILE" 2>/dev/null | tail -n 1)
-if [ "${prometheus_mode:-MANAGED}" = "MANAGED" ] && [ -f "$PROMETHEUS_CONFIG" ] && [ ! -L "$PROMETHEUS_CONFIG" ] && ! grep -q "job_name: 'server-panel'" "$PROMETHEUS_CONFIG"; then
+if [ "${prometheus_mode:-MANAGED}" = "MANAGED" ] && [ -f "$PROMETHEUS_CONFIG" ] && [ ! -L "$PROMETHEUS_CONFIG" ] && ! grep -Eq "job_name:[[:space:]]*['\"]?server-panel['\"]?[[:space:]]*$" "$PROMETHEUS_CONFIG"; then
   cp -p "$PROMETHEUS_CONFIG" "$BACKUP_DIR/prometheus.yml"
   cat >> "$PROMETHEUS_CONFIG" <<EOF
 

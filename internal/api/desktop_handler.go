@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,10 +14,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type DesktopHandler struct{ service *remote.RemoteDesktopService }
+type DesktopHandler struct {
+	service     *remote.RemoteDesktopService
+	rdpRenderer func(context.Context) bool
+}
 
 func NewDesktopHandler(service *remote.RemoteDesktopService) *DesktopHandler {
 	return &DesktopHandler{service: service}
+}
+
+// WithRDPRenderer reports whether the browser can render RDP (guacd is up).
+func (h *DesktopHandler) WithRDPRenderer(available func(context.Context) bool) *DesktopHandler {
+	h.rdpRenderer = available
+	return h
 }
 
 func RegisterDesktopRoutes(group *gin.RouterGroup, handler *DesktopHandler) {
@@ -51,7 +61,9 @@ func (h *DesktopHandler) Status(c *gin.Context) {
 		writeDesktopError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, mapDesktopStatus(status))
+	body := mapDesktopStatus(status)
+	body["rdpRenderer"] = h.rdpRenderer != nil && h.rdpRenderer(c.Request.Context())
+	c.JSON(http.StatusOK, body)
 }
 
 func (h *DesktopHandler) Capabilities(c *gin.Context) {

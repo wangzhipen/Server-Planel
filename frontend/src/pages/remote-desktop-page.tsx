@@ -7,6 +7,7 @@ import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { canConnectDesktop, type DesktopProtocol as RenderableDesktopProtocol } from "@/lib/remote-desktop-readiness";
+import { openRDP, type RDPHandle } from "@/lib/rdp-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
@@ -82,6 +83,7 @@ export function RemoteDesktopPage() {
   const [provisioning, setProvisioning] = useState(false);
   const displayRef = useRef<HTMLDivElement | null>(null);
   const rfbRef = useRef<RFB | null>(null);
+  const rdpRef = useRef<RDPHandle | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const attemptRef = useRef(0);
   const canvasWatchRef = useRef<number | null>(null);
@@ -96,7 +98,13 @@ export function RemoteDesktopPage() {
   const provisioningActive = statusData?.state === "provisioning";
   const rdp = capability(statusData?.rdp);
   const vnc = capability(statusData?.vnc);
-  const availableRenderers = useMemo<ReadonlySet<RenderableDesktopProtocol>>(() => RFBConstructor ? new Set(["vnc"]) : new Set(), []);
+  const rdpRenderer = statusData?.rdpRenderer === true;
+  const availableRenderers = useMemo<ReadonlySet<RenderableDesktopProtocol>>(() => {
+    const renderers = new Set<RenderableDesktopProtocol>();
+    if (RFBConstructor) renderers.add("vnc");
+    if (rdpRenderer) renderers.add("rdp");
+    return renderers;
+  }, [rdpRenderer]);
   const hostProtocolReady = { rdp: rdp.supported === true && rdp.listener === true, vnc: vnc.supported === true && vnc.listener === true };
   const recommendedProtocol: RenderableDesktopProtocol = statusData?.recommendedProtocol === "rdp" ? "rdp" : "vnc";
   const rdpReady = availableRenderers.has("rdp") && hostProtocolReady.rdp;
@@ -123,7 +131,7 @@ export function RemoteDesktopPage() {
     const current = sessionRef.current;
     attemptRef.current += 1; stopTimers(); setPhase(current ? "stopping" : "idle");
     abortRef.current?.abort(); abortRef.current = null;
-    rfbRef.current?.disconnect(); rfbRef.current = null; sessionRef.current = null; setSession(null); setBusy(false); setConnection(current ? "closed" : "idle"); setPhase("idle");
+    rfbRef.current?.disconnect(); rfbRef.current = null; rdpRef.current?.disconnect(); rdpRef.current = null; sessionRef.current = null; setSession(null); setBusy(false); setConnection(current ? "closed" : "idle"); setPhase("idle");
     if (current) await v8Api.closeDesktopSession(current.id).catch(() => undefined);
   }, [stopTimers]);
   useEffect(() => () => { void closeSession(); }, [closeSession]);
@@ -132,8 +140,9 @@ export function RemoteDesktopPage() {
   useEffect(() => {
     if (targetMode === "local" && statusData?.recommendedProtocol && statusData.target.port && !targetPort && !direct) setTargetPort(String(statusData.target.port));
   }, [statusData, targetMode, targetPort, direct]);
-  useEffect(() => { if (rfbRef.current) rfbRef.current.viewOnly = viewOnly; }, [viewOnly]);
+  useEffect(() => { if (rfbRef.current) rfbRef.current.viewOnly = viewOnly; rdpRef.current?.setViewOnly(viewOnly); }, [viewOnly]);
   useEffect(() => {
+    rdpRef.current?.setScaled(scaled);
     const rfb = rfbRef.current;
     if (!rfb) return;
     rfb.scaleViewport = scaled;
@@ -169,6 +178,28 @@ export function RemoteDesktopPage() {
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
   }, [closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
 
+  const connectRDP = useCallback(async (created: { id: string; websocketPath?: string }, attempt: number, started: number) => {
+    const target = displayRef.current; if (!target || attemptRef.current !== attempt) return;
+    const width = Math.max(1024, Math.min(1920, Math.round(target.clientWidth || 1280)));
+    const url = created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id);
+    const handle = await openRDP({
+      container: target, url, width, height: Math.round(width * 9 / 16),
+      onConnected: (displayWidth, displayHeight) => {
+        if (attemptRef.current !== attempt) return;
+        if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
+        setConnection("connected"); setPhase("connected");
+        if (displayWidth && displayHeight) setCanvasSize({ width: displayWidth, height: displayHeight });
+        setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
+      },
+      onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); sessionRef.current = null; setSession(null); },
+      onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
+      onClipboard: (text) => { if (attemptRef.current === attempt) setRemoteClipboard(text); },
+    });
+    if (attemptRef.current !== attempt) { handle.disconnect(); return; }
+    rdpRef.current = handle; handle.setViewOnly(viewOnly); handle.setScaled(scaled);
+    connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
+  }, [closeSession, scaled, stopTimers, t, tx, viewOnly]);
+
   async function start(reuseCredential = false) {
     if (!readyToConnect) return;
     const credential = reuseCredential ? lastCredentialRef.current : { username, password, domain };
@@ -181,9 +212,9 @@ export function RemoteDesktopPage() {
       const response = await v8Api.createDesktopSession(hostId, { protocol, username: credential.username, password: credential.password, domain: credential.domain, width: 1280, height: 720, target }, { signal: controller.signal });
       if (attemptRef.current !== attempt) return; setPassword("");
       if (response.success !== true || !response.session?.id) throw new Error(t("remoteDesktop.createFailed"));
-      if (response.session.protocol === "rdp") { await v8Api.closeDesktopSession(response.session.id).catch(() => undefined); throw new Error(t("remoteDesktop.rdpRendererRequired")); }
       const created = { id: response.session.id, protocol: response.session.protocol, websocketPath: response.session.websocketPath }; sessionRef.current = created; setSession(created); setPhase("connecting");
-      await connectVNC(created, credential, attempt, started);
+      if (created.protocol === "rdp") await connectRDP(created, attempt, started);
+      else await connectVNC(created, credential, attempt, started);
     } catch (error) { if (attemptRef.current !== attempt || controller.signal.aborted) return; setPassword(""); setBusy(false); setConnection("error"); setPhase("error"); setMessage(errorMessage(error, t)); }
     finally { if (attemptRef.current === attempt && abortRef.current === controller) abortRef.current = null; }
   }
@@ -215,8 +246,9 @@ export function RemoteDesktopPage() {
 
   function sendPaste() {
     const rfb = rfbRef.current;
-    if (!rfb || !pasteText) return;
-    rfb.clipboardPasteFrom(pasteText);
+    const rdpClient = rdpRef.current;
+    if ((!rfb && !rdpClient) || !pasteText) return;
+    if (rdpClient) rdpClient.sendText(pasteText); else rfb?.clipboardPasteFrom(pasteText);
     toast(tx("已发送到远程剪贴板", "Sent to the remote clipboard"), tx("在远程桌面中按 Ctrl+V 粘贴。", "Press Ctrl+V on the remote desktop to paste."));
     setPasteOpen(false);
     setPasteText("");
@@ -233,10 +265,11 @@ export function RemoteDesktopPage() {
 
   function screenshot() {
     const canvas = displayRef.current?.querySelector("canvas");
-    if (!canvas) return;
+    const image = rdpRef.current ? rdpRef.current.screenshot() : canvas ? canvas.toDataURL("image/png") : null;
+    if (!image) return;
     try {
       const anchor = document.createElement("a");
-      anchor.href = canvas.toDataURL("image/png");
+      anchor.href = image;
       anchor.download = `desktop-${hostLabel}-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
       anchor.click();
     } catch {
@@ -275,7 +308,7 @@ export function RemoteDesktopPage() {
       <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${statusData?.relayOnline ? "bg-emerald-500" : "bg-slate-400"}`} />{t("remoteDesktop.secureChannel")}: {statusData?.relayOnline ? t("remoteDesktop.ok") : t("remoteDesktop.relayOffline")}</span>
     </>}
     <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${vnc.listener === true ? "bg-emerald-500" : "bg-slate-400"}`} />VNC: {vnc.listener === true ? `${t("remoteDesktop.ok")} · 127.0.0.1:${String(vnc.port || statusData?.target.port || "")}` : vnc.installed === true ? tx("已安装，未运行", "installed, not running") : tx("未安装", "not installed")}</span>
-    <span>RDP: {tx("浏览器端暂不支持 RDP，请使用 VNC", "RDP is not rendered in the browser yet; use VNC")}</span>
+    <span className="flex items-center gap-1.5"><span className={`h-1.5 w-1.5 rounded-full ${rdp.listener === true && rdpRenderer ? "bg-emerald-500" : "bg-slate-400"}`} />RDP: {rdp.listener === true ? `${t("remoteDesktop.ok")} · 127.0.0.1:${String(rdp.port || 3389)}` : tx("主机未提供 RDP 服务", "no RDP service on the host")}{rdpRenderer ? "" : ` · ${tx("面板服务器未运行 guacd，浏览器无法显示 RDP", "guacd is not running on the panel server, so RDP cannot be shown")}`}</span>
     {statusData?.reason && <span className="text-muted-foreground sm:col-span-2 lg:col-span-4">{statusData.reason}</span>}
     {statusData?.updatedAt && <span className="text-muted-foreground sm:col-span-2">{t("remoteDesktop.lastChecked")}: {new Date(statusData.updatedAt).toLocaleTimeString()}</span>}
   </div></details>;
@@ -311,7 +344,7 @@ export function RemoteDesktopPage() {
           <div className="flex flex-wrap items-center justify-between gap-3" data-ai-avoid-ai>
             <div className="flex min-w-0 items-center gap-2"><Monitor className="h-4 w-4 text-primary" /><div className="min-w-0"><p className="truncate text-sm font-semibold">{hostLabel}</p><p className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{phaseLabel[phase] || t("remoteDesktop.phaseConnected")} · {(session?.protocol || recommended).toUpperCase()} · {transportLabel}{canvasSize ? ` · ${canvasSize.width}×${canvasSize.height}` : ""}{firstVisibleMs !== null ? ` · ${tx("首帧", "first frame")} ${(firstVisibleMs / 1000).toFixed(1)}s` : busy ? ` · ${(elapsedMs / 1000).toFixed(1)}s` : ""}</p></div></div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => rfbRef.current?.sendCtrlAltDel()} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
+              <Button size="sm" variant="outline" className={toolbarButton} onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setPasteOpen((value) => !value)} disabled={viewOnly}><ClipboardPaste className="h-3.5 w-3.5" />{tx("发送文本", "Send text")}</Button>
               <Button size="sm" variant={viewOnly ? "default" : "outline"} className={toolbarButton} onClick={() => setViewOnly((value) => !value)} aria-pressed={viewOnly}>{viewOnly ? <Eye className="h-3.5 w-3.5" /> : <MousePointer2 className="h-3.5 w-3.5" />}{viewOnly ? tx("只读中", "View only") : tx("可操作", "Interactive")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setScaled((value) => !value)}><Scaling className="h-3.5 w-3.5" />{scaled ? tx("适应窗口", "Fit") : tx("原始大小", "1:1")}</Button>

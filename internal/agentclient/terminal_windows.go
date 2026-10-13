@@ -122,9 +122,10 @@ func startTerminal(ctx context.Context, command string, args []string, cols, row
 		process: process.Process,
 	}
 	if strings.EqualFold(filepath.Base(command), "powershell.exe") {
-		// A loaded host (antivirus scans, many sessions) can take well over 15s
-		// to start PowerShell; failing early only shows users a broken terminal.
-		readyContext, cancel := context.WithTimeout(ctx, 30*time.Second)
+		// A loaded host (antivirus scans, many sessions, a saturated CPU) can
+		// take well over 30s to start PowerShell; failing early only shows users
+		// a broken terminal. The browser waits longer than this bound.
+		readyContext, cancel := context.WithTimeout(ctx, terminalReadyTimeout)
 		defer cancel()
 		if err := terminal.waitReady(readyContext); err != nil {
 			_ = terminal.Close()

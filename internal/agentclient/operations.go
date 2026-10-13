@@ -1277,6 +1277,10 @@ func (o *Operations) finish(id string, send func(protocol.TunnelFrame) error, _ 
 	o.close(id)
 	_ = send(protocol.TunnelFrame{Type: "closed", SessionID: id})
 }
+// terminalReadyTimeout bounds how long a Windows terminal may take to reach
+// its first prompt; the browser waits longer than this.
+const terminalReadyTimeout = 75 * time.Second
+
 func (o *Operations) failOpen(id string, send func(protocol.TunnelFrame) error) {
 	_ = send(protocol.TunnelFrame{Type: "error", SessionID: id, Error: "shell process could not be started"})
 	o.finish(id, send, nil)

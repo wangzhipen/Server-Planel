@@ -492,6 +492,22 @@ func (s *RemoteDesktopService) Close(id string) {
 		s.desktop.Close(id)
 	}
 }
+
+// TakeCredential hands an RDP session's credential to the browser RDP bridge once.
+func (s *RemoteDesktopService) TakeCredential(userID, id string) Credential {
+	if s == nil || s.desktop == nil {
+		return Credential{}
+	}
+	return s.desktop.TakeCredential(userID, id)
+}
+
+// Activate marks a desktop session connected.
+func (s *RemoteDesktopService) Activate(userID, id string) {
+	if s != nil && s.desktop != nil {
+		s.desktop.Activate(userID, id)
+	}
+}
+
 func (s *RemoteDesktopService) Get(userID, id string) (Session, error) {
 	if s == nil || s.desktop == nil {
 		return Session{}, errors.New("remote desktop service unavailable")

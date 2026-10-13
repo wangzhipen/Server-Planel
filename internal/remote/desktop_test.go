@@ -107,3 +107,20 @@ func TestDesktopProtocolPortIsolation(t *testing.T) {
 		t.Fatalf("VNC loopback rejected: %v", err)
 	}
 }
+
+func TestRDPCredentialIsTakenOnce(t *testing.T) {
+	d := NewDesktop(desktopHosts{})
+	s, err := d.Open(nil, hosts.User{ID: "u"}, "h", ProtocolRDP, Capability{Supported: true, PreferredProtocol: ProtocolRDP, AvailableProtocols: []DesktopProtocol{ProtocolRDP}}, Credential{Username: "alice", Password: "rdp-pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := d.TakeCredential("other", s.ID); got != (Credential{}) {
+		t.Fatal("another user must not take the credential")
+	}
+	if got := d.TakeCredential("u", s.ID); got.Username != "alice" || got.Password != "rdp-pass" {
+		t.Fatalf("first take=%#v", got)
+	}
+	if got := d.TakeCredential("u", s.ID); got != (Credential{}) {
+		t.Fatalf("credential must be cleared after the first take: %#v", got)
+	}
+}

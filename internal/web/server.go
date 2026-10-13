@@ -110,18 +110,20 @@ type Services struct {
 	// Metrics is the bounded Prometheus scrape registry. It is separate from
 	// the user-facing monitoring service so an unavailable Prometheus backend
 	// cannot block login, hosts, terminal or task operations.
-	Metrics              *monitoring.MetricRegistry
-	Prometheus           *monitoring.PrometheusManager
-	Terminal             http.Handler
-	DirectFiles          http.Handler
-	DirectFileAccess     interface{ Available(hostID string) bool }
-	Agents               *agent.Repository
-	AgentTunnel          *agenttunnel.Manager
-	AgentSessions        *agentsession.Manager
-	HostConnections      *hostconnection.Manager
-	Transfers            *transfer.Service
-	TransferCoordinator  *transfer.Coordinator
-	RemoteDesktop        *remote.RemoteDesktopService
+	Metrics             *monitoring.MetricRegistry
+	Prometheus          *monitoring.PrometheusManager
+	Terminal            http.Handler
+	DirectFiles         http.Handler
+	DirectFileAccess    interface{ Available(hostID string) bool }
+	Agents              *agent.Repository
+	AgentTunnel         *agenttunnel.Manager
+	AgentSessions       *agentsession.Manager
+	HostConnections     *hostconnection.Manager
+	Transfers           *transfer.Service
+	TransferCoordinator *transfer.Coordinator
+	RemoteDesktop       *remote.RemoteDesktopService
+	// BrowserRDP renders RDP sessions in the browser through guacd.
+	BrowserRDP           *agenttunnel.RDPBridge
 	Software             *software.Service
 	Market               *marketrun.Service
 	PortMap              *portmap.Service
@@ -1043,7 +1045,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
-	v8api.RegisterDesktopRoutes(gateway.API(), v8api.NewDesktopHandler(s.services.RemoteDesktop))
+	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
+	if s.services.BrowserRDP != nil {
+		desktopHandler.WithRDPRenderer(s.services.BrowserRDP.Available)
+	}
+	v8api.RegisterDesktopRoutes(gateway.API(), desktopHandler)
 	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
 	// The protocol guard still owns the upgrade and host admission details,
 	// while Gateway supplies request IDs, contract headers and rate limiting.
@@ -1054,7 +1060,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// Keep the desktop path registered even in a reduced test/development
 	// server; the handler then returns an explicit unavailable response rather
 	// than a misleading 404 for a valid V8 contract route.
-	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop, Direct: s.services.DirectDesktopDial}))
+	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop, Direct: s.services.DirectDesktopDial, RDP: s.services.BrowserRDP}))
 	// The VM console is a separate serial channel from desktop sessions. It is
 	// authorized against the VM record itself so Host workspace unlinking does
 	// not change instance ownership.

@@ -38,7 +38,7 @@ func TestTerminalDrainsFinalOutputBeforeClosed(t *testing.T) {
 		return nil
 	})
 
-	deadline := time.After(45 * time.Second)
+	deadline := time.After(terminalReadyTimeout + 30*time.Second)
 	var output strings.Builder
 	for {
 		select {

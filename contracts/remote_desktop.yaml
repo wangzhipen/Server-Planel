@@ -73,6 +73,7 @@ schema:
       target: DesktopTarget
       vnc: object
       rdp: object
+      rdpRenderer: boolean?
       desktopReady: boolean
       state: string
       reasonCode: string

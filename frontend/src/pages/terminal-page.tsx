@@ -227,7 +227,13 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       if (generation !== generationRef.current || inputReadyRef.current) return;
       socket.close();
       report(false, false, tx("连接超时", "Timed out"));
-    }, 30000);
+    }, 90000);
+    // A busy Windows host can need half a minute or more to start PowerShell.
+    const slowStartTimer = window.setTimeout(() => {
+      if (generation !== generationRef.current || inputReadyRef.current) return;
+      report(false, true, tx("主机较慢，正在等待终端启动…", "Host is slow; waiting for the shell to start…"));
+    }, 8000);
+    socket.addEventListener("close", () => window.clearTimeout(slowStartTimer));
     socket.onmessage = (event) => {
       if (generation !== generationRef.current) return;
       let frame: Record<string, unknown>;

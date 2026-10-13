@@ -29,6 +29,8 @@ type DesktopPathHandler struct {
 	}
 	// Direct dials the loopback VNC port of a Direct SSH host.
 	Direct func(ctx context.Context, user hosts.User, hostID string, port int) (net.Conn, error)
+	// RDP renders RDP sessions in the browser through guacd.
+	RDP *RDPBridge
 }
 
 func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
@@ -63,6 +65,10 @@ func (h *DesktopPathHandler) ServeHTTP(writer http.ResponseWriter, request *http
 	session, err := h.Desktop.Get(user.ID, sessionID)
 	if err != nil {
 		http.Error(writer, "desktop session unavailable", http.StatusNotFound)
+		return
+	}
+	if session.Protocol == remote.ProtocolRDP && wantsGuacamole(request) {
+		h.RDP.serve(writer, request, hosts.User{ID: user.ID, Role: user.Role}, session)
 		return
 	}
 	if session.Transport == "direct" {

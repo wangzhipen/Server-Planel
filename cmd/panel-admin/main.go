@@ -7,20 +7,31 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 )
 
 func main() {
 	dsn := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL"))
 	username := strings.TrimSpace(os.Getenv("PANEL_ADMIN_USER"))
+	if os.Getenv("PANEL_ADMIN_ACTION") == "issue-agent-token" {
+		hostID := strings.TrimSpace(os.Getenv("PANEL_AGENT_HOST_ID"))
+		if dsn == "" || hostID == "" {
+			fatal(errors.New("PANEL_DATABASE_URL and PANEL_AGENT_HOST_ID are required to issue an Agent enrollment token"))
+		}
+		issueAgentToken(dsn, hostID)
+		return
+	}
 	if os.Getenv("PANEL_ADMIN_ACTION") == "reset-password" {
 		if dsn == "" || username == "" {
 			fatal(errors.New("PANEL_DATABASE_URL and PANEL_ADMIN_USER are required for password recovery"))
@@ -91,6 +102,37 @@ func resetAdminPassword(dsn, username string) {
 	}
 	// The caller must capture stdout in a private process buffer; never log it.
 	fmt.Fprintln(os.Stdout, password)
+}
+
+// issueAgentToken rotates a host's one-time Agent enrollment token from the
+// server console, for re-enrolling an Agent without a browser session. The
+// result is printed as JSON on stdout for the caller to pipe straight into
+// "server-panel-agent register --token-stdin"; it is never logged.
+func issueAgentToken(dsn, hostID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runtime, err := postgres.OpenRuntime(ctx, dsn, os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), false)
+	if err != nil {
+		fatal(err)
+	}
+	defer runtime.Close()
+	host, err := hosts.NewPostgresRepository(runtime.DB).Get(hostID)
+	if err != nil {
+		fatal(fmt.Errorf("host %s: %w", hostID, err))
+	}
+	_, agentID, token, err := agent.NewPostgresRepository(runtime.DB).Issue(ctx, host, 15*time.Minute)
+	if err != nil {
+		fatal(err)
+	}
+	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	if err = auditService.Record(ctx, audit.Event{
+		UserID: "local-operator", Username: "server-console", Role: "local-operator",
+		Action: "agent.enrollment_issued", HostID: host.ID, Target: host.Name, Outcome: "success",
+		Message: "Agent enrollment issued from the server console", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		fatal(fmt.Errorf("enrollment token issued but audit write failed: %w", err))
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"hostId": host.ID, "agentId": agentID, "token": token})
 }
 
 func fatal(err error) {
