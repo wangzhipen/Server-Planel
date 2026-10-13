@@ -7,7 +7,7 @@ describe("中文产品化词典", () => {
   it("defaults to simplified Chinese and interpolates values", () => {
     const t = createTranslator();
     expect(LANGUAGE_MANIFEST.defaultLanguage).toBe("zh-CN");
-    expect(t("services.capabilityCount", { count: 3 })).toBe("3 项 主机连接 能力");
+    expect(t("services.capabilityCount", { count: 3 })).toBe("3 项 Agent 能力");
     expect(statusLabel("running", t)).toBe("运行中");
   });
 

@@ -100,7 +100,6 @@ function safeReason(message: string, fallback: string) {
     .trim();
   if (
     !sanitized ||
-    sanitized.length > 240 ||
     /<html|<!doctype|stack trace| at [\w./\\-]+:\d+/i.test(sanitized) ||
     /\b429\b|rate\s*limit|too\s*many\s*requests/i.test(sanitized) ||
     /^(?:v8|core|api) request failed\b/i.test(sanitized) ||
@@ -109,7 +108,9 @@ function safeReason(message: string, fallback: string) {
     )
   )
     return fallback;
-  return sanitized;
+  // Long server explanations (for example a failed image pull) are the most
+  // useful part of an error; keep their start rather than dropping them.
+  return sanitized.length > 240 ? `${sanitized.slice(0, 239)}…` : sanitized;
 }
 
 export function toAppError(error: unknown): AppError {
@@ -138,8 +139,9 @@ export function toAppError(error: unknown): AppError {
   if (lower.includes("provider request timed out"))
     return { code: "AI_PROVIDER_TIMEOUT", status, message };
   // Host operations, transfers and SSH also time out; only AI-specific
-  // wording is reported as an AI problem.
-  if (lower.includes("timeout") || lower.includes("timed out"))
+  // wording is reported as an AI problem. A long message that merely quotes
+  // a lower-level timeout is an explained failure, not a slow request.
+  if ((lower.includes("timeout") || lower.includes("timed out")) && message.length <= 80)
     return { code: "REQUEST_TIMEOUT", status, message };
   if (
     !status &&

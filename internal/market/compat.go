@@ -212,7 +212,7 @@ func Evaluate(e Entry, facts Facts, mode string) AppCheck {
 
 func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 	req := e.Effective(line)
-	c := LineCheck{Line: line.ID}
+	c := LineCheck{Line: line.ID, Reasons: []Reason{}}
 	add := func(level, code, zh, en string) { c.Reasons = append(c.Reasons, Reason{level, code, zh, en}) }
 	if f.Libc == "musl" && e.Kind != KindPackage && e.Kind != KindSource {
 		add("block", "MUSL", "Alpine/musl 系统不支持该官方二进制构建", "Official glibc builds do not run on musl (Alpine)")

@@ -853,7 +853,7 @@ export const enUS: TranslationTree = {
     networkDetailsDescription:
       "A structured summary from Docker Network Inspect on the target host.",
     confirmDescription:
-      "This Docker operation changes target host state. Deleting an in-use network returns a clear error; the backend repeats permission checks and records an audit event.",
+      "This changes Docker state on the target host. The result is recorded in the task center and the audit log.",
     networks: "Docker networks",
     networksDescription:
       "Network name, driver, Scope, container count and status come from the structured Docker Network API.",

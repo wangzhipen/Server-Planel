@@ -321,7 +321,7 @@ function AppDialog({ app, check, hostId, isAdmin, ready, onClose, onStarted }: {
               {!lineCheck ? tx("尚未检测主机", "The host has not been checked") : blocked ? tx("当前主机不满足安装条件", "This host does not meet the requirements") : tx("当前主机满足安装条件", "This host meets the requirements")}</p>
             <ul className="space-y-1.5 text-xs">
               {(lineCheck?.reasons || []).map((reason, index) => <li key={index} className="flex gap-2"><ReasonIcon level={reason.level} /><span>{zh ? reason.zh : reason.en}</span></li>)}
-              {lineCheck && !lineCheck.reasons.length && <li className="flex gap-2 text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5" />{tx("系统、内核、glibc、架构、内存、磁盘与网络均满足要求", "OS, kernel, glibc, architecture, memory, disk and network all meet the requirements")}</li>}
+              {lineCheck && !lineCheck.reasons?.length && <li className="flex gap-2 text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5" />{tx("系统、内核、glibc、架构、内存、磁盘与网络均满足要求", "OS, kernel, glibc, architecture, memory, disk and network all meet the requirements")}</li>}
             </ul>
           </div>
           <dl className="grid gap-2 text-xs sm:grid-cols-2">
