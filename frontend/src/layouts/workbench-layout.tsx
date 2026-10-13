@@ -297,7 +297,9 @@ export function WorkbenchLayout({
   };
   const visiblePaths = splitPath && splitPath !== activePath ? [activePath, splitPath] : [activePath];
   const navKeys = NAV_GROUPS.flatMap((group) => group.keys);
-  const activeGlobalRoute: RouteKey = !hostScoped && navKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute;
+  // A host's terminal and files pages light up the matching top-level entry.
+  const hostModule = appRelativePath(activePath).split(/[?#]/, 1)[0].match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1] as RouteKey | undefined;
+  const activeGlobalRoute: RouteKey = hostModule || (!hostScoped && navKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
   // The host resource tree only matters inside host workspaces; global pages
   // (overview, apps, users, ...) get the full width.
   const showTree = hostScoped || activeRoute === "hosts";

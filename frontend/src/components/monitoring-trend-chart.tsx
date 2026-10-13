@@ -11,11 +11,11 @@ type Series = {
 };
 
 const series: Series[] = [
-  { key: "cpu", label: "CPU", color: "#2563eb", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "memory", label: "Memory", color: "#7c3aed", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "disk", label: "Disk", color: "#ea580c", formatter: (value) => `${value.toFixed(1)}%` },
-  { key: "network_receive", label: "RX", color: "#059669", formatter: (value) => formatRate(value) },
-  { key: "network_transmit", label: "TX", color: "#0891b2", formatter: (value) => formatRate(value) },
+  { key: "cpu", label: "CPU", color: "#3e8e82", formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "memory", label: "Memory", color: "#5b8db8", formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "disk", label: "Disk", color: "#c9944a", formatter: (value) => `${value.toFixed(1)}%` },
+  { key: "network_receive", label: "RX", color: "#6a9f5b", formatter: (value) => formatRate(value) },
+  { key: "network_transmit", label: "TX", color: "#4a9bab", formatter: (value) => formatRate(value) },
 ];
 
 function groupedRows(points: TrendPoint[]) {

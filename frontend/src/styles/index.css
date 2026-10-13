@@ -3,71 +3,73 @@
 @tailwind utilities;
 
 /*
- * Server Panel design tokens.
- * Surfaces are layered: background < card < popover; the navigation rail keeps
- * its own dark brand surface in both themes so the product reads as one shell.
+ * Server Panel design tokens: "Celadon".
+ * A calm personal-panel palette: a faint green-grey ground, near-white cards,
+ * one celadon accent. The navigation rail is a slightly deeper tint of the
+ * ground rather than a separate dark surface. Dark mode keeps the same hue
+ * family on a soft charcoal instead of pure black.
  */
 :root {
-  font-family: Inter, "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-feature-settings: "cv11", "ss01";
   color-scheme: light;
-  --background: 220 33% 97%;
-  --foreground: 224 39% 12%;
-  --card: 0 0% 100%;
-  --card-foreground: 224 39% 12%;
-  --primary: 236 83% 60%;
+  --background: 156 18% 94.5%;
+  --foreground: 167 19% 15%;
+  --card: 150 33% 98.8%;
+  --card-foreground: 167 19% 15%;
+  --primary: 171 39% 40%;
   --primary-foreground: 0 0% 100%;
-  --primary-2: 262 83% 63%;
-  --muted: 220 27% 95%;
-  --muted-foreground: 220 12% 44%;
-  --accent: 234 90% 96%;
-  --accent-foreground: 236 70% 44%;
-  --border: 220 20% 90%;
-  --input: 220 18% 86%;
-  --ring: 236 83% 60%;
-  --destructive: 0 72% 50%;
+  --primary-2: 186 36% 44%;
+  --muted: 156 18% 91%;
+  --muted-foreground: 165 9% 42%;
+  --accent: 166 30% 90%;
+  --accent-foreground: 171 45% 27%;
+  --border: 156 17% 87.5%;
+  --input: 156 14% 82%;
+  --ring: 171 39% 40%;
+  --destructive: 4 62% 50%;
   --destructive-foreground: 0 0% 100%;
-  --success: 152 62% 38%;
-  --warning: 35 92% 46%;
-  --info: 199 89% 44%;
-  --rail: 226 46% 11%;
-  --rail-2: 236 45% 18%;
-  --rail-foreground: 228 30% 80%;
-  --radius: 0.75rem;
-  --shadow-color: 224 40% 20%;
-  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.05), 0 1px 3px hsl(var(--shadow-color) / 0.06);
-  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 8px 24px -8px hsl(var(--shadow-color) / 0.14);
-  --elev-3: 0 24px 64px -24px hsl(var(--shadow-color) / 0.35);
+  --success: 158 45% 36%;
+  --warning: 35 54% 50%;
+  --info: 192 45% 42%;
+  --rail: 156 18% 91.5%;
+  --rail-2: 156 18% 89%;
+  --rail-foreground: 165 10% 38%;
+  --radius: 0.875rem;
+  --shadow-color: 168 30% 22%;
+  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.05);
+  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 6px 18px -8px hsl(var(--shadow-color) / 0.12);
+  --elev-3: 0 20px 50px -20px hsl(var(--shadow-color) / 0.28);
 }
 
 .dark {
   color-scheme: dark;
-  --background: 228 30% 7%;
-  --foreground: 220 30% 94%;
-  --card: 228 26% 10.5%;
-  --card-foreground: 220 30% 94%;
-  --primary: 234 89% 68%;
-  --primary-foreground: 230 50% 8%;
-  --primary-2: 262 85% 72%;
-  --muted: 228 22% 14%;
-  --muted-foreground: 222 14% 64%;
-  --accent: 234 45% 20%;
-  --accent-foreground: 230 95% 86%;
-  --border: 228 20% 17%;
-  --input: 228 18% 22%;
-  --ring: 234 89% 68%;
-  --destructive: 0 80% 66%;
-  --destructive-foreground: 230 50% 8%;
-  --success: 152 60% 52%;
-  --warning: 38 92% 58%;
-  --info: 199 89% 60%;
-  --rail: 230 32% 5.5%;
-  --rail-2: 234 36% 10%;
-  --rail-foreground: 226 24% 72%;
-  --shadow-color: 230 60% 2%;
-  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.4);
-  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.35), 0 10px 28px -10px hsl(var(--shadow-color) / 0.7);
-  --elev-3: 0 28px 70px -24px hsl(var(--shadow-color) / 0.9);
+  --background: 170 12% 9.5%;
+  --foreground: 160 14% 88%;
+  --card: 168 12% 12.5%;
+  --card-foreground: 160 14% 88%;
+  --primary: 170 38% 55%;
+  --primary-foreground: 170 40% 8%;
+  --primary-2: 186 34% 58%;
+  --muted: 168 11% 16%;
+  --muted-foreground: 165 8% 60%;
+  --accent: 170 22% 19%;
+  --accent-foreground: 168 42% 78%;
+  --border: 168 11% 19%;
+  --input: 168 10% 25%;
+  --ring: 170 38% 55%;
+  --destructive: 4 70% 64%;
+  --destructive-foreground: 170 40% 8%;
+  --success: 158 42% 52%;
+  --warning: 36 62% 60%;
+  --info: 192 45% 60%;
+  --rail: 170 12% 7.5%;
+  --rail-2: 170 12% 10%;
+  --rail-foreground: 165 8% 62%;
+  --shadow-color: 170 40% 2%;
+  --elev-1: 0 1px 2px hsl(var(--shadow-color) / 0.35);
+  --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.3), 0 8px 22px -10px hsl(var(--shadow-color) / 0.6);
+  --elev-3: 0 24px 60px -24px hsl(var(--shadow-color) / 0.8);
 }
 
 * {

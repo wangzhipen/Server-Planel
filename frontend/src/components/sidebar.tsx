@@ -1,20 +1,24 @@
-import { motion } from "framer-motion";
-import { Activity, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { APP_ROUTES, PRIMARY_NAV_KEYS, type RouteKey } from "@/app/routes";
+import { useState } from "react";
+import { ChevronDown, Layers, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { APP_ROUTES, type RouteKey } from "@/app/routes";
 import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 
-/** Global product areas grouped the way operators think about them. Host
- * modules (terminal, files, docker, ...) live in the host workspace instead. */
-export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[] }> = [
-  { title: "概览", en: "Overview", keys: ["dashboard", "hosts", "monitor", "notifications"] },
-  { title: "运维", en: "Operations", keys: ["apps", "deployments", "vmlab", "penetration", "tasks"] },
-  { title: "数据", en: "Data", keys: ["backups"] },
-  { title: "智能", en: "Intelligence", keys: ["ai", "diagnostic", "mcp", "plugins"] },
-  { title: "系统", en: "System", keys: ["users", "audit", "settings"] },
+/** A personal panel keeps six everyday entries in view; the rest sit under a
+ * folded "More" group. Pages left out of both (deployments, VM lab, plugins,
+ * diagnostics, AI capabilities) still answer their URLs and the AI assistant
+ * floats on every page. */
+export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
+  { title: "", en: "", keys: ["dashboard", "hosts", "apps", "files", "terminal", "settings"] },
+  { title: "更多", en: "More", keys: ["penetration", "backups", "monitor", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
+const moreStorageKey = "server-panel-nav-more-open";
+
+function readMoreOpen() {
+  try { return window.localStorage.getItem(moreStorageKey) === "1"; } catch { return false; }
+}
 
 function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey; active: boolean; compact: boolean; onNavigate: (path: string) => void }) {
   const { t } = useI18n();
@@ -30,13 +34,12 @@ function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey
       aria-current={active ? "page" : undefined}
       onClick={() => onNavigate(item.path)}
       className={cn(
-        "group relative flex h-9 w-full items-center rounded-lg text-left text-[13px] transition-colors duration-150",
+        "group relative flex h-9 w-full items-center rounded-[10px] text-left text-[13.5px] transition-colors duration-150",
         compact ? "justify-center px-0" : "gap-3 px-3",
-        active ? "bg-white/[0.10] font-semibold text-white" : "text-rail-foreground/80 hover:bg-white/[0.06] hover:text-white",
+        active ? "bg-card font-semibold text-foreground shadow-elev1" : "text-rail-foreground hover:bg-foreground/[0.05] hover:text-foreground",
       )}
     >
-      {active && <motion.span layoutId="active-nav-bar" className={cn("absolute rounded-full bg-primary", compact ? "-left-2 top-2 h-5 w-[3px]" : "left-0 top-2 h-5 w-[3px]")} />}
-      <Icon className={cn("h-[17px] w-[17px] shrink-0", active && "text-white")} />
+      <Icon className={cn("h-[17px] w-[17px] shrink-0", active ? "text-primary" : "opacity-80")} />
       {!compact && <span className="truncate">{label}</span>}
     </button>
   );
@@ -44,27 +47,41 @@ function NavItem({ routeKey, active, compact, onNavigate }: { routeKey: RouteKey
 
 export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleCompact }: { activeRoute: RouteKey; onNavigate: (path: string) => void; compact?: boolean; onToggleCompact?: () => void }) {
   const { t, tx } = useI18n();
+  const [moreOpen, setMoreOpen] = useState(readMoreOpen);
+  const toggleMore = () => setMoreOpen((value) => {
+    try { window.localStorage.setItem(moreStorageKey, value ? "0" : "1"); } catch { /* preference only */ }
+    return !value;
+  });
   return (
-    <aside className={cn("surface-rail relative z-30 flex h-full shrink-0 flex-col border-r border-white/5 py-4 transition-[width] duration-200", compact ? "w-[4.25rem] items-center px-2" : "w-60 px-3")}>
+    <aside className={cn("surface-rail relative z-30 flex h-full shrink-0 flex-col border-r py-4 transition-[width] duration-200", compact ? "w-[4.25rem] items-center px-2" : "w-56 px-3")}>
       <div className={cn("flex items-center", compact ? "justify-center" : "gap-3 px-2")}>
-        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-white shadow-[0_8px_20px_-8px_hsl(var(--primary)/0.8)]">
-          <Activity className="h-[18px] w-[18px]" strokeWidth={2.4} />
+        <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[11px] bg-primary text-primary-foreground">
+          <Layers className="h-[18px] w-[18px]" strokeWidth={2.2} />
         </div>
         {!compact && <div className="min-w-0">
-          <p className="truncate text-sm font-semibold tracking-tight text-white">{t("app.brand")}</p>
-          <p className="truncate text-xs text-rail-foreground/60">{t("app.version")}</p>
+          <p className="truncate text-sm font-semibold tracking-tight text-foreground">{t("app.brand")}</p>
+          <p className="truncate text-xs text-rail-foreground">{t("app.version")}</p>
         </div>}
       </div>
 
-      <nav aria-label={t("app.workspace")} className={cn("mt-3 min-h-0 flex-1 overflow-y-auto", compact ? "w-full" : "")}>
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title} className={compact ? "mt-3 border-t border-white/10 pt-3 first:border-t-0" : "mt-4"}>
-            {!compact && <p className="px-3 pb-1.5 text-[11px] font-medium tracking-[0.14em] text-rail-foreground/50">{tx(group.title, group.en)}</p>}
-            <div className="space-y-0.5">
-              {group.keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={compact} onNavigate={onNavigate} />)}
+      <nav aria-label={t("app.workspace")} className={cn("mt-5 min-h-0 flex-1 overflow-y-auto", compact ? "w-full" : "")}>
+        {NAV_GROUPS.map((group) => {
+          const containsActive = group.keys.includes(activeRoute);
+          const open = !group.folded || moreOpen || containsActive;
+          return (
+            <div key={group.en || "main"} className={group.folded ? (compact ? "mt-3 border-t pt-3" : "mt-5") : ""}>
+              {group.folded && !compact && (
+                <button type="button" onClick={toggleMore} aria-expanded={open} className="mb-1 flex w-full items-center gap-1 px-3 text-[12px] text-rail-foreground transition-colors hover:text-foreground">
+                  {tx(group.title, group.en)}
+                  <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open ? "rotate-0" : "-rotate-90")} />
+                </button>
+              )}
+              {open && <div className="space-y-0.5">
+                {group.keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={compact} onNavigate={onNavigate} />)}
+              </div>}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
       {onToggleCompact && (
@@ -73,7 +90,7 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
           onClick={onToggleCompact}
           aria-label={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
           title={compact ? localize("展开导航", "Expand navigation") : localize("收起导航", "Collapse navigation")}
-          className={cn("mt-3 flex h-9 items-center rounded-lg text-[13px] text-rail-foreground/70 transition-colors hover:bg-white/[0.06] hover:text-white", compact ? "w-full justify-center" : "gap-3 px-3")}
+          className={cn("mt-3 flex h-9 items-center rounded-[10px] text-[13px] text-rail-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground", compact ? "w-full justify-center" : "gap-3 px-3")}
         >
           {compact ? <PanelLeftOpen className="h-[17px] w-[17px]" /> : <><PanelLeftClose className="h-[17px] w-[17px]" />{localize("收起导航", "Collapse navigation")}</>}
         </button>
@@ -84,9 +101,9 @@ export function Sidebar({ activeRoute, onNavigate, compact = false, onToggleComp
 
 export function MobileSidebar({ activeRoute, onNavigate, onClose }: { activeRoute: RouteKey; onNavigate: (path: string) => void; onClose: () => void }) {
   const { t } = useI18n();
-  const keys = NAV_GROUPS.flatMap((group) => group.keys).filter((key) => (PRIMARY_NAV_KEYS as readonly RouteKey[]).includes(key) || routeByKey.has(key));
+  const keys = NAV_GROUPS.flatMap((group) => group.keys).filter((key) => routeByKey.has(key));
   return <div className="surface-rail flex h-full flex-col overflow-y-auto px-4 py-5">
-    <div className="flex items-center gap-3 px-2"><div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-white"><Activity className="h-5 w-5" /></div><div><p className="text-sm font-semibold text-white">{t("app.brand")}</p><p className="text-xs text-rail-foreground/70">{t("app.version")}</p></div></div>
+    <div className="flex items-center gap-3 px-2"><div className="grid h-10 w-10 place-items-center rounded-xl bg-primary text-primary-foreground"><Layers className="h-5 w-5" /></div><div><p className="text-sm font-semibold text-foreground">{t("app.brand")}</p><p className="text-xs text-rail-foreground">{t("app.version")}</p></div></div>
     <nav aria-label={t("app.workspace")} className="mt-6 space-y-1">{keys.map((key) => <NavItem key={key} routeKey={key} active={activeRoute === key} compact={false} onNavigate={(path) => { onNavigate(path); onClose(); }} />)}</nav>
   </div>;
 }
