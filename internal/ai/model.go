@@ -53,8 +53,12 @@ type ChatRequest struct {
 	HostID         string        `json:"hostId"`
 	ContextType    string        `json:"contextType"`
 	Reasoning      bool          `json:"reasoning"`
-	UserID         string        `json:"-"`
-	UserRole       string        `json:"-"`
+	// Mode is "fast", "standard" or "deep"; empty falls back to Reasoning.
+	Mode string `json:"mode,omitempty"`
+	// Memory turns long-term memory on (nil or true) or off for this turn.
+	Memory   *bool  `json:"memory,omitempty"`
+	UserID   string `json:"-"`
+	UserRole string `json:"-"`
 }
 
 var (

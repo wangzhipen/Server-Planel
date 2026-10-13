@@ -4,7 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Bell,
-  Bot,
+  Sparkles,
   Boxes,
   CheckSquare,
   ClipboardCheck,
@@ -264,7 +264,7 @@ export const APP_ROUTES: AppRoute[] = [
     labelKey: "nav.ai.label",
     descriptionKey: "nav.ai.description",
     path: "/ai",
-    icon: Bot,
+    icon: Sparkles,
     navHidden: true,
   },
   {

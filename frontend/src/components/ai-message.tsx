@@ -574,10 +574,13 @@ export function AIMessageContent({
   content,
   tool,
   onConfirm,
+  bare = false,
 }: {
   content: string;
   tool?: ToolResult;
   onConfirm?: (token: string, tool: string, risk?: string, hostId?: string) => void;
+  /** Hide the copy/download toolbar (the chat page has its own actions). */
+  bare?: boolean;
 }) {
   const { t } = useI18n();
   const [showRaw, setShowRaw] = useState(false);
@@ -602,7 +605,7 @@ export function AIMessageContent({
   if (tool) return <ToolResultCard value={tool} onConfirm={onConfirm} />;
   return (
     <div className="ai-markdown max-w-5xl">
-      <div className="mb-2 flex flex-wrap justify-end gap-1 border-b pb-2">
+      {!bare && <div className="mb-2 flex flex-wrap justify-end gap-1 border-b pb-2">
         <Button
           type="button"
           size="sm"
@@ -636,7 +639,7 @@ export function AIMessageContent({
             {showRaw ? t("ai.structuredView") : t("ai.rawView")}
           </Button>
         )}
-      </div>
+      </div>}
       {showRaw || !structured ? (
         <div>
           {parseMarkdownBlocks(content).map((block, index) => {

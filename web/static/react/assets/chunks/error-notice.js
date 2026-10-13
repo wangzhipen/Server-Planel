@@ -1,4 +1,4 @@
-import{c,u as i,b1 as d,j as e,C as n,q as l,B as o,R as x}from"../index.js";/**
+import{c,u as i,b5 as d,j as e,C as n,q as l,B as o,R as x}from"../index.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Bot, Maximize2, Minus } from "lucide-react";
+import { Maximize2, Minus, Sparkles } from "lucide-react";
 import { localize } from "@/i18n";
 import type { RouteKey } from "@/app/routes";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
@@ -21,8 +21,8 @@ function writeStored(value: Stored) {
   try { window.localStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* position memory is optional */ }
 }
 function windowSize() {
-  const width = Math.min(420, window.innerWidth - MARGIN * 2);
-  const height = Math.min(640, window.innerHeight - MARGIN * 2);
+  const width = Math.min(460, window.innerWidth - MARGIN * 2);
+  const height = Math.min(680, window.innerHeight - MARGIN * 2);
   return { width, height };
 }
 function clamp(point: Point, width: number, height: number): Point {
@@ -158,7 +158,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       style={{ width: LAUNCHER, height: LAUNCHER, visibility: hidden ? "hidden" : "visible" }}
       className={`fixed left-0 top-0 z-[60] grid touch-none select-none place-items-center rounded-full bg-primary text-primary-foreground shadow-elev3 ring-4 ring-primary/15 will-change-transform hover:brightness-110 active:scale-95 ${open ? "opacity-80" : ""}`}
     >
-      <Bot className="h-6 w-6" />
+      <Sparkles className="h-6 w-6" />
     </button>
     <div
       ref={windowRef}
@@ -170,8 +170,8 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       className="fixed left-0 top-0 z-[61] flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-elev3 will-change-transform"
     >
       <div onPointerDown={windowDrag.start} className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-border/70 bg-muted/50 px-3 active:cursor-grabbing">
-        <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Bot className="h-3.5 w-3.5" /></span>
-        <span className="text-sm font-semibold">{localize("AI 运维助手", "AI operations assistant")}</span>
+        <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Sparkles className="h-3.5 w-3.5" /></span>
+        <span className="text-sm font-semibold">{localize("AI 助手", "AI assistant")}</span>
         <span className="text-[11px] text-muted-foreground">{localize("拖动标题栏移动", "drag the title bar")}</span>
         <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></button>
         <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onOpenChange(false)} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("收起", "Minimize")} aria-label={localize("收起", "Minimize")}><Minus className="h-4 w-4" /></button>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Bell, Languages, ListTodo, Menu, Moon, Search, Sun } from "lucide-react";
+import { Bell, Languages, ListTodo, LogOut, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
+import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { v8Api } from "@/api/v8";
 import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -104,13 +105,6 @@ export function Header({
     window.addEventListener("keydown", openSearch);
     return () => window.removeEventListener("keydown", openSearch);
   }, [onNavigate]);
-  useEffect(() => {
-    if (!userMenuOpen) return;
-    const close = (event: KeyboardEvent) =>
-      event.key === "Escape" && setUserMenuOpen(false);
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [userMenuOpen]);
   const currentUser = session.data?.user || {};
   const username = String(
     currentUser.username || currentUser.name || t("header.currentSession"),
@@ -183,62 +177,45 @@ export function Header({
             <Sun className="h-4 w-4" />
           )}
         </Button>
-        <div className="relative ml-1 shrink-0">
-          <button
-            type="button"
-            aria-label={t("header.userMenu")}
-            aria-expanded={userMenuOpen}
-            onClick={() => setUserMenuOpen((value) => !value)}
-            className="grid h-9 w-9 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+        <div className="ml-1 shrink-0">
+          <Popover
+            open={userMenuOpen}
+            onOpenChange={setUserMenuOpen}
+            className="w-64"
+            trigger={
+              <button
+                type="button"
+                aria-label={t("header.userMenu")}
+                aria-expanded={userMenuOpen}
+                onClick={() => setUserMenuOpen((value) => !value)}
+                className="grid h-9 w-9 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                {initials(username)}
+              </button>
+            }
           >
-            {initials(username)}
-          </button>
-          {userMenuOpen && (
-            <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-border/80 bg-card p-2 shadow-elev3">
-              <div className="mb-1 flex items-center gap-3 rounded-xl bg-muted/60 p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{initials(username)}</span><div className="min-w-0">
-                <p className="text-sm font-medium">{username}</p>
-                <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {t("header.role")}: {role}
-                </p>
-              </div></div>
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  className="min-h-10 w-full rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                  onClick={() => {
-                    setUserMenuOpen(false);
-                    onNavigate("/settings/account");
-                  }}
-                >
-                  {t("header.personalSettings")}
-                </button>
-                <button
-                  type="button"
-                  className="min-h-10 w-full rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                  onClick={toggleTheme}
-                >
-                  {theme === "light"
-                    ? t("header.switchToDark")
-                    : t("header.switchToLight")}
-                </button>
-                <button
-                  type="button"
-                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
-                  aria-label={t("header.language")}
-                  onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
-                >
-                  <Languages className="h-4 w-4" />
-                  {language === "zh-CN" ? "English" : "中文"}
-                </button>
-                <a
-                  className="flex min-h-10 items-center rounded-lg px-3 text-sm text-destructive hover:bg-destructive/10"
-                  href="/logout"
-                >
-                  {t("header.logout")}
-                </a>
+            <div className="flex items-center gap-3 px-2.5 pb-2.5 pt-2">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{initials(username)}</span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{username}</p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">{role}</p>
               </div>
             </div>
-          )}
+            <MenuSeparator />
+            <MenuItem icon={<UserRound />} onSelect={() => { setUserMenuOpen(false); onNavigate("/settings/account"); }}>
+              {t("header.personalSettings")}
+            </MenuItem>
+            <MenuItem icon={theme === "light" ? <Moon /> : <Sun />} onSelect={toggleTheme}>
+              {theme === "light" ? t("header.switchToDark") : t("header.switchToLight")}
+            </MenuItem>
+            <MenuItem icon={<Languages />} onSelect={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")} hint={language === "zh-CN" ? "EN" : "ZH"}>
+              {language === "zh-CN" ? "English" : "中文"}
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem icon={<LogOut />} href="/logout" destructive>
+              {t("header.logout")}
+            </MenuItem>
+          </Popover>
         </div>
       </div>
     </header>

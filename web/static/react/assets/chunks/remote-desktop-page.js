@@ -1,4 +1,4 @@
-import{c as Nt,av as fa,u as _a,a as xa,k as pa,l as Li,v as wt,r as R,aU as Ri,j as p,Q as Qi,B as _e,L as Vt,C as ga,q as ma,R as Ni,at as ba,aV as wa,aW as va,s as Bi}from"../index.js";import{C as ya}from"./clipboard-paste.js";import{S as ka}from"./square.js";import{C as Sa}from"./copy.js";import{D as Ca}from"./download.js";/**
+import{c as Nt,au as fa,u as _a,a as xa,k as pa,l as Li,v as wt,r as R,aY as Ri,j as p,Q as Qi,B as _e,L as Vt,C as ga,q as ma,R as Ni,as as ba,aZ as wa,a_ as va,s as Bi}from"../index.js";import{C as ya}from"./clipboard-paste.js";import{S as ka}from"./square.js";import{C as Sa}from"./copy.js";import{D as Ca}from"./download.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.

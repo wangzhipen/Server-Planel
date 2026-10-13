@@ -61,6 +61,21 @@ func validatedProviderToolCalls(payload map[string]any) (string, []providerToolC
 // decodeProviderTools preserves structured calls for gateways that stream even
 // when stream=false. An incomplete stream cannot authorize execution.
 func decodeProviderTools(reader io.Reader, contentType string, onContent ...func(string)) (map[string]any, error) {
+	var content func(string)
+	if len(onContent) > 0 {
+		content = func(text string) {
+			for _, callback := range onContent {
+				callback(text)
+			}
+		}
+	}
+	return decodeProviderToolsStream(reader, contentType, content, nil)
+}
+
+// decodeProviderToolsStream is decodeProviderTools with separate callbacks for
+// answer text and for the model's reasoning (reasoning_content / reasoning).
+// Either callback may be nil.
+func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, onReasoning func(string)) (map[string]any, error) {
 	if !strings.Contains(strings.ToLower(contentType), "text/event-stream") {
 		data, err := io.ReadAll(io.LimitReader(reader, maxProviderBody+1))
 		if err != nil {
@@ -111,12 +126,13 @@ func decodeProviderTools(reader io.Reader, contentType string, onContent ...func
 				finishReason = finish
 			}
 			delta, _ := choice["delta"].(map[string]any)
+			if thought := firstText(delta["reasoning_content"], delta["reasoning"]); thought != "" && onReasoning != nil {
+				onReasoning(thought)
+			}
 			text := textValue(delta["content"])
 			content.WriteString(text)
-			if text != "" {
-				for _, callback := range onContent {
-					callback(text)
-				}
+			if text != "" && onContent != nil {
+				onContent(text)
 			}
 			calls, _ := delta["tool_calls"].([]any)
 			for _, rawCall := range calls {

@@ -373,3 +373,36 @@ kbd {
 .workbench-page p.text-2xl.tracking-tight + p {
   display: none;
 }
+
+/* AI chat: a caret after the text that is still streaming, and a soft
+   shimmer on the "waiting for the model" line. */
+.ai-streaming .ai-markdown > div > p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 2px;
+  background: hsl(var(--primary));
+  animation: ai-caret 1s steps(2, start) infinite;
+}
+@keyframes ai-caret {
+  to { visibility: hidden; }
+}
+.ai-shimmer {
+  background: linear-gradient(90deg, hsl(var(--muted-foreground)) 0%, hsl(var(--foreground)) 50%, hsl(var(--muted-foreground)) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ai-shimmer 1.8s linear infinite;
+}
+@keyframes ai-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-streaming .ai-markdown > div > p:last-child::after, .ai-shimmer { animation: none; }
+  .ai-shimmer { color: hsl(var(--muted-foreground)); }
+}

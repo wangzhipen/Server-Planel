@@ -627,7 +627,13 @@ func (h *AIHandler) ProviderModels(c *gin.Context) {
 		writeAIServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "models": models})
+	// Traits tell the chat UI which modes (fast / standard / deep thinking)
+	// each model really supports.
+	traits := make(map[string]core.ModelTraits, len(models))
+	for _, model := range models {
+		traits[model] = core.TraitsForModel(model)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "models": models, "traits": traits})
 }
 
 func (h *AIHandler) CreateMemory(c *gin.Context) {

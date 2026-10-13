@@ -212,6 +212,8 @@ schema:
       hostId: string?
       contextType: string
       reasoning: boolean
+      mode: string?
+      memory: boolean?
   V8AIDiagnosticRequest:
     fields:
       kind: string
@@ -261,6 +263,7 @@ schema:
     fields:
       success: boolean
       models: string[]
+      traits: object?
   V8AIMemoryInput:
     fields:
       key: string?

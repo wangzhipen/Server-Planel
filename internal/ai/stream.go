@@ -165,6 +165,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
 		return ErrInvalid
 	}
+	input.Mode = NormalizeMode(input.Mode, input.Reasoning)
+	input.Reasoning = input.Mode == ModeDeep
+	useMemory := input.Memory == nil || *input.Memory
 	lastUserMessage := input.Messages[len(input.Messages)-1]
 	if lastUserMessage.Role != "user" {
 		return ErrInvalid
@@ -260,7 +263,10 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if useMCP {
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
 	}
-	builder := AIContextBuilder{Memory: s.memory, Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
+	builder := AIContextBuilder{Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
+	if useMemory {
+		builder.Memory = s.memory
+	}
 	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: input.Messages, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
 		return buildErr
@@ -289,7 +295,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	// Explicit memory is best-effort and policy-checked. A rejected secret or a
 	// storage outage must never turn an otherwise valid chat into a failure.
-	if !reusedUserTurn {
+	if !reusedUserTurn && useMemory {
 		if _, rememberErr := s.RememberExplicit(context.WithoutCancel(ctx), userID, input.HostID, lastUserMessage.Content); rememberErr != nil && !errors.Is(rememberErr, ErrMemoryNotExplicit) && s.cfg.Trace != nil {
 			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
 		}
@@ -451,7 +457,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return err
 	}
 	payload := map[string]any{"model": model, "stream": true, "messages": messages}
-	applySamplingPayload(payload, model)
+	applyModePayload(payload, model, input.Mode)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return redact(err)
@@ -496,7 +502,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	var streamErr error
 	if strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/event-stream") {
-		streamErr = consumeSSEWithCallback(bodyReader, output, &assistant, onFirstToken)
+		streamErr = consumeSSEStream(bodyReader, output, &assistant, onFirstToken, func() { _ = s.emitStatus(ctx, output, started, "reasoning") })
 	} else {
 		streamErr = consumeJSONWithCallback(bodyReader, output, &assistant, onFirstToken)
 	}
@@ -562,6 +568,17 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		streamed.WriteString(text)
 		streamErr = writeEvent(output, streamEvent{Type: "delta", Content: text})
 	}
+	thinkingStarted := false
+	think := func(text string) {
+		if text == "" || streamErr != nil {
+			return
+		}
+		if !thinkingStarted {
+			thinkingStarted = true
+			_ = s.emitStatus(ctx, output, started, "reasoning")
+		}
+		streamErr = writeEvent(output, streamEvent{Type: "reasoning", Reasoning: text})
+	}
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
@@ -570,7 +587,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			emit("\n\n")
 		}
 		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
-		applySamplingPayload(payload, model)
+		applyModePayload(payload, model, input.Mode)
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
 			return marshalErr
@@ -609,8 +626,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
-		decoded, decodeErr := decodeProviderTools(bodyReader, response.Header.Get("Content-Type"), func(text string) { emit(filter.Write(text)) })
+		decoded, decodeErr := decodeProviderToolsStream(bodyReader, response.Header.Get("Content-Type"), func(text string) {
+			emit(filter.Write(text))
+			think(filter.TakeHidden())
+		}, think)
 		emit(filter.Flush())
+		think(filter.TakeHidden())
 		response.Body.Close()
 		if streamErr != nil {
 			return streamErr
@@ -794,7 +815,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
-		applySamplingPayload(payload, model)
+		applyModePayload(payload, model, input.Mode)
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}
@@ -1147,6 +1168,26 @@ func consumeSSE(reader io.Reader, output io.Writer, assistant *strings.Builder) 
 }
 
 func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strings.Builder, onContent func()) error {
+	return consumeSSEStream(reader, output, assistant, onContent, nil)
+}
+
+// consumeSSEStream forwards answer text as "delta" events and the model's
+// reasoning (reasoning_content, or <think> blocks) as "reasoning" events.
+// onReasoning runs once, when the first reasoning text arrives.
+func consumeSSEStream(reader io.Reader, output io.Writer, assistant *strings.Builder, onContent, onReasoning func()) error {
+	reasoningSeen := false
+	thought := func(text string) error {
+		if text == "" {
+			return nil
+		}
+		if !reasoningSeen {
+			reasoningSeen = true
+			if onReasoning != nil {
+				onReasoning()
+			}
+		}
+		return writeEvent(output, streamEvent{Type: "reasoning", Reasoning: text})
+	}
 	scanner := bufio.NewScanner(io.LimitReader(reader, maxProviderBody))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	filter := reasoningFilter{}
@@ -1168,8 +1209,11 @@ func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strin
 		if json.Unmarshal([]byte(value), &payload) != nil {
 			continue
 		}
-		content, _ := providerDelta(payload)
+		content, reasoning := providerDelta(payload)
 		content = filter.Write(content)
+		if err := thought(reasoning + filter.TakeHidden()); err != nil {
+			return err
+		}
 		if content == "" {
 			continue
 		}
@@ -1185,7 +1229,11 @@ func consumeSSEWithCallback(reader io.Reader, output io.Writer, assistant *strin
 	// Flush buffered text before reporting a truncated stream. The reasoning
 	// filter intentionally holds a short suffix to detect hidden-thought tags;
 	// without this flush the final characters of a partial answer disappear.
-	if tail := filter.Flush(); tail != "" {
+	tail := filter.Flush()
+	if err := thought(filter.TakeHidden()); err != nil {
+		return err
+	}
+	if tail != "" {
 		if onContent != nil {
 			onContent()
 		}
@@ -1235,6 +1283,14 @@ func consumeJSONWithCallback(reader io.Reader, output io.Writer, assistant *stri
 type reasoningFilter struct {
 	pending string
 	blocked string
+	hidden  string
+}
+
+// TakeHidden returns the reasoning text removed since the last call.
+func (f *reasoningFilter) TakeHidden() string {
+	value := f.hidden
+	f.hidden = ""
+	return value
 }
 
 func (f *reasoningFilter) Write(value string) string {
@@ -1250,10 +1306,13 @@ func (f *reasoningFilter) Write(value string) string {
 			if index < 0 {
 				keep := len(closeTag) - 1
 				if len(f.pending) > keep {
-					f.pending = f.pending[streamRuneBoundary(f.pending, len(f.pending)-keep):]
+					boundary := streamRuneBoundary(f.pending, len(f.pending)-keep)
+					f.hidden += f.pending[:boundary]
+					f.pending = f.pending[boundary:]
 				}
 				return visible.String()
 			}
+			f.hidden += f.pending[:index]
 			f.pending = f.pending[index+len(closeTag):]
 			f.blocked = ""
 			continue
@@ -1293,6 +1352,7 @@ func asciiLower(value string) string {
 
 func (f *reasoningFilter) Flush() string {
 	if f.blocked != "" {
+		f.hidden += f.pending
 		f.pending = ""
 		return ""
 	}

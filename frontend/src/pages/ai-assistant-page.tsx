@@ -1,33 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
-  Bot,
+  ArrowDown,
+  ArrowUp,
   Brain,
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Globe2,
-  History,
   Loader2,
   MessageSquarePlus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
-  Send,
   Server,
   ShieldAlert,
   Sparkles,
   Square,
   Trash2,
-  UserRound,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { providerID, providerIsEnabled, providerModel, selectAIProvider, v8Api, type V8AIChatRequest } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MenuLabel, MenuSeparator, Popover } from "@/components/ui/popover";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { AIMessageContent } from "@/components/ai-message";
@@ -35,6 +39,8 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { readSSEStream } from "@/lib/sse";
 import { formatTimestamp } from "@/lib/formatters";
+import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
+import { cn } from "@/lib/utils";
 import { appPath, hostIdFromPath, type RouteKey } from "@/app/routes";
 
 type Role = "user" | "assistant" | "tool" | "note";
@@ -55,6 +61,14 @@ interface ChatItem {
   pending?: boolean;
   status?: string;
   tool?: ToolCall;
+  reasoning?: string;
+  startedAt?: number;
+  firstTokenAt?: number;
+  reasoningAt?: number;
+  reasoningEndAt?: number;
+  finishedAt?: number;
+  model?: string;
+  failed?: boolean;
 }
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -88,29 +102,35 @@ export function toolLabel(name: string, tx: Tx) {
 
 function statusLabel(status: string, tx: Tx) {
   const labels: Record<string, [string, string]> = {
-    accepted: ["已接收", "Accepted"],
+    accepted: ["已发送", "Sent"],
     context_prepare: ["准备上下文", "Preparing context"],
     memory_loading: ["读取记忆", "Loading memory"],
-    provider_resolving: ["连接模型", "Resolving model"],
+    provider_resolving: ["选择模型", "Selecting the model"],
     collecting_context: ["收集面板数据", "Collecting panel data"],
     context_ready: ["上下文就绪", "Context ready"],
     capability_check: ["检查能力", "Checking capabilities"],
-    tools_running: ["分析中", "Analyzing"],
-    provider_request: ["等待模型", "Waiting for the model"],
-    provider_connect: ["等待模型", "Waiting for the model"],
-    provider_first_byte: ["模型思考中", "Model is thinking"],
-    first_delta: ["生成回答", "Writing"],
+    tools_running: ["准备工具", "Preparing tools"],
+    provider_request: ["请求模型", "Calling the model"],
+    provider_connect: ["等待模型响应", "Waiting for the model"],
+    provider_first_byte: ["模型已响应，等待首字", "Model connected, waiting for the first token"],
+    reasoning: ["深度思考中", "Thinking"],
+    first_delta: ["正在回答", "Writing"],
     tool_running: ["调用工具", "Using tools"],
     tool_plan: ["调用工具", "Using tools"],
-    tool_execute: ["执行工具", "Running tool"],
+    tool_execute: ["执行工具", "Running a tool"],
     verify: ["校验结果", "Verifying"],
-    generating: ["生成回答", "Writing"],
+    generating: ["正在回答", "Writing"],
   };
   const label = labels[status];
   return label ? tx(label[0], label[1]) : tx("处理中", "Working");
 }
 
-/** Rebuilds the visible transcript from persisted conversation rows. */
+// Follow-up turns sent after the user confirms an action start with this
+// marker so the transcript can show them as a compact note.
+const autoNotePrefix = "[操作结果] ";
+
+/** Rebuilds the visible transcript from persisted conversation rows. A turn
+ * that was regenerated is stored twice; only the latest answer is kept. */
 export function transcriptFromMessages(rows: Array<Record<string, unknown>>): ChatItem[] {
   const items: ChatItem[] = [];
   for (const row of rows) {
@@ -125,8 +145,13 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       }
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
       items.push({ key: nextKey(), role: "note", content: content.slice(autoNotePrefix.length).split("\n", 1)[0] });
-    } else if (role === "user" || role === "assistant") {
-      items.push({ key: nextKey(), role, content });
+    } else if (role === "user") {
+      let last = items.length - 1;
+      while (last >= 0 && (items[last].role === "assistant" || items[last].role === "tool")) last -= 1;
+      if (last >= 0 && last < items.length - 1 && items[last].role === "user" && items[last].content === content) items.splice(last);
+      items.push({ key: nextKey(), role: "user", content });
+    } else if (role === "assistant") {
+      items.push({ key: nextKey(), role: "assistant", content, model: typeof row.model === "string" ? row.model : undefined });
     }
   }
   return items;
@@ -135,14 +160,10 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
 /** The model-facing history: only finished user/assistant turns, bounded. */
 export function historyForModel(items: ChatItem[], limit = 30) {
   return items
-    .filter((item) => (item.role === "user" || item.role === "assistant" || item.role === "note") && !item.pending && item.content.trim())
+    .filter((item) => (item.role === "user" || item.role === "assistant" || item.role === "note") && !item.pending && !item.failed && item.content.trim())
     .map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: item.role === "note" ? item.content : item.content.slice(0, 7000) }))
     .slice(-limit);
 }
-
-// Follow-up turns sent after the user confirms an action start with this
-// marker so the transcript can show them as a compact note.
-const autoNotePrefix = "[操作结果] ";
 
 function resultText(value: unknown): string {
   const data = record(value);
@@ -160,6 +181,45 @@ function resultText(value: unknown): string {
   }
 }
 
+/* ---------- preferences ---------- */
+
+interface Prefs {
+  providerId?: string;
+  model?: string;
+  mode?: ChatMode;
+  memory?: boolean;
+  sidebar?: boolean;
+}
+const prefsKey = "server-panel-ai-prefs-v1";
+function readPrefs(): Prefs {
+  try {
+    return JSON.parse(window.localStorage.getItem(prefsKey) || "{}") as Prefs;
+  } catch {
+    return {};
+  }
+}
+function writePrefs(patch: Prefs) {
+  try {
+    window.localStorage.setItem(prefsKey, JSON.stringify({ ...readPrefs(), ...patch }));
+  } catch {
+    /* preferences only */
+  }
+}
+
+/** Re-renders every `interval` ms while active (for live timers). */
+function useNow(active: boolean, interval = 100) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), interval);
+    return () => window.clearInterval(timer);
+  }, [active, interval]);
+  return now;
+}
+
+/* ---------- message parts ---------- */
+
 function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; busy: boolean }) {
   const [open, setOpen] = useState(false);
   const data = record(tool.result);
@@ -171,9 +231,9 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
   const text = pending ? "" : resultText(tool.result);
   const hostLabel = hostName(String(data.hostId || tool.host || ""));
   return (
-    <div className={`rounded-xl border text-xs ${pending ? "border-amber-400/60 bg-amber-50/60 dark:bg-amber-500/10" : failed ? "border-destructive/40 bg-destructive/5" : "bg-muted/30"}`}>
+    <div className={cn("rounded-xl border text-xs", pending ? "border-warning/50 bg-warning/5" : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
+        {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
         {hostLabel && <span className="truncate text-muted-foreground">· {hostLabel}</span>}
         {command && !pending && <code className="truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]">{command}</code>}
@@ -184,7 +244,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
         </span>
       </button>
       {pending && (
-        <div className="space-y-2 border-t border-amber-400/40 px-3 py-2.5">
+        <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5">{summary || tool.toolName}</pre>
           <p className="text-muted-foreground">{tx("该操作会修改主机，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes the host. It runs only after you approve, and the result is sent back to the assistant.")}</p>
           <div className="flex gap-2">
@@ -193,12 +253,228 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
           </div>
         </div>
       )}
-      {open && !pending && (
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>
+      {open && !pending && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
+    </div>
+  );
+}
+
+/** The model's reasoning: open while it streams, folded once the answer starts. */
+function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number }) {
+  const active = Boolean(item.pending && item.reasoning && !item.content);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const expanded = open ?? active;
+  const start = item.reasoningAt || item.startedAt || now;
+  const end = item.reasoningEndAt || item.firstTokenAt || item.finishedAt || now;
+  const seconds = formatElapsed(Math.max(0, (active ? now : end) - start));
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (active && bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+  }, [active, item.reasoning]);
+  if (!item.reasoning) return null;
+  return (
+    <div className="mb-3 rounded-xl border border-border/70 bg-muted/30">
+      <button type="button" onClick={() => setOpen(!expanded)} aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground">
+        <Brain className={cn("h-3.5 w-3.5", active ? "animate-pulse text-primary" : "")} />
+        <span className="font-medium">{active ? tx("思考中… {time}", "Thinking… {time}", { time: seconds }) : tx("已深度思考 {time}", "Thought for {time}", { time: seconds })}</span>
+        <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", expanded ? "" : "-rotate-90")} />
+      </button>
+      {expanded && (
+        <div ref={bodyRef} className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words border-t border-border/60 px-3 py-2.5 text-xs leading-6 text-muted-foreground">
+          {item.reasoning}
+        </div>
       )}
     </div>
   );
 }
+
+/** What is happening before the first token arrives, with a live timer. */
+function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number }) {
+  const waited = now - (item.startedAt || now);
+  const level = waitLevel(waited);
+  return (
+    <div className="space-y-1.5" aria-live="polite">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="relative flex h-2.5 w-2.5">
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60" />
+          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+        </span>
+        <span className="ai-shimmer font-medium">{statusLabel(item.status || "accepted", tx)}</span>
+        <span className="num text-xs tabular-nums">{formatElapsed(waited)}</span>
+      </div>
+      {level !== "normal" && (
+        <p className={cn("text-xs", level === "stalled" ? "text-warning" : "text-muted-foreground")}>
+          {level === "slow"
+            ? tx("模型首字响应较慢，仍在等待，请稍候…", "The model is slow to produce its first token; still waiting…")
+            : tx("已等待较久。可以继续等待，或点击「停止」后切换到「快速」模式或更快的模型。", "This is taking a while. Keep waiting, or stop and switch to Fast mode or a faster model.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AssistantMessage({ item, tx, now, last, busy, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; onCopy: (text: string) => void; onRegenerate: () => void }) {
+  const waiting = item.pending && !item.content && !item.reasoning;
+  const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
+  const total = item.finishedAt && item.startedAt ? item.finishedAt - item.startedAt : undefined;
+  return (
+    <div className="group flex gap-3">
+      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Sparkles className="h-3.5 w-3.5" /></span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <ThinkingBlock item={item} tx={tx} now={now} />
+        {waiting ? (
+          <WaitingLine item={item} tx={tx} now={now} />
+        ) : item.content ? (
+          <div className={cn("text-[15px] leading-7", item.pending ? "ai-streaming" : "")}>
+            <AIMessageContent content={item.content} bare />
+          </div>
+        ) : item.pending ? (
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />{statusLabel(item.status || "reasoning", tx)}</p>
+        ) : null}
+        {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning"].includes(item.status) && (
+          <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
+        )}
+        {!item.pending && item.content && (
+          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
+            <button type="button" onClick={() => onCopy(item.content)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>
+            {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
+            {(firstToken !== undefined || total !== undefined || item.model) && (
+              <span className="ml-1 truncate">
+                {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : ""].filter(Boolean).join(" · ")}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- controls ---------- */
+
+const modeOptions: Array<{ mode: ChatMode; icon: ReactNode; zh: string; en: string; hint: [string, string] }> = [
+  { mode: "fast", icon: <Zap className="h-3.5 w-3.5" />, zh: "快速", en: "Fast", hint: ["关闭深度思考，回答更快更简短", "No extended thinking; quicker, shorter answers"] },
+  { mode: "standard", icon: <Sparkles className="h-3.5 w-3.5" />, zh: "标准", en: "Standard", hint: ["平衡速度与质量", "Balanced speed and quality"] },
+  { mode: "deep", icon: <Brain className="h-3.5 w-3.5" />, zh: "深度思考", en: "Deep thinking", hint: ["先推理再回答，适合排查复杂问题", "Reasons before answering; for hard problems"] },
+];
+
+function thinkingNote(traits: ModelTraits, tx: Tx) {
+  switch (traits.thinking) {
+    case "always":
+      return tx("此模型总是先思考，不支持快速模式", "This model always reasons; Fast mode is unavailable");
+    case "toggle":
+      return tx("此模型支持开关思考，深度思考时会显示思考过程", "This model can switch reasoning on; Deep thinking shows its thoughts");
+    case "effort":
+      return tx("此模型按推理强度工作：快速=低、标准=中、深度=高", "This model uses reasoning effort: fast=low, standard=medium, deep=high");
+    default:
+      return tx("此模型没有原生思考能力，深度思考通过更严格的分析提示实现", "No native reasoning; Deep thinking uses a stricter analysis prompt");
+  }
+}
+
+function ModeSwitch({ mode, traits, onChange, tx, compact }: { mode: ChatMode; traits: ModelTraits; onChange: (mode: ChatMode) => void; tx: Tx; compact?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label={tx("回答模式", "Answer mode")} className="flex items-center rounded-lg bg-muted/70 p-0.5">
+      {modeOptions.map((option) => {
+        const available = traits.modes.includes(option.mode);
+        const active = mode === option.mode;
+        return (
+          <button
+            key={option.mode}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={!available}
+            onClick={() => onChange(option.mode)}
+            title={available ? tx(option.hint[0], option.hint[1]) : thinkingNote(traits, tx)}
+            className={cn("inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-35", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}
+          >
+            {option.icon}
+            {(!compact || active) && <span>{tx(option.zh, option.en)}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function traitLabel(traits: ModelTraits, tx: Tx) {
+  return traits.thinking === "always" ? tx("推理", "Reasoning") : traits.thinking === "toggle" ? tx("可思考", "Thinking") : traits.thinking === "effort" ? tx("推理强度", "Effort") : "";
+}
+
+function ModelPicker({ providers, providerId, model, models, traits, loading, onPick, onRefresh, tx, disabled }: {
+  providers: Array<Record<string, unknown>>;
+  providerId: string;
+  model: string;
+  models: string[];
+  traits: Record<string, unknown> | undefined;
+  loading: boolean;
+  onPick: (providerId: string, model: string) => void;
+  onRefresh: () => void;
+  tx: Tx;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const visible = models.filter((value) => !needle || value.toLowerCase().includes(needle));
+  const current = providers.find((item) => providerID(item) === providerId);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      side="top"
+      align="start"
+      className="w-80"
+      trigger={
+        <button type="button" disabled={disabled} onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex h-8 max-w-[14rem] items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="truncate">{model || tx("选择模型", "Choose a model")}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      }
+    >
+      {providers.length > 1 && (
+        <>
+          <MenuLabel>{tx("AI 接入", "Provider")}</MenuLabel>
+          <div className="flex flex-wrap gap-1 px-1.5 pb-1.5">
+            {providers.map((item) => {
+              const id = providerID(item);
+              return (
+                <button key={id} type="button" disabled={!providerIsEnabled(item)} onClick={() => onPick(id, "")} className={cn("rounded-md border px-2 py-1 text-xs disabled:opacity-40", id === providerId ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground")}>
+                  {String(item.name || id)}
+                </button>
+              );
+            })}
+          </div>
+          <MenuSeparator />
+        </>
+      )}
+      <div className="flex items-center gap-1 px-1.5 pb-1.5 pt-1">
+        <label className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索 {name} 的模型", "Search {name} models", { name: String(current?.name || "") })} className="h-8 w-full rounded-md border bg-background pl-7 pr-2 text-xs" />
+        </label>
+        <button type="button" onClick={onRefresh} title={tx("刷新模型列表", "Refresh models")} aria-label={tx("刷新模型列表", "Refresh models")} className="grid h-8 w-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+      <div className="max-h-72 overflow-y-auto">
+        {!visible.length && <p className="px-2.5 py-3 text-xs text-muted-foreground">{loading ? tx("正在读取模型列表…", "Loading models…") : tx("没有匹配的模型", "No matching models")}</p>}
+        {visible.map((value) => {
+          const label = traitLabel(traitsFor(value, traits), tx);
+          return (
+            <button key={value} type="button" role="menuitem" onClick={() => { onPick(providerId, value); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", value === model ? "bg-primary/10" : "hover:bg-muted")}>
+              <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{value}</span>
+              {label && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{label}</span>}
+              {value === model && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+            </button>
+          );
+        })}
+      </div>
+    </Popover>
+  );
+}
+
+/* ---------- page ---------- */
 
 export interface AIAssistantPageProps {
   mode?: "page" | "docked";
@@ -212,6 +488,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const docked = mode === "docked";
+  const prefs = useMemo(readPrefs, []);
   const sourceHost = initialSource ? hostIdFromPath(initialSource) || initialSource.match(/\/hosts\/([^/?]+)/)?.[1] || "" : "";
   const providers = useV8Query("ai-providers", (signal) => v8Api.listAIProviders({ signal }), [], { passSignal: true });
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true });
@@ -222,59 +499,121 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const items = [...(providers.data?.providers || []), ...(providers.data?.managed || [])] as Array<Record<string, unknown>>;
     return items.filter((item, index) => providerID(item) && items.findIndex((other) => providerID(other) === providerID(item)) === index);
   }, [providers.data]);
-  const [providerId, setProviderId] = useState("");
-  const provider = useMemo(() => (providerId ? providerOptions.find((item) => providerID(item) === providerId) : selectAIProvider(providers.data)) as Record<string, unknown> | undefined, [providerId, providerOptions, providers.data]);
+  const [providerId, setProviderId] = useState(prefs.providerId || "");
+  const provider = useMemo(() => (providerId ? providerOptions.find((item) => providerID(item) === providerId) : undefined) || (selectAIProvider(providers.data) as Record<string, unknown> | undefined), [providerId, providerOptions, providers.data]);
   const activeProviderId = providerID(provider);
   const models = useV8Query(`ai-models:${activeProviderId}`, (signal) => (activeProviderId ? v8Api.listAIProviderModels(activeProviderId, { signal }) : Promise.resolve(undefined)), [activeProviderId], { enabled: Boolean(activeProviderId), passSignal: true, retry: 0, cacheTtlMs: 300000, timeoutMs: 25000 });
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(prefs.model || "");
   const activeModel = model || providerModel(provider) || "";
-  const modelOptions = useMemo(() => Array.from(new Set([providerModel(provider), ...(models.data?.models || [])].filter(Boolean) as string[])), [provider, models.data]);
+  const modelOptions = useMemo(() => Array.from(new Set([providerModel(provider), activeModel, ...(models.data?.models || [])].filter(Boolean) as string[])), [provider, activeModel, models.data]);
+  const modelTraits = traitsFor(activeModel, models.data?.traits as Record<string, unknown> | undefined);
+  const [chatMode, setChatMode] = useState<ChatMode>(prefs.mode || "standard");
+  const activeMode = effectiveMode(chatMode, modelTraits);
+  const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [status, setStatus] = useState("");
   const [actionBusy, setActionBusy] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(!docked);
+  const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryDraft, setMemoryDraft] = useState("");
+  const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const stickRef = useRef(true);
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const now = useNow(sending);
   const hostList = hosts.data?.hosts || [];
   const hostName = useCallback((id?: string) => {
     if (!id) return "";
     const host = hostList.find((item) => item.id === id);
     return host?.name || host?.address || id;
   }, [hostList]);
-  // Administrator defaults (Settings → AI) win over "first enabled provider".
+  // Administrator defaults (Settings → AI) apply until the user picks a model.
   const defaults = useV8Query("ai-defaults", () => v8Api.call<{ ai?: { defaultProviderId?: string; defaultModel?: string } }>("GET", "/api/v8/settings/ai"), [], { retry: 0, cacheTtlMs: 60000 });
   useEffect(() => {
-    if (providerId || !providerOptions.length || defaults.loading) return;
+    if (!providerOptions.length || defaults.loading) return;
+    if (providerId && providerOptions.some((item) => providerID(item) === providerId)) return;
     const preferred = defaults.data?.ai?.defaultProviderId;
     const match = preferred ? providerOptions.find((item) => providerID(item) === preferred) : undefined;
     setProviderId(providerID(match || selectAIProvider(providers.data) || providerOptions[0]));
-    if (match && defaults.data?.ai?.defaultModel) setModel(defaults.data.ai.defaultModel);
+    setModel(match && defaults.data?.ai?.defaultModel ? defaults.data.ai.defaultModel : "");
   }, [providerId, providerOptions, providers.data, defaults.loading, defaults.data]);
+
+  // Follow the stream unless the reader scrolled up.
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const node = scrollRef.current;
+    if (node && stickRef.current) node.scrollTop = node.scrollHeight;
   }, [items]);
   useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => {
+    const node = inputRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(node.scrollHeight, 220)}px`;
+  }, [input]);
 
-  const conversationRows = useMemo(() => {
+  function onScroll() {
+    const node = scrollRef.current;
+    if (!node) return;
+    const bottom = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+    stickRef.current = bottom;
+    setAtBottom(bottom);
+  }
+  function scrollToBottom() {
+    const node = scrollRef.current;
+    stickRef.current = true;
+    setAtBottom(true);
+    node?.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+  }
+
+  const conversationGroups = useMemo(() => {
     const rows = (conversations.data?.conversations || []) as Array<Record<string, unknown>>;
     const needle = search.trim().toLowerCase();
-    return rows.filter((row) => !needle || String(row.title || "").toLowerCase().includes(needle));
+    return groupByDate(rows.filter((row) => !needle || String(row.title || "").toLowerCase().includes(needle)));
   }, [conversations.data, search]);
+  const bucketTitle: Record<DateBucket, string> = {
+    today: tx("今天", "Today"),
+    yesterday: tx("昨天", "Yesterday"),
+    week: tx("最近 7 天", "Previous 7 days"),
+    month: tx("最近 30 天", "Previous 30 days"),
+    older: tx("更早", "Older"),
+  };
+
+  function pickModel(nextProvider: string, nextModel: string) {
+    setProviderId(nextProvider);
+    setModel(nextModel);
+    writePrefs({ providerId: nextProvider, model: nextModel });
+  }
+  function pickMode(value: ChatMode) {
+    setChatMode(value);
+    writePrefs({ mode: value });
+  }
+  function toggleMemory() {
+    setMemoryOn((value) => {
+      writePrefs({ memory: !value });
+      return !value;
+    });
+  }
+  function toggleSidebar() {
+    setSidebarOpen((value) => {
+      if (!docked) writePrefs({ sidebar: !value });
+      return !value;
+    });
+  }
 
   function newConversation() {
     abortRef.current?.abort();
     setItems([]);
     setConversationId("");
-    setStatus("");
     setSending(false);
+    if (docked) setSidebarOpen(false);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
   }
 
   function changeScope(hostId: string) {
@@ -291,8 +630,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       const conversation = record(detail.conversation);
       setScopeHost(String(conversation.defaultHostId || ""));
       setConversationId(id);
+      stickRef.current = true;
       setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
-      if (docked) setHistoryOpen(false);
+      if (docked) setSidebarOpen(false);
     } catch (error) {
       toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
     }
@@ -353,7 +693,16 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     });
   }, []);
 
-  async function send(text: string, options: { note?: string } = {}) {
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(tx("已复制", "Copied"));
+    } catch {
+      toast(tx("复制失败", "Copy failed"));
+    }
+  }
+
+  async function send(text: string, options: { note?: string; regenerate?: boolean } = {}) {
     const content = text.trim();
     if (!content || sending) return;
     if (!activeProviderId) {
@@ -363,13 +712,23 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setStatus("accepted");
-    const userItem: ChatItem = options.note ? { key: nextKey(), role: "note", content: options.note } : { key: nextKey(), role: "user", content };
-    const history = historyForModel(itemsRef.current);
+    stickRef.current = true;
+    setAtBottom(true);
+    const startedAt = Date.now();
+    let base = itemsRef.current;
+    if (options.regenerate) {
+      // Drop the last answer (and its tool cards) and ask again.
+      let index = base.length - 1;
+      while (index >= 0 && base[index].role !== "user") index -= 1;
+      base = base.slice(0, index + 1);
+    }
+    const history = historyForModel(options.regenerate ? base.slice(0, -1) : base);
     // Notes travel to the model as a user turn carrying the full result.
     const outgoing = [...history, { role: "user", content: options.note ? `${autoNotePrefix}${options.note}\n${content}` : content }];
-    setItems((current) => [...current, userItem, { key: nextKey(), role: "assistant", content: "", pending: true, status: "accepted" }]);
-    setInput("");
+    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "accepted", startedAt, model: activeModel };
+    const userItems: ChatItem[] = options.regenerate ? [] : [options.note ? { key: nextKey(), role: "note", content: options.note } : { key: nextKey(), role: "user", content }];
+    setItems([...base, ...userItems, assistant]);
+    if (!options.regenerate) setInput("");
     let activeConversation = conversationId;
     try {
       if (!activeConversation) {
@@ -378,7 +737,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: false, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}` };
+      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}` };
       const response = await v8Api.chatAI(payload, { signal: controller.signal });
       let done = false;
       await readSSEStream(response, (message) => {
@@ -399,10 +758,17 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           done = true;
           return;
         }
+        if (type === "reasoning" && typeof event.reasoning === "string") {
+          const delta = event.reasoning;
+          updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + delta, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
+          return;
+        }
         if (type === "delta" && typeof event.content === "string") {
           const delta = event.content;
-          setStatus("generating");
-          updatePending((item) => ({ ...item, content: item.content + delta, status: "generating" }));
+          updatePending((item) => {
+            const at = Date.now();
+            return { ...item, content: item.content + delta, status: "generating", firstTokenAt: item.firstTokenAt || at, reasoningEndAt: item.reasoning && !item.reasoningEndAt ? at : item.reasoningEndAt };
+          });
           return;
         }
         if (type === "tool_result") {
@@ -418,24 +784,29 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         }
         if (type === "status" && typeof event.status === "string") {
           const value = event.status.toLowerCase();
-          if (value === "completed" || value === "done") return;
-          setStatus(value);
-          updatePending((item) => ({ ...item, status: value }));
+          if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
+          updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
         }
       });
       if (!done) throw new Error(tx("回答被中断，请重试", "The answer was interrupted; please retry"));
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.pending));
+      const finishedAt = Date.now();
+      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
     } catch (error) {
       const aborted = controller.signal.aborted;
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error, t)}`) } : item)));
+      const finishedAt = Date.now();
+      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error, t)}`) } : item)));
       if (!aborted) toast(tx("AI 请求失败", "AI request failed"), errorMessage(error, t));
     } finally {
       abortRef.current = null;
       setSending(false);
-      setStatus("");
       conversations.reload();
       memories.reload();
     }
+  }
+
+  function regenerate() {
+    const lastUser = [...itemsRef.current].reverse().find((item) => item.role === "user");
+    if (lastUser) void send(lastUser.content, { regenerate: true });
   }
 
   function markTool(target: ToolCall, resolution: ToolCall["resolution"], result?: unknown) {
@@ -499,155 +870,179 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const memoryRows = (memories.data?.memories || []) as Array<Record<string, unknown>>;
   // Only claim "no provider" after the list actually loaded (a hidden dock does not fetch).
   const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
+  const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
+  const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
+  const empty = !items.length;
 
   const sidebar = (
-    <aside className={`flex min-h-0 flex-col gap-3 ${docked ? "border-b p-3" : "border-r p-3"}`}>
-      <Button onClick={newConversation} className="w-full justify-center"><MessageSquarePlus className="h-4 w-4" />{tx("新对话", "New chat")}</Button>
-      <label className="relative block">
-        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索会话", "Search chats")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
-      </label>
-      <div className={`${docked ? "max-h-56" : "min-h-0 flex-1"} space-y-1 overflow-y-auto`}>
-        <p className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"><History className="h-3 w-3" />{tx("历史会话", "History")}</p>
-        {conversations.loading && !conversationRows.length ? <p className="px-1 text-xs text-muted-foreground">{tx("加载中…", "Loading…")}</p> : null}
-        {!conversations.loading && !conversationRows.length ? <p className="px-1 text-xs text-muted-foreground">{tx("还没有会话", "No conversations yet")}</p> : null}
-        {conversationRows.map((row) => {
-          const id = String(row.id || "");
-          const active = id === conversationId;
-          return renaming?.id === id ? (
-            <div key={id} className="flex gap-1">
-              <input autoFocus value={renaming.title} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void saveRename(); if (event.key === "Escape") setRenaming(null); }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-              <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void saveRename()} aria-label={tx("保存", "Save")}><Check className="h-3.5 w-3.5" /></Button>
-            </div>
-          ) : (
-            <div key={id} className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors ${active ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}>
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void openConversation(row)}>
-                <span className="block truncate font-medium">{String(row.title || tx("未命名会话", "Untitled"))}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">{row.defaultHostId ? hostName(String(row.defaultHostId)) : tx("全局", "Global")} · {formatTimestamp(row.updatedAt)}</span>
-              </button>
-              <button type="button" className="rounded p-1 opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></button>
-              <button type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></button>
-            </div>
-          );
-        })}
+    <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70 bg-muted/20", docked ? "absolute inset-y-0 left-0 z-20 bg-card shadow-elev3" : "")}>
+      <div className="flex items-center gap-1 p-2">
+        <Button variant="ghost" className="h-9 flex-1 justify-start gap-2 px-2.5" onClick={newConversation}><MessageSquarePlus className="h-4 w-4 text-primary" />{tx("新对话", "New chat")}</Button>
+        <Button variant="ghost" size="icon" className="h-9 w-9" onClick={toggleSidebar} aria-label={tx("收起会话列表", "Hide chats")}><PanelLeftClose className="h-4 w-4" /></Button>
       </div>
-      <div className="space-y-2 border-t pt-3">
-        <p className="flex items-center gap-1.5 px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"><Brain className="h-3 w-3" />{tx("长期记忆", "Memory")}{scopeHost ? ` · ${hostName(scopeHost)}` : ""}</p>
-        <div className="flex gap-1">
-          <input value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addMemory(); }} placeholder={tx("例如：web01 是生产数据库服务器", "e.g. web01 runs the production database")} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
-          <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => void addMemory()} disabled={!memoryDraft.trim()} aria-label={tx("添加记忆", "Add memory")}><Plus className="h-3.5 w-3.5" /></Button>
-        </div>
-        <div className={`${docked ? "max-h-32" : "max-h-48"} space-y-1 overflow-y-auto`}>
-          {memoryRows.length === 0 ? <p className="px-1 text-[11px] text-muted-foreground">{tx("对话中说「记住……」或在这里添加，AI 之后会自动参考。", "Say \"remember …\" in chat or add one here; the assistant will use it later.")}</p> : memoryRows.map((row) => (
-            <div key={String(row.id)} className="group flex items-start gap-1 rounded-md px-1.5 py-1 text-[11px] hover:bg-muted">
-              <span className="min-w-0 flex-1 break-words"><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</span>
-              <button type="button" className="rounded p-0.5 text-destructive opacity-0 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><X className="h-3 w-3" /></button>
-            </div>
-          ))}
-        </div>
+      <label className="relative mx-2 mb-2 block">
+        <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索会话", "Search chats")} className="h-9 w-full rounded-lg border border-border/70 bg-background pl-8 pr-2 text-sm" />
+      </label>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{tx("加载中…", "Loading…")}</p> : null}
+        {!conversations.loading && !conversationGroups.length ? <p className="px-2 py-1 text-xs text-muted-foreground">{search ? tx("没有匹配的会话", "No matching chats") : tx("还没有会话", "No conversations yet")}</p> : null}
+        {conversationGroups.map((group) => (
+          <div key={group.bucket} className="mb-2">
+            <p className="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">{bucketTitle[group.bucket]}</p>
+            {group.rows.map((row) => {
+              const id = String(row.id || "");
+              const active = id === conversationId;
+              return renaming?.id === id ? (
+                <div key={id} className="flex gap-1 py-0.5">
+                  <input autoFocus value={renaming.title} onChange={(event) => setRenaming({ id, title: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter") void saveRename(); if (event.key === "Escape") setRenaming(null); }} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-xs" />
+                  <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void saveRename()} aria-label={tx("保存", "Save")}><Check className="h-3.5 w-3.5" /></Button>
+                </div>
+              ) : (
+                <div key={id} className={cn("group flex items-center gap-1 rounded-lg px-2 py-1.5 text-[13px] transition-colors", active ? "bg-card font-medium text-foreground shadow-elev1" : "text-foreground/80 hover:bg-foreground/[0.05]")}>
+                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void openConversation(row)} title={`${String(row.title || "")} · ${formatTimestamp(row.updatedAt)}`}>
+                    <span className="flex items-center gap-1.5">
+                      {row.defaultHostId ? <Server className="h-3 w-3 shrink-0 text-muted-foreground" /> : null}
+                      <span className="truncate">{String(row.title || tx("未命名会话", "Untitled"))}</span>
+                    </span>
+                  </button>
+                  <button type="button" className="rounded p-1 text-muted-foreground opacity-0 transition hover:bg-background hover:text-foreground group-hover:opacity-100" aria-label={tx("重命名", "Rename")} onClick={() => setRenaming({ id, title: String(row.title || "") })}><Pencil className="h-3 w-3" /></button>
+                  <button type="button" className="rounded p-1 text-destructive opacity-0 transition hover:bg-background group-hover:opacity-100" aria-label={tx("删除", "Delete")} onClick={() => void removeConversation(id)}><Trash2 className="h-3 w-3" /></button>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-border/70 p-2">
+        <button type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+          <Brain className="h-4 w-4 text-primary" />
+          <span className="flex-1">{tx("长期记忆", "Memory")}</span>
+          <span className="text-xs text-muted-foreground">{memoryRows.length}</span>
+        </button>
       </div>
     </aside>
   );
 
-  const scopeSelect = (
-    <label className="flex min-w-0 items-center gap-1.5 rounded-lg border bg-background px-2 text-xs">
-      {scopeHost ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0 text-primary" />}
-      <select aria-label={tx("对话范围", "Scope")} value={scopeHost} onChange={(event) => changeScope(event.target.value)} disabled={sending} className="h-8 min-w-0 max-w-[12rem] bg-transparent outline-none">
-        <option value="">{tx("全局（所有主机）", "Global (all hosts)")}</option>
-        {hostList.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
-      </select>
-    </label>
+  const composer = (
+    <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
+      <div className="rounded-2xl border border-border/80 bg-card shadow-elev2 transition focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10">
+        <textarea
+          ref={inputRef}
+          value={input}
+          onChange={(event) => setInput(event.target.value)}
+          onKeyDown={onKeyDown}
+          rows={1}
+          disabled={noProvider}
+          placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问任何关于服务器或面板的问题…", "Ask anything about your servers or the panel…")}
+          className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/70"
+        />
+        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
+          <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} tx={tx} disabled={!provider} />
+          <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={docked} />
+          <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
+            <Brain className="h-3.5 w-3.5" />{!docked && tx("记忆", "Memory")}
+          </button>
+          <label className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-muted" title={tx("对话范围", "Scope")}>
+            {scopeHost ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0" />}
+            <select aria-label={tx("对话范围", "Scope")} value={scopeHost} onChange={(event) => changeScope(event.target.value)} disabled={sending} className="min-w-0 max-w-[9rem] cursor-pointer truncate bg-transparent outline-none">
+              <option value="">{tx("全部主机", "All hosts")}</option>
+              {hostList.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
+            </select>
+          </label>
+          <div className="ml-auto">
+            {sending ? (
+              <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={() => abortRef.current?.abort()} aria-label={tx("停止", "Stop")} title={tx("停止生成", "Stop generating")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
+            ) : (
+              <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={!input.trim() || noProvider} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
+            )}
+          </div>
+        </div>
+      </div>
+      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground">{tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+    </form>
   );
-  const modelSelect = (
-    <div className="flex min-w-0 items-center gap-1">
-      {providerOptions.length > 1 && (
-        <select aria-label={tx("AI 接入", "Provider")} value={activeProviderId} onChange={(event) => { setProviderId(event.target.value); setModel(""); }} className="h-8 max-w-[9rem] rounded-lg border bg-background px-2 text-xs">
-          {providerOptions.map((item) => <option key={providerID(item)} value={providerID(item)} disabled={!providerIsEnabled(item)}>{String(item.name || providerID(item))}</option>)}
-        </select>
-      )}
-      <select aria-label={tx("模型", "Model")} value={activeModel} onChange={(event) => setModel(event.target.value)} disabled={!provider} className="h-8 min-w-0 max-w-[11rem] rounded-lg border bg-background px-2 text-xs">
-        {modelOptions.length === 0 && <option value="">{tx("模型", "Model")}</option>}
-        {modelOptions.map((value) => <option key={value} value={value}>{value}</option>)}
-      </select>
-      <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => models.reload()} title={tx("刷新模型列表", "Refresh models")} aria-label={tx("刷新模型列表", "Refresh models")}>{models.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</Button>
+
+  const transcript = (
+    <div className={cn("mx-auto w-full max-w-3xl space-y-6", docked ? "px-3 py-4" : "px-4 py-6")}>
+      {items.map((item) => {
+        if (item.role === "tool" && item.tool) return <div key={item.key} className="pl-10"><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
+        if (item.role === "note") return <div key={item.key} className="flex justify-center"><span className="rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
+        if (item.role === "user") return (
+          <div key={item.key} className="flex justify-end">
+            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">{item.content}</div>
+          </div>
+        );
+        return <AssistantMessage key={item.key} item={item} tx={tx} now={now} last={item.key === lastAssistantKey} busy={sending} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} />;
+      })}
     </div>
   );
 
-  const chat = (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        {docked && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setHistoryOpen((value) => !value)} aria-label={tx("会话与记忆", "Chats and memory")}><History className="h-4 w-4" /></Button>}
-        {!docked && <div className="mr-auto flex min-w-0 items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-foreground"><Bot className="h-4 w-4" /></span><div className="min-w-0"><p className="truncate text-sm font-semibold">{tx("AI 运维助手", "AI operations assistant")}</p><p className="truncate text-[11px] text-muted-foreground">{tx("了解面板全部模块，可读取指标、诊断故障，并在你确认后操作主机", "Knows every panel module, reads metrics, diagnoses faults, and acts on hosts after you approve")}</p></div></div>}
-        {scopeSelect}
-        {modelSelect}
-        {docked && onClose && <Button size="icon" variant="ghost" className="ml-auto h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
-      </header>
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-4 md:px-6">
-        {noProvider && (
-          <div className="mx-auto max-w-xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
-            <p className="font-medium">{tx("还没有配置 AI 接入", "No AI provider configured yet")}</p>
-            <p className="mt-1 text-xs">{tx("填写兼容 OpenAI 的接口地址、API Key 和模型后即可使用，不需要先添加主机。", "Add an OpenAI-compatible endpoint, API key and model. No host is required.")}</p>
-            <a className="mt-2 inline-block text-xs font-medium underline" href={appPath("/settings/ai")}>{tx("前往 AI 接入设置", "Open AI settings")}</a>
-          </div>
-        )}
-        {!items.length && !noProvider && (
-          <div className="mx-auto flex max-w-2xl flex-col items-center gap-4 py-8 text-center">
-            <span className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><Sparkles className="h-6 w-6" /></span>
-            <div>
-              <p className="text-base font-semibold">{scopeHost ? tx("正在分析：{name}", "Focused on {name}", { name: hostName(scopeHost) }) : tx("有什么可以帮你？", "How can I help?")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{scopeHost ? tx("我可以读取这台主机的实时指标与日志、做体检，并在你确认后执行修复。", "I can read this host's metrics and logs, run a check-up, and apply fixes after you approve.") : tx("全局模式下我可以查看所有主机、告警和任务；也可以在上方选择一台主机深入分析。", "In global mode I can see every host, alert and task; pick a host above to dig into one.")}</p>
-            </div>
-            <div className="grid w-full gap-2 sm:grid-cols-2">
-              {suggestions.map((value) => <button key={value} type="button" onClick={() => void send(value)} className="rounded-xl border bg-card px-3 py-2.5 text-left text-xs transition hover:border-primary/40 hover:bg-primary/5">{value}</button>)}
-            </div>
-          </div>
-        )}
-        {items.map((item) => {
-          if (item.role === "tool" && item.tool) return <div key={item.key} className="ml-10 max-w-3xl"><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
-          if (item.role === "note") return <div key={item.key} className="flex justify-center"><span className="rounded-full border bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
-          const user = item.role === "user";
-          return (
-            <div key={item.key} className={`flex gap-2.5 ${user ? "justify-end" : ""}`}>
-              {!user && <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Bot className="h-4 w-4" /></span>}
-              <div className={`min-w-0 max-w-3xl rounded-2xl px-3.5 py-2.5 text-sm leading-6 ${user ? "bg-primary text-primary-foreground" : "border bg-card"}`}>
-                {user ? <p className="whitespace-pre-wrap break-words">{item.content}</p> : item.pending && !item.content ? (
-                  <span className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />{statusLabel(item.status || status, tx)}</span>
-                ) : <AIMessageContent content={item.content} />}
-                {!user && item.pending && item.content && <span className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status || status, tx)}</span>}
-              </div>
-              {user && <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-muted"><UserRound className="h-4 w-4" /></span>}
-            </div>
-          );
-        })}
+  const emptyState = (
+    <div className={cn("mx-auto flex w-full max-w-3xl flex-col items-center text-center", docked ? "gap-4 px-3 py-8" : "gap-6 px-4 pb-6 pt-[12vh]")}>
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary/10 text-primary"><Sparkles className="h-5 w-5" /></span>
+        <p className={cn("font-semibold tracking-tight", docked ? "text-lg" : "text-[28px]")}>{scopeHost ? tx("一起看看 {name}", "Let's look at {name}", { name: hostName(scopeHost) }) : tx("{greeting}，有什么可以帮你？", "{greeting}, how can I help?", { greeting })}</p>
       </div>
-      <form className="border-t p-3" onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
-        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border bg-background p-2 shadow-sm focus-within:ring-2 focus-within:ring-primary/30">
-          <Textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={onKeyDown} rows={1} placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问任何关于服务器或面板的问题（Enter 发送，Shift+Enter 换行）", "Ask anything about your servers or the panel (Enter to send, Shift+Enter for a new line)")} className="max-h-40 min-h-[40px] flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus-visible:ring-0" disabled={noProvider} />
-          {sending ? (
-            <Button type="button" size="icon" variant="outline" onClick={() => abortRef.current?.abort()} aria-label={tx("停止", "Stop")}><Square className="h-4 w-4" /></Button>
-          ) : (
-            <Button type="submit" size="icon" disabled={!input.trim() || noProvider} aria-label={tx("发送", "Send")}><Send className="h-4 w-4" /></Button>
-          )}
+      {noProvider ? (
+        <div className="w-full max-w-xl rounded-2xl border border-warning/40 bg-warning/5 p-4 text-left text-sm">
+          <p className="font-medium">{tx("还没有配置 AI 接入", "No AI provider configured yet")}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{tx("填写兼容 OpenAI 的接口地址、API Key 和模型后即可使用，不需要先添加主机。", "Add an OpenAI-compatible endpoint, API key and model. No host is required.")}</p>
+          <a className="mt-2 inline-block text-xs font-medium text-primary underline" href={appPath("/settings/ai")}>{tx("前往 AI 接入设置", "Open AI settings")}</a>
         </div>
-        <p className="mx-auto mt-1.5 max-w-3xl text-center text-[10px] text-muted-foreground">{tx("只读诊断会自动执行；任何修改主机的操作都需要你确认。所有操作都会记录到审计日志。", "Read-only checks run automatically; anything that changes a host needs your approval. Every action is audited.")}</p>
-      </form>
-    </section>
+      ) : null}
+      {!docked && composer}
+      {!noProvider && (
+        <div className={cn("grid w-full gap-2", docked ? "" : "sm:grid-cols-2")}>
+          {suggestions.map((value) => <button key={value} type="button" onClick={() => void send(value)} className="rounded-xl border border-border/70 bg-card/60 px-3.5 py-2.5 text-left text-[13px] text-foreground/80 transition hover:border-primary/40 hover:bg-primary/5 hover:text-foreground">{value}</button>)}
+        </div>
+      )}
+    </div>
   );
 
   return (
-    <div className={docked ? "flex h-full min-h-0 flex-col overflow-hidden bg-background" : "flex h-[calc(100vh-7.5rem)] min-h-[560px] overflow-hidden rounded-2xl border bg-card shadow-elev2"}>
+    <div className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
-      {docked ? (
-        <>
-          {historyOpen && sidebar}
-          {chat}
-        </>
-      ) : (
-        <>
-          <div className="hidden w-64 shrink-0 md:flex md:flex-col">{sidebar}</div>
-          {chat}
-        </>
-      )}
+      {sidebarOpen && sidebar}
+      {docked && sidebarOpen && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
+      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-1 px-2">
+          {!sidebarOpen && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={toggleSidebar} aria-label={tx("显示会话列表", "Show chats")} title={tx("会话列表", "Chats")}><PanelLeftOpen className="h-4 w-4" /></Button>}
+          {!sidebarOpen && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={newConversation} aria-label={tx("新对话", "New chat")} title={tx("新对话", "New chat")}><Plus className="h-4 w-4" /></Button>}
+          <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
+            {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
+          </p>
+          {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
+        </header>
+        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+          {empty ? emptyState : transcript}
+        </div>
+        {!atBottom && !empty && (
+          <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} className="absolute bottom-28 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full border border-border/80 bg-card shadow-elev2 hover:bg-muted"><ArrowDown className="h-4 w-4" /></button>
+        )}
+        {(!empty || docked) && composer}
+      </section>
+
+      <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><Brain className="h-4 w-4 text-primary" />{tx("长期记忆", "Long-term memory")}{scopeHost ? ` · ${hostName(scopeHost)}` : ""}</DialogTitle>
+            <DialogDescription>{tx("AI 会在回答时参考这些内容。也可以在对话里直接说「记住……」。输入框旁的「记忆」开关可以为单次对话关闭记忆。", "The assistant uses these when answering. You can also say \"remember …\" in chat. The Memory switch by the input turns it off for a chat.")}</DialogDescription>
+          </DialogHeader>
+          <div className="flex gap-2">
+            <input value={memoryDraft} onChange={(event) => setMemoryDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void addMemory(); }} placeholder={tx("例如：web01 是生产数据库服务器", "e.g. web01 runs the production database")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm" />
+            <Button onClick={() => void addMemory()} disabled={!memoryDraft.trim()}><Plus className="h-4 w-4" />{tx("添加", "Add")}</Button>
+          </div>
+          <div className="max-h-80 space-y-1 overflow-y-auto">
+            {memoryRows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有记忆", "No memories yet")}</p> : memoryRows.map((row) => (
+              <div key={String(row.id)} className="group flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-muted">
+                <span className="min-w-0 flex-1 break-words"><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</span>
+                <button type="button" className="rounded p-1 text-destructive opacity-60 hover:bg-destructive/10 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
