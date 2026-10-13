@@ -560,6 +560,15 @@ export function FileManagerPage({
     },
     [],
   );
+  // Open the file session once per host as soon as it is ready; the
+  // connect button stays for reconnecting after a drop.
+  const autoConnectedHost = useRef("");
+  useEffect(() => {
+    if (!ready || !host.hostId || autoConnectedHost.current === host.hostId) return;
+    autoConnectedHost.current = host.hostId;
+    connect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, host.hostId]);
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || operationRef.current) return;
     if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError(localize("文件超过 256 KiB，请下载查看；不会打开截断编辑器", "The file is larger than 256 KiB; download it to view. A truncated editor is never opened")); return; }

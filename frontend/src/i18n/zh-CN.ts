@@ -569,6 +569,7 @@ export const zhCN = {
     providerQuota: "AI 服务额度不足，请检查账户余额。",
     providerModel: "当前模型不可用，请检查模型名称。",
     providerTimeout: "AI 服务连接超时，请稍后重试。",
+    timeout: "请求超时，请稍后重试。",
     rateLimited: "请求过于频繁，请稍后重试。",
     diagnostic: "诊断失败，请稍后重试。",
     runtime: "运行时契约暂不可用，页面数据仍可按权限加载。",

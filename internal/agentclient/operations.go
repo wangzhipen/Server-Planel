@@ -10,6 +10,7 @@ import (
 	"errors"
 	"hash"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -46,7 +47,60 @@ type Operations struct {
 	// desktopDial is injectable only for lifecycle tests; production uses a
 	// bounded net.Dialer so every provider socket is owned by the session.
 	desktopDial func(context.Context, string) (net.Conn, error)
+	// fileBroker, when set, serves file frames in the root broker; it reports
+	// false when the host has no broker and the frame is served locally.
+	fileBroker func(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool
+	// brokerUploads remembers which uploads began in the broker so their
+	// chunks follow them there.
+	brokerUploads map[string]bool
 }
+
+// UseFileBroker routes file requests through a privileged helper so a
+// non-root Agent can manage the root-owned directories it is allowed to.
+func (o *Operations) UseFileBroker(relay func(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool) {
+	o.fileBroker = relay
+}
+
+// brokerServes decides whether a file request runs in the root broker. The
+// broker unit has a private /tmp, so temporary directories, which the Agent
+// can write itself, stay local; everything else is root-owned in practice.
+func (o *Operations) brokerServes(id string, request protocol.FileRequest) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	switch request.Action {
+	case "capabilities", "drives":
+		return false
+	case "upload.chunk", "upload.finalize", "upload.cancel":
+		return o.brokerUploads[id]
+	}
+	clean := filepath.ToSlash(filepath.Clean(request.Path))
+	brokered := true
+	for _, local := range []string{"/tmp", "/var/tmp"} {
+		if clean == local || strings.HasPrefix(clean, local+"/") {
+			brokered = false
+		}
+	}
+	if request.Action == "upload.begin" {
+		if o.brokerUploads == nil {
+			o.brokerUploads = map[string]bool{}
+		}
+		o.brokerUploads[id] = brokered
+	}
+	return brokered
+}
+
+// ServeBrokerFile runs one forwarded file frame inside the broker process.
+func (o *Operations) ServeBrokerFile(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	if frame.Type == "close" {
+		o.close(frame.SessionID)
+		return
+	}
+	o.mu.Lock()
+	o.fileSessions[frame.SessionID] = struct{}{}
+	o.mu.Unlock()
+	o.file(frame, send)
+}
+
 type processSession struct {
 	cancel   context.CancelFunc
 	terminal terminalProcess
@@ -677,6 +731,9 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file session is unavailable"})
 		return
 	}
+	if o.fileBroker != nil && o.brokerServes(frame.SessionID, request) && o.fileBroker(o.files.AllowedRoots, frame, send) {
+		return
+	}
 	path := ""
 	if request.Action != "capabilities" && request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
@@ -919,6 +976,12 @@ func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) 
 	}
 	f, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrExist):
+			return map[string]string{"error": "upload target already exists"}
+		case errors.Is(err, fs.ErrPermission):
+			return map[string]string{"error": "upload begin failed: permission denied"}
+		}
 		return map[string]string{"error": "upload begin failed"}
 	}
 	h := sha256.New()
@@ -1289,6 +1352,7 @@ func (o *Operations) finish(id string, send func(protocol.TunnelFrame) error, _ 
 	o.close(id)
 	_ = send(protocol.TunnelFrame{Type: "closed", SessionID: id})
 }
+
 // terminalReadyTimeout bounds how long a Windows terminal may take to reach
 // its first prompt; the browser waits longer than this.
 const terminalReadyTimeout = 75 * time.Second
@@ -1329,6 +1393,8 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		o.mu.Unlock()
 		return
 	}
+	_, fileSession := o.fileSessions[id]
+	delete(o.brokerUploads, id)
 	delete(o.httpSessions, id)
 	delete(o.sessions, id)
 	delete(o.fileSessions, id)
@@ -1341,6 +1407,10 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		delete(o.desktopLeases, desktop.targetKey)
 	}
 	o.mu.Unlock()
+	if fileSession && o.fileBroker != nil {
+		// Release any upload the broker still holds for this session.
+		go o.fileBroker(o.files.AllowedRoots, protocol.TunnelFrame{Type: "close", SessionID: id}, func(protocol.TunnelFrame) error { return nil })
+	}
 	if session.terminal != nil {
 		_ = session.terminal.Close()
 	}

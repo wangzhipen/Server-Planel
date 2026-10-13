@@ -68,6 +68,13 @@ type Service struct {
 	audit              audit.Recorder
 	directCapabilities map[string]struct{}
 	directFileAccess   interface{ Available(hostID string) bool }
+	probes             *probeCache
+}
+
+// directProbeKey changes whenever the host's connection target changes, so an
+// edited host never answers from the previous target's probe.
+func directProbeKey(kind string, host hosts.Host) string {
+	return kind + "|" + host.ID + "|" + host.Address + "|" + strconv.Itoa(host.SSHPort)
 }
 
 type AgentStatus struct {
@@ -89,6 +96,8 @@ type SystemInfo struct {
 	Memory       map[string]string `json:"memory,omitempty"`
 	Disks        []map[string]any  `json:"disks,omitempty"`
 	Network      []map[string]any  `json:"network,omitempty"`
+	// Privilege reports a Direct SSH account's rights: root, sudo or none.
+	Privilege string `json:"privilege,omitempty"`
 }
 
 type SoftwareCapability struct {
@@ -132,7 +141,7 @@ type Capability struct {
 }
 
 func NewService(access HostAccess, agents AgentReader, inventoryReader InventoryReader, options ...Options) *Service {
-	service := &Service{access: access, agents: agents, inventory: inventoryReader, directCapabilities: map[string]struct{}{}}
+	service := &Service{access: access, agents: agents, inventory: inventoryReader, directCapabilities: map[string]struct{}{}, probes: newProbeCache()}
 	if len(options) > 0 {
 		service.operations, service.monitor, service.software, service.audit = options[0].Operations, options[0].Monitor, options[0].Software, options[0].Audit
 		service.directFileAccess = options[0].DirectFileAccess
@@ -165,10 +174,13 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 			return Capabilities{}, hostoperations.ErrUnavailable
 		}
 		if s.monitor != nil {
-			sample, monitorErr := s.monitor.Collect(ctx, actor, hostID)
+			cached, monitorErr := s.probes.get(ctx, directProbeKey("monitor", host), func(probeCtx context.Context) (any, error) {
+				return s.monitor.Collect(probeCtx, actor, hostID)
+			})
 			if monitorErr != nil {
 				return Capabilities{}, monitorErr
 			}
+			sample := cached.(monitoring.Sample)
 			result.System = systemFromMonitoringSample(sample, host)
 			if !sample.CapturedAt.IsZero() {
 				result.Agent.LastHeartbeat = sample.CapturedAt.UTC().Format("2006-01-02T15:04:05.999999999Z07:00")
@@ -221,8 +233,11 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		// Direct hosts do not have Agent inventory rows. Use the existing
 		// read-only software inventory executor so the V8 software page still
 		// reports real package/service presence instead of an empty list.
-		if installed, inventoryErr := s.software.Installed(ctx, actor, hostID); inventoryErr == nil {
-			result.Software = softwareCapabilities(installed)
+		installed, inventoryErr := s.probes.get(ctx, directProbeKey("software", host), func(probeCtx context.Context) (any, error) {
+			return s.software.Installed(probeCtx, actor, hostID)
+		})
+		if inventoryErr == nil {
+			result.Software = softwareCapabilities(installed.([]softwareservice.Installation))
 		}
 	}
 	directCapabilities := s.directCapabilities
@@ -389,6 +404,10 @@ func systemFromMonitoringSample(sample monitoring.Sample, host hosts.Host) Syste
 		memory["used"] = formatBytes(sample.Memory.UsedBytes)
 		memory["available"] = formatBytes(sample.Memory.AvailableBytes)
 		memory["usage"] = fmt.Sprintf("%.1f%%", sample.Memory.Usage)
+		// Same raw keys as Agent inventory so every page reads one shape.
+		memory["total_bytes"] = strconv.FormatInt(sample.Memory.TotalBytes, 10)
+		memory["used_bytes"] = strconv.FormatInt(sample.Memory.UsedBytes, 10)
+		memory["available_bytes"] = strconv.FormatInt(sample.Memory.AvailableBytes, 10)
 	}
 	disks := make([]map[string]any, 0, len(sample.Disk))
 	for _, disk := range sample.Disk {
@@ -404,20 +423,23 @@ func systemFromMonitoringSample(sample monitoring.Sample, host hosts.Host) Syste
 	network := make([]map[string]any, 0, len(sample.Network))
 	for _, item := range sample.Network {
 		network = append(network, map[string]any{
+			"key":           "interface:" + item.Interface,
+			"name":          item.Interface,
 			"interface":     item.Interface,
 			"addresses":     item.Addresses,
 			"receiveBytes":  item.ReceiveBytes,
 			"transmitBytes": item.TransmitBytes,
 		})
 	}
-	cpuModel := ""
-	if sample.CPU.Cores > 0 || sample.CPU.Usage > 0 {
-		cpuModel = fmt.Sprintf("%.1f%% (%d cores)", sample.CPU.Usage, sample.CPU.Cores)
+	// "(N cores)" is how the overview reads the core count; never usage.
+	cpuModel := strings.TrimSpace(sample.CPUModel)
+	if sample.CPU.Cores > 0 {
+		cpuModel = strings.TrimSpace(fmt.Sprintf("%s (%d cores)", cpuModel, sample.CPU.Cores))
 	}
 	return SystemInfo{
 		Hostname: hostname, OS: osName, OSVersion: sample.OSVersion, Kernel: sample.Kernel,
 		Architecture: sample.Architecture, IPs: ips, CPUModel: cpuModel,
-		Memory: memory, Disks: disks, Network: network,
+		Memory: memory, Disks: disks, Network: network, Privilege: sample.Privilege,
 	}
 }
 

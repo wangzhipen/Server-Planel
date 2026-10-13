@@ -56,6 +56,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveOperation(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/file" {
+		h.serveFile(w, r)
+		return
+	}
 	if r.Method == http.MethodPost && r.URL.Path == "/v1/terminal" {
 		h.serveTerminal(w, r)
 		return

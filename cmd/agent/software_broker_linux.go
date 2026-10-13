@@ -12,11 +12,13 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
+	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
@@ -143,4 +145,25 @@ func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request prot
 		}
 	}
 	return response
+}
+
+// brokerFiles keeps one root file handler per Agent root set so upload
+// sessions survive across the chunk requests that make up one transfer.
+var brokerFiles = struct {
+	sync.Mutex
+	byRoots map[string]*agentclient.Operations
+}{byRoots: map[string]*agentclient.Operations{}}
+
+// HandleFile serves a file frame forwarded by the non-root Agent as root,
+// bounded by the Agent's own allowed roots.
+func (softwareBrokerExecutor) HandleFile(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+	key := strings.Join(roots, "\x00")
+	brokerFiles.Lock()
+	operations := brokerFiles.byRoots[key]
+	if operations == nil {
+		operations = agentclient.NewOperations(fileaccess.Policy{AllowedRoots: roots})
+		brokerFiles.byRoots[key] = operations
+	}
+	brokerFiles.Unlock()
+	operations.ServeBrokerFile(frame, send)
 }

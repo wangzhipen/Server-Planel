@@ -1094,14 +1094,19 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	return gateway
 }
 
+// defaultAPIRateLimit is per client per minute. A single host page issues
+// 15-20 reads plus background polling, so a few quick route changes used to
+// exhaust a 120/min budget and turn ordinary browsing into 429 errors.
+// Sign-in keeps its own much stricter limiter.
+const defaultAPIRateLimit = 1200
+
 // apiRateLimit keeps the gateway safe by default while allowing a controlled
-// acceptance or reverse-proxy deployment to account for the burst of API
-// reads caused by route transitions. Invalid values fail closed to the
-// conservative default rather than silently disabling admission control.
+// acceptance or reverse-proxy deployment to tune the budget. Invalid values
+// fail closed to the default rather than silently disabling admission control.
 func apiRateLimit() int {
 	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PANEL_V8_API_RATE_LIMIT")))
 	if err != nil || value < 1 || value > 10000 {
-		return 120
+		return defaultAPIRateLimit
 	}
 	return value
 }

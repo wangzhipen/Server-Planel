@@ -2,6 +2,7 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/app/routes";
+import { Loader2 } from "lucide-react";
 import type { HostAvailabilityState } from "@/lib/host-availability";
 import {
   Card,
@@ -45,6 +46,15 @@ export function HostAvailabilityNotice({
   );
   const isAdmin = isAdminRole(session.data?.user?.role);
   const noHosts = state === "NO_HOSTS";
+  // Still loading the host context is not a warning; keep it quiet.
+  if (!noHosts && message === t("core.loading")) {
+    return (
+      <p role="status" className="flex items-center gap-2 px-1 text-xs text-muted-foreground">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        {message}
+      </p>
+    );
+  }
 
   return (
     <Card

@@ -34,6 +34,11 @@ type Sample struct {
 	DiskIO        []DiskIOSample  `json:"diskIO"`
 	Network       []NetworkSample `json:"network"`
 	ProcessTop    []ProcessSample `json:"processTop"`
+	// CPUModel comes from /proc/cpuinfo; empty when the collector cannot read it.
+	CPUModel string `json:"cpuModel,omitempty"`
+	// Privilege is what the collecting account may do: "root", "sudo"
+	// (passwordless) or "none". Meaningful for Direct SSH hosts.
+	Privilege string `json:"privilege,omitempty"`
 }
 
 type CPUSample struct {
@@ -113,6 +118,15 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 	if len(unam) > 2 {
 		sample.Architecture = strings.Join(unam[2:], " ")
 	}
+	// /etc/os-release names the distribution; uname only says "Linux".
+	if release := strings.Split(strings.TrimSpace(sections["__V4_OSREL__"]), "\n"); strings.TrimSpace(release[0]) != "" {
+		sample.OS = strings.TrimSpace(release[0])
+		if len(release) > 1 {
+			sample.OSVersion = strings.TrimSpace(release[1])
+		}
+	}
+	sample.CPUModel = strings.TrimSpace(firstLine(sections["__V4_CPUMODEL__"]))
+	sample.Privilege = strings.TrimSpace(firstLine(sections["__V4_PRIV__"]))
 	sample.UptimeSeconds = parseFloat(firstLine(sections["__V4_UPTIME__"]))
 	if sample.UptimeSeconds > 0 {
 		sample.BootTime = capturedAt.UTC().Add(-time.Duration(sample.UptimeSeconds * float64(time.Second)))

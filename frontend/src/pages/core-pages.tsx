@@ -31,6 +31,7 @@ import {
   RefreshCw,
   Files,
   Server,
+  ShieldAlert,
   Settings2,
   TerminalSquare,
   Workflow,
@@ -669,6 +670,21 @@ export function HostWorkspacePage({
           message={hostReadyMessage}
         />
       )}
+      {connectionMode === "direct" && system.privilege === "none" && (
+        <section role="note" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.07] px-4 py-3 text-sm">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="font-medium">{localize("当前 SSH 账号没有 root 或免密 sudo 权限", "This SSH account has neither root nor passwordless sudo")}</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {localize(
+                "查看类功能正常；服务启停、软件安装、端口所属进程、Docker 与网站等需要管理员权限的操作会失败。任选其一即可：为该账号配置免密 sudo、改用 root 凭据，或安装 Agent（推荐，响应更快）。",
+                "Read-only views work; service control, software installs, port owners, Docker and websites need administrator rights and will fail. Pick one: allow passwordless sudo for this account, use a root credential, or install the Agent (recommended, faster).",
+              )}
+            </p>
+          </div>
+          <Button size="sm" variant="outline" className="shrink-0" onClick={() => onNavigate("/hosts")}>{localize("编辑主机", "Edit host")}</Button>
+        </section>
+      )}
       {current === "overview" && (
         <WorkspaceOverview
           host={host}
@@ -971,7 +987,7 @@ function WorkspaceOverview({
     [t("hosts.os"), [system.os, system.osVersion].filter(Boolean).join(" ") || host?.os],
     [t("hosts.kernel"), system.kernel],
     [t("hosts.architecture"), system.architecture],
-    [t("core.cpu"), [system.cpuModel || system.cpu, cores ? localize("{count} 核", "{count} cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
+    [t("core.cpu"), [String(system.cpuModel || system.cpu || "").replace(/\s*\(\d+ cores?\)/, ""), cores ?localize("{count} 核", "{count} cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
     [t("core.memory"), finiteNumber(memoryTotal) ? formatBytes(finiteNumber(memoryTotal)!) : undefined],
     [localize("系统盘", "System disk"), diskTotal ? `${String(rootDisk?.mount || rootDisk?.mountpoint || "/")} · ${formatBytes(finiteNumber(diskTotal) || 0)}` : undefined],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
@@ -1001,7 +1017,7 @@ function WorkspaceOverview({
         <Metric
           icon={Network}
           label={t("core.network")}
-          value={interfaces.length ? localize("{count} 块网卡", "{count} interfaces", { count: interfaces.length }) : "—"}
+          value={liveValue("networkReceive") !== undefined || liveValue("networkTransmit") !== undefined ? `↓ ${formatRate(liveValue("networkReceive"))}  ↑ ${formatRate(liveValue("networkTransmit"))}` : interfaces.length ? localize("{count} 块网卡", "{count} interfaces", { count: interfaces.length }) : "—"}
         />
         <Metric
           icon={Wifi}

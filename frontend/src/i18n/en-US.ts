@@ -608,6 +608,7 @@ export const enUS: TranslationTree = {
     providerQuota: "The AI service quota is unavailable. Check the account balance.",
     providerModel: "The selected model is unavailable. Check the model name.",
     providerTimeout: "The AI service connection timed out. Please try again.",
+    timeout: "The request timed out. Please try again.",
     rateLimited: "Too many requests. Please try again later.",
     diagnostic: "Diagnostics failed. Please try again.",
     runtime:

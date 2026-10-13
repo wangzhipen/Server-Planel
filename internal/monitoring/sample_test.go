@@ -47,3 +47,18 @@ func TestCollectorReadsVmstatUserSystemIdleIOWaitColumns(t *testing.T) {
 		t.Fatalf("missing CPU columns must not be reported as busy, got %v", sample.CPU.Usage)
 	}
 }
+
+func TestNormalizeReadsDistributionAndCPUModel(t *testing.T) {
+	raw := "__V4_HOST__\nweb02\n__V4_UNAME__\nLinux 6.6.102 x86_64\n__V4_OSREL__\nAlibaba Cloud Linux\n4\n__V4_CPUMODEL__\nIntel(R) Xeon(R) Platinum\n"
+	sample, err := Normalize(raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sample.OS != "Alibaba Cloud Linux" || sample.OSVersion != "4" || sample.CPUModel != "Intel(R) Xeon(R) Platinum" {
+		t.Fatalf("os=%q version=%q cpu=%q", sample.OS, sample.OSVersion, sample.CPUModel)
+	}
+	fallback, err := Normalize("__V4_HOST__\nold\n__V4_UNAME__\nLinux 3.10 x86_64\n__V4_OSREL__\n\n\n", time.Now())
+	if err != nil || fallback.OS != "Linux" {
+		t.Fatalf("without os-release the uname name stays: %q %v", fallback.OS, err)
+	}
+}

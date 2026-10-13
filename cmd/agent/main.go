@@ -16,9 +16,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentclient"
 	"github.com/dapenginfo/server-panel-v4/internal/fileaccess"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
 var version = runtimecontract.BuildVersion
@@ -303,6 +305,11 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		}
 	}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: allowedRoots})
+	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
+		operations.UseFileBroker(func(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
+			return softwarebroker.RelayFile(ctx, softwarebroker.SocketPath, roots, frame, send)
+		})
+	}
 	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
 	tunnel.Start(ctx)
 	defer tunnel.Stop()

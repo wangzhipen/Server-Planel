@@ -13,6 +13,7 @@ export type AppErrorCode =
   | "AI_PROVIDER_QUOTA"
   | "AI_PROVIDER_MODEL"
   | "AI_PROVIDER_TIMEOUT"
+  | "REQUEST_TIMEOUT"
   | "INVALID_REQUEST"
   | "SERVER_ERROR"
   | "UNKNOWN_ERROR";
@@ -134,12 +135,12 @@ export function toAppError(error: unknown): AppError {
     return { code: "AI_PROVIDER_QUOTA", status, message };
   if (lower.includes("provider model") || lower.includes("model unavailable"))
     return { code: "AI_PROVIDER_MODEL", status, message };
-  if (
-    lower.includes("provider request timed out") ||
-    lower.includes("timeout") ||
-    lower.includes("timed out")
-  )
+  if (lower.includes("provider request timed out"))
     return { code: "AI_PROVIDER_TIMEOUT", status, message };
+  // Host operations, transfers and SSH also time out; only AI-specific
+  // wording is reported as an AI problem.
+  if (lower.includes("timeout") || lower.includes("timed out"))
+    return { code: "REQUEST_TIMEOUT", status, message };
   if (
     !status &&
     (lower.includes("network") ||
@@ -153,11 +154,12 @@ export function toAppError(error: unknown): AppError {
   if (status === 400 || status === 422)
     return { code: "INVALID_REQUEST", status, message };
   if (status === 408 || status === 504)
-    return { code: "AI_PROVIDER_TIMEOUT", status, message };
+    return { code: "REQUEST_TIMEOUT", status, message };
   if (status && status >= 500) return { code: "SERVER_ERROR", status, message };
   if (lower.includes("offline")) return { code: "HOST_OFFLINE", message };
   if (lower.includes("agent")) return { code: "AGENT_UNAVAILABLE", message };
-  if (lower.includes("ai") || lower.includes("provider"))
+  // Whole words only: "failed" or "detail" must not read as "AI".
+  if (/\bai\b/.test(lower) || lower.includes("ai provider"))
     return { code: "AI_UNAVAILABLE", message };
   return { code: "UNKNOWN_ERROR", status, message };
 }
@@ -177,6 +179,7 @@ export function errorMessage(error: unknown, t: Translator) {
     AI_PROVIDER_QUOTA: t("errors.providerQuota"),
     AI_PROVIDER_MODEL: t("errors.providerModel"),
     AI_PROVIDER_TIMEOUT: t("errors.providerTimeout"),
+    REQUEST_TIMEOUT: t("errors.timeout"),
     INVALID_REQUEST: t("errors.invalidRequest"),
     SERVER_ERROR: t("errors.server"),
     UNKNOWN_ERROR: t("errors.unknown"),
