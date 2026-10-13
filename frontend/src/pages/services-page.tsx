@@ -348,7 +348,7 @@ export function ServicesPage({
                       )}
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-1">
-                      {running ? (
+                      {isProtected ? null : running ? (
                         <>
                           <Button variant="ghost" size="sm" disabled={busy || !service.canRestart} onClick={() => setPending({ service: name, action: "restart" })}>
                             <RotateCcw className="h-4 w-4" />{t("common.restart")}
