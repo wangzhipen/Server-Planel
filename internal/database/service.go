@@ -24,7 +24,7 @@ type Service struct {
 	Agents      *agent.Repository
 	Credentials *credentials.Resolver
 	Direct      *remote.DirectResolver
-	SSH         *remote.SSHClient
+	SSH         remote.Connector
 	HostKey     ssh.HostKeyCallback
 	Sessions    *agentsession.Manager
 	Tunnel      *agenttunnel.Manager
@@ -41,7 +41,7 @@ func (s *Service) SetBackupStore(store BackupStore) {
 	}
 }
 
-func NewService(hostsResolver *hosts.AccessResolver, agents *agent.Repository, credentialResolver *credentials.Resolver, direct *remote.DirectResolver, sshClient *remote.SSHClient, hostKey ssh.HostKeyCallback, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Service {
+func NewService(hostsResolver *hosts.AccessResolver, agents *agent.Repository, credentialResolver *credentials.Resolver, direct *remote.DirectResolver, sshClient remote.Connector, hostKey ssh.HostKeyCallback, sessions *agentsession.Manager, tunnel *agenttunnel.Manager) *Service {
 	return &Service{Hosts: hostsResolver, Agents: agents, Credentials: credentialResolver, Direct: direct, SSH: sshClient, HostKey: hostKey, Sessions: sessions, Tunnel: tunnel, BackupRoots: []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}}
 }
 

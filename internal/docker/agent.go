@@ -32,7 +32,7 @@ type Controller struct {
 	ComposeRoots        []string
 	ComposeRootResolver func(context.Context, hosts.User, string) (string, error)
 	Direct              *remote.DirectResolver
-	SSH                 *remote.SSHClient
+	SSH                 remote.Connector
 	HostKey             ssh.HostKeyCallback
 }
 

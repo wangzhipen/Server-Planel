@@ -24,7 +24,7 @@ import (
 // not accept command, script, shell, or installer fields from the request.
 type DirectExecutor struct {
 	Direct        *remote.DirectResolver
-	SSH           *remote.SSHClient
+	SSH           remote.Connector
 	HostKey       ssh.HostKeyCallback
 	Artifacts     ArtifactResolver
 	ArtifactCache *ArtifactManager

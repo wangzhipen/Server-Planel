@@ -79,7 +79,7 @@ func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRe
 
 type SSHExecutor struct {
 	Direct      *remote.DirectResolver
-	SSH         *remote.SSHClient
+	SSH         remote.Connector
 	HostKey     ssh.HostKeyCallback
 	User        hosts.User
 	HostID      string

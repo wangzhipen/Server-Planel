@@ -30,7 +30,7 @@ var (
 type Service struct {
 	Hosts    *hosts.AccessResolver
 	Direct   *remote.DirectResolver
-	SSH      *remote.SSHClient
+	SSH      remote.Connector
 	HostKey  ssh.HostKeyCallback
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager

@@ -62,3 +62,19 @@ func TestNormalizeReadsDistributionAndCPUModel(t *testing.T) {
 		t.Fatalf("without os-release the uname name stays: %q %v", fallback.OS, err)
 	}
 }
+
+func TestNormalizeComputesCPUFromProcStatSnapshots(t *testing.T) {
+	raw := "__V4_HOST__\nh\n__V4_CPU__\ncpu  100 0 50 800 50 0 0 0 0 0\ncpu  130 0 60 850 60 0 0 0 0 0\n"
+	sample, err := Normalize(raw, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// deltas: user 30, system 10, idle 50, iowait 10 of 100 ticks.
+	if sample.CPU.User != 30 || sample.CPU.System != 10 || sample.CPU.Idle != 50 || sample.CPU.IOWait != 10 || sample.CPU.Usage != 50 {
+		t.Fatalf("cpu = %+v", sample.CPU)
+	}
+	vmstat, err := Normalize("__V4_HOST__\nh\n__V4_CPU__\n3 2 95 0\n", time.Now())
+	if err != nil || vmstat.CPU.Idle != 95 || vmstat.CPU.Usage != 5 {
+		t.Fatalf("vmstat fallback cpu = %+v %v", vmstat.CPU, err)
+	}
+}

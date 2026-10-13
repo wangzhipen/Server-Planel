@@ -195,7 +195,7 @@ func (e *AgentDockerExecutor) HealthProbe(ctx context.Context, request protocol.
 // short-lived connection and are never placed in a command, log, or response.
 type SSHDockerExecutor struct {
 	Direct       *remote.DirectResolver
-	SSH          *remote.SSHClient
+	SSH          remote.Connector
 	HostKey      ssh.HostKeyCallback
 	User         hosts.User
 	HostID       string

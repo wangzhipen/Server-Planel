@@ -165,11 +165,20 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 	}
 	result := Capabilities{HostID: hostID, Software: []SoftwareCapability{}, Services: []ServiceCapability{}}
 	isDirect := strings.EqualFold(strings.TrimSpace(host.ConnectionMode), "direct")
+	loadSoftware := func(probeCtx context.Context) (any, error) {
+		return s.software.Installed(probeCtx, actor, hostID)
+	}
 	if isDirect {
 		// A direct host has no Agent heartbeat to describe. Probe the same
 		// read-only overview operation used by the workspace so a successful
 		// capabilities request also proves the configured SSH credential and
 		// host key are usable.
+		if s.software != nil {
+			// Run the package inventory over SSH alongside the monitoring
+			// sample instead of after it; the cache hands the result to the
+			// read further down.
+			go func() { _, _ = s.probes.get(ctx, directProbeKey("software", host), loadSoftware) }()
+		}
 		if s.monitor == nil && s.operations == nil {
 			return Capabilities{}, hostoperations.ErrUnavailable
 		}
@@ -233,9 +242,7 @@ func (s *Service) Capabilities(ctx context.Context, actor hosts.User, hostID str
 		// Direct hosts do not have Agent inventory rows. Use the existing
 		// read-only software inventory executor so the V8 software page still
 		// reports real package/service presence instead of an empty list.
-		installed, inventoryErr := s.probes.get(ctx, directProbeKey("software", host), func(probeCtx context.Context) (any, error) {
-			return s.software.Installed(probeCtx, actor, hostID)
-		})
+		installed, inventoryErr := s.probes.get(ctx, directProbeKey("software", host), loadSoftware)
 		if inventoryErr == nil {
 			result.Software = softwareCapabilities(installed.([]softwareservice.Installation))
 		}

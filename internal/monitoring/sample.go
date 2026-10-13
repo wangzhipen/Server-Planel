@@ -145,6 +145,9 @@ func Normalize(raw string, capturedAt time.Time) (Sample, error) {
 		sample.Load.Fifteen = parseFloat(load[2])
 	}
 	cpu := strings.Fields(firstLine(sections["__V4_CPU__"]))
+	if stat, ok := cpuFromProcStat(sections["__V4_CPU__"]); ok {
+		cpu = stat
+	}
 	if len(cpu) > 0 {
 		sample.CPU.User = parseFloat(cpu[0])
 	}
@@ -306,4 +309,39 @@ func parseProcessTop(sample *Sample, raw string) {
 		}
 		sample.ProcessTop = append(sample.ProcessTop, ProcessSample{PID: parseInt(fields[0]), User: fields[1], Name: fields[2], CPU: parseFloat(fields[3]), Memory: parseFloat(fields[4])})
 	}
+}
+
+// cpuFromProcStat turns two /proc/stat "cpu" lines taken a moment apart into
+// vmstat-style "user system idle iowait" percentages. It replaces a fixed
+// one-second `vmstat 1 2` wait in every collection.
+func cpuFromProcStat(section string) ([]string, bool) {
+	var samples [][]float64
+	for _, line := range strings.Split(section, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 6 || fields[0] != "cpu" {
+			continue
+		}
+		values := make([]float64, 0, len(fields)-1)
+		for _, field := range fields[1:] {
+			values = append(values, parseFloat(field))
+		}
+		for len(values) < 8 {
+			values = append(values, 0)
+		}
+		samples = append(samples, values)
+	}
+	if len(samples) < 2 {
+		return nil, false
+	}
+	first, second := samples[0], samples[len(samples)-1]
+	delta := func(index int) float64 { return second[index] - first[index] }
+	// user nice system idle iowait irq softirq steal
+	user, system := delta(0)+delta(1), delta(2)+delta(5)+delta(6)
+	idle, iowait, steal := delta(3), delta(4), delta(7)
+	total := user + system + idle + iowait + steal
+	if total <= 0 {
+		return nil, false
+	}
+	percent := func(value float64) string { return strconv.FormatFloat(value*100/total, 'f', 1, 64) }
+	return []string{percent(user), percent(system), percent(idle), percent(iowait)}, true
 }

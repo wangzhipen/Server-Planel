@@ -214,9 +214,9 @@ func main() {
 	}
 	dockerService := dockerservice.NewService(dockerservice.NewPostgresStore(database))
 	dockerComposeRoots := parseDockerComposeRoots(os.Getenv("PANEL_V4_DOCKER_COMPOSE_ROOTS"))
-	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: dockerComposeRoots, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback}
-	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, sshClient, hostKeyCallback, agentSessions, agentTunnel)
-	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
+	dockerController := &dockerservice.Controller{Hosts: hostResolver, Agents: agents, Sessions: agentSessions, Tunnel: agentTunnel, Store: dockerService, ComposeRoots: dockerComposeRoots, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback}
+	databaseService := databaseservice.NewService(hostResolver, agents, credentialResolver, directResolver, connectionPool, hostKeyCallback, agentSessions, agentTunnel)
+	operationService := &hostoperations.Service{Hosts: hostResolver, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
 	remoteDesktop := remote.NewRemoteDesktopService(hostResolver, agents)
 	remoteDesktop.SetTransportStatus(agentTunnel)
 	directDesktop := &desktopdirect.Service{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback}
@@ -231,7 +231,7 @@ func main() {
 		log.Fatalf("initialize software artifact cache: %v", err)
 	}
 	agentArtifactFiles := &deployment.AgentFileWorkspace{Sessions: agentSessions, Tunnel: agentTunnel}
-	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
+	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}
