@@ -1205,7 +1205,7 @@ export function MonitoringPage({
         <LiveMonitor hostId={hostId || ""} enabled={Boolean(hostId && hostReady)} />
       ) : (
         <HistoryCharts
-          points={history.data?.points || []}
+          points={historyRows(history.data?.points || [])}
           loading={history.loading}
           error={history.error}
         />
@@ -1288,6 +1288,33 @@ function HistoryCharts({
       </>}
     </div>
   );
+}
+
+const historyMetricKeys: Record<string, string> = {
+  cpu: "cpu",
+  memory: "memory",
+  disk: "diskUsage",
+  network_receive: "networkReceive",
+  network_transmit: "networkTransmit",
+  load: "load",
+  load1: "load",
+};
+
+// historyRows turns the range API's one-point-per-metric samples
+// ({capturedAt, metric, value}) into one row per timestamp, the shape the
+// charts and the history table read. Rows that are already wide pass through.
+export function historyRows(points: Array<Record<string, unknown>>) {
+  if (!points.some((point) => typeof point.metric === "string")) return points;
+  const rows = new Map<string, Record<string, unknown>>();
+  for (const point of points) {
+    const key = historyMetricKeys[String(point.metric)];
+    const at = String(point.capturedAt || "");
+    if (!key || !at) continue;
+    const row = rows.get(at) || { capturedAt: point.capturedAt };
+    row[key] = point.value;
+    rows.set(at, row);
+  }
+  return [...rows.values()].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));
 }
 
 function NoMetricData() {
