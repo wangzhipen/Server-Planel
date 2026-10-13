@@ -169,8 +169,10 @@ export function BackupCenterPage({
   }, [pathname]);
 
   useEffect(() => {
-    if (selected && artifacts.data && !artifacts.data.artifacts.some((item) => item.id === selected.id)) setSelected(undefined);
-  }, [artifacts.data, selected]);
+    // A deleted archive drops out of the selection; the one named in the URL
+    // stays even when a cached list does not include it yet.
+    if (selected && selected.id !== artifactIdFromPath && artifacts.data && !artifacts.data.artifacts.some((item) => item.id === selected.id)) setSelected(undefined);
+  }, [artifacts.data, selected, artifactIdFromPath]);
 
   useEffect(() => {
     if (hostId) setSourceHostId(hostId);
@@ -583,7 +585,7 @@ export function BackupCenterPage({
           )}
         </CardContent>
       </Card>
-      <Overview tx={tx} overview={overview.data} artifacts={items} onNavigate={onNavigate} />
+      <Overview tx={tx} overview={hostId ? undefined : overview.data} artifacts={items} onNavigate={onNavigate} />
       </>}
       {section === "artifacts" && <Artifacts tx={tx} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}
@@ -596,7 +598,9 @@ export function BackupCenterPage({
 }
 
 function Overview({ tx, overview, artifacts, onNavigate }: { tx: Tx; overview?: V8BackupOverview; artifacts: V8BackupArtifact[]; onNavigate: (path: string) => void }) {
-  const cards = [{ label: tx("归档", "Archives"), value: overview?.artifactCount ?? artifacts.length, icon: FileArchive }, { label: tx("已成功", "Succeeded"), value: overview?.succeededCount ?? 0, icon: CheckCircle2 }, { label: tx("待完整性校验", "Awaiting verification"), value: overview?.pendingVerificationCount ?? 0, icon: ShieldCheck }, { label: tx("失败", "Failed"), value: overview?.failedCount ?? 0, icon: TriangleAlert }];
+  // Without a fleet overview (inside a host) the tiles count that host's archives.
+  const count = (test: (item: V8BackupArtifact) => boolean) => artifacts.filter(test).length;
+  const cards = [{ label: tx("归档", "Archives"), value: overview?.artifactCount ?? artifacts.length, icon: FileArchive }, { label: tx("已成功", "Succeeded"), value: overview?.succeededCount ?? count((item) => item.state === "succeeded"), icon: CheckCircle2 }, { label: tx("待完整性校验", "Awaiting verification"), value: overview?.pendingVerificationCount ?? count((item) => item.state === "succeeded" && item.verification !== "verified"), icon: ShieldCheck }, { label: tx("失败", "Failed"), value: overview?.failedCount ?? count((item) => item.state === "failed"), icon: TriangleAlert }];
   return <><section className="grid grid-cols-2 gap-3 xl:grid-cols-4">{cards.map((item) => { const Icon = item.icon; return <Card key={item.label}><CardContent className="flex items-center justify-between px-4 py-3"><div><p className="text-xs text-muted-foreground">{item.label}</p><p className="num mt-1 text-xl font-semibold">{formatNumber(item.value)}</p></div><Icon className="h-5 w-5 text-primary" /></CardContent></Card>; })}</section><Card><CardHeader><CardTitle>{tx("最近归档", "Recent archives")}</CardTitle><CardDescription>{tx("未完成 SHA-256 校验的归档不能用于恢复。", "Archives without SHA-256 verification cannot be restored.")}</CardDescription></CardHeader><CardContent>{artifacts.length ? <div className="space-y-2">{artifacts.slice(0, 5).map((item) => <div key={item.id} className="flex flex-col justify-between gap-2 rounded-lg border p-3 md:flex-row md:items-center"><div><p className="text-sm font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{sourceLabel(item.source.kind, tx)}{item.source.path ? ` · ${item.source.path}` : ""} · {formatBytes(item.size)} · {formatTimestamp(item.createdAt)}</p></div><div className="flex items-center gap-2"><StatusBadge status={item.verification} /><Button size="sm" variant="outline" onClick={() => onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`)}>{tx("详情", "Details")}</Button></div></div>)}</div> : <p className="py-8 text-center text-sm text-muted-foreground">{tx("暂无归档", "No archives yet")}</p>}</CardContent></Card></>;
 }
 
@@ -604,7 +608,19 @@ function Artifacts({ tx, items, selected, setSelected, acting, verify, download,
   const hostName = (id: string) => { const host = hosts.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
   const metadata = (selected?.metadata || {}) as Record<string, unknown>;
   return <>
-    <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("删除会检查锁与引用；恢复前必须先完成完整性校验。", "Deletion checks locks and references; verify an archive before restoring it.")}</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">{tx("名称", "Name")}</th><th className="p-3">{tx("来源", "Source")}</th><th className="p-3">{tx("大小", "Size")}</th><th className="p-3">{tx("校验", "Verification")}</th><th className="p-3">{tx("状态", "State")}</th><th className="p-3">{tx("操作", "Actions")}</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{sourceLabel(item.source.kind, tx)}<div className="max-w-[240px] truncate text-xs text-muted-foreground">{item.source.hostId ? `${hostName(item.source.hostId)} · ` : ""}{item.source.path || item.source.database || ""}</div></td><td className="p-3 tabular-nums">{formatBytes(item.size)}</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>{tx("详情", "Details")}</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />{tx("校验", "Verify")}</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>{tx("下载", "Download")}</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate(`/backups/restore?artifactId=${encodeURIComponent(item.id)}`); }} disabled={item.state === "failed"}>{tx("恢复", "Restore")}</Button><Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{tx("暂无归档", "No archives yet")}</p>}</CardContent></Card>
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("点「恢复」即可还原；未校验的归档会在恢复前自动校验。", "Click Restore; unverified archives are verified automatically first.")}</CardDescription></CardHeader><CardContent><ul className="divide-y rounded-xl border">{items.map((item) => <li key={item.id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 ${selected?.id === item.id ? "bg-muted/50" : ""}`}>
+      <div className="min-w-0 flex-1 basis-60">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="truncate font-medium" title={item.name}>{item.name}</span><StatusBadge status={item.state} />{item.state !== "failed" && <StatusBadge status={item.verification} />}</div>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">{sourceLabel(item.source.kind, tx)}{item.source.hostId ? ` · ${hostName(item.source.hostId)}` : ""}{item.source.path || item.source.database ? ` · ${item.source.path || item.source.database}` : ""} · <span className="num">{formatBytes(item.size)}</span> · {formatTimestamp(item.createdAt)}</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-1">
+        <Button size="sm" variant="ghost" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate(`/backups/restore?artifactId=${encodeURIComponent(item.id)}`); }} disabled={item.state === "failed"}><ArchiveRestore className="h-3.5 w-3.5" />{tx("恢复", "Restore")}</Button>
+        <Button size="sm" variant="ghost" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>{tx("下载", "Download")}</Button>
+        {item.verification !== "verified" && item.state !== "failed" && <Button size="sm" variant="ghost" onClick={() => void verify(item)} disabled={acting}><ShieldCheck className="h-3.5 w-3.5" />{tx("校验", "Verify")}</Button>}
+        <Button size="sm" variant="ghost" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>{tx("详情", "Details")}</Button>
+        <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button>
+      </div>
+    </li>)}</ul>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{tx("暂无归档", "No archives yet")}</p>}</CardContent></Card>
     {selected ? <Card><CardHeader><CardTitle className="text-base">{selected.name}</CardTitle><CardDescription className="break-all font-mono text-xs">SHA-256 {selected.checksum}</CardDescription></CardHeader><CardContent className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
       <Info label={tx("来源", "Source")} value={`${sourceLabel(selected.source.kind, tx)}${selected.source.hostId ? ` · ${hostName(selected.source.hostId)}` : ""}`} />
       <Info label={tx("路径 / 数据库", "Path / database")} value={selected.source.path || selected.source.database || "—"} />
