@@ -99,6 +99,13 @@ export function toolLabel(name: string, tx: Tx) {
     list_audit: ["审计日志", "Audit log"],
     host_docker: ["Docker 状态", "Docker status"],
     memory_save: ["保存记忆", "Save memory"],
+    market_search: ["搜索软件", "Search software"],
+    market_check: ["软件兼容检查", "Software compatibility check"],
+    market_install: ["安装软件", "Install software"],
+    market_installed: ["已装软件", "Installed software"],
+    port_mappings_list: ["端口映射", "Port mappings"],
+    port_mapping_create: ["新建端口映射", "Create port mapping"],
+    port_mapping_test: ["测试端口映射", "Test port mapping"],
   };
   const label = labels[name];
   return label ? tx(label[0], label[1]) : name;

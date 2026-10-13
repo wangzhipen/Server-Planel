@@ -33,7 +33,11 @@ var dangerousFragments = []string{">", "<", ";", "&", "`", "$(", "${", "\n", "\r
 
 // sensitiveFragments mark reads that would copy secrets into an AI provider
 // prompt; such commands always need the operator's approval.
-var sensitiveFragments = []string{"shadow", "gshadow", "id_rsa", "id_ed25519", "id_ecdsa", ".ssh/", "authorized_keys", ".pem", ".key", "password", "passwd-", "secret", "token", "credential", "/etc/server-panel", ".env", "private", ".pgpass", ".my.cnf", "kubeconfig", ".kube/"}
+var sensitiveFragments = []string{"shadow", "gshadow", "id_rsa", "id_ed25519", "id_ecdsa", ".ssh/", "authorized_keys", ".pem", ".key", "password", "passwd-", "secret", "token", "credential", "/etc/server-panel", ".env", "private", ".pgpass", ".my.cnf", "kubeconfig", ".kube/", "environ", "_history", "htpasswd", "my.cnf", "wp-config"}
+
+// metadataHosts are cloud instance-metadata endpoints; reading them can hand
+// the instance's cloud credentials to the AI provider.
+var metadataHosts = []string{"169.254.", "metadata.tencentyun.com", "metadata.google.internal", "100.100.100.200", "fd00:ec2::254", "metadata.azure"}
 
 // ReadOnly reports whether command is a diagnostic pipeline that may run
 // without a confirmation. It is deliberately conservative: anything it
@@ -82,6 +86,91 @@ func hasAny(args []string, values ...string) bool {
 		}
 	}
 	return false
+}
+
+// shortHas reports whether any single-dash option cluster (-o, -uo, -sSo)
+// contains one of letters. Exact matching alone misses combined flags.
+func shortHas(args []string, letters string) bool {
+	for _, arg := range args {
+		if len(arg) < 2 || arg[0] != '-' || arg[1] == '-' {
+			continue
+		}
+		if strings.ContainsAny(arg[1:], letters) {
+			return true
+		}
+	}
+	return false
+}
+
+// onlyFlags reports whether every argument is one of allowed (and at least
+// one was given when required).
+func onlyFlags(args []string, required bool, allowed ...string) bool {
+	if required && len(args) == 0 {
+		return false
+	}
+	for _, arg := range args {
+		ok := false
+		for _, value := range allowed {
+			if arg == value {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func positional(args []string) []string {
+	var out []string
+	for _, arg := range args {
+		if !strings.HasPrefix(arg, "-") {
+			out = append(out, arg)
+		}
+	}
+	return out
+}
+
+// readOnlyCurl allows plain HTTP(S) reads with display-only options. Any
+// option that writes, uploads, posts or loads a config needs approval, as do
+// cloud metadata endpoints.
+func readOnlyCurl(args []string) bool {
+	withValue := map[string]bool{"-m": true, "--max-time": true, "--connect-timeout": true, "-w": true, "--write-out": true, "-H": true, "--header": true, "-A": true, "--user-agent": true, "--resolve": true, "-e": true, "--referer": true, "--retry": true}
+	bare := map[string]bool{"--silent": true, "--show-error": true, "--head": true, "--include": true, "--location": true, "--insecure": true, "--verbose": true, "--fail": true, "--compressed": true, "--http1.1": true, "--http2": true, "--ipv4": true, "--ipv6": true, "--no-progress-meter": true}
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		lower := strings.ToLower(arg)
+		for _, host := range metadataHosts {
+			if strings.Contains(lower, host) {
+				return false
+			}
+		}
+		switch {
+		case withValue[arg]:
+			index++
+		case strings.HasPrefix(arg, "--"):
+			name := arg
+			if cut := strings.Index(arg, "="); cut > 0 {
+				name = arg[:cut]
+			}
+			if !bare[name] && !withValue[name] {
+				return false
+			}
+		case strings.HasPrefix(arg, "-"):
+			for _, letter := range arg[1:] {
+				if !strings.ContainsRune("sSIiLkvf46", letter) {
+					return false
+				}
+			}
+		default:
+			if strings.Contains(arg, "://") && !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func firstArg(args []string) string {
@@ -148,21 +237,41 @@ func readOnlyArgs(program string, args []string) bool {
 		}
 		return true
 	case "iptables":
-		return hasAny(args, "-L", "--list", "-S", "--list-rules") && !hasAny(args, "-A", "-D", "-I", "-R", "-F", "-X", "-P", "-Z", "-N", "-E")
+		return hasAny(args, "-L", "--list", "-S", "--list-rules") && !hasAny(args, "-A", "-D", "-I", "-R", "-F", "-X", "-P", "-Z", "-N", "-E", "--append", "--delete", "--insert", "--replace", "--flush", "--delete-chain", "--policy", "--zero", "--new-chain", "--rename-chain")
 	case "nginx":
-		return hasAny(args, "-t", "-T", "-v", "-V")
+		return onlyFlags(args, true, "-t", "-T", "-v", "-V", "-q")
 	case "php":
-		return hasAny(args, "-v", "-m", "-i")
+		// php -r runs code; only the informational switches are allowed.
+		return onlyFlags(args, true, "-v", "-m", "-i", "--version")
 	case "java":
-		return hasAny(args, "-version", "--version")
+		return onlyFlags(args, true, "-version", "--version")
 	case "rpm":
-		return hasAny(args, "-q", "-qa", "-qi", "-ql", "-qf", "--query") && !hasAny(args, "-e", "-i", "-U", "-F", "--erase", "--install", "--upgrade")
+		// %( … ) in a macro runs a shell command.
+		for _, arg := range args {
+			if strings.Contains(arg, "%(") || strings.Contains(arg, "%{lua") || strings.Contains(arg, "%{expand") {
+				return false
+			}
+		}
+		return hasAny(args, "-q", "-qa", "-qi", "-ql", "-qf", "--query") && !hasAny(args, "-e", "-i", "-U", "-F", "-E", "-D", "--erase", "--install", "--upgrade", "--eval", "--define", "--macros", "--rcfile", "--pipe", "--dbpath", "--root", "--setperms", "--setugids", "--restore", "--rebuilddb", "--initdb", "--import", "--delete")
 	case "dpkg":
-		return hasAny(args, "-l", "-L", "-s", "-S", "--list", "--status", "--search")
+		flags := []string{}
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "-") {
+				flags = append(flags, arg)
+			}
+		}
+		return len(flags) > 0 && onlyFlags(flags, true, "-l", "-L", "-s", "-S", "--list", "--listfiles", "--status", "--search")
 	case "yum", "dnf":
+		if hasAny(args, "-y", "--assumeyes") {
+			return false
+		}
 		switch firstArg(args) {
-		case "list", "info", "search", "repolist", "history", "provides", "check-update", "deplist":
+		case "list", "info", "search", "repolist", "provides", "check-update", "deplist":
 			return true
+		case "history":
+			// "history undo/redo/rollback" changes packages.
+			words := positional(args)
+			return len(words) == 1 || words[1] == "list" || words[1] == "info" || words[1] == "summary" || words[1] == "userinstalled"
 		}
 		return false
 	case "apt":
@@ -181,12 +290,7 @@ func readOnlyArgs(program string, args []string) bool {
 		}
 		return true
 	case "curl":
-		for _, arg := range args {
-			if arg == "-o" || arg == "-O" || arg == "--output" || arg == "-T" || arg == "--upload-file" || arg == "-d" || arg == "--data" || arg == "-X" || arg == "--request" || arg == "-F" || arg == "--form" || strings.HasPrefix(arg, "--data") {
-				return false
-			}
-		}
-		return true
+		return readOnlyCurl(args)
 	case "ping":
 		return hasAny(args, "-c")
 	case "find":
@@ -198,17 +302,35 @@ func readOnlyArgs(program string, args []string) bool {
 		}
 		return false
 	case "smartctl":
-		return hasAny(args, "-a", "-i", "-H", "-A", "--all", "--info", "--health", "-x") && !hasAny(args, "-s", "-t", "--test", "--smart", "-o", "-S")
+		return hasAny(args, "-a", "-i", "-H", "-A", "--all", "--info", "--health", "-x") && !hasAny(args, "-s", "-t", "--test", "--smart", "-o", "-S", "-X", "--abort", "--offlineauto", "--saveauto", "--set")
 	case "swapon":
 		return hasAny(args, "-s", "--show", "--summary") || len(args) == 0
 	case "mount":
-		return len(args) == 0 || hasAny(args, "-l")
+		return onlyFlags(args, false, "-l")
 	case "hostname":
-		return len(args) == 0 || hasAny(args, "-f", "-i", "-I", "-s", "-d")
+		// Any positional argument (or -F) sets the hostname.
+		return onlyFlags(args, false, "-f", "-i", "-I", "-s", "-d", "-A", "-a", "--fqdn", "--short", "--domain", "--all-ip-addresses", "--all-fqdns")
 	case "hostnamectl", "timedatectl":
 		return firstArg(args) == "" || firstArg(args) == "status" || firstArg(args) == "show"
 	case "date":
-		return !hasAny(args, "-s", "--set")
+		return !shortHas(args, "s") && !hasAny(args, "--set")
+	case "sort":
+		return !shortHas(args, "o") && !hasAny(args, "--output")
+	case "uniq":
+		// "uniq input output" writes output.
+		return len(positional(args)) <= 1
+	case "tree":
+		return !shortHas(args, "o") && !hasAny(args, "--output")
+	case "sar":
+		return !shortHas(args, "o")
+	case "ss":
+		return !shortHas(args, "K") && !hasAny(args, "--kill")
+	case "file":
+		return !shortHas(args, "C") && !hasAny(args, "--compile")
+	case "blkid":
+		return !shortHas(args, "c")
+	case "sensors":
+		return !shortHas(args, "s") && !hasAny(args, "--set")
 	case "ulimit":
 		return hasAny(args, "-a") || len(args) == 0
 	}
