@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,12 +28,29 @@ const tcpChunk = 48 << 10
 // DialTCP opens a TCP stream from the Agent host to target ("host:port") and
 // returns it as a net.Conn. lan selects the Agent's private-network policy.
 func DialTCP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target string, lan bool) (net.Conn, error) {
-	if opener == nil {
-		return nil, ErrSession
-	}
 	mode := ""
 	if lan {
 		mode = "lan"
+	}
+	return dialAgent(ctx, opener, user, hostID, target, mode, false)
+}
+
+// ErrUDPUnsupported means the Agent is too old to relay datagrams.
+var ErrUDPUnsupported = errors.New("the Agent on this host does not support UDP forwarding; upgrade the Agent")
+
+// DialUDP opens a datagram relay from the Agent host to target. Each Write is
+// sent as one datagram and each Read returns one datagram.
+func DialUDP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target string, lan bool) (net.Conn, error) {
+	mode := "udp"
+	if lan {
+		mode = "lan-udp"
+	}
+	return dialAgent(ctx, opener, user, hostID, target, mode, true)
+}
+
+func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID, target, mode string, datagram bool) (net.Conn, error) {
+	if opener == nil {
+		return nil, ErrSession
 	}
 	session, channel, err := opener.OpenAgent(ctx, user, hostID, agentsession.TCP, func(s *agentsession.Session) {
 		s.Target, s.TargetMode = target, mode
@@ -50,8 +68,13 @@ func DialTCP(ctx context.Context, opener AgentOpener, user hosts.User, hostID, t
 		}
 		switch frame.Type {
 		case "opened":
+			if datagram && !strings.Contains(string(frame.Payload), `"udp"`) {
+				_ = channel.Send(protocol.TunnelFrame{Type: "close", SessionID: session.ID, Purpose: string(agentsession.TCP)})
+				opener.CloseAgent(session.ID)
+				return nil, ErrUDPUnsupported
+			}
 			connCtx, connCancel := context.WithCancel(context.Background())
-			return &agentConn{channel: channel, sessionID: session.ID, close: func() { opener.CloseAgent(session.ID) }, ctx: connCtx, cancel: connCancel, target: target}, nil
+			return &agentConn{channel: channel, sessionID: session.ID, close: func() { opener.CloseAgent(session.ID) }, ctx: connCtx, cancel: connCancel, target: target, datagram: datagram}, nil
 		case "error", "closed":
 			opener.CloseAgent(session.ID)
 			if frame.Error != "" {
@@ -67,6 +90,8 @@ type agentConn struct {
 	sessionID string
 	close     func()
 	target    string
+	// datagram keeps frame boundaries: one Read/Write is one UDP datagram.
+	datagram bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -120,6 +145,10 @@ func (c *agentConn) Read(p []byte) (int, error) {
 	}
 	n := copy(p, c.pending)
 	c.pending = c.pending[n:]
+	if c.datagram {
+		// A datagram larger than the caller's buffer is truncated, as UDP does.
+		c.pending = nil
+	}
 	return n, nil
 }
 
@@ -128,6 +157,15 @@ func (c *agentConn) Write(p []byte) (int, error) {
 	defer c.writeMu.Unlock()
 	if c.ctx.Err() != nil {
 		return 0, net.ErrClosed
+	}
+	if c.datagram {
+		if len(p) > 65507 {
+			return 0, errors.New("datagram too large")
+		}
+		if err := c.channel.Send(protocol.TunnelFrame{Type: "data", SessionID: c.sessionID, Purpose: string(agentsession.TCP), Binary: append([]byte(nil), p...)}); err != nil {
+			return 0, err
+		}
+		return len(p), nil
 	}
 	written := 0
 	for written < len(p) {

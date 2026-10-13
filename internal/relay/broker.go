@@ -451,7 +451,7 @@ func (b *Broker) OpenSessionWithGenerationMode(ctx context.Context, actor Actor,
 	}
 	if target != "" {
 		policy := b.policy
-		if strings.EqualFold(strings.TrimSpace(targetMode), "lan") {
+		if strings.Contains(strings.ToLower(targetMode), "lan") {
 			// The Panel has already resolved and bounded this target. Reapply
 			// the same private-address and fixed-port policy at the Relay so a
 			// forged Panel frame cannot turn the Relay into an open proxy.
@@ -464,6 +464,9 @@ func (b *Broker) OpenSessionWithGenerationMode(ctx context.Context, actor Actor,
 				policy.AllowedPorts = []remote.PortRange{{Min: 5900, Max: 5901}}
 			case "rdp":
 				policy.AllowedPorts = []remote.PortRange{{Min: 3389, Max: 3389}}
+			case "tcp":
+				// Port mappings created by an administrator may reach any
+				// port of a private address in the host's own network.
 			default:
 				return Session{}, errors.New("LAN target is limited to desktop channels")
 			}

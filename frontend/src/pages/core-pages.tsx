@@ -470,6 +470,7 @@ const hostModuleTabs: Array<[string, string]> = [
   ["files", "core.files"],
   ["services", "nav.services.label"],
   ["processes", "nav.processes.label"],
+  ["cron", "nav.cron.label"],
   ["ports", "nav.ports.label"],
   ["network", "nav.network.label"],
   ["software", "nav.software.label"],

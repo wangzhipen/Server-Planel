@@ -42,6 +42,7 @@ schema:
       name: string
       targetHost: string
       targetPort: integer
+      protocol: string?
       listenPort: integer?
       allowFrom: string[]
       enabled: boolean?

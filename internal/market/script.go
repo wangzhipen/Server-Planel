@@ -14,6 +14,7 @@ umask 022
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BASE=` + AppsRoot + `; DATAROOT=` + DataRoot + `; STATE=` + StateRoot + `
 PREFIX="$BASE/$APP/$V"; DATA="$DATAROOT/$APP/$LINE"; WORK="$STATE/work/$JOB"
+CACHE="$STATE/cache"; CACHE_MB=${CACHE_MB:-1024}
 JAVA_HOME="${JAVA_HOME:-}"; PORT=""; SERVICES=""; VERIFIED=no; CHECKSUM=""; USED_URL=""
 stage(){ printf '@@STAGE %s\n' "$1"; }
 step(){ printf '\n==> %s\n' "$*"; }
@@ -50,10 +51,35 @@ enable_epel(){ [ "$FAMILY" = rhel ] || return 0; rpm -q epel-release >/dev/null 
   info "enabling EPEL (Aliyun mirror)"
   if [ "$ELV" = 7 ]; then EB="https://mirrors.aliyun.com/epel/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/\$releasever/Everything/\$basearch"; fi
   printf '[epel]\nname=EPEL (Aliyun mirror)\nbaseurl=%s\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-%s\nenabled=1\n' "$EB" "$ELV" > /etc/yum.repos.d/epel.repo; }
-fetch(){ out=$1; shift; for u in "$@"; do info "GET $u"; t0=$(date +%s)
-    if command -v curl >/dev/null 2>&1; then curl -fL --connect-timeout 20 --retry 2 --retry-delay 2 -sS -o "$out" "$u"; else wget -q -O "$out" "$u"; fi
-    if [ $? = 0 ] && [ -s "$out" ]; then USED_URL=$u; info "downloaded $(du -h "$out" | cut -f1) in $(( $(date +%s) - t0 ))s"; return 0; fi
-    warn "download failed: $u"; done; return 1; }
+# fetch downloads into a .part file next to the cache and resumes it after a
+# dropped connection (and across task retries); a server without range
+# support (curl 33) restarts from zero.
+fetch(){ out=$1; shift; mkdir -p "$CACHE"; part="$CACHE/$(basename "$out").part"
+  for u in "$@"; do info "GET $u"; t0=$(date +%s); ok=1
+    if command -v curl >/dev/null 2>&1; then n=0
+      while [ $n -lt 4 ]; do n=$((n+1))
+        curl -fL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -sS -C - -o "$part" "$u"; rc=$?
+        [ $rc = 0 ] && { ok=0; break; }
+        [ $rc = 33 ] && rm -f "$part"
+        [ $rc = 22 ] && break
+        [ -s "$part" ] && info "连接中断 (curl $rc)，从 $(du -h "$part" | cut -f1) 处继续 / interrupted, resuming"
+        sleep 3
+      done
+    else wget -q -c -O "$part" "$u"; ok=$?; fi
+    if [ $ok = 0 ] && [ -s "$part" ]; then mv -f "$part" "$out"; USED_URL=$u; info "downloaded $(du -h "$out" | cut -f1) in $(( $(date +%s) - t0 ))s"; return 0; fi
+    rm -f "$part"; warn "download failed: $u"; done; return 1; }
+# cache_store keeps a verified download for reinstalls, bounded to
+# CACHE_MB in total, skipped when the filesystem has under 2 GB free.
+cache_store(){ src=$1; name=$2; mkdir -p "$CACHE" || return 0
+  free=$(df -Pm "$CACHE" 2>/dev/null | awk 'NR==2{print $4}'); [ "${free:-0}" -gt 2048 ] || { info "磁盘空间不足 2GB，不保留下载缓存 / low disk, not caching"; return 0; }
+  size=$(du -m "$src" | cut -f1); [ "$size" -lt "$CACHE_MB" ] || return 0
+  cp -f "$src" "$CACHE/$name.tmp" && mv -f "$CACHE/$name.tmp" "$CACHE/$name" && sha256sum "$CACHE/$name" | awk '{print $1}' > "$CACHE/$name.sha256" || { rm -f "$CACHE/$name" "$CACHE/$name.tmp" "$CACHE/$name.sha256"; return 0; }
+  cache_prune; }
+cache_prune(){ [ -d "$CACHE" ] || return 0
+  find "$CACHE" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
+  while [ "$(du -sm "$CACHE" | cut -f1)" -gt "$CACHE_MB" ]; do
+    oldest=$(ls -1tr "$CACHE" | grep -v '\.sha256$' | head -n1); [ -n "$oldest" ] || break
+    rm -f "$CACHE/$oldest" "$CACHE/$oldest.sha256"; done; }
 fetch_text(){ if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 -m 180 "$1" 2>/dev/null; else wget -q -O - "$1" 2>/dev/null; fi; }
 parse_sum(){ t=$(printf '%s\n' "$1" | head -n 20); f=$(printf '%s\n' "$t" | awk 'NR==1{print tolower($1)}')
   case ${#f} in 40|64|128) case "$f" in *[!0-9a-f]*) ;; *) echo "$f"; return;; esac;; esac
@@ -185,8 +211,15 @@ STRIP=${STRIP:-1}; SUMKIND=${SUMKIND:-none}; SUMS=${SUMS:-}
 case "${FORMAT:-tgz}" in txz|xz) need_tool xz xz;; tbz) need_tool bzip2 bzip2;; zip) need_tool unzip unzip;; esac
 need_tool tar tar; command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || pkg_install curl
 stage downloading
-OUT="$WORK/$FILE"; rm -f "$OUT"
-fetch "$OUT" $URLS || fail "下载失败（所有镜像均不可用） / download failed from every mirror"
+OUT="$WORK/$FILE"; rm -f "$OUT"; FROM_CACHE=no
+# A verified copy from an earlier install of the same file is reused; its
+# recorded SHA-256 is re-checked so a damaged cache entry is never used.
+if [ -s "$CACHE/$FILE" ] && [ -s "$CACHE/$FILE.sha256" ]; then
+  if [ "$(sha256sum "$CACHE/$FILE" | awk '{print $1}')" = "$(cat "$CACHE/$FILE.sha256")" ]; then
+    cp -f "$CACHE/$FILE" "$OUT" && FROM_CACHE=yes && USED_URL="cache" && touch "$CACHE/$FILE" && info "使用本机下载缓存 / using cached download $FILE ($(du -h "$OUT" | cut -f1))"
+  else warn "下载缓存已损坏，重新下载 / cached copy is damaged, downloading again"; rm -f "$CACHE/$FILE" "$CACHE/$FILE.sha256"; fi
+fi
+[ "$FROM_CACHE" = yes ] || fetch "$OUT" $URLS || fail "下载失败（所有镜像均不可用） / download failed from every mirror"
 stage verifying_artifact
 EXPECT=""
 case "$SUMKIND" in
@@ -197,9 +230,16 @@ adoptium) t=$(fetch_text "https://api.adoptium.net/v3/assets/latest/$LINE/hotspo
   case "$t" in *"$FILE"*) EXPECT=$(printf '%s' "$t" | tr -d ' \n\r\t' | grep -oE '"checksum":"[0-9a-f]{64}"' | head -n1 | grep -oE '[0-9a-f]{64}');; esac ;;
 esac
 if [ -n "$EXPECT" ]; then ACTUAL=$(digest "$OUT" "$EXPECT")
+  if [ "$ACTUAL" != "$EXPECT" ] && [ "$FROM_CACHE" = yes ]; then
+    warn "缓存文件与发布方校验和不一致，重新下载 / cached file differs from the publisher checksum, downloading again"
+    rm -f "$CACHE/$FILE" "$CACHE/$FILE.sha256" "$OUT"; FROM_CACHE=no
+    fetch "$OUT" $URLS || fail "下载失败（所有镜像均不可用） / download failed from every mirror"
+    ACTUAL=$(digest "$OUT" "$EXPECT")
+  fi
   [ "$ACTUAL" = "$EXPECT" ] || fail "校验和不匹配 / checksum mismatch: expected $EXPECT, got $ACTUAL"
   VERIFIED=yes; CHECKSUM=$EXPECT; info "checksum verified (${#EXPECT} hex digits)"
 else CHECKSUM=$(sha256sum "$OUT" | awk '{print $1}'); warn "源站未提供可用的校验和，已通过 HTTPS 下载并记录 SHA-256 / no publisher checksum available; recorded SHA-256 $CHECKSUM"; fi
+[ "$FROM_CACHE" = yes ] || cache_store "$OUT" "$FILE"
 extract(){ dest=$1; mkdir -p "$dest"
   case "${FORMAT:-tgz}" in
   tgz) tar -xzf "$OUT" -C "$dest" --strip-components="$STRIP" --no-same-owner ;;

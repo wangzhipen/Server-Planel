@@ -25,6 +25,7 @@ const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "files", route: "files" },
   { section: "services", route: "services" },
   { section: "processes", route: "processes" },
+  { section: "cron", route: "cron" },
   { section: "ports", route: "ports" },
   { section: "network", route: "network" },
   { section: "software", route: "software" },

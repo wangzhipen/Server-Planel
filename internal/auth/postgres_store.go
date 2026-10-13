@@ -78,6 +78,18 @@ func (s *postgresStore) CreateUser(ctx context.Context, user User) error {
 	if err != nil {
 		return err
 	}
+	if _, err := s.database.ExecContext(ctx, `UPDATE users SET username=username || '~deleted~' || substr(md5(id),1,10) WHERE LOWER(username)=LOWER($1) AND deleted_at IS NOT NULL`, user.Username); err != nil {
+		return err
+	}
+	// Bootstrap ids are derived from the name; a deleted account may still
+	// hold that id, so give the new account a distinct one.
+	var taken bool
+	if err := s.database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND deleted_at IS NOT NULL)`, user.ID).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		user.ID += ":" + tokenKey(nowISO())[:10]
+	}
 	result, err := s.database.ExecContext(ctx, `INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,'active',NULL,NULL,$7,$7) ON CONFLICT(username) DO NOTHING`, user.ID, user.Username, user.Role, salt, hash, user.Enabled, time.Now().UTC())
 	if err != nil {
 		return err
@@ -149,6 +161,11 @@ func (s *postgresStore) createUserManaged(ctx context.Context, username, passwor
 	}
 	id := "user:" + tokenKey(username+nowISO())
 	now := time.Now().UTC()
+	// Deleted accounts keep their row for audit history; move a deleted
+	// holder of this name aside so the name can be used again.
+	if _, err := s.database.ExecContext(ctx, `UPDATE users SET username=username || '~deleted~' || substr(md5(id),1,10) WHERE LOWER(username)=LOWER($1) AND deleted_at IS NOT NULL`, username); err != nil {
+		return ManagedUser{}, err
+	}
 	_, err = s.database.ExecContext(ctx, `INSERT INTO users (id,username,role,password_salt,password_hash,enabled,status,last_login_at,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,true,'active',NULL,NULL,$6,$6)`, id, username, role, salt, hash, now)
 	if err != nil {
 		return ManagedUser{}, ErrUserExists

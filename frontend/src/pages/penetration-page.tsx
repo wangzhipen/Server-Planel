@@ -21,6 +21,7 @@ interface Mapping {
   name: string;
   targetHost: string;
   targetPort: number;
+  protocol?: string;
   listenPort: number;
   allowFrom: string[];
   enabled: boolean;
@@ -93,6 +94,7 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           <span>{mapping.hostName || mapping.hostId}</span>
           <span className="text-muted-foreground">→</span>
           <span>{mapping.targetHost}:{mapping.targetPort}</span>
+          {mapping.protocol === "udp" ? <span className="rounded bg-sky-500/10 px-1.5 text-xs text-sky-600 dark:text-sky-400">UDP</span> : null}
           <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={() => { void navigator.clipboard?.writeText(endpoint); toast(tx("已复制连接地址", "Address copied")); }} aria-label={tx("复制地址", "Copy address")}><Copy className="h-3.5 w-3.5" /></Button>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
@@ -133,6 +135,7 @@ function CreateMapping({ hosts, clientAddress, onCreated }: { hosts: V8Host[]; c
   const [targetHost, setTargetHost] = useState("127.0.0.1");
   const [targetPort, setTargetPort] = useState("22");
   const [listenPort, setListenPort] = useState("");
+  const [protocol, setProtocol] = useState("tcp");
   const [allowFrom, setAllowFrom] = useState("");
   const [busy, setBusy] = useState(false);
   const field = "h-9 w-full rounded-lg border border-border/80 bg-background px-2.5 text-sm";
@@ -141,7 +144,7 @@ function CreateMapping({ hosts, clientAddress, onCreated }: { hosts: V8Host[]; c
     if (!hostId) { toast(tx("请选择主机", "Select a host")); return; }
     setBusy(true);
     try {
-      await v8Api.createPortMapping({ hostId, name, targetHost, targetPort: Number(targetPort), listenPort: listenPort ? Number(listenPort) : 0, allowFrom: allowValue.split(/[\s,]+/).filter(Boolean), enabled: true });
+      await v8Api.createPortMapping({ hostId, name, targetHost, targetPort: Number(targetPort), protocol, listenPort: listenPort ? Number(listenPort) : 0, allowFrom: allowValue.split(/[\s,]+/).filter(Boolean), enabled: true });
       toast(tx("映射已创建", "Mapping created"));
       setName(""); setListenPort("");
       onCreated();
@@ -163,7 +166,8 @@ function CreateMapping({ hosts, clientAddress, onCreated }: { hosts: V8Host[]; c
         <div className="flex flex-wrap gap-1.5">
           {PRESETS.map((preset) => <button key={preset.label} type="button" onClick={() => { setTargetPort(String(preset.port)); if (!name) setName(preset.label); }} className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${targetPort === String(preset.port) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}>{preset.label} {preset.port}</button>)}
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
+          <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("协议", "Protocol")}</span><select className={field} value={protocol} onChange={(event) => setProtocol(event.target.value)}><option value="tcp">TCP</option><option value="udp" disabled={hosts.find((host) => host.id === hostId)?.connectionMode !== "agent" && hostId !== ""}>{tx("UDP（仅 Agent 主机）", "UDP (Agent hosts only)")}</option></select></label>
           <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("名称", "Name")}</span><input className={field} placeholder={tx("可选", "Optional")} value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("面板监听端口", "Panel listen port")}</span><input className={field} inputMode="numeric" placeholder={tx("自动分配", "Auto")} value={listenPort} onChange={(event) => setListenPort(event.target.value.replace(/\D/g, ""))} /></label>
           <label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{tx("允许的来源（IP 或 CIDR，逗号分隔）", "Allowed clients (IP or CIDR, comma separated)")}</span><input className={field} value={allowValue} onChange={(event) => setAllowFrom(event.target.value)} /></label>

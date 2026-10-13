@@ -68,7 +68,7 @@ func (h *PortMapHandler) List(c *gin.Context) {
 	if h.clientAddress != nil {
 		client = h.clientAddress(c.Request)
 	}
-	low, high := h.service.MinPort, h.service.MaxPort
+	low, high := h.service.PortRange()
 	c.JSON(http.StatusOK, gin.H{"success": true, "mappings": h.service.List(actor), "clientAddress": client, "listenHost": h.service.BindHost, "portRange": gin.H{"min": low, "max": high}})
 }
 
@@ -87,7 +87,7 @@ func (h *PortMapHandler) Create(c *gin.Context) {
 		writePortMapError(c, err)
 		return
 	}
-	h.record(c, actor, "portmap.create", status.HostID, status.ID, fmt.Sprintf("%s → %s:%d on :%d", status.Name, status.TargetHost, status.TargetPort, status.ListenPort))
+	h.record(c, actor, "portmap.create", status.HostID, status.ID, fmt.Sprintf("%s → %s:%d/%s on :%d", status.Name, status.TargetHost, status.TargetPort, status.Protocol, status.ListenPort))
 	c.JSON(http.StatusCreated, gin.H{"success": true, "mapping": status})
 }
 

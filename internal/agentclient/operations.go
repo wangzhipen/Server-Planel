@@ -268,8 +268,14 @@ func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame,
 		return
 	}
 	policy := o.targets
-	if strings.EqualFold(strings.TrimSpace(request.Mode), "lan") {
+	mode := strings.ToLower(strings.TrimSpace(request.Mode))
+	if mode == "lan" || mode == "lan-udp" {
 		policy.AllowPrivate = true
+	}
+	// "udp"/"lan-udp" relay datagrams: one tunnel frame carries one datagram.
+	network := "tcp"
+	if mode == "udp" || mode == "lan-udp" {
+		network = "udp"
 	}
 	target, err := policy.ValidateTarget(parent, request.Target)
 	if err != nil {
@@ -277,7 +283,7 @@ func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame,
 		return
 	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	conn, err := dialer.DialContext(parent, "tcp", remote.FormatTarget(target))
+	conn, err := dialer.DialContext(parent, network, remote.FormatTarget(target))
 	if err != nil {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Purpose: "tcp", Error: "tcp target unavailable"})
 		return
@@ -289,7 +295,13 @@ func (o *Operations) tcpOpen(parent context.Context, frame protocol.TunnelFrame,
 	}
 	o.tcpSessions[frame.SessionID] = state
 	o.mu.Unlock()
-	if err := send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: "tcp"}); err != nil {
+	opened := protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: "tcp"}
+	if network == "udp" {
+		// Acknowledge datagram mode so the Panel can tell an Agent that
+		// silently opened a TCP stream (older versions) apart.
+		opened.Payload = []byte(`{"proto":"udp"}`)
+	}
+	if err := send(opened); err != nil {
 		o.tcpCloseIf(frame.SessionID, state)
 		return
 	}

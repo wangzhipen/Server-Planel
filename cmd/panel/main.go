@@ -620,6 +620,9 @@ func main() {
 			}
 			return directDesktop.DialAddress(ctx, user, host.ID, target)
 		},
+		DialUDP: func(ctx context.Context, user hosts.User, host hosts.Host, target string, lan bool) (net.Conn, error) {
+			return agenttunnel.DialUDP(ctx, hostConnections, user, host.ID, target, lan)
+		},
 	}
 	if err := portMapService.Start(); err != nil {
 		log.Printf("port forwarding rules could not be loaded: %v", err)

@@ -46,6 +46,7 @@ type Rule struct {
 	Name       string    `json:"name"`
 	TargetHost string    `json:"targetHost"`
 	TargetPort int       `json:"targetPort"`
+	Protocol   string    `json:"protocol,omitempty"`
 	ListenPort int       `json:"listenPort"`
 	AllowFrom  []string  `json:"allowFrom"`
 	Enabled    bool      `json:"enabled"`
@@ -80,6 +81,7 @@ type runtime struct {
 	rule                             Rule
 	allow                            []netip.Prefix
 	listener                         net.Listener
+	packet                           net.PacketConn
 	listenErr                        string
 	active, total, rejected, in, out atomic.Int64
 	mu                               sync.Mutex
@@ -88,9 +90,12 @@ type runtime struct {
 }
 
 type Service struct {
-	Path     string
-	Hosts    *hosts.AccessResolver
-	Dial     Dialer
+	Path  string
+	Hosts *hosts.AccessResolver
+	Dial  Dialer
+	// DialUDP opens a datagram channel through the Agent tunnel; UDP rules
+	// are only accepted when it is set and only for Agent hosts.
+	DialUDP  Dialer
 	MinPort  int
 	MaxPort  int
 	BindHost string
@@ -220,6 +225,7 @@ type Input struct {
 	Name       string   `json:"name"`
 	TargetHost string   `json:"targetHost"`
 	TargetPort int      `json:"targetPort"`
+	Protocol   string   `json:"protocol"`
 	ListenPort int      `json:"listenPort"`
 	AllowFrom  []string `json:"allowFrom"`
 	Enabled    *bool    `json:"enabled"`
@@ -236,6 +242,17 @@ func (s *Service) Create(user hosts.User, input Input) (Status, error) {
 	}
 	if input.TargetPort < 1 || input.TargetPort > 65535 {
 		return Status{}, fmt.Errorf("%w: target port", ErrInvalid)
+	}
+	protocol := strings.ToLower(strings.TrimSpace(input.Protocol))
+	switch protocol {
+	case "", "tcp":
+		protocol = "tcp"
+	case "udp":
+		if s.DialUDP == nil || !strings.EqualFold(host.ConnectionMode, "agent") {
+			return Status{}, fmt.Errorf("%w: UDP forwarding needs an Agent host", ErrInvalid)
+		}
+	default:
+		return Status{}, fmt.Errorf("%w: protocol must be tcp or udp", ErrInvalid)
 	}
 	if len(input.AllowFrom) == 0 {
 		return Status{}, fmt.Errorf("%w: allowFrom needs at least one address or CIDR", ErrInvalid)
@@ -262,7 +279,7 @@ func (s *Service) Create(user hosts.User, input Input) (Status, error) {
 	port := input.ListenPort
 	if port == 0 {
 		for candidate := low; candidate <= high; candidate++ {
-			if !used[candidate] && portFree(s.BindHost, candidate) {
+			if !used[candidate] && portFree(protocol, s.BindHost, candidate) {
 				port = candidate
 				break
 			}
@@ -278,7 +295,7 @@ func (s *Service) Create(user hosts.User, input Input) (Status, error) {
 	enabled := input.Enabled == nil || *input.Enabled
 	idBytes := make([]byte, 8)
 	_, _ = rand.Read(idBytes)
-	rule := Rule{ID: "pm-" + hex.EncodeToString(idBytes), HostID: host.ID, Name: name, TargetHost: target, TargetPort: input.TargetPort, ListenPort: port, AllowFrom: input.AllowFrom, Enabled: enabled, CreatedBy: user.ID, CreatedAt: time.Now().UTC()}
+	rule := Rule{ID: "pm-" + hex.EncodeToString(idBytes), HostID: host.ID, Name: name, TargetHost: target, TargetPort: input.TargetPort, Protocol: protocol, ListenPort: port, AllowFrom: input.AllowFrom, Enabled: enabled, CreatedBy: user.ID, CreatedAt: time.Now().UTC()}
 	item := &runtime{rule: rule, allow: parseAllow(rule.AllowFrom)}
 	s.rules[rule.ID] = item
 	if enabled {
@@ -292,8 +309,17 @@ func (s *Service) Create(user hosts.User, input Input) (Status, error) {
 	return s.status(item, host), nil
 }
 
-func portFree(bind string, port int) bool {
-	ln, err := net.Listen("tcp", net.JoinHostPort(bindOrAll(bind), strconv.Itoa(port)))
+func portFree(protocol, bind string, port int) bool {
+	address := net.JoinHostPort(bindOrAll(bind), strconv.Itoa(port))
+	if protocol == "udp" {
+		pc, err := net.ListenPacket("udp", address)
+		if err != nil {
+			return false
+		}
+		_ = pc.Close()
+		return true
+	}
+	ln, err := net.Listen("tcp", address)
 	if err != nil {
 		return false
 	}
@@ -377,7 +403,7 @@ func (s *Service) List(user hosts.User) []Status {
 func (s *Service) status(item *runtime, host hosts.Host) Status {
 	item.mu.Lock()
 	defer item.mu.Unlock()
-	return Status{Rule: item.rule, HostName: host.Name, ConnectionMode: host.ConnectionMode, Listening: item.listener != nil, ListenError: item.listenErr, Active: item.active.Load(), Total: item.total.Load(), Rejected: item.rejected.Load(), BytesIn: item.in.Load(), BytesOut: item.out.Load(), LastError: item.lastError, LastConnected: item.lastAt}
+	return Status{Rule: item.rule, HostName: host.Name, ConnectionMode: host.ConnectionMode, Listening: item.listener != nil || item.packet != nil, ListenError: item.listenErr, Active: item.active.Load(), Total: item.total.Load(), Rejected: item.rejected.Load(), BytesIn: item.in.Load(), BytesOut: item.out.Load(), LastError: item.lastError, LastConnected: item.lastAt}
 }
 
 // Test dials the target once and reads whatever greeting it sends.
@@ -397,6 +423,10 @@ func (s *Service) Test(ctx context.Context, user hosts.User, id string) (TestRes
 	}
 	defer conn.Close()
 	latency := time.Since(started).Milliseconds()
+	if item.udp() {
+		// Datagram services rarely greet; an opened channel is the signal.
+		return TestResult{OK: true, LatencyMs: latency, Transport: transport + "/udp"}, nil
+	}
 	_ = conn.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
 	buffer := make([]byte, 256)
 	n, _ := conn.Read(buffer)
@@ -432,12 +462,38 @@ func (s *Service) dial(ctx context.Context, item *runtime, host hosts.Host) (net
 	if _, err := s.Hosts.AuthorizeHost(user, rule.HostID); err != nil {
 		return nil, err
 	}
-	return s.Dial(dialCtx, user, host, net.JoinHostPort(target, strconv.Itoa(rule.TargetPort)), lan)
+	dialer := s.Dial
+	if rule.Protocol == "udp" {
+		if s.DialUDP == nil {
+			return nil, errors.New("UDP forwarding transport unavailable")
+		}
+		dialer = s.DialUDP
+	}
+	return dialer(dialCtx, user, host, net.JoinHostPort(target, strconv.Itoa(rule.TargetPort)), lan)
+}
+
+func (item *runtime) udp() bool {
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	return item.rule.Protocol == "udp"
 }
 
 // listen must be called with s.mu held.
 func (s *Service) listen(item *runtime) {
-	ln, err := net.Listen("tcp", net.JoinHostPort(bindOrAll(s.BindHost), strconv.Itoa(item.rule.ListenPort)))
+	address := net.JoinHostPort(bindOrAll(s.BindHost), strconv.Itoa(item.rule.ListenPort))
+	if item.rule.Protocol == "udp" {
+		pc, err := net.ListenPacket("udp", address)
+		item.mu.Lock()
+		defer item.mu.Unlock()
+		if err != nil {
+			item.listenErr = err.Error()
+			return
+		}
+		item.packet, item.listenErr = pc, ""
+		go s.serveUDP(item, pc)
+		return
+	}
+	ln, err := net.Listen("tcp", address)
 	item.mu.Lock()
 	defer item.mu.Unlock()
 	if err != nil {
@@ -451,20 +507,28 @@ func (s *Service) listen(item *runtime) {
 // stop must be called with s.mu held.
 func (s *Service) stop(item *runtime) {
 	item.mu.Lock()
-	ln := item.listener
-	item.listener = nil
+	ln, pc := item.listener, item.packet
+	item.listener, item.packet = nil, nil
 	item.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
 	}
+	if pc != nil {
+		_ = pc.Close()
+	}
 }
 
 func (s *Service) allowed(item *runtime, addr net.Addr) bool {
-	tcp, ok := addr.(*net.TCPAddr)
-	if !ok {
+	var raw net.IP
+	switch value := addr.(type) {
+	case *net.TCPAddr:
+		raw = value.IP
+	case *net.UDPAddr:
+		raw = value.IP
+	default:
 		return false
 	}
-	ip, ok := netip.AddrFromSlice(tcp.IP)
+	ip, ok := netip.AddrFromSlice(raw)
 	if !ok {
 		return false
 	}
@@ -522,4 +586,138 @@ func (s *Service) relay(item *runtime, client net.Conn) {
 	go func() { n, _ := io.Copy(upstream, client); item.in.Add(n); done <- struct{}{} }()
 	go func() { n, _ := io.Copy(client, upstream); item.out.Add(n); done <- struct{}{} }()
 	<-done
+}
+
+const (
+	udpIdleTimeout = 120 * time.Second
+	udpMaxFlows    = 512
+)
+
+// udpFlow is one client address's session: datagrams from the client are
+// queued until the tunnel channel is open, replies go back to that address.
+type udpFlow struct {
+	queue    chan []byte
+	lastSeen atomic.Int64
+	done     chan struct{}
+}
+
+// serveUDP demultiplexes the listening socket into per-client flows, each
+// carried over its own datagram channel through the Agent.
+func (s *Service) serveUDP(item *runtime, pc net.PacketConn) {
+	var mu sync.Mutex
+	flows := map[string]*udpFlow{}
+	buffer := make([]byte, 65535)
+	for {
+		n, addr, err := pc.ReadFrom(buffer)
+		if err != nil {
+			mu.Lock()
+			for _, flow := range flows {
+				close(flow.done)
+			}
+			flows = map[string]*udpFlow{}
+			mu.Unlock()
+			return
+		}
+		if !s.allowed(item, addr) {
+			item.rejected.Add(1)
+			continue
+		}
+		key := addr.String()
+		mu.Lock()
+		flow := flows[key]
+		if flow == nil {
+			if len(flows) >= udpMaxFlows {
+				mu.Unlock()
+				item.rejected.Add(1)
+				continue
+			}
+			flow = &udpFlow{queue: make(chan []byte, 64), done: make(chan struct{})}
+			flow.lastSeen.Store(time.Now().UnixNano())
+			flows[key] = flow
+			go func(key string, client net.Addr, flow *udpFlow) {
+				s.relayUDP(item, pc, client, flow)
+				mu.Lock()
+				if flows[key] == flow {
+					delete(flows, key)
+				}
+				mu.Unlock()
+			}(key, addr, flow)
+		}
+		mu.Unlock()
+		flow.lastSeen.Store(time.Now().UnixNano())
+		packet := append([]byte(nil), buffer[:n]...)
+		select {
+		case flow.queue <- packet:
+		default:
+			// The tunnel is slower than the client; UDP may drop.
+		}
+	}
+}
+
+func (s *Service) relayUDP(item *runtime, pc net.PacketConn, client net.Addr, flow *udpFlow) {
+	item.total.Add(1)
+	item.active.Add(1)
+	defer item.active.Add(-1)
+	now := time.Now().UTC()
+	item.mu.Lock()
+	item.lastAt = &now
+	hostID := item.rule.HostID
+	item.mu.Unlock()
+	host, err := s.Hosts.AuthorizeHost(hosts.User{ID: item.rule.CreatedBy, Role: "admin"}, hostID)
+	var upstream net.Conn
+	if err == nil {
+		upstream, err = s.dial(context.Background(), item, host)
+	}
+	if err != nil {
+		item.mu.Lock()
+		item.lastError = err.Error()
+		item.mu.Unlock()
+		log.Printf("portmap %s: %v", item.rule.ID, err)
+		return
+	}
+	defer upstream.Close()
+	item.mu.Lock()
+	item.lastError = ""
+	item.mu.Unlock()
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		reply := make([]byte, 65535)
+		for {
+			_ = upstream.SetReadDeadline(time.Now().Add(udpIdleTimeout / 4))
+			n, err := upstream.Read(reply)
+			if n > 0 {
+				flow.lastSeen.Store(time.Now().UnixNano())
+				if written, werr := pc.WriteTo(reply[:n], client); werr == nil {
+					item.out.Add(int64(written))
+				}
+			}
+			if err != nil {
+				var timeout interface{ Timeout() bool }
+				if errors.As(err, &timeout) && timeout.Timeout() && time.Since(time.Unix(0, flow.lastSeen.Load())) < udpIdleTimeout {
+					continue
+				}
+				return
+			}
+		}
+	}()
+	idle := time.NewTicker(udpIdleTimeout / 4)
+	defer idle.Stop()
+	for {
+		select {
+		case packet := <-flow.queue:
+			if _, err := upstream.Write(packet); err != nil {
+				return
+			}
+			item.in.Add(int64(len(packet)))
+		case <-idle.C:
+			if time.Since(time.Unix(0, flow.lastSeen.Load())) >= udpIdleTimeout {
+				return
+			}
+		case <-readerDone:
+			return
+		case <-flow.done:
+			return
+		}
+	}
 }
