@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Bot, ChevronDown, ChevronLeft, ChevronRight, Columns2, FolderTree, ListTodo, Plus, Rows2, Search, Server, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, FolderTree, ListTodo, Plus, Search } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
+import { AIFloating } from "@/components/ai-floating";
 import { NAV_GROUPS, Sidebar } from "@/components/sidebar";
 import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,6 @@ import { readHostStatus } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import { ProductTasksPage, ProductTransfersPage } from "@/pages/control-pages";
 
-const AIAssistantPage = lazy(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
 
 const layoutStorageKey = "server-panel-workbench-layout-v1";
 const workspaceModules: Array<{ section: string; route: RouteKey }> = [
@@ -232,7 +232,6 @@ export function WorkbenchLayout({
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [dragging, setDragging] = useState<"tree" | "bottom" | "split" | null>(null);
   const dragOrigin = useRef<{ x: number; y: number; value: number } | null>(null);
-  const aiDockRef = useRef<HTMLElement>(null);
   const panesRef = useRef<HTMLDivElement>(null);
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);
@@ -269,9 +268,6 @@ export function WorkbenchLayout({
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, []);
-  useLayoutEffect(() => {
-    if (aiDockRef.current) aiDockRef.current.inert = !aiOpen;
-  }, [aiOpen]);
   useEffect(() => {
     if (!dragging) return;
     const move = (event: PointerEvent) => {
@@ -305,7 +301,6 @@ export function WorkbenchLayout({
   // The host resource tree only matters inside host workspaces; global pages
   // (overview, apps, users, ...) get the full width.
   const showTree = hostScoped || activeRoute === "hosts";
-  const openDefaultTerminal = () => activeHostId && onNavigate(`/hosts/${encodeURIComponent(activeHostId)}/terminal`);
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
@@ -321,24 +316,6 @@ export function WorkbenchLayout({
         <div className="min-h-0 flex-1 p-2 md:p-3">
           <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-elev2">
             <RuntimeContractBanner />
-            <div className="flex h-11 shrink-0 items-end gap-1 overflow-x-auto border-b border-border/70 bg-muted/40 px-1.5 pt-1.5">
-              {tabs.map((tab) => {
-                const active = activePath === tab.path;
-                const Icon = routeByKey.get(tab.route)?.icon || Server;
-                const host = tab.hostId ? hosts.find((item) => item.id === tab.hostId) : undefined;
-                const label = host ? `${host.name || host.address} · ${tab.title}` : tab.title;
-                return <div key={tab.path} data-workbench-tab={tab.path} data-active={active} onDragStart={(event) => event.dataTransfer.setData("text/workbench-tab", tab.path)} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const source = event.dataTransfer.getData("text/workbench-tab"); if (source) onReorderTabs(source, tab.path); }} className={`group relative flex h-full max-w-60 min-w-32 shrink-0 items-center rounded-t-lg border border-b-0 transition-colors ${active ? "border-border/80 bg-card text-foreground after:absolute after:inset-x-3 after:top-0 after:h-[2px] after:rounded-b-full after:bg-primary" : "border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground"}`}>
-                  <button type="button" draggable onClick={() => onActivateTab(tab.path)} onKeyDown={(event) => { const index = tabs.indexOf(tab); if (event.altKey && ["ArrowLeft", "ArrowRight"].includes(event.key)) { event.preventDefault(); const target = tabs[index + (event.key === "ArrowLeft" ? -1 : 1)]; if (target) onReorderTabs(tab.path, target.path); } }} title={`${label} · ${localize("Alt+方向键排序", "Alt+arrow keys to reorder")}`} className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2 px-3 text-left text-xs font-medium active:cursor-grabbing"><Icon className="h-4 w-4 shrink-0" /><span className="truncate">{label}</span></button>
-                  {tabs.length > 1 && <button type="button" className="mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-muted-foreground opacity-70 hover:bg-muted hover:text-foreground" aria-label={localize("关闭 {label}", "Close {label}", { label })} title={localize("关闭 {label}", "Close {label}", { label })} onClick={() => onCloseTab(tab.path)}><X className="h-3 w-3" /></button>}
-                </div>;
-              })}
-              <Button type="button" size="icon" variant="ghost" className="mb-1.5 h-7 w-7 shrink-0 self-center" aria-label={localize("打开当前主机终端", "Open a terminal on the current host")} title={localize("打开当前主机终端", "Open a terminal on the current host")} disabled={!activeHostId || activeHost?.enabled === false} onClick={openDefaultTerminal}><Plus className="h-4 w-4" /></Button>
-              <div className="mb-1.5 ml-auto flex shrink-0 items-center gap-1 self-center border-l border-border/70 pl-1.5">
-                {splitPath && <select aria-label={localize("分屏标签", "Split tab")} value={splitPath} onChange={(event) => onSplitPathChange(event.target.value)} className="h-7 max-w-40 rounded border bg-background px-1 text-[10px]">{tabs.filter((tab) => tab.path !== activePath).map((tab) => <option key={tab.path} value={tab.path}>{tab.title}</option>)}</select>}
-                <Button type="button" size="icon" variant={splitPath ? "secondary" : "ghost"} className="h-7 w-7" title={splitPath ? localize("关闭分屏", "Close split") : localize("左右分屏", "Split view")} aria-label={splitPath ? localize("关闭分屏", "Close split") : localize("左右分屏", "Split view")} disabled={!splitPath && tabs.length < 2} onClick={onToggleSplit}><Columns2 className="h-3.5 w-3.5" /></Button>
-                <Button type="button" size="icon" variant="ghost" className="h-7 w-7" title={localize("切换分屏方向", "Toggle split direction")} aria-label={localize("切换分屏方向", "Toggle split direction")} disabled={!splitPath} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}>{splitDirection === "columns" ? <Rows2 className="h-3.5 w-3.5" /> : <Columns2 className="h-3.5 w-3.5" />}</Button>
-              </div>
-            </div>
             <div ref={panesRef} className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
               {tabs.map((tab) => {
                 const index = visiblePaths.indexOf(tab.path);
@@ -381,10 +358,7 @@ export function WorkbenchLayout({
           </div>
         </div>
       </div>
-      <aside ref={aiDockRef} data-open={aiOpen} className={`workbench-ai relative z-10 shrink-0 overflow-hidden border-l border-border/70 bg-card/80 backdrop-blur transition-[width] duration-200 ${aiOpen ? "w-[min(360px,30vw)] min-w-[300px]" : "w-0 border-l-0"}`} aria-hidden={!aiOpen}>
-        <WorkbenchVisibilityProvider active={aiOpen}><div className="h-full min-w-[290px] p-2"><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{t("core.loading")}</div>}><AIAssistantPage mode="docked" initialContext={aiContextFromPath(activePath, activeRoute)} initialSource={activePath} onClose={() => setAiOpen(false)} /></Suspense></div></WorkbenchVisibilityProvider>
-      </aside>
-      {!aiOpen && <button type="button" className="hidden w-10 shrink-0 place-items-center border-l border-border/70 bg-card/60 text-primary transition-colors hover:bg-accent xl:grid" title={localize("展开 AI 助手", "Expand AI assistant")} aria-label={localize("展开 AI 助手", "Expand AI assistant")} onClick={() => setAiOpen(true)}><Bot className="h-4 w-4" /></button>}
+      <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       <div className="sr-only" aria-live="polite">{activeHost ? localize("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : localize("未选择主机", "No host selected")}</div>
     </div>
   );

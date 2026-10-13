@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addWorkbenchPath,
+  recentWorkbenchPaths,
   clampWorkbenchSplitRatio,
   closeWorkbenchPath,
   focusWorkbenchPath,
@@ -65,5 +66,13 @@ describe("workbench tab state", () => {
       activePath: "/hosts/c/monitoring",
       splitPath: "/hosts/b/files",
     });
+  });
+});
+
+describe("recentWorkbenchPaths", () => {
+  it("moves the current page last and keeps only the most recent pages", () => {
+    expect(recentWorkbenchPaths(["/a", "/b"], "/a")).toEqual(["/b", "/a"]);
+    expect(recentWorkbenchPaths(["/1", "/2", "/3", "/4", "/5"], "/6")).toEqual(["/2", "/3", "/4", "/5", "/6"]);
+    expect(recentWorkbenchPaths(["/1", "/2", "/3", "/4", "/5"], "/3")).toEqual(["/1", "/2", "/4", "/5", "/3"]);
   });
 });

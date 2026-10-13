@@ -1,0 +1,184 @@
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Bot, Maximize2, Minus } from "lucide-react";
+import { localize } from "@/i18n";
+import type { RouteKey } from "@/app/routes";
+import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
+
+const AIAssistantPage = lazy(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
+
+const storageKey = "server-panel-ai-floating-v3";
+const LAUNCHER = 52;
+const MARGIN = 12;
+const DRAG_THRESHOLD = 4;
+
+interface Point { x: number; y: number }
+interface Stored { launcher?: Point; window?: Point }
+
+function readStored(): Stored {
+  try { return JSON.parse(window.localStorage.getItem(storageKey) || "{}") as Stored; } catch { return {}; }
+}
+function writeStored(value: Stored) {
+  try { window.localStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* position memory is optional */ }
+}
+function windowSize() {
+  const width = Math.min(420, window.innerWidth - MARGIN * 2);
+  const height = Math.min(640, window.innerHeight - MARGIN * 2);
+  return { width, height };
+}
+function clamp(point: Point, width: number, height: number): Point {
+  return {
+    x: Math.min(Math.max(MARGIN, point.x), Math.max(MARGIN, window.innerWidth - width - MARGIN)),
+    y: Math.min(Math.max(MARGIN, point.y), Math.max(MARGIN, window.innerHeight - height - MARGIN)),
+  };
+}
+// The launcher rests against the nearer side edge so it never covers content
+// in the middle of the page.
+function snap(point: Point): Point {
+  const x = point.x + LAUNCHER / 2 < window.innerWidth / 2 ? MARGIN : window.innerWidth - LAUNCHER - MARGIN;
+  return clamp({ x, y: point.y }, LAUNCHER, LAUNCHER);
+}
+
+/**
+ * Moves an element with pointer events. Position updates go straight to the
+ * element's transform inside requestAnimationFrame, so dragging never
+ * re-renders React and stays smooth even while a conversation is streaming.
+ */
+function useDraggable(ref: React.RefObject<HTMLElement | null>, position: React.MutableRefObject<Point>, sizeOf: () => { width: number; height: number }, dropped: (point: Point, moved: boolean) => void) {
+  const frame = useRef(0);
+  // Callbacks change every render; read the latest through refs so the
+  // returned handlers stay stable.
+  const size = useRef(sizeOf);
+  const onDrop = useRef(dropped);
+  size.current = sizeOf;
+  onDrop.current = dropped;
+  const apply = useCallback((point: Point, animate = false) => {
+    const element = ref.current;
+    if (!element) return;
+    element.style.transition = animate ? "transform 180ms cubic-bezier(.2,.8,.2,1)" : "none";
+    element.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
+  }, [ref]);
+  const start = useCallback((event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    const origin = { x: event.clientX, y: event.clientY };
+    const from = position.current;
+    let moved = false;
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) => {
+      const dx = next.clientX - origin.x;
+      const dy = next.clientY - origin.y;
+      if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      moved = true;
+      const { width, height } = size.current();
+      position.current = clamp({ x: from.x + dx, y: from.y + dy }, width, height);
+      cancelAnimationFrame(frame.current);
+      frame.current = requestAnimationFrame(() => apply(position.current));
+    };
+    const end = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      cancelAnimationFrame(frame.current);
+      onDrop.current(position.current, moved);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  }, [apply, position]);
+  return useMemo(() => ({ start, apply }), [start, apply]);
+}
+
+export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hidden }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  context: RouteKey;
+  source: string;
+  onOpenPage: () => void;
+  hidden?: boolean;
+}) {
+  const stored = useRef(readStored());
+  const launcherRef = useRef<HTMLButtonElement | null>(null);
+  const windowRef = useRef<HTMLDivElement | null>(null);
+  const launcher = useRef<Point>(stored.current.launcher || { x: 0, y: 0 });
+  const panel = useRef<Point>(stored.current.window || { x: 0, y: 0 });
+  // Mount the conversation on first open and keep it, so closing the window
+  // does not drop the chat or an answer that is still streaming.
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => { if (open) setMounted(true); }, [open]);
+
+  const save = () => writeStored({ launcher: launcher.current, window: panel.current });
+  const launcherDrag = useDraggable(launcherRef, launcher, () => ({ width: LAUNCHER, height: LAUNCHER }), (point, moved) => {
+    if (!moved) { onOpenChange(!open); return; }
+    launcher.current = snap(point);
+    launcherDrag.apply(launcher.current, true);
+    save();
+  });
+  const windowDrag = useDraggable(windowRef, panel, windowSize, (_point, moved) => { if (moved) save(); });
+
+  // Place both elements on first layout and keep them on screen on resize.
+  useLayoutEffect(() => {
+    const place = () => {
+      const { width, height } = windowSize();
+      launcher.current = stored.current.launcher ? snap(launcher.current) : snap({ x: window.innerWidth, y: window.innerHeight - LAUNCHER - 96 });
+      panel.current = stored.current.window ? clamp(panel.current, width, height) : clamp({ x: window.innerWidth - width - 24, y: window.innerHeight - height - 24 }, width, height);
+      launcherDrag.apply(launcher.current);
+      windowDrag.apply(panel.current);
+      if (windowRef.current) { windowRef.current.style.width = `${width}px`; windowRef.current.style.height = `${height}px`; }
+    };
+    place();
+    stored.current = { launcher: launcher.current, window: panel.current };
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [launcherDrag, windowDrag]);
+  useLayoutEffect(() => {
+    // Open next to the launcher when the window has no remembered position.
+    if (!open || readStored().window) return;
+    const { width, height } = windowSize();
+    const nearLeft = launcher.current.x < window.innerWidth / 2;
+    panel.current = clamp({ x: nearLeft ? launcher.current.x + LAUNCHER + 8 : launcher.current.x - width - 8, y: launcher.current.y + LAUNCHER - height }, width, height);
+    windowDrag.apply(panel.current);
+  }, [open, windowDrag]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && windowRef.current?.contains(document.activeElement)) onOpenChange(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onOpenChange]);
+
+  return <>
+    <button
+      ref={launcherRef}
+      type="button"
+      data-testid="ai-floating-launcher"
+      aria-label={localize("AI 助手（可拖动）", "AI assistant (drag to move)")}
+      title={localize("AI 助手 · 可拖动", "AI assistant · drag to move")}
+      aria-expanded={open}
+      onPointerDown={launcherDrag.start}
+      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpenChange(!open); } }}
+      style={{ width: LAUNCHER, height: LAUNCHER, visibility: hidden ? "hidden" : "visible" }}
+      className={`fixed left-0 top-0 z-[60] grid touch-none select-none place-items-center rounded-full bg-primary text-primary-foreground shadow-elev3 ring-4 ring-primary/15 will-change-transform hover:brightness-110 active:scale-95 ${open ? "opacity-80" : ""}`}
+    >
+      <Bot className="h-6 w-6" />
+    </button>
+    <div
+      ref={windowRef}
+      role="dialog"
+      aria-label={localize("AI 助手", "AI assistant")}
+      aria-hidden={!open}
+      data-testid="ai-floating-window"
+      style={{ visibility: open && !hidden ? "visible" : "hidden", pointerEvents: open && !hidden ? "auto" : "none" }}
+      className="fixed left-0 top-0 z-[61] flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-elev3 will-change-transform"
+    >
+      <div onPointerDown={windowDrag.start} className="flex h-10 shrink-0 cursor-grab touch-none select-none items-center gap-2 border-b border-border/70 bg-muted/50 px-3 active:cursor-grabbing">
+        <span className="grid h-6 w-6 place-items-center rounded-md bg-primary text-primary-foreground"><Bot className="h-3.5 w-3.5" /></span>
+        <span className="text-sm font-semibold">{localize("AI 运维助手", "AI operations assistant")}</span>
+        <span className="text-[11px] text-muted-foreground">{localize("拖动标题栏移动", "drag the title bar")}</span>
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => { onOpenChange(false); onOpenPage(); }} className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("在页面中打开", "Open as a page")} aria-label={localize("在页面中打开", "Open as a page")}><Maximize2 className="h-3.5 w-3.5" /></button>
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onOpenChange(false)} className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title={localize("收起", "Minimize")} aria-label={localize("收起", "Minimize")}><Minus className="h-4 w-4" /></button>
+      </div>
+      <div className="min-h-0 flex-1">
+        {mounted && <WorkbenchVisibilityProvider active={open && !hidden}><Suspense fallback={<div className="p-4 text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</div>}><AIAssistantPage mode="docked" initialContext={context} initialSource={source} /></Suspense></WorkbenchVisibilityProvider>}
+      </div>
+    </div>
+  </>;
+}

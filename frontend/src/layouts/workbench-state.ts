@@ -2,6 +2,16 @@ export function addWorkbenchPath(paths: readonly string[], path: string) {
   return paths.includes(path) ? [...paths] : [...paths, path];
 }
 
+// Pages stay mounted (terminal and editor state survive switching back) but
+// only the most recent few are kept; there is no visible tab strip.
+export const WORKBENCH_KEEP_ALIVE = 5;
+
+export function recentWorkbenchPaths(paths: readonly string[], path: string, limit = WORKBENCH_KEEP_ALIVE) {
+  const next = paths.filter((item) => item !== path);
+  next.push(path);
+  return next.slice(Math.max(0, next.length - limit));
+}
+
 export function reorderWorkbenchPaths(
   paths: readonly string[],
   source: string,

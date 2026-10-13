@@ -31,7 +31,7 @@ import { I18nProvider, useI18n } from "@/i18n";
 import { v8Api } from "@/api/v8";
 import { useAsync } from "@/hooks/use-async";
 import { useRuntimeEvents } from "@/hooks/use-runtime-events";
-import { addWorkbenchPath, clampWorkbenchSplitRatio, closeWorkbenchPath, focusWorkbenchPath, reorderWorkbenchPaths } from "@/layouts/workbench-state";
+import { recentWorkbenchPaths, clampWorkbenchSplitRatio, closeWorkbenchPath, focusWorkbenchPath, reorderWorkbenchPaths } from "@/layouts/workbench-state";
 import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
@@ -380,7 +380,7 @@ function AppContent() {
   }, [pathname, pathWithoutQuery]);
 
   useEffect(() => {
-    setOpenPaths((current) => addWorkbenchPath(current, pathname));
+    setOpenPaths((current) => recentWorkbenchPaths(current, pathname));
   }, [pathname]);
 
   function navigate(path: string) {
@@ -390,14 +390,14 @@ function AppContent() {
     setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
     window.history.pushState({ panelPosition: ++historyPosition.current }, "", nextPath);
     setPathname(nextPath);
-    setOpenPaths((current) => addWorkbenchPath(current, nextPath));
+    setOpenPaths((current) => recentWorkbenchPaths(current, nextPath));
     });
   }
 
   function activateTab(path: string) {
     if (path === pathname) return;
     requestWorkspaceLeave(pathname, () => {
-    setOpenPaths((current) => addWorkbenchPath(current, path));
+    setOpenPaths((current) => recentWorkbenchPaths(current, path));
     setSplitPath((current) => focusWorkbenchPath(pathname, current, path).splitPath);
     window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
     setPathname(path);
