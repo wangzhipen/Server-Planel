@@ -347,10 +347,12 @@ function InstalledList({ items, loading, error, hostId, isAdmin, onTask, onReloa
   const [confirm, confirmDialog] = useConfirm();
   async function uninstall(item: Installed, purge = false) {
     if (!hostId) return;
-    const vars = { name: item.name || item.app, version: item.version, dir: item.dir };
+    const vars = { name: item.name || item.app, version: item.version, dir: item.dir, packages: item.packages || item.app };
     const ok = await confirm(purge
       ? tx("卸载 {name} {version} 并永久删除它的数据目录（数据库文件、日志、配置等），此操作不可恢复。", "Uninstall {name} {version} and permanently delete its data directory (database files, logs, config). This cannot be undone.", vars)
-      : tx("卸载 {name} {version}：停止并移除服务、删除安装目录 {dir}。数据目录会保留。", "Uninstall {name} {version}: stop and remove its services and delete {dir}. Data is kept.", vars), { title: purge ? tx("确认卸载并删除数据", "Confirm uninstall and delete data") : tx("确认卸载", "Confirm uninstall"), confirmLabel: purge ? tx("卸载并删除数据", "Uninstall and delete data") : tx("卸载", "Uninstall"), destructive: true });
+      : item.kind === "package"
+        ? tx("卸载 {name}：通过系统包管理器移除软件包 {packages}。", "Uninstall {name}: remove the package {packages} with the system package manager.", vars)
+        : tx("卸载 {name} {version}：停止并移除服务、删除安装目录 {dir}。数据目录会保留。", "Uninstall {name} {version}: stop and remove its services and delete {dir}. Data is kept.", vars), { title: purge ? tx("确认卸载并删除数据", "Confirm uninstall and delete data") : tx("确认卸载", "Confirm uninstall"), confirmLabel: purge ? tx("卸载并删除数据", "Uninstall and delete data") : tx("卸载", "Uninstall"), destructive: true });
     if (!ok) return;
     try {
       const response = await v8Api.uninstallMarketApp(hostId, { appId: item.app, version: item.version, confirm: true, purge });
