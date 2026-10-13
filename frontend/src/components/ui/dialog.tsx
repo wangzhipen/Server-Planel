@@ -9,8 +9,8 @@ export const DialogTrigger = DialogPrimitive.Trigger;
 
 export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Content>, ComponentPropsWithoutRef<typeof DialogPrimitive.Content>>(({ className, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[3px]" />
-    <DialogPrimitive.Content ref={ref} className={cn("fixed left-1/2 top-[calc(var(--panel-viewport-top,0px)+var(--panel-viewport-height,100dvh)/2)] z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-border/80 max-h-[calc(var(--panel-viewport-height,100dvh)-2rem)] overflow-y-auto bg-card p-5 shadow-elev3 sm:p-6", className)} {...props}>
+    <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-[3px]" />
+    <DialogPrimitive.Content ref={ref} className={cn("fixed left-1/2 top-[calc(var(--panel-viewport-top,0px)+var(--panel-viewport-height,100dvh)/2)] z-[70] grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl border border-border/80 max-h-[calc(var(--panel-viewport-height,100dvh)-2rem)] overflow-y-auto bg-card p-5 shadow-elev3 sm:p-6", className)} {...props}>
       {children}
       <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <X className="h-4 w-4" />
