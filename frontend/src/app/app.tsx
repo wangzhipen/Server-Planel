@@ -106,11 +106,6 @@ const ProductTransfersPage = lazy(() =>
     default: module.ProductTransfersPage,
   })),
 );
-const ProviderRegistryPage = lazy(() =>
-  import("@/pages/provider-registry-page").then((module) => ({
-    default: module.ProviderRegistryPage,
-  })),
-);
 const UserManagementPage = lazy(() =>
   import("@/pages/user-management-page").then((module) => ({
     default: module.UserManagementPage,
@@ -205,6 +200,14 @@ const VMLabPage = lazy(() =>
   import("@/pages/vmlab-page").then((module) => ({ default: module.VMLabPage })),
 );
 
+/** AI model settings moved into the assistant (its "Model settings" dialog). */
+function Redirect({ to, onNavigate }: { to: string; onNavigate: (path: string) => void }) {
+  useEffect(() => {
+    onNavigate(to);
+  }, [to, onNavigate]);
+  return null;
+}
+
 function pageFor(
   route: RouteKey,
   onNavigate: (path: string) => void,
@@ -251,12 +254,7 @@ function pageFor(
   if (route === "audit") return <ProductAuditPage />;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
-    return (
-      <>
-        <SettingsPage section={settingsSectionFromPath(pathname)} />
-        {settingsSectionFromPath(pathname) === "ai" && <ProviderRegistryPage />}
-      </>
-    );
+    return settingsSectionFromPath(pathname) === "ai" ? <Redirect to="/ai" onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 

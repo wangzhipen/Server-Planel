@@ -2052,7 +2052,6 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "appearance", label: t("settings.sections.appearance") },
     { key: "members", label: t("settings.sections.members") },
     { key: "credentials", label: t("settings.sections.credentials") },
-    { key: "ai", label: t("settings.sections.ai") },
     { key: "notifications", label: t("settings.sections.notifications") },
     { key: "security", label: t("settings.sections.security") },
     ...(isAdmin ? [{ key: "system" as const, label: tx("系统", "System") }, { key: "advanced" as const, label: t("settings.sections.advanced") }] : []),

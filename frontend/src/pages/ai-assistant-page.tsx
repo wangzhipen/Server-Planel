@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Search,
   Server,
+  SlidersHorizontal,
   ShieldAlert,
   Sparkles,
   Square,
@@ -31,10 +32,11 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { MenuLabel, MenuSeparator, Popover } from "@/components/ui/popover";
+import { MenuItem, MenuLabel, MenuSeparator, Popover } from "@/components/ui/popover";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { AIMessageContent } from "@/components/ai-message";
+import { AIModelConfigDialog } from "@/components/ai-model-config";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { readSSEStream } from "@/lib/sse";
@@ -415,7 +417,7 @@ function traitLabel(traits: ModelTraits, tx: Tx) {
   return traits.thinking === "always" ? tx("推理", "Reasoning") : traits.thinking === "toggle" ? tx("可思考", "Thinking") : traits.thinking === "effort" ? tx("推理强度", "Effort") : "";
 }
 
-function ModelPicker({ providers, providerId, model, models, traits, loading, onPick, onRefresh, tx, disabled }: {
+function ModelPicker({ providers, providerId, model, models, traits, loading, onPick, onRefresh, onConfigure, tx, disabled }: {
   providers: Array<Record<string, unknown>>;
   providerId: string;
   model: string;
@@ -424,6 +426,7 @@ function ModelPicker({ providers, providerId, model, models, traits, loading, on
   loading: boolean;
   onPick: (providerId: string, model: string) => void;
   onRefresh: () => void;
+  onConfigure?: () => void;
   tx: Tx;
   disabled?: boolean;
 }) {
@@ -485,9 +488,19 @@ function ModelPicker({ providers, providerId, model, models, traits, loading, on
           );
         })}
       </div>
+      {onConfigure && (
+        <>
+          <MenuSeparator />
+          <MenuItem icon={<SlidersHorizontal />} onSelect={() => { setOpen(false); onConfigure(); }}>{tx("模型配置…", "Model settings…")}</MenuItem>
+        </>
+      )}
     </Popover>
   );
 }
+
+/** Tells every assistant instance (page and floating window) that the model
+ * settings changed. */
+const configEvent = "server-panel:ai-config-changed";
 
 /* ---------- page ---------- */
 
@@ -542,6 +555,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [configOpen, setConfigOpen] = useState(false);
+  const session = useV8Query("session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const isAdmin = session.data?.user?.role === "admin";
+  const editableIds = useMemo(() => new Set(((providers.data?.providers || []) as Array<Record<string, unknown>>).map((item) => providerID(item)).filter(Boolean)), [providers.data]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
@@ -559,9 +576,15 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }, [hostList]);
   // Administrator defaults (Settings → AI) apply until the user picks a model.
   const defaults = useV8Query("ai-defaults", () => v8Api.call<{ ai?: { defaultProviderId?: string; defaultModel?: string } }>("GET", "/api/v8/settings/ai"), [], { retry: 0, cacheTtlMs: 60000 });
+  // A provider saved a moment ago may not be in the reloaded list yet.
+  const awaitedProvider = useRef("");
   useEffect(() => {
     if (!providerOptions.length || defaults.loading) return;
-    if (providerId && providerOptions.some((item) => providerID(item) === providerId)) return;
+    if (providerId && providerOptions.some((item) => providerID(item) === providerId)) {
+      awaitedProvider.current = "";
+      return;
+    }
+    if (providerId && providerId === awaitedProvider.current) return;
     const preferred = defaults.data?.ai?.defaultProviderId;
     const match = preferred ? providerOptions.find((item) => providerID(item) === preferred) : undefined;
     setProviderId(providerID(match || selectAIProvider(providers.data) || providerOptions[0]));
@@ -613,6 +636,29 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     setModel(nextModel);
     writePrefs({ providerId: nextProvider, model: nextModel });
   }
+  // A save in either instance reloads both and switches them to the saved model.
+  const reloadRef = useRef<() => void>(() => undefined);
+  reloadRef.current = () => {
+    providers.reload();
+    defaults.reload();
+    models.reload();
+  };
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ providerId: string; model: string }>).detail;
+      awaitedProvider.current = detail?.providerId || "";
+      setProviderId(detail?.providerId || "");
+      setModel(detail?.model || "");
+      reloadRef.current();
+    };
+    window.addEventListener(configEvent, onChange);
+    return () => window.removeEventListener(configEvent, onChange);
+  }, []);
+  function configSaved(nextProvider: string, nextModel: string) {
+    writePrefs({ providerId: nextProvider, model: nextModel });
+    window.dispatchEvent(new CustomEvent(configEvent, { detail: { providerId: nextProvider, model: nextModel } }));
+  }
+
   function pickMode(value: ChatMode) {
     setChatMode(value);
     writePrefs({ mode: value });
@@ -937,7 +983,14 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           </div>
         ))}
       </div>
-      <div className="border-t border-border/70 p-2">
+      <div className="space-y-0.5 border-t border-border/70 p-2">
+        {isAdmin && (
+          <button type="button" onClick={() => setConfigOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+            <SlidersHorizontal className="h-4 w-4 text-primary" />
+            <span className="flex-1">{tx("模型配置", "Model settings")}</span>
+            <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
+          </button>
+        )}
         <button type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
           <Brain className="h-4 w-4 text-primary" />
           <span className="flex-1">{tx("长期记忆", "Memory")}</span>
@@ -961,7 +1014,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/70"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
-          <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} tx={tx} disabled={!provider} />
+          <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
@@ -1011,7 +1064,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         <div className="w-full max-w-xl rounded-2xl border border-warning/40 bg-warning/5 p-4 text-left text-sm">
           <p className="font-medium">{tx("还没有配置 AI 接入", "No AI provider configured yet")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{tx("填写兼容 OpenAI 的接口地址、API Key 和模型后即可使用，不需要先添加主机。", "Add an OpenAI-compatible endpoint, API key and model. No host is required.")}</p>
-          <a className="mt-2 inline-block text-xs font-medium text-primary underline" href={appPath("/settings/ai")}>{tx("前往 AI 接入设置", "Open AI settings")}</a>
+          {isAdmin ? <Button size="sm" className="mt-3" onClick={() => setConfigOpen(true)}><SlidersHorizontal className="h-4 w-4" />{tx("配置模型", "Set up a model")}</Button> : <p className="mt-2 text-xs text-muted-foreground">{tx("请联系管理员在 AI 助手中配置模型。", "Ask an administrator to set up a model in the AI assistant.")}</p>}
         </div>
       ) : null}
       {!docked && composer}
@@ -1035,6 +1088,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
+          {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
@@ -1046,6 +1100,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {(!empty || docked) && composer}
       </section>
 
+      {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={providerOptions} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} />}
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
