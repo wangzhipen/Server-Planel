@@ -1302,7 +1302,8 @@ const historyMetricKeys: Record<string, string> = {
 
 // historyRows turns the range API's one-point-per-metric samples
 // ({capturedAt, metric, value}) into one row per timestamp, the shape the
-// charts and the history table read. Rows that are already wide pass through.
+// charts and the history table read ({min, avg, max} per metric). Rows that
+// are already wide pass through.
 export function historyRows(points: Array<Record<string, unknown>>) {
   if (!points.some((point) => typeof point.metric === "string")) return points;
   const rows = new Map<string, Record<string, unknown>>();
@@ -1311,7 +1312,8 @@ export function historyRows(points: Array<Record<string, unknown>>) {
     const at = String(point.capturedAt || "");
     if (!key || !at) continue;
     const row = rows.get(at) || { capturedAt: point.capturedAt };
-    row[key] = point.value;
+    // A single sample is its own minimum, average and maximum.
+    row[key] = { min: point.value, avg: point.value, max: point.value };
     rows.set(at, row);
   }
   return [...rows.values()].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));

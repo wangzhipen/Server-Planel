@@ -11,9 +11,10 @@ describe("historyRows", () => {
       { capturedAt: "2026-10-13T18:09:40Z", metric: "network_receive", value: 616 },
       { capturedAt: "2026-10-13T18:09:40Z", metric: "unknown", value: 1 },
     ]);
+    const one = (value: number) => ({ min: value, avg: value, max: value });
     expect(rows).toEqual([
-      { capturedAt: "2026-10-13T18:09:40Z", cpu: 1.3, memory: 57.5, diskUsage: 58, networkReceive: 616 },
-      { capturedAt: "2026-10-13T18:14:40Z", cpu: 1.2 },
+      { capturedAt: "2026-10-13T18:09:40Z", cpu: one(1.3), memory: one(57.5), diskUsage: one(58), networkReceive: one(616) },
+      { capturedAt: "2026-10-13T18:14:40Z", cpu: one(1.2) },
     ]);
   });
 
