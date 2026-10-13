@@ -71,6 +71,8 @@ interface ChatItem {
   finishedAt?: number;
   model?: string;
   failed?: boolean;
+  /** For a stored tool card: how much of the answer had been written when it ran. */
+  offset?: number;
 }
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -141,7 +143,8 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
     if (role === "tool") {
       try {
         const parsed = record(JSON.parse(content));
-        items.push({ key: nextKey(), role: "tool", content: "", tool: { toolName: String(parsed.toolName || "tool"), status: String(parsed.status || "success"), host: String(parsed.host || ""), result: parsed.result } });
+        const offset = typeof parsed.offset === "number" && parsed.offset >= 0 ? parsed.offset : undefined;
+        items.push({ key: nextKey(), role: "tool", content: "", offset, tool: { toolName: String(parsed.toolName || "tool"), status: String(parsed.status || "success"), host: String(parsed.host || ""), result: parsed.result } });
       } catch {
         /* a malformed tool row is skipped rather than shown as raw JSON */
       }
@@ -153,7 +156,22 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       if (last >= 0 && last < items.length - 1 && items[last].role === "user" && items[last].content === content) items.splice(last);
       items.push({ key: nextKey(), role: "user", content });
     } else if (role === "assistant") {
-      items.push({ key: nextKey(), role: "assistant", content, model: typeof row.model === "string" ? row.model : undefined });
+      const model = typeof row.model === "string" ? row.model : undefined;
+      // The answer is stored once; tool rows remember where in it they ran,
+      // so the turn is laid out in the order it was written.
+      let first = items.length;
+      while (first > 0 && items[first - 1].role === "tool") first -= 1;
+      const tools = items.splice(first);
+      let cursor = 0;
+      for (const tool of tools) {
+        const at = Math.min(Math.max(tool.offset ?? 0, cursor), content.length);
+        const text = content.slice(cursor, at).trim();
+        if (text) items.push({ key: nextKey(), role: "assistant", content: text, model });
+        items.push(tool);
+        cursor = at;
+      }
+      const rest = content.slice(cursor).trim();
+      if (rest || !tools.length) items.push({ key: nextKey(), role: "assistant", content: tools.length ? rest : content, model });
     }
   }
   return items;
@@ -161,10 +179,16 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
 
 /** The model-facing history: only finished user/assistant turns, bounded. */
 export function historyForModel(items: ChatItem[], limit = 30) {
-  return items
-    .filter((item) => (item.role === "user" || item.role === "assistant" || item.role === "note") && !item.pending && !item.failed && item.content.trim())
-    .map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: item.role === "note" ? item.content : item.content.slice(0, 7000) }))
-    .slice(-limit);
+  const turns: Array<{ role: string; content: string }> = [];
+  for (const item of items) {
+    if ((item.role !== "user" && item.role !== "assistant" && item.role !== "note") || item.pending || item.failed || !item.content.trim()) continue;
+    const role = item.role === "assistant" ? "assistant" : "user";
+    const previous = turns[turns.length - 1];
+    // An answer written around tool calls is one assistant turn.
+    if (role === "assistant" && previous?.role === "assistant") previous.content = `${previous.content}\n\n${item.content}`;
+    else turns.push({ role, content: item.content });
+  }
+  return turns.map((turn) => ({ role: turn.role, content: turn.role === "assistant" ? turn.content.slice(0, 7000) : turn.content })).slice(-limit);
 }
 
 function resultText(value: unknown): string {
@@ -329,13 +353,13 @@ function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number })
   );
 }
 
-function AssistantMessage({ item, tx, now, last, busy, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; onCopy: (text: string) => void; onRegenerate: () => void }) {
+function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
   const waiting = item.pending && !item.content && !item.reasoning;
   const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
   const total = item.finishedAt && item.startedAt ? item.finishedAt - item.startedAt : undefined;
   return (
     <div className="group flex gap-3">
-      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Sparkles className="h-3.5 w-3.5" /></span>
+      {continued ? <span className="w-7 shrink-0" aria-hidden /> : <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Sparkles className="h-3.5 w-3.5" /></span>}
       <div className="min-w-0 flex-1 pt-0.5">
         <ThinkingBlock item={item} tx={tx} now={now} />
         {waiting ? (
@@ -350,9 +374,9 @@ function AssistantMessage({ item, tx, now, last, busy, onCopy, onRegenerate }: {
         {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning"].includes(item.status) && (
           <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
         )}
-        {!item.pending && item.content && (
+        {!item.pending && item.content && turnEnd && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
-            <button type="button" onClick={() => onCopy(item.content)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>
+            <button type="button" onClick={() => onCopy(turnText)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>
             {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
             {(firstToken !== undefined || total !== undefined || item.model) && (
               <span className="ml-1 truncate">
@@ -846,12 +870,18 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         }
         if (type === "tool_result") {
           const tool: ToolCall = { toolName: String(event.toolName || "tool"), status: String(event.status || "success"), host: String(event.host || ""), result: event.result };
-          // Tool cards appear above the answer that is still being written.
+          // The answer reads top to bottom: text written before the tool stays
+          // above its card, and what the model writes next continues below it.
           setItems((current) => {
             const index = current.findIndex((item) => item.pending);
             const card: ChatItem = { key: nextKey(), role: "tool", content: "", tool };
             if (index < 0) return [...current, card];
-            return [...current.slice(0, index), card, ...current.slice(index)];
+            const pending = current[index];
+            if (!pending.content.trim() && !pending.reasoning) return [...current.slice(0, index), card, ...current.slice(index)];
+            const at = Date.now();
+            const sealed: ChatItem = { ...pending, pending: false, finishedAt: at, reasoningEndAt: pending.reasoning && !pending.reasoningEndAt ? at : pending.reasoningEndAt };
+            const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
+            return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
           });
           return;
         }
@@ -1045,15 +1075,25 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
 
   const transcript = (
     <div className={cn("mx-auto w-full max-w-3xl space-y-6", docked ? "px-3 py-4" : "px-4 py-6")}>
-      {items.map((item) => {
-        if (item.role === "tool" && item.tool) return <div key={item.key} className="pl-10"><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
+      {items.map((item, index) => {
+        // Text and tool cards of one answer sit close together, in order.
+        const previous = items[index - 1];
+        const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
+        const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
+        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
         if (item.role === "note") return <div key={item.key} className="flex justify-center"><span className="rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="flex justify-end">
             <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">{item.content}</div>
           </div>
         );
-        return <AssistantMessage key={item.key} item={item} tx={tx} now={now} last={item.key === lastAssistantKey} busy={sending} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} />;
+        let start = index;
+        while (start > 0 && inTurn(items[start - 1])) start -= 1;
+        let end = index;
+        while (end < items.length - 1 && inTurn(items[end + 1])) end += 1;
+        const turnText = items.slice(start, end + 1).filter((other) => other.role === "assistant").map((other) => other.content.trim()).filter(Boolean).join("\n\n");
+        const turnEnd = !items.slice(index + 1, end + 1).some((other) => other.role === "assistant" && (other.content.trim() || other.pending));
+        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} /></div>;
       })}
     </div>
   );

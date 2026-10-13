@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
@@ -744,7 +745,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if err := writeToolResultEvent(output, s.cfg.Now(), input, call.Name, toolStatus, toolContent); err != nil {
 				return err
 			}
-			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent)
+			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent, utf16Len(streamed.String()))
 			encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 		}
@@ -914,7 +915,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		if err := writeToolResultEvent(output, s.cfg.Now(), input, intent.Tool, toolStatus, toolContent); err != nil {
 			return err
 		}
-		s.persistTool(ctx, userID, input, strconv.Itoa(round), intent.Tool, toolStatus, toolContent)
+		s.persistTool(ctx, userID, input, strconv.Itoa(round), intent.Tool, toolStatus, toolContent, 0)
 		encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
 		providerMessages = append(providerMessages,
 			map[string]any{"role": "assistant", "content": content},
@@ -989,12 +990,15 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 
 // persistTool keeps a compact record of each tool call in the conversation
 // so a reopened conversation still shows what the assistant looked at.
+// textOffset is how much of the answer (in UTF-16 units, as the browser
+// counts) had been written when the tool ran, so a reopened conversation
+// shows the card at the same point in the answer as the live stream did.
 // Persistence is best-effort and never fails the stream.
-func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequest, callID, toolName, status string, content any) {
+func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequest, callID, toolName, status string, content any, textOffset int) {
 	if input.ConversationID == "" || s == nil || s.db == nil {
 		return
 	}
-	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "result": boundedToolResult(providerSafeToolContent(content), 6000)}
+	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "offset": textOffset, "result": boundedToolResult(providerSafeToolContent(content), 6000)}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return
@@ -1002,6 +1006,10 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	_, _, _ = s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID+"#"+callID, "tool"), Role: "tool", Content: string(encoded), HostID: input.HostID, ContextType: input.ContextType})
+}
+
+func utf16Len(text string) int {
+	return len(utf16.Encode([]rune(text)))
 }
 
 func fallbackToolPrompt(tools []MCPTool) string {

@@ -23,7 +23,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 	CREATE TABLE IF NOT EXISTS ai_messages (
 		id TEXT PRIMARY KEY,
 		conversation_id TEXT NOT NULL,
-		role TEXT NOT NULL CHECK (role IN ('user','assistant')),
+		role TEXT NOT NULL CHECK (role IN ('user','assistant','tool')),
 		content TEXT NOT NULL,
 		model TEXT NOT NULL DEFAULT '',
 		provider_id TEXT NOT NULL DEFAULT '',

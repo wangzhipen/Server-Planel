@@ -442,6 +442,10 @@ func (s *Service) DeleteConversation(ctx context.Context, userID, id string) err
 }
 
 func (s *Service) AddMessage(ctx context.Context, userID, conversationID string, item Message) (Message, error) {
+	// Tool records are written only by the stream itself, never by clients.
+	if role := strings.TrimSpace(item.Role); role != "user" && role != "assistant" {
+		return Message{}, ErrInvalid
+	}
 	message, _, err := s.addMessageOnce(ctx, userID, conversationID, item)
 	return message, err
 }
@@ -451,7 +455,7 @@ func (s *Service) addMessageOnce(ctx context.Context, userID, conversationID str
 		return Message{}, false, err
 	}
 	item.Role, item.Content = strings.TrimSpace(item.Role), strings.TrimSpace(item.Content)
-	if (item.Role != "user" && item.Role != "assistant") || item.Content == "" || len(item.Content) > 12000 {
+	if (item.Role != "user" && item.Role != "assistant" && item.Role != "tool") || item.Content == "" || len(item.Content) > 12000 {
 		return Message{}, false, ErrInvalid
 	}
 	return addMessageIdempotent(ctx, s.db, userID, conversationID, item)
