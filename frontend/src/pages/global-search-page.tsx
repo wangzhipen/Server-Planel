@@ -77,6 +77,15 @@ export function GlobalSearchPage({
   );
   const snapshot = useV8Query(
     async (signal) => {
+      // Host-scoped sources (services, websites, app instances) only run
+      // against an online selected host; an offline Agent would only fail.
+      const liveHostId = selectedHostId
+        ? await v8Api.getHostWorkspace(selectedHostId, { signal }).then((workspace) => {
+            const connection = workspace?.connection as { heartbeatStatus?: string; status?: string } | undefined;
+            const status = String(connection?.heartbeatStatus || connection?.status || "").toLowerCase();
+            return ["online", "ready", "connected", "active"].includes(status) ? selectedHostId : "";
+          }).catch(() => "")
+        : "";
       const [hosts, tasks, deployments, plugins, services, appTemplates, appInstances, websites] =
         await Promise.allSettled([
           v8Api
@@ -99,19 +108,19 @@ export function GlobalSearchPage({
             .then((response) =>
               requireSuccess(response, t("search.sourceFailed")),
             ),
-          selectedHostId
+          liveHostId
             ? v8Api
-                .listHostServices(selectedHostId, { signal })
+                .listHostServices(liveHostId, { signal })
                 .then((response) =>
                   requireSuccess(response, t("search.sourceFailed")),
                 )
             : Promise.resolve(undefined),
           v8Api.listAppTemplates({ signal }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
           v8Api.listAppInstances({ signal, query: selectedHostId ? `?hostId=${encodeURIComponent(selectedHostId)}` : "" }).then((response) => requireSuccess(response, t("search.sourceFailed"))),
-          selectedHostId
+          liveHostId
             ? v8Api
                 .runHostOperation(
-                  selectedHostId,
+                  liveHostId,
                   "website",
                   { area: "website", action: "list" },
                   { signal },

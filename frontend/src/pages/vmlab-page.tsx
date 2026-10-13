@@ -53,7 +53,7 @@ function formatBytes(bytes: number) {
 
 export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [confirm, confirmDialog] = useConfirm();
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const { setSelectedHostId } = useAppStore();
   const [powerRequests] = useState(() => {
@@ -451,6 +451,37 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const isPowerTask = Boolean(activeTask?.sourceId?.startsWith("power:"));
   const isDeleteTask = Boolean(activeTask?.sourceId?.startsWith("delete:"));
   const isImageDownloadTask = Boolean(activeTask?.sourceId?.startsWith("image-download:"));
+  // A server without KVM or the VM executor cannot run the lab at all; say so
+  // once instead of repeating the same failure in every section.
+  const labUnavailable = Boolean(capacity.error && instances.error && /unavailable/i.test(String(capacity.error.message)));
+
+  if (labUnavailable) {
+    return (
+      <div className="space-y-5">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="rounded-lg border bg-muted p-2"><Cpu className="h-5 w-5" /></span>
+            <div>
+              <h1 className="text-xl font-semibold">{t("vmlab.title")}</h1>
+              <p className="mt-1 text-sm text-muted-foreground">{t("vmlab.description")}</p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => { images.reload(); instances.reload(); capacity.reload(); networks.reload(); }}>
+            <RefreshCw className="h-4 w-4" />{t("vmlab.refresh")}
+          </Button>
+        </header>
+        <Card>
+          <CardContent className="flex items-start gap-3 p-5">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
+            <div className="space-y-1 text-sm">
+              <p className="font-medium">{tx("此服务器未启用虚拟机实验室", "The VM lab is not available on this server")}</p>
+              <p className="text-muted-foreground">{tx("虚拟机实验室需要面板所在服务器支持 KVM 硬件虚拟化（/dev/kvm），并运行 VM 执行器服务。多数云服务器不开放嵌套虚拟化，可在物理机或支持嵌套虚拟化的实例上部署面板后使用。", "The VM lab needs KVM hardware virtualization (/dev/kvm) and the VM executor service on the panel server. Most cloud servers do not expose nested virtualization; use a physical host or an instance that supports it.")}</p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

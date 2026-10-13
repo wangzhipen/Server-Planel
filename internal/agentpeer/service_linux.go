@@ -5,14 +5,50 @@
 package agentpeer
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
+
+const primaryUnit = "server-panel-agent-v8.service"
+
+// TrustedUnitsFile lists additional Agent units on a host that reports to
+// more than one Panel (one unit per line). It is honoured only when it is a
+// regular root-owned file that neither group nor others can write, so adding
+// trust still requires root.
+var TrustedUnitsFile = "/etc/server-panel-software-broker/trusted-units"
+
+var unitName = regexp.MustCompile(`^server-panel-agent-[a-z0-9-]{1,40}\.service$`)
+
+func trustedUnits() []string {
+	units := []string{primaryUnit}
+	info, err := os.Lstat(TrustedUnitsFile)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+		return units
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != 0 {
+		return units
+	}
+	file, err := os.Open(TrustedUnitsFile)
+	if err != nil {
+		return units
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() && len(units) < 8 {
+		line := strings.TrimSpace(scanner.Text())
+		if unitName.MatchString(line) && line != primaryUnit {
+			units = append(units, line)
+		}
+	}
+	return units
+}
 
 func Authorized(ctx context.Context, pid int32) bool {
 	if pid <= 1 {
@@ -20,9 +56,17 @@ func Authorized(ctx context.Context, pid int32) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	// Both the executable and unit are fixed. No request supplies an argv field.
-	output, err := exec.CommandContext(ctx, "/bin/systemctl", "show", "-p", "MainPID", "-p", "User", "server-panel-agent-v8.service").Output()
-	if err != nil || !matchesService(string(output), pid) {
+	// The executable and the unit names are fixed or root-controlled. No
+	// request supplies an argv field.
+	matched := false
+	for _, unit := range trustedUnits() {
+		output, err := exec.CommandContext(ctx, "/bin/systemctl", "show", "-p", "MainPID", "-p", "User", unit).Output()
+		if err == nil && matchesService(string(output), pid) {
+			matched = true
+			break
+		}
+	}
+	if !matched {
 		return false
 	}
 	// Linux changes sensitive proc-file ownership to root when dumpability is

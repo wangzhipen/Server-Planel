@@ -47,14 +47,14 @@ function HostTunnel({ host }: { host: V8Host }) {
   const query = useV8Query((signal) => v8Api.getHostWorkspace(host.id, { signal }).then((value) => {
     if (!value.success || value.hostId !== host.id) throw new Error(localize("连接状态读取失败", "Failed to read the connection status"));
     return value;
-  }), [host.id], { dedupKey: `workspace:${host.id}`, cacheTtlMs: 5000 });
+  }), [host.id], { dedupKey: `workspace:${host.id}`, cacheTtlMs: 5000, enabled: host.enabled !== false });
   const connection = query.data?.connection;
   const authenticated = connection?.tunnelStatus === "AUTHENTICATED";
   const offline = connection?.tunnelStatus === "OFFLINE";
   const online = connection?.heartbeatStatus === "online";
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b py-2 text-xs last:border-0" data-tunnel-host={host.id}>
     <span className="flex min-w-[10rem] items-center gap-2 font-medium"><span className={`h-2 w-2 rounded-full ${online ? "bg-emerald-500" : offline ? "bg-red-500" : "bg-slate-400"}`} />{host.name || host.address}</span>
-    {query.error ? <span role="alert" className="text-destructive">{query.error.message}</span> : query.loading ? <span role="status" className="text-muted-foreground">{localize("正在读取…", "Loading…")}</span> : <>
+    {host.enabled === false ? <span className="text-muted-foreground">{localize("主机已停用", "Host disabled")}</span> : query.error ? <span role="alert" className="text-destructive">{query.error.message}</span> : query.loading ? <span role="status" className="text-muted-foreground">{localize("正在读取…", "Loading…")}</span> : <>
       <span>{localize("心跳", "Heartbeat")} <Badge variant={online ? "success" : "secondary"}>{String(connection?.heartbeatStatus || localize("未知", "unknown"))}</Badge> <span className="text-muted-foreground">{formatTimestamp(connection?.lastHeartbeat)}</span></span>
       <span>{localize("通道", "Channel")} <Badge variant={authenticated ? "success" : offline ? "danger" : "secondary"}>{authenticated ? localize("已认证", "Authenticated") : offline ? localize("离线", "Offline") : localize("空闲", "Idle")}</Badge></span>
       <span className="text-muted-foreground">{localize("活动会话", "Sessions")} {typeof connection?.activeSessions === "number" ? connection.activeSessions : "—"}</span>
