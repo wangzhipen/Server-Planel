@@ -24,6 +24,7 @@ AGENT_BIN=${AGENT_BIN:-./server-panel-agent}
 DOCKER_BROKER_BIN=${DOCKER_BROKER_BIN:-./server-panel-docker-broker}
 PANELCTL_BIN=${PANELCTL_BIN:-./server-panelctl}
 PANEL_MIGRATE_BIN=${PANEL_MIGRATE_BIN:-./server-panel-migrate}
+PANEL_ADMIN_BIN=${PANEL_ADMIN_BIN:-./server-panel-admin}
 RELEASE_CHECKSUMS=${RELEASE_CHECKSUMS:-./SHA256SUMS}
 POSTGRES_SCHEMA=${POSTGRES_SCHEMA:-./internal/migration/postgres_schema.sql}
 VM_EXECUTOR_BIN=${VM_EXECUTOR_BIN:-./server-panel-vm-executor}
@@ -125,6 +126,7 @@ install -m 755 "$DOCKER_BROKER_BIN" "$REL_DIR/server-panel-docker-broker"
 install -m 644 "$RELEASE_CHECKSUMS" "$REL_DIR/SHA256SUMS"
 install -m 755 "$PANELCTL_BIN" "$REL_DIR/server-panelctl"
 install -m 755 "$PANEL_MIGRATE_BIN" "$REL_DIR/server-panel-migrate"
+if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$REL_DIR/server-panel-admin"; fi
 if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
   install -m 755 "$VM_EXECUTOR_BIN" "$REL_DIR/server-panel-vm-executor"
   install -d -m 755 "$REL_DIR/deploy/agent" "$REL_DIR/deploy/systemd"
