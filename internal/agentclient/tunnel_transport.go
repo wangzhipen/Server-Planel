@@ -109,6 +109,16 @@ func relayCredential(config Config) string {
 	return config.Credential
 }
 
+// tunnelCredential picks the credential the endpoint verifies: Relay
+// endpoints check the Relay-only credential, while the Panel's own tunnel
+// checks the device credential like every other Agent request.
+func tunnelCredential(config Config, endpoint string) string {
+	if relayEndpointURL(endpoint) {
+		return relayCredential(config)
+	}
+	return config.Credential
+}
+
 func relayDeviceID(config Config) (string, error) {
 	if config.Identity != nil && strings.TrimSpace(config.Identity.MachineID) != "" {
 		return strings.TrimSpace(config.Identity.MachineID), nil
@@ -130,7 +140,7 @@ func relayEndpointURL(endpoint string) bool {
 
 func runTunnelWebSocket(ctx context.Context, config Config, endpoint string, handle TunnelHandler, onConnected func()) error {
 	header := http.Header{}
-	header.Set("Authorization", "Agent "+relayCredential(config))
+	header.Set("Authorization", "Agent "+tunnelCredential(config, endpoint))
 	header.Set("X-V8-Actor", "agent")
 	header.Set("X-V8-Audience", "relay-agent")
 	header.Set("X-V8-Scope", "tunnel:agent")
@@ -252,7 +262,7 @@ func runTunnelHTTPStream(ctx context.Context, config Config, endpoint string, ha
 	}
 	request.Header.Set("Content-Type", "application/x-ndjson")
 	request.Header.Set("Accept", "application/x-ndjson")
-	request.Header.Set("Authorization", "Agent "+relayCredential(config))
+	request.Header.Set("Authorization", "Agent "+tunnelCredential(config, endpoint))
 	request.Header.Set("X-V8-Actor", "agent")
 	request.Header.Set("X-V8-Audience", "relay-agent")
 	request.Header.Set("X-V8-Scope", "tunnel:agent")

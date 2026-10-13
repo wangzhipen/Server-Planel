@@ -91,7 +91,9 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 		AgentID         string `json:"agentId"`
 		HostID          string `json:"hostId"`
 		Credential      string `json:"credential"`
-		RelayCredential string `json:"relayCredential"`
+		RelayCredential string   `json:"relayCredential"`
+		RelayEndpoints  []string `json:"relayEndpoints"`
+		TrustedCAPEM    string   `json:"trustedCaPem"`
 	}
 	if err = request(ctx, client, c.PanelURL, "/agent/v8/register", "", payload, &response); err != nil {
 		return Config{}, err
@@ -103,6 +105,14 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 	c.Credential = response.Credential
 	if strings.TrimSpace(response.RelayCredential) != "" {
 		c.RelayCredential = response.RelayCredential
+		// The Panel names its Relay so the Agent has a fallback path without
+		// hand-edited configuration; explicit local settings are kept.
+		if len(c.RelayEndpoints) == 0 {
+			c.RelayEndpoints = response.RelayEndpoints
+		}
+		if strings.TrimSpace(c.TrustedCAPEM) == "" {
+			c.TrustedCAPEM = response.TrustedCAPEM
+		}
 	}
 	return c, nil
 }

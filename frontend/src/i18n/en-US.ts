@@ -781,7 +781,7 @@ export const enUS: TranslationTree = {
     canViewLogs: "Logs allowed",
     noLogPermission: "No log permission",
     canRestart: "Restart allowed",
-    agentMode: "host connection connection",
+    agentMode: "Agent (recommended)",
     directMode: "Direct connection",
     test: "Test connection",
     testPassed: "Host connection is healthy",

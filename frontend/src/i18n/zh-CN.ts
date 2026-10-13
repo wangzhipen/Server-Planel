@@ -734,7 +734,7 @@ export const zhCN = {
     canViewLogs: "可读日志",
     noLogPermission: "无日志权限",
     canRestart: "可重启",
-    agentMode: "主机连接",
+    agentMode: "Agent（推荐）",
     directMode: "直连",
     test: "测试连接",
     testPassed: "主机连接正常",

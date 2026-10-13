@@ -231,6 +231,18 @@ export function HostsPage({
         } catch (error) {
           toast(t("hosts.savedConnectionFailed"), errorMessage(error, t));
         }
+      } else if (draft.connectionMode === "agent" && response.host.enabled) {
+        // A new Agent host is only useful once the Agent is installed, so go
+        // straight to its install command instead of an empty overview.
+        setAgentEnrollment(null);
+        setAgentEnrollmentError(null);
+        setPendingAgentEnrollmentHostId(createdHostId);
+        toast(t("core.hostAdded"));
+        try {
+          await loadAgentEnrollment(createdHostId);
+        } catch (error) {
+          setAgentEnrollmentError(errorMessage(error, t));
+        }
       } else {
         toast(t("core.hostAdded"));
       }
@@ -373,6 +385,29 @@ export function HostsPage({
     }
   }
 
+  // Issues a one-time token and shows the install command for hostId.
+  async function loadAgentEnrollment(hostId: string) {
+    const response = requireSuccess(
+      await v8Api.issueHostAgentEnrollmentToken(hostId),
+      t("hosts.agentEnrollmentFailed"),
+    );
+    if (response.hostId !== hostId || !response.agentId || !response.registrationToken) {
+      throw new Error(t("hosts.agentEnrollmentFailed"));
+    }
+    // Keep only the one-time fields needed by this dialog. The Linux
+    // one-liner embeds the same token and is masked until revealed.
+    setAgentEnrollment({
+      agentId: response.agentId,
+      hostId: response.hostId,
+      registrationToken: response.registrationToken,
+      expiresInSeconds: response.expiresInSeconds,
+      panelBaseURL: response.panelBaseURL,
+      agentEndpoint: response.agentEndpoint,
+      linuxInstallCommand: response.linuxInstallCommand,
+    });
+    setShowAgentEnrollmentToken(false);
+  }
+
   async function issueAgentEnrollmentToken() {
     const hostId = pendingAgentEnrollmentHostId;
     const host = hosts.data?.hosts.find((item) => item.id === hostId);
@@ -380,25 +415,7 @@ export function HostsPage({
     setHostActionBusy("agent-enrollment");
     setAgentEnrollmentError(null);
     try {
-      const response = requireSuccess(
-        await v8Api.issueHostAgentEnrollmentToken(hostId),
-        t("hosts.agentEnrollmentFailed"),
-      );
-      if (response.hostId !== hostId || !response.agentId || !response.registrationToken) {
-        throw new Error(t("hosts.agentEnrollmentFailed"));
-      }
-      // Keep only the one-time fields needed by this dialog. The Linux
-      // one-liner embeds the same token and is masked until revealed.
-      setAgentEnrollment({
-        agentId: response.agentId,
-        hostId: response.hostId,
-        registrationToken: response.registrationToken,
-        expiresInSeconds: response.expiresInSeconds,
-        panelBaseURL: response.panelBaseURL,
-        agentEndpoint: response.agentEndpoint,
-        linuxInstallCommand: response.linuxInstallCommand,
-      });
-      setShowAgentEnrollmentToken(false);
+      await loadAgentEnrollment(hostId);
       refreshHosts();
     } catch (error) {
       const message = errorMessage(error, t);

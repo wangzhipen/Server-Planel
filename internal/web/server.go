@@ -2369,7 +2369,7 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 		response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}}
 		if relayCredential != "" {
-			response["relayCredential"] = relayCredential
+			s.addRelayEnrollment(response, relayCredential)
 		}
 		_ = json.NewEncoder(writer).Encode(response)
 		return
@@ -2393,7 +2393,7 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential}
 	if relayCredential != "" {
-		response["relayCredential"] = relayCredential
+		s.addRelayEnrollment(response, relayCredential)
 	}
 	_ = json.NewEncoder(writer).Encode(response)
 }
@@ -2835,4 +2835,16 @@ func renderLogin(writer http.ResponseWriter, status int, page loginPageData) {
 	writer.Header().Set("X-Frame-Options", "DENY")
 	writer.WriteHeader(status)
 	_ = template.Must(template.New("v8-login").Parse(v8LoginTemplate)).Execute(writer, page)
+}
+
+// addRelayEnrollment tells a newly registered Agent which Relay to fall back
+// to and which CA signs it, alongside its Relay-only credential.
+func (s *Server) addRelayEnrollment(response map[string]any, relayCredential string) {
+	response["relayCredential"] = relayCredential
+	if endpoints := splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")); len(endpoints) > 0 {
+		response["relayEndpoints"] = endpoints
+	}
+	if pem := strings.TrimSpace(s.services.RelayTrustedCAPEM); pem != "" {
+		response["trustedCaPem"] = s.services.RelayTrustedCAPEM
+	}
 }

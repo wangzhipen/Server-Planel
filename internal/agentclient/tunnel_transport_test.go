@@ -66,3 +66,16 @@ func TestHTTPStreamFallbackCarriesFramesAndReportsConnected(t *testing.T) {
 		t.Fatalf("connected=%v frames=%d err=%v", connected, frames, err)
 	}
 }
+
+func TestTunnelCredentialMatchesWhatTheEndpointVerifies(t *testing.T) {
+	config := Config{Credential: "device", RelayCredential: "relay-only"}
+	if got := tunnelCredential(config, "ws://panel.example:8080/agent/v8/tunnel?agentId=a"); got != "device" {
+		t.Fatalf("direct Panel tunnel used %q, want the device credential", got)
+	}
+	if got := tunnelCredential(config, "wss://relay.example/relay/v8/agent/tunnel"); got != "relay-only" {
+		t.Fatalf("Relay tunnel used %q, want the Relay credential", got)
+	}
+	if got := tunnelCredential(Config{Credential: "device"}, "wss://relay.example/relay/v8/agent/tunnel"); got != "device" {
+		t.Fatalf("legacy single-credential Agent used %q on the Relay", got)
+	}
+}
