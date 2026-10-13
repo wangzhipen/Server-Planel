@@ -411,7 +411,9 @@ func (e *RemoteFilesExecutor) agentBackup(ctx context.Context, actor hosts.User,
 		defer cancel()
 		_, _, _ = e.Shell(cleanupCtx, actor, hostID, "rm -f -- "+shellQuote(staging), 20*time.Second)
 	}()
-	script := "umask 077\n" + tarCreateScript(target, includes, excludes, staging)
+	// The Agent shell may be root's (via the root broker); hand the archive to
+	// the staging directory's owner so the Agent's file channel can read it.
+	script := "umask 077\n(\n" + tarCreateScript(target, includes, excludes, staging) + "\n)\nstatus=$?\nchown --reference=" + shellQuote(agentStagingDir) + " -- " + shellQuote(staging) + " 2>/dev/null\nexit $status"
 	output, code, err := e.Shell(ctx, actor, hostID, script, agentFilesTimeout)
 	if err != nil {
 		return err
