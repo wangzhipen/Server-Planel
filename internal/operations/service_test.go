@@ -139,16 +139,18 @@ func TestLinuxMutatingOperationsUseNonInteractiveSudo(t *testing.T) {
 	}
 }
 
-func TestCronValidationRejectsShellSyntaxAndAcceptsSafeSchedule(t *testing.T) {
-	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok; touch /tmp/pwned", Confirm: true}); err != ErrInvalidRequest {
-		t.Fatalf("unsafe cron command = %v", err)
+func TestCronAcceptsRealOneLineCommandsAndRejectsMultiline(t *testing.T) {
+	for _, command := range []string{"echo ok\ntouch /tmp/pwned", "", "echo ok\rdate"} {
+		if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: command, Confirm: true}); err != ErrInvalidRequest {
+			t.Fatalf("cron command %q accepted: %v", command, err)
+		}
 	}
-	request := protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Confirm: true}
+	if err := validate(protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * * *", Command: "date", Confirm: true}); err != ErrInvalidRequest {
+		t.Fatalf("six-field schedule accepted: %v", err)
+	}
+	request := protocol.OperationRequest{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "tar czf /backup/www-$(date +%F).tgz /var/www >> /var/log/www-backup.log 2>&1", Confirm: true}
 	if err := validate(request); err != nil {
 		t.Fatal(err)
-	}
-	if err := validate(protocol.OperationRequest{Area: "cron", Action: "run", Name: "nightly", Command: "curl https://example.invalid", Confirm: true}); err != ErrInvalidRequest {
-		t.Fatalf("network cron command accepted = %v", err)
 	}
 	for _, action := range []string{"enable", "disable"} {
 		request := protocol.OperationRequest{Area: "cron", Action: action, Name: "nightly", Scope: "user", Confirm: true}
@@ -163,6 +165,10 @@ func TestCronValidationRejectsShellSyntaxAndAcceptsSafeSchedule(t *testing.T) {
 	command, err := commandFor("linux", request)
 	if err != nil || !strings.Contains(command, "crontab -") || !strings.Contains(command, "panel:nightly") {
 		t.Fatalf("cron command = %q, %v", command, err)
+	}
+	// cron turns a bare % into a newline; the stored line must escape it.
+	if !strings.Contains(command, `+\%F`) {
+		t.Fatalf("percent not escaped for crontab: %q", command)
 	}
 }
 

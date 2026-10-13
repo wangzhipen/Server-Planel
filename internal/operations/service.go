@@ -252,35 +252,26 @@ func safeCronSchedule(value string) bool {
 	return true
 }
 
+// safeCronCommand accepts any single-line shell command. Creating, changing
+// and running tasks are administrator-only and audited, and administrators
+// already have a root terminal, so restricting tasks to echo/date only made
+// the module unusable for real jobs (backups, cleanups) without adding any
+// protection. One line is required because a crontab entry is one line.
 func safeCronCommand(value string) bool {
 	value = strings.TrimSpace(value)
-	if value == "" || len(value) > 128 || strings.ContainsAny(value, "\r\n;&|`$><()%!") {
-		return false
-	}
-	parts := strings.Fields(value)
-	if len(parts) == 0 {
-		return false
-	}
-	// Cron is intentionally limited to harmless, deterministic probes. Do not
-	// accept network clients, interpreters, archive tools or arbitrary paths;
-	// those turn a scheduled task into a shell/credential exfiltration seam.
-	if parts[0] != "echo" && parts[0] != "date" {
-		return false
-	}
-	if parts[0] == "date" && len(parts) != 1 {
-		return false
-	}
-	if len(parts) > 4 {
-		return false
-	}
-	for _, part := range parts[1:] {
-		for _, char := range part {
-			if !(char == '-' || char == '_' || char == '.' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
-				return false
-			}
-		}
-	}
-	return true
+	return value != "" && len(value) <= 1024 && !strings.ContainsAny(value, "\r\n\x00")
+}
+
+// crontabCommand escapes "%", which cron otherwise turns into a newline and
+// feeds to the command as stdin.
+func crontabCommand(command string) string {
+	return strings.ReplaceAll(strings.TrimSpace(command), "%", `\%`)
+}
+
+// withoutCronEntry filters out exactly the entry tagged "# panel:<name>"
+// (enabled or disabled); a prefix match would also drop "<name>2".
+func withoutCronEntry(name string) string {
+	return "awk -v m=" + shellQuote("# panel:"+name) + " '{ s = $0; sub(/ disabled$/, \"\", s); if (length(s) >= length(m) && substr(s, length(s) - length(m) + 1) == m) next; print }'"
 }
 
 func (s *Service) runDirect(ctx context.Context, user hosts.User, host hosts.Host, request protocol.OperationRequest) (Result, error) {
@@ -484,7 +475,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = "ps -eo pid=,user:32=,comm=,%cpu=,%mem=,etimes=,lstart= --sort=-%cpu | head -50"
+			command = "ps -eo pid=,user:32=,comm=,%cpu=,%mem=,etimes=,lstart= --sort=-%cpu | head -1000"
 		case "terminate":
 			command = "sudo -n kill -TERM -- " + pid
 		default:
@@ -671,7 +662,7 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 		case "logs":
 			return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
 		case "create", "update":
-			return "printf '%s %s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.User) + " " + shellQuote(request.Command) + " " + name + " | sudo -n tee " + shellQuote(path) + " >/dev/null && sudo -n chmod 0644 " + shellQuote(path), nil
+			return "printf '%s %s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.User) + " " + shellQuote(crontabCommand(request.Command)) + " " + name + " | sudo -n tee " + shellQuote(path) + " >/dev/null && sudo -n chmod 0644 " + shellQuote(path), nil
 		case "delete":
 			return "sudo -n rm -f -- " + shellQuote(path), nil
 		case "disable":
@@ -690,9 +681,9 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 	case "logs":
 		return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
 	case "create", "update":
-		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(request.Command) + " " + name + "; } | crontab -", nil
+		return "{ crontab -l 2>/dev/null | " + withoutCronEntry(request.Name) + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(crontabCommand(request.Command)) + " " + name + "; } | crontab -", nil
 	case "delete":
-		return "{ crontab -l 2>/dev/null | grep -v -- " + quotedMarker + " || true; } | crontab -", nil
+		return "{ crontab -l 2>/dev/null | " + withoutCronEntry(request.Name) + " || true; } | crontab -", nil
 	case "disable":
 		return "{ crontab -l 2>/dev/null | awk -v marker=" + quotedMarker + " 'index($0, marker) && $0 !~ / disabled$/ { print \"# \" $0 \" disabled\"; next } { print }' || true; } | crontab -", nil
 	case "enable":

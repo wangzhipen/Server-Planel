@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
   Loader2,
@@ -194,6 +194,11 @@ export function ServicesPage({
     return filtered.slice(-5000);
   }, [logQuery, logs.data]);
   const logText = logLines.join("\n");
+  // Logs are oldest-first; open on the newest lines.
+  const logBox = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+  }, [logText]);
   function copyLogs() {
     if (logText) void navigator.clipboard?.writeText(logText);
   }
@@ -479,6 +484,7 @@ export function ServicesPage({
             {t("services.logLimit", { count: 5000 })}
           </p>
           <pre
+            ref={logBox}
             className={`mt-3 max-h-[70vh] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200 ${wrapLogs ? "whitespace-pre-wrap" : "whitespace-pre"}`}
           >
             {logs.loading

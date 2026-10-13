@@ -192,6 +192,7 @@ Type=` + typ + `
 Restart=on-failure
 RestartSec=5
 LimitNOFILE=65535
+SuccessExitStatus=143 SIGTERM
 ` + extra + `
 [Install]
 WantedBy=multi-user.target

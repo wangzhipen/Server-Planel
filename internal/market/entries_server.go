@@ -574,7 +574,7 @@ chown -R git "$DATA"`,
 		recipe: recipe{
 			Select:  `B=https://releases.hashicorp.com/consul/$V; FILE=consul_${V}_linux_$A.zip; URLS="$B/$FILE"; SUMS="$B/consul_${V}_SHA256SUMS"; SUMKIND=sums; FORMAT=zip; STRIP=0`,
 			Post:    `mkdir -p "$PREFIX/bin"; mv "$PREFIX/consul" "$PREFIX/bin/consul"; ensure_user consul; PORT=$(free_port 8500); mkdir -p "$DATA"; chown consul "$DATA"`,
-			Units:   []Unit{{Exec: `$PREFIX/bin/consul agent -server -bootstrap-expect=1 -ui -data-dir=$DATA -bind=127.0.0.1 -client=127.0.0.1 -http-port=$PORT -dns-port=-1`, User: "consul"}},
+			Units:   []Unit{{Exec: `$PREFIX/bin/consul agent -server -bootstrap-expect=1 -ui -data-dir=$DATA -bind=127.0.0.1 -client=127.0.0.1 -http-port=$PORT -dns-port=-1`, User: "consul", Extra: []string{"KillSignal=SIGINT"}}},
 			Bins:    []string{"bin/consul"},
 			Port:    true,
 			Version: `"$PREFIX/bin/consul" version | head -n1`,

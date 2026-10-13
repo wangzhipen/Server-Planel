@@ -102,7 +102,7 @@ export function FirewallPanel({ hostId, enabled }: { hostId?: string; enabled: b
       const message = action === "open"
         ? tx("在主机防火墙中放行 {spec}（firewalld / ufw / iptables，自动识别并持久化）。", "Allow {spec} in the host firewall (firewalld / ufw / iptables, detected and persisted).", { spec: name })
         : tx("从主机防火墙中移除 {spec} 的放行规则。正在使用该端口的连接可能被中断。", "Remove the allow rule for {spec}. Connections using it may be cut.", { spec: name });
-      if (!(await confirm(message, { title: action === "open" ? tx("放行端口", "Open port") : tx("关闭端口", "Close port"), confirmLabel: action === "open" ? tx("放行", "Open") : tx("关闭", "Close"), destructive: action === "close" }))) return;
+      if (!(await confirm(message, { title: action === "open" ? tx("放行端口", "Open port") : tx("关闭端口", "Close port"), confirmLabel: action === "open" ? tx("放行端口", "Open port") : tx("关闭端口", "Close port"), destructive: action === "close" }))) return;
     }
     setBusy(action);
     try {

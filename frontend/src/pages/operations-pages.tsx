@@ -50,7 +50,7 @@ import {
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { FirewallPanel, NetworkToolsPanel } from "./network-tools";
-import { useI18n } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
@@ -1657,7 +1657,7 @@ export function ProductCronPage({
                   <DialogTitle>{t("core.confirmAction")}</DialogTitle>
                   <DialogDescription>
                     {t("core.cronConfirmDescription", {
-                      action: pending || "",
+                      action: ({ create: localize("创建", "create"), update: localize("更新", "update"), enable: localize("启用", "enable"), disable: localize("停用", "disable"), run: localize("立即执行", "run now"), delete: localize("删除", "delete") } as Record<string, string>)[pending || ""] || pending || "",
                     })}
                   </DialogDescription>
                 </DialogHeader>
