@@ -255,12 +255,14 @@ esac
 # required pre-upgrade database backup fail before the upgrade can proceed.
 PG_VERSIONED_BIN_DIR=""
 for candidate in $(
-  for candidate in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin; do
+  # /opt/server-panel/deps/... holds container wrappers from deploy/deps/setup.sh.
+  for candidate in /usr/pgsql-*/bin /usr/lib/postgresql/*/bin /opt/rh/rh-postgresql*/root/usr/bin /opt/server-panel/deps/postgresql/*/bin; do
     [ -x "$candidate/pg_dump" ] && [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ] || continue
     version=$(printf '%s\n' "$candidate" | sed -E \
       -e 's#^/usr/pgsql-([0-9.]+)/bin$#\1#' \
       -e 's#^/usr/lib/postgresql/([0-9.]+)/bin$#\1#' \
-      -e 's#^/opt/rh/rh-postgresql([0-9.]+)/root/usr/bin$#\1#')
+      -e 's#^/opt/rh/rh-postgresql([0-9.]+)/root/usr/bin$#\1#' \
+      -e 's#^/opt/server-panel/deps/postgresql/([0-9.]+)/bin$#\1#')
     printf '%s\n' "$version" | grep -Eq '^[0-9]+([.][0-9]+)*$' || continue
     printf '%s\t%s\n' "$version" "$candidate"
   done | sort -Vr | cut -f2-

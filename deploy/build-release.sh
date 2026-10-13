@@ -104,7 +104,12 @@ LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.Build
 )
 
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
-mkdir -p "$OUT_POSIX/deploy/vm"
+mkdir -p "$OUT_POSIX/deploy/vm" "$OUT_POSIX/deploy/deps"
+# Containerized third-party dependencies (PostgreSQL, guacd, Prometheus).
+for file in docker-compose.yml prometheus.yml setup.sh pg-wrapper.sh README.md; do
+  cp "$SOURCE_POSIX/deploy/deps/$file" "$OUT_POSIX/deploy/deps/"
+  sed -i 's/\r$//' "$OUT_POSIX/deploy/deps/$file"
+done
 cp "$SOURCE_POSIX/deploy/vm/configure-nat-forwarding.sh" "$OUT_POSIX/deploy/vm/"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/vm/configure-nat-forwarding.sh"
 cp "$SOURCE_POSIX/deploy/vm/install-private-panel-entry.sh" "$OUT_POSIX/deploy/vm/"

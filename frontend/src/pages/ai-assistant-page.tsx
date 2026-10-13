@@ -276,7 +276,9 @@ function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number 
   const active = Boolean(item.pending && item.reasoning && !item.content);
   const [open, setOpen] = useState<boolean | null>(null);
   const expanded = open ?? active;
-  const start = item.reasoningAt || item.startedAt || now;
+  // Counted from the request, like "thought for N seconds" in Claude: the
+  // model is reasoning before its first visible reasoning token arrives.
+  const start = item.startedAt || item.reasoningAt || now;
   const end = item.reasoningEndAt || item.firstTokenAt || item.finishedAt || now;
   const seconds = formatElapsed(Math.max(0, (active ? now : end) - start));
   const bodyRef = useRef<HTMLDivElement>(null);

@@ -1,0 +1,57 @@
+# Third-party runtime dependencies of Server Panel, pinned to tested versions.
+# The Panel itself is a static binary; with these three running in containers
+# a host needs only Docker, whatever its Linux distribution.
+#
+# Host networking keeps the existing addresses (127.0.0.1:5432/4822/9090):
+# guacd must reach RDP targets and the Panel's local tunnel ports, and
+# Prometheus scrapes the Panel at 127.0.0.1:3000. Every service binds to
+# 127.0.0.1 only.
+name: server-panel-deps
+
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    container_name: server-panel-postgres
+    network_mode: host
+    restart: unless-stopped
+    command: ["postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=${PANEL_PG_PORT:-5432}"]
+    environment:
+      POSTGRES_USER: ${PANEL_PG_USER:-server_panel}
+      POSTGRES_PASSWORD: ${PANEL_PG_PASSWORD:?run setup.sh to generate it}
+      POSTGRES_DB: ${PANEL_PG_DATABASE:-server_panel}
+      PGPORT: ${PANEL_PG_PORT:-5432}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p ${PANEL_PG_PORT:-5432} -U ${PANEL_PG_USER:-server_panel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  guacd:
+    # The official image ships guacd with FreeRDP 2, the combination
+    # Guacamole is tested against (distribution builds against FreeRDP 3
+    # have crashed on RDP connect).
+    image: guacamole/guacd:1.5.5
+    container_name: server-panel-guacd
+    network_mode: host
+    restart: unless-stopped
+    command: ["/opt/guacamole/sbin/guacd", "-b", "127.0.0.1", "-l", "${PANEL_GUACD_PORT:-4822}", "-L", "info", "-f"]
+
+  prometheus:
+    image: prom/prometheus:v2.53.2
+    container_name: server-panel-prometheus
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PANEL_PROMETHEUS_RETENTION:-15d}
+      - --web.listen-address=127.0.0.1:${PANEL_PROMETHEUS_PORT:-9090}
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+
+volumes:
+  pgdata:
+  promdata:

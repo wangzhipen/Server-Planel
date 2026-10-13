@@ -25,6 +25,8 @@ EXECUTABLES = {
     "deploy/agent/install-v8-linux.sh",
     "deploy/agent/install-vm-executor.sh",
     "deploy/vm/install-private-panel-entry.sh",
+    "deploy/deps/setup.sh",
+    "deploy/deps/pg-wrapper.sh",
 }
 
 
