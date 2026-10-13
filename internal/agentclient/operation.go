@@ -167,13 +167,17 @@ func unprivilegedReadOperation(request protocol.OperationRequest) bool {
 	case "processes":
 		return action == "list"
 	case "ports":
-		return action == "list" || action == "connections"
+		// Socket listings go through the root broker: only root sees which
+		// process owns each port. Without a broker they still run here.
+		return false
 	case "market":
 		return hostoperations.IsMarketRead(action)
 	case "network":
 		switch action {
-		case "status", "interfaces", "routes", "dns", "ports", "connections":
+		case "status", "interfaces", "routes", "dns":
 			return true
+		case "ports", "connections":
+			return false
 		}
 		return hostoperations.IsNetworkTool(action) && action != "ping" && action != "traceroute"
 	}

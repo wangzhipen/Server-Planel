@@ -84,7 +84,7 @@ export function Header({
     // (tunnels, settings, fleet monitoring) must not inherit its name.
     const hostScoped = window.location.pathname.includes("/hosts/");
     const hostLabel = hostScoped ? selectedHost?.name || selectedHost?.address : "";
-    document.title = hostLabel
+    document.title = hostLabel && hostLabel !== title
       ? `${title} · ${hostLabel} · ${t("app.brand")}`
       : `${title} · ${t("app.brand")}`;
   }, [selectedHost?.address, selectedHost?.name, t, title]);

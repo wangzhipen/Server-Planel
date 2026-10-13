@@ -202,11 +202,11 @@ func TestWebsiteCommandsUseValidatedNginxFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	command, err := commandFor("linux", request)
-	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "/etc/nginx/conf.d/server-panel-example-test.conf") || !strings.Contains(command, "example.test") {
+	if err != nil || !strings.Contains(command, "nginx -t") || !strings.Contains(command, "systemctl reload-or-restart nginx") || !strings.Contains(command, "had=0") || !strings.Contains(command, "backup") || !strings.Contains(command, "/etc/nginx/conf.d/server-panel-example-test.conf") || !strings.Contains(command, "example.test") {
 		t.Fatalf("website command=%q err=%v", command, err)
 	}
 	for _, required := range []string{
-		`if ! sudo -n systemctl reload nginx; then`,
+		`if ! sudo -n systemctl reload-or-restart nginx; then`,
 		`else sudo -n rm -f -- "$target"; fi`,
 		`rm -f -- "$tmp" "$backup"; exit 1; fi`,
 	} {

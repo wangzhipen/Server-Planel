@@ -250,7 +250,8 @@ export function WorkbenchLayout({
   // The tree keeps the last selected host, but only host-scoped pages are about
   // that host; global pages show their own title and description.
   const hostScoped = Boolean(pathHostId(activePath));
-  const activeLabel = activeHost && hostScoped ? `${activeHost.name || activeHost.address} · ${activeTab?.title || title}` : title;
+  // Host pages: the header names the host; the module tabs below it name the page.
+  const activeLabel = activeHost && hostScoped ? activeHost.name || activeHost.address : activeTab?.title || title;
 
   useEffect(() => {
     try { window.localStorage.setItem(layoutStorageKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, bottomHeight, bottomOpen, navCollapsed })); } catch { /* Layout preference storage is optional. */ }
@@ -306,14 +307,14 @@ export function WorkbenchLayout({
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
-      <Sidebar compact={navCollapsed || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
+      <Sidebar compact={navCollapsed || viewportWidth < 768 || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/50 transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={localize("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
       {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">

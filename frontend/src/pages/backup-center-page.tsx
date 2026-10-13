@@ -1,3 +1,4 @@
+import { DirectoryPicker } from "@/components/directory-picker";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArchiveRestore,
@@ -5,6 +6,7 @@ import {
   Clock3,
   DatabaseBackup,
   FileArchive,
+  FolderOpen,
   Loader2,
   Power,
   RefreshCw,
@@ -130,6 +132,9 @@ export function BackupCenterPage({
   const [sourcePath, setSourcePath] = useState("");
   const [sourceHostId, setSourceHostId] = useState(hostId);
   const [includes, setIncludes] = useState("");
+  const [backupMode, setBackupMode] = useState<"all" | "pattern">("all");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
   const [excludes, setExcludes] = useState("");
   const [databaseEngine, setDatabaseEngine] = useState("mysql");
   const [databasePort, setDatabasePort] = useState(3306);
@@ -172,6 +177,14 @@ export function BackupCenterPage({
   }, [hostId]);
 
   useEffect(() => {
+    if (nameTouched) return;
+    const host = ((hosts.data?.hosts || []) as HostOption[]).find((item) => item.id === sourceHostId);
+    const base = sourceKind === "files" ? sourcePath.split("/").filter(Boolean).pop() || "" : sourceKind === "database" ? databaseName : "panel";
+    const prefix = sourceKind === "files" && host ? `${host.name || host.address}-` : "";
+    setSourceName(base ? `${prefix}${base}` : tx("目录备份", "Directory backup"));
+  }, [nameTouched, sourceKind, sourcePath, sourceHostId, databaseName, hosts.data, tx]);
+
+  useEffect(() => {
     if (artifactDetail.data) setSelected(artifactDetail.data);
   }, [artifactDetail.data]);
 
@@ -181,7 +194,7 @@ export function BackupCenterPage({
     if (activeTaskId || !backupTasks.data) return;
     const tasks = Array.isArray(backupTasks.data.tasks) ? backupTasks.data.tasks : [];
     const active = tasks.find((item) => ["queued", "running", "paused", "cancelling"].includes(String(item.status || "").toLowerCase()));
-    const candidate = active || tasks[0];
+    const candidate = active;
     if (!candidate?.id) return;
     const taskId = String(candidate.id);
     setActiveTaskId(taskId);
@@ -271,9 +284,39 @@ export function BackupCenterPage({
     finally { setActing(false); }
   }
 
+  async function quickBackup() {
+    if (missingApplication()) return;
+    if (sourceKind === "files" && !sourcePath.trim()) { toast(tx("请选择目录", "Choose a directory"), tx("填写或浏览选择要备份的目录", "Enter or browse to the directory to back up")); return; }
+    if (sourceKind === "files" && sourceHostId && backupMode === "pattern" && !parseRules(includes).length) { toast(tx("请填写通配符", "Add a pattern"), tx("例如 *.conf", "e.g. *.conf")); return; }
+    if (sourceKind === "database" && (!sourceHostId || !databaseName.trim() || !databaseCredentialId)) { toast(tx("数据库参数不完整", "Database details missing"), tx("请选择主机、账号并填写数据库名", "Choose a host and account and enter the database name")); return; }
+    setActing(true);
+    try {
+      const source = sourceFromForm();
+      const check = await v8Api.preflightBackup({ source, storageId: "local" });
+      setPreflight({ status: check.status, checks: check.checks as Array<Record<string, string>> });
+      if (check.status === "BLOCKED") return;
+      const planned = await v8Api.planBackup({ source, storageId: "local" });
+      setBackupPlan(planned.plan);
+      if (planned.plan.canExecute !== true) {
+        toast(tx("暂时不能备份", "Cannot back up yet"), (Array.isArray(planned.plan.warnings) ? planned.plan.warnings.map(String).join("；") : "") || String(planned.plan.status || ""));
+        return;
+      }
+      const what = sourceKind === "files" ? `${selectedHost ? selectedHost.name || selectedHost.address : tx("面板服务器", "panel server")}:${sourcePath}${backupMode === "pattern" && sourceHostId ? `（${parseRules(includes).join(", ")}）` : ""}` : sourceKind === "database" ? databaseName : tx("面板数据", "panel data");
+      if (!(await confirm(tx("将备份 {what}，完成后可在「归档」中下载或恢复。", "Back up {what}? It will appear under Archives when done.", { what }), { title: tx("开始备份", "Start backup"), confirmLabel: tx("开始", "Start") }))) return;
+      const response = await v8Api.createBackupArtifact({ source, planId: String(planned.plan.id || ""), storageId: "local", policyId: "", confirm: true, idempotencyKey: createRequestId() });
+      setActiveTaskId(String(response.task?.id || ""));
+      setActiveRestoreJobId("");
+      setRestorePlan(undefined);
+      setBackupJob(response.backupJob);
+      toast(tx("备份已开始", "Backup started"), tx("进度显示在页面上方", "Progress is shown at the top"));
+      reload();
+    } catch (error) { toast(tx("备份失败", "Backup failed"), errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
   function sourceFromForm(): V8BackupSource {
     const files = sourceKind === "files";
-    return { id: `${sourceKind}-${sourceName}`, kind: sourceKind, name: sourceName, path: sourceKind === "database" ? "" : sourcePath, engine: sourceKind === "database" ? databaseEngine : "", port: sourceKind === "database" ? databasePort : 0, database: sourceKind === "database" ? databaseName : "", credentialId: sourceKind === "database" ? databaseCredentialId : "", hostId: sourceKind === "database" || files ? sourceHostId : "", applicationInstanceId, includes: files && sourceHostId ? parseRules(includes) : [], excludes: files && sourceHostId ? parseRules(excludes) : [] };
+    return { id: `${sourceKind}-${sourceName}`, kind: sourceKind, name: sourceName, path: sourceKind === "database" ? "" : sourcePath, engine: sourceKind === "database" ? databaseEngine : "", port: sourceKind === "database" ? databasePort : 0, database: sourceKind === "database" ? databaseName : "", credentialId: sourceKind === "database" ? databaseCredentialId : "", hostId: sourceKind === "database" || files ? sourceHostId : "", applicationInstanceId, includes: files && sourceHostId && backupMode === "pattern" ? parseRules(includes) : [], excludes: files && sourceHostId ? parseRules(excludes) : [] };
   }
 
   async function verify(item: V8BackupArtifact) {
@@ -315,6 +358,33 @@ export function BackupCenterPage({
     setActing(true);
     try { const response = await v8Api.planBackupRestore({ artifactId: selected.id, targetPath: restoreTarget, targetDatabase: restoreTargetDatabase }); setRestorePlan(response.plan); setRestoreOverwrite(false); onNavigate("/backups/restore"); }
     catch (error) { toast(tx("恢复计划失败", "Restore plan failed"), errorMessage(error, t)); }
+    finally { setActing(false); }
+  }
+
+  async function quickRestore() {
+    if (!selected) { toast(tx("请先选择归档", "Choose an archive"), tx("在「归档」列表中点「恢复」", "Click Restore in the archive list")); return; }
+    if (selected.source.kind === "database" && !restoreTargetDatabase.trim()) { toast(tx("请填写目标数据库名", "Enter the target database")); return; }
+    if (selected.source.kind !== "database" && selected.source.kind !== "application" && !remoteDirectory && !restoreTarget.trim()) { toast(tx("请填写恢复目录", "Enter the restore directory")); return; }
+    setActing(true);
+    try {
+      if (selected.verification !== "verified") await v8Api.verifyBackupArtifact(selected.id);
+      const planned = await v8Api.planBackupRestore({ artifactId: selected.id, targetPath: restoreTarget, targetDatabase: restoreTargetDatabase });
+      const plan = planned.plan;
+      setRestorePlan(plan);
+      if (plan.canExecute !== true) { toast(tx("暂时不能恢复", "Cannot restore yet"), (Array.isArray(plan.warnings) ? plan.warnings.map(String).join("；") : "") || String(plan.status || "")); return; }
+      const conflicts = Array.isArray(plan.conflicts) ? plan.conflicts.length : 0;
+      const where = String(plan.targetPath || plan.targetDatabase || restoreTarget || "—");
+      const message = conflicts > 0
+        ? tx("{where} 已存在，归档中的同名文件会覆盖现有文件。{safety}", "{where} already exists; files in the archive replace their counterparts. {safety}", { where, safety: plan.requiresSafetyBackup ? tx("覆盖前会自动做一次安全备份，出问题可一键回滚。", "A safety backup is taken first and can be rolled back.") : "" })
+        : tx("将把「{name}」恢复到 {where}。", "Restore “{name}” to {where}?", { name: selected.name, where });
+      if (!(await confirm(message, { title: tx("开始恢复", "Start restore"), confirmLabel: tx("恢复", "Restore"), destructive: conflicts > 0 }))) return;
+      const response = await v8Api.executeBackupRestore(selected.id, { targetPath: restoreTarget, targetDatabase: restoreTargetDatabase, confirm: true, force: conflicts > 0, safetyBackupReady: false, idempotencyKey: createRequestId() });
+      setBackupJob(undefined);
+      setActiveTaskId(String(response.task?.id || ""));
+      setActiveRestoreJobId(String(response.restore?.id || ""));
+      toast(tx("恢复已开始", "Restore started"), tx("进度显示在页面上方，可取消或回滚", "Progress is shown at the top; you can cancel or roll back"));
+      reload();
+    } catch (error) { toast(tx("恢复失败", "Restore failed"), errorMessage(error, t)); }
     finally { setActing(false); }
   }
 
@@ -433,42 +503,92 @@ export function BackupCenterPage({
         </div>
       </div>
 
-      {(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || backupTasks.error || restoreDetail.error || taskDetail.error) && <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-500/10"><CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error || backupJobDetail.error || backupTasks.error || restoreDetail.error || taskDetail.error, t)}</CardContent></Card>}
+      {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</div>}
       {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel tx={tx} task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
-      {applicationInstanceId && <Card className="border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-500/10"><CardContent className="pt-5 text-sm text-blue-900 dark:text-blue-200">{tx("已从应用实例进入备份中心：{id}。预检与计划由后端按当前 Agent 能力决定；能力不可用时会返回明确的阻断原因。", "Opened from application instance {id}. Preflight and planning follow the Agent's current capabilities and report a clear reason when blocked.", { id: applicationInstanceId })}</CardContent></Card>}
+      {applicationInstanceId && <Card className="border-primary/30 bg-primary/5"><CardContent className="pt-5 text-sm">{tx("已从应用实例进入备份中心：{id}。预检与计划由后端按当前 Agent 能力决定；能力不可用时会返回明确的阻断原因。", "Opened from application instance {id}. Preflight and planning follow the Agent's current capabilities and report a clear reason when blocked.", { id: applicationInstanceId })}</CardContent></Card>}
 
       {section === "overview" && <Overview tx={tx} overview={overview.data} artifacts={items} onNavigate={onNavigate} />}
       {section === "artifacts" && <Artifacts tx={tx} items={items} selected={selected} setSelected={setSelected} acting={acting} verify={verify} download={download} remove={remove} onNavigate={onNavigate} setRestoreTarget={setRestoreTarget} hosts={hostOptions} />}
       {section === "policies" && <Policies tx={tx} policies={policies.data?.policies || []} draft={policyDraft} setDraft={setPolicyDraft} save={savePolicy} toggle={togglePolicy} remove={deletePolicy} acting={acting} hosts={hostOptions} />}
       {section === "storage" && <Storage tx={tx} overview={overview.data} />}
-      {section === "restore" && <Restore tx={tx} selected={selected} remoteDirectory={remoteDirectory} target={restoreTarget} setTarget={setRestoreTarget} targetDatabase={restoreTargetDatabase} setTargetDatabase={setRestoreTargetDatabase} plan={restorePlan} overwrite={restoreOverwrite} setOverwrite={setRestoreOverwrite} planRestore={createRestorePlan} execute={executeRestore} acting={acting} />}
+      {section === "restore" && <Restore tx={tx} selected={selected} remoteDirectory={remoteDirectory} target={restoreTarget} setTarget={setRestoreTarget} targetDatabase={restoreTargetDatabase} setTargetDatabase={setRestoreTargetDatabase} plan={restorePlan} overwrite={restoreOverwrite} setOverwrite={setRestoreOverwrite} planRestore={createRestorePlan} execute={quickRestore} acting={acting} />}
 
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("手动备份", "Manual backup")}</CardTitle><CardDescription>{tx("流程：选择源 → 预检 → 生成计划 → 确认 → 任务中心执行。数据库备份只保存凭据 ID，密码始终由服务端解析。", "Choose a source → preflight → plan → confirm → runs in the task center. Database backups store only a credential ID; passwords are resolved on the server.")}</CardDescription></CardHeader>
-        <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4 xl:items-end">
-          <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("源类型", "Source type")}</span><select className={inputClass} disabled={Boolean(applicationInstanceId)} value={sourceKind} onChange={(event) => { setSourceKind(event.target.value); resetPlan(); }}><option value="files">{tx("文件/目录（面板本机或受管主机）", "Files / directory (panel or managed host)")}</option><option value="panel">{tx("面板数据包", "Panel bundle")}</option><option value="database">{tx("数据库（MySQL/MariaDB/PostgreSQL）", "Database (MySQL/MariaDB/PostgreSQL)")}</option><option value="application">{tx("应用实例（从实例进入）", "Application instance (open from the instance)")}</option></select></label>
-          <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("备份名称", "Backup name")}</span><input className={inputClass} value={sourceName} onChange={(event) => setSourceName(event.target.value)} /></label>
-          {sourceKind === "database" ? <>
-            <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("目标主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择已授权主机", "Choose an authorized host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address} · {item.connectionMode === "agent" ? "Agent" : "SSH"}</option>)}</select></label>
-            <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("数据库引擎 / 端口", "Engine / port")}</span><span className="flex gap-2"><select className={inputClass} value={databaseEngine} onChange={(event) => { const value = event.target.value; setDatabaseEngine(value); setDatabasePort(value === "postgresql" ? 5432 : 3306); resetPlan(); }}><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="postgresql">PostgreSQL</option></select><input className={inputClass} type="number" min={1} max={65535} value={databasePort} onChange={(event) => setDatabasePort(Number(event.target.value))} /></span></label>
-            <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("数据库名", "Database name")}</span><input className={inputClass} value={databaseName} placeholder={tx("例如 app", "e.g. app")} onChange={(event) => { setDatabaseName(event.target.value); resetPlan(); }} /></label>
-            <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("数据库凭据", "Credential")}</span><select className={inputClass} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); resetPlan(); }}><option value="">{tx("请选择服务端凭据", "Choose a server-side credential")}</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</select></label>
-          </> : <>
-            {sourceKind === "files" && <label className="space-y-2 text-sm"><span className="text-muted-foreground">{tx("所在主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address} · {item.connectionMode === "agent" ? "Agent" : "SSH"}</option>)}</select></label>}
-            <label className={`space-y-2 text-sm ${sourceKind === "files" ? "" : "xl:col-span-2"}`}><span className="text-muted-foreground">{tx("源路径", "Source path")}</span><input className={inputClass} value={sourcePath} placeholder={sourceKind === "files" && sourceHostId ? tx("主机上的绝对路径，例如 /var/www/site", "Absolute path on the host, e.g. /var/www/site") : tx("允许根目录内的绝对路径", "Absolute path inside the allowed roots")} onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} /></label>
-          </>}
-          {sourceKind === "files" && sourceHostId ? <>
-            <label className="space-y-2 text-sm xl:col-span-2"><span className="text-muted-foreground">{tx("仅包含（可选，相对源路径，逗号或换行分隔）", "Include only (optional, relative to the source, comma or newline separated)")}</span><input className={inputClass} value={includes} placeholder="public, uploads" onChange={(event) => { setIncludes(event.target.value); resetPlan(); }} /></label>
-            <label className="space-y-2 text-sm xl:col-span-2"><span className="text-muted-foreground">{tx("排除（可选，tar 模式）", "Exclude (optional, tar patterns)")}</span><input className={inputClass} value={excludes} placeholder="node_modules, *.log, cache" onChange={(event) => { setExcludes(event.target.value); resetPlan(); }} /></label>
-            <p className="text-xs text-muted-foreground md:col-span-2 xl:col-span-4">{selectedHost?.connectionMode === "agent"
-              ? tx("Agent 主机：在主机上打包后经 Agent 文件通道回传；以 Agent 账户权限读取，预检会列出无权读取的文件，避免备份不完整。", "Agent host: the archive is built on the host and pulled over the Agent file channel. Files are read with the Agent account's permissions; the preflight reports unreadable entries so a backup is never silently incomplete.")
-              : tx("SSH 主机：tar 经 SSH 流式回传，路径受主机允许目录约束；备份中被修改的文件不会导致失败。", "SSH host: tar streams over SSH within the host's allowed directories; files changing during the backup do not fail it.")}</p>
-          </> : null}
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => void runPreflight()} disabled={acting}><ShieldCheck className="h-4 w-4" />{tx("预检", "Preflight")}</Button><Button variant="outline" onClick={() => void runPlan()} disabled={acting}><FileArchive className="h-4 w-4" />{tx("生成计划", "Plan")}</Button><Button onClick={() => void createBackup()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("创建", "Create")}</Button></div>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("手动备份", "Manual backup")}</CardTitle>
+          <CardDescription>{tx("选好主机和目录，点「开始备份」即可；归档保存在面板服务器上。", "Pick a host and a directory, then start; archives are stored on the panel server.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!applicationInstanceId && (
+            <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+              {([["files", tx("目录 / 文件", "Directory / files")], ["database", tx("数据库", "Database")], ["panel", tx("面板数据", "Panel data")]] as const).map(([value, label]) => (
+                <button key={value} type="button" role="tab" aria-selected={sourceKind === value} onClick={() => { setSourceKind(value); resetPlan(); }} className={`h-8 rounded-md px-4 text-sm ${sourceKind === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+              ))}
+            </div>
+          )}
+          {sourceKind === "files" && (
+            <>
+              <div className="grid items-end gap-3 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select></label>
+                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("要备份的目录", "Directory to back up")}</span>
+                  <span className="flex gap-2">
+                    <input className={`${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
+                    {sourceHostId && <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setPickerOpen(true)}><FolderOpen className="h-4 w-4" />{tx("浏览", "Browse")}</Button>}
+                  </span>
+                </label>
+              </div>
+              {sourceHostId && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {([["all", tx("整个目录打包", "Pack the whole directory"), tx("目录里所有文件和子目录打成一个压缩包", "Every file and subdirectory in one archive")], ["pattern", tx("按通配符挑选文件", "Pick files by pattern"), tx("只备份匹配的文件，例如 *.conf、*.sql、logs/*", "Only matching files, e.g. *.conf, *.sql, logs/*")]] as const).map(([value, title, hint]) => (
+                    <button key={value} type="button" onClick={() => { setBackupMode(value); resetPlan(); }} className={`rounded-xl border p-3 text-left text-sm transition-colors ${backupMode === value ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
+                      <p className="font-medium">{title}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {sourceHostId && backupMode === "pattern" && (
+                <div className="space-y-2">
+                  <input className={`${inputClass} font-mono`} value={includes} placeholder="*.conf, *.sql" onChange={(event) => { setIncludes(event.target.value); resetPlan(); }} />
+                  <div className="flex flex-wrap gap-1.5">
+                    {["*.conf", "*.sql", "*.log", "*.php", "*.html", "*.json", "*.yml"].map((pattern) => (
+                      <button key={pattern} type="button" onClick={() => { const current = parseRules(includes); if (!current.includes(pattern)) setIncludes([...current, pattern].join(", ")); resetPlan(); }} className="rounded-full border border-border/80 px-2.5 py-0.5 font-mono text-xs text-muted-foreground hover:border-primary/50 hover:text-primary">+ {pattern}</button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">{tx("多个规则用逗号分隔；* 可匹配任意层级，例如 *.conf 会包含所有子目录中的 .conf 文件。", "Separate rules with commas; * matches across folders, so *.conf includes .conf files in every subfolder.")}</p>
+                </div>
+              )}
+              {sourceHostId && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted-foreground">{tx("排除规则（可选）", "Exclusions (optional)")}</summary>
+                  <input className={`${inputClass} mt-2 font-mono`} value={excludes} placeholder="node_modules, *.log, cache" onChange={(event) => { setExcludes(event.target.value); resetPlan(); }} />
+                </details>
+              )}
+            </>
+          )}
+          {sourceKind === "database" && (
+            <div className="grid items-end gap-3 md:grid-cols-2 xl:grid-cols-4">
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); resetPlan(); }}><option value="">{tx("请选择主机", "Choose a host")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("引擎 / 端口", "Engine / port")}</span><span className="flex gap-2"><select className={inputClass} value={databaseEngine} onChange={(event) => { const value = event.target.value; setDatabaseEngine(value); setDatabasePort(value === "postgresql" ? 5432 : 3306); resetPlan(); }}><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="postgresql">PostgreSQL</option></select><input className={`${inputClass} w-24`} type="number" min={1} max={65535} value={databasePort} onChange={(event) => setDatabasePort(Number(event.target.value))} /></span></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库名", "Database")}</span><input className={inputClass} value={databaseName} placeholder="app" onChange={(event) => { setDatabaseName(event.target.value); resetPlan(); }} /></label>
+              <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("数据库账号", "Account")}</span><select className={inputClass} value={databaseCredentialId} onChange={(event) => { setDatabaseCredentialId(event.target.value); resetPlan(); }}><option value="">{tx("选择已保存的账号", "Choose a saved account")}</option>{credentials.data?.credentials.map((item) => <option key={item.id} value={item.id}>{item.displayName || item.id}</option>)}</select></label>
+              <p className="text-xs text-muted-foreground md:col-span-2 xl:col-span-4">{tx("在「数据库」页面连接过的账号会出现在这里。", "Accounts connected on the Database page appear here.")}</p>
+            </div>
+          )}
+          {sourceKind === "panel" && <p className="text-sm text-muted-foreground">{tx("备份面板自身的数据库与配置，便于迁移或灾难恢复。", "Backs up the panel's own database and settings for migration or recovery.")}</p>}
+          <div className="flex flex-wrap items-center gap-3 border-t pt-4">
+            <label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span className="shrink-0 text-muted-foreground">{tx("名称", "Name")}</span><input className={`${inputClass} max-w-sm`} value={sourceName} onChange={(event) => { setSourceName(event.target.value); setNameTouched(true); }} /></label>
+            <Button onClick={() => void quickBackup()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("开始备份", "Start backup")}</Button>
+          </div>
+          {preflight.status === "BLOCKED" && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm">
+              <p className="font-medium text-destructive">{tx("无法备份，请先处理以下问题：", "Cannot back up yet:")}</p>
+              <ul className="mt-1 list-disc pl-5 text-muted-foreground">{preflight.checks?.filter((check) => String(check.status || "").toUpperCase() !== "PASS" && String(check.status || "").toUpperCase() !== "OK").map((check) => <li key={check.key}>{check.detail || check.key}</li>)}</ul>
+            </div>
+          )}
         </CardContent>
-        {preflight.status && <CardContent className="border-t pt-4"><div className="flex items-center gap-2 text-sm"><StatusBadge status={preflight.status} />{preflight.status === "BLOCKED" ? tx("预检阻止执行", "Blocked by preflight") : tx("可以继续，请阅读提示", "You can continue; review the notes")}</div><div className="mt-3 grid gap-2 md:grid-cols-2">{preflight.checks?.map((check) => <div key={check.key} className="rounded-md border p-2 text-xs"><span className="font-medium">{check.key}</span><span className="ml-2 text-muted-foreground">{check.detail}</span></div>)}</div></CardContent>}
       </Card>
-      {backupPlan && <Card className={backupPlan.canExecute === true ? "border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-500/10" : "border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-500/10"}><CardContent className="pt-5 text-sm"><div className="flex items-center gap-2"><StatusBadge status={String(backupPlan.status || "BLOCKED")} />{backupPlan.canExecute === true ? tx("计划允许执行，确认后才会创建归档", "The plan can run; nothing is written until you confirm") : tx("计划阻止执行，请处理检查项", "The plan is blocked; resolve the checks")}</div>{Array.isArray(backupPlan.warnings) && backupPlan.warnings.length > 0 && <ul className="mt-2 list-disc pl-5 text-muted-foreground">{backupPlan.warnings.map((warning) => <li key={String(warning)}>{String(warning)}</li>)}</ul>}</CardContent></Card>}
+      {sourceHostId && <DirectoryPicker hostId={sourceHostId} open={pickerOpen} initialPath={sourcePath || "/"} onPick={(value) => { setSourcePath(value); resetPlan(); }} onClose={() => setPickerOpen(false)} />}
     </div>
   );
 }
@@ -482,7 +602,7 @@ function Artifacts({ tx, items, selected, setSelected, acting, verify, download,
   const hostName = (id: string) => { const host = hosts.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
   const metadata = (selected?.metadata || {}) as Record<string, unknown>;
   return <>
-    <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("删除会检查锁与引用；恢复前必须先完成完整性校验。", "Deletion checks locks and references; verify an archive before restoring it.")}</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">{tx("名称", "Name")}</th><th className="p-3">{tx("来源", "Source")}</th><th className="p-3">{tx("大小", "Size")}</th><th className="p-3">{tx("校验", "Verification")}</th><th className="p-3">{tx("状态", "State")}</th><th className="p-3">{tx("操作", "Actions")}</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{sourceLabel(item.source.kind, tx)}<div className="max-w-[240px] truncate text-xs text-muted-foreground">{item.source.hostId ? `${hostName(item.source.hostId)} · ` : ""}{item.source.path || item.source.database || ""}</div></td><td className="p-3 tabular-nums">{formatBytes(item.size)}</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>{tx("详情", "Details")}</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />{tx("校验", "Verify")}</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>{tx("下载", "Download")}</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate(`/backups/restore?artifactId=${encodeURIComponent(item.id)}`); }} disabled={item.verification !== "verified"}>{tx("恢复", "Restore")}</Button><Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{tx("暂无归档", "No archives yet")}</p>}</CardContent></Card>
+    <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileArchive className="h-4 w-4 text-primary" />{tx("归档清单", "Archives")}</CardTitle><CardDescription>{tx("删除会检查锁与引用；恢复前必须先完成完整性校验。", "Deletion checks locks and references; verify an archive before restoring it.")}</CardDescription></CardHeader><CardContent><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-xs text-muted-foreground"><tr><th className="p-3">{tx("名称", "Name")}</th><th className="p-3">{tx("来源", "Source")}</th><th className="p-3">{tx("大小", "Size")}</th><th className="p-3">{tx("校验", "Verification")}</th><th className="p-3">{tx("状态", "State")}</th><th className="p-3">{tx("操作", "Actions")}</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className={`border-b last:border-0 ${selected?.id === item.id ? "bg-muted/50" : ""}`}><td className="p-3 font-medium">{item.name}<div className="text-xs text-muted-foreground">{formatTimestamp(item.createdAt)}</div></td><td className="p-3">{sourceLabel(item.source.kind, tx)}<div className="max-w-[240px] truncate text-xs text-muted-foreground">{item.source.hostId ? `${hostName(item.source.hostId)} · ` : ""}{item.source.path || item.source.database || ""}</div></td><td className="p-3 tabular-nums">{formatBytes(item.size)}</td><td className="p-3"><StatusBadge status={item.verification} /></td><td className="p-3"><StatusBadge status={item.state} /></td><td className="p-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => { setSelected(item); onNavigate(`/backups/artifacts/${encodeURIComponent(item.id)}`); }}>{tx("详情", "Details")}</Button><Button size="sm" variant="outline" onClick={() => void verify(item)} disabled={acting || item.verification === "verified"}><ShieldCheck className="h-3.5 w-3.5" />{tx("校验", "Verify")}</Button><Button size="sm" variant="outline" onClick={() => void download(item)} disabled={acting || item.verification !== "verified"}>{tx("下载", "Download")}</Button><Button size="sm" variant="outline" onClick={() => { setSelected(item); setRestoreTarget(""); onNavigate(`/backups/restore?artifactId=${encodeURIComponent(item.id)}`); }} disabled={item.state === "failed"}>{tx("恢复", "Restore")}</Button><Button size="sm" variant="ghost" aria-label={tx("删除", "Delete")} onClick={() => void remove(item)} disabled={acting || item.locked}><Trash2 className="h-3.5 w-3.5" /></Button></div></td></tr>)}</tbody></table></div>{!items.length && <p className="py-10 text-center text-sm text-muted-foreground">{tx("暂无归档", "No archives yet")}</p>}</CardContent></Card>
     {selected ? <Card><CardHeader><CardTitle className="text-base">{selected.name}</CardTitle><CardDescription className="break-all font-mono text-xs">SHA-256 {selected.checksum}</CardDescription></CardHeader><CardContent className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
       <Info label={tx("来源", "Source")} value={`${sourceLabel(selected.source.kind, tx)}${selected.source.hostId ? ` · ${hostName(selected.source.hostId)}` : ""}`} />
       <Info label={tx("路径 / 数据库", "Path / database")} value={selected.source.path || selected.source.database || "—"} />
@@ -554,16 +674,16 @@ function ReliabilityPanel({
   const manual = restoreJob?.manualInterventionRequired === true;
   const attempt = Number(job?.attempt || task?.attempt || 1);
   const completedSteps = Array.isArray(restoreJob?.completedSteps) ? restoreJob.completedSteps.map(String).join(" → ") : "";
-  return <Card className={manual ? "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-500/10" : "border-blue-200 bg-blue-50 dark:border-blue-900 dark:bg-blue-500/10"}>
-    <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-3 text-base"><span>{restoreJob ? tx("恢复任务", "Restore task") : tx("备份任务", "Backup task")}</span><StatusBadge status={status} /></CardTitle><CardDescription>{tx("在任务中心执行；取消只在安全边界生效，重试会创建新尝试，旧任务保持只读。", "Runs in the task center. Cancellation stops at a safe point; a retry creates a new attempt and keeps the old one read-only.")}</CardDescription></CardHeader>
-    <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>{tx("当前阶段", "Phase")}：{phase}</span><span className="font-medium">{tx("第 {n} 次", "Attempt {n}", { n: attempt })} · {progress === undefined ? tx("等待进度", "Waiting for progress") : `${progress}%`}</span></div><Progress value={progress} />
+  return <Card className={manual ? "border-destructive/40 bg-destructive/5" : "border-primary/25 bg-primary/5"}>
+    <CardHeader className="pb-3"><CardTitle className="flex items-center justify-between gap-3 text-base"><span>{restoreJob ? tx("恢复任务", "Restore task") : tx("备份任务", "Backup task")}</span><StatusBadge status={status} /></CardTitle><CardDescription>{tx("在后台执行，可以离开此页面。", "Runs in the background; you can leave this page.")}</CardDescription></CardHeader>
+    <CardContent className="space-y-3 text-sm"><div className="flex items-center justify-between gap-3"><span>{tx("当前阶段", "Phase")}：{statusText(String(phase), tx)}</span><span className="font-medium">{tx("第 {n} 次", "Attempt {n}", { n: attempt })} · {progress === undefined ? tx("等待进度", "Waiting for progress") : `${progress}%`}</span></div><Progress value={progress} />
       {Boolean(job?.currentStep) && <p className="text-muted-foreground">{tx("当前步骤", "Step")}：{String(job?.currentStep)}</p>}
       {completedSteps && <p className="text-muted-foreground">{tx("已完成", "Completed")}：{completedSteps}</p>}
       {Boolean(job?.safeMessage) && <p>{String(job?.safeMessage)}</p>}
-      {Boolean(job?.failureCategory || job?.failureCode) && <p className="text-amber-800 dark:text-amber-200">{tx("失败分类", "Failure")}：{String(job?.failureCategory || "UNKNOWN")}{job?.failureCode ? ` · ${String(job?.failureCode)}` : ""}{job?.failureStage ? ` · ${tx("阶段", "stage")}：${String(job?.failureStage)}` : ""}</p>}
+      {Boolean(job?.failureCategory || job?.failureCode) && <p className="text-warning">{tx("失败分类", "Failure")}：{String(job?.failureCategory || "UNKNOWN")}{job?.failureCode ? ` · ${String(job?.failureCode)}` : ""}{job?.failureStage ? ` · ${tx("阶段", "stage")}：${String(job?.failureStage)}` : ""}</p>}
       {Boolean(job?.retryOf) && <p className="text-muted-foreground">{tx("重试自", "Retry of")}：{String(job?.retryOf)}</p>}
       {Boolean(restoreJob?.rollbackTaskId) && <p className="text-muted-foreground">{tx("回滚任务", "Rollback task")}：{String(restoreJob?.rollbackTaskId)}</p>}
-      {manual && <p className="font-medium text-red-800 dark:text-red-300">{tx("恢复未自动重试或覆盖目标：请人工确认目标状态后处理。", "The restore was not retried or overwritten automatically; check the target before acting.")}</p>}
+      {manual && <p className="font-medium text-destructive">{tx("恢复未自动重试或覆盖目标：请人工确认目标状态后处理。", "The restore was not retried or overwritten automatically; check the target before acting.")}</p>}
       <div className="flex flex-wrap gap-2">{cancellable && <Button size="sm" variant="outline" onClick={onCancel} disabled={acting}>{tx("取消任务", "Cancel")}</Button>}{retryable && !manual && <Button size="sm" onClick={onRetry} disabled={acting}>{tx("创建重试", "Retry")}</Button>}{rollbackAvailable && <Button size="sm" variant="outline" onClick={onRollback} disabled={acting}>{tx("执行安全回滚", "Roll back")}</Button>}</div>
     </CardContent>
   </Card>;
@@ -575,17 +695,30 @@ function Restore({ tx, selected, remoteDirectory, target, setTarget, targetDatab
   const conflicts = Array.isArray(plan?.conflicts) ? plan.conflicts.map(String) : [];
   const warnings = Array.isArray(plan?.warnings) ? plan.warnings.map(String) : [];
   const parent = selected?.source.path ? selected.source.path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/" : "";
-  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />{tx("恢复", "Restore")}</CardTitle><CardDescription>{tx("归档 → 校验 → 冲突预览 → 确认 → 恢复任务 → 恢复后校验。", "Archive → verify → preview conflicts → confirm → restore task → post-restore verification.")}</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <>
+  return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />{tx("恢复", "Restore")}</CardTitle><CardDescription>{tx("默认恢复到原位置；也可以填写其他目录。", "Restores to the original location by default, or to another directory.")}</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <>
     <div className="rounded-lg border p-3 text-sm"><p className="font-medium">{selected.name}</p><p className="mt-1 break-all text-xs text-muted-foreground">{sourceLabel(selected.source.kind, tx)}{selected.source.path ? ` · ${selected.source.path}` : ""} · {selected.checksum}</p></div>
     {database ? <input className={inputClass} value={targetDatabase} onChange={(event) => setTargetDatabase(event.target.value)} placeholder={tx("目标数据库名，例如 app_restore", "Target database, e.g. app_restore")} />
       : application ? <p className="text-sm text-muted-foreground">{tx("应用实例归档会恢复到原实例。", "Application archives restore into their instance.")}</p>
       : <div className="space-y-1"><input className={inputClass} value={target} onChange={(event) => setTarget(event.target.value)} placeholder={remoteDirectory ? tx("恢复到的目录（留空=原位置 {parent}）", "Restore into directory (empty = original location {parent})", { parent }) : tx("允许根目录内的绝对恢复目标", "Absolute target inside the allowed roots")} />{remoteDirectory ? <p className="text-xs text-muted-foreground">{tx("归档内的顶层目录会在该目录下重建；留空即原位恢复，覆盖前会自动做安全备份。", "The archived top-level directory is recreated inside this directory. Leave empty to restore in place; a safety backup is taken before overwriting.")}</p> : null}</div>}
-    <div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={() => void planRestore()} disabled={acting}>{tx("生成恢复计划", "Plan restore")}</Button><Button onClick={() => void execute()} disabled={acting || !plan || plan.canExecute !== true || (conflicts.length > 0 && !overwrite)}>{tx("确认恢复", "Restore")}</Button></div>
+    <div className="flex flex-wrap items-center gap-2"><Button onClick={() => void execute()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("开始恢复", "Start restore")}</Button><span className="text-xs text-muted-foreground">{tx("未校验的归档会先自动校验；覆盖前自动做安全备份。", "Unverified archives are verified first; a safety backup is taken before overwriting.")}</span></div>
     {plan && <div className="space-y-2 rounded-lg bg-muted/50 p-4 text-sm"><p className="font-medium">{tx("计划预览", "Plan")}{plan.targetPath ? ` · ${String(plan.targetPath)}` : ""}</p><p>{Array.isArray(plan.steps) ? plan.steps.map(String).join(" → ") : ""}</p>
-      {conflicts.length > 0 && <div className="rounded-md border border-amber-300 p-2 text-amber-800 dark:border-amber-800 dark:text-amber-200"><p>{tx("冲突", "Conflicts")}：{conflicts.join("；")}</p><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />{tx("允许覆盖", "Allow overwrite")}{plan.requiresSafetyBackup ? ` · ${tx("会先创建安全备份", "a safety backup is taken first")}` : ""}</label></div>}
-      {warnings.length > 0 && <p className="text-amber-700 dark:text-amber-300">{warnings.join("；")}</p>}
+      {conflicts.length > 0 && <div className="rounded-md border border-warning/40 p-2 text-warning"><p>{tx("冲突", "Conflicts")}：{conflicts.join("；")}</p><label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={overwrite} onChange={(event) => setOverwrite(event.target.checked)} />{tx("允许覆盖", "Allow overwrite")}{plan.requiresSafetyBackup ? ` · ${tx("会先创建安全备份", "a safety backup is taken first")}` : ""}</label></div>}
+      {warnings.length > 0 && <p className="text-warning">{warnings.join("；")}</p>}
     </div>}
-  </> : <p className="py-8 text-center text-sm text-muted-foreground">{tx("请先在归档清单选择已校验的归档。", "Select a verified archive in the archive list first.")}</p>}</CardContent></Card>;
+  </> : <p className="py-8 text-center text-sm text-muted-foreground">{tx("请先在「归档」列表中点「恢复」选择要恢复的归档。", "Click Restore on an archive in the Archives list first.")}</p>}</CardContent></Card>;
 }
 
-function StatusBadge({ status }: { status: string }) { const normalized = status.toLowerCase(); const variant = normalized.includes("fail") || normalized.includes("block") || normalized.includes("cancel") ? "danger" : normalized.includes("warn") || normalized.includes("pending") || normalized.includes("not_") ? "warning" : normalized.includes("success") || normalized.includes("verified") || normalized === "enabled" || normalized === "writable" ? "success" : "secondary"; return <Badge variant={variant}>{status}</Badge>; }
+const statusNames: Record<string, [string, string]> = {
+  success: ["成功", "Succeeded"], succeeded: ["成功", "Succeeded"], completed: ["已完成", "Completed"], failed: ["失败", "Failed"], running: ["进行中", "Running"], queued: ["排队中", "Queued"],
+  cancelled: ["已取消", "Cancelled"], cancelling: ["取消中", "Cancelling"], interrupted: ["已中断", "Interrupted"], paused: ["已暂停", "Paused"], pending: ["待处理", "Pending"],
+  verified: ["已校验", "Verified"], unverified: ["未校验", "Unverified"], not_verified: ["未校验", "Unverified"], ready: ["就绪", "Ready"], available: ["可用", "Available"], creating: ["创建中", "Creating"],
+  enabled: ["已启用", "Enabled"], disabled: ["已停用", "Disabled"], writable: ["可写", "Writable"], blocked: ["已阻止", "Blocked"], warn: ["有提醒", "Warnings"], warning: ["有提醒", "Warnings"], pass: ["通过", "Passed"], ok: ["正常", "OK"],
+  preparing: ["准备中", "Preparing"], archiving: ["打包中", "Archiving"], uploading: ["上传中", "Uploading"], downloading: ["传输中", "Transferring"], verifying: ["校验中", "Verifying"], restoring: ["恢复中", "Restoring"], extracting: ["解压中", "Extracting"],
+};
+
+function statusText(status: string, tx: Tx) {
+  const name = statusNames[status.toLowerCase()];
+  return name ? tx(name[0], name[1]) : status || "—";
+}
+
+function StatusBadge({ status }: { status: string }) { const { tx } = useI18n(); const normalized = status.toLowerCase(); const variant = normalized.includes("fail") || normalized.includes("block") || normalized.includes("cancel") ? "danger" : normalized.includes("warn") || normalized.includes("pending") || normalized.includes("not_") ? "warning" : normalized.includes("success") || normalized.includes("verified") || normalized === "enabled" || normalized === "writable" ? "success" : "secondary"; return <Badge variant={variant}>{statusText(status, tx)}</Badge>; }

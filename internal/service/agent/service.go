@@ -753,14 +753,19 @@ func matchesServicePattern(name string, patterns []string) bool {
 }
 
 // serviceManagementPolicy decides whether lifecycle actions are offered.
-// PANEL_V8_MANAGED_SERVICES / PANEL_V8_PROTECTED_SERVICES extend the
-// defaults (comma separated, trailing "*" for prefixes).
+// A personal panel manages every installed service except the protected set
+// that keeps the host reachable and the panel itself running.
+// PANEL_V8_PROTECTED_SERVICES extends that set; PANEL_V8_SERVICE_POLICY=strict
+// restores the older allowlist (defaults plus PANEL_V8_MANAGED_SERVICES).
 func serviceManagementPolicy(name, status string) string {
 	if matchesServicePattern(name, servicePatterns(defaultProtectedServices, "PANEL_V8_PROTECTED_SERVICES")) {
 		return "protected"
 	}
 	if strings.EqualFold(strings.TrimSpace(status), "unavailable") {
 		return "view-only"
+	}
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("PANEL_V8_SERVICE_POLICY")), "strict") {
+		return "managed"
 	}
 	if matchesServicePattern(name, servicePatterns(defaultManagedServices, "PANEL_V8_MANAGED_SERVICES")) {
 		return "managed"

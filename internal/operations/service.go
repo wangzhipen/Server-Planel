@@ -529,7 +529,10 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	case "database":
 		switch request.Action {
 		case "status":
-			command = "for service in mysql mariadb postgresql redis-server; do printf '%s ' \"$service\"; systemctl is-active \"$service\" 2>/dev/null || true; done; (mysql --version 2>/dev/null || true); (redis-server --version 2>/dev/null || true)"
+			// One "service <unit> <state>" row per known unit and one
+			// "version <engine> <text>" row per installed client.
+			command = "for service in mysqld mysql mariadb postgresql redis redis-server; do printf 'service %s %s\\n' \"$service\" \"$(systemctl is-active \"$service\" 2>/dev/null || true)\"; done; " +
+				"v=$(mysql --version 2>/dev/null) && printf 'version mysql %s\\n' \"$v\"; v=$(psql --version 2>/dev/null) && printf 'version postgresql %s\\n' \"$v\"; v=$(redis-server --version 2>/dev/null) && printf 'version redis %s\\n' \"$v\"; true"
 		case "redis_status":
 			// Read-only, unauthenticated probes only. Redis instances that require
 			// authentication report their availability without exposing a secret.
@@ -560,6 +563,22 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	return command, nil
 }
 
+// websiteListScript prints one tab-separated "site" row per panel-managed
+// nginx config (domain, enabled, port, root, proxy, file) and one "nginx" row
+// (installed|missing, systemd state).
+const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/nginx/conf.d/server-panel-*.conf.disabled; do
+  [ -f "$f" ] || continue
+  name=${f##*/}; enabled=1; case "$name" in *.disabled) enabled=0 ;; esac
+  domain=$(sed -n 's/^[[:space:]]*server_name[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
+  port=$(sed -n 's/^[[:space:]]*listen[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' "$f" | head -n 1)
+  root=$(sed -n 's/^[[:space:]]*root[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
+  proxy=$(sed -n 's/.*proxy_pass[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
+  printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name"
+done
+if command -v nginx >/dev/null 2>&1; then installed=installed; else installed=missing; fi
+state=$(systemctl is-active nginx 2>/dev/null); [ -n "$state" ] || state=unknown
+printf 'nginx\t%s\t%s\n' "$installed" "$state"`
+
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {
 		return "", err
@@ -573,7 +592,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 	fileName := "/etc/nginx/conf.d/server-panel-" + slug + ".conf"
 	switch action {
 	case "list":
-		return "(find /etc/nginx/conf.d -maxdepth 1 -type f \\( -name 'server-panel-*.conf' -o -name 'server-panel-*.conf.disabled' \\) -printf '%f\\n' 2>/dev/null || true)", nil
+		return websiteListScript, nil
 	case "status":
 		return "sudo -n nginx -t", nil
 	case "access_logs":
@@ -597,12 +616,15 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 			content += "    root " + request.Root + ";\n    index index.html;\n"
 		}
 		content += "}\n"
-		prepareRoot := ""
+		prepareRoot := "command -v nginx >/dev/null 2>&1 || { echo 'nginx is not installed; install it from Software first' >&2; exit 1; }; "
 		if request.Proxy == "" {
-			prepareRoot = "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
+			prepareRoot += "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
 			if strings.HasPrefix(request.Root, "/home/") {
 				// Never elevate creation of paths controlled by the login user.
 				prepareRoot += "home=$(getent passwd \"$(id -u)\" | cut -d: -f6); case \"$root\" in \"$home/www/\"*) ;; *) echo 'website root is outside the authenticated home' >&2; exit 1 ;; esac; mkdir -p -- \"$root\"; test -d \"$root\"; worker=$(ps -C nginx -o user= | awk '$1 != \"root\" {print $1; exit}'); case \"$worker\" in www-data|nginx) ;; *) echo 'website worker identity unavailable' >&2; exit 1 ;; esac; command -v setfacl >/dev/null || { echo 'install POSIX ACL through Software before using a home website' >&2; exit 1; }; getfacl -p -- \"$home\" > \"$aclBackup\"; if ! getfacl -cp -- \"$home\" | grep -q \"^user:$worker:\"; then setfacl -n -m \"u:$worker:--x\" -- \"$home\"; aclChanged=1; aclAfter=$(getfacl -p -- \"$home\"); fi; sudo -n -u \"$worker\" test -x \"$root\" || { echo 'website worker traversal denied by existing permissions' >&2; exit 1; }; "
+			} else {
+				page := "<!doctype html><meta charset=utf-8><title>" + domain + "</title><h1>" + domain + "</h1><p>Site created by Server Panel.</p>\n"
+				prepareRoot += "sudo -n mkdir -p -- \"$root\"; if ! sudo -n test -e \"$root/index.html\"; then printf '%s' " + shellQuote(page) + " | sudo -n tee -- \"$root/index.html\" >/dev/null; fi; "
 			}
 		}
 		tmp := "/tmp/server-panel-" + slug + ".XXXXXX.conf"
@@ -613,7 +635,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		// validation or reload failure restores the previous site and removes
 		// this operation's staging files.
 		cleanup := `cleanup() { rc=$?; trap - EXIT; if [ "$rc" != 0 ] && [ "$aclChanged" = 1 ] && [ "$(getfacl -p -- "$home")" = "$aclAfter" ]; then if ! setfacl --restore="$aclBackup"; then echo 'website ACL rollback failed' >&2; rc=1; fi; fi; rm -f -- "$tmp"; if [ -n "$backup" ]; then rm -f -- "$backup"; fi; if [ -n "$aclBackup" ]; then rm -f -- "$aclBackup"; fi; exit "$rc"; }; trap cleanup EXIT; `
-		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; rm -f -- \"$tmp\" \"$backup\""
+		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload-or-restart nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl enable nginx >/dev/null 2>&1 || true; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
 		disabled := fileName + ".disabled"

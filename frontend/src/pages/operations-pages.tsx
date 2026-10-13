@@ -1,3 +1,4 @@
+import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "@/lib/host-network";
 import {
   useCallback,
   useEffect,
@@ -11,6 +12,7 @@ import {
   Activity,
   FileText,
   Loader2,
+  Plus,
   Play,
   RefreshCw,
   Search,
@@ -206,6 +208,7 @@ function useHostOperation(
   const { t } = useI18n();
   const [output, setOutput] = useState("");
   const [result, setResult] = useState<JsonRecord>({});
+  const [lastAction, setLastAction] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const actionControllerRef = useRef<AbortController>();
@@ -254,6 +257,7 @@ function useHostOperation(
         }
         const result = record(response.result);
         setResult(result);
+        setLastAction(action);
         const value =
           result.output ?? result.Output ?? response;
         setOutput(
@@ -303,7 +307,7 @@ function useHostOperation(
         : Promise.resolve(false),
     [run],
   );
-  return { output, setOutput, result, busy, error, run, retry };
+  return { output, setOutput, result, lastAction, busy, error, run, retry };
 }
 
 function Header({
@@ -692,18 +696,46 @@ export function parseProcesses(output: string): ProcessRow[] {
     .filter((row): row is ProcessRow => Boolean(row));
 }
 
+const portStateLabels: Record<string, [string, string]> = {
+  LISTEN: ["监听中", "Listening"],
+  UNCONN: ["监听中", "Listening"],
+  ESTAB: ["已连接", "Established"],
+  ESTABLISHED: ["已连接", "Established"],
+  "TIME-WAIT": ["等待关闭", "Time wait"],
+  TIME_WAIT: ["等待关闭", "Time wait"],
+  "CLOSE-WAIT": ["待关闭", "Close wait"],
+  CLOSE_WAIT: ["待关闭", "Close wait"],
+  "SYN-SENT": ["连接中", "Connecting"],
+  "SYN-RECV": ["连接中", "Connecting"],
+  "FIN-WAIT-1": ["关闭中", "Closing"],
+  "FIN-WAIT-2": ["关闭中", "Closing"],
+};
+
+function portStateLabel(state: string, tx: (zh: string, en: string) => string) {
+  const label = portStateLabels[state.toUpperCase()];
+  return label ? tx(label[0], label[1]) : state || "—";
+}
+
+function ScopeBadge({ address }: { address: string }) {
+  const { tx } = useI18n();
+  const scope = listenScope(address);
+  const label = scope === "local" ? tx("仅本机", "Local only") : scope === "all" ? tx("所有网卡", "All interfaces") : tx("指定地址", "Specific address");
+  const tone = scope === "local" ? "bg-muted text-muted-foreground" : scope === "all" ? "bg-warning/10 text-warning" : "bg-primary/10 text-primary";
+  return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${tone}`}>{label}</span>;
+}
+
 export function PortsPage({
   hostId,
   hostReady,
   hostReadyMessage,
 }: ReadyProps = {}) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const [query, setQuery] = useState("");
   return (
     <Shell
       area="ports"
       title={t("nav.ports.label")}
-      description={t("core.portDescription")}
+      description={tx("本机正在监听的端口与对应进程；绑定具体 IP 的服务排在最前。", "Ports this host listens on and their processes; services bound to a specific IP come first.")}
       preferredHostId={hostId}
       capability="network"
       requestedReady={hostReady}
@@ -711,112 +743,132 @@ export function PortsPage({
       initialAction="list"
     >
       {(state) => {
-        const rows = structuredRows(
-          state.result.ports ?? state.result.Ports,
-        ).filter(
-          (item) =>
-            !query ||
-            JSON.stringify(item).toLowerCase().includes(query.toLowerCase()),
-        );
+        const connections = state.lastAction === "connections";
+        const needle = query.trim().toLowerCase();
+        const all = structuredRows(state.result.ports ?? state.result.Ports).map(normalizePortRow);
+        const scoped = connections ? all.filter((row) => !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) : all.filter((row) => ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
+        const rows = sortPorts(scoped).filter((row) => !needle || `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`.toLowerCase().includes(needle));
         return (
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <CardTitle>{t("nav.ports.label")}</CardTitle>
-                  <CardDescription>
-                    {t("core.normalizedByAdapter")}
-                  </CardDescription>
+                  <CardTitle>{connections ? tx("当前连接", "Connections") : tx("监听端口", "Listening ports")}</CardTitle>
+                  <CardDescription>{tx("共 {count} 条", "{count} entries", { count: rows.length })}</CardDescription>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder={t("core.search")}
-                    className="h-9 w-44 rounded-md border bg-background px-3 text-sm"
+                    placeholder={tx("搜索端口、地址或进程", "Search port, address or process")}
+                    className="h-9 w-52 rounded-lg border bg-background px-3 text-sm"
                   />
-                  <Button
-                    variant="outline"
-                    onClick={() => void state.run("list")}
-                    disabled={!state.ready || state.busy}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    {t("core.refreshData")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => void state.run("connections")}
-                    disabled={!state.ready || state.busy}
-                  >
-                    {t("core.connections")}
+                  <div role="group" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                    <button type="button" aria-pressed={!connections} disabled={!state.ready || state.busy} onClick={() => void state.run("list")} className={`h-8 rounded-md px-3 text-xs ${!connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("监听端口", "Listening")}</button>
+                    <button type="button" aria-pressed={connections} disabled={!state.ready || state.busy} onClick={() => void state.run("connections")} className={`h-8 rounded-md px-3 text-xs ${connections ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{tx("当前连接", "Connections")}</button>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => void state.run(connections ? "connections" : "list")} disabled={!state.ready || state.busy}>
+                    <RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />
+                    {t("common.refresh")}
                   </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent>
               {state.error ? (
-                <p className="text-sm text-red-600">
-                  {errorMessage(state.error, t)}
-                </p>
-              ) : state.busy && !state.output ? (
+                <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
+              ) : state.busy && !all.length ? (
                 <Busy />
               ) : rows.length ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>{t("core.protocol")}</TableHead>
-                      <TableHead>{t("core.localAddress")}</TableHead>
-                      <TableHead>{t("core.port")}</TableHead>
-                      <TableHead>{t("common.status")}</TableHead>
-                      <TableHead>PID</TableHead>
-                      <TableHead>{t("core.processName")}</TableHead>
-                      <TableHead>{t("core.remoteAddress")}</TableHead>
-                      <TableHead>{t("core.remotePort")}</TableHead>
+                      <TableHead>{tx("协议", "Protocol")}</TableHead>
+                      <TableHead>{tx("本地地址", "Local address")}</TableHead>
+                      <TableHead>{tx("端口", "Port")}</TableHead>
+                      {!connections && <TableHead>{tx("访问范围", "Reachable from")}</TableHead>}
+                      {connections && <TableHead>{tx("远端地址", "Remote address")}</TableHead>}
+                      <TableHead>{tx("状态", "State")}</TableHead>
+                      <TableHead>{tx("进程", "Process")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {rows.map((row, index) => (
-                      <TableRow
-                        key={`${String(row.protocol)}-${String(row.localPort)}-${index}`}
-                      >
-                        <TableCell>
-                          {text(row.protocol ?? row.Protocol)}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {text(row.localAddress ?? row.LocalAddress)}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {text(row.localPort ?? row.LocalPort)}
-                        </TableCell>
-                        <TableCell>{text(row.state ?? row.State)}</TableCell>
-                        <TableCell className="font-mono">
-                          {text(row.pid ?? row.PID)}
-                        </TableCell>
-                        <TableCell>
-                          {text(row.process ?? row.Process)}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {text(row.remoteAddress ?? row.RemoteAddress)}
-                        </TableCell>
-                        <TableCell className="font-mono">
-                          {text(row.remotePort ?? row.RemotePort)}
-                        </TableCell>
+                      <TableRow key={`${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${index}`}>
+                        <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
+                        <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
+                        <TableCell className="font-mono text-[13px] font-semibold">{row.port || "—"}</TableCell>
+                        {!connections && <TableCell><ScopeBadge address={row.address} /></TableCell>}
+                        {connections && <TableCell className="font-mono text-[13px]">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
+                        <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
+                        <TableCell className="text-[13px]">{row.process ? <span>{row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               ) : (
-                <Output
-                  value={state.output}
-                  busy={state.busy}
-                  placeholder={t("core.noData")}
-                />
+                <Output value={all.length ? "" : state.output} busy={state.busy} placeholder={t("core.noData")} />
               )}
             </CardContent>
           </Card>
         );
       }}
     </Shell>
+  );
+}
+
+const interfaceKindLabels: Record<string, [string, string]> = {
+  physical: ["物理网卡", "Ethernet"],
+  wireless: ["无线网卡", "Wireless"],
+  docker: ["Docker 网桥", "Docker bridge"],
+  virtual: ["虚拟网卡", "Virtual"],
+  loopback: ["本地回环", "Loopback"],
+  other: ["其他", "Other"],
+};
+
+function NetworkOverview({ output }: { output: string }) {
+  const { tx } = useI18n();
+  const status = parseNetworkStatus(output);
+  const primary = primaryAddress(status);
+  if (!status.interfaces.length) return <Output value={output} busy={false} placeholder={tx("暂无数据", "No data")} />;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("主机地址", "Host address")}</p><p className="mt-1 font-mono text-sm font-semibold">{primary || "—"}</p></div>
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("默认网关", "Default gateway")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.gateway ? `${status.gateway.via}` : "—"}</p>{status.gateway && <p className="text-xs text-muted-foreground">{tx("经由 {dev}", "via {dev}", { dev: status.gateway.dev })}</p>}</div>
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("DNS 服务器", "DNS servers")}</p><p className="mt-1 font-mono text-sm font-semibold">{status.dns.join("、") || "—"}</p></div>
+        <div className="rounded-xl border border-border/70 bg-muted/30 p-3"><p className="text-xs text-muted-foreground">{tx("网卡", "Interfaces")}</p><p className="mt-1 text-sm font-semibold">{tx("{up} 个已连接 / 共 {total} 个", "{up} up of {total}", { up: status.interfaces.filter((item) => item.state === "up").length, total: status.interfaces.length })}</p></div>
+      </div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{tx("网卡名称", "Interface")}</TableHead>
+            <TableHead>{tx("类型", "Type")}</TableHead>
+            <TableHead>{tx("状态", "State")}</TableHead>
+            <TableHead>{tx("IPv4 地址", "IPv4")}</TableHead>
+            <TableHead>{tx("IPv6 地址", "IPv6")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {status.interfaces.map((item) => {
+            const kind = interfaceKindLabels[item.kind];
+            return (
+              <TableRow key={item.name}>
+                <TableCell className="font-mono text-[13px] font-semibold">{item.name}{item.name === status.gateway?.dev && <span className="ml-2 rounded-full bg-primary/10 px-2 py-0.5 font-sans text-[11px] font-normal text-primary">{tx("默认出口", "Default route")}</span>}</TableCell>
+                <TableCell className="text-[13px]">{tx(kind[0], kind[1])}</TableCell>
+                <TableCell><span className="inline-flex items-center gap-1.5 text-[13px]"><span className={`h-2 w-2 rounded-full ${item.state === "up" ? "bg-success" : item.state === "down" ? "bg-muted-foreground/40" : "bg-warning"}`} />{item.state === "up" ? tx("已连接", "Up") : item.state === "down" ? tx("未连接", "Down") : tx("未知", "Unknown")}</span></TableCell>
+                <TableCell className="font-mono text-[13px]">{item.ipv4.length ? item.ipv4.map((value) => <div key={value}>{value}</div>) : <span className="text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="max-w-[260px] font-mono text-xs text-muted-foreground">{item.ipv6.length ? item.ipv6.map((value) => <div key={value} className="truncate" title={value}>{value}</div>) : "—"}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      <details className="rounded-lg border border-border/70 p-3 text-sm">
+        <summary className="cursor-pointer text-muted-foreground">{tx("查看原始输出", "Raw output")}</summary>
+        <Output value={output} busy={false} placeholder="" />
+      </details>
+    </div>
   );
 }
 
@@ -855,10 +907,9 @@ function NetworkOutputPage({
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <CardTitle>{t(titleKey)}</CardTitle>
+                  <CardTitle>{networkActionLabel(state.lastAction || actions[0], tx) || t(titleKey)}</CardTitle>
                   <CardDescription>
-                    {t("core.realData")} · {t("common.permission")} +{" "}
-                    {t("common.audit")}
+                    {tx("网卡、地址、路由与 DNS", "Interfaces, addresses, routes and DNS")}
                   </CardDescription>
                 </div>
                 <div className="flex gap-2">
@@ -867,7 +918,7 @@ function NetworkOutputPage({
                       key={action}
                       size="sm"
                       variant={
-                        state.output && action === actions[0]
+                        (state.lastAction || actions[0]) === action
                           ? "default"
                           : "outline"
                       }
@@ -889,11 +940,17 @@ function NetworkOutputPage({
               </div>
             </CardHeader>
             <CardContent>
-              <Output
-                value={state.output}
-                busy={state.busy}
-                placeholder={t("core.noData")}
-              />
+              {state.error ? (
+                <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
+              ) : area === "network" && state.lastAction === "status" && !state.busy ? (
+                <NetworkOverview output={state.output} />
+              ) : (
+                <Output
+                  value={state.output}
+                  busy={state.busy}
+                  placeholder={t("core.noData")}
+                />
+              )}
             </CardContent>
           </Card>
           {area === "network" ? <>
@@ -1765,23 +1822,68 @@ function WebsiteSslCard({ output }: { output: string }) {
   );
 }
 
+export type ManagedSite = {
+  domain: string;
+  enabled: boolean;
+  port: number;
+  root: string;
+  proxy: string;
+  file: string;
+};
+
+/** Parses the website "list" operation: tab-separated "site" rows plus one
+ * "nginx" row (installed|missing, systemd state). */
+export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string } } {
+  const sites: ManagedSite[] = [];
+  let nginx: { installed: boolean; state: string } | undefined;
+  for (const line of output.replace(/\r/g, "").split("\n")) {
+    const fields = line.split("\t");
+    if (fields[0] === "site" && fields.length >= 7) {
+      const domain = fields[1].trim().split(/\s+/)[0] || fields[6].replace(/^server-panel-|\.conf(\.disabled)?$/g, "");
+      sites.push({ domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim() });
+    } else if (fields[0] === "nginx" && fields.length >= 3) {
+      nginx = { installed: fields[1] === "installed", state: fields[2].trim() };
+    }
+  }
+  sites.sort((a, b) => a.domain.localeCompare(b.domain));
+  return { sites, nginx };
+}
+
+const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+
+type SiteDraft = { domain: string; mode: "static" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
+
+function draftFor(site?: ManagedSite): SiteDraft {
+  if (!site) return { domain: "", mode: "static", root: "/var/www/", rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80" };
+  return { domain: site.domain, mode: site.proxy ? "proxy" : "static", root: site.root || `/var/www/${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
+}
+
+function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string) {
+  if (!domainPattern.test(draft.domain.trim())) return tx("请输入有效域名，例如 example.com", "Enter a valid domain, e.g. example.com");
+  const port = Number(draft.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return tx("端口需在 1-65535 之间", "Port must be 1-65535");
+  if (draft.mode === "static" && !/^\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为绝对路径，只能包含字母、数字和 . _ - /", "Root must be an absolute path of letters, digits and . _ - /");
+  if (draft.mode === "proxy" && !/^https?:\/\/[A-Za-z0-9._\-:/?=&]+$/.test(draft.proxy.trim())) return tx("代理地址需以 http:// 或 https:// 开头", "Proxy target must start with http:// or https://");
+  return "";
+}
+
 export function ProductWebsitePage({
   hostId,
   hostReady,
   hostReadyMessage,
 }: ReadyProps = {}) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [domain, setDomain] = useState("");
-  const [root, setRoot] = useState("/var/www/example");
-  const [proxy, setProxy] = useState("");
-  const [port, setPort] = useState("");
-  const [pending, setPending] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ site?: ManagedSite; draft: SiteDraft } | null>(null);
+  const [viewer, setViewer] = useState<{ title: string; output: string; loading: boolean } | null>(null);
+  const [pending, setPending] = useState<{ site: ManagedSite; action: "enable" | "disable" | "delete" } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [query, setQuery] = useState("");
   return (
     <Shell
       area="website"
       title={t("nav.websites.label")}
-      description={t("core.websiteDescription")}
+      description={tx("用 Nginx 托管静态网站或反向代理到本机服务；SSL 证书稍后单独配置。", "Host static sites or reverse-proxy local services with Nginx; SSL comes later.")}
       preferredHostId={hostId}
       capability="website"
       requestedReady={hostReady}
@@ -1789,179 +1891,207 @@ export function ProductWebsitePage({
       initialAction="list"
     >
       {(state) => {
-        async function mutate(action: string) {
-          const request: JsonRecord = {
-            domain,
-            root,
-            proxy,
-            confirm: true,
-          };
-          if (action === "create" || action === "update") {
-            if (port.trim()) request.port = Number(port);
+        const listed = state.lastAction === "list" ? parseWebsiteList(state.output) : { sites: [] as ManagedSite[], nginx: undefined };
+        const needle = query.trim().toLowerCase();
+        const sites = listed.sites.filter((site) => !needle || `${site.domain} ${site.root} ${site.proxy}`.toLowerCase().includes(needle));
+        async function call(action: string, extra: JsonRecord) {
+          const response = await v8Api.runHostOperation(state.hostId, "website", { area: "website", action, ...extra } as V8HostOperationRequest);
+          const result = record(response.result);
+          if (!operationResponseSucceeded(response as unknown as JsonRecord, "website", action)) {
+            const failure = String(result.error || result.output || (response as unknown as JsonRecord).message || "").trim();
+            throw new Error(websiteFailure(failure, tx) || t("core.operationFailed"));
           }
-          const ok = await state.run(action, request);
-          if (ok) toast(t("core.operationSuccess"));
-          setPending(null);
+          return String(result.output ?? "");
         }
+        async function save() {
+          if (!editing) return;
+          const error = draftError(editing.draft, tx);
+          if (error) { toast(tx("请检查输入", "Check the form"), error); return; }
+          setSaving(true);
+          try {
+            const draft = editing.draft;
+            await call(editing.site ? "update" : "create", {
+              domain: draft.domain.trim().toLowerCase(),
+              root: draft.mode === "static" ? draft.root.trim() : "/var/www/" + draft.domain.trim().toLowerCase(),
+              proxy: draft.mode === "proxy" ? draft.proxy.trim() : "",
+              port: Number(draft.port),
+              confirm: true,
+            });
+            toast(editing.site ? tx("网站已更新", "Site updated") : tx("网站已创建", "Site created"), draft.domain);
+            setEditing(null);
+            void state.run("list");
+          } catch (error) {
+            toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+          } finally {
+            setSaving(false);
+          }
+        }
+        async function show(site: ManagedSite, action: "config" | "access_logs" | "error_logs") {
+          const titles = { config: tx("配置文件", "Configuration"), access_logs: tx("访问日志", "Access log"), error_logs: tx("错误日志", "Error log") };
+          setViewer({ title: `${site.domain} · ${titles[action]}`, output: "", loading: true });
+          try {
+            const output = await call(action, { domain: site.domain });
+            setViewer({ title: `${site.domain} · ${titles[action]}`, output: output.trim() || tx("（暂无内容）", "(empty)"), loading: false });
+          } catch (error) {
+            setViewer({ title: `${site.domain} · ${titles[action]}`, output: errorMessage(error, t), loading: false });
+          }
+        }
+        async function confirmPending() {
+          if (!pending) return;
+          setSaving(true);
+          try {
+            await call(pending.action, { domain: pending.site.domain, confirm: true });
+            toast(pending.action === "delete" ? tx("网站已删除", "Site deleted") : pending.action === "enable" ? tx("网站已启用", "Site enabled") : tx("网站已停用", "Site disabled"), pending.site.domain);
+            setPending(null);
+            void state.run("list");
+          } catch (error) {
+            toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+          } finally {
+            setSaving(false);
+          }
+        }
+        const nginxMissing = listed.nginx && !listed.nginx.installed;
+        const nginxStopped = listed.nginx?.installed && listed.nginx.state !== "active";
         return (
           <>
+            {nginxMissing && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>}
+            {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{tx("Nginx 当前未运行，创建或更新网站时会自动启动。", "Nginx is not running; creating or updating a site starts it.")}</div>}
             <Card>
               <CardHeader>
-                <CardTitle>
-                  {t("core.create")} / {t("core.editWebsite")}
-                </CardTitle>
-                <CardDescription>
-                  {t("core.websiteSecurityDescription")}
-                  {root.startsWith("/home/") && <span className="mt-2 block">{t("core.websiteHomeAccessDescription")}</span>}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-5">
-                <input
-                  required
-                  value={domain}
-                  onChange={(event) => setDomain(event.target.value)}
-                  placeholder="example.com"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                />
-                <input
-                  value={root}
-                  onChange={(event) => setRoot(event.target.value)}
-                  placeholder="/var/www/example"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                />
-                <input
-                  value={proxy}
-                  onChange={(event) => setProxy(event.target.value)}
-                  placeholder={t("core.optionalProxy")}
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  step={1}
-                  value={port}
-                  onChange={(event) => setPort(event.target.value)}
-                  placeholder={t("core.websitePortPlaceholder")}
-                  aria-label={t("core.websitePortLabel")}
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    onClick={() => setPending("create")}
-                    disabled={!state.ready || !domain || state.busy || (port.trim() !== "" && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535))}
-                  >
-                    {t("core.create")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => setPending("update")}
-                    disabled={!state.ready || !domain || state.busy || (port.trim() !== "" && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535))}
-                  >
-                    {t("core.update")}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <CardTitle>{t("core.list")}</CardTitle>
-                    <CardDescription>
-                      {t("core.websiteListDescription")}
-                    </CardDescription>
+                    <CardTitle>{tx("网站列表", "Sites")}</CardTitle>
+                    <CardDescription>{tx("共 {count} 个网站", "{count} sites", { count: listed.sites.length })}</CardDescription>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <Button
-                      variant="outline"
-                      onClick={() => void state.run("list")}
-                      disabled={!state.ready || state.busy}
-                    >
-                      {t("core.refreshData")}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      onClick={() => void state.run("status")}
-                      disabled={!state.ready || state.busy}
-                    >
-                      {t("core.checkConfiguration")}
-                    </Button>
+                    <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索域名或目录", "Search domain or path")} className="h-9 w-48 rounded-lg border bg-background px-3 text-sm" />
+                    <Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
+                    <Button size="sm" onClick={() => setEditing({ draft: draftFor() })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>
                   </div>
                 </div>
               </CardHeader>
               <CardContent>
                 {state.error ? (
-                  <p className="text-sm text-red-600" role="alert">
-                    {errorMessage(state.error, t)}
-                  </p>
+                  <p className="text-sm text-destructive" role="alert">{errorMessage(state.error, t)}</p>
+                ) : state.busy && !listed.sites.length ? (
+                  <Busy />
+                ) : sites.length ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{tx("域名", "Domain")}</TableHead>
+                        <TableHead>{tx("状态", "State")}</TableHead>
+                        <TableHead>{tx("端口", "Port")}</TableHead>
+                        <TableHead>{tx("类型", "Type")}</TableHead>
+                        <TableHead>{tx("根目录 / 代理目标", "Root / proxy target")}</TableHead>
+                        <TableHead className="text-right">{tx("操作", "Actions")}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sites.map((site) => (
+                        <TableRow key={site.file}>
+                          <TableCell className="font-medium">{site.domain}</TableCell>
+                          <TableCell><span className="inline-flex items-center gap-1.5 text-[13px]"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span></TableCell>
+                          <TableCell className="font-mono text-[13px]">{site.port}</TableCell>
+                          <TableCell className="text-[13px]">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</TableCell>
+                          <TableCell className="max-w-[280px] truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy || site.root || "—"}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap justify-end gap-1">
+                              <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
+                              {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
+                              <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
+                              <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
+                              <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
+                              <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
+                              <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 ) : (
-                  <Output
-                    value={state.output}
-                    busy={state.busy}
-                    placeholder={t("core.noData")}
-                  />
+                  <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
+                    <p>{listed.sites.length ? tx("没有匹配的网站", "No matching sites") : tx("还没有网站", "No sites yet")}</p>
+                    {!listed.sites.length && !nginxMissing && <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor() })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button>}
+                  </div>
                 )}
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {["config", "access_logs", "error_logs", "ssl_status"].map(
-                    (action) => (
-                      <Button
-                        key={action}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void state.run(action, { domain })}
-                        disabled={!state.ready || state.busy || !domain}
-                      >
-                        {action === "config"
-                          ? t("core.viewConfiguration")
-                          : action === "access_logs"
-                            ? t("core.accessLogs")
-                            : action === "error_logs"
-                              ? t("core.errorLogs")
-                              : t("core.sslStatus")}
-                      </Button>
-                    ),
-                  )}
-                  {["enable", "disable", "delete"].map((action) => (
-                    <Button
-                      key={action}
-                      size="sm"
-                      variant={action === "delete" ? "destructive" : "outline"}
-                      onClick={() => setPending(action)}
-                      disabled={!state.ready || state.busy || !domain}
-                    >
-                      {action === "enable"
-                        ? t("core.enableSite")
-                        : action === "disable"
-                          ? t("core.disableSite")
-                          : t("core.delete")}
-                    </Button>
-                  ))}
-                </div>
               </CardContent>
             </Card>
-            <WebsiteSslCard output={state.output} />
-            <Dialog
-              open={Boolean(pending)}
-              onOpenChange={(open) => !open && setPending(null)}
-            >
+
+            <Dialog open={Boolean(editing)} onOpenChange={(open) => !open && !saving && setEditing(null)}>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>{t("core.confirmAction")}</DialogTitle>
+                  <DialogTitle>{editing?.site ? tx("编辑网站", "Edit site") : tx("创建网站", "New site")}</DialogTitle>
+                  <DialogDescription>{tx("保存前会用 nginx -t 校验配置，失败时自动回滚。", "The config is checked with nginx -t and rolled back if it fails.")}</DialogDescription>
+                </DialogHeader>
+                {editing && (() => {
+                  const draft = editing.draft;
+                  const update = (patch: Partial<SiteDraft>) => setEditing({ ...editing, draft: { ...draft, ...patch } });
+                  const error = draftError(draft, tx);
+                  return (
+                    <div className="space-y-3">
+                      <label className="block space-y-1.5 text-sm">
+                        <span className="text-muted-foreground">{tx("域名", "Domain")}</span>
+                        <input autoFocus={!editing.site} disabled={Boolean(editing.site)} value={draft.domain} onChange={(event) => { const domain = event.target.value.trim(); update({ domain, root: draft.rootTouched ? draft.root : `/var/www/${domain}` }); }} placeholder="example.com" className="h-10 w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-60" />
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(["static", "proxy"] as const).map((mode) => (
+                          <button key={mode} type="button" onClick={() => update({ mode })} className={`rounded-xl border p-3 text-left text-sm transition-colors ${draft.mode === mode ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
+                            <p className="font-medium">{mode === "static" ? tx("静态网站", "Static site") : tx("反向代理", "Reverse proxy")}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">{mode === "static" ? tx("直接托管目录里的网页文件", "Serve files from a directory") : tx("转发到本机或内网的服务", "Forward to a local service")}</p>
+                          </button>
+                        ))}
+                      </div>
+                      {draft.mode === "static" ? (
+                        <label className="block space-y-1.5 text-sm">
+                          <span className="text-muted-foreground">{tx("网站根目录（不存在会自动创建）", "Site root (created if missing)")}</span>
+                          <input value={draft.root} onChange={(event) => update({ root: event.target.value, rootTouched: true })} className="h-10 w-full rounded-lg border bg-background px-3 font-mono text-sm" />
+                        </label>
+                      ) : (
+                        <label className="block space-y-1.5 text-sm">
+                          <span className="text-muted-foreground">{tx("代理目标", "Proxy target")}</span>
+                          <input value={draft.proxy} onChange={(event) => update({ proxy: event.target.value })} placeholder="http://127.0.0.1:3000" className="h-10 w-full rounded-lg border bg-background px-3 font-mono text-sm" />
+                        </label>
+                      )}
+                      <label className="block space-y-1.5 text-sm">
+                        <span className="text-muted-foreground">{tx("监听端口", "Listen port")}</span>
+                        <input type="number" min={1} max={65535} value={draft.port} onChange={(event) => update({ port: event.target.value })} className="h-10 w-32 rounded-lg border bg-background px-3 text-sm" />
+                      </label>
+                      {draft.domain && error && <p className="text-xs text-destructive">{error}</p>}
+                      <div className="flex justify-end gap-2 pt-1">
+                        <Button variant="outline" onClick={() => setEditing(null)} disabled={saving}>{t("common.cancel")}</Button>
+                        <Button onClick={() => void save()} disabled={saving || Boolean(error)}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{editing.site ? tx("保存", "Save") : tx("创建", "Create")}</Button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </DialogContent>
+            </Dialog>
+
+            <Dialog open={Boolean(viewer)} onOpenChange={(open) => !open && setViewer(null)}>
+              <DialogContent className="max-w-3xl">
+                <DialogHeader>
+                  <DialogTitle>{viewer?.title}</DialogTitle>
+                  <DialogDescription>{tx("只读查看，最近 100 行", "Read-only, last 100 lines")}</DialogDescription>
+                </DialogHeader>
+                <Output value={viewer?.output || ""} busy={Boolean(viewer?.loading)} placeholder="" />
+              </DialogContent>
+            </Dialog>
+
+            <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !saving && setPending(null)}>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>{pending?.action === "delete" ? tx("删除网站", "Delete site") : pending?.action === "enable" ? tx("启用网站", "Enable site") : tx("停用网站", "Disable site")}</DialogTitle>
                   <DialogDescription>
-                    {t("core.websiteConfirmDescription")}
+                    {pending?.action === "delete"
+                      ? tx("将删除 {domain} 的 Nginx 配置并重载 Nginx；网站目录里的文件会保留。", "Removes the Nginx config for {domain} and reloads Nginx; files in the site directory are kept.", { domain: pending?.site.domain || "" })
+                      : tx("将{action} {domain} 并重载 Nginx。", "This will {action} {domain} and reload Nginx.", { domain: pending?.site.domain || "", action: pending?.action === "enable" ? tx("启用", "enable") : tx("停用", "disable") })}
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex justify-end gap-2">
-                  <Button variant="outline" onClick={() => setPending(null)}>
-                    {t("common.cancel")}
-                  </Button>
-                  <Button
-                    variant={pending === "delete" ? "destructive" : "default"}
-                    onClick={() => void mutate(pending || "create")}
-                  >
-                    {t("common.confirm")}
-                  </Button>
+                  <Button variant="outline" onClick={() => setPending(null)} disabled={saving}>{t("common.cancel")}</Button>
+                  <Button variant={pending?.action === "delete" ? "destructive" : "default"} onClick={() => void confirmPending()} disabled={saving}>{saving && <Loader2 className="h-4 w-4 animate-spin" />}{t("common.confirm")}</Button>
                 </div>
               </DialogContent>
             </Dialog>
@@ -1970,4 +2100,12 @@ export function ProductWebsitePage({
       }}
     </Shell>
   );
+}
+
+function websiteFailure(message: string, tx: (zh: string, en: string) => string) {
+  const value = message.toLowerCase();
+  if (value.includes("nginx is not installed")) return tx("这台主机没有安装 Nginx，请先到软件清单安装。", "Nginx is not installed; install it from Software first.");
+  if (value.includes("nginx: [emerg]") || value.includes("test failed")) return tx("Nginx 配置校验失败，已自动回滚：", "Nginx rejected the config and it was rolled back: ") + message.split("\n").find((line) => line.includes("[emerg]"))?.trim();
+  if (value.includes("symlink")) return tx("根目录包含符号链接或非法路径。", "The root contains a symlink or an unexpected path.");
+  return message.split("\n").filter(Boolean).slice(-3).join(" ");
 }

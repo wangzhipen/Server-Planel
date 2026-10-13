@@ -194,11 +194,50 @@ func tarCreateScript(target string, includes, excludes []string, output string) 
 	for _, exclude := range excludes {
 		options.WriteString(" --exclude=" + shellQuote(exclude))
 	}
+	if hasWildcard(includes) {
+		return wildcardTarScript(target, includes, options.String(), output)
+	}
 	return "LC_ALL=C; export LC_ALL\n" +
 		"cd -- " + shellQuote(path.Dir(target)) + " || exit 2\n" +
 		"set --\n" +
 		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --warning=no-file-changed --warning=no-file-removed --warning=no-file-shrank --numeric-owner; fi\n" +
 		"tar \"$@\" -czf " + shellQuote(output) + options.String() + " -- " + strings.Join(members, " ") + "\n" +
+		"rc=$?\n[ \"$rc\" -eq 1 ] && rc=0\nexit $rc"
+}
+
+func hasWildcard(patterns []string) bool {
+	for _, pattern := range patterns {
+		if strings.ContainsAny(pattern, "*?[") {
+			return true
+		}
+	}
+	return false
+}
+
+// wildcardTarScript selects members with find so include rules such as
+// "*.conf" or "logs/*.log" match at any depth ("*" also crosses "/"), while
+// plain names still take the whole file or directory. An empty selection is
+// an error rather than an empty archive.
+func wildcardTarScript(target string, includes []string, excludeOptions, output string) string {
+	base := path.Base(target)
+	var tests []string
+	for _, include := range includes {
+		member := base + "/" + include
+		if strings.ContainsAny(include, "*?[") {
+			tests = append(tests, "-path "+shellQuote(member))
+		} else {
+			tests = append(tests, "-path "+shellQuote(member)+" -o -path "+shellQuote(member+"/*"))
+		}
+	}
+	return "LC_ALL=C; export LC_ALL\n" +
+		"cd -- " + shellQuote(path.Dir(target)) + " || exit 2\n" +
+		"list=$(mktemp) || exit 2\n" +
+		"trap 'rm -f -- \"$list\"' EXIT\n" +
+		"find " + shellQuote(base) + " \\( " + strings.Join(tests, " -o ") + " \\) -print0 > \"$list\" || exit 2\n" +
+		"if [ ! -s \"$list\" ]; then echo 'no files matched the include patterns' >&2; exit 3; fi\n" +
+		"set --\n" +
+		"if tar --version 2>/dev/null | grep -q 'GNU tar'; then set -- --warning=no-file-changed --warning=no-file-removed --warning=no-file-shrank --numeric-owner; fi\n" +
+		"tar \"$@\" -czf " + shellQuote(output) + excludeOptions + " --no-recursion --null -T \"$list\" -- " + shellQuote(base) + "\n" +
 		"rc=$?\n[ \"$rc\" -eq 1 ] && rc=0\nexit $rc"
 }
 

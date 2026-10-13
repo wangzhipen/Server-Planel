@@ -628,24 +628,10 @@ export function HostWorkspacePage({
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
     <div className="space-y-6" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
-      <section className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-elev2">
-        <div className="flex flex-wrap items-center gap-4 px-5 pb-3 pt-4">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Server className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate !text-lg font-bold">{host?.name || host?.address || t("core.workspace")}</h2>
-              <Badge variant={statusVariant(connection.status.toLowerCase())}>{statusLabel(connection.status.toLowerCase(), t)}</Badge>
-              <Badge variant="secondary">{connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}</Badge>
-            </div>
-            <p className="num mt-1 truncate text-xs text-muted-foreground" title={hostSummary}>{hostSummary}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" disabled={!sectionReady("terminal")} onClick={() => go("terminal")}><TerminalSquare className="h-4 w-4" />{t("core.terminal")}</Button>
-            <Button size="sm" variant="outline" disabled={!hostReadyBase} onClick={() => go("files")}><Files className="h-4 w-4" />{t("core.files")}</Button>
-            {!compact && <Button size="sm" variant="outline" onClick={() => onNavigate("/hosts")}><ArrowLeft className="h-4 w-4" />{t("nav.hosts.label")}</Button>}
-          </div>
-        </div>
-        <nav aria-label={localize("主机模块", "Host modules")} className="flex gap-5 overflow-x-auto border-t border-border/70 px-5">
+      {/* The page header already names the host and its status; this bar is
+          only the module switcher plus the two everyday shortcuts. */}
+      <section className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1" title={hostSummary}>
+        <nav aria-label={localize("主机模块", "Host modules")} className="flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
             return (
@@ -662,6 +648,10 @@ export function HostWorkspacePage({
             );
           })}
         </nav>
+        <div className="flex shrink-0 gap-1.5 border-l border-border/70 py-1.5 pl-2">
+          <Button size="sm" variant="ghost" disabled={!sectionReady("terminal")} onClick={() => go("terminal")}><TerminalSquare className="h-4 w-4" />{t("core.terminal")}</Button>
+          <Button size="sm" variant="ghost" disabled={!hostReadyBase} onClick={() => go("files")}><Files className="h-4 w-4" />{t("core.files")}</Button>
+        </div>
       </section>
       {!hostReadyBase && (
         <HostAvailabilityNotice
@@ -898,6 +888,26 @@ function HostApplicationsPage({ hostId, onNavigate }: { hostId: string; onNaviga
   return <Card><CardHeader><CardTitle>{t("nav.apps.label")}</CardTitle><CardDescription>{t("apps.description")}</CardDescription></CardHeader><CardContent className="space-y-3">{applications.loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}{applications.error && <p className="text-sm text-muted-foreground">{errorMessage(applications.error, t)}</p>}{!applications.loading && !applications.error && !applications.data?.instances.length && <p className="text-sm text-muted-foreground">{t("apps.noInstances")}</p>}{applications.data?.instances.map((item) => <button type="button" key={item.id} onClick={() => onNavigate(`/apps/instances/${encodeURIComponent(item.id)}`)} className="flex w-full items-center justify-between rounded-lg border p-3 text-left hover:bg-muted"><span><span className="block text-sm font-medium">{item.name}</span><span className="block text-xs text-muted-foreground">{item.templateVersion}</span></span><Badge variant="outline">{item.status}</Badge></button>)}</CardContent></Card>;
 }
 
+type OverviewMetric = { available?: boolean; value?: number };
+
+function finiteNumber(value: unknown) {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function percentOf(used: unknown, total: unknown) {
+  const usedValue = finiteNumber(used);
+  const totalValue = finiteNumber(total);
+  return usedValue !== undefined && totalValue && totalValue > 0 ? (usedValue / totalValue) * 100 : undefined;
+}
+
+function percentText(value: number | undefined) {
+  return value === undefined ? "—" : `${value < 10 ? value.toFixed(1) : Math.round(value)}%`;
+}
+
+/** Host workbench overview. Usage comes from live monitoring (the same
+ * samples as the dashboard); memory and disk fall back to the Agent's
+ * byte counts so the gauges are never blank while a sample is pending. */
 function WorkspaceOverview({
   host,
   capabilities,
@@ -908,54 +918,77 @@ function WorkspaceOverview({
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
+  const hostId = host?.id || "";
+  const monitoring = useV8Query(
+    (signal) => v8Api.getMonitoringOverview({ signal }),
+    [],
+    { passSignal: true, dedupKey: "dashboard-monitoring-overview", enabled: Boolean(hostId) },
+  );
+  useEffect(() => {
+    if (!hostId) return;
+    const timer = window.setInterval(() => monitoring.reload(), 15000);
+    return () => window.clearInterval(timer);
+  }, [hostId, monitoring.reload]);
   const system = record(record(capabilities).system);
   const agent = record(record(capabilities).agent);
   const memory = record(system.memory);
-  const disk = Array.isArray(system.disks)
-    ? (system.disks[0] as JsonRecord | undefined)
-    : undefined;
-  const firstIP = Array.isArray(system.ips) ? system.ips[0] : host?.address;
+  const disks = Array.isArray(system.disks) ? (system.disks as JsonRecord[]) : [];
+  const rootDisk = disks.find((item) => item.mount === "/" || item.mountpoint === "/") || disks[0];
+  const hostItems = (record(record(record(monitoring.data).overview).hosts).items as Array<{ hostId?: string; metrics?: Record<string, OverviewMetric> }> | undefined) || [];
+  const live = hostItems.find((item) => item.hostId === hostId)?.metrics || {};
+  const liveValue = (key: string) => (live[key]?.available ? finiteNumber(live[key]?.value) : undefined);
+
+  const memoryTotal = memory.totalBytes ?? memory.total_bytes ?? memory.total;
+  const memoryUsed = memory.usedBytes ?? memory.used_bytes ?? memory.used;
+  const cpuUsage = liveValue("cpu") ?? finiteNumber(system.cpuUsage ?? system.cpuPercent);
+  const memoryUsage = liveValue("memory") ?? finiteNumber(memory.usedPercent ?? memory.percent) ?? percentOf(memoryUsed, memoryTotal);
+  const diskTotal = rootDisk?.totalBytes ?? rootDisk?.total_bytes;
+  const diskUsed = rootDisk?.usedBytes ?? rootDisk?.used_bytes;
+  const diskUsage = liveValue("disk") ?? finiteNumber(rootDisk?.usagePercent ?? rootDisk?.percent) ?? percentOf(diskUsed, diskTotal);
+  const cores = /\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1];
+  const load = liveValue("load");
+  const interfaces = Array.isArray(system.network) ? (system.network as JsonRecord[]).filter((item) => String(item.key || "").startsWith("interface:")) : [];
+  const addresses = interfaces
+    .filter((item) => item.name !== "lo")
+    .flatMap((item) => (Array.isArray(item.addresses) ? (item.addresses as string[]) : []))
+    .filter((value) => value.includes(".") && !value.startsWith("127."))
+    .map((value) => value.split("/")[0]);
   const facts: Array<[string, unknown]> = [
     [t("hosts.hostname"), system.hostname || host?.name],
-    [t("hosts.os"), system.os || host?.os],
+    [t("hosts.os"), [system.os, system.osVersion].filter(Boolean).join(" ") || host?.os],
     [t("hosts.kernel"), system.kernel],
     [t("hosts.architecture"), system.architecture],
-    [t("core.cpu"), system.cpuModel || system.cpu],
-    [t("core.memory"), memory.totalBytes || memory.total_bytes || memory.total],
-    [t("dashboard.disk"), disk?.usage !== undefined ? `${disk.usage}%` : disk?.percent ?? disk?.mountpoint],
+    [t("core.cpu"), [system.cpuModel || system.cpu, cores ? localize("{count} 核", "{count} cores", { count: cores }) : ""].filter(Boolean).join(" · ")],
+    [t("core.memory"), finiteNumber(memoryTotal) ? formatBytes(finiteNumber(memoryTotal)!) : undefined],
+    [localize("系统盘", "System disk"), diskTotal ? `${String(rootDisk?.mount || rootDisk?.mountpoint || "/")} · ${formatBytes(finiteNumber(diskTotal) || 0)}` : undefined],
     [t("hosts.lastHeartbeat"), agent.lastHeartbeat ? formatTimestamp(agent.lastHeartbeat) : undefined],
-    ["IP", firstIP],
+    ["IP", addresses.slice(0, 3).join("、") || host?.address],
   ];
-  const memoryUsage = memory.usedPercent ?? memory.percent ?? memory.used_percentage ?? memory.usage;
-  const diskUsage = disk?.usagePercent ?? disk?.percent ?? disk?.usage;
-  const networkValue = Array.isArray(system.network)
-    ? `${system.network.length} ${t("core.networkInterfaces")}`
-    : stringValue(system.network || null);
   return (
     <div className="space-y-4">
       <section className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
         <RingMetric
           label={t("dashboard.cpu")}
-          value={stringValue((system.cpuUsage ?? system.cpuPercent ?? system.cpuModel) || null)}
-          detail={/\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1] ? localize("{count} 核", "{count} cores", { count: /\((\d+) cores?\)/.exec(String(system.cpuModel))![1] }) : ""}
+          value={percentText(cpuUsage)}
+          detail={[cores ? localize("{count} 核", "{count} cores", { count: cores }) : "", load !== undefined ? localize("负载 {value}", "load {value}", { value: load.toFixed(2) }) : ""].filter(Boolean).join(" · ")}
           color="stroke-primary"
         />
         <RingMetric
           label={t("dashboard.memory")}
-          value={stringValue(memoryUsage)}
-          detail={memory.used && memory.total ? `${stringValue(memory.used)} / ${stringValue(memory.total)}` : ""}
+          value={percentText(memoryUsage)}
+          detail={finiteNumber(memoryUsed) !== undefined && finiteNumber(memoryTotal) ? `${formatBytes(finiteNumber(memoryUsed)!)} / ${formatBytes(finiteNumber(memoryTotal)!)}` : ""}
           color="stroke-info"
         />
         <RingMetric
           label={t("dashboard.disk")}
-          value={typeof diskUsage === "number" ? `${diskUsage}%` : stringValue(diskUsage)}
-          detail={disk?.usedBytes && disk?.totalBytes ? `${formatBytes(disk.usedBytes)} / ${formatBytes(disk.totalBytes)}` : stringValue(disk?.mountpoint, "")}
+          value={percentText(diskUsage)}
+          detail={finiteNumber(diskUsed) !== undefined && finiteNumber(diskTotal) ? `${formatBytes(finiteNumber(diskUsed)!)} / ${formatBytes(finiteNumber(diskTotal)!)}` : ""}
           color="stroke-success"
         />
         <Metric
           icon={Network}
           label={t("core.network")}
-          value={networkValue}
+          value={interfaces.length ? localize("{count} 块网卡", "{count} interfaces", { count: interfaces.length }) : "—"}
         />
         <Metric
           icon={Wifi}
@@ -965,8 +998,7 @@ function WorkspaceOverview({
       </section>
       <Card>
         <CardHeader>
-          <CardTitle>{t("core.overview")}</CardTitle>
-          <CardDescription>{t("core.realData")}</CardDescription>
+          <CardTitle>{localize("主机信息", "Host details")}</CardTitle>
         </CardHeader>
         <CardContent>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -974,7 +1006,7 @@ function WorkspaceOverview({
               <div key={label} className="rounded-xl border border-border/70 bg-muted/30 p-3 transition-colors hover:bg-accent/40">
                 <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
                 <dd className="mt-1 truncate text-sm font-semibold" title={stringValue(value)}>
-                  {stringValue(value)}
+                  {stringValue(value || null)}
                 </dd>
               </div>
             ))}

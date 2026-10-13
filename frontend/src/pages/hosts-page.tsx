@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Server,
   Sparkles,
+  Plus,
 } from "lucide-react";
 import { FolderTree } from "lucide-react";
 import { HostGroupsPanel, HostMetaChips, HostMetaDialog, useHostMeta } from "@/components/host-groups";
@@ -93,6 +94,7 @@ export function HostsPage({
   const [stateError, setStateError] = useState<string | null>(null);
   function refreshHosts() { invalidateAsyncCache((key) => key.includes("hosts-list") || key.includes("workspace:") || key.includes("host-capabilities:")); hosts.reload(); }
   const [editing, setEditing] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const [hostActionBusy, setHostActionBusy] = useState<"save" | "delete" | "credential" | "agent-enrollment" | "state" | null>(null);
@@ -213,6 +215,7 @@ export function HostsPage({
       pendingSelection.current = createdHostId;
       setSelectedHostId(createdHostId, { syncUrl: false });
       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
+      setFormOpen(false);
       refreshHosts();
       if (draft.connectionMode === "direct" && response.host.enabled) {
         try {
@@ -419,24 +422,17 @@ export function HostsPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("hosts.title")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("hosts.description")}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button
-            variant="secondary"
-            disabled={!selectedHostId}
-            onClick={() => onNavigate("/diagnostic")}
-          >
-            <Sparkles className="h-4 w-4" />
-            {t("hosts.diagnose")}
-          </Button>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground">
+          {hosts.loading ? t("core.loading") : localize("共 {count} 台服务器", "{count} servers", { count: hosts.data?.hosts.length || 0 })}
+        </p>
+        <div className="ml-auto flex gap-2">
+          {isAdmin && (
+            <Button onClick={() => { setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); setFormOpen(true); }}>
+              <Plus className="h-4 w-4" />
+              {localize("添加主机", "Add host")}
+            </Button>
+          )}
           <Button variant="outline" onClick={hosts.reload}>
             <RefreshCw className="h-4 w-4" />
             {t("hosts.refresh")}
@@ -470,9 +466,14 @@ export function HostsPage({
                   })}
             </CardDescription>
           </CardHeader>
-          <CardContent className="border-b pb-5">
+          <Dialog open={formOpen || editing !== null} onOpenChange={(open) => { if (!open && hostActionBusy === null) { setFormOpen(false); setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); } }}>
+          <DialogContent className="max-w-xl">
+            <DialogHeader>
+              <DialogTitle>{editing ? localize("编辑主机", "Edit host") : localize("添加主机", "Add host")}</DialogTitle>
+              <DialogDescription>{localize("Agent 模式：添加后在主机上运行一条安装命令即可接入；SSH 直连：需要一个登录凭据。", "Agent: run one install command on the host after adding it. Direct SSH: needs a login credential.")}</DialogDescription>
+            </DialogHeader>
             <form
-              className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto]"
+              className="grid gap-3 sm:grid-cols-2"
               onSubmit={editing ? saveHost : createHost}
             >
               <input
@@ -485,7 +486,7 @@ export function HostsPage({
                 className="h-10 rounded-md border bg-background px-3 text-sm"
               />
               {duplicateAddressHosts.length > 0 && (
-                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 md:col-span-4" role="status">
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 sm:col-span-2" role="status">
                   {t("hosts.duplicateAddressHint", {
                     names: duplicateAddressHosts.map((host) => host.name || host.id).join(", "),
                   })}
@@ -537,7 +538,7 @@ export function HostsPage({
                 </select>
               )}
               {draft.connectionMode === "direct" && (
-                <div className="space-y-2 md:col-span-4">
+                <div className="space-y-2 sm:col-span-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => { if (showCredentialForm) setCredentialDraft({ username: "", password: "", privateKey: "" }); setShowCredentialForm(!showCredentialForm); }}>
                     <KeyRound className="h-4 w-4" />
                     {showCredentialForm ? t("hosts.hideCredentialForm") : t("hosts.addCredential")}
@@ -572,27 +573,28 @@ export function HostsPage({
                   )}
                 </div>
               )}
-              <label className="space-y-1 text-sm md:col-span-4"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{localize("启用面板管理与访问", "Enable panel management and access")}</span><span className="block text-xs text-muted-foreground">{localize("停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。", "Disabling refuses new access, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input. It does not shut down the server, stop the Agent or change networking.")}</span></label>
-              <div className="flex gap-2">
+              <label className="space-y-1 text-sm sm:col-span-2"><span className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} disabled={hostActionBusy !== null} onChange={(event) => setDraft((value) => ({ ...value, enabled: event.target.checked }))} />{localize("启用面板管理与访问", "Enable panel management and access")}</span><span className="block text-xs text-muted-foreground">{localize("停用拒绝新业务访问，按5秒周期复核并关闭已撤销的会话，新输入前再次校验权限；不关机、不停止远程 Agent，也不改变网络。", "Disabling refuses new access, re-checks every 5 seconds and closes revoked sessions, and re-validates before new input. It does not shut down the server, stop the Agent or change networking.")}</span></label>
+              <div className="flex justify-end gap-2 sm:col-span-2">
                 <Button type="submit" disabled={hostActionBusy !== null}>
                   {hostActionBusy === "save" && <Loader2 className="h-4 w-4 animate-spin" />}
                   {editing ? t("core.save") : acceptedCreation.current ? localize("核对已创建记录", "Check the created record") : t("core.create")}
                 </Button>
-                {editing && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setEditing(null);
-                       setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
-                    }}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={hostActionBusy !== null}
+                  onClick={() => {
+                    setFormOpen(false);
+                    setEditing(null);
+                    setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true });
+                  }}
+                >
+                  {t("common.cancel")}
+                </Button>
               </div>
             </form>
-          </CardContent>
+          </DialogContent>
+          </Dialog>
           <CardContent className="space-y-2">
             {hosts.loading && (
               <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />

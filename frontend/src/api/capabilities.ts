@@ -9,7 +9,8 @@ const capabilityAliases: Record<string, string[]> = {
   ports: ["ports", "network.ports"],
   network: ["network", "network.status", "network.ports"],
   inventory: ["inventory", "system.info"],
-  software: ["software"],
+  // The Agent advertises its package inventory as "software.list".
+  software: ["software", "software.list"],
   docker: ["docker", "docker_management", "docker.read"],
   compose: ["compose", "docker.compose"],
   website: ["website", "website.read"],

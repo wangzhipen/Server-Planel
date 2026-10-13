@@ -279,14 +279,16 @@ func softwareInventory() []protocol.InventoryItem {
 }
 
 func softwareVersion(executable string) string {
-	output, err := exec.Command(executable, "--version").CombinedOutput()
+	// Stdout only: tools such as docker print config warnings on stderr
+	// ("WARNING: Error loading config file ...") before any version.
+	output, err := exec.Command(executable, "--version").Output()
 	if err != nil {
 		return ""
 	}
 	lines := strings.Split(strings.ReplaceAll(string(output), "\r\n", "\n"), "\n")
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		if line != "" {
+		if line != "" && !strings.HasPrefix(strings.ToUpper(line), "WARNING") {
 			if len(line) > 128 {
 				return line[:128]
 			}

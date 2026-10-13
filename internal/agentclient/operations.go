@@ -1154,8 +1154,20 @@ func (o *Operations) open(parent context.Context, frame protocol.TunnelFrame, se
 	}
 	o.sessions[frame.SessionID] = processSession{cancel: cancel}
 	o.mu.Unlock()
-	command, args := fixedShell(frame.Purpose)
-	terminal, err := startTerminal(ctx, command, args, 80, 24)
+	// A Linux shell is root's login shell from the root broker when one is
+	// installed; otherwise (and for PowerShell/Windows) the Agent's own shell.
+	var terminal terminalProcess
+	var err error
+	if frame.Purpose == "shell" {
+		var handled bool
+		if terminal, handled, err = openRootTerminal(ctx, 80, 24); !handled {
+			terminal, err = nil, nil
+		}
+	}
+	if terminal == nil && err == nil {
+		command, args := fixedShell(frame.Purpose)
+		terminal, err = startTerminal(ctx, command, args, 80, 24)
+	}
 	if err != nil {
 		o.failOpen(frame.SessionID, send)
 		return

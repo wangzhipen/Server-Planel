@@ -516,14 +516,10 @@ func TestAgentReadOnlyOperationPrivilegeAllowlist(t *testing.T) {
 		{Area: "services", Action: "list"},
 		{Area: "services", Action: "status", Name: "sshd"},
 		{Area: "processes", Action: "list"},
-		{Area: "ports", Action: "list"},
-		{Area: "ports", Action: "connections"},
 		{Area: "network", Action: "status"},
 		{Area: "network", Action: "interfaces"},
 		{Area: "network", Action: "routes"},
 		{Area: "network", Action: "dns"},
-		{Area: "network", Action: "ports"},
-		{Area: "network", Action: "connections"},
 	}
 	for _, request := range allowed {
 		if !unprivilegedReadOperation(request) {
@@ -535,6 +531,11 @@ func TestAgentReadOnlyOperationPrivilegeAllowlist(t *testing.T) {
 		{Area: "processes", Action: "terminate", PID: 123, Confirm: true},
 		{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: true},
 		{Area: "security", Action: "scan"},
+		// Socket owners are visible only to root, so listings use the broker.
+		{Area: "ports", Action: "list"},
+		{Area: "ports", Action: "connections"},
+		{Area: "network", Action: "ports"},
+		{Area: "network", Action: "connections"},
 	}
 	for _, request := range denied {
 		if unprivilegedReadOperation(request) {
@@ -552,14 +553,10 @@ func TestLinuxReadOnlyHostOperationsDoNotRequireSudo(t *testing.T) {
 		{Area: "services", Action: "list"},
 		{Area: "services", Action: "status", Name: "sshd"},
 		{Area: "processes", Action: "list"},
-		{Area: "ports", Action: "list"},
-		{Area: "ports", Action: "connections"},
 		{Area: "network", Action: "status"},
 		{Area: "network", Action: "interfaces"},
 		{Area: "network", Action: "routes"},
 		{Area: "network", Action: "dns"},
-		{Area: "network", Action: "ports"},
-		{Area: "network", Action: "connections"},
 	} {
 		command, args, err := operationCommand(request)
 		if err != nil || command != "/bin/sh" || len(args) != 2 || args[0] != "-c" || strings.Contains(strings.Join(args, " "), "sudo") {
@@ -571,6 +568,9 @@ func TestLinuxReadOnlyHostOperationsDoNotRequireSudo(t *testing.T) {
 		{Area: "processes", Action: "terminate", PID: 123, Confirm: true},
 		{Area: "cron", Action: "create", Name: "nightly", Schedule: "0 2 * * *", Command: "echo ok", Scope: "user", Confirm: true},
 		{Area: "security", Action: "scan"},
+		// Socket owners are visible only to root.
+		{Area: "ports", Action: "list"},
+		{Area: "network", Action: "connections"},
 	} {
 		command, args, err := operationCommand(request)
 		if err != nil || command != "sudo" || !strings.Contains(strings.Join(args, " "), "operation-helper") {

@@ -24,7 +24,7 @@ func TestManagedWebsiteRootPreparationPreservesExistingDataAndOwnership(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"readlink -m", "getent passwd", "outside the authenticated home", `mkdir -p -- "$root"`, "nginx -t", "systemctl reload nginx"} {
+	for _, part := range []string{"readlink -m", "getent passwd", "outside the authenticated home", `mkdir -p -- "$root"`, "nginx -t", "systemctl reload-or-restart nginx"} {
 		if !strings.Contains(command, part) {
 			t.Fatal(part)
 		}

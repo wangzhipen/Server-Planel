@@ -370,7 +370,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
 
           <section className="grid gap-4 xl:grid-cols-3">
             <Card>
-              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-blue-500" />{tx("计算", "Compute")}</CardTitle><CardDescription>{tx("负载、进程与运行时间", "Load, processes and uptime")}</CardDescription></CardHeader>
+              <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-primary" />{tx("计算", "Compute")}</CardTitle><CardDescription>{tx("负载、进程与运行时间", "Load, processes and uptime")}</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="divide-y">
                   <Row label={tx("负载 1 / 5 / 15", "Load 1 / 5 / 15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />

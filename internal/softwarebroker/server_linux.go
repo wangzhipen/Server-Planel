@@ -56,6 +56,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveOperation(w, r)
 		return
 	}
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/terminal" {
+		h.serveTerminal(w, r)
+		return
+	}
 	if r.Method != http.MethodPost || r.URL.Path != "/v1/software" {
 		http.NotFound(w, r)
 		return
@@ -116,21 +120,7 @@ func ListenAndServe(ctx context.Context, agentUID uint32, executor Executor) err
 		ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second,
 		WriteTimeout: OperationTimeout + 10*time.Second, IdleTimeout: time.Second, MaxHeaderBytes: 8192,
 		BaseContext: func(net.Listener) context.Context { return ctx },
-		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
-			uid := ^uint32(0)
-			var pid int32
-			if unix, ok := conn.(*net.UnixConn); ok {
-				if raw, err := unix.SyscallConn(); err == nil {
-					_ = raw.Control(func(fd uintptr) {
-						if cred, err := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED); err == nil {
-							uid = cred.Uid
-							pid = cred.Pid
-						}
-					})
-				}
-			}
-			return context.WithValue(context.WithValue(ctx, peerPIDKey{}, pid), peerKey{}, uid)
-		},
+		ConnContext: peerContext,
 	}
 	go func() {
 		<-ctx.Done()
@@ -141,6 +131,23 @@ func ListenAndServe(ctx context.Context, agentUID uint32, executor Executor) err
 		return nil
 	}
 	return err
+}
+
+// peerContext records the connecting process's kernel-verified UID and PID.
+func peerContext(ctx context.Context, conn net.Conn) context.Context {
+	uid := ^uint32(0)
+	var pid int32
+	if unix, ok := conn.(*net.UnixConn); ok {
+		if raw, err := unix.SyscallConn(); err == nil {
+			_ = raw.Control(func(fd uintptr) {
+				if cred, err := syscall.GetsockoptUcred(int(fd), syscall.SOL_SOCKET, syscall.SO_PEERCRED); err == nil {
+					uid = cred.Uid
+					pid = cred.Pid
+				}
+			})
+		}
+	}
+	return context.WithValue(context.WithValue(ctx, peerPIDKey{}, pid), peerKey{}, uid)
 }
 
 func (h *handler) serveOperation(w http.ResponseWriter, r *http.Request) {
