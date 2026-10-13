@@ -206,6 +206,19 @@ function writePrefs(patch: Prefs) {
   }
 }
 
+/** The element's current width (0 until measured). */
+function useElementWidth(ref: React.RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
 /** Re-renders every `interval` ms while active (for live timers). */
 function useNow(active: boolean, interval = 100) {
   const [now, setNow] = useState(() => Date.now());
@@ -487,6 +500,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const width = useElementWidth(rootRef);
+  // The floating window and narrow screens show the chat list as an overlay.
+  const overlay = mode === "docked" || (width > 0 && width < 820);
   const docked = mode === "docked";
   const prefs = useMemo(readPrefs, []);
   const sourceHost = initialSource ? hostIdFromPath(initialSource) || initialSource.match(/\/hosts\/([^/?]+)/)?.[1] || "" : "";
@@ -516,6 +533,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
+  const sidebarShown = sidebarOpen && !(overlay && !docked && width === 0);
+  useEffect(() => {
+    if (overlay) setSidebarOpen(false);
+  }, [overlay]);
   const [search, setSearch] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
@@ -602,7 +623,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }
   function toggleSidebar() {
     setSidebarOpen((value) => {
-      if (!docked) writePrefs({ sidebar: !value });
+      if (!overlay) writePrefs({ sidebar: !value });
       return !value;
     });
   }
@@ -612,7 +633,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     setItems([]);
     setConversationId("");
     setSending(false);
-    if (docked) setSidebarOpen(false);
+    if (overlay) setSidebarOpen(false);
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }
 
@@ -632,7 +653,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setConversationId(id);
       stickRef.current = true;
       setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
-      if (docked) setSidebarOpen(false);
+      if (overlay) setSidebarOpen(false);
     } catch (error) {
       toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
     }
@@ -875,7 +896,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const empty = !items.length;
 
   const sidebar = (
-    <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70 bg-muted/20", docked ? "absolute inset-y-0 left-0 z-20 bg-card shadow-elev3" : "")}>
+    <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70", overlay ? "absolute inset-y-0 left-0 z-20 max-w-[85%] bg-card shadow-elev3" : "bg-muted/20")}>
       <div className="flex items-center gap-1 p-2">
         <Button variant="ghost" className="h-9 flex-1 justify-start gap-2 px-2.5" onClick={newConversation}><MessageSquarePlus className="h-4 w-4 text-primary" />{tx("新对话", "New chat")}</Button>
         <Button variant="ghost" size="icon" className="h-9 w-9" onClick={toggleSidebar} aria-label={tx("收起会话列表", "Hide chats")}><PanelLeftClose className="h-4 w-4" /></Button>
@@ -939,9 +960,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} tx={tx} disabled={!provider} />
-          <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={docked} />
+          <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
-            <Brain className="h-3.5 w-3.5" />{!docked && tx("记忆", "Memory")}
+            <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
           </button>
           <label className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-muted" title={tx("对话范围", "Scope")}>
             {scopeHost ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0" />}
@@ -1001,14 +1022,14 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   );
 
   return (
-    <div className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
+    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
-      {sidebarOpen && sidebar}
-      {docked && sidebarOpen && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
+      {sidebarShown && sidebar}
+      {overlay && sidebarShown && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-1 px-2">
-          {!sidebarOpen && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={toggleSidebar} aria-label={tx("显示会话列表", "Show chats")} title={tx("会话列表", "Chats")}><PanelLeftOpen className="h-4 w-4" /></Button>}
-          {!sidebarOpen && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={newConversation} aria-label={tx("新对话", "New chat")} title={tx("新对话", "New chat")}><Plus className="h-4 w-4" /></Button>}
+          {!sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={toggleSidebar} aria-label={tx("显示会话列表", "Show chats")} title={tx("会话列表", "Chats")}><PanelLeftOpen className="h-4 w-4" /></Button>}
+          {!sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={newConversation} aria-label={tx("新对话", "New chat")} title={tx("新对话", "New chat")}><Plus className="h-4 w-4" /></Button>}
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
