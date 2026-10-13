@@ -8,6 +8,31 @@
 #   * the new release is health-checked; on failure it rolls back automatically.
 set -euo pipefail
 
+# coreutils install clones files on XFS; a clone can fail with ENOSPC when an
+# allocation group's refcount reservation is exhausted even though the disk
+# has plenty of space. Retry such a file through a plain (non-reflink) copy.
+install() {
+  if command install "$@" 2>/dev/null; then
+    return 0
+  fi
+  local n=$# src tmp rc
+  if [ "$n" -lt 2 ]; then
+    command install "$@"
+    return
+  fi
+  src=${*:n-1:1}
+  if [ ! -f "$src" ]; then
+    command install "$@"
+    return
+  fi
+  tmp=$(mktemp "${TMPDIR:-/tmp}/server-panel-install.XXXXXX")
+  cp --reflink=never "$src" "$tmp"
+  rc=0
+  command install "${@:1:n-2}" "$tmp" "${@:n:1}" || rc=$?
+  rm -f "$tmp"
+  return "$rc"
+}
+
 RELEASE=${RELEASE:-development}
 RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
