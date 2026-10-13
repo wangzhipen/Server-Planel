@@ -875,7 +875,7 @@ export function DockerPage({
               </Button>
             </DrawerClose>
           </div>
-          <pre className="mt-6 max-h-[70vh] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200">
+          <pre className="mt-6 max-h-[70vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground">
             {logs.loading
               ? t("common.loading")
               : logs.error

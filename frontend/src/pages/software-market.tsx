@@ -395,11 +395,121 @@ const resultLabels: Record<string, [string, string]> = {
   version: ["版本", "Version"], dir: ["安装目录", "Install path"], bin: ["可执行文件", "Binary"], data: ["数据目录", "Data"], service: ["服务", "Service"], status: ["服务状态", "Status"], port: ["端口", "Port"], url: ["访问地址", "URL"], config: ["配置文件", "Config"], logs: ["日志", "Logs"], secret: ["凭据文件", "Credentials"], connect: ["连接方式", "Connect"], env: ["环境变量", "Environment"], package: ["软件包", "Package"], packages: ["软件包", "Packages"], checksum: ["SHA 校验和", "Checksum"], verified: ["发布方校验", "Publisher verified"], source: ["下载源", "Source"], removed: ["已卸载", "Removed"], note: ["说明", "Note"],
 };
 
+const UNINSTALL_STAGES = ["preflight", "installing", "verifying_runtime"] as const;
+
+// What each step does, in the words a user reads while it runs.
+const STEP_TEXT: Record<string, { title: [string, string]; detail: [string, string] }> = {
+  preflight: { title: ["检查系统环境", "Check the system"], detail: ["确认操作系统、glibc、内存和磁盘空间满足要求", "Confirm the OS, glibc, memory and disk space meet the requirements"] },
+  resolving_dependencies: { title: ["准备依赖", "Prepare dependencies"], detail: ["安装编译或运行所需的系统软件包", "Install the system packages needed to build or run it"] },
+  downloading: { title: ["下载软件", "Download"], detail: ["从官方源或国内镜像下载安装包，中断后自动续传", "Download from the official source or a mirror, resuming after interruptions"] },
+  verifying_artifact: { title: ["校验文件", "Verify the download"], detail: ["核对 SHA-256 校验和或发布方签名，防止文件损坏或被篡改", "Check the SHA-256 checksum or publisher signature"] },
+  installing: { title: ["安装文件", "Install files"], detail: ["解压到独立安装目录并创建命令链接，不影响系统自带版本", "Unpack into its own directory and link its commands, leaving system copies alone"] },
+  configuring: { title: ["写入配置", "Configure"], detail: ["生成配置文件、数据目录和专用运行用户", "Create the config file, data directory and service user"] },
+  starting: { title: ["启动服务", "Start the service"], detail: ["注册 systemd 服务并设为开机自启", "Register the systemd service and enable it at boot"] },
+  health_check: { title: ["健康检查", "Health check"], detail: ["等待端口开始监听，确认服务能正常响应", "Wait for the port to listen and the service to respond"] },
+  verifying_runtime: { title: ["核验版本", "Confirm the version"], detail: ["运行程序确认实际版本，并记录安装信息", "Run the program to confirm its version and record the install"] },
+};
+const UNINSTALL_STEP_TEXT: Record<string, { title: [string, string]; detail: [string, string] }> = {
+  preflight: { title: ["检查安装记录", "Check the install record"], detail: ["确认该版本是通过软件市场安装的", "Confirm this version was installed from the market"] },
+  installing: { title: ["停止并移除", "Stop and remove"], detail: ["停止服务、删除服务文件和安装目录，或通过包管理器卸载软件包", "Stop its services and delete them and the install directory, or remove the package"] },
+  verifying_runtime: { title: ["完成清理", "Finish cleanup"], detail: ["删除安装记录并确认已卸载", "Delete the install record and confirm the removal"] },
+};
+
+type StepState = "done" | "current" | "failed" | "skipped" | "pending";
+export type TaskStep = { id: string; state: StepState; lines: TaskRow[] };
+
+// groupTaskSteps assigns each output line to the step it ran in (the runner
+// logs a "stage" entry whenever the host script enters a step). Tasks from
+// before those entries existed fall back to the task's current phase.
+export function groupTaskSteps(logs: TaskRow[], operation: string, status: string, phase: string): { steps: TaskStep[]; intro: TaskRow[] } {
+  const order: readonly string[] = operation === "uninstall" ? UNINSTALL_STAGES : STAGES;
+  const lines: Record<string, TaskRow[]> = {};
+  const intro: TaskRow[] = [];
+  const seen = new Set<string>();
+  let current = "";
+  for (const entry of logs) {
+    if (entry.stream === "stage") {
+      current = String(entry.message || "");
+      seen.add(current);
+      continue;
+    }
+    if (entry.stream === "result" || entry.stream === "progress" || !String(entry.message || "").trim()) continue;
+    if (current) (lines[current] ||= []).push(entry);
+    else intro.push(entry);
+  }
+  const marked = seen.size > 0;
+  const active = !status || status === "pending" || status === "running";
+  const last = marked ? [...order].reverse().find((id) => seen.has(id)) || "" : phase;
+  const lastIndex = order.indexOf(last);
+  const steps = order.map((id, index): TaskStep => {
+    let state: StepState = "pending";
+    if (status === "success") state = !marked || seen.has(id) ? "done" : "skipped";
+    else if (index < lastIndex) state = !marked || seen.has(id) ? "done" : "skipped";
+    else if (index === lastIndex) state = active ? "current" : status === "failed" || status === "cancelled" ? "failed" : "done";
+    return { id, state, lines: lines[id] || [] };
+  });
+  return { steps, intro };
+}
+
+function LogLine({ entry }: { entry: TaskRow }) {
+  const text = String(entry.message || "").replace(/^==> /, "").replace(/^ {4}/, "");
+  return <span className={cn("block whitespace-pre-wrap break-all", entry.stream === "stderr" && "text-destructive", entry.stream === "warning" && "text-amber-700 dark:text-amber-400", entry.stream === "system" && "text-muted-foreground")}>{text}</span>;
+}
+
+function StepIcon({ state }: { state: StepState }) {
+  if (state === "done") return <CheckCircle2 className="h-5 w-5 text-success" />;
+  if (state === "current") return <Loader2 className="h-5 w-5 animate-spin text-primary" />;
+  if (state === "failed") return <XCircle className="h-5 w-5 text-destructive" />;
+  return <span className={cn("m-0.5 block h-4 w-4 rounded-full border-2", state === "skipped" ? "border-dashed border-muted-foreground/40" : "border-muted-foreground/30")} />;
+}
+
+function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: TaskRow[]; operation: string }) {
+  const { tx, language } = useI18n();
+  const en = language === "en-US";
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const text = operation === "uninstall" ? UNINSTALL_STEP_TEXT : STEP_TEXT;
+  return (
+    <div className="space-y-3">
+      {intro.length > 0 && <div className="text-xs text-muted-foreground">{intro.map((entry, index) => <LogLine key={index} entry={entry} />)}</div>}
+      <ol>
+        {steps.map((step, index) => {
+          const { title, detail } = text[step.id] || { title: [step.id, step.id], detail: ["", ""] };
+          const expanded = open[step.id] ?? (step.state === "current" || step.state === "failed");
+          const quiet = step.state === "pending" || step.state === "skipped";
+          return (
+            <li key={step.id} className="flex gap-3">
+              <div className="flex flex-col items-center">
+                <StepIcon state={step.state} />
+                {index < steps.length - 1 && <span className={cn("my-1 w-px flex-1", step.state === "done" ? "bg-success/40" : "bg-border")} />}
+              </div>
+              <div className="min-w-0 flex-1 pb-4">
+                <button type="button" disabled={!step.lines.length} onClick={() => setOpen((value) => ({ ...value, [step.id]: !expanded }))} className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default">
+                  <span className="min-w-0">
+                    <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{tx("（此软件无需该步骤）", "(not needed)")}</span>}</span>
+                    <span className="block text-xs text-muted-foreground">{en ? detail[1] : detail[0]}</span>
+                  </span>
+                  {step.lines.length > 0 && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{expanded ? tx("收起", "Hide") : tx("{count} 行输出", "{count} lines", { count: step.lines.length })}</span>}
+                </button>
+                {expanded && step.lines.length > 0 && (
+                  <div ref={(node) => { if (node && step.state === "current") node.scrollTop = node.scrollHeight; }} className="mt-2 max-h-56 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-[12px] leading-5">
+                    {step.lines.map((entry, line) => <LogLine key={line} entry={entry} />)}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: () => void }) {
   const { t, tx, language } = useI18n();
   const [logs, setLogs] = useState<TaskRow[]>([]);
   const cursor = useRef(0);
-  const consoleRef = useRef<HTMLPreElement>(null);
+  const consoleRef = useRef<HTMLDivElement>(null);
+  const [showAll, setShowAll] = useState(false);
   const task = useV8Query(`market-task:${taskId}`, (signal) => v8Api.getSoftwareTask(taskId, { signal }), [taskId]);
   const value = (task.data?.task || {}) as TaskRow;
   const active = value.status === "pending" || value.status === "running" || !value.status;
@@ -428,12 +538,10 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
   useEffect(() => {
     const node = consoleRef.current;
     if (node && node.scrollHeight - node.scrollTop - node.clientHeight < 120) node.scrollTop = node.scrollHeight;
-  }, [logs.length]);
+  }, [logs.length, showAll]);
   const results = parseResults(logs);
-  const phase = String(value.phase || "queued");
-  const stageIndex = STAGES.indexOf(phase as (typeof STAGES)[number]);
   const progress = value.status === "success" ? 100 : Number(value.progress || 0);
-  const stageNames: Record<string, [string, string]> = { preflight: ["预检", "Preflight"], resolving_dependencies: ["依赖", "Dependencies"], downloading: ["下载", "Download"], verifying_artifact: ["校验", "Verify"], installing: ["安装", "Install"], configuring: ["配置", "Configure"], starting: ["启动", "Start"], health_check: ["健康检查", "Health"], verifying_runtime: ["版本核验", "Version"] };
+  const { steps, intro } = groupTaskSteps(logs, String(value.operation || "install"), String(value.status || ""), String(value.phase || ""));
   const en = language === "en-US";
   const visibleResults = results.filter((item) => !["noteEn", "note"].includes(item.key));
   const note = results.find((item) => item.key === (en ? "noteEn" : "note"))?.value;
@@ -448,13 +556,7 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           {active && Boolean(value.status) && <Button size="sm" variant="outline" className="ml-auto" onClick={() => void v8Api.cancelSoftwareTask(taskId).then(() => task.reload())}>{tx("取消", "Cancel")}</Button>}
         </div>
         <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full transition-all duration-500", value.status === "failed" ? "bg-destructive" : "bg-primary")} style={{ width: `${Math.max(3, progress)}%` }} /></div>
-        <ol className="flex flex-wrap gap-1 text-[11px]">
-          {STAGES.map((stage, index) => {
-            const done = value.status === "success" || index < stageIndex;
-            const current = index === stageIndex && active;
-            return <li key={stage} className={cn("rounded-full px-2 py-0.5", done ? "bg-success/10 text-success" : current ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground")}>{current && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}{en ? stageNames[stage][1] : stageNames[stage][0]}</li>;
-          })}
-        </ol>
+        <TaskSteps steps={steps} intro={intro} operation={String(value.operation || "install")} />
         {(value.status === "failed" || value.status === "cancelled") && <p role="alert" className="break-words rounded-md border border-destructive/30 bg-destructive/5 p-2 text-sm text-destructive">{String(value.errorMessage || value.message || "")}</p>}
         {visibleResults.length > 0 && <div className="rounded-lg border border-success/30 bg-success/5 p-3">
           <p className="mb-2 flex items-center gap-2 text-sm font-medium text-success"><CheckCircle2 className="h-4 w-4" />{value.operation === "uninstall" ? tx("卸载结果", "Uninstall result") : tx("安装结果", "Install result")}</p>
@@ -464,10 +566,12 @@ export function MarketTaskView({ taskId, onDone }: { taskId: string; onDone?: ()
           </dl>
           {note && <p className="mt-2 text-xs text-muted-foreground">{note}</p>}
         </div>}
-        <pre ref={consoleRef} tabIndex={0} aria-label={tx("安装输出", "Install output")} className="max-h-[420px] min-h-[160px] overflow-auto rounded-lg bg-[#0b1220] p-3 font-mono text-[12px] leading-5 text-slate-200">
-          {logs.filter((entry) => entry.stream !== "result" && entry.stream !== "progress").map((entry, index) => <span key={index} className={cn("block whitespace-pre-wrap break-all", entry.stream === "stderr" && "text-red-300", entry.stream === "warning" && "text-amber-300", entry.stream === "system" && "text-sky-300")}>{String(entry.message || "")}</span>)}
-          {active && <span className="block animate-pulse text-slate-500">▍</span>}
-        </pre>
+        <div>
+          <button type="button" className="text-xs text-muted-foreground underline-offset-2 hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起完整输出", "Hide full output") : tx("查看完整输出", "Show full output")}</button>
+          {showAll && <div ref={consoleRef} tabIndex={0} aria-label={tx("完整输出", "Full output")} className="mt-2 max-h-[420px] overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-[12px] leading-5">
+            {logs.filter((entry) => entry.stream !== "result" && entry.stream !== "progress" && entry.stream !== "stage").map((entry, index) => <LogLine key={index} entry={entry} />)}
+          </div>}
+        </div>
       </CardContent>
     </Card>
   );

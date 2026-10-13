@@ -376,7 +376,9 @@ pkg_install $PKGS
 	}
 	b.WriteString("stage verifying_runtime\n")
 	if r.Version != "" {
-		b.WriteString(`VER_OUT=$( { ` + r.Version + `; } 2>&1 | head -n 2 | tr '\n' ' ' | sed 's/ *$//')` + "\n")
+		// JSON log lines (Caddy warns on stderr before printing its version)
+		// carry timestamps that would be read as the version.
+		b.WriteString(`VER_OUT=$( { ` + r.Version + `; } 2>&1 | grep -v '^[[:space:]]*{' | head -n 2 | tr '\n' ' ' | sed 's/ *$//')` + "\n")
 	} else {
 		b.WriteString(`VER_OUT=""` + "\n")
 	}

@@ -79,6 +79,8 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 		case strings.HasPrefix(line, "@@STAGE "):
 			name := strings.TrimSpace(strings.TrimPrefix(line, "@@STAGE "))
 			_ = stage(name)
+			// Recorded in the log too, so the output can be shown per step.
+			_ = log("stage", name)
 		case strings.HasPrefix(line, "@@RESULT "):
 			key, value, _ := strings.Cut(strings.TrimPrefix(line, "@@RESULT "), "=")
 			value = strings.ReplaceAll(value, "{host}", host.Address)

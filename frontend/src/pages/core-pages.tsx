@@ -1255,6 +1255,9 @@ function GlobalMonitoringPage() {
   </div>;
 }
 
+type ChartSeries = { key: string; name: string; color: string };
+type ChartSpec = { id: string; label: string; kind: "percent" | "rate"; series: ChartSeries[] };
+
 function HistoryCharts({
   points,
   loading,
@@ -1264,27 +1267,33 @@ function HistoryCharts({
   loading: boolean;
   error?: Error;
 }) {
-  const { t } = useI18n();
-  const charts: Array<{ metricKey: string; label: string; unit: string; color: string }> = [
-    { metricKey: "cpu", label: t("core.cpu"), unit: "%", color: "#5b7f6a" },
-    { metricKey: "memory", label: t("core.memory"), unit: "%", color: "#6b8cae" },
-    { metricKey: "diskUsage", label: t("dashboard.disk"), unit: "%", color: "#c08a4a" },
-    { metricKey: "networkReceive", label: t("core.networkReceive"), unit: "B/s", color: "#8a9a5b" },
-    { metricKey: "networkTransmit", label: t("core.networkTransmit"), unit: "B/s", color: "#7a9a8a" },
-    { metricKey: "load", label: t("core.systemLoad"), unit: "load", color: "#c46a5a" },
+  const { t, tx } = useI18n();
+  const charts: ChartSpec[] = [
+    { id: "cpu", label: t("core.cpu"), kind: "percent", series: [{ key: "cpu", name: t("core.cpu"), color: "#5b7f6a" }] },
+    { id: "memory", label: t("core.memory"), kind: "percent", series: [{ key: "memory", name: t("core.memory"), color: "#6b8cae" }] },
+    { id: "disk", label: t("dashboard.disk"), kind: "percent", series: [{ key: "diskUsage", name: t("dashboard.disk"), color: "#c08a4a" }] },
+    { id: "network", label: tx("网络", "Network"), kind: "rate", series: [
+      { key: "networkReceive", name: tx("接收", "In"), color: "#5b8fb9" },
+      { key: "networkTransmit", name: tx("发送", "Out"), color: "#c27c5a" },
+    ] },
+    { id: "load", label: t("core.systemLoad"), kind: "percent", series: [{ key: "load", name: t("core.systemLoad"), color: "#c46a5a" }] },
   ];
+  // Only metrics the history store actually has are drawn.
+  const shown = charts.filter((chart) => chart.series.some((series) => points.some((point) => metricValue(point, series.key) !== undefined)));
   return (
     <div className="space-y-4">
-      {loading ? <Loading /> : error ? <ErrorCard error={error} /> : !points.length ? <Card><CardContent><Empty label={t("core.historyUnavailable")} /></CardContent></Card> : <>
+      {loading ? <Loading /> : error ? <ErrorCard error={error} /> : !points.length || !shown.length ? <Card><CardContent><Empty label={t("core.historyUnavailable")} /></CardContent></Card> : <>
         <div className="grid gap-4 lg:grid-cols-2">
-          {charts.map((chart) => <MetricChart key={chart.metricKey} {...chart} points={points} />)}
+          {shown.map((chart) => <MetricChart key={chart.id} chart={chart} points={points} />)}
         </div>
-        <Card>
-          <CardHeader><CardTitle>{t("core.monitoringHistory")}</CardTitle><CardDescription>{t("core.historySourceDescription")}</CardDescription></CardHeader>
-          <CardContent className="overflow-x-auto">
-            <Table><TableHeader><TableRow><TableHead>{t("core.createdAt")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("dashboard.disk")}</TableHead><TableHead>{t("core.systemLoad")}</TableHead></TableRow></TableHeader><TableBody>{points.map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell>{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{formatMetric(point.cpu)}</TableCell><TableCell>{formatMetric(point.memory)}</TableCell><TableCell>{formatMetric(point.diskUsage)}</TableCell><TableCell>{formatMetric(point.load)}</TableCell></TableRow>)}</TableBody></Table>
-          </CardContent>
-        </Card>
+        <details className="group rounded-xl border bg-card">
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">{tx("查看数据明细（{count} 个时间点）", "Show the data ({count} points)", { count: points.length })}</summary>
+          <div className="overflow-x-auto border-t px-4 pb-3">
+            <Table><TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("dashboard.disk")}</TableHead><TableHead>{tx("接收", "In")}</TableHead><TableHead>{tx("发送", "Out")}</TableHead></TableRow></TableHeader>
+              <TableBody>{[...points].reverse().map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell className="whitespace-nowrap">{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{chartValue(metricValue(point, "cpu"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "memory"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "diskUsage"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "networkReceive"), "rate")}</TableCell><TableCell>{chartValue(metricValue(point, "networkTransmit"), "rate")}</TableCell></TableRow>)}</TableBody>
+            </Table>
+          </div>
+        </details>
       </>}
     </div>
   );
@@ -1319,11 +1328,6 @@ export function historyRows(points: Array<Record<string, unknown>>) {
   return [...rows.values()].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));
 }
 
-function NoMetricData() {
-  const { tx } = useI18n();
-  return <>{tx("暂无该指标数据", "No data for this metric")}</>;
-}
-
 function metricRecord(value: unknown) {
   return record(value);
 }
@@ -1336,50 +1340,103 @@ function metricValue(point: JsonRecord, key: string) {
   return Number.isFinite(value) ? value : undefined;
 }
 
-function formatMetric(value: unknown) {
-  const metric = metricRecord(value);
-  const min = Number(metric.min);
-  const avg = Number(metric.avg ?? metric.average);
-  const max = Number(metric.max);
-  if (![min, avg, max].every(Number.isFinite)) return "—";
-  return `${min.toFixed(1)} / ${avg.toFixed(1)} / ${max.toFixed(1)}`;
+function chartValue(value: number | undefined, kind: ChartSpec["kind"]) {
+  if (value === undefined) return "—";
+  return kind === "percent" ? `${value.toFixed(1)}%` : formatRate(value);
 }
 
-function MetricChart({
-  metricKey,
-  label,
-  unit,
-  color,
-  points,
-}: {
-  metricKey: string;
-  label: string;
-  unit: string;
-  color: string;
-  points: Array<Record<string, unknown>>;
-}) {
-  const values = points.map((point) => metricValue(point, metricKey));
-  const numeric = values.filter((value): value is number => value !== undefined);
-  if (!numeric.length) return <Card><CardHeader className="pb-2"><CardTitle className="text-sm">{label}</CardTitle></CardHeader><CardContent className="py-10 text-center text-sm text-muted-foreground"><NoMetricData /></CardContent></Card>;
-  const maximum = Math.max(...numeric, 1);
-  const minimum = Math.min(...numeric, 0);
-  const spread = maximum - minimum || 1;
-  const width = 640;
-  const height = 180;
-  let previousDefined = false;
-  const path = values.map((value, index) => {
-    if (value === undefined) {
-      previousDefined = false;
-      return "";
-    }
-    const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width;
-    const y = height - ((value - minimum) / spread) * (height - 18) - 9;
-    const command = previousDefined ? "L" : "M";
-    previousDefined = true;
-    return `${command}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(" ");
-  const average = numeric.reduce((sum, value) => sum + value, 0) / numeric.length;
-  return <Card><CardHeader className="pb-2"><div className="flex items-center justify-between gap-3"><div><CardTitle className="text-sm">{label}</CardTitle><CardDescription>{unit} · min {Math.min(...numeric).toFixed(1)} · avg {average.toFixed(1)} · max {Math.max(...numeric).toFixed(1)}</CardDescription></div><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} /></div></CardHeader><CardContent><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="h-44 w-full overflow-visible"><path d={`M0,${height - 9} L${width},${height - 9}`} stroke="currentColor" strokeOpacity="0.12" /><path d={path} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{values.map((value, index) => { if (value === undefined) return null; const x = values.length === 1 ? width / 2 : (index / (values.length - 1)) * width; const y = height - ((value - minimum) / spread) * (height - 18) - 9; return <circle key={`${index}-${value}`} cx={x} cy={y} r="3.5" fill={color} tabIndex={0} aria-label={`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}><title>{`${formatTimestamp(points[index].capturedAt)} · ${value.toFixed(2)} ${unit}`}</title></circle>; })}</svg><div className="mt-2 flex justify-between gap-2 text-[11px] text-muted-foreground"><span>{formatTimestamp(points[0]?.capturedAt)}</span><span>{minimum.toFixed(1)}–{maximum.toFixed(1)} {unit}</span><span>{formatTimestamp(points[points.length - 1]?.capturedAt)}</span></div></CardContent></Card>;
+// niceCeiling rounds a rate maximum up to 1, 2 or 5 × a power of ten
+// so the gridline labels read as round numbers.
+function niceCeiling(value: number) {
+  if (value <= 1024) return 1024;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
+  for (const step of [1, 2, 5, 10]) if (step * magnitude >= value) return step * magnitude;
+  return 10 * magnitude;
+}
+
+function axisTime(value: unknown, long: boolean) {
+  const date = new Date(String(value || ""));
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return long ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}` : clock;
+}
+
+function MetricChart({ chart, points }: { chart: ChartSpec; points: Array<Record<string, unknown>> }) {
+  const { tx } = useI18n();
+  const series = chart.series.map((item) => ({ ...item, values: points.map((point) => metricValue(point, item.key)) }));
+  const all = series.flatMap((item) => item.values.filter((value): value is number => value !== undefined));
+  const top = chart.kind === "percent" ? 100 : niceCeiling(Math.max(...all, 0) * 1.15);
+  const width = 600;
+  const height = 210;
+  const left = 52;
+  const right = 12;
+  const topPad = 10;
+  const bottom = 26;
+  const plotW = width - left - right;
+  const plotH = height - topPad - bottom;
+  const x = (index: number) => left + (points.length === 1 ? plotW / 2 : (index / (points.length - 1)) * plotW);
+  const y = (value: number) => topPad + plotH - (Math.min(value, top) / top) * plotH;
+  const first = new Date(String(points[0]?.capturedAt || "")).getTime();
+  const last = new Date(String(points[points.length - 1]?.capturedAt || "")).getTime();
+  const long = Number.isFinite(first) && Number.isFinite(last) && last - first > 24 * 3600 * 1000;
+  const tickCount = Math.min(points.length, 5);
+  const ticks = Array.from(new Set(Array.from({ length: tickCount }, (_, index) => Math.round((index / Math.max(tickCount - 1, 1)) * (points.length - 1)))));
+  const pathFor = (values: Array<number | undefined>) => {
+    let open = false;
+    return values.map((value, index) => {
+      if (value === undefined) { open = false; return ""; }
+      const command = open ? "L" : "M";
+      open = true;
+      return `${command}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
+    }).join(" ");
+  };
+  const single = series.length === 1 ? series[0] : null;
+  const defined = single ? single.values.map((value, index) => ({ value, index })).filter((item): item is { value: number; index: number } => item.value !== undefined) : [];
+  const area = single && defined.length > 1 ? `M${x(defined[0].index).toFixed(1)},${y(0)} ${defined.map((item) => `L${x(item.index).toFixed(1)},${y(item.value).toFixed(1)}`).join(" ")} L${x(defined[defined.length - 1].index).toFixed(1)},${y(0)} Z` : "";
+  return (
+    <Card>
+      <CardHeader className="pb-1">
+        <div className="flex items-start justify-between gap-3">
+          <CardTitle className="text-sm">{chart.label}</CardTitle>
+          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
+            {series.map((item) => {
+              const numeric = item.values.filter((value): value is number => value !== undefined);
+              const latest = [...item.values].reverse().find((value) => value !== undefined);
+              const average = numeric.length ? numeric.reduce((sum, value) => sum + value, 0) / numeric.length : undefined;
+              return (
+                <div key={item.key}>
+                  <p className="flex items-center justify-end gap-1.5 text-base font-semibold tabular-nums"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{series.length > 1 && <span className="text-xs font-normal text-muted-foreground">{item.name}</span>}{chartValue(latest, chart.kind)}</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("平均 {avg} · 峰值 {max}", "avg {avg} · peak {max}", { avg: chartValue(average, chart.kind), max: chartValue(numeric.length ? Math.max(...numeric) : undefined, chart.kind) })}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chart.label} className="h-auto w-full text-muted-foreground">
+          {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+            const value = top * fraction;
+            return (
+              <g key={fraction}>
+                <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="currentColor" strokeOpacity={fraction === 0 ? 0.35 : 0.12} />
+                <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="11" fill="currentColor">{chart.kind === "percent" ? `${Math.round(value)}%` : formatRate(value).replace(/\.\d+/, "")}</text>
+              </g>
+            );
+          })}
+          {ticks.map((index) => <text key={index} x={x(index)} y={height - 6} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fontSize="11" fill="currentColor">{axisTime(points[index]?.capturedAt, long)}</text>)}
+          {single && area && <path d={area} fill={single.color} fillOpacity="0.12" />}
+          {series.map((item) => <path key={item.key} d={pathFor(item.values)} fill="none" stroke={item.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
+          {series.map((item) => item.values.map((value, index) => value === undefined ? null : (
+            <circle key={`${item.key}-${index}`} cx={x(index)} cy={y(value)} r={points.length <= 40 ? 2.5 : 0} fill={item.color}>
+              <title>{`${formatTimestamp(points[index].capturedAt)} · ${item.name} ${chartValue(value, chart.kind)}`}</title>
+            </circle>
+          )))}
+        </svg>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function OperationsPage({

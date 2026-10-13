@@ -1184,7 +1184,7 @@ function InstanceView({
                 {errorMessage(logs.error, t)}
               </p>
             ) : (
-              <pre className="max-h-80 overflow-auto rounded-lg bg-slate-950 p-3 text-xs leading-5 text-slate-100">
+              <pre className="max-h-80 overflow-auto rounded-lg border bg-muted/40 p-3 text-xs leading-5 text-foreground">
                 {filteredLogs.join("\n") || t("common.noData")}
               </pre>
             )}

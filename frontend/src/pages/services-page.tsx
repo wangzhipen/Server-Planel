@@ -485,7 +485,7 @@ export function ServicesPage({
           </p>
           <pre
             ref={logBox}
-            className={`mt-3 max-h-[70vh] overflow-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-200 ${wrapLogs ? "whitespace-pre-wrap" : "whitespace-pre"}`}
+            className={`mt-3 max-h-[70vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground ${wrapLogs ? "whitespace-pre-wrap" : "whitespace-pre"}`}
           >
             {logs.loading
               ? t("common.loading")

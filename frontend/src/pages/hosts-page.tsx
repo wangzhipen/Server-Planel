@@ -1066,7 +1066,7 @@ function LinuxInstallCommand({ command, token, reveal }: { command: string; toke
           {tx("复制命令", "Copy command")}
         </Button>
       </div>
-      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-slate-950 p-2 font-mono text-[11px] leading-5 text-slate-100">{shown}</pre>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded border bg-muted/40 p-2 font-mono text-[11px] leading-5 text-foreground">{shown}</pre>
       <p className="text-[11px] text-muted-foreground">{tx("脚本会从本面板下载与当前版本一致的 Agent 并校验 SHA-256，安装为受限的系统服务；检测到 Docker 时会一并安装受限 Docker 代理。默认允许的文件目录：/var/www、/tmp、/var/log、/opt/server-panel/apps，可用 ALLOWED_ROOTS=目录1:目录2 覆盖。", "The script downloads the Agent matching this panel, verifies its SHA-256 and installs it as a restricted service; with Docker present it also installs the restricted Docker broker. Default file roots: /var/www, /tmp, /var/log, /opt/server-panel/apps; override with ALLOWED_ROOTS=dir1:dir2.")}</p>
     </div>
   );
