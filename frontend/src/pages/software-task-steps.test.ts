@@ -13,6 +13,7 @@ describe("groupTaskSteps", () => {
         log("stage", "installing"),
         log("stdout", "    installing packages: htop"),
         log("stdout", ""),
+        log("stage", "configuring"),
         log("stage", "verifying_runtime"),
         log("stdout", "    version: htop 2.2.0"),
         log("result", "[]"),
@@ -27,6 +28,7 @@ describe("groupTaskSteps", () => {
     expect(byId.downloading.state).toBe("skipped");
     expect(byId.installing.lines.map((entry) => entry.message)).toEqual(["    installing packages: htop"]);
     expect(byId.verifying_runtime.state).toBe("done");
+    expect(byId.configuring.state).toBe("skipped");
   });
 
   it("shows the step a running task is in and the one a failed task stopped at", () => {

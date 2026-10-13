@@ -443,7 +443,10 @@ export function groupTaskSteps(logs: TaskRow[], operation: string, status: strin
   const lastIndex = order.indexOf(last);
   const steps = order.map((id, index): TaskStep => {
     let state: StepState = "pending";
-    if (status === "success") state = !marked || seen.has(id) ? "done" : "skipped";
+    // A finished step that printed nothing did no work for this app (for
+    // example "start the service" for a command-line package).
+    const idle = marked && !(lines[id] || []).length && id !== "preflight" && id !== "verifying_runtime";
+    if (status === "success") state = !marked || (seen.has(id) && !idle) ? "done" : "skipped";
     else if (index < lastIndex) state = !marked || seen.has(id) ? "done" : "skipped";
     else if (index === lastIndex) state = active ? "current" : status === "failed" || status === "cancelled" ? "failed" : "done";
     return { id, state, lines: lines[id] || [] };
@@ -485,7 +488,7 @@ function TaskSteps({ steps, intro, operation }: { steps: TaskStep[]; intro: Task
               <div className="min-w-0 flex-1 pb-4">
                 <button type="button" disabled={!step.lines.length} onClick={() => setOpen((value) => ({ ...value, [step.id]: !expanded }))} className="flex w-full items-start justify-between gap-3 text-left disabled:cursor-default">
                   <span className="min-w-0">
-                    <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{tx("（此软件无需该步骤）", "(not needed)")}</span>}</span>
+                    <span className={cn("block text-sm font-medium", quiet && "text-muted-foreground")}>{en ? title[1] : title[0]}{step.state === "skipped" && <span className="ml-2 text-xs font-normal">{tx("（无需此步骤）", "(not needed)")}</span>}</span>
                     <span className="block text-xs text-muted-foreground">{en ? detail[1] : detail[0]}</span>
                   </span>
                   {step.lines.length > 0 && <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{expanded ? tx("收起", "Hide") : tx("{count} 行输出", "{count} lines", { count: step.lines.length })}</span>}

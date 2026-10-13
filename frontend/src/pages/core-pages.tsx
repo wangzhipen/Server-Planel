@@ -1398,7 +1398,7 @@ function MetricChart({ chart, points }: { chart: ChartSpec; points: Array<Record
     <Card>
       <CardHeader className="pb-1">
         <div className="flex items-start justify-between gap-3">
-          <CardTitle className="text-sm">{chart.label}</CardTitle>
+          <CardTitle className="shrink-0 whitespace-nowrap text-sm">{chart.label}</CardTitle>
           <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
             {series.map((item) => {
               const numeric = item.values.filter((value): value is number => value !== undefined);
