@@ -1205,11 +1205,11 @@ function HistoryCharts({
 }) {
   const { t } = useI18n();
   const charts: Array<{ metricKey: string; label: string; unit: string; color: string }> = [
-    { metricKey: "cpu", label: t("core.cpu"), unit: "%", color: "#3e8e82" },
-    { metricKey: "memory", label: t("core.memory"), unit: "%", color: "#5b8db8" },
-    { metricKey: "diskUsage", label: t("dashboard.disk"), unit: "%", color: "#c9944a" },
-    { metricKey: "networkReceive", label: t("core.networkReceive"), unit: "B/s", color: "#6a9f5b" },
-    { metricKey: "networkTransmit", label: t("core.networkTransmit"), unit: "B/s", color: "#4a9bab" },
+    { metricKey: "cpu", label: t("core.cpu"), unit: "%", color: "#5b7f6a" },
+    { metricKey: "memory", label: t("core.memory"), unit: "%", color: "#6b8cae" },
+    { metricKey: "diskUsage", label: t("dashboard.disk"), unit: "%", color: "#c08a4a" },
+    { metricKey: "networkReceive", label: t("core.networkReceive"), unit: "B/s", color: "#8a9a5b" },
+    { metricKey: "networkTransmit", label: t("core.networkTransmit"), unit: "B/s", color: "#7a9a8a" },
     { metricKey: "load", label: t("core.systemLoad"), unit: "load", color: "#c46a5a" },
   ];
   return (

@@ -27,7 +27,7 @@ type SeriesKey = Exclude<keyof LivePoint, "at">;
 
 const WINDOW = 120;
 const INTERVALS = [2, 5, 10, 30] as const;
-const TONE_COLOR = { ok: "#6a9f5b", warn: "#c9a24a", danger: "#c46a5a" } as const;
+const TONE_COLOR = { ok: "#8a9a5b", warn: "#c9a24a", danger: "#c46a5a" } as const;
 
 function record(value: unknown): JsonRecord {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonRecord) : {};
@@ -272,9 +272,9 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   }, [enabled, hostId, intervalSeconds, paused, poll]);
 
   const views = useMemo<ChartView[]>(() => [
-    { id: "compute", label: tx("CPU · 内存", "CPU · memory"), max: 100, format: (value) => formatPercent(value), series: [{ key: "cpu", label: "CPU", color: "#3e8e82" }, { key: "memory", label: tx("内存", "Memory"), color: "#5b8db8" }, { key: "iowait", label: "IOWait", color: "#c9a24a" }] },
-    { id: "network", label: tx("网络", "Network"), format: formatRate, series: [{ key: "rx", label: tx("接收", "In"), color: "#6a9f5b" }, { key: "tx", label: tx("发送", "Out"), color: "#4a9bab" }] },
-    { id: "disk", label: tx("磁盘 IO", "Disk IO"), format: formatRate, series: [{ key: "read", label: tx("读取", "Read"), color: "#c9944a" }, { key: "write", label: tx("写入", "Write"), color: "#c46a5a" }] },
+    { id: "compute", label: tx("CPU · 内存", "CPU · memory"), max: 100, format: (value) => formatPercent(value), series: [{ key: "cpu", label: "CPU", color: "#5b7f6a" }, { key: "memory", label: tx("内存", "Memory"), color: "#6b8cae" }, { key: "iowait", label: "IOWait", color: "#c9a24a" }] },
+    { id: "network", label: tx("网络", "Network"), format: formatRate, series: [{ key: "rx", label: tx("接收", "In"), color: "#8a9a5b" }, { key: "tx", label: tx("发送", "Out"), color: "#7a9a8a" }] },
+    { id: "disk", label: tx("磁盘 IO", "Disk IO"), format: formatRate, series: [{ key: "read", label: tx("读取", "Read"), color: "#c08a4a" }, { key: "write", label: tx("写入", "Write"), color: "#c46a5a" }] },
     { id: "load", label: tx("负载", "Load"), format: (value) => value === undefined ? "—" : value.toFixed(2), series: [{ key: "load", label: tx("1 分钟负载", "1-min load"), color: "#b8708f" }] },
   ], [tx]);
   const activeView = views.find((item) => item.id === view) ?? views[0];
@@ -401,7 +401,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
               <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><HardDrive className="h-4 w-4 text-orange-500" />{tx("存储", "Storage")}</CardTitle><CardDescription>{tx("挂载点容量与块设备吞吐", "Mount capacity and block-device throughput")}</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
-                  <div><p className="text-xs text-muted-foreground">{tx("读取", "Read")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.read)}</p><Trend points={points} keyName="read" color="#c9944a" /></div>
+                  <div><p className="text-xs text-muted-foreground">{tx("读取", "Read")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.read)}</p><Trend points={points} keyName="read" color="#c08a4a" /></div>
                   <div><p className="text-xs text-muted-foreground">{tx("写入", "Write")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.write)}</p><Trend points={points} keyName="write" color="#c46a5a" /></div>
                 </div>
                 <div className="space-y-3">
@@ -430,8 +430,8 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
               <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Network className="h-4 w-4 text-emerald-500" />{tx("网络", "Network")}</CardTitle><CardDescription>{tx("速率由相邻两次采样计算", "Rates are computed from consecutive samples")}</CardDescription></CardHeader>
               <CardContent className="space-y-4">
                 <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/40 p-3">
-                  <div><p className="text-xs text-muted-foreground">{tx("接收", "In")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.rx)}</p><Trend points={points} keyName="rx" color="#6a9f5b" /></div>
-                  <div><p className="text-xs text-muted-foreground">{tx("发送", "Out")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.tx)}</p><Trend points={points} keyName="tx" color="#4a9bab" /></div>
+                  <div><p className="text-xs text-muted-foreground">{tx("接收", "In")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.rx)}</p><Trend points={points} keyName="rx" color="#8a9a5b" /></div>
+                  <div><p className="text-xs text-muted-foreground">{tx("发送", "Out")}</p><p className="text-lg font-semibold tabular-nums">{formatRate(latest?.tx)}</p><Trend points={points} keyName="tx" color="#7a9a8a" /></div>
                 </div>
                 <Row label={tx("TCP 连接", "TCP connections")} value={String(sample.tcpConnections ?? "—")} />
                 <div className="space-y-2">
