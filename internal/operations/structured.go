@@ -280,3 +280,9 @@ func structuredOperation(area, action, output string) (processes []protocol.Proc
 	}
 	return processes, ports
 }
+
+// StructuredOperation parses process or port tables only for operations that
+// list them, so unrelated output (a crontab, a log) is never misread as ports.
+func StructuredOperation(area, action, output string) ([]protocol.ProcessEntry, []protocol.PortEntry) {
+	return structuredOperation(area, action, output)
+}

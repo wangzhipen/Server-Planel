@@ -42,6 +42,8 @@ func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) p
 	if len(args) == 0 {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
+	// Tarball and hosting-panel installs keep their clients off PATH.
+	args[0] = databaseservice.LocateClient(args[0])
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
 		return runDatabaseBackup(ctx, request, args)
 	}
@@ -262,7 +264,7 @@ func fileSHA256Context(ctx context.Context, path string) (string, error) {
 type limitedDatabaseBuffer struct{ bytes.Buffer }
 
 func databasePasswordEnvironment(args []string, password string) string {
-	if len(args) > 0 && (args[0] == "psql" || args[0] == "pg_dump") {
+	if len(args) > 0 && (filepath.Base(args[0]) == "psql" || filepath.Base(args[0]) == "pg_dump") {
 		return "PGPASSWORD=" + password
 	}
 	return "MYSQL_PWD=" + password

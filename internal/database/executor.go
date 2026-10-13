@@ -136,14 +136,22 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	if err := ValidateRequest(request, []string{"/opt/server-panel/acceptance/v7", "/var/lib/server-panel/data/backups"}); err != nil {
 		return "", err
 	}
-	client := "mariadb"
-	dump := "mariadb-dump"
+	clientName, dumpName := "mariadb", "mariadb-dump"
 	if NormalizeEngine(request.Engine) == "mysql" {
-		client, dump = "mysql", "mysqldump"
+		clientName, dumpName = "mysql", "mysqldump"
 	}
 	if NormalizeEngine(request.Engine) == "postgresql" {
 		return postgresCommandFor(request)
 	}
+	command, err := mysqlCommandFor(request, `"$DBC"`, `"$DBD"`)
+	if err != nil {
+		return "", err
+	}
+	// Tarball and hosting-panel installs keep their clients off PATH.
+	return locateClientShell("DBC", clientName) + "; " + locateClientShell("DBD", dumpName) + "; " + command, nil
+}
+
+func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (string, error) {
 	baseArgs := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername)
 	args := baseArgs + " --batch --raw --skip-column-names"
 	action := strings.ToLower(strings.TrimSpace(request.Action))
@@ -182,8 +190,9 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 }
 
 func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
-	client := "psql --no-password --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
-	dump := "pg_dump --no-password --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
+	client := `"$DBC" --no-password --host=127.0.0.1 --port=` + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
+	dump := `"$DBD" --no-password --host=127.0.0.1 --port=` + fmt.Sprintf("%d", request.Port) + " --username=" + shellQuote(request.AdminUsername)
+	locate := locateClientShell("DBC", "psql") + "; " + locateClientShell("DBD", "pg_dump") + "; "
 	database := request.Database
 	if database == "" {
 		database = "postgres"
@@ -192,15 +201,15 @@ func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	switch action {
 	case "status":
-		return base + " --tuples-only --no-align --command=" + shellQuote("SELECT version()"), nil
+		return locate + base + " --tuples-only --no-align --command=" + shellQuote("SELECT version()"), nil
 	case "size":
-		return base + " --tuples-only --no-align --command=" + shellQuote("SELECT COALESCE(pg_database_size(current_database()),0)"), nil
+		return locate + base + " --tuples-only --no-align --command=" + shellQuote("SELECT COALESCE(pg_database_size(current_database()),0)"), nil
 	case "list_databases":
-		return client + " --dbname=" + shellQuote("postgres") + " --tuples-only --no-align --command=" + shellQuote("SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname"), nil
+		return locate + client + " --dbname=" + shellQuote("postgres") + " --tuples-only --no-align --command=" + shellQuote("SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname"), nil
 	case "backup":
-		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database) + " && sha256sum " + shellQuote(request.BackupPath), nil
+		return locate + "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
+		return locate + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

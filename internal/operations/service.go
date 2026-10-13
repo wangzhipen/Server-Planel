@@ -522,16 +522,19 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 		case "status":
 			// One "service <unit> <state>" row per known unit and one
 			// "version <engine> <text>" row per installed client.
-			command = "for service in mysqld mysql mariadb postgresql redis redis-server; do printf 'service %s %s\\n' \"$service\" \"$(systemctl is-active \"$service\" 2>/dev/null || true)\"; done; " +
-				"v=$(mysql --version 2>/dev/null) && printf 'version mysql %s\\n' \"$v\"; v=$(psql --version 2>/dev/null) && printf 'version postgresql %s\\n' \"$v\"; v=$(redis-server --version 2>/dev/null) && printf 'version redis %s\\n' \"$v\"; true"
+			// Tarball and hosting-panel (BaoTa) installs keep their binaries off
+			// PATH, and the server version comes from the running mysqld, not
+			// the client ("mysql Ver 15.1" is a client protocol number).
+			command = databaseSearchPath + "for service in mysqld mysql mariadb postgresql redis redis-server; do printf 'service %s %s\\n' \"$service\" \"$(systemctl is-active \"$service\" 2>/dev/null || true)\"; done; " +
+				"v=$( { b=$(readlink -f /proc/$(pgrep -xo 'mysqld|mariadbd')/exe 2>/dev/null) && [ -x \"$b\" ] && \"$b\" --version; } 2>/dev/null || mysqld --version 2>/dev/null || mariadbd --version 2>/dev/null || mysql --version 2>/dev/null) && printf 'version mysql %s\\n' \"$v\"; v=$(psql --version 2>/dev/null) && printf 'version postgresql %s\\n' \"$v\"; v=$(redis-server --version 2>/dev/null) && printf 'version redis %s\\n' \"$v\"; true"
 		case "redis_status":
 			// Read-only, unauthenticated probes only. Redis instances that require
 			// authentication report their availability without exposing a secret.
-			command = "printf '%s\\n' '[redis-service]' ; (systemctl is-active redis-server 2>/dev/null || true); printf '%s\\n' '[redis-version]' ; (redis-server --version 2>/dev/null || true); printf '%s\\n' '[redis-info]' ; (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO server 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO memory 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO clients 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO persistence 2>/dev/null || true)"
+			command = databaseSearchPath + "printf '%s\\n' '[redis-service]' ; (systemctl is-active redis-server 2>/dev/null || true); printf '%s\\n' '[redis-version]' ; (redis-server --version 2>/dev/null || true); printf '%s\\n' '[redis-info]' ; (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO server 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO memory 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO clients 2>/dev/null || true); (redis-cli -h 127.0.0.1 -p 6379 --no-auth-warning INFO persistence 2>/dev/null || true)"
 		case "postgres_status":
 			// Do not attempt a password-bearing connection in the generic
 			// operations surface; this is an installation/readiness probe.
-			command = "printf '%s\\n' '[postgres-service]' ; (systemctl is-active postgresql 2>/dev/null || true); printf '%s\\n' '[postgres-version]' ; (psql --version 2>/dev/null || true); printf '%s\\n' '[postgres-readiness]' ; (pg_isready -h 127.0.0.1 -p 5432 2>/dev/null || true)"
+			command = databaseSearchPath + "printf '%s\\n' '[postgres-service]' ; (systemctl is-active postgresql 2>/dev/null || true); printf '%s\\n' '[postgres-version]' ; (psql --version 2>/dev/null || true); printf '%s\\n' '[postgres-readiness]' ; (pg_isready -h 127.0.0.1 -p 5432 2>/dev/null || true)"
 		default:
 			return "", ErrInvalidRequest
 		}
@@ -754,3 +757,7 @@ func windowsCommand(request protocol.OperationRequest) (string, error) {
 
 func shellQuote(value string) string      { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
 func powershellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", "''") + "'" }
+
+// databaseSearchPath appends the usual off-PATH database install directories
+// (upstream tarballs, BaoTa, panel-installed packages) to PATH.
+const databaseSearchPath = `for d in /usr/local/mysql/bin /usr/local/mysql-*/bin /usr/local/mariadb/bin /www/server/mysql/bin /opt/server-panel/software/mysql*/bin /opt/server-panel/software/mariadb*/bin /usr/local/pgsql/bin /www/server/pgsql/bin /usr/pgsql-*/bin /www/server/redis/src; do [ -d "$d" ] && PATH="$PATH:$d"; done; export PATH; `

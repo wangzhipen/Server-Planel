@@ -1470,6 +1470,8 @@ export function ProductCronPage({
   const [pending, setPending] = useState<
     "create" | "update" | "run" | "delete" | "enable" | "disable" | null
   >(null);
+  // The list card shows parsed task rows after "list" and raw text after "logs".
+  const [view, setView] = useState<"list" | "logs">("list");
   const scheduleValid = cronExpressionValid(schedule);
   return (
     <Shell
@@ -1496,10 +1498,25 @@ export function ProductCronPage({
           });
           if (ok) toast(t("core.operationSuccess"));
           setPending(null);
+          // "Run now" keeps its command output on screen; every other change
+          // shows the refreshed list instead of a stale one.
+          if (action === "run") {
+            setView("logs");
+            return;
+          }
+          setView("list");
+          await state.run("list", { scope });
         }
         function request(action: typeof pending) {
           if (action) setPending(action);
         }
+        function pick(entry: CronEntry, action?: typeof pending) {
+          setName(entry.name);
+          setSchedule(entry.schedule);
+          setCommand(entry.command);
+          if (action) setPending(action);
+        }
+        const entries = view === "list" ? parseCronList(state.output) : null;
         function onSubmit(event: FormEvent) {
           event.preventDefault();
           request("create");
@@ -1619,14 +1636,14 @@ export function ProductCronPage({
                   <div className="flex gap-2">
                     <Button
                       variant="outline"
-                      onClick={() => void state.run("list")}
+                      onClick={() => { setView("list"); void state.run("list", { scope }); }}
                       disabled={!state.ready || state.busy}
                     >
                       {t("core.refreshData")}
                     </Button>
                     <Button
                       variant="outline"
-                      onClick={() => void state.run("logs")}
+                      onClick={() => { setView("logs"); void state.run("logs"); }}
                       disabled={!state.ready || state.busy}
                     >
                       {t("core.serviceLogs")}
@@ -1639,6 +1656,38 @@ export function ProductCronPage({
                   <p className="text-sm text-red-600">
                     {errorMessage(state.error, t)}
                   </p>
+                ) : entries && (entries.tasks.length || entries.other.length) ? (
+                  <div className="space-y-3">
+                    {entries.tasks.length > 0 && (
+                      <ul className="divide-y divide-border/70 rounded-xl border border-border/70">
+                        {entries.tasks.map((entry) => (
+                          <li key={entry.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate text-sm font-medium">{entry.name}</span>
+                                <Badge variant={entry.enabled ? "success" : "secondary"}>{entry.enabled ? localize("启用", "Enabled") : localize("已停用", "Disabled")}</Badge>
+                              </div>
+                              <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={entry.command}>
+                                <span className="text-foreground/80">{entry.schedule}</span> · {cronSummary(entry.schedule, language)} · {entry.command}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap gap-1.5">
+                              <Button size="sm" variant="ghost" onClick={() => pick(entry)} disabled={state.busy}>{localize("编辑", "Edit")}</Button>
+                              <Button size="sm" variant="outline" onClick={() => pick(entry, entry.enabled ? "disable" : "enable")} disabled={!state.ready || state.busy}>{entry.enabled ? t("core.disable") : t("core.enable")}</Button>
+                              <Button size="sm" variant="outline" onClick={() => pick(entry, "run")} disabled={!state.ready || state.busy}>{t("core.runNow")}</Button>
+                              <Button size="sm" variant="ghost" className="text-destructive" onClick={() => pick(entry, "delete")} disabled={!state.ready || state.busy} aria-label={t("core.delete")}><Trash2 className="h-4 w-4" /></Button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {entries.other.length > 0 && (
+                      <div>
+                        <p className="mb-1 text-xs text-muted-foreground">{localize("其他计划任务（非面板创建，只读）", "Other cron entries (not created by the panel, read-only)")}</p>
+                        <Output value={entries.other.join("\n")} busy={false} placeholder="" />
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <Output
                     value={state.output}
@@ -1683,6 +1732,26 @@ export function ProductCronPage({
       }}
     </Shell>
   );
+}
+
+export type CronEntry = { name: string; schedule: string; command: string; enabled: boolean };
+
+/** Splits `crontab -l` output into panel-managed tasks (tagged
+ * "# panel:<name>", optionally disabled) and every other line. */
+export function parseCronList(output: string) {
+  const tasks: CronEntry[] = [];
+  const other: string[] = [];
+  for (const raw of output.split("\n")) {
+    const line = raw.trimEnd();
+    if (!line.trim()) continue;
+    const match = /^(#\s)?(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.*?)\s+# panel:([A-Za-z0-9_.@:-]+)( disabled)?$/.exec(line);
+    if (match) {
+      tasks.push({ name: match[4], schedule: match[2], command: match[3].replace(/\\%/g, "%"), enabled: !match[1] && !match[5] });
+    } else {
+      other.push(line);
+    }
+  }
+  return { tasks, other };
 }
 
 export function cronExpressionValid(value: string) {

@@ -119,8 +119,7 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err = cmd.Run()
 	response := protocol.OperationResponse{Success: err == nil, Area: request.Area, Action: request.Action, Output: output.String()}
-	response.Processes = hostoperations.ParseProcessOutput(output.String())
-	response.Ports = hostoperations.ParsePortOutput(output.String())
+	response.Processes, response.Ports = hostoperations.StructuredOperation(request.Area, request.Action, output.String())
 	if err != nil {
 		if ctx.Err() != nil {
 			response.Error = "operation timed out"

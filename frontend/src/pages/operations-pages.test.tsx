@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cronExpressionValid,
   operationResponseSucceeded,
+  parseCronList,
   parseProcesses,
   parseWebsiteSslStatus,
 } from "@/pages/operations-pages";
@@ -74,5 +75,22 @@ describe("React core operation adapters", () => {
         state: "missing",
       },
     );
+  });
+});
+
+describe("parseCronList", () => {
+  it("separates panel tasks, disabled tasks and foreign lines", () => {
+    const { tasks, other } = parseCronList(
+      [
+        "*/5 * * * * date >> /tmp/a.log 2>&1 # panel:acc-job",
+        "# 0 2 * * * tar czf /b/$(date +\%F).tgz /var/www # panel:nightly disabled",
+        "0 3 * * * /usr/bin/certbot renew",
+      ].join("\n"),
+    );
+    expect(tasks).toEqual([
+      { name: "acc-job", schedule: "*/5 * * * *", command: "date >> /tmp/a.log 2>&1", enabled: true },
+      { name: "nightly", schedule: "0 2 * * *", command: "tar czf /b/$(date +%F).tgz /var/www", enabled: false },
+    ]);
+    expect(other).toEqual(["0 3 * * * /usr/bin/certbot renew"]);
   });
 });

@@ -7,15 +7,20 @@ Wants=network-online.target
 Type=simple
 User=root
 Group=panel-software-broker
-UMask=0007
+UMask=0022
 RuntimeDirectory=server-panel-software-broker
 RuntimeDirectoryMode=0750
 ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent software-broker --agent-user=server-panel-v8-agent
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
-PrivateTmp=true
-ProtectHome=true
+# The broker runs administrator-confirmed host work (task "run now", file
+# writes, software installs) and can already open a host root shell, so a
+# private /tmp or hidden /home only made that work behave differently from
+# the same command run from cron or the terminal. Files it creates use the
+# conventional 0022 umask so web servers and other users can read them.
+PrivateTmp=false
+ProtectHome=false
 
 [Install]
 WantedBy=multi-user.target

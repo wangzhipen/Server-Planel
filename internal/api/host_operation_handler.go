@@ -62,6 +62,9 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 		"area":    result.Area,
 		"action":  result.Action,
 		"result": gin.H{
+			// The executor finished without error. Callers such as process
+			// termination require an explicit terminal state, not just HTTP 200.
+			"status":    "completed",
 			"output":    result.Output,
 			"source":    result.Source,
 			"processes": result.Processes,

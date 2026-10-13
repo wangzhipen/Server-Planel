@@ -136,8 +136,7 @@ func (softwareBrokerExecutor) ExecuteOperation(ctx context.Context, request prot
 	err = cmd.Run()
 	response.Output = output.value.String()
 	response.Success = err == nil
-	response.Processes = hostoperations.ParseProcessOutput(response.Output)
-	response.Ports = hostoperations.ParsePortOutput(response.Output)
+	response.Processes, response.Ports = hostoperations.StructuredOperation(request.Area, request.Action, response.Output)
 	if err != nil {
 		response.Error = "operation failed"
 		if ctx.Err() != nil {
