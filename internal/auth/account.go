@@ -94,7 +94,7 @@ type accountStore interface {
 	createSessionWithMeta(ctx context.Context, session Session, clientIP, userAgent string) error
 	listSessions(ctx context.Context, userID string) ([]sessionRow, error)
 	deleteSessions(ctx context.Context, userID string, tokenHashes []string, all bool, keep string) (int, error)
-	touchSession(ctx context.Context, tokenHash string, at time.Time) error
+	touchSession(ctx context.Context, tokenHash string, at, expiresAt time.Time) error
 	unlock(ctx context.Context, id string) error
 	loginHistory(ctx context.Context, id, username string, limit int) ([]LoginEvent, error)
 	userGroups(ctx context.Context, id string) ([]string, error)
@@ -384,7 +384,9 @@ func (s *Service) touch(ctx context.Context, token string) {
 	}
 	s.touched[key] = now
 	s.touchMu.Unlock()
-	_ = accounts.touchSession(ctx, key, now)
+	// The session timeout is an idle timeout: activity pushes the expiry out,
+	// so a working user is not signed out mid-task at a fixed wall-clock time.
+	_ = accounts.touchSession(ctx, key, now, now.Add(s.Policy(ctx).SessionTTL(s.ttl)))
 }
 
 // Profile returns the caller's own account view.

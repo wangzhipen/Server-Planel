@@ -180,8 +180,8 @@ func (s *postgresStore) deleteSessions(ctx context.Context, userID string, token
 	return int(n), nil
 }
 
-func (s *postgresStore) touchSession(ctx context.Context, tokenHash string, at time.Time) error {
-	_, err := s.database.ExecContext(ctx, `UPDATE sessions SET last_seen_at=$1 WHERE token_hash=$2`, at.UTC(), tokenHash)
+func (s *postgresStore) touchSession(ctx context.Context, tokenHash string, at, expiresAt time.Time) error {
+	_, err := s.database.ExecContext(ctx, `UPDATE sessions SET last_seen_at=$1, expires_at=GREATEST(expires_at,$3) WHERE token_hash=$2 AND expires_at>$1`, at.UTC(), tokenHash, expiresAt.UTC())
 	return err
 }
 

@@ -126,6 +126,9 @@ func generatedClient(hash string) string {
     return response.json();
   }
   async function requestError(response, prefix) {
+    // A 401 means the sign-in session ended; let the app send the user to
+    // the sign-in page instead of leaving every module half-broken.
+    if (response.status === 401 && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("server-panel:session-expired"));
     var detail = "";
     try {
       var payload = await response.clone().json();

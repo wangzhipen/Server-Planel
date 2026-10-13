@@ -299,6 +299,18 @@ function AppContent() {
   }, []);
   const { t } = useI18n();
   useRuntimeEvents();
+  // Any 401 means the sign-in session ended: go to sign-in once instead of
+  // leaving modules erroring one by one.
+  useEffect(() => {
+    let leaving = false;
+    const expired = () => {
+      if (leaving) return;
+      leaving = true;
+      window.location.assign("/login");
+    };
+    window.addEventListener("server-panel:session-expired", expired);
+    return () => window.removeEventListener("server-panel:session-expired", expired);
+  }, []);
   const [pathname, setPathname] = useState(browserPath);
   const [openPaths, setOpenPaths] = useState<string[]>(() => [browserPath()]);
   const [splitPath, setSplitPath] = useState("");

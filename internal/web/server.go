@@ -2739,7 +2739,10 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) finishLogin(writer http.ResponseWriter, request *http.Request, session auth.Session) {
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: session.ExpiresAt})
+	// The server enforces the idle timeout and extends active sessions, so the
+	// cookie only needs the policy's longest lifetime (30 days); tying it to
+	// the first expiry made browsers drop sessions that were still in use.
+	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: time.Now().Add(30 * 24 * time.Hour)})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 
