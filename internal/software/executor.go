@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
@@ -267,10 +268,20 @@ func validateInventoryResponse(payload []byte, softwareID string) (protocol.Soft
 type RouterExecutor struct {
 	Direct *DirectExecutor
 	Agent  *AgentExecutor
+	// Agents supplies the identity each Agent reports on connect, so an Agent
+	// host resolves its platform without the operator typing an OS string.
+	Agents interface {
+		ByHost(context.Context, string) (agent.Record, error)
+	}
 }
 
 func (e *RouterExecutor) ResolvePlatform(ctx context.Context, user hosts.User, host hosts.Host) (Platform, error) {
 	if strings.EqualFold(host.ConnectionMode, "agent") {
+		if e != nil && e.Agents != nil {
+			if record, err := e.Agents.ByHost(ctx, host.ID); err == nil && strings.TrimSpace(record.Identity.OS) != "" {
+				return DetectPlatformFromFacts(host, PlatformFacts{OS: record.Identity.OS, OSVersion: record.Identity.OSVersion, Architecture: record.Identity.Architecture, Kernel: record.Identity.Kernel}, "agent"), nil
+			}
+		}
 		return DetectPlatform(host), nil
 	}
 	if e == nil || e.Direct == nil {

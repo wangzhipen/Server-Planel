@@ -365,3 +365,10 @@ kbd {
     animation: none !important;
   }
 }
+
+/* Inside a host the module tabs already name the page, so module pages drop
+   their own big title and its description line. */
+.host-module p.text-2xl.tracking-tight,
+.host-module p.text-2xl.tracking-tight + p {
+  display: none;
+}

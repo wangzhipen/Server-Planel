@@ -624,7 +624,9 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 				prepareRoot += "home=$(getent passwd \"$(id -u)\" | cut -d: -f6); case \"$root\" in \"$home/www/\"*) ;; *) echo 'website root is outside the authenticated home' >&2; exit 1 ;; esac; mkdir -p -- \"$root\"; test -d \"$root\"; worker=$(ps -C nginx -o user= | awk '$1 != \"root\" {print $1; exit}'); case \"$worker\" in www-data|nginx) ;; *) echo 'website worker identity unavailable' >&2; exit 1 ;; esac; command -v setfacl >/dev/null || { echo 'install POSIX ACL through Software before using a home website' >&2; exit 1; }; getfacl -p -- \"$home\" > \"$aclBackup\"; if ! getfacl -cp -- \"$home\" | grep -q \"^user:$worker:\"; then setfacl -n -m \"u:$worker:--x\" -- \"$home\"; aclChanged=1; aclAfter=$(getfacl -p -- \"$home\"); fi; sudo -n -u \"$worker\" test -x \"$root\" || { echo 'website worker traversal denied by existing permissions' >&2; exit 1; }; "
 			} else {
 				page := "<!doctype html><meta charset=utf-8><title>" + domain + "</title><h1>" + domain + "</h1><p>Site created by Server Panel.</p>\n"
-				prepareRoot += "sudo -n mkdir -p -- \"$root\"; if ! sudo -n test -e \"$root/index.html\"; then printf '%s' " + shellQuote(page) + " | sudo -n tee -- \"$root/index.html\" >/dev/null; fi; "
+				// umask 022 and root:root: the broker's own umask and group would
+				// otherwise leave the new root unreadable to the nginx workers.
+				prepareRoot += "umask 022; if ! sudo -n test -d \"$root\"; then sudo -n mkdir -p -- \"$root\" && sudo -n chown root:root -- \"$root\"; fi; if ! sudo -n test -e \"$root/index.html\"; then printf '%s' " + shellQuote(page) + " | sudo -n tee -- \"$root/index.html\" >/dev/null && sudo -n chown root:root -- \"$root/index.html\"; fi; "
 			}
 		}
 		tmp := "/tmp/server-panel-" + slug + ".XXXXXX.conf"

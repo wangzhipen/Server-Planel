@@ -165,6 +165,30 @@ function useSoftwareHost(preferredHostId?: string) {
   };
 }
 
+
+function compatibilityLabel(status: string) {
+  const names: Record<string, [string, string]> = {
+    INSTALLABLE: ["当前系统可安装", "Installable here"],
+    BLOCKED: ["暂不可安装", "Blocked"],
+    UNSUPPORTED: ["当前系统不支持", "Not supported here"],
+  };
+  const name = names[status];
+  return name ? localize(name[0], name[1]) : status;
+}
+
+// "CentOS 7 · amd64 · yum" instead of the raw platform record.
+function platformSummary(value: unknown) {
+  if (!value || typeof value !== "object") return "";
+  const platform = value as Record<string, unknown>;
+  const known = (key: string) => {
+    const text = String(platform[key] ?? "").trim();
+    return text && text !== "unknown" ? text : "";
+  };
+  const system = [known("distribution"), known("distributionVersion")].filter(Boolean).join(" ");
+  const parts = [system, known("architecture"), known("packageManager")].filter(Boolean);
+  return parts.length ? localize("目标系统：{platform}", "Target: {platform}", { platform: parts.join(" · ") }) : localize("未识别到主机系统信息", "Host platform not detected");
+}
+
 export function SoftwareManagementPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
@@ -462,7 +486,7 @@ export function SoftwareManagementPage({
               {compatibilityStatus && (
                 <p className="mt-2 text-xs">
                   <Badge variant={compatibilityStatus === "INSTALLABLE" ? "success" : compatibilityStatus === "BLOCKED" ? "warning" : "danger"}>
-                    {compatibilityStatus}
+                    {compatibilityLabel(compatibilityStatus)}
                   </Badge>
                 </p>
               )}
@@ -472,7 +496,7 @@ export function SoftwareManagementPage({
               </p>
               {compatibility.data && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {display(compatibilityRecord.platform ? JSON.stringify(compatibilityRecord.platform) : "")}
+                  {platformSummary(compatibilityRecord.platform)}
                   {compatibilityRecord.recommended ? localize(" · 推荐 {version}", " · recommended {version}", { version: display(compatibilityRecord.recommended) }) : ""}
                 </p>
               )}

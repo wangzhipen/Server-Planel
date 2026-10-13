@@ -1976,40 +1976,30 @@ export function ProductWebsitePage({
                 ) : state.busy && !listed.sites.length ? (
                   <Busy />
                 ) : sites.length ? (
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>{tx("域名", "Domain")}</TableHead>
-                        <TableHead>{tx("状态", "State")}</TableHead>
-                        <TableHead>{tx("端口", "Port")}</TableHead>
-                        <TableHead>{tx("类型", "Type")}</TableHead>
-                        <TableHead>{tx("根目录 / 代理目标", "Root / proxy target")}</TableHead>
-                        <TableHead className="text-right">{tx("操作", "Actions")}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {sites.map((site) => (
-                        <TableRow key={site.file}>
-                          <TableCell className="font-medium">{site.domain}</TableCell>
-                          <TableCell><span className="inline-flex items-center gap-1.5 text-[13px]"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span></TableCell>
-                          <TableCell className="font-mono text-[13px]">{site.port}</TableCell>
-                          <TableCell className="text-[13px]">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</TableCell>
-                          <TableCell className="max-w-[280px] truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy || site.root || "—"}</TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap justify-end gap-1">
-                              <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
-                              {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
-                              <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
-                              <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
-                              <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
-                              <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
-                              <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                  <ul className="divide-y rounded-xl border">
+                    {sites.map((site) => (
+                      <li key={site.file} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
+                        <div className="min-w-0 flex-1 basis-56">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="truncate font-medium">{site.domain}</span>
+                            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>
+                            <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</Badge>
+                            <span className="num text-xs text-muted-foreground">:{site.port}</span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</p>
+                        </div>
+                        <div className="flex flex-wrap justify-end gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
+                          {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
+                          <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
+                          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 ) : (
                   <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <p>{listed.sites.length ? tx("没有匹配的网站", "No matching sites") : tx("还没有网站", "No sites yet")}</p>
@@ -2055,7 +2045,7 @@ export function ProductWebsitePage({
                         </label>
                       )}
                       <label className="block space-y-1.5 text-sm">
-                        <span className="text-muted-foreground">{tx("监听端口", "Listen port")}</span>
+                        <span className="block text-muted-foreground">{tx("监听端口", "Listen port")}</span>
                         <input type="number" min={1} max={65535} value={draft.port} onChange={(event) => update({ port: event.target.value })} className="h-10 w-32 rounded-lg border bg-background px-3 text-sm" />
                       </label>
                       {draft.domain && error && <p className="text-xs text-destructive">{error}</p>}

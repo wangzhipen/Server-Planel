@@ -4,7 +4,6 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
-  Server,
   ShieldCheck,
   Square,
   Play,
@@ -20,9 +19,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import {
   Dialog,
@@ -32,14 +28,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Drawer, DrawerClose, DrawerContent } from "@/components/ui/drawer";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useI18n, localize } from "@/i18n";
@@ -62,14 +50,16 @@ function requireSuccess<T extends { success?: boolean }>(
   return response;
 }
 
-function serviceActionAllowed(
-  service: { canReload: boolean; canEnable: boolean; canDisable: boolean } | undefined,
-  action: string,
-) {
-  if (!service) return false;
-  if (action === "reload") return service.canReload;
-  if (action === "enable") return service.canEnable;
-  return action === "disable" && service.canDisable;
+function isRunning(status?: string) {
+  return status === "active" || status === "running" || status === "reloading";
+}
+
+function isFailed(status?: string) {
+  return status === "failed" || status === "dead";
+}
+
+function serviceRank(status?: string) {
+  return isFailed(status) ? 0 : isRunning(status) ? 1 : 2;
 }
 
 export function ServicesPage({
@@ -221,7 +211,8 @@ export function ServicesPage({
     service: string;
     action: V8ServiceActionRequest["action"] | "reload" | "enable" | "disable";
   } | null>(null);
-  const [advancedService, setAdvancedService] = useState("");
+  const [serviceQuery, setServiceQuery] = useState("");
+  const [serviceFilter, setServiceFilter] = useState<"all" | "running" | "stopped" | "failed">("all");
   const [acting, setActing] = useState(false);
 
   async function confirmAction() {
@@ -250,111 +241,76 @@ export function ServicesPage({
     }
   }
 
+  const serviceList = services.data?.services || [];
+  const runningCount = serviceList.filter((service) => isRunning(service.status)).length;
+  const failedCount = serviceList.filter((service) => isFailed(service.status)).length;
+  const visibleServices = useMemo(() => {
+    const query = serviceQuery.trim().toLowerCase();
+    return (services.data?.services || [])
+      .filter((service) => !query || service.name.toLowerCase().includes(query))
+      .filter((service) => serviceFilter === "all" || (serviceFilter === "running" ? isRunning(service.status) : serviceFilter === "failed" ? isFailed(service.status) : !isRunning(service.status) && !isFailed(service.status)))
+      // Failed first, then running, then the rest; alphabetical inside each group.
+      .sort((left, right) => serviceRank(left.status) - serviceRank(right.status) || left.name.localeCompare(right.name));
+  }, [services.data, serviceQuery, serviceFilter]);
+  const busy = !effectiveHostReady || acting;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("services.title")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("services.description")}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          {!locked && (
-            <select
-              aria-label={t("common.selectHost")}
-              value={activeHostId}
-              onChange={(event) => setSelectedHostId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="">{t("common.selectHost")}</option>
-              {hosts.data?.hosts.map((host) => (
-                <option key={host.id} value={host.id}>
-                  {host.name || host.address}
-                </option>
-              ))}
-            </select>
-          )}
-          <Button
-            variant="outline"
-            onClick={services.reload}
-            disabled={!effectiveHostReady}
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t("common.refresh")}
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-4">
+      {!locked && (
+        <select
+          aria-label={t("common.selectHost")}
+          value={activeHostId}
+          onChange={(event) => setSelectedHostId(event.target.value)}
+          className="h-9 rounded-lg border bg-background px-3 text-sm"
+        >
+          <option value="">{t("common.selectHost")}</option>
+          {hosts.data?.hosts.map((host) => (
+            <option key={host.id} value={host.id}>
+              {host.name || host.address}
+            </option>
+          ))}
+        </select>
+      )}
       {!effectiveHostReady && (
         <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />
       )}
       <Card>
-        <CardHeader>
-          <CardTitle>{t("services.advancedTitle")}</CardTitle>
-          <CardDescription>
-            {t("services.advancedDescription")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <select
-            aria-label={t("services.selectService")}
-            value={advancedService}
-            onChange={(event) => setAdvancedService(event.target.value)}
-            className="h-10 rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="">{t("services.selectService")}</option>
-            {services.data?.services.map((service) => (
-              <option key={service.name} value={service.name}>
-                {service.name}
-              </option>
-            ))}
-          </select>
-          {["reload", "enable", "disable"].map((action) => (
-            <Button
-              key={action}
-              size="sm"
-              variant="outline"
-              disabled={
-                !effectiveHostReady ||
-                !advancedService ||
-                acting ||
-                !serviceActionAllowed(
-                  services.data?.services.find((service) => service.name === advancedService),
-                  action,
-                )
-              }
-              onClick={() =>
-                setPending({
-                  service: advancedService,
-                  action: action as "reload" | "enable" | "disable",
-                })
-              }
-            >
-              {actionLabel(action, t)}
-            </Button>
-          ))}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("services.directory")}</CardTitle>
-              <CardDescription>
-                {t("services.capabilityCount", {
-                  count: services.data?.services.length ?? 0,
-                })}
-              </CardDescription>
+        <CardContent className="space-y-3 pt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-40 flex-1 sm:max-w-xs">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <input
+                aria-label={localize("搜索服务", "Search services")}
+                value={serviceQuery}
+                onChange={(event) => setServiceQuery(event.target.value)}
+                placeholder={localize("搜索服务名", "Search by name")}
+                className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
+              />
             </div>
-            <Badge variant="outline">
-              <ShieldCheck className="mr-1 h-3.5 w-3.5" />
-              {t("common.permission")} + {t("common.audit")}
-            </Badge>
+            <div className="flex rounded-lg border p-0.5 text-xs" role="tablist" aria-label={localize("按状态筛选", "Filter by state")}>
+              {([
+                ["all", localize("全部", "All"), serviceList.length],
+                ["running", localize("运行中", "Running"), runningCount],
+                ["stopped", localize("未运行", "Stopped"), serviceList.length - runningCount - failedCount],
+                ["failed", localize("失败", "Failed"), failedCount],
+              ] as const).map(([value, label, count]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={serviceFilter === value}
+                  onClick={() => setServiceFilter(value)}
+                  className={`rounded-md px-2.5 py-1 ${serviceFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  {label} <span className="num">{count}</span>
+                </button>
+              ))}
+            </div>
+            <Button className="ml-auto" size="sm" variant="outline" onClick={services.reload} disabled={!effectiveHostReady}>
+              <RefreshCw className="h-4 w-4" />
+              {t("common.refresh")}
+            </Button>
           </div>
-        </CardHeader>
-        <CardContent>
           {services.loading ? (
             <div className="flex justify-center py-12">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -371,97 +327,63 @@ export function ServicesPage({
                 {t("common.retry")}
               </Button>
             </div>
+          ) : !visibleServices.length ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">{localize("没有匹配的服务", "No matching services")}</p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("common.service")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("common.permission")}</TableHead>
-                  <TableHead className="text-right">
-                    {t("common.operation")}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {services.data?.services.map((service) => {
-                  const name = service.name;
-                  const serviceStatus = service.status || "unknown";
-                  return (
-                    <TableRow key={name}>
-                      <TableCell className="font-medium">{name}</TableCell>
-                      <TableCell>
-                        <Badge variant={statusVariant(serviceStatus)}>
-                          {statusLabel(serviceStatus, t)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {service.canViewLogs
-                          ? t("common.readLog")
-                          : t("common.noLogPermission")}
-                        {service.canRestart
-                          ? " · " + t("common.canChange")
-                          : service.managementPolicy === "protected"
-                            ? localize(" · 受保护（保障主机连通，禁止操作）", " · protected (keeps the host reachable; actions blocked)")
-                            : service.managementPolicy === "view-only"
-                              ? localize(" · 仅查看（可通过 PANEL_V8_MANAGED_SERVICES 开放）", " · view only (allow via PANEL_V8_MANAGED_SERVICES)")
-                              : " · " + t("common.readOnlyPermission")}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex justify-end gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={
-                              !effectiveHostReady || !service.canViewLogs
-                            }
-                            onClick={() => setLogsService(name)}
-                          >
-                            <FileText className="h-4 w-4" />
-                            {t("common.logs")}
+            <ul className="divide-y rounded-xl border">
+              {visibleServices.map((service) => {
+                const name = service.name;
+                const serviceStatus = service.status || "unknown";
+                const running = isRunning(serviceStatus);
+                const isProtected = service.managementPolicy === "protected";
+                return (
+                  <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
+                    <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                      <span className="truncate font-mono text-sm" title={name}>{name}</span>
+                      <Badge variant={statusVariant(serviceStatus)}>{statusLabel(serviceStatus, t)}</Badge>
+                      {isProtected && (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={localize("保障主机连通与面板运行的系统服务，禁止在面板中操作", "System service that keeps the host and panel reachable; actions are blocked")}>
+                          <ShieldCheck className="h-3.5 w-3.5" />{localize("受保护", "Protected")}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      {running ? (
+                        <>
+                          <Button variant="ghost" size="sm" disabled={busy || !service.canRestart} onClick={() => setPending({ service: name, action: "restart" })}>
+                            <RotateCcw className="h-4 w-4" />{t("common.restart")}
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={!effectiveHostReady || !service.canStart}
-                            onClick={() =>
-                              setPending({ service: name, action: "start" })
-                            }
-                          >
-                            <Play className="h-4 w-4" />
-                            {t("common.start")}
+                          <Button variant="ghost" size="sm" disabled={busy || !service.canStop} onClick={() => setPending({ service: name, action: "stop" })}>
+                            <Square className="h-4 w-4" />{t("common.stop")}
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={!effectiveHostReady || !service.canStop}
-                            onClick={() =>
-                              setPending({ service: name, action: "stop" })
-                            }
-                          >
-                            <Square className="h-4 w-4" />
-                            {t("common.stop")}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={
-                              !effectiveHostReady || !service.canRestart
-                            }
-                            onClick={() =>
-                              setPending({ service: name, action: "restart" })
-                            }
-                          >
-                            <RotateCcw className="h-4 w-4" />
-                            {t("common.restart")}
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
+                        </>
+                      ) : (
+                        <Button variant="ghost" size="sm" disabled={busy || !service.canStart} onClick={() => setPending({ service: name, action: "start" })}>
+                          <Play className="h-4 w-4" />{t("common.start")}
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>
+                        <FileText className="h-4 w-4" />{t("common.logs")}
+                      </Button>
+                      {(service.canReload || service.canEnable || service.canDisable) && (
+                        <select
+                          aria-label={localize("更多操作：{name}", "More actions: {name}", { name })}
+                          value=""
+                          disabled={busy}
+                          onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action }); }}
+                          className="h-8 rounded-md border bg-background px-2 text-xs text-muted-foreground"
+                        >
+                          <option value="">{localize("更多…", "More…")}</option>
+                          {running && service.canReload && <option value="reload">{localize("重新加载配置", "Reload config")}</option>}
+                          {service.canEnable && <option value="enable">{localize("开机自启", "Start on boot")}</option>}
+                          {service.canDisable && <option value="disable">{localize("取消开机自启", "Don't start on boot")}</option>}
+                        </select>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </CardContent>
       </Card>
@@ -567,12 +489,6 @@ export function ServicesPage({
           </pre>
         </DrawerContent>
       </Drawer>
-      <Card className="bg-muted/30">
-        <CardContent className="flex items-center gap-3 pt-5 text-sm text-muted-foreground">
-          <Server className="h-4 w-4 text-primary" />
-          {t("services.stateAndLogs")}
-        </CardContent>
-      </Card>
     </div>
   );
 }

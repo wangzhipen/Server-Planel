@@ -72,7 +72,8 @@ func Spawn(cols, rows int) (*os.File, *exec.Cmd, error) {
 		"LANG=" + locale, "LC_ALL=" + locale,
 	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
+	// The broker runs as root but in its own group; the shell gets root's group.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0, Credential: &syscall.Credential{Uid: 0, Gid: 0, Groups: []uint32{0}}}
 	if err = cmd.Start(); err != nil {
 		return fail(err, slave, master)
 	}

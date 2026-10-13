@@ -209,6 +209,9 @@ type softwareInventoryPackageSet struct {
 	Debian []string
 	RPM    []string
 	Alpine []string
+	// Binaries catches tarball and vendor-script installs (for example MySQL
+	// unpacked under /usr/local/mysql) that no package manager knows about.
+	Binaries []string
 }
 
 // These candidates are a closed catalog, not browser input. Different Linux
@@ -221,14 +224,14 @@ var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
 	"php":            {Debian: []string{"php", "php-fpm"}, RPM: []string{"php", "php-fpm"}, Alpine: []string{"php", "php-fpm"}},
 	"java":           {Debian: []string{"default-jre", "openjdk-21-jre", "openjdk-17-jre", "openjdk-11-jre", "openjdk-8-jre"}, RPM: []string{"java-21-openjdk", "java-17-openjdk", "java-11-openjdk", "java-1.8.0-openjdk"}, Alpine: []string{"openjdk21-jre", "openjdk17-jre", "openjdk11-jre", "openjdk8-jre"}},
 	"python":         {Debian: []string{"python3"}, RPM: []string{"python3"}, Alpine: []string{"python3"}},
-	"nodejs":         {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}},
+	"nodejs":         {Debian: []string{"nodejs"}, RPM: []string{"nodejs"}, Alpine: []string{"nodejs"}, Binaries: []string{"node"}},
 	"nginx":          {Debian: []string{"nginx"}, RPM: []string{"nginx"}, Alpine: []string{"nginx"}},
 	"tomcat":         {Debian: []string{"tomcat10", "tomcat9", "tomcat"}, RPM: []string{"tomcat"}, Alpine: []string{"tomcat"}},
-	"mysql":          {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}},
-	"mariadb":        {Debian: []string{"mariadb-server"}, RPM: []string{"mariadb-server"}, Alpine: []string{"mariadb"}},
+	"mysql":          {Debian: []string{"mysql-server", "mysql-community-server", "mariadb-server"}, RPM: []string{"mysql-community-server", "mysql-server", "mariadb-server"}, Alpine: []string{"mysql", "mariadb"}, Binaries: []string{"mysqld", "/usr/local/mysql/bin/mysqld", "/usr/sbin/mysqld"}},
+	"mariadb":        {Debian: []string{"mariadb-server"}, RPM: []string{"mariadb-server"}, Alpine: []string{"mariadb"}, Binaries: []string{"mariadbd", "/usr/local/mariadb/bin/mariadbd"}},
 	"postgresql":     {Debian: []string{"postgresql"}, RPM: []string{"postgresql-server", "postgresql"}, Alpine: []string{"postgresql"}},
 	"mongodb":        {Debian: []string{"mongodb-org", "mongodb"}, RPM: []string{"mongodb-org", "mongodb"}, Alpine: []string{"mongodb"}},
-	"redis":          {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}},
+	"redis":          {Debian: []string{"redis-server"}, RPM: []string{"redis"}, Alpine: []string{"redis"}, Binaries: []string{"redis-server", "/usr/local/redis/bin/redis-server"}},
 	"memcached":      {Debian: []string{"memcached"}, RPM: []string{"memcached"}, Alpine: []string{"memcached"}},
 	"rabbitmq":       {Debian: []string{"rabbitmq-server"}, RPM: []string{"rabbitmq-server"}, Alpine: []string{"rabbitmq-server"}},
 	"kafka":          {Debian: []string{"kafka"}, RPM: []string{"kafka"}, Alpine: []string{"kafka"}},
@@ -247,7 +250,16 @@ var softwareInventoryPackages = map[string]softwareInventoryPackageSet{
 }
 
 func softwareInventoryScript(packages softwareInventoryPackageSet) string {
-	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$pkg\" 2>/dev/null) || continue; case \"${status#?}\" in i*) version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; } ;; esac; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; printf 'absent\\t\\n'"
+	return "if command -v dpkg-query >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Debian, " ") + "; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$pkg\" 2>/dev/null) || continue; case \"${status#?}\" in i*) version=$(dpkg-query -W -f='${Version}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; } ;; esac; done; elif command -v rpm >/dev/null 2>&1; then for pkg in " + strings.Join(packages.RPM, " ") + "; do version=$(rpm -q --qf '%{VERSION}-%{RELEASE}' -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; elif command -v apk >/dev/null 2>&1; then for pkg in " + strings.Join(packages.Alpine, " ") + "; do version=$(apk info -e -v -- \"$pkg\" 2>/dev/null) && { printf 'installed\\t%s\\n' \"$version\"; exit 0; }; done; fi; " + softwareBinaryProbe(packages.Binaries) + "printf 'absent\\t\\n'"
+}
+
+// softwareBinaryProbe reports the first runnable binary and the first dotted
+// number its --version prints. Names come from the closed catalog above.
+func softwareBinaryProbe(binaries []string) string {
+	if len(binaries) == 0 {
+		return ""
+	}
+	return "for bin in " + strings.Join(binaries, " ") + "; do path=$(command -v \"$bin\" 2>/dev/null) || continue; version=$(\"$path\" --version 2>/dev/null | grep -o '[0-9][0-9]*\\.[0-9][0-9.]*' | head -n 1); printf 'installed\\t%s\\n' \"$version\"; exit 0; done; "
 }
 
 func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []string, error) {

@@ -615,6 +615,15 @@ export function HostWorkspacePage({
   useEffect(() => {
     if (!compact) setSelectedHostId(hostId, { syncUrl: false });
   }, [compact, hostId, setSelectedHostId]);
+  // Keep the selected module tab visible when the strip scrolls sideways.
+  const moduleNavRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = moduleNavRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active) return;
+    const left = active.offsetLeft;
+    if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollTo({ left: Math.max(0, left - 24) });
+  }, [current]);
   const system = record(record(capabilities).system);
   const hostSummary = [
     `${host?.address || "—"}${host?.sshPort ? `:${host.sshPort}` : ""}`,
@@ -627,11 +636,11 @@ export function HostWorkspacePage({
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
-    <div className="space-y-6" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
+    <div className="host-module space-y-4" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
       {/* The page header already names the host and its status; this bar is
           only the module switcher plus the two everyday shortcuts. */}
       <section className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1" title={hostSummary}>
-        <nav aria-label={localize("主机模块", "Host modules")} className="flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
+        <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
             return (

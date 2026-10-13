@@ -456,15 +456,6 @@ export function HostsPage({
         <Card>
           <CardHeader>
             <CardTitle>{t("hosts.listTitle")}</CardTitle>
-            <CardDescription>
-              {hosts.loading
-                ? t("core.loading")
-                : hosts.error
-                  ? t("common.unavailable")
-                  : t("hosts.connectedCount", {
-                    count: hosts.data?.hosts.length || 0,
-                  })}
-            </CardDescription>
           </CardHeader>
           <Dialog open={formOpen || editing !== null} onOpenChange={(open) => { if (!open && hostActionBusy === null) { setFormOpen(false); setEditing(null); setDraft({ name: "", address: "", connectionMode: "agent", credentialId: "", enabled: true }); } }}>
           <DialogContent className="max-w-xl">

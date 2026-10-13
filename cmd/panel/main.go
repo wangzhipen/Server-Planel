@@ -231,7 +231,7 @@ func main() {
 		log.Fatalf("initialize software artifact cache: %v", err)
 	}
 	agentArtifactFiles := &deployment.AgentFileWorkspace{Sessions: agentSessions, Tunnel: agentTunnel}
-	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}})
+	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: sshClient, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 software tasks: %v", err)
 	}

@@ -71,9 +71,10 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
     }
   }
   return (
-    <div className="space-y-3 rounded-lg border p-3">
+    // Folded by default: groups and tags are set up once, the host list is the daily view.
+    <details className="group space-y-3 rounded-lg border px-3 py-2 [&[open]]:pb-3">
       {confirmDialog}
-      <p className="flex items-center gap-2 text-sm font-medium"><FolderTree className="h-4 w-4" />{tx("主机分组与标签", "Host groups & tags")}</p>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden"><FolderTree className="h-4 w-4" />{tx("分组与标签", "Groups & tags")}<span className="text-xs font-normal text-muted-foreground">{tx("{groups} 个分组 · {tags} 个标签", "{groups} groups · {tags} tags", { groups: groups.length, tags: tags.length })}</span><span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">{tx("管理", "Manage")}</span></summary>
       <p className="text-xs text-muted-foreground">{tx("分组可用于按组授权给用户（用户管理 → 主机权限），标签用于筛选。每台主机属于一个分组，可有多个标签。", "Groups can be granted to users (Users → Host access); tags help filtering. A host belongs to one group and can have several tags.")}</p>
       <div className="flex flex-wrap gap-2">
         {groups.map((group) => (
@@ -111,7 +112,7 @@ export function HostGroupsPanel({ groups, tags, counts, onChanged }: { groups: H
         <input type="color" className="h-9 w-10 rounded border" value={tagColor} onChange={(e) => setTagColor(e.target.value)} aria-label={tx("标签颜色", "Tag color")} />
         <Button size="sm" type="submit" variant="outline" disabled={busy || !tagName.trim()}><Plus className="h-3.5 w-3.5" />{tx("添加标签", "Add tag")}</Button>
       </form>
-    </div>
+    </details>
   );
 }
 
