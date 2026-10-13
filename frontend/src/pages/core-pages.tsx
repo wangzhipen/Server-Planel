@@ -160,6 +160,7 @@ import {
 } from "@/lib/host-availability";
 import { capabilityUnavailableMessage } from "@/lib/host-capability";
 import { PageHeader } from "@/components/page-header";
+import { interfaceKind } from "@/lib/host-network";
 import { readHostStatus } from "@/lib/host-availability";
 import { compareRuntimeContract, getRuntimeManifest } from "@/api/runtime";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
@@ -957,8 +958,11 @@ function WorkspaceOverview({
   const cores = /\((\d+) cores?\)/.exec(String(system.cpuModel || ""))?.[1];
   const load = liveValue("load");
   const interfaces = Array.isArray(system.network) ? (system.network as JsonRecord[]).filter((item) => String(item.key || "").startsWith("interface:")) : [];
+  // Physical NICs first, Docker bridges and virtual links last.
+  const nicRank = (name: unknown) => ({ physical: 0, wireless: 1, other: 2, virtual: 3, docker: 4, loopback: 5 })[interfaceKind(String(name || ""))];
   const addresses = interfaces
     .filter((item) => item.name !== "lo")
+    .sort((left, right) => nicRank(left.name) - nicRank(right.name))
     .flatMap((item) => (Array.isArray(item.addresses) ? (item.addresses as string[]) : []))
     .filter((value) => value.includes(".") && !value.startsWith("127."))
     .map((value) => value.split("/")[0]);
