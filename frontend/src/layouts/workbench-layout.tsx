@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, FolderTree, ListTodo, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, FolderTree, Plus, Search } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
 import { AIFloating } from "@/components/ai-floating";
@@ -302,12 +302,12 @@ export function WorkbenchLayout({
   const activeGlobalRoute: RouteKey = hostModule || (!hostScoped && navKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
   // The host resource tree only matters inside host workspaces; global pages
   // (overview, apps, users, ...) get the full width.
-  const showTree = hostScoped || activeRoute === "hosts";
+  const showTree = hostScoped;
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
       <Sidebar compact={navCollapsed || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
-      <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/80 backdrop-blur transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
+      <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/50 transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
         <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={localize("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
@@ -315,8 +315,8 @@ export function WorkbenchLayout({
       <div className="flex min-w-0 flex-1 flex-col">
         <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address}${activeHost.sshPort ? `:${activeHost.sshPort}` : ""} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
-        <div className="min-h-0 flex-1 p-2 md:p-3">
-          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-elev2">
+        <div className="min-h-0 flex-1">
+          <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <RuntimeContractBanner />
             <div ref={panesRef} className={`relative min-h-0 flex-1 ${splitPath ? "grid" : "block"}`} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
               {tabs.map((tab) => {
@@ -336,7 +336,7 @@ export function WorkbenchLayout({
                   ref={(node) => { if (node) node.inert = !visible; }}
                   data-active-pane={visible && tab.path === activePath}
                   style={visible ? splitPlacement : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}
-                  className={`workbench-page min-h-0 min-w-0 overflow-auto bg-card/60 p-3 md:p-5 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
+                  className={`workbench-page min-h-0 min-w-0 overflow-auto px-4 pb-8 pt-2 md:px-8 ${splitPath && tab.path === activePath ? "ring-1 ring-inset ring-primary/40" : ""}`}
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
@@ -345,18 +345,15 @@ export function WorkbenchLayout({
               })}
               {splitPath && <div role="separator" aria-label={localize("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}
             </div>
-            <div className="shrink-0 border-t border-border/70 bg-card/90">
-              {bottomOpen && <>
+            {bottomOpen && <div className="mx-4 mb-4 shrink-0 overflow-hidden rounded-2xl border border-border/70 bg-card shadow-elev2 md:mx-8">
+              <>
                 <div role="separator" aria-label={localize("调整任务面板高度", "Resize task panel")} aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
-                <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto border-b p-3">
+                <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto p-3">
                   <div className="mb-2 flex items-center gap-1"><button type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</button><button type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</button><button type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label={localize("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></button></div>
                   <div className="workbench-bottom-content">{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</div>
                 </div>
-              </>}
-                <div className="flex h-9 items-center gap-2 px-3 text-xs text-muted-foreground">
-                <ListTodo className="h-4 w-4 text-primary" /><button type="button" className="font-medium hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "tasks") setBottomOpen(false); else { setBottomTab("tasks"); setBottomOpen(true); } }}>{t("nav.tasks.label")}</button><span className="text-muted-foreground">·</span><button type="button" className="hover:text-primary" onClick={() => { if (bottomOpen && bottomTab === "transfers") setBottomOpen(false); else { setBottomTab("transfers"); setBottomOpen(true); } }}>{t("nav.transfers.label")}</button><span className="ml-auto text-[10px] text-muted-foreground">{bottomOpen ? localize("展开中", "expanded") : localize("点击查看", "click to view")}</span>
-              </div>
-            </div>
+              </>
+            </div>}
           </div>
         </div>
       </div>

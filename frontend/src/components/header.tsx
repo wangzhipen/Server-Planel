@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bot, Bell, ListTodo, Menu, Moon, Search, Sun } from "lucide-react";
+import { Bell, Languages, ListTodo, Menu, Moon, Search, Sun } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -118,7 +118,7 @@ export function Header({
   const rawRole = String(currentUser.role || "");
   const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维成员", "Operator") : rawRole === "readonly" ? tx("只读", "Read-only") : rawRole || t("header.roleUnavailable");
   return (
-    <header className="sticky top-0 z-40 flex min-h-[3.75rem] items-center justify-between gap-3 border-b border-border/70 bg-card/70 px-4 backdrop-blur-xl supports-[backdrop-filter]:bg-card/60 md:px-5">
+    <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
       <div className="flex min-w-0 items-center gap-3">
         {onOpenNavigation && (
           <Button
@@ -151,7 +151,7 @@ export function Header({
           type="button"
           aria-label={t("header.search")}
           onClick={() => onNavigate("/search")}
-          className="group mr-1 flex h-9 items-center gap-2 rounded-lg border border-input bg-background/70 px-2.5 text-xs text-muted-foreground shadow-elev1 transition-colors hover:border-primary/40 hover:text-foreground lg:w-56"
+          className="group mr-1 flex h-9 items-center gap-2 rounded-full border border-border/80 bg-card px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground lg:w-52"
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="hidden flex-1 text-left lg:inline">{t("header.search")}…</span>
@@ -166,7 +166,6 @@ export function Header({
           <Bell className="h-4 w-4" />
         </Button>
         {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
-        {onToggleAI && <Button data-testid="workbench-toggle-ai" aria-pressed={aiOpen} variant={aiOpen ? "secondary" : "ghost"} size="icon" aria-label={t("ai.title")} title={t("ai.title")} onClick={onToggleAI}><Bot className="h-4 w-4" /></Button>}
         <Button
           variant="ghost"
           size="icon"
@@ -184,30 +183,19 @@ export function Header({
             <Sun className="h-4 w-4" />
           )}
         </Button>
-        <select
-          aria-label={t("header.language")}
-          value={language}
-          onChange={(event) =>
-            setLanguage(event.target.value as "zh-CN" | "en-US")
-          }
-          className="hidden h-9 rounded-lg border bg-background/70 px-2 text-xs sm:block"
-        >
-          <option value="zh-CN">中文</option>
-          <option value="en-US">EN</option>
-        </select>
-        <div className="relative ml-1 shrink-0 border-l border-border/70 pl-2 sm:ml-1.5 sm:pl-3">
+        <div className="relative ml-1 shrink-0">
           <button
             type="button"
             aria-label={t("header.userMenu")}
             aria-expanded={userMenuOpen}
             onClick={() => setUserMenuOpen((value) => !value)}
-            className="brand-gradient grid h-9 w-9 place-items-center rounded-full text-xs font-semibold text-white shadow-[0_4px_12px_-4px_hsl(var(--primary)/0.7)] ring-2 ring-card transition-transform hover:scale-105"
+            className="grid h-9 w-9 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             {initials(username)}
           </button>
           {userMenuOpen && (
             <div className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-border/80 bg-card p-2 shadow-elev3">
-              <div className="mb-1 flex items-center gap-3 rounded-xl bg-muted/60 p-3"><span className="brand-gradient grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold text-white">{initials(username)}</span><div className="min-w-0">
+              <div className="mb-1 flex items-center gap-3 rounded-xl bg-muted/60 p-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">{initials(username)}</span><div className="min-w-0">
                 <p className="text-sm font-medium">{username}</p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   {t("header.role")}: {role}
@@ -232,6 +220,15 @@ export function Header({
                   {theme === "light"
                     ? t("header.switchToDark")
                     : t("header.switchToLight")}
+                </button>
+                <button
+                  type="button"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-accent hover:text-accent-foreground"
+                  aria-label={t("header.language")}
+                  onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}
+                >
+                  <Languages className="h-4 w-4" />
+                  {language === "zh-CN" ? "English" : "中文"}
                 </button>
                 <a
                   className="flex min-h-10 items-center rounded-lg px-3 text-sm text-destructive hover:bg-destructive/10"

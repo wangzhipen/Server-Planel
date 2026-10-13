@@ -255,7 +255,6 @@ kbd {
 /* ------------------------------------------------------------------ */
 
 .workbench-frame {
-  --radius: 0.7rem;
   background: hsl(var(--background));
 }
 
