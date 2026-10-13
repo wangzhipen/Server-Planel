@@ -441,6 +441,8 @@ func safeDockerOperationFailure(action, output string, err error) string {
 		return "Docker host denied the operation"
 	case strings.Contains(lower, "invalid --security-opt") || strings.Contains(lower, "unknown flag"):
 		return "Docker engine does not support a required container option"
+	case strings.Contains(lower, "executable file not found") || strings.Contains(lower, "no such file or directory: unknown"):
+		return "Container start command was not found in the image; check the start command"
 	case strings.Contains(lower, "oci runtime") || strings.Contains(lower, "failed to create task") || strings.Contains(lower, "containerd"):
 		if action == "start" || action == "restart" || action == "create" {
 			return "Docker runtime could not start the container"

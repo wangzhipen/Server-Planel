@@ -454,6 +454,8 @@ func safeDockerExecutionFailure(err error) string {
 		return "Docker engine does not support a required container option"
 	case "docker runtime could not start the container":
 		return "Docker runtime could not start the container"
+	case "container start command was not found in the image; check the start command":
+		return "Container start command was not found in the image; check the start command"
 	case "container exceeds the approved image, resource, port or data directory policy":
 		return "Container exceeds the approved image, resource, port or data directory policy"
 	case "live memory or cumulative managed resource budget is insufficient":

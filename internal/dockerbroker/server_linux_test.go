@@ -172,6 +172,9 @@ func TestSafeDockerOperationFailureIsUsefulAndSecretFree(t *testing.T) {
 	if got := safeDockerOperationFailure("start", "", context.DeadlineExceeded); got != "Docker operation timed out" {
 		t.Fatalf("safe timeout message = %q", got)
 	}
+	if got := safeDockerOperationFailure("start", `oci runtime error: starting container process caused "exec: \"httpd\": executable file not found in $PATH"`, errors.New("exit status 1")); got != "Container start command was not found in the image; check the start command" {
+		t.Fatalf("safe missing-command message = %q", got)
+	}
 }
 
 func TestRegistryFailureDoesNotDiscloseUpstreamDetails(t *testing.T) {
