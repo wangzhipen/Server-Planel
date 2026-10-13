@@ -558,7 +558,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [configOpen, setConfigOpen] = useState(false);
   const session = useV8Query("session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
   const isAdmin = session.data?.user?.role === "admin";
-  const editableIds = useMemo(() => new Set(((providers.data?.providers || []) as Array<Record<string, unknown>>).map((item) => providerID(item)).filter(Boolean)), [providers.data]);
+  // "managed" holds the full stored records (address included) and only those
+  // can be edited; the public list may add the read-only environment default.
+  const managedProviders = useMemo(() => ((providers.data?.managed || []) as Array<Record<string, unknown>>), [providers.data]);
+  const editableIds = useMemo(() => new Set(managedProviders.map((item) => providerID(item)).filter(Boolean)), [managedProviders]);
+  const configProviders = useMemo(() => providerOptions.map((item) => ({ ...item, ...(managedProviders.find((full) => providerID(full) === providerID(item)) || {}) })), [providerOptions, managedProviders]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
@@ -1100,7 +1104,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {(!empty || docked) && composer}
       </section>
 
-      {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={providerOptions} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} />}
+      {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} />}
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
