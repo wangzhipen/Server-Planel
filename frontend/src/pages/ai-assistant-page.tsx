@@ -1005,7 +1005,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }
 
   function markTool(target: ToolCall, resolution: ToolCall["resolution"], result?: unknown) {
-    setItems((current) => current.map((item) => (item.tool === target ? { ...item, tool: { ...target, resolution, result: result ?? target.result } } : item)));
+    // The ref is updated at once: the follow-up send() reads it in the same
+    // tick and would otherwise put the card back to "needs approval".
+    const next = itemsRef.current.map((item) => (item.tool === target ? { ...item, tool: { ...target, resolution, result: result ?? target.result } } : item));
+    itemsRef.current = next;
+    setItems(next);
   }
 
   async function confirmTool(tool: ToolCall) {
