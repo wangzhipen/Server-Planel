@@ -74,6 +74,10 @@ type pendingFileAudit struct {
 
 const maxPendingFileAudits = 64
 
+// browserPingInterval keeps idle browser sockets (and proxies in front of
+// the panel) from timing out; it is a var so tests can shorten it.
+var browserPingInterval = 25 * time.Second
+
 type fileAuditQueue struct {
 	mu      sync.Mutex
 	pending []pendingFileAudit
@@ -285,6 +289,27 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 	}
 	done := make(chan struct{})
 	defer close(done)
+	// An idle terminal sends nothing, so the read deadline above used to
+	// close it after 90s ("connection lost, reconnecting"). Ping the browser
+	// and let its automatic pong keep the socket open.
+	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+	go func() {
+		ticker := time.NewTicker(browserPingInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				err := ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(15*time.Second))
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
 	go func() {
 		for {
 			frame, readErr := channel.Receive(request.Context())

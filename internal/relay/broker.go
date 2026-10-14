@@ -127,7 +127,9 @@ func NewBroker(limits Limits, policy remote.TargetPolicy, endpoints []Endpoint) 
 		limits.IdleTimeout = 10 * time.Minute
 	}
 	if limits.MaxLifetime <= 0 {
-		limits.MaxLifetime = 30 * time.Minute
+		// Sessions end when idle (IdleTimeout, refreshed by heartbeats);
+		// a 30-minute hard cap cut working terminals and long transfers.
+		limits.MaxLifetime = 24 * time.Hour
 	}
 	if limits.PerUser <= 0 {
 		limits.PerUser = 8

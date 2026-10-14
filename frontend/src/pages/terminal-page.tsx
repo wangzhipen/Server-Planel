@@ -231,6 +231,12 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       report(false, true, tx("主机较慢，正在等待终端启动…", "Host is slow; waiting for the shell to start…"));
     }, 8000);
     socket.addEventListener("close", () => window.clearTimeout(slowStartTimer));
+    // An idle shell sends nothing; a heartbeat keeps the socket (and any proxy
+    // in front of the panel) from timing it out.
+    const heartbeat = window.setInterval(() => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ping" }));
+    }, 25000);
+    socket.addEventListener("close", () => window.clearInterval(heartbeat));
     socket.onmessage = (event) => {
       if (generation !== generationRef.current) return;
       let frame: Record<string, unknown>;
@@ -240,6 +246,7 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         terminalRef.current?.write(String(event.data));
         return;
       }
+      if (frame.type === "pong") return;
       if (frame.type === "opened") {
         window.clearTimeout(connectionTimer.current);
         inputReadyRef.current = true;
