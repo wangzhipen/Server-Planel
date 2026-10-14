@@ -3,6 +3,7 @@ package transfer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -87,10 +88,10 @@ func (c *Coordinator) Cancel(id string) {
 func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) error {
 	t, err := c.service.Get(parent, id)
 	if err != nil {
-		return err
+		return fmt.Errorf("load task: %w", err)
 	}
 	if t.UserID != user.ID {
-		return errors.New("transfer access denied")
+		return fmt.Errorf("transfer access denied: task owner %q, caller %q", t.UserID, user.ID)
 	}
 	ctx, stop := context.WithCancel(parent)
 	c.mu.Lock()

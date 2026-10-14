@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -242,7 +243,11 @@ func (h *WorkflowHandler) transferAction(c *gin.Context, action string) {
 		return
 	}
 	if action != "cancel" && h.coordinator != nil {
-		go h.coordinator.Run(context.Background(), actor, id)
+		go func() {
+			if runErr := h.coordinator.Run(context.Background(), actor, id); runErr != nil {
+				log.Printf("transfer %s: %s stopped: %v", id, action, runErr)
+			}
+		}()
 	}
 	h.record(c, principal, "transfer."+action, updated.SourceHostID, updated.ID, "success")
 	c.JSON(http.StatusOK, gin.H{"success": true, "task": updated})
