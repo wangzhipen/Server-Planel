@@ -319,7 +319,7 @@ function inline(value: string) {
       return (
         <code
           key={index}
-          className="rounded bg-muted px-1.5 py-0.5 font-mono text-[.9em]"
+          className="rounded bg-muted px-1.5 py-0.5 font-mono text-[.9em] [overflow-wrap:anywhere]"
         >
           {token.slice(1, -1)}
         </code>
@@ -605,7 +605,7 @@ export function AIMessageContent({
   }
   if (tool) return <ToolResultCard value={tool} onConfirm={onConfirm} />;
   return (
-    <div className="ai-markdown max-w-5xl">
+    <div className="ai-markdown min-w-0 max-w-5xl [overflow-wrap:anywhere]">
       {!bare && <div className="mb-2 flex flex-wrap justify-end gap-1 border-b pb-2">
         <Button
           type="button"

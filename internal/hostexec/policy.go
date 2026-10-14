@@ -22,14 +22,9 @@ var readOnlyPrograms = map[string]bool{
 	"openssl": true, "sha256sum": true, "md5sum": true, "readlink": true, "realpath": true, "basename": true,
 	"dirname": true, "env": false, "printenv": false, "crontab": true, "getent": true, "ulimit": true, "sysctl": true,
 	"lsmod": true, "modinfo": true, "dmidecode": true, "lspci": true, "lsusb": true, "sensors": true, "smartctl": true,
-	"swapon": true, "awk": false, "sed": false, "find": true, "tree": true, "echo": true, "printf": true, "true": true,
+	"swapon": true, "awk": true, "sed": true, "find": true, "tree": true, "echo": true, "printf": true, "true": true,
 	"test": true, "nl": true, "fold": true, "rev": true, "base64": false, "xargs": false, "kubectl": true,
 }
-
-// dangerousFragments are rejected anywhere in a read-only candidate:
-// redirection, command chaining and substitution would let one allowed
-// program start another, unchecked one.
-var dangerousFragments = []string{">", "<", ";", "&", "`", "$(", "${", "\n", "\r", "||"}
 
 // sensitiveFragments mark reads that would copy secrets into an AI provider
 // prompt; such commands always need the operator's approval.
@@ -47,22 +42,20 @@ func ReadOnly(command string) bool {
 	if command == "" || len(command) > 2048 {
 		return false
 	}
-	for _, fragment := range dangerousFragments {
-		if strings.Contains(command, fragment) {
-			return false
-		}
-	}
 	lower := strings.ToLower(command)
 	for _, fragment := range sensitiveFragments {
 		if strings.Contains(lower, fragment) {
 			return false
 		}
 	}
-	for _, segment := range strings.Split(command, "|") {
-		fields := strings.Fields(segment)
-		if len(fields) == 0 {
-			return false
-		}
+	// Each simple command of a pipeline or sequence must be read-only on its
+	// own; splitCommand refuses substitution, subshells, background jobs and
+	// redirection to anything but /dev/null.
+	segments, ok := splitCommand(command)
+	if !ok || len(segments) == 0 {
+		return false
+	}
+	for _, fields := range segments {
 		if fields[0] == "sudo" {
 			return false
 		}
@@ -213,7 +206,11 @@ func readOnlyArgs(program string, args []string) bool {
 		}
 		return false
 	case "top":
-		return hasAny(args, "-b", "-bn1", "-bn", "-n1")
+		return shortHas(args, "b")
+	case "awk":
+		return readOnlyAwk(args)
+	case "sed":
+		return readOnlySed(args)
 	case "tail":
 		return !hasAny(args, "-f", "-F", "--follow")
 	case "ip":

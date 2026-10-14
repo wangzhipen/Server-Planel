@@ -226,5 +226,21 @@ func writeMCPServiceError(c *gin.Context, err error) {
 		message = "MCP tool execution failed"
 		errorCode = "MCP_TOOL_FAILED"
 	}
+	// The reason is shown to the operator who triggered the call; generic
+	// codes alone left "MCP tool execution failed" unexplained.
+	if reason := mcpErrorReason(err, message); reason != "" {
+		message += ": " + reason
+	}
 	c.JSON(status, gin.H{"success": false, "message": message, "errorCode": errorCode})
+}
+
+func mcpErrorReason(err error, message string) string {
+	reason := strings.TrimSpace(err.Error())
+	if reason == "" || strings.EqualFold(reason, message) {
+		return ""
+	}
+	if runes := []rune(reason); len(runes) > 300 {
+		reason = string(runes[:300]) + "…"
+	}
+	return reason
 }

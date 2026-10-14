@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"io"
 	"net"
 	"net/http"
@@ -299,6 +300,11 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	if input.ConversationID != "" && priorUserMessage == nil {
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		if input.Regenerate {
+			// A regenerated answer replaces the previous one instead of
+			// leaving two copies of the turn for the transcript to guess at.
+			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, lastUserMessage.Content)
+		}
 		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
 		cancel()
 		if persistErr != nil {
@@ -1543,6 +1549,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		if plan.Source == "" {
 			plan.Source = "mcp"
 		}
+		if plan.Token != "" && strings.TrimSpace(plan.Summary) == "" {
+			plan.Summary = mcpPlanSummary(toolName, arguments)
+		}
 		return nil, err, plan
 	}
 	return nil, mcp.ErrToolMissing, MCPConfirmation{}
@@ -1646,4 +1655,46 @@ func isPrivateIP(address net.IP) bool {
 		return true
 	}
 	return address.IsLinkLocalMulticast()
+}
+
+// mcpPlanSummary renders a structured MCP mutation for the confirmation
+// card, so the operator sees what will change (file.write: path and content)
+// rather than only the tool name.
+func mcpPlanSummary(toolName string, arguments map[string]any) string {
+	keys := make([]string, 0, len(arguments))
+	for key := range arguments {
+		switch key {
+		case "confirm", "strongConfirm", "confirmationToken", "hostId":
+			continue
+		}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	title := toolName
+	if target, ok := arguments["path"].(string); ok && target != "" {
+		title += " " + target
+	}
+	lines := []string{title}
+	for _, key := range keys {
+		value := arguments[key]
+		text, ok := value.(string)
+		if !ok {
+			encoded, _ := json.Marshal(value)
+			text = string(encoded)
+		}
+		if key == "data" || key == "content" {
+			if text == "" {
+				text = "（空文件）"
+			} else if runes := []rune(text); len(runes) > 400 {
+				text = string(runes[:400]) + fmt.Sprintf("…（共 %d 字符）", len(runes))
+			}
+			lines = append(lines, key+"：\n"+text)
+			continue
+		}
+		if runes := []rune(text); len(runes) > 200 {
+			text = string(runes[:200]) + "…"
+		}
+		lines = append(lines, key+"："+text)
+	}
+	return redact(strings.Join(lines, "\n"), "")
 }

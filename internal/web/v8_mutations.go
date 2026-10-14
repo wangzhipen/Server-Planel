@@ -90,9 +90,10 @@ func newStructuredMutationRunner(services Services, files *deploymentruntime.Age
 			var err error
 			switch tool {
 			case "file.write":
-				data, ok := args["data"].(string)
-				if !ok || len(data) == 0 || len(data) > 256<<10 {
-					return nil, errors.New("file content is invalid")
+				// Missing or empty data creates an empty file.
+				data, _ := args["data"].(string)
+				if len(data) > 256<<10 {
+					return nil, errors.New("file content is larger than 256 KiB")
 				}
 				err = files.Write(ctx, actor, hostID, remotePath, []byte(data))
 			case "file.mkdir":

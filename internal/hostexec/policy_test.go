@@ -70,3 +70,34 @@ func TestReadOnlyRejectsArgumentLevelMutations(t *testing.T) {
 		}
 	}
 }
+
+// The diagnostics a model actually writes: sequences, quoted alternations,
+// stderr discarded, awk filters. They must run without a confirmation.
+func TestReadOnlyAllowsModelStyleDiagnostics(t *testing.T) {
+	for _, command := range []string{
+		`ps -eo pid,ppid,user,etime,pcpu,pmem,args --sort=-pcpu | head -n 15; echo '--- yum/lynis children ---'; ps -ef | grep -E 'yum|lynis|rpm' | grep -v grep`,
+		`tail -n 25 /var/log/yum.log 2>/dev/null; echo '--- mem top ---'; ps -eo pid,user,pmem,rss,comm --sort=-rss | head -n 12`,
+		`echo '=== top CPU ==='; ps -eo pid,ppid,user,pcpu,pmem,rss,etime,comm --sort=-pcpu | head -n 15; echo '=== free ==='; free -m; grep -E '^(MemTotal|MemFree|Slab)' /proc/meminfo; cat /proc/loadavg; vmstat 1 3`,
+		`nproc; tr '\0' '\n' < /proc/15775/cmdline | grep -A1 -E '^-m$|^-smp$'; top -bn2 -d2 | head -20`,
+		`awk '/^VmSwap:/{if($2>20000)print $2" kB"}' /proc/1/status`,
+		`df -h && df -i 2>&1 | head`, `systemctl status nginx || journalctl -u nginx -n 50 --no-pager`,
+		`sed -n '1,50p' /var/log/messages`, `du -sh /var/log/* 2>/dev/null | sort -rh | head -20`,
+		`ls -la /root &>/dev/null`, `awk -F: '{print $1}' /etc/group`,
+	} {
+		if !ReadOnly(command) {
+			t.Errorf("expected read-only: %q", command)
+		}
+	}
+	for _, command := range []string{
+		`ls; rm -rf /tmp/x`, `ps aux 2>/tmp/x`, `ps aux >> /tmp/x`, `cat /etc/hosts | tee /tmp/x`,
+		`echo $(id)`, "echo `id`", `echo "$HOME"`, `ls ${HOME}`, `sleep 100 &`, `(reboot)`, `{ reboot; }`,
+		`cat <<EOF`, `diff <(ls) <(ls /)`, `ls |& tee x`, `awk '{print > "/tmp/x"}' /etc/hosts`,
+		`awk '{print | "sh"}' /etc/hosts`, `awk 'BEGIN{while(("id"|getline l)>0)print l}'`, `sed -i 's/a/b/' /etc/hosts`,
+		`sed -n '1w /tmp/x' /etc/hosts`, `sed 's/a/b/e' /etc/hosts`, `for f in /proc/*/status; do cat $f; done`,
+		`ls;; ls`, `ls 'unterminated`, `x=1 ls`, `ls \`,
+	} {
+		if ReadOnly(command) {
+			t.Errorf("expected confirmation for: %q", command)
+		}
+	}
+}

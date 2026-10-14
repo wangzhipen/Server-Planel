@@ -59,6 +59,9 @@ type ChatRequest struct {
 	Memory *bool `json:"memory,omitempty"`
 	// Images are screenshots (data URLs) attached to the last user message.
 	Images []string `json:"images,omitempty"`
+	// Regenerate replaces the conversation's last turn when it asked the
+	// same question.
+	Regenerate bool `json:"regenerate,omitempty"`
 	// Headless runs (automation) only get read-only tools and never wait for
 	// a confirmation.
 	Headless bool   `json:"-"`

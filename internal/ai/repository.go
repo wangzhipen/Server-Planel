@@ -265,3 +265,36 @@ func boolInt(value bool) int {
 	return 0
 }
 func formatTime(value time.Time) string { return value.UTC().Format(time.RFC3339Nano) }
+
+// dropLastTurn deletes the conversation's last user message and everything
+// after it when that message is content. It is best-effort: a failure keeps
+// both answers, which the transcript still shows correctly.
+func dropLastTurn(ctx context.Context, db *sql.DB, userID, conversationID, content string) {
+	if _, err := getConversation(ctx, db, userID, conversationID); err != nil {
+		return
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id,role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC,id DESC LIMIT 80`, conversationID)
+	if err != nil {
+		return
+	}
+	var ids []string
+	found := false
+	for rows.Next() {
+		var id, role, text string
+		if rows.Scan(&id, &role, &text) != nil {
+			break
+		}
+		ids = append(ids, id)
+		if role == "user" {
+			found = text == content
+			break
+		}
+	}
+	_ = rows.Close()
+	if !found {
+		return
+	}
+	for _, id := range ids {
+		_, _ = db.ExecContext(ctx, `DELETE FROM ai_messages WHERE id=? AND conversation_id=?`, id, conversationID)
+	}
+}

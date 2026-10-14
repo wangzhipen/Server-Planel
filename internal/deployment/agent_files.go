@@ -177,7 +177,8 @@ func (w *AgentFileWorkspace) Mkdir(ctx context.Context, user hosts.User, hostID,
 // purpose-bound Agent file channel. It is kept separate from Upload because
 // Upload is reserved for deployment-owned payloads.
 func (w *AgentFileWorkspace) Write(ctx context.Context, user hosts.User, hostID, remotePath string, data []byte) error {
-	if len(data) == 0 || len(data) > 256<<10 {
+	// Empty content creates an empty file; the Agent accepts it as such.
+	if len(data) > 256<<10 {
 		return ErrInvalidManifest
 	}
 	encoded, err := json.Marshal(data)

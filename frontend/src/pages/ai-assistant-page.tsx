@@ -186,8 +186,9 @@ function statusLabel(status: string, tx: Tx) {
 // marker so the transcript can show them as a compact note.
 const autoNotePrefix = "[操作结果] ";
 
-/** Rebuilds the visible transcript from persisted conversation rows. A turn
- * that was regenerated is stored twice; only the latest answer is kept. */
+/** Rebuilds the visible transcript from persisted conversation rows. A
+ * regenerated answer replaces its turn on the server, so a question asked
+ * twice is shown twice, with both answers. */
 export function transcriptFromMessages(rows: Array<Record<string, unknown>>): ChatItem[] {
   const items: ChatItem[] = [];
   for (const row of rows) {
@@ -204,9 +205,6 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
       items.push({ key: nextKey(), role: "note", content: content.slice(autoNotePrefix.length).split("\n", 1)[0] });
     } else if (role === "user") {
-      let last = items.length - 1;
-      while (last >= 0 && (items[last].role === "assistant" || items[last].role === "tool")) last -= 1;
-      if (last >= 0 && last < items.length - 1 && items[last].role === "user" && items[last].content === content) items.splice(last);
       items.push({ key: nextKey(), role: "user", content });
     } else if (role === "assistant") {
       const model = typeof row.model === "string" ? row.model : undefined;
@@ -905,7 +903,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}`, ...(attached.length ? { images: attached } : {}) } as V8AIChatRequest;
+      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}`, ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
       const response = await v8Api.chatAI(payload, { signal: controller.signal });
       let done = false;
       await readSSEStream(response, (message) => {
@@ -1009,7 +1007,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       void send(`执行${ok ? "成功" : "失败"}。输出：\n\`\`\`\n${body}\n\`\`\`\n请根据结果继续分析，必要时给出下一步。`, { note: `${ok ? tx("已执行", "Ran") : tx("执行失败", "Failed")}：${label}` });
     } catch (error) {
       markTool(tool, "failed");
-      toast(tx("执行失败", "Action failed"), errorMessage(error, t));
+      const reason = errorMessage(error, t);
+      toast(tx("执行失败", "Action failed"), reason);
+      // The model learns why it failed and can suggest another way.
+      const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
+      void send(`执行失败。错误：${reason}\n请说明失败原因，并给出可行的替代方案；不要原样重试。`, { note: `${tx("执行失败", "Failed")}：${label}` });
     } finally {
       setActionBusy(false);
     }
@@ -1179,10 +1181,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
         const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
         if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
-        if (item.role === "note") return <div key={item.key} className="flex justify-center"><span className="rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
+        if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="flex justify-end">
-            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
+            <div className="min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl [overflow-wrap:anywhere] rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
               {item.images?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{item.images.map((src, index) => <img key={index} src={src} alt="" className="h-20 max-w-[10rem] rounded-lg border object-cover" />)}</div> : null}
               {item.content}
             </div>
