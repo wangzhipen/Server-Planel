@@ -65,7 +65,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
   const { tx, language } = useI18n();
   const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-firewall:${hostId}:${tick}` });
   const data = report.data?.report;
-  const exposed = data?.listening.filter((item) => item.public && item.allowed) || [];
+  const exposed = [...new Set((data?.listening || []).filter((item) => item.public && item.allowed).map((item) => `${item.port}/${item.proto}`))];
   const backend = data ? (BACKENDS[data.backend] || [data.backend, data.backend])[language === "en-US" ? 1 : 0] : "";
   return (
     <Card>

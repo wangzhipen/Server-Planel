@@ -234,3 +234,27 @@ func TestFirewallHelperSyntaxAndSize(t *testing.T) {
 		t.Fatalf("longest upload command %d, apply %d", longest, len(apply))
 	}
 }
+
+// Output captured from fw.sh on a real iptables host after applying a policy:
+// planning the same policy again must find nothing to do.
+func TestFirewallPlanIsIdempotentOnRealOutput(t *testing.T) {
+	after := "B\tiptables\nSSHPORT\t22\nI\t-P INPUT ACCEPT\n" +
+		"I\t-A INPUT -s 203.0.113.0/24 -p tcp -m tcp --dport 8000:8100 -j ACCEPT\n" +
+		"I\t-A INPUT -p tcp -m tcp --dport 8080 -j ACCEPT\n" +
+		"I\t-A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT\n" +
+		"I\t-A INPUT -p tcp -m state --state NEW -m tcp --dport 22 -j ACCEPT\n" +
+		"I\t-A INPUT -j REJECT --reject-with icmp-host-prohibited\n" +
+		"L\ttcp\t0.0.0.0:8080\tnginx\nL\ttcp\t[::]:8080\tnginx\nL\ttcp\t0.0.0.0:6379\tredis-server\n"
+	report := parseFirewallReport(after)
+	policy := FirewallPolicy{Rules: []FirewallPolicyRule{
+		{Port: "8080", Proto: "tcp", Action: "allow", Enabled: true},
+		{Port: "8000-8100", Proto: "tcp", Source: "203.0.113.0/24", Action: "allow", Enabled: true},
+		{Port: "6379", Proto: "tcp", Action: "close", Enabled: true},
+	}}
+	if _, ops, blockers, _ := firewallPlan(policy, report, true); len(ops) != 0 || len(blockers) != 0 {
+		t.Fatalf("ops=%v blockers=%v", ops, blockers)
+	}
+	if summary := firewallSummary(report); !strings.Contains(summary, "对外可达端口 1 个") {
+		t.Fatalf("summary=%q (8080 over IPv4 and IPv6 is one port; 6379 is blocked)", summary)
+	}
+}

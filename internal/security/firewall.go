@@ -693,11 +693,11 @@ func (s *Service) RollbackFirewall(ctx context.Context, hostID string) (string, 
 }
 
 func firewallSummary(report FirewallReport) string {
-	exposed := 0
+	exposed := map[string]bool{}
 	for _, socket := range report.Listening {
 		if socket.Public && socket.Allowed {
-			exposed++
+			exposed[fmt.Sprint(socket.Port, "/", socket.Proto)] = true
 		}
 	}
-	return fmt.Sprintf("防火墙 %s · 对外可达端口 %d 个 · 风险 %d 项", report.Backend, exposed, len(report.Findings))
+	return fmt.Sprintf("防火墙 %s · 对外可达端口 %d 个 · 风险 %d 项", report.Backend, len(exposed), len(report.Findings))
 }
