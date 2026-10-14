@@ -48,6 +48,7 @@ const v8LoginTemplate = `<!doctype html>
         {{if .CredentialError}}<p class="form-error" role="alert" aria-live="polite">{{.CredentialError}}</p>{{end}}
         <input type="hidden" name="mfa_token" value="{{.MFAToken}}">
         <input type="hidden" name="username" value="{{.Username}}">
+        <input type="hidden" name="fp" value="">
         <div class="field"><label for="mfa-code">验证码</label><input id="mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code" placeholder="123456"></div>
         <button class="submit-button" id="login-submit" type="submit">验证并登录</button>
         <p class="field-hint"><a href="/login">返回重新输入账号密码</a> · 验证码 5 分钟内有效，丢失验证器请联系管理员重置。</p>
@@ -60,6 +61,7 @@ const v8LoginTemplate = `<!doctype html>
         {{if .CredentialError}}<p id="password-error" class="form-error" role="alert" aria-live="polite">{{.CredentialError}}</p>{{else}}<span id="password-error" hidden></span>{{end}}
         <div class="field"><label for="username">用户名</label><input id="username" name="username" type="text" value="{{.Username}}" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名" aria-describedby="username-help"><span id="username-help" class="field-hint">请输入已授权的面板账号</span></div>
         <div class="field"><label for="password">密码</label><div class="password-wrap"><input id="password" name="password" type="password" required autocomplete="current-password" placeholder="请输入密码" aria-describedby="password-error password-help"><button class="password-toggle" type="button" id="password-toggle" aria-label="显示密码" aria-pressed="false">显示</button></div><span id="password-help" class="field-hint" aria-live="polite"></span></div>
+        <input type="hidden" name="fp" value="">
         <button class="submit-button" id="login-submit" type="submit">登录</button>
         <p class="submit-status" id="submit-status" role="status" aria-live="polite"></p>
         <p class="field-hint"><a href="/app">已登录？直接进入面板</a></p>
@@ -68,6 +70,19 @@ const v8LoginTemplate = `<!doctype html>
     </section>
     <p class="page-footer">请勿在共享设备上保存密码</p>
   </main>
+  <script>(()=>{
+    // Browser fingerprint for the Security Center: a hash of stable browser
+    // traits, so a login from a new device can be flagged. Nothing here
+    // identifies the person; it only distinguishes one browser from another.
+    try{
+      const n=navigator,sc=screen||{};
+      const traits=[n.userAgent,n.language,(n.languages||[]).join(','),n.platform,n.hardwareConcurrency,n.deviceMemory,sc.width+'x'+sc.height+'x'+sc.colorDepth,Intl.DateTimeFormat().resolvedOptions().timeZone,n.maxTouchPoints].join('|');
+      let h1=0x811c9dc5,h2=0x01000193;
+      for(let i=0;i<traits.length;i++){const c=traits.charCodeAt(i);h1=Math.imul(h1^c,16777619);h2=Math.imul(h2^c,2246822507)}
+      const fp=((h1>>>0).toString(16).padStart(8,'0')+(h2>>>0).toString(16).padStart(8,'0'));
+      document.querySelectorAll('input[name="fp"]').forEach((input)=>{input.value=fp});
+    }catch{}
+  })();</script>
   <script>
   (()=>{
     const form=document.querySelector('.login-card');

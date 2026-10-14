@@ -1,0 +1,183 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+// SecurityHandler serves the Security Center: events, their handling status
+// and the whitelist. Every route is admin-only.
+type SecurityHandler struct {
+	service *security.Service
+	audit   *audit.Service
+}
+
+func NewSecurityHandler(service *security.Service, auditService *audit.Service) *SecurityHandler {
+	return &SecurityHandler{service: service, audit: auditService}
+}
+
+func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
+	group.GET(generated.GinPath("security.overview"), handler.Overview)
+	group.GET(generated.GinPath("security.events"), handler.Events)
+	group.GET(generated.GinPath("security.event"), handler.Event)
+	group.POST(generated.GinPath("security.eventStatus"), handler.SetStatus)
+	group.GET(generated.GinPath("security.whitelist"), handler.Whitelist)
+	group.POST(generated.GinPath("security.whitelistAdd"), handler.AddWhitelist)
+	group.DELETE(generated.GinPath("security.whitelistDelete"), handler.DeleteWhitelist)
+}
+
+func (h *SecurityHandler) ready(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return server.Principal{}, false
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "security center unavailable"})
+		return server.Principal{}, false
+	}
+	return principal, true
+}
+
+func (h *SecurityHandler) record(c *gin.Context, principal server.Principal, action, hostID, target, message string) {
+	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, HostID: hostID, Target: target, Outcome: "success", Message: message})
+}
+
+func writeSecurityError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, security.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	default:
+		writeServiceError(c, err)
+	}
+}
+
+func (h *SecurityHandler) Overview(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	overview, err := h.service.Overview(c.Request.Context())
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "overview": overview})
+}
+
+func (h *SecurityHandler) Events(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	events, total, err := h.service.List(c.Request.Context(), security.Filter{HostID: c.Query("hostId"), Category: c.Query("category"), Severity: c.Query("severity"), Status: c.Query("status"), Query: c.Query("q"), Limit: limit, Offset: offset})
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total})
+}
+
+func (h *SecurityHandler) Event(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	event, err := h.service.Get(c.Request.Context(), c.Param("eventId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *SecurityHandler) SetStatus(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	by := principal.Username
+	if by == "" {
+		by = principal.ID
+	}
+	event, err := h.service.SetStatus(c.Request.Context(), c.Param("eventId"), security.Status(input.Status), by, input.Note)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.event."+input.Status, event.HostID, event.ID, event.Title)
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *SecurityHandler) Whitelist(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	entries, err := h.service.Whitelist(c.Request.Context())
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "entries": entries})
+}
+
+func (h *SecurityHandler) AddWhitelist(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Kind   string `json:"kind"`
+		Value  string `json:"value"`
+		HostID string `json:"hostId"`
+		Note   string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	by := principal.Username
+	if by == "" {
+		by = principal.ID
+	}
+	entry, err := h.service.AddWhitelist(c.Request.Context(), security.WhitelistEntry{Kind: input.Kind, Value: input.Value, HostID: input.HostID, Note: input.Note, CreatedBy: by})
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.whitelist.add", entry.HostID, entry.ID, entry.Kind+"="+entry.Value)
+	c.JSON(http.StatusCreated, gin.H{"success": true, "entry": entry})
+}
+
+func (h *SecurityHandler) DeleteWhitelist(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteWhitelist(c.Request.Context(), c.Param("entryId")); err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.whitelist.delete", "", c.Param("entryId"), "deleted")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}

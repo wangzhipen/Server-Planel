@@ -9,7 +9,7 @@ import { useI18n, localize } from "@/i18n";
  * diagnostics, AI capabilities) still answer their URLs and the AI assistant
  * floats on every page. */
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
-  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "apps", "files", "terminal", "settings"] },
+  { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "files", "terminal", "settings"] },
   { title: "更多", en: "More", keys: ["penetration", "backups", "monitor", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 

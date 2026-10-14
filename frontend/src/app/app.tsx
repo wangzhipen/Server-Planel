@@ -126,6 +126,11 @@ const NotificationsPage = lazy(() =>
     default: module.NotificationsPage,
   })),
 );
+const SecurityCenterPage = lazy(() =>
+  import("@/pages/security-center-page").then((module) => ({
+    default: module.SecurityCenterPage,
+  })),
+);
 const PenetrationPage = lazy(() =>
   import("@/pages/penetration-page").then((module) => ({
     default: module.PenetrationPage,
@@ -258,6 +263,7 @@ function pageFor(
     return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "tasks") return <ProductTasksPage />;
   if (route === "audit") return <ProductAuditPage />;
+  if (route === "security") return <SecurityCenterPage />;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
     return settingsSectionFromPath(pathname) === "ai" ? <Redirect to="/ai" onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;

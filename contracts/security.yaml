@@ -1,0 +1,72 @@
+version: v8
+name: security
+routes:
+  - name: security.overview
+    method: GET
+    path: /api/v8/security/overview
+    response: V8SecurityOverview
+    permission: admin
+  - name: security.events
+    method: GET
+    path: /api/v8/security/events
+    response: V8SecurityEventList
+    permission: admin
+  - name: security.event
+    method: GET
+    path: /api/v8/security/events/{eventId}
+    response: V8SecurityEventResult
+    permission: admin
+  - name: security.eventStatus
+    method: POST
+    path: /api/v8/security/events/{eventId}/status
+    request: V8SecurityStatusInput
+    response: V8SecurityEventResult
+    permission: admin
+  - name: security.whitelist
+    method: GET
+    path: /api/v8/security/whitelist
+    response: V8SecurityWhitelist
+    permission: admin
+  - name: security.whitelistAdd
+    method: POST
+    path: /api/v8/security/whitelist
+    request: V8SecurityWhitelistInput
+    response: V8SecurityWhitelistResult
+    permission: admin
+  - name: security.whitelistDelete
+    method: DELETE
+    path: /api/v8/security/whitelist/{entryId}
+    response: V8Result
+    permission: admin
+schema:
+  V8SecurityOverview:
+    fields:
+      success: boolean
+      overview: object
+  V8SecurityEventList:
+    fields:
+      success: boolean
+      events: object[]
+      total: integer
+  V8SecurityEventResult:
+    fields:
+      success: boolean
+      event: object
+  V8SecurityStatusInput:
+    fields:
+      status: string
+      note: string?
+  V8SecurityWhitelist:
+    fields:
+      success: boolean
+      entries: object[]
+  V8SecurityWhitelistInput:
+    fields:
+      kind: string
+      value: string
+      hostId: string?
+      note: string?
+  V8SecurityWhitelistResult:
+    fields:
+      success: boolean
+      entry: object

@@ -76,6 +76,7 @@ export const enUS: TranslationTree = {
     backups: { label: "Backups", description: "Backup and restore" },
     tasks: { label: "Tasks", description: "All background tasks" },
     audit: { label: "Audit", description: "User and host activity" },
+    security: { label: "Security", description: "Threats, login security and host protection" },
     users: { label: "Users", description: "Users and host access" },
     settings: { label: "Settings", description: "System settings and preferences" },
   },

@@ -62,6 +62,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
@@ -127,6 +128,7 @@ type Services struct {
 	Software             *software.Service
 	Market               *marketrun.Service
 	PortMap              *portmap.Service
+	Security             *security.Service
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
@@ -401,6 +403,22 @@ func NewServer(services Services) *Server {
 		channels := services.NotifyChannels
 		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
 			channels.Notify(alertMessage(item, state))
+		}
+	}
+	if services.Security == nil && services.Database != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if store, err := security.NewStore(ctx, services.Database); err == nil {
+			services.Security = security.NewService(store, nil)
+			services.Security.StartMaintenance(context.Background())
+		} else {
+			log.Printf("security center storage is unavailable: %v", err)
+		}
+		cancel()
+	}
+	if services.Security != nil && services.NotifyChannels != nil && services.Security.Notify == nil {
+		channels := services.NotifyChannels
+		services.Security.Notify = func(level, title, text string) {
+			channels.Notify(notification.Message{Kind: notification.EventSecurity, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
 		}
 	}
 	if services.Settings != nil {
@@ -1044,6 +1062,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
+	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
 	if s.services.BrowserRDP != nil {
@@ -1230,6 +1249,18 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, "/api/v8/port-mappings/"); ok && rest != "" {
 		id, action, _ := strings.Cut(rest, "/")
 		if id != "" && !strings.Contains(action, "/") && ((action == "" && (method == http.MethodPatch || method == http.MethodDelete)) || (action == "test" && method == http.MethodPost)) {
+			return "admin", true
+		}
+	}
+	if strings.HasPrefix(path, "/api/v8/security/") {
+		rest := strings.TrimPrefix(path, "/api/v8/security/")
+		parts := strings.Split(rest, "/")
+		switch {
+		case (rest == "overview" || rest == "events" || rest == "whitelist") && method == http.MethodGet,
+			rest == "whitelist" && method == http.MethodPost,
+			len(parts) == 2 && parts[0] == "events" && parts[1] != "" && method == http.MethodGet,
+			len(parts) == 3 && parts[0] == "events" && parts[1] != "" && parts[2] == "status" && method == http.MethodPost,
+			len(parts) == 2 && parts[0] == "whitelist" && parts[1] != "" && method == http.MethodDelete:
 			return "admin", true
 		}
 	}
@@ -2702,15 +2733,22 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	unknown := auth.User{ID: "unknown", Username: username, Role: "unknown"}
+	observe := func(userID string, success bool, reason string) {
+		if s.services.Security != nil {
+			s.services.Security.ObserveLogin(request.Context(), security.LoginObservation{Username: username, UserID: userID, IP: clientAddress, UserAgent: request.UserAgent(), DeviceID: request.FormValue("fp"), Success: success, Reason: reason})
+		}
+	}
 	if pending := request.FormValue("mfa_token"); pending != "" {
 		session, user, err := s.services.Auth.CompleteMFA(request.Context(), pending, request.FormValue("code"), clientAddress)
 		switch {
 		case errors.Is(err, auth.ErrInvalidCode):
 			s.recordAudit(request.Context(), unknown, "auth.mfa", "", clientAddress, "failed", "invalid one-time code")
+			observe("", false, "mfa")
 			renderLogin(writer, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, CredentialError: "验证码不正确，请重新输入当前显示的 6 位数字。"})
 			return
 		case errors.Is(err, auth.ErrLocked):
 			s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
+		observe("", false, "locked")
 			s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
 			s.renderLoginPage(writer, http.StatusForbidden, username, "多次验证失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
 			return
@@ -2719,6 +2757,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 		s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (two-factor)")
+		observe(user.ID, true, "")
 		s.finishLogin(writer, request, session)
 		return
 	}
@@ -2729,19 +2768,23 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		return
 	case errors.Is(err, auth.ErrLocked):
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
+		observe("", false, "locked")
 		s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
 		s.renderLoginPage(writer, http.StatusForbidden, username, "多次登录失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
 		return
 	case errors.Is(err, auth.ErrAddressDenied):
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "address not allowed")
+		observe("", false, "denied")
 		s.renderLoginPage(writer, http.StatusForbidden, username, "当前网络地址不在允许登录的范围内，请联系管理员。")
 		return
 	case err != nil:
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "authentication failed")
+		observe("", false, "failed")
 		s.renderLoginPage(writer, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。")
 		return
 	}
 	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded")
+	observe(user.ID, true, "")
 	s.finishLogin(writer, request, session)
 }
 

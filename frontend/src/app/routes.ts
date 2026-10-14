@@ -23,6 +23,7 @@ import {
   Search,
   Server,
   Settings2,
+  ShieldCheck,
   TerminalSquare,
   Users,
   Wrench,
@@ -60,6 +61,7 @@ export type RouteKey =
   | "mcp"
   | "tasks"
   | "audit"
+  | "security"
   | "users"
   | "settings";
 
@@ -299,6 +301,13 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.tasks.description",
     path: "/tasks",
     icon: CheckSquare,
+  },
+  {
+    key: "security",
+    labelKey: "nav.security.label",
+    descriptionKey: "nav.security.description",
+    path: "/security",
+    icon: ShieldCheck,
   },
   {
     key: "audit",

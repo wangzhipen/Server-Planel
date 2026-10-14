@@ -41,6 +41,7 @@ export const zhCN = {
     backups: { label: "备份", description: "备份与恢复" },
     tasks: { label: "任务", description: "所有后台任务" },
     audit: { label: "审计", description: "用户与主机操作记录" },
+    security: { label: "安全中心", description: "威胁事件、登录安全与主机防护" },
     users: { label: "用户", description: "用户与主机权限" },
     settings: { label: "设置", description: "系统设置与偏好" },
   },

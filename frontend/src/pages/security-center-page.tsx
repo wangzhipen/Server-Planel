@@ -1,0 +1,376 @@
+import { useMemo, useState } from "react";
+import { CheckCircle2, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { useToast } from "@/components/ui/toast";
+import { formatTimestamp } from "@/lib/formatters";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { cn } from "@/lib/utils";
+
+type JsonRecord = Record<string, unknown>;
+
+export interface SecurityEvent {
+  id: string;
+  category: string;
+  rule: string;
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  title: string;
+  detail: string;
+  hostId: string;
+  sourceIp: string;
+  userAgent: string;
+  deviceId: string;
+  username: string;
+  evidence?: Record<string, string>;
+  count: number;
+  status: "open" | "resolved" | "ignored";
+  firstSeen: string;
+  lastSeen: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+  note?: string;
+}
+
+interface WhitelistEntry { id: string; kind: string; value: string; hostId: string; note: string; createdBy: string; createdAt: string }
+interface HostScore { hostId: string; score: number; open: number; severity: Record<string, number> }
+interface Overview { score: number; open: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
+
+const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+
+function asRecord(value: unknown): JsonRecord {
+  return value && typeof value === "object" ? value as JsonRecord : {};
+}
+
+function requireOk(value: unknown): JsonRecord {
+  const record = asRecord(value);
+  if (record.success === false) throw new Error(String(record.message || "request failed"));
+  return record;
+}
+
+export function severityVariant(severity: string): "danger" | "warning" | "secondary" | "outline" {
+  if (severity === "critical" || severity === "high") return "danger";
+  if (severity === "medium") return "warning";
+  if (severity === "low") return "outline";
+  return "secondary";
+}
+
+function scoreTone(score: number) {
+  if (score >= 90) return "text-success";
+  if (score >= 70) return "text-warning";
+  return "text-destructive";
+}
+
+function useLabels() {
+  const { tx } = useI18n();
+  return useMemo(() => ({
+    severity: (value: string) => ({ critical: tx("严重", "Critical"), high: tx("高危", "High"), medium: tx("中危", "Medium"), low: tx("低危", "Low"), info: tx("提示", "Info") } as Record<string, string>)[value] || value,
+    status: (value: string) => ({ open: tx("待处理", "Open"), resolved: tx("已处理", "Resolved"), ignored: tx("已忽略", "Ignored") } as Record<string, string>)[value] || value,
+    category: (value: string) => ({ login: tx("登录安全", "Login"), baseline: tx("安全基线", "Baseline"), exposure: tx("暴露面", "Exposure"), intrusion: tx("入侵检测", "Intrusion"), malware: tx("病毒木马", "Malware"), vulnerability: tx("漏洞", "Vulnerability"), system: tx("系统", "System") } as Record<string, string>)[value] || value,
+    whitelist: (value: string) => ({ ip: tx("IP / 网段", "IP / range"), device: tx("浏览器指纹", "Browser fingerprint"), rule: tx("检测规则", "Rule"), path: tx("文件路径", "File path"), hash: tx("文件 SHA-256", "File SHA-256"), process: tx("进程名", "Process"), user: tx("账号", "Account") } as Record<string, string>)[value] || value,
+  }), [tx]);
+}
+
+function useHostNames() {
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }).then((value) => asRecord(value)), [], { passSignal: true, dedupKey: "security-hosts", cacheTtlMs: 30000 });
+  return useMemo(() => {
+    const names = new Map<string, string>();
+    const list = Array.isArray(asRecord(hosts.data).hosts) ? asRecord(hosts.data).hosts as JsonRecord[] : [];
+    for (const host of list) names.set(String(host.id), String(host.name || host.address || host.id));
+    return names;
+  }, [hosts.data]);
+}
+
+export function SecurityCenterPage() {
+  const { tx } = useI18n();
+  const [tab, setTab] = useState<"events" | "whitelist">("events");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const hostNames = useHostNames();
+  const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
+  const overview = useV8Query((signal) => v8Api.getSecurityOverview({ signal }).then((value) => asRecord(requireOk(value).overview) as unknown as Overview), [refreshKey], { passSignal: true, dedupKey: `security-overview:${refreshKey}` });
+  const refresh = () => setRefreshKey((value) => value + 1);
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">{tx("安全中心", "Security Center")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tx("集中查看面板与主机的安全威胁，追溯来源并一键处置。", "Security threats across the panel and hosts, traced to their source and handled in one place.")}</p>
+        </div>
+        <Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+      </div>
+      <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} />
+      <div className="flex gap-1 border-b" role="tablist">
+        {([["events", tx("安全事件", "Events")], ["whitelist", tx("白名单", "Whitelist")]] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
+        ))}
+      </div>
+      {tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} /> : <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />}
+    </div>
+  );
+}
+
+function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Overview; loading: boolean; error?: Error | null; hostLabel: (id: string) => string }) {
+  const { tx, t } = useI18n();
+  const labels = useLabels();
+  if (loading && !overview) return <Card><CardContent className="py-10"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></CardContent></Card>;
+  if (error) return <Card><CardContent className="py-6 text-sm text-destructive" role="alert">{errorMessage(error, t)}</CardContent></Card>;
+  if (!overview) return null;
+  const severity = overview.severity || {};
+  return (
+    <div className="grid gap-4 lg:grid-cols-3">
+      <Card>
+        <CardHeader className="pb-2"><CardDescription>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
+        <CardContent>
+          <div className="flex items-end gap-3">
+            <span className={cn("text-5xl font-semibold tabular-nums", scoreTone(overview.score))} data-testid="security-score">{overview.score}</span>
+            <span className="pb-2 text-sm text-muted-foreground">/ 100</span>
+            {overview.open === 0 ? <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-success"><ShieldCheck className="h-4 w-4" />{tx("暂无待处理威胁", "No open threats")}</span> : <span className="ml-auto flex items-center gap-1 pb-2 text-sm text-destructive"><ShieldAlert className="h-4 w-4" />{tx("{n} 个待处理", "{n} open", { n: overview.open })}</span>}
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {SEVERITIES.filter((key) => severity[key]).map((key) => <Badge key={key} variant={severityVariant(key)}>{labels.severity(key)} {severity[key]}</Badge>)}
+            <span className="text-xs text-muted-foreground">{tx("近 24 小时活跃 {n}", "{n} active in 24h", { n: overview.last24h })}</span>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="pb-2"><CardDescription>{tx("风险最高的主机", "Most at-risk")}</CardDescription></CardHeader>
+        <CardContent className="space-y-2">
+          {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("所有主机都没有待处理事件。", "No host has open events.")}</p> : overview.hosts.slice(0, 5).map((host) => (
+            <div key={host.hostId} className="flex items-center justify-between text-sm">
+              <span className="truncate">{hostLabel(host.hostId)}</span>
+              <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{tx("{n} 个事件", "{n} events", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="pb-2"><CardDescription>{tx("攻击来源 IP（按次数）", "Top source IPs")}</CardDescription></CardHeader>
+        <CardContent className="space-y-2">
+          {overview.topSources.length === 0 ? <p className="text-sm text-muted-foreground">{tx("暂无来源记录。", "No sources recorded.")}</p> : overview.topSources.slice(0, 5).map((source) => (
+            <div key={source.ip} className="flex items-center justify-between font-mono text-sm"><span>{source.ip}</span><span className="text-muted-foreground">{source.count}</span></div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void }) {
+  const { tx, t } = useI18n();
+  const labels = useLabels();
+  const [status, setStatus] = useState("open");
+  const [severity, setSeverity] = useState("");
+  const [category, setCategory] = useState("");
+  const [hostId, setHostId] = useState("");
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<SecurityEvent | null>(null);
+  const search = new URLSearchParams();
+  if (status) search.set("status", status);
+  if (severity) search.set("severity", severity);
+  if (category) search.set("category", category);
+  if (hostId) search.set("hostId", hostId);
+  if (query.trim()) search.set("q", query.trim());
+  search.set("limit", "200");
+  const queryString = "?" + search.toString();
+  const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: queryString }).then((value) => {
+    const record = requireOk(value);
+    return { events: (Array.isArray(record.events) ? record.events : []) as SecurityEvent[], total: Number(record.total || 0) };
+  }), [queryString, refreshKey], { passSignal: true, dedupKey: `security-events:${queryString}:${refreshKey}` });
+  const select = "h-9 rounded-lg border bg-background px-2 text-sm";
+  return (
+    <Card>
+      <CardContent className="space-y-4 pt-5">
+        <div className="flex flex-wrap gap-2">
+          <select className={select} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={tx("状态", "Status")}>
+            <option value="open">{labels.status("open")}</option><option value="resolved">{labels.status("resolved")}</option><option value="ignored">{labels.status("ignored")}</option><option value="">{tx("全部状态", "All statuses")}</option>
+          </select>
+          <select className={select} value={severity} onChange={(event) => setSeverity(event.target.value)} aria-label={tx("级别", "Severity")}>
+            <option value="">{tx("全部级别", "All severities")}</option>{SEVERITIES.map((key) => <option key={key} value={key}>{labels.severity(key)}</option>)}
+          </select>
+          <select className={select} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类型", "Type")}>
+            <option value="">{tx("全部类型", "All types")}</option>{["login", "baseline", "exposure", "intrusion", "malware", "vulnerability", "system"].map((key) => <option key={key} value={key}>{labels.category(key)}</option>)}
+          </select>
+          <select className={select} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
+            <option value="">{tx("全部来源", "All sources")}</option><option value="panel">{tx("面板", "Panel")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
+          </select>
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-background px-3 text-sm" />
+        </div>
+        {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(events.error, t)}</p> : events.data && events.data.events.length === 0 ? (
+          <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
+        ) : (
+          <div className="divide-y rounded-xl border">
+            {events.data?.events.map((event) => (
+              <button key={event.id} type="button" onClick={() => setSelected(event)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-muted/40" data-security-event={event.rule}>
+                <Badge variant={severityVariant(event.severity)} className="shrink-0">{labels.severity(event.severity)}</Badge>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{event.title}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{labels.category(event.category)} · {hostLabel(event.hostId)}{event.sourceIp ? ` · ${event.sourceIp}` : ""}{event.username ? ` · ${event.username}` : ""}</span>
+                </span>
+                <span className="text-xs text-muted-foreground">{event.count > 1 ? tx("{n} 次", "×{n}", { n: event.count }) : ""}</span>
+                <span className="w-36 text-right text-xs text-muted-foreground">{formatTimestamp(event.lastSeen)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {events.data && events.data.total > events.data.events.length ? <p className="text-xs text-muted-foreground">{tx("显示最近 {n} 条，共 {total} 条", "Showing the latest {n} of {total}", { n: events.data.events.length, total: events.data.total })}</p> : null}
+      </CardContent>
+      <EventDrawer event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} />
+    </Card>
+  );
+}
+
+function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
+  return <div className="grid grid-cols-[6.5rem_1fr] gap-2 py-1.5 text-sm"><span className="text-muted-foreground">{label}</span><span className={cn("min-w-0 break-all", mono && "font-mono text-xs")}>{children}</span></div>;
+}
+
+function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void }) {
+  const { tx, t } = useI18n();
+  const labels = useLabels();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState("");
+  if (!event) return null;
+  const setStatus = async (status: string) => {
+    setBusy(status);
+    try {
+      const record = requireOk(await v8Api.setSecurityEventStatus(event.id, { status, note }));
+      toast(tx("已更新", "Updated"), labels.status(status));
+      onChanged(record.event as SecurityEvent);
+    } catch (error) {
+      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  };
+  const allow = async (kind: string, value: string, scopeHost: string) => {
+    if (!window.confirm(tx("加入白名单后，同类事件将不再上报。确定把「{value}」加入白名单吗？", "Matching events will no longer be reported. Whitelist \"{value}\"?", { value }))) return;
+    setBusy("allow:" + kind);
+    try {
+      requireOk(await v8Api.addSecurityWhitelist({ kind, value, hostId: scopeHost, note: event.title }));
+      requireOk(await v8Api.setSecurityEventStatus(event.id, { status: "ignored", note: tx("已加入白名单", "Whitelisted") }));
+      toast(tx("已加入白名单", "Whitelisted"), value);
+      onChanged(null);
+    } catch (error) {
+      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  };
+  const evidence = Object.entries(event.evidence || {});
+  return (
+    <Drawer open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DrawerContent className="w-[min(34rem,calc(100%-1rem))] space-y-5" aria-describedby={undefined}>
+        <div>
+          <div className="flex items-center gap-2"><Badge variant={severityVariant(event.severity)}>{labels.severity(event.severity)}</Badge><Badge variant="secondary">{labels.status(event.status)}</Badge></div>
+          <h2 className="mt-3 text-lg font-semibold">{event.title}</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{event.detail}</p>
+        </div>
+        <div className="divide-y rounded-xl border px-4 py-1">
+          <Field label={tx("威胁类型", "Type")}>{labels.category(event.category)}</Field>
+          <Field label={tx("检测规则", "Rule")} mono>{event.rule}</Field>
+          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}</Field>
+          {event.sourceIp ? <Field label={tx("来源 IP", "Source IP")} mono>{event.sourceIp}</Field> : null}
+          {event.username ? <Field label={tx("账号", "Account")}>{event.username}</Field> : null}
+          {event.evidence?.browser ? <Field label={tx("浏览器", "Browser")}>{event.evidence.browser}</Field> : null}
+          {event.deviceId ? <Field label={tx("浏览器指纹", "Fingerprint")} mono>{event.deviceId}</Field> : null}
+          {event.userAgent ? <Field label="User-Agent" mono>{event.userAgent}</Field> : null}
+          <Field label={tx("发生次数", "Occurrences")}>{event.count}</Field>
+          <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
+          <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
+          {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
+          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={key} mono>{value}</Field>)}
+        </div>
+        <div className="space-y-3">
+          {event.status === "open" ? <>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} placeholder={tx("处理备注（可选）", "Note (optional)")} className="w-full rounded-lg border bg-background px-3 py-2 text-sm" />
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => void setStatus("resolved")} disabled={!!busy}>{busy === "resolved" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{tx("标记已处理", "Mark resolved")}</Button>
+              <Button variant="outline" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{tx("忽略", "Ignore")}</Button>
+            </div>
+          </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{tx("重新打开", "Reopen")}</Button>}
+          <div className="rounded-xl border p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("加入白名单（以后不再上报）", "Whitelist (stop reporting)")}</p>
+            <div className="flex flex-wrap gap-2">
+              {event.sourceIp ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("ip", event.sourceIp, "")}>{tx("信任此 IP", "Trust this IP")}</Button> : null}
+              {event.deviceId ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("device", event.deviceId, "")}>{tx("信任此浏览器", "Trust this browser")}</Button> : null}
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void allow("rule", event.rule, event.hostId)}>{event.hostId ? tx("此主机忽略该规则", "Ignore rule on this host") : tx("忽略该规则", "Ignore this rule")}</Button>
+            </div>
+          </div>
+        </div>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void }) {
+  const { tx, t } = useI18n();
+  const labels = useLabels();
+  const { toast } = useToast();
+  const [form, setForm] = useState({ kind: "ip", value: "", hostId: "", note: "" });
+  const [saving, setSaving] = useState(false);
+  const list = useV8Query((signal) => v8Api.listSecurityWhitelist({ signal }).then((value) => (Array.isArray(requireOk(value).entries) ? requireOk(value).entries : []) as WhitelistEntry[]), [refreshKey], { passSignal: true, dedupKey: `security-whitelist:${refreshKey}` });
+  const add = async () => {
+    setSaving(true);
+    try {
+      requireOk(await v8Api.addSecurityWhitelist(form));
+      setForm((value) => ({ ...value, value: "", note: "" }));
+      toast(tx("已添加", "Added"), form.value);
+      onChanged();
+    } catch (error) {
+      toast(tx("添加失败", "Failed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const remove = async (entry: WhitelistEntry) => {
+    if (!window.confirm(tx("确定删除白名单「{value}」吗？", "Remove \"{value}\" from the whitelist?", { value: entry.value }))) return;
+    try {
+      requireOk(await v8Api.deleteSecurityWhitelist(entry.id));
+      onChanged();
+    } catch (error) {
+      toast(tx("删除失败", "Failed"), errorMessage(error, t));
+    }
+  };
+  const placeholder = ({ ip: "203.0.113.5 / 10.0.0.0/8", device: tx("登录事件中的指纹", "Fingerprint from a login event"), rule: "panel.new_ip", path: "/var/www/uploads", hash: "sha256", process: "java", user: "deploy" } as Record<string, string>)[form.kind];
+  const input = "h-9 rounded-lg border bg-background px-3 text-sm";
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader><CardTitle className="text-base">{tx("添加白名单", "Add to whitelist")}</CardTitle><CardDescription>{tx("白名单内的 IP 不会被封禁，匹配的事件不再上报。", "Whitelisted IPs are never blocked and matching events are not reported.")}</CardDescription></CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          <select className={input} value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value })} aria-label={tx("类型", "Kind")}>
+            {["ip", "device", "rule", "user", "path", "hash", "process"].map((kind) => <option key={kind} value={kind}>{labels.whitelist(kind)}</option>)}
+          </select>
+          <input className={cn(input, "min-w-[14rem] flex-1 font-mono")} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} placeholder={placeholder} aria-label={tx("值", "Value")} />
+          <select className={input} value={form.hostId} onChange={(event) => setForm({ ...form, hostId: event.target.value })} aria-label={tx("范围", "Scope")}>
+            <option value="">{tx("全部主机", "All hosts")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
+          </select>
+          <input className={cn(input, "min-w-[10rem]")} value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder={tx("备注", "Note")} maxLength={300} aria-label={tx("备注", "Note")} />
+          <Button onClick={() => void add()} disabled={saving || !form.value.trim()}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("添加", "Add")}</Button>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="pt-5">
+          {list.loading && !list.data ? <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" /> : list.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(list.error, t)}</p> : !list.data?.length ? <p className="py-8 text-center text-sm text-muted-foreground">{tx("白名单为空。", "The whitelist is empty.")}</p> : (
+            <div className="divide-y rounded-xl border">
+              {list.data.map((entry) => (
+                <div key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
+                  <Badge variant="secondary">{labels.whitelist(entry.kind)}</Badge>
+                  <span className="min-w-0 flex-1 break-all font-mono text-xs">{entry.value}</span>
+                  <span className="text-xs text-muted-foreground">{entry.hostId ? hostLabel(entry.hostId) : tx("全部主机", "All hosts")}</span>
+                  {entry.note ? <span className="max-w-[16rem] truncate text-xs text-muted-foreground">{entry.note}</span> : null}
+                  <span className="text-xs text-muted-foreground">{entry.createdBy} · {formatTimestamp(entry.createdAt)}</span>
+                  <Button size="sm" variant="ghost" aria-label={tx("删除", "Remove")} onClick={() => void remove(entry)}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

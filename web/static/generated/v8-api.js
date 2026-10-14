@@ -270,6 +270,13 @@
   function updatePortMapping(mappingID, payload, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), jsonOptions(Object.assign({}, options, { method: "PATCH" }), payload)); }
   function deletePortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID), Object.assign({}, options, { method: "DELETE" })); }
   function testPortMapping(mappingID, options) { return request("/api/v8/port-mappings/" + encodeURIComponent(mappingID) + "/test", Object.assign({}, options, { method: "POST" })); }
+  function getSecurityOverview(options) { return request("/api/v8/security/overview", options); }
+  function listSecurityEvents(options) { return request("/api/v8/security/events" + querySuffix(options && options.query), options); }
+  function getSecurityEvent(eventID, options) { return request("/api/v8/security/events/" + encodeURIComponent(eventID), options); }
+  function setSecurityEventStatus(eventID, payload, options) { return request("/api/v8/security/events/" + encodeURIComponent(eventID) + "/status", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listSecurityWhitelist(options) { return request("/api/v8/security/whitelist", options); }
+  function addSecurityWhitelist(payload, options) { return request("/api/v8/security/whitelist", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function deleteSecurityWhitelist(entryID, options) { return request("/api/v8/security/whitelist/" + encodeURIComponent(entryID), Object.assign({}, options, { method: "DELETE" })); }
   function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + querySuffix(options && options.query), hostID, options); }
   function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + querySuffix(options && options.query), hostID, options); }
@@ -317,7 +324,7 @@
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
-    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping,
+    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping, getSecurityOverview: getSecurityOverview, listSecurityEvents: listSecurityEvents, getSecurityEvent: getSecurityEvent, setSecurityEventStatus: setSecurityEventStatus, listSecurityWhitelist: listSecurityWhitelist, addSecurityWhitelist: addSecurityWhitelist, deleteSecurityWhitelist: deleteSecurityWhitelist,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
     createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
     updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
@@ -330,6 +337,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "1faab6ab3945761b9bad095f72bb17ef10f0e2f41b4e6f970ee73977bacd8671"
+    contractHash: "a5d5025722254acf8b151be5c6d04ddc082125da4c1e82d079527255622595e0"
   });
 })(globalThis);
