@@ -362,6 +362,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "0266f154eedffaade3d8506b324b3803da54c9306776106a2d6911d55dcc4bed"
+    contractHash: "b94c3e27a7a0d54db800002ab7f9014258cb7e8389c08553d34a29024fc21839"
   });
 })(globalThis);

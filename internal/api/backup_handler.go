@@ -69,7 +69,11 @@ func (h *BackupHandler) Overview(c *gin.Context) {
 			verificationPending++
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "artifactCount": len(items), "succeededCount": counts[backupcenter.ArtifactSucceeded], "failedCount": counts[backupcenter.ArtifactFailed], "pendingVerificationCount": verificationPending, "storage": mapBackupStorage(storage)})
+	payload := gin.H{"success": true, "artifactCount": len(items), "succeededCount": counts[backupcenter.ArtifactSucceeded], "failedCount": counts[backupcenter.ArtifactFailed], "pendingVerificationCount": verificationPending, "storage": mapBackupStorage(storage)}
+	if forecast, err := h.service.ForecastForActor(c.Request.Context(), actor, storage); err == nil {
+		payload["forecast"] = forecast
+	}
+	c.JSON(http.StatusOK, payload)
 }
 
 func (h *BackupHandler) Artifacts(c *gin.Context) {

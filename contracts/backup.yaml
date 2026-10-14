@@ -139,6 +139,7 @@ schema:
       failedCount: integer
       pendingVerificationCount: integer
       storage: V8BackupStorage[]
+      forecast: object?
   V8BackupSource:
     fields:
       id: string
