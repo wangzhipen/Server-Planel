@@ -17,6 +17,7 @@ import { FirewallCard } from "@/pages/security-firewall";
 import { VulnCard } from "@/pages/security-vuln";
 import { IntegrityCard } from "@/pages/security-integrity";
 import { HardeningCard, ScanCard, WebLogCard } from "@/pages/security-hardening";
+import { TamperOverviewCard } from "@/pages/security-site";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -146,6 +147,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <HardeningCard hostId={hostId} tick={tick} onCheck={() => void batch("hardening")} onRollback={() => void rollbackHardening()} />
         <WebLogCard hostId={hostId} tick={tick} onCheck={() => void batch("weblog")} />
       </div>
+      <TamperOverviewCard hostId={hostId} tick={tick} />
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>

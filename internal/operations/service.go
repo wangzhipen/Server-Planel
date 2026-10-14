@@ -613,7 +613,9 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		if port == 0 {
 			port = 80
 		}
-		content := "server {\n    listen " + strconv.Itoa(port) + ";\n    server_name " + domain + ";\n"
+		// Per-site extras (Security Center optimisation) live in their own
+		// include directory so editing the site keeps them.
+		content := "server {\n    listen " + strconv.Itoa(port) + ";\n    server_name " + domain + ";\n    include /etc/nginx/server-panel.d/" + slug + "/*.conf;\n"
 		if request.Proxy != "" {
 			content += "    location / { proxy_pass " + request.Proxy + "; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; }\n"
 		} else {

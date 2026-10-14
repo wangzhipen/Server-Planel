@@ -311,8 +311,8 @@ func parseResources(output string, now time.Time) (Resources, bool) {
 			}
 		case "FS":
 			if len(fields) >= 5 {
-				size, used := atoi(fields[2]), atoi(fields[3])
-				fs := FileSystem{Mount: fields[1], SizeKB: size, UsedKB: used}
+				size, used := atoi(fields[3]), atoi(fields[4])
+				fs := FileSystem{Mount: fields[1], Type: fields[2], SizeKB: size, UsedKB: used}
 				if size > 0 {
 					fs.UsedPercent = round1(100 * float64(used) / float64(size))
 				}

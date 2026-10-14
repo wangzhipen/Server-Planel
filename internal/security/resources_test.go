@@ -25,6 +25,10 @@ func TestParseResourcesFromRealHost(t *testing.T) {
 	if len(result.Disks) == 0 || len(result.Networks) == 0 || len(result.FileSystems) == 0 || len(result.TCPStates) == 0 {
 		t.Fatalf("disks=%+v nets=%+v fs=%+v tcp=%v", result.Disks, result.Networks, result.FileSystems, result.TCPStates)
 	}
+	root := result.FileSystems[0]
+	if root.Mount != "/" || root.SizeKB < 1000000 || root.UsedPercent <= 0 || root.UsedPercent >= 100 || root.Type == "" {
+		t.Fatalf("root file system=%+v", root)
+	}
 	for _, disk := range result.Disks {
 		if disk.Device == "vda1" || disk.Device == "loop0" {
 			t.Fatalf("partitions and loop devices are not disks: %+v", result.Disks)

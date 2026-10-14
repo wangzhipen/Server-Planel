@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
@@ -362,4 +363,107 @@ func (h *SecurityHandler) Resources(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "resources": result})
+}
+
+func (h *SecurityHandler) SpeedTest(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input struct {
+		URL        string   `json:"url"`
+		Resolve    string   `json:"resolve"`
+		HostIDs    []string `json:"hostIds"`
+		SiteHostID string   `json:"siteHostId"`
+		Domain     string   `json:"domain"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	report, err := h.service.SpeedTest(c.Request.Context(), input.URL, input.Resolve, input.HostIDs, input.SiteHostID)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	if input.SiteHostID != "" && input.Domain != "" {
+		h.service.SaveSiteReport(c.Request.Context(), input.SiteHostID, "speed", input.Domain, report)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+}
+
+func (h *SecurityHandler) OptimizeSite(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		HostID  string   `json:"hostId"`
+		Domain  string   `json:"domain"`
+		Options []string `json:"options"`
+		Proxy   bool     `json:"proxy"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	message, err := h.service.OptimizeSite(c.Request.Context(), input.HostID, input.Domain, input.Options, input.Proxy)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.site.optimize", input.HostID, input.Domain, strings.Join(input.Options, ","))
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": message})
+}
+
+func (h *SecurityHandler) Tamper(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	sites, err := h.service.TamperStatus(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "sites": sites, "defaults": security.DefaultTamperExcludes})
+}
+
+func (h *SecurityHandler) TamperAction(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Action   string   `json:"action"`
+		Domain   string   `json:"domain"`
+		Root     string   `json:"root"`
+		Mode     string   `json:"mode"`
+		Excludes []string `json:"excludes"`
+		Minutes  int      `json:"minutes"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	ctx, hostID := c.Request.Context(), c.Param("hostId")
+	slug := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(input.Domain)), ".", "-")
+	var site security.TamperSite
+	var err error
+	switch input.Action {
+	case "enable":
+		site, err = h.service.EnableTamper(ctx, hostID, input.Domain, input.Root, input.Mode, input.Excludes)
+	case "accept":
+		site, err = h.service.AcceptTamper(ctx, hostID, slug)
+	case "unlock":
+		err = h.service.UnlockTamper(ctx, hostID, slug, input.Minutes)
+	case "disable":
+		err = h.service.DisableTamper(ctx, hostID, slug)
+	default:
+		err = security.ErrInvalid
+	}
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.tamper."+input.Action, hostID, input.Domain, input.Mode)
+	c.JSON(http.StatusOK, gin.H{"success": true, "site": site})
 }

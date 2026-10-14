@@ -38,7 +38,10 @@ func ensureJobSchema(ctx context.Context, db *sql.DB) error {
 	if err := ensureBatchSchema(ctx, db); err != nil {
 		return err
 	}
-	return ensurePolicySchema(ctx, db)
+	if err := ensurePolicySchema(ctx, db); err != nil {
+		return err
+	}
+	return ensureTamperSchema(ctx, db)
 }
 
 const jobColumns = `id,host_id,tool,scope,status,started_by,started_at,finished_at,summary,error`

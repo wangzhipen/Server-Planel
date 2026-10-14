@@ -48,6 +48,29 @@ routes:
     path: /api/v8/security/hosts/{hostId}/resources
     response: V8SecurityResources
     permission: admin
+  - name: security.speedtest
+    method: POST
+    path: /api/v8/security/speedtest
+    request: V8SecuritySpeedTestInput
+    response: V8SecuritySpeedTestResult
+    permission: admin
+  - name: security.siteOptimize
+    method: POST
+    path: /api/v8/security/sites/optimize
+    request: V8SecuritySiteOptimizeInput
+    response: V8Result
+    permission: admin
+  - name: security.tamper
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/tamper
+    response: V8SecurityTamperList
+    permission: admin
+  - name: security.tamperAction
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/tamper
+    request: V8SecurityTamperInput
+    response: V8SecurityTamperResult
+    permission: admin
   - name: security.policies
     method: GET
     path: /api/v8/security/policies/{kind}
@@ -254,3 +277,38 @@ schema:
     fields:
       success: boolean
       resources: object
+  V8SecuritySpeedTestInput:
+    fields:
+      url: string
+      resolve: string?
+      hostIds: string[]?
+      siteHostId: string?
+      domain: string?
+  V8SecuritySpeedTestResult:
+    fields:
+      success: boolean
+      report: object
+  V8SecuritySiteOptimizeInput:
+    fields:
+      hostId: string
+      domain: string
+      options: string[]
+      proxy: boolean?
+  V8SecurityTamperList:
+    fields:
+      success: boolean
+      sites: object[]
+      defaults: string[]
+  V8SecurityTamperInput:
+    fields:
+      action: string
+      domain: string
+      root: string?
+      mode: string?
+      excludes: string[]?
+      minutes: integer?
+  V8SecurityTamperResult:
+    fields:
+      success: boolean
+      site: object?
+      message: string?
