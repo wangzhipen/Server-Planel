@@ -13,6 +13,7 @@ import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { TaskProgress, impactOf } from "@/pages/security-fleet";
 import { SSHCard } from "@/pages/security-policy";
+import { FirewallCard } from "@/pages/security-firewall";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -91,6 +92,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     if (!await confirm(`${precheck}\n${tx("影响", "Impact")}：${impactOf("install-" + tool, tx)}`, { title: tx("安装 {name}", "Install {name}", { name }), confirmLabel: tx("安装", "Install") })) return;
     await batch("install-" + tool);
   };
+  const rollbackFirewall = async () => {
+    if (!await confirm(impactOf("fw-rollback", tx), { title: tx("恢复防火墙规则", "Restore firewall rules"), confirmLabel: tx("恢复", "Restore"), destructive: true })) return;
+    await batch("fw-rollback");
+  };
   const scan = async (tool: string, scope = "") => {
     await batch(tool === "clamav" ? `clamav-${scope || "quick"}` : tool);
   };
@@ -109,7 +114,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
         <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />
       </div>
-      <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
+        <FirewallCard hostId={hostId} tick={tick} onCheck={() => void batch("firewall")} onRollback={() => void rollbackFirewall()} />
+      </div>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>

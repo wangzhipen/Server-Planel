@@ -336,6 +336,7 @@ func TestV8ContractRoutesHaveGatewayPolicy(t *testing.T) {
 		path = strings.ReplaceAll(path, "{connectorId}", "connector-1")
 		path = strings.ReplaceAll(path, "{pluginId}", "plugin-1")
 		path = strings.ReplaceAll(path, "{taskId}", "task-1")
+		path = strings.ReplaceAll(path, "{kind}", "firewall")
 		if permission, ok := v8RoutePermission(path, route.Method); !ok || permission != route.Permission {
 			t.Errorf("route %s %s policy=(%q,%v), contract permission=%q", route.Method, route.Path, permission, ok, route.Permission)
 		}

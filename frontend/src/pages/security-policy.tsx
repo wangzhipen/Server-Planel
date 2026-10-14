@@ -11,11 +11,14 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { TaskProgress, type HostPosture } from "@/pages/security-fleet";
+import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firewall";
 
 type JsonRecord = Record<string, unknown>;
 
 interface SSHPolicy { permitRootLogin: string; passwordAuthentication: boolean; maxAuthTries: number; x11Forwarding: boolean; clientAliveInterval: number }
-interface PolicyVersion { kind: string; version: number; content: SSHPolicy; note: string; createdBy: string; createdAt: string }
+type PolicyKind = "ssh" | "firewall";
+type PolicyContent = SSHPolicy | FirewallPolicy;
+interface PolicyVersion { kind: string; version: number; content: PolicyContent; note: string; createdBy: string; createdAt: string }
 interface PolicyHost { hostId: string; version: number; status: string; message: string; appliedAt: string }
 
 function record(value: unknown): JsonRecord {
@@ -25,14 +28,29 @@ function record(value: unknown): JsonRecord {
 }
 
 export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; onChanged: () => void }) {
+  const { tx } = useI18n();
+  const [kind, setKind] = useState<PolicyKind>("ssh");
+  return (
+    <div className="space-y-4">
+      <div className="flex w-fit gap-1 rounded-lg border p-1 text-sm" role="tablist">
+        {([["ssh", tx("SSH 安全策略", "SSH policy")], ["firewall", tx("防火墙策略", "Firewall policy")]] as Array<[PolicyKind, string]>).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={kind === key} className={`rounded-md px-3 py-1.5 ${kind === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => setKind(key)}>{label}</button>
+        ))}
+      </div>
+      <KindPolicy key={kind} kind={kind} postures={postures} onChanged={onChanged} />
+    </div>
+  );
+}
+
+function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures: HostPosture[]; onChanged: () => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tick, setTick] = useState(0);
-  const data = useV8Query((signal) => v8Api.listSecurityPolicies("ssh", { signal }).then((value) => record(value)), [tick], { passSignal: true, dedupKey: `security-policies:${tick}` });
+  const data = useV8Query((signal) => v8Api.listSecurityPolicies(kind, { signal }).then((value) => record(value)), [tick], { passSignal: true, dedupKey: `security-policies:${kind}:${tick}` });
   const versions = (data.data?.versions || []) as PolicyVersion[];
   const states = (data.data?.hosts || []) as PolicyHost[];
-  const [form, setForm] = useState<SSHPolicy | null>(null);
+  const [form, setForm] = useState<PolicyContent | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(0);
@@ -41,14 +59,14 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
   const [applying, setApplying] = useState(false);
   useEffect(() => {
     if (form || !data.data) return;
-    setForm((versions[0]?.content || data.data.defaults) as SSHPolicy);
+    setForm((versions[0]?.content || data.data.defaults) as PolicyContent);
     if (versions[0]) setVersion(versions[0].version);
   }, [data.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     if (!form) return;
     setSaving(true);
     try {
-      const saved = record(await v8Api.saveSecurityPolicy("ssh", { content: form as unknown as Record<string, unknown>, note })).version as PolicyVersion;
+      const saved = record(await v8Api.saveSecurityPolicy(kind, { content: form as unknown as Record<string, unknown>, note })).version as PolicyVersion;
       toast(tx("已保存为新版本", "Saved as a new version"), `v${saved.version}`);
       setVersion(saved.version);
       setNote("");
@@ -67,27 +85,30 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
       for (const hostId of hostIds) {
         const name = postures.find((item) => item.hostId === hostId)?.name || hostId;
         try {
-          const preview = record(await v8Api.previewSecurityPolicy("ssh", { query: `?hostId=${encodeURIComponent(hostId)}&version=${version}` }));
+          const preview = record(await v8Api.previewSecurityPolicy(kind, { query: `?hostId=${encodeURIComponent(hostId)}&version=${version}` }));
           const blockers = (preview.blockers || []) as string[];
+          const warnings = (preview.warnings || []) as string[];
           const changes = (preview.changes || []) as Array<{ setting: string; current: string; target: string }>;
           if (blockers.length) { lines.push(`✗ ${name}：${tx("不会执行", "skipped")} — ${blockers.join(" ")}`); continue; }
           runnable.push(hostId);
-          lines.push(`• ${name}：${changes.length ? changes.map((change) => `${change.setting} ${change.current || "?"} → ${change.target}`).join("，") : tx("与当前配置一致（会重新写入并验证）", "already matches (re-applied and verified)")}`);
+          lines.push(`• ${name}：${changes.length ? changes.map((change) => `${change.setting} ${change.current || "?"} → ${change.target}`).join("，") : kind === "ssh" ? tx("与当前配置一致（会重新写入并验证）", "already matches (re-applied and verified)") : tx("与当前规则一致，无需变更", "already matches; nothing to change")}`);
+          for (const warning of warnings) lines.push(`  ⚠ ${warning}`);
         } catch (error) {
           lines.push(`✗ ${name}：${errorMessage(error, t)}`);
         }
       }
       if (!runnable.length) { toast(tx("没有可执行的主机", "Nothing to apply"), lines.join("\n")); return; }
-      const ok = await confirm(`${tx("下发 SSH 策略 v{v} 到 {n} 台主机：", "Apply SSH policy v{v} to {n} hosts:", { v: version, n: runnable.length })}\n${lines.join("\n")}\n\n${tx("保护措施：先备份配置并用 sshd -t 校验；重载后用 sshd -T 核对生效值，不一致立即恢复；主机端 2 分钟内收不到面板确认会自动恢复原配置。已有的 SSH 连接不会断开。", "Safeguards: the config is backed up and checked with sshd -t; after reload the effective values are verified and anything off is restored; the host restores the previous config by itself if the panel does not confirm within 2 minutes. Existing SSH sessions stay connected.")}`, { title: tx("确认下发策略", "Confirm policy"), confirmLabel: tx("下发", "Apply"), destructive: true });
+      const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : FIREWALL_SAFEGUARDS;
+      const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : tx("防火墙策略", "firewall policy");
+      const ok = await confirm(`${tx("下发{k} v{v} 到 {n} 台主机：", "Apply {k} v{v} to {n} hosts:", { k: what, v: version, n: runnable.length })}\n${lines.join("\n")}\n\n${tx(safeguards[0], safeguards[1])}`, { title: tx("确认下发策略", "Confirm policy"), confirmLabel: tx("下发", "Apply"), destructive: true });
       if (!ok) return;
-      const task = record(await v8Api.startSecurityBatch({ action: "policy-ssh", param: String(version), hostIds: runnable })).task as JsonRecord;
+      const task = record(await v8Api.startSecurityBatch({ action: `policy-${kind}`, param: String(version), hostIds: runnable })).task as JsonRecord;
       setTaskId(String(task.id));
     } catch (error) {
       toast(tx("无法下发", "Could not apply"), errorMessage(error, t));
     } finally { setApplying(false); }
   };
   const input = "h-9 rounded-lg border bg-background px-2 text-sm";
-  const row = "flex flex-wrap items-center justify-between gap-3 py-2.5";
   const name = (hostId: string) => postures.find((item) => item.hostId === hostId)?.name || hostId;
   return (
     <div className="space-y-4">
@@ -95,14 +116,10 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
       {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => { setTick((value) => value + 1); onChanged(); }} /> : null}
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base">{tx("SSH 安全策略", "SSH policy")}</CardTitle><CardDescription>{tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.")}</CardDescription></CardHeader>
-          <CardContent className="divide-y">
+          <CardHeader><CardTitle className="text-base">{kind === "ssh" ? tx("SSH 安全策略", "SSH policy") : tx("防火墙策略", "Firewall policy")}</CardTitle><CardDescription>{kind === "ssh" ? tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.") : tx("每次保存生成一个新版本；下发前逐台对比主机现有规则，只执行有差异的项。", "Each save creates a new version; each host is compared with its current rules and only the differences are applied.")}</CardDescription></CardHeader>
+          <CardContent className={kind === "ssh" ? "divide-y" : ""}>
             {!form ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : <>
-              <label className={row}><span className="text-sm">{tx("root 登录", "Root login")}</span><select className={input} value={form.permitRootLogin} onChange={(event) => setForm({ ...form, permitRootLogin: event.target.value })}><option value="yes">{tx("允许（密码或密钥）", "Allowed (password or key)")}</option><option value="prohibit-password">{tx("仅允许密钥", "Keys only")}</option><option value="no">{tx("禁止", "Denied")}</option></select></label>
-              <label className={row}><span><span className="block text-sm">{tx("允许密码登录", "Password login")}</span><span className="text-xs text-muted-foreground">{tx("关闭前请确认已配置登录密钥", "Make sure login keys exist before turning this off")}</span></span><input type="checkbox" checked={form.passwordAuthentication} onChange={(event) => setForm({ ...form, passwordAuthentication: event.target.checked })} /></label>
-              <label className={row}><span className="text-sm">{tx("单次连接最多认证次数", "Max auth tries")}</span><input type="number" min={1} max={10} className={input + " w-24"} value={form.maxAuthTries} onChange={(event) => setForm({ ...form, maxAuthTries: Number(event.target.value) })} /></label>
-              <label className={row}><span className="text-sm">{tx("允许 X11 转发", "X11 forwarding")}</span><input type="checkbox" checked={form.x11Forwarding} onChange={(event) => setForm({ ...form, x11Forwarding: event.target.checked })} /></label>
-              <label className={row}><span className="text-sm">{tx("空闲探测间隔（秒，0 关闭）", "Keep-alive interval (s, 0 = off)")}</span><input type="number" min={0} max={3600} className={input + " w-24"} value={form.clientAliveInterval} onChange={(event) => setForm({ ...form, clientAliveInterval: Number(event.target.value) })} /></label>
+              {kind === "firewall" ? <FirewallRulesEditor value={form as FirewallPolicy} onChange={setForm} /> : <SSHEditor form={form as SSHPolicy} setForm={setForm} />}
               <div className="flex flex-wrap gap-2 pt-3">
                 <input className={input + " min-w-0 flex-1"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} placeholder={tx("版本说明（可选）", "Version note (optional)")} aria-label={tx("版本说明", "Version note")} />
                 <Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
@@ -127,12 +144,12 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("各主机策略状态", "Policy state per host")}</CardTitle></CardHeader>
         <CardContent>
-          {!states.length ? <p className="text-sm text-muted-foreground">{tx("还没有向任何主机下发过 SSH 策略。", "No host has received an SSH policy yet.")}</p> : (
+          {!states.length ? <p className="text-sm text-muted-foreground">{tx("还没有向任何主机下发过该策略。", "No host has received this policy yet.")}</p> : (
             <div className="divide-y text-sm">
               {states.map((state) => (
                 <div key={state.hostId} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                   <span className="w-32 font-medium">{name(state.hostId)}</span>
-                  <Badge variant="outline">v{state.version}</Badge>
+                  {state.version ? <Badge variant="outline">v{state.version}</Badge> : null}
                   <Badge variant={state.status === "applied" ? "success" : "danger"}>{state.status === "applied" ? tx("已生效并验证", "Applied and verified") : state.status === "rolled_back" ? tx("已回滚", "Rolled back") : tx("失败", "Failed")}</Badge>
                   <span className="min-w-0 flex-1 text-xs text-muted-foreground">{state.message}</span>
                   <span className="text-xs text-muted-foreground">{formatTimestamp(state.appliedAt)}</span>
@@ -143,6 +160,24 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+const SSH_SAFEGUARDS: [string, string] = ["保护措施：先备份配置并用 sshd -t 校验；重载后用 sshd -T 核对生效值，不一致立即恢复；主机端 2 分钟内收不到面板确认会自动恢复原配置。已有的 SSH 连接不会断开。", "Safeguards: the config is backed up and checked with sshd -t; after reload the effective values are verified and anything off is restored; the host restores the previous config by itself if the panel does not confirm within 2 minutes. Existing SSH sessions stay connected."];
+const FIREWALL_SAFEGUARDS: [string, string] = ["保护措施：变更前备份防火墙配置；每条规则执行后立即核对是否生效，任何一条不符即整体恢复；主机端 2 分钟内收不到面板从新会话发来的确认会自动恢复原规则；之后仍可在主机卡片上「恢复到上次变更前」。", "Safeguards: the firewall configuration is backed up first; each rule is checked right after it is applied and any mismatch restores everything; the host restores the previous rules by itself unless the panel confirms from a new session within 2 minutes; you can still restore the previous rules from the host card later."];
+
+function SSHEditor({ form, setForm }: { form: SSHPolicy; setForm: (next: SSHPolicy) => void }) {
+  const { tx } = useI18n();
+  const input = "h-9 rounded-lg border bg-background px-2 text-sm";
+  const row = "flex flex-wrap items-center justify-between gap-3 py-2.5";
+  return (
+    <>
+              <label className={row}><span className="text-sm">{tx("root 登录", "Root login")}</span><select className={input} value={form.permitRootLogin} onChange={(event) => setForm({ ...form, permitRootLogin: event.target.value })}><option value="yes">{tx("允许（密码或密钥）", "Allowed (password or key)")}</option><option value="prohibit-password">{tx("仅允许密钥", "Keys only")}</option><option value="no">{tx("禁止", "Denied")}</option></select></label>
+              <label className={row}><span><span className="block text-sm">{tx("允许密码登录", "Password login")}</span><span className="text-xs text-muted-foreground">{tx("关闭前请确认已配置登录密钥", "Make sure login keys exist before turning this off")}</span></span><input type="checkbox" checked={form.passwordAuthentication} onChange={(event) => setForm({ ...form, passwordAuthentication: event.target.checked })} /></label>
+              <label className={row}><span className="text-sm">{tx("单次连接最多认证次数", "Max auth tries")}</span><input type="number" min={1} max={10} className={input + " w-24"} value={form.maxAuthTries} onChange={(event) => setForm({ ...form, maxAuthTries: Number(event.target.value) })} /></label>
+              <label className={row}><span className="text-sm">{tx("允许 X11 转发", "X11 forwarding")}</span><input type="checkbox" checked={form.x11Forwarding} onChange={(event) => setForm({ ...form, x11Forwarding: event.target.checked })} /></label>
+              <label className={row}><span className="text-sm">{tx("空闲探测间隔（秒，0 关闭）", "Keep-alive interval (s, 0 = off)")}</span><input type="number" min={0} max={3600} className={input + " w-24"} value={form.clientAliveInterval} onChange={(event) => setForm({ ...form, clientAliveInterval: Number(event.target.value) })} /></label>
+    </>
   );
 }
 

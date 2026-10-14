@@ -45,8 +45,8 @@ export function useStateLabels() {
 
 // Action groups shown in the batch menu; labels come from the server.
 const ACTION_GROUPS: Array<{ zh: string; en: string; actions: string[]; risky?: string[] }> = [
-  { zh: "检测", en: "Checks", actions: ["tools", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
-  { zh: "防护策略", en: "Protection", actions: ["fail2ban-setup", "start-fail2ban", "restart-fail2ban", "stop-fail2ban"], risky: ["stop-fail2ban"] },
+  { zh: "检测", en: "Checks", actions: ["tools", "ssh", "firewall", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
+  { zh: "防护策略", en: "Protection", actions: ["fail2ban-setup", "start-fail2ban", "restart-fail2ban", "stop-fail2ban", "fw-rollback"], risky: ["stop-fail2ban", "fw-rollback"] },
   { zh: "组件", en: "Components", actions: ["precheck", "install-lynis", "install-clamav", "install-fail2ban", "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "repair-lynis", "repair-clamav", "repair-fail2ban", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"], risky: ["uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"] },
 ];
 
@@ -58,6 +58,8 @@ export function impactOf(action: string, tx: (zh: string, en: string) => string)
   if (action.startsWith("install-") || action.startsWith("upgrade-") || action.startsWith("repair-")) return tx("通过系统包管理器修改软件包（需要时启用 EPEL）。不影响业务服务。", "Changes packages through the system package manager (enabling EPEL if needed). Business services are not touched.");
   if (action.startsWith("uninstall-")) return tx("卸载该组件；对应的检测与防护会停止。卸载 fail2ban 会同时移除面板写入的规则，已封禁的 IP 会被解封。", "Removes the component and stops its checks or protection. Removing fail2ban also removes the panel's rules and lifts current bans.");
   if (action === "fail2ban-setup") return tx("写入 /etc/fail2ban/jail.d/server-panel.local 并重载 fail2ban。白名单 IP 与面板连接地址不会被封；若 fail2ban 拒绝新配置会自动恢复旧配置。", "Writes the panel's jail file and reloads fail2ban. Whitelisted addresses and the panel's own address are never banned; a rejected configuration is rolled back automatically.");
+  if (action === "fw-rollback") return tx("把主机防火墙恢复到面板上一次成功下发防火墙策略之前的备份；之后通过其他方式做的修改会被覆盖。", "Restores the host firewall to the backup taken before the panel's last confirmed firewall change; later changes made by other means are overwritten.");
+  if (action === "firewall") return tx("只读：读取防火墙规则与监听端口。首次会在主机写入面板的防火墙辅助脚本（/var/lib/server-panel/security/fw.sh）。", "Read-only: reads firewall rules and listening sockets. The first run places the panel's firewall helper at /var/lib/server-panel/security/fw.sh.");
   if (action === "stop-fail2ban") return tx("停止 SSH 防爆破，已封禁的 IP 会被解封。", "Stops SSH brute-force protection and lifts current bans.");
   if (action.endsWith("-fail2ban")) return tx("控制 fail2ban 服务。", "Controls the fail2ban service.");
   if (action.startsWith("clamav")) return tx("在主机后台以最低优先级扫描文件，期间会占用一定的磁盘 IO。只读，不修改文件。", "Scans files in the background at the lowest priority; uses some disk IO. Read-only.");

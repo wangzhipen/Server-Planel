@@ -243,3 +243,4 @@ schema:
       success: boolean
       changes: object[]
       blockers: string[]
+      warnings: string[]?

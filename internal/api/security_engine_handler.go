@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -251,25 +252,32 @@ func (h *SecurityHandler) Precheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "precheck": result})
 }
 
+func policyKind(kind string) bool { return kind == "ssh" || kind == "firewall" }
+
 func (h *SecurityHandler) Policies(c *gin.Context) {
 	if _, ok := h.ready(c); !ok {
 		return
 	}
-	if c.Param("kind") != "ssh" {
+	kind := c.Param("kind")
+	if !policyKind(kind) {
 		writeSecurityError(c, security.ErrInvalid)
 		return
 	}
-	versions, err := h.service.Store.Policies(c.Request.Context(), "ssh")
+	versions, err := h.service.Store.Policies(c.Request.Context(), kind)
 	if err != nil {
 		writeSecurityError(c, err)
 		return
 	}
-	states, err := h.service.Store.PolicyHosts(c.Request.Context(), "ssh")
+	states, err := h.service.Store.PolicyHosts(c.Request.Context(), kind)
 	if err != nil {
 		writeSecurityError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "versions": versions, "hosts": states, "defaults": security.DefaultSSHPolicy()})
+	var defaults any = security.DefaultSSHPolicy()
+	if kind == "firewall" {
+		defaults = security.FirewallPolicy{Rules: []security.FirewallPolicyRule{}}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "versions": versions, "hosts": states, "defaults": defaults})
 }
 
 func (h *SecurityHandler) SavePolicy(c *gin.Context) {
@@ -277,20 +285,33 @@ func (h *SecurityHandler) SavePolicy(c *gin.Context) {
 	if !ok {
 		return
 	}
+	kind := c.Param("kind")
 	var input struct {
-		Content security.SSHPolicy `json:"content"`
-		Note    string             `json:"note"`
+		Content json.RawMessage `json:"content"`
+		Note    string          `json:"note"`
 	}
-	if c.Param("kind") != "ssh" || c.ShouldBindJSON(&input) != nil {
+	if !policyKind(kind) || c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	version, err := h.service.SaveSSHPolicy(c.Request.Context(), input.Content, input.Note, operatorName(principal))
+	var version security.PolicyVersion
+	var err error
+	if kind == "ssh" {
+		var policy security.SSHPolicy
+		if err = json.Unmarshal(input.Content, &policy); err == nil {
+			version, err = h.service.SaveSSHPolicy(c.Request.Context(), policy, input.Note, operatorName(principal))
+		}
+	} else {
+		var policy security.FirewallPolicy
+		if err = json.Unmarshal(input.Content, &policy); err == nil {
+			version, err = h.service.SaveFirewallPolicy(c.Request.Context(), policy, input.Note, operatorName(principal))
+		}
+	}
 	if err != nil {
 		writeSecurityError(c, err)
 		return
 	}
-	h.record(c, principal, "security.policy.save", "", "ssh", strconv.Itoa(version.Version))
+	h.record(c, principal, "security.policy.save", "", kind, strconv.Itoa(version.Version))
 	c.JSON(http.StatusCreated, gin.H{"success": true, "version": version})
 }
 
@@ -298,15 +319,24 @@ func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
 	if _, ok := h.ready(c); !ok {
 		return
 	}
+	kind := c.Param("kind")
 	version, _ := strconv.Atoi(c.Query("version"))
-	if c.Param("kind") != "ssh" || version < 1 || c.Query("hostId") == "" {
+	if !policyKind(kind) || version < 1 || c.Query("hostId") == "" {
 		writeSecurityError(c, security.ErrInvalid)
 		return
 	}
-	changes, blockers, err := h.service.PreviewSSHPolicy(c.Request.Context(), c.Query("hostId"), version)
+	var changes []security.PolicyChange
+	var blockers, warnings []string
+	var err error
+	if kind == "ssh" {
+		changes, blockers, err = h.service.PreviewSSHPolicy(c.Request.Context(), c.Query("hostId"), version)
+		warnings = []string{}
+	} else {
+		changes, blockers, warnings, err = h.service.PreviewFirewallPolicy(c.Request.Context(), c.Query("hostId"), version)
+	}
 	if err != nil {
 		writeSecurityError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "blockers": blockers})
+	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "blockers": blockers, "warnings": warnings})
 }

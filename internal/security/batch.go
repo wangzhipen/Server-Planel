@@ -51,6 +51,9 @@ var BatchActions = map[string]string{
 	"precheck":         "安装前预检",
 	"ssh":              "SSH 与登录安全检查",
 	"policy-ssh":       "下发 SSH 策略",
+	"firewall":         "防火墙与端口暴露检查",
+	"policy-firewall":  "下发防火墙策略",
+	"fw-rollback":      "恢复防火墙到上次变更前",
 }
 
 func init() {
@@ -305,6 +308,20 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "", ErrInvalid
 		}
 		return s.ApplySSHPolicy(ctx, hostID, version)
+	case "policy-firewall":
+		version, err := strconv.Atoi(param)
+		if err != nil || version < 1 {
+			return "", ErrInvalid
+		}
+		return s.ApplyFirewallPolicy(ctx, hostID, version)
+	case "firewall":
+		report, err := s.CollectFirewall(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		return firewallSummary(report), nil
+	case "fw-rollback":
+		return s.RollbackFirewall(ctx, hostID)
 	case "ssh":
 		report, err := s.CollectSSH(ctx, hostID)
 		if err != nil {

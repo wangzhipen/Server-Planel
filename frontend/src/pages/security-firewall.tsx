@@ -1,0 +1,110 @@
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { formatTimestamp } from "@/lib/formatters";
+import { useI18n } from "@/i18n";
+
+type JsonRecord = Record<string, unknown>;
+
+export interface FirewallPolicyRule { port: string; proto: "tcp" | "udp"; source: string; action: "allow" | "close"; enabled: boolean; note: string }
+export interface FirewallPolicy { rules: FirewallPolicyRule[] }
+
+interface FirewallReport {
+  backend: string; zone?: string; default?: string; sshPort: number; managed: boolean; note: string;
+  rules: Array<{ port: string; proto: string; source?: string; service?: string }>;
+  listening: Array<{ proto: string; address: string; port: number; process: string; public: boolean; allowed: boolean; limited: boolean }>;
+  findings: Array<{ key: string; severity: string; title: string; advice: string }>;
+}
+
+function record(value: unknown): JsonRecord {
+  const item = value && typeof value === "object" ? value as JsonRecord : {};
+  if (item.success === false) throw new Error(String(item.message || "request failed"));
+  return item;
+}
+
+const BACKENDS: Record<string, [string, string]> = {
+  firewalld: ["firewalld", "firewalld"], ufw: ["ufw", "ufw"], iptables: ["iptables", "iptables"],
+  nftables: ["nftables（面板暂不管理）", "nftables (not managed by the panel)"], none: ["未启用主机防火墙", "No host firewall"],
+};
+
+/** Rule list editor for a firewall policy version. */
+export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy; onChange: (next: FirewallPolicy) => void }) {
+  const { tx } = useI18n();
+  const rules = value.rules || [];
+  const set = (index: number, patch: Partial<FirewallPolicyRule>) => onChange({ rules: rules.map((rule, at) => at === index ? { ...rule, ...patch } : rule) });
+  const input = "h-8 rounded-md border bg-background px-2 text-sm";
+  return (
+    <div className="space-y-2 py-2">
+      {!rules.length ? <p className="text-sm text-muted-foreground">{tx("还没有规则。策略只管理这里列出的端口，主机上的其他规则保持不变。", "No rules yet. A policy only manages the ports listed here; other rules on the host stay as they are.")}</p> : null}
+      {rules.map((rule, index) => (
+        <div key={index} className={`flex flex-wrap items-center gap-1.5 rounded-lg border p-2 ${rule.enabled ? "" : "opacity-60"}`}>
+          <select className={input} value={rule.action} onChange={(event) => set(index, { action: event.target.value as "allow" | "close" })} aria-label={tx("动作", "Action")}>
+            <option value="allow">{tx("放行", "Allow")}</option><option value="close">{tx("关闭", "Close")}</option>
+          </select>
+          <input className={input + " w-28"} value={rule.port} onChange={(event) => set(index, { port: event.target.value.trim() })} placeholder="8080 / 8000-8100" aria-label={tx("端口", "Port")} />
+          <select className={input} value={rule.proto} onChange={(event) => set(index, { proto: event.target.value as "tcp" | "udp" })} aria-label={tx("协议", "Protocol")}>
+            <option value="tcp">TCP</option><option value="udp">UDP</option>
+          </select>
+          <input className={input + " w-40"} value={rule.source} onChange={(event) => set(index, { source: event.target.value.trim() })} placeholder={tx("来源（空 = 任意）", "Source (empty = any)")} aria-label={tx("来源", "Source")} />
+          <input className={input + " min-w-0 flex-1"} value={rule.note} maxLength={200} onChange={(event) => set(index, { note: event.target.value })} placeholder={tx("备注", "Note")} aria-label={tx("备注", "Note")} />
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={rule.enabled} onChange={(event) => set(index, { enabled: event.target.checked })} />{tx("启用", "On")}</label>
+          <Button size="icon" variant="ghost" onClick={() => onChange({ rules: rules.filter((_, at) => at !== index) })} aria-label={tx("删除规则", "Delete rule")}><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      ))}
+      <Button size="sm" variant="outline" onClick={() => onChange({ rules: [...rules, { port: "", proto: "tcp", source: "", action: "allow", enabled: true, note: "" }] })} disabled={rules.length >= 100}><Plus className="h-4 w-4" />{tx("添加规则", "Add rule")}</Button>
+      <p className="text-xs text-muted-foreground">{tx("「关闭」只撤销对应的放行规则，不会添加拒绝规则；停用的规则保留在版本中但不下发。关闭 SSH 端口且没有其他放行时，SSH 直连主机会被阻止下发。", "\"Close\" removes the matching allow rule; it does not add a deny rule. Disabled rules stay in the version but are not applied. Closing the SSH port without another allowance is refused on hosts the panel reaches over SSH.")}</p>
+    </div>
+  );
+}
+
+/** Host firewall and exposed ports for one host. */
+export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: string; tick: number; onCheck: () => void; onRollback: () => void }) {
+  const { tx, language } = useI18n();
+  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-firewall:${hostId}:${tick}` });
+  const data = report.data?.report;
+  const exposed = data?.listening.filter((item) => item.public && item.allowed) || [];
+  const backend = data ? (BACKENDS[data.backend] || [data.backend, data.backend])[language === "en-US" ? 1 : 0] : "";
+  return (
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-base">{tx("防火墙与端口暴露", "Firewall and exposed ports")}</CardTitle><CardDescription>{tx("主机防火墙规则与正在监听的端口（ss）；不含云安全组", "Host firewall rules and listening sockets (ss); cloud security groups are not included")}</CardDescription></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
+          <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            <Badge variant={data.managed ? "outline" : "warning"}>{backend}</Badge>
+            {data.zone ? <Badge variant="outline">zone {data.zone}</Badge> : null}
+            {data.default ? <Badge variant="outline">{tx("其余入站", "Other inbound")} {data.default}</Badge> : null}
+            <Badge variant="outline">SSH {data.sshPort || "?"}</Badge>
+            <Badge variant={exposed.length ? "secondary" : "outline"}>{tx("对外可达 {n} 个端口", "{n} reachable ports", { n: exposed.length })}</Badge>
+          </div>
+          {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={item.severity === "critical" || item.severity === "high" ? "danger" : item.severity === "medium" ? "warning" : "outline"}>{item.severity}</Badge> {item.title}<span className="block text-muted-foreground">{item.advice}</span></li>)}</ul> : <p className="text-xs text-success">{tx("没有发现高风险的对外端口。", "No risky exposed ports found.")}</p>}
+          <details className="text-xs" open={data.listening.length <= 12}>
+            <summary className="cursor-pointer text-primary">{tx("监听端口（{n}）", "Listening sockets ({n})", { n: data.listening.length })}</summary>
+            <div className="mt-1 max-h-56 overflow-y-auto">
+              <table className="w-full font-mono">
+                <tbody>
+                  {data.listening.map((item) => (
+                    <tr key={`${item.proto}${item.address}${item.port}`} className="border-b last:border-0">
+                      <td className="py-1 pr-2">{item.port}/{item.proto}</td>
+                      <td className="pr-2 text-muted-foreground">{item.address}</td>
+                      <td className="pr-2">{item.process || "—"}</td>
+                      <td className="text-right font-sans">{!item.public ? <Badge variant="outline">{tx("仅本机", "Local only")}</Badge> : item.allowed ? <Badge variant="secondary">{tx("对外可达", "Reachable")}</Badge> : item.limited ? <Badge variant="outline">{tx("仅指定来源", "Listed sources")}</Badge> : <Badge variant="success">{tx("防火墙拦截", "Blocked")}</Badge>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          {data.rules.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("放行规则（{n}）", "Allow rules ({n})", { n: data.rules.length })}</summary><div className="mt-1 space-y-0.5 font-mono">{data.rules.map((rule, index) => <div key={index}>{rule.port}/{rule.proto} ← {rule.source || tx("任意", "any")}{rule.service ? ` (${rule.service})` : ""}</div>)}</div></details> : null}
+        </> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={onCheck}>{tx("检查防火墙与端口", "Check firewall and ports")}</Button>
+          {data?.managed ? <Button size="sm" variant="ghost" onClick={onRollback}>{tx("恢复到上次变更前", "Restore previous rules")}</Button> : null}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
