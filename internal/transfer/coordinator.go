@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"log"
 	"sync"
+	"time"
 )
 
 type sessionOpener interface {
@@ -68,24 +69,28 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	}()
 	sourceSession, err := c.sessions.Open(ctx, user, t.SourceHostID, agentsession.Transfer)
 	if err != nil {
+		log.Printf("transfer %s: %s: %v", id, "open a session on the source host", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.sessions.Close(sourceSession.ID)
 	destinationSession, err := c.sessions.Open(ctx, user, t.DestinationHostID, agentsession.Transfer)
 	if err != nil {
+		log.Printf("transfer %s: %s: %v", id, "open a session on the destination host", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.sessions.Close(destinationSession.ID)
 	source, err := c.tunnel.Open(sourceSession)
 	if err != nil {
+		log.Printf("transfer %s: %s: %v", id, "open the source channel", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.tunnel.Close(sourceSession.ID)
 	destination, err := c.tunnel.Open(destinationSession)
 	if err != nil {
+		log.Printf("transfer %s: %s: %v", id, "open the destination channel", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
@@ -94,10 +99,12 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 	c.agents[id] = map[string]struct{}{sourceSession.AgentID: {}, destinationSession.AgentID: {}}
 	c.mu.Unlock()
 	if err = awaitOpened(ctx, source); err != nil {
+		log.Printf("transfer %s: %s: %v", id, "source Agent did not open the channel", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	if err = awaitOpened(ctx, destination); err != nil {
+		log.Printf("transfer %s: %s: %v", id, "destination Agent did not open the channel", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
@@ -158,7 +165,10 @@ func awaitOpened(ctx context.Context, channel *agenttunnel.Channel) error {
 	if channel == nil {
 		return agenttunnel.ErrRelayInterrupted
 	}
-	frame, err := channel.Receive(ctx)
+	// An Agent that never answers must not leave the task running forever.
+	waitCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	frame, err := channel.Receive(waitCtx)
 	if err != nil || frame.Type != "opened" {
 		return agenttunnel.ErrRelayInterrupted
 	}

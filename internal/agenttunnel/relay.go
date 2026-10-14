@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"strings"
+	"time"
 )
 
 var ErrRelayInterrupted = errors.New("agent transfer relay interrupted")
@@ -25,12 +27,12 @@ func Relay(ctx context.Context, source, destination *Channel, cancel <-chan stru
 			return ErrRelayInterrupted
 		default:
 		}
-		frame, err := source.Receive(ctx)
+		frame, err := receiveStep(ctx, source)
 		if err != nil {
-			return err
+			return fmt.Errorf("waiting for the source Agent: %w", err)
 		}
 		if frame.Type == "error" || frame.Type == "closed" {
-			return ErrRelayInterrupted
+			return fmt.Errorf("source Agent: %s %s: %w", frame.Type, frame.Error, ErrRelayInterrupted)
 		}
 		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.value.session.ID, Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Binary: frame.Binary, Error: frame.Error}); err != nil {
 			return err
@@ -79,12 +81,12 @@ func RelayFileResumeProgress(ctx context.Context, source, destination *Channel, 
 			return ErrRelayInterrupted
 		default:
 		}
-		frame, err := source.Receive(ctx)
+		frame, err := receiveStep(ctx, source)
 		if err != nil {
-			return err
+			return fmt.Errorf("waiting for the source Agent: %w", err)
 		}
 		if frame.Type == "error" || frame.Type == "closed" {
-			return ErrRelayInterrupted
+			return fmt.Errorf("source Agent: %s %s: %w", frame.Type, frame.Error, ErrRelayInterrupted)
 		}
 		if frame.Type != "data" {
 			continue
@@ -141,10 +143,23 @@ func awaitAck(ctx context.Context, destination *Channel) error {
 	_, err := awaitAckChecksum(ctx, destination)
 	return err
 }
+// relayStepTimeout bounds every wait on an Agent reply, so a lost frame or a
+// silent Agent fails the transfer instead of leaving it "running" forever.
+const relayStepTimeout = 60 * time.Second
+
+func receiveStep(ctx context.Context, channel *Channel) (protocol.TunnelFrame, error) {
+	stepCtx, cancel := context.WithTimeout(ctx, relayStepTimeout)
+	defer cancel()
+	return channel.Receive(stepCtx)
+}
+
 func awaitAckChecksum(ctx context.Context, destination *Channel) (string, error) {
-	frame, err := destination.Receive(ctx)
-	if err != nil || frame.Type == "error" || frame.Type == "closed" {
-		return "", ErrRelayInterrupted
+	frame, err := receiveStep(ctx, destination)
+	if err != nil {
+		return "", fmt.Errorf("waiting for the destination Agent: %w", err)
+	}
+	if frame.Type == "error" || frame.Type == "closed" {
+		return "", fmt.Errorf("destination Agent: %s %s: %w", frame.Type, frame.Error, ErrRelayInterrupted)
 	}
 	var result struct {
 		Error    string `json:"error"`
