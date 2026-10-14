@@ -227,7 +227,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
   const rule = (patch: Partial<Rules>) => setDraft({ ...draft, rules: { ...draft.rules, ...patch } });
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{draft.id ? tx("编辑定时拨测", "Edit probe") : tx("新建定时拨测", "New scheduled probe")}</DialogTitle>
           <DialogDescription>{tx("按频率从选中的节点检测，连续失败、变慢或证书快到期时通过「设置 → 通知」里订阅了「拨测告警」的渠道通知你。", "Probes from the chosen nodes on a schedule; failures, slowness and expiring certificates are sent to the channels subscribed to probe alerts in Settings → Notifications.")}</DialogDescription>
@@ -345,7 +345,7 @@ function CheckDetail({ checkId, nodes, onClose }: { checkId: string; nodes: Node
   const data = detail.data;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+      <DialogContent className="max-h-[92vh] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || "…"}{data && stateBadge(data, tx)}</DialogTitle>
           <DialogDescription className="break-all font-mono">{data ? `${kindLabel(data.spec.kind, tx)} · ${data.spec.target}${data.spec.port ? `:${data.spec.port}` : ""} · ${intervalLabel(data.interval, tx)}` : ""}</DialogDescription>
@@ -472,12 +472,12 @@ export function ProbePage() {
               const muted = check.mutedUntil && new Date(check.mutedUntil).getTime() > Date.now();
               return (
                 <div key={check.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setDetailId(check.id)}>
+                  <button type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{muted && <BellOff className="h-3.5 w-3.5 text-muted-foreground" />}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{check.lastSummary}{check.certNotice ? ` · ${check.certNotice}` : ""}</p>}
                   </button>
-                  <div className="w-52"><RunBars recent={check.recent} /></div>
+                  <div className="w-52 max-w-full overflow-hidden"><RunBars recent={check.recent} /></div>
                   <div className="w-28 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p></div>
                   <div className="flex gap-1">
                     <Button size="sm" variant="ghost" title={tx("立即检测", "Run now")} disabled={busy === check.id} onClick={() => void act(check.id, () => v8Api.runProbeCheck(check.id), tx("已完成检测", "Probed"))}><Play className="h-3.5 w-3.5" /></Button>
