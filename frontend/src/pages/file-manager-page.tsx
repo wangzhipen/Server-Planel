@@ -1369,7 +1369,7 @@ export function FileManagerPage({
             <span className="mr-auto text-xs text-muted-foreground" role="status">{busy ? localize("正在保存或读取，请稍候", "Saving or reading, please wait") : dirty ? localize("有未保存修改", "Unsaved changes") : localize("内容与已保存版本一致", "Matches the saved version")}</span>
             {editor && (
               <AskAIButton
-                hostId={hostId || undefined}
+                hostId={host.hostId || undefined}
                 // The editor is modal; hand the text over, then leave it (unsaved changes still ask first).
                 prompt={() => { const prompt = askPrompts.file(editor.path, editor.content); window.setTimeout(closeEditor, 0); return prompt; }}
               />

@@ -500,7 +500,7 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
   }
   async function remove(index: number) {
     if (!items) return;
-    if (!(await confirm({ title: tx("删除预案「{name}」？", "Delete runbook \"{name}\"?", { name: items[index].name }), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
+    if (!(await confirm(tx("删除预案「{name}」？", "Delete runbook \"{name}\"?", { name: items[index].name }), { destructive: true, confirmLabel: tx("删除", "Delete") }))) return;
     await save(items.filter((_, position) => position !== index));
   }
   function run(index: number) {
