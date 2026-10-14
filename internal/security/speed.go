@@ -11,6 +11,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -179,7 +180,32 @@ func hostSpeedScript(target *url.URL, resolve string) string {
 		resolveArg = " --resolve " + shellQuote(target.Hostname()+":"+port+":"+resolve)
 	}
 	return `command -v curl >/dev/null 2>&1 || { echo __NOCURL__; exit 0; }
-for i in 1 2 3; do curl -sk -o /dev/null -m 20 -H 'Accept-Encoding: gzip, deflate, br' -A 'ServerPanel-SpeedTest/1.0'` + resolveArg + ` -w ` + shellQuote(curlFormat) + ` ` + shellQuote(target.String()) + ` 2>&1 || echo "__ERR__ curl exit $?"; done`
+for i in 1 2 3; do curl -sk -o /dev/null -m 20 -H 'Accept-Encoding: gzip, deflate, br' -A 'ServerPanel-SpeedTest/1.0'` + resolveArg + ` -w ` + shellQuote(curlFormat) + ` ` + shellQuote(target.String()) + ` 2>&1 || echo "__ERR__ curl exit $?"; done
+curl -sk -o /dev/null -D - -m 20 -H 'Accept-Encoding: gzip, deflate, br' -A 'ServerPanel-SpeedTest/1.0'` + resolveArg + ` ` + shellQuote(target.String()) + ` 2>/dev/null | head -n 60 | sed 's/^/__H__ /'`
+}
+
+// parseHostHeaders keeps the response headers the advice looks at (from the
+// last response when curl followed nothing but printed several blocks).
+func parseHostHeaders(output string) map[string]string {
+	headers := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
+		if !strings.HasPrefix(line, "__H__ ") {
+			continue
+		}
+		name, value, ok := strings.Cut(strings.TrimPrefix(line, "__H__ "), ":")
+		name = strings.ToLower(strings.TrimSpace(name))
+		if !ok || !slices.Contains(speedHeaders, name) {
+			continue
+		}
+		headers[name] = clip(strings.TrimSpace(value), 300)
+	}
+	return headers
+}
+
+// httpVersion accepts what curl prints for %{http_version}; old curl (7.29
+// on CentOS 7) lacks the variable, which shifts the remote IP into its place.
+func httpVersion(value string) bool {
+	return slices.Contains([]string{"0.9", "1", "1.0", "1.1", "2", "2.0", "3"}, value)
 }
 
 func parseHostSpeed(output string) []SpeedRun {
@@ -200,12 +226,20 @@ func parseHostSpeed(output string) []SpeedRun {
 		seconds := func(i int) float64 { value, _ := strconv.ParseFloat(fields[i], 64); return value * 1000 }
 		status, _ := strconv.Atoi(fields[0])
 		bytes, _ := strconv.ParseFloat(fields[6], 64)
-		run := SpeedRun{Status: status, DNS: seconds(1), Connect: seconds(2), TLS: 0, TTFB: seconds(4), Total: seconds(5), Bytes: int64(bytes), Protocol: "HTTP/" + fields[7]}
+		run := SpeedRun{Status: status, DNS: seconds(1), Connect: seconds(2), TLS: 0, TTFB: seconds(4), Total: seconds(5), Bytes: int64(bytes)}
 		if appconnect := seconds(3); appconnect > 0 {
 			run.TLS = appconnect - run.Connect
 		}
-		if len(fields) > 8 {
-			run.RemoteIP = fields[8]
+		if httpVersion(fields[7]) {
+			run.Protocol = "HTTP/" + strings.TrimSuffix(fields[7], ".0")
+			if fields[7] == "1.0" {
+				run.Protocol = "HTTP/1.0"
+			}
+			if len(fields) > 8 {
+				run.RemoteIP = fields[8]
+			}
+		} else {
+			run.RemoteIP = fields[7]
 		}
 		if status == 0 {
 			run.Error = "无法连接或超时"
@@ -231,6 +265,9 @@ func (s *Service) hostProbe(ctx context.Context, hostID string, target *url.URL,
 	default:
 		probe.Runs = parseHostSpeed(output)
 		probe.Median = medianRun(probe.Runs)
+		if headers := parseHostHeaders(output); len(headers) > 0 {
+			probe.Headers = headers
+		}
 		if len(probe.Runs) == 0 {
 			probe.Error = clip(strings.TrimSpace(output), 200)
 		} else if probe.Median.Error != "" {
@@ -375,7 +412,19 @@ func speedAdvice(report SpeedReport) (string, []SpeedAdvice) {
 		add("ttfb", "good", fmt.Sprintf("首字节时间 %.0f ms", worst), "", "")
 	}
 	if panel.Error != "" {
-		return grade, advice
+		// A site the panel cannot reach (intranet, unresolved domain) is still
+		// judged from the response one of the host probes received.
+		found := false
+		for _, probe := range report.Probes[1:] {
+			if probe.Error == "" && len(probe.Headers) > 0 {
+				panel, found = probe, true
+				add("source", "info", "以下检查基于「"+probe.Name+"」收到的响应", "", "")
+				break
+			}
+		}
+		if !found {
+			return grade, advice
+		}
 	}
 	headers := panel.Headers
 	if strings.HasPrefix(fmt.Sprint(panel.Median.Status), "3") && headers["location"] != "" {

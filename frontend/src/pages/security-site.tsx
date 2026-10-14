@@ -168,7 +168,7 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
   const modes: Array<[string, string, string]> = [
     ["watch", tx("监测", "Watch"), tx("每分钟比对一次，发现修改、删除、新增文件就产生安全事件，不改动文件。", "Compares every minute and raises an event on any change; files are not touched.")],
     ["restore", tx("自动还原", "Auto-restore"), tx("被改或被删的文件从快照还原，新增的文件移入隔离区（不删除）。快照占用与网站相同的空间。", "Changed or deleted files are restored from a snapshot; new files are moved to quarantine (not deleted). The snapshot needs as much space as the site.")],
-    ["lock", tx("锁定", "Lock"), tx("给文件加不可修改标记（chattr +i），连 root 也需先解锁才能修改；排除目录保持可写。发布前请临时解锁。", "Marks files immutable (chattr +i): even root must unlock first; excluded directories stay writable. Unlock temporarily to release.")],
+    ["lock", tx("锁定", "Lock"), tx("给文件加不可修改标记（chattr +i），连 root 也需先解锁才能修改；排除目录保持可写（需在锁定前已存在，锁定后无法新建目录）。发布前请临时解锁。", "Marks files immutable (chattr +i): even root must unlock first; excluded directories stay writable (they must exist before locking; no new directories can be created while locked). Unlock temporarily to release.")],
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

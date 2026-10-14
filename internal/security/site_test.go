@@ -142,6 +142,23 @@ func TestHostSpeedParsingAndOptimizeScript(t *testing.T) {
 	if median := medianRun(runs); median.Status != 200 {
 		t.Fatalf("median=%+v", median)
 	}
+	// curl 7.29 (CentOS 7) has no %{http_version}: the IP moves left.
+	old := parseHostSpeed("__RUN__ 200 0.000 0.000 0.000 0.001 0.001 612 127.0.0.1\n__H__ HTTP/1.1 200 OK\n__H__ Server: nginx/1.20.1\n__H__ Content-Type: text/html\n__H__ X-Other: x\n")
+	if len(old) != 1 || old[0].Protocol != "" || old[0].RemoteIP != "127.0.0.1" {
+		t.Fatalf("old curl=%+v", old)
+	}
+	headers := parseHostHeaders("__H__ HTTP/1.1 200 OK\n__H__ Server: nginx/1.20.1\n__H__ Content-Type: text/html\n__H__ X-Other: x\n")
+	if headers["server"] != "nginx/1.20.1" || headers["content-type"] != "text/html" || len(headers) != 2 {
+		t.Fatalf("headers=%v", headers)
+	}
+	_, local := speedAdvice(SpeedReport{URL: "http://intranet.local/", Probes: []SpeedProbe{{Probe: "panel", Error: "dial tcp: i/o timeout"}, {Probe: "h1", Name: "web01（本机）", Median: SpeedRun{Status: 200, TTFB: 2, Bytes: 4096}, Headers: map[string]string{"content-type": "text/html", "server": "nginx/1.20.1"}}}})
+	keys := map[string]bool{}
+	for _, item := range local {
+		keys[item.Key] = true
+	}
+	if !keys["unreachable"] || !keys["source"] || !keys["gzip"] || !keys["server_tokens"] || !keys["headers"] {
+		t.Fatalf("local advice=%+v", local)
+	}
 	script, err := optimizeScript("shop-example-com", []string{"gzip", "headers", "server_tokens", "static_cache"}, false)
 	if err != nil || !strings.Contains(script, "nginx -t") || !strings.Contains(script, "restore") {
 		t.Fatalf("script err=%v", err)
