@@ -244,7 +244,17 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 	if report.BaselineCreated {
 		return findings
 	}
+	// A changed cron file whose entries are listed below needs no second finding.
+	explained := map[string]bool{}
 	for _, change := range report.Changes {
+		if change.Kind == "cron" || change.Kind == "rc" {
+			explained[strings.SplitN(change.Item, ": ", 2)[0]] = true
+		}
+	}
+	for _, change := range report.Changes {
+		if change.Kind == "file" && change.Change == "changed" && explained[change.Item] {
+			continue
+		}
 		severity, title, detail := Medium, "", ""
 		switch change.Kind {
 		case "file":

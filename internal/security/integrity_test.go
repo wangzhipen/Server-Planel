@@ -62,6 +62,11 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 			t.Fatalf("%s=%v want %v; findings=%+v", key, kinds[key], want, second.Findings)
 		}
 	}
+	for _, finding := range second.Findings {
+		if finding.Key == "int.file|changed|/var/spool/cron/root" {
+			t.Fatal("the cron file change is already explained by its entries")
+		}
+	}
 	events, _ := service.Store.OpenEvents(ctx)
 	if len(events) < 7 {
 		t.Fatalf("events=%d", len(events))
