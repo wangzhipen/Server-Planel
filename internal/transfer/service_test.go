@@ -177,3 +177,34 @@ func TestSQLiteProgressUpdateWaitsForConcurrentWriter(t *testing.T) {
 		t.Fatalf("persisted progress = %#v, %v", persisted, err)
 	}
 }
+
+// After a panel restart the task-center mirror is "interrupted", which it
+// treats as final; the transfer itself must still resume.
+func TestServiceResumesWhenTaskCenterMirrorIsFinal(t *testing.T) {
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "transfer-resume.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err = migrations.Database().Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, "u", "u", "admin", "salt", "hash", 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = migrations.Database().Exec(`INSERT INTO hosts (id,name,address,ssh_port,rdp_port,os,environment,monitor_type,connection_mode,credential_id,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, "a", "a", "192.0.2.1", 22, 3389, "linux", "test", "agent", "agent", nil, 1, now, now); err != nil {
+		t.Fatal(err)
+	}
+	center := taskcenter.NewService(taskcenter.NewSQLiteStore(migrations.Database()))
+	service := NewWithStore(testAuth{}, NewRepository(migrations.Database()))
+	service.TaskCenter = center
+	item, err := service.Create(context.Background(), Task{UserID: "u", SourceHostID: "a", DestinationHostID: "b", SourcePath: "/a", DestinationPath: "/b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = center.UpdateFields(context.Background(), "u", "admin", item.ID, taskcenter.Interrupted, 0, "panel restarted", ""); err != nil {
+		t.Fatal(err)
+	}
+	started, err := service.Start(item.ID)
+	if err != nil || started.Status != Running {
+		t.Fatalf("start after the mirror became final = %+v, %v", started, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/google/uuid"
+	"log"
 	"sync"
 	"time"
 )
@@ -188,9 +189,12 @@ func (s *Service) Update(id string, n Status, bytes int64, checksum string) (Tas
 	} else {
 		s.tasks[id] = t
 	}
+	// The transfer record is the source of truth. The task-center entry is a
+	// mirror whose state machine treats "interrupted" as final, while a
+	// transfer resumes from it; a mirror that cannot follow must not block
+	// the transfer itself (it made every resume after a panel restart fail).
 	if err := s.syncLifecycle(context.Background(), t); err != nil {
-		s.failLifecycle(context.Background(), t, "任务中心状态同步失败")
-		return Task{}, err
+		log.Printf("transfer %s: task center not updated to %s: %v", t.ID, t.Status, err)
 	}
 	return t, nil
 }
