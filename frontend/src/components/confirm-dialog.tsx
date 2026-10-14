@@ -24,7 +24,7 @@ export function useConfirm(): [(message: string, options?: ConfirmOptions) => Pr
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{state?.options.title || localize("确认操作", "Confirm")}</DialogTitle>
-          <DialogDescription>{state?.message}</DialogDescription>
+          <DialogDescription className="whitespace-pre-line">{state?.message}</DialogDescription>
         </DialogHeader>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => settle(false)}>{localize("取消", "Cancel")}</Button>

@@ -1256,7 +1256,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		rest := strings.TrimPrefix(path, "/api/v8/security/")
 		parts := strings.Split(rest, "/")
 		switch {
-		case (rest == "overview" || rest == "events" || rest == "whitelist" || rest == "jobs" || rest == "settings") && method == http.MethodGet,
+		case (rest == "overview" || rest == "events" || rest == "whitelist" || rest == "jobs" || rest == "settings" || rest == "components") && method == http.MethodGet,
+			rest == "batches" && method == http.MethodPost,
+			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "precheck" && method == http.MethodGet,
 			rest == "whitelist" && method == http.MethodPost,
 			rest == "settings" && method == http.MethodPut,
 			len(parts) == 2 && parts[0] == "jobs" && parts[1] != "" && method == http.MethodGet,

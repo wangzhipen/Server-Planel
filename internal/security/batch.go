@@ -1,0 +1,444 @@
+package security
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+)
+
+// Every Security Center operation — on one host or many — runs as a batch:
+// one Task Center task (source "security") with a stage per host, logs, and
+// progress. Hosts run at most batchConcurrency at a time; one host failing
+// never stops the others. Cancel stops running host jobs; retry re-runs only
+// the hosts that did not succeed.
+
+const batchConcurrency = 3
+
+var ErrCancelled = errors.New("cancelled")
+
+// Batch is the stored definition of a batch, kept for retry.
+type Batch struct {
+	ID      string   `json:"id"`
+	TaskID  string   `json:"taskId"`
+	Action  string   `json:"action"`
+	Param   string   `json:"param,omitempty"`
+	HostIDs []string `json:"hostIds"`
+	UserID  string   `json:"userId"`
+	By      string   `json:"by"`
+}
+
+// BatchActions lists every action a batch can run, with its label.
+var BatchActions = map[string]string{
+	"tools":            "检测组件状态",
+	"lynis":            "安全基线检查（Lynis）",
+	"clamav-quick":     "病毒快速扫描（ClamAV）",
+	"clamav-full":      "病毒全盘扫描（ClamAV）",
+	"install-lynis":    "安装 Lynis",
+	"install-clamav":   "安装 ClamAV",
+	"install-fail2ban": "安装 fail2ban",
+	"fail2ban-setup":   "应用防爆破策略（fail2ban）",
+	"fail2ban-refresh": "读取封禁状态（fail2ban）",
+	"precheck":         "安装前预检",
+}
+
+func init() {
+	names := map[string]string{"lynis": "Lynis", "clamav": "ClamAV", "fail2ban": "fail2ban"}
+	for tool, name := range names {
+		BatchActions["upgrade-"+tool] = "升级 " + name
+		BatchActions["repair-"+tool] = "修复（重装）" + name
+		BatchActions["uninstall-"+tool] = "卸载 " + name
+	}
+	for _, action := range []string{"start", "stop", "restart"} {
+		BatchActions[action+"-fail2ban"] = map[string]string{"start": "启动", "stop": "停止", "restart": "重启"}[action] + " fail2ban 服务"
+	}
+}
+
+func ensureBatchSchema(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS security_batches (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL)`)
+	return err
+}
+
+func (s *Store) SaveBatch(ctx context.Context, batch Batch, at time.Time) error {
+	data, _ := json.Marshal(batch)
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM security_batches WHERE id=?`, batch.ID); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO security_batches (id,task_id,data,created_at) VALUES (?,?,?,?)`, batch.ID, batch.TaskID, string(data), formatTime(at))
+	return err
+}
+
+func (s *Store) BatchByTask(ctx context.Context, taskID string) (Batch, error) {
+	var data string
+	err := s.DB.QueryRowContext(ctx, `SELECT data FROM security_batches WHERE task_id=?`, taskID).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Batch{}, ErrNotFound
+	}
+	if err != nil {
+		return Batch{}, err
+	}
+	var batch Batch
+	return batch, json.Unmarshal([]byte(data), &batch)
+}
+
+type batchRuntime struct {
+	mu      sync.Mutex
+	cancels map[string]context.CancelFunc // task id -> cancel
+}
+
+func (s *Service) batches() *batchRuntime {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.batchState == nil {
+		s.batchState = &batchRuntime{cancels: map[string]context.CancelFunc{}}
+	}
+	return s.batchState
+}
+
+func (s *Service) hostName(ctx context.Context, hostID string) string {
+	if s.Hosts != nil {
+		for _, host := range s.Hosts(ctx) {
+			if host.ID == hostID {
+				return host.Name
+			}
+		}
+	}
+	return hostID
+}
+
+// StartBatch creates the Task Center task and runs the action on each host
+// in the background. actor must be a real panel user (the task owner).
+func (s *Service) StartBatch(ctx context.Context, actor hosts.User, by, action, param string, hostIDs []string) (taskcenter.Task, error) {
+	return s.startBatch(ctx, actor, by, Batch{ID: "batch-" + newID(), Action: action, Param: param, HostIDs: hostIDs}, taskcenter.Task{})
+}
+
+func (s *Service) startBatch(ctx context.Context, actor hosts.User, by string, batch Batch, reserved taskcenter.Task) (taskcenter.Task, error) {
+	if s.Tasks == nil {
+		return taskcenter.Task{}, errors.New("task center is unavailable")
+	}
+	label, ok := BatchActions[batch.Action]
+	if !ok {
+		return taskcenter.Task{}, ErrInvalid
+	}
+	seen := map[string]bool{}
+	unique := []string{}
+	for _, id := range batch.HostIDs {
+		id = strings.TrimSpace(id)
+		if id != "" && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 || len(unique) > 200 {
+		return taskcenter.Task{}, ErrInvalid
+	}
+	known := map[string]bool{}
+	if s.Hosts != nil {
+		for _, host := range s.Hosts(ctx) {
+			known[host.ID] = true
+		}
+	}
+	for _, id := range unique {
+		if !known[id] {
+			return taskcenter.Task{}, fmt.Errorf("%w: unknown host %s", ErrInvalid, id)
+		}
+	}
+	batch.HostIDs, batch.UserID, batch.By = unique, actor.ID, by
+	name := "安全中心 · " + label
+	if len(unique) > 1 {
+		name += fmt.Sprintf("（%d 台主机）", len(unique))
+	} else {
+		name += " · " + s.hostName(ctx, unique[0])
+	}
+	task := reserved
+	var err error
+	if task.ID == "" {
+		hostID := ""
+		if len(unique) == 1 {
+			hostID = unique[0]
+		}
+		task, err = s.Tasks.Create(ctx, taskcenter.Task{UserID: actor.ID, Source: taskcenter.SourceSecurity, SourceID: batch.ID, HostID: hostID, Name: name})
+		if err != nil {
+			return taskcenter.Task{}, err
+		}
+	}
+	batch.TaskID = task.ID
+	if err := s.Store.SaveBatch(ctx, batch, s.now()); err != nil {
+		return taskcenter.Task{}, err
+	}
+	for index, hostID := range unique {
+		_, _ = s.Tasks.SetStage(ctx, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(ctx, hostID), 120), Status: "queued"})
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	runtime := s.batches()
+	runtime.mu.Lock()
+	runtime.cancels[task.ID] = cancel
+	runtime.mu.Unlock()
+	go s.runBatch(runCtx, actor, batch, task)
+	return task, nil
+}
+
+func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, task taskcenter.Task) {
+	defer func() {
+		runtime := s.batches()
+		runtime.mu.Lock()
+		if cancel := runtime.cancels[task.ID]; cancel != nil {
+			cancel()
+		}
+		delete(runtime.cancels, task.ID)
+		runtime.mu.Unlock()
+	}()
+	background := context.Background()
+	_, _ = s.Tasks.Transition(background, actor.ID, "admin", task.ID, taskcenter.Running, "开始执行")
+	var mu sync.Mutex
+	succeeded, failed, cancelled := 0, 0, 0
+	total := len(batch.HostIDs)
+	report := func() {
+		mu.Lock()
+		message := fmt.Sprintf("成功 %d · 失败 %d · 剩余 %d", succeeded, failed, total-succeeded-failed-cancelled)
+		progress := (succeeded + failed + cancelled) * 100 / total
+		mu.Unlock()
+		_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, progress, message, "")
+	}
+	slots := make(chan struct{}, batchConcurrency)
+	var wait sync.WaitGroup
+	for index, hostID := range batch.HostIDs {
+		index, hostID := index, hostID
+		select {
+		case <-ctx.Done():
+			mu.Lock()
+			cancelled++
+			mu.Unlock()
+			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(background, hostID), 120), Status: "cancelled", Message: "已取消"})
+			continue
+		case slots <- struct{}{}:
+		}
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			defer func() { <-slots }()
+			name := clip(s.hostName(background, hostID), 120)
+			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: name, Status: "running", StartedAt: s.now()})
+			summary, err := s.runHostAction(ctx, hostID, batch.Action, batch.Param, batch.By)
+			status, message := "success", summary
+			mu.Lock()
+			switch {
+			case errors.Is(err, ErrCancelled) || ctx.Err() != nil && err != nil:
+				status, message = "cancelled", "已取消"
+				cancelled++
+			case err != nil:
+				status, message = "failed", err.Error()
+				failed++
+			default:
+				succeeded++
+			}
+			mu.Unlock()
+			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: name, Status: status, Progress: 100, Message: clip(message, 2000), FinishedAt: s.now()})
+			_ = s.Tasks.AddLog(background, actor.ID, "admin", task.ID, map[bool]string{true: "stderr", false: "stdout"}[status == "failed"], name+"："+clip(message, 1000))
+			report()
+		}()
+	}
+	wait.Wait()
+	summary := fmt.Sprintf("成功 %d · 失败 %d", succeeded, failed)
+	if cancelled > 0 {
+		summary += fmt.Sprintf(" · 取消 %d", cancelled)
+	}
+	final := taskcenter.Success
+	switch {
+	case cancelled > 0 && ctx.Err() != nil:
+		final = taskcenter.Cancelled
+	case failed > 0:
+		final = taskcenter.Failed
+	}
+	_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, 100, summary, map[bool]string{true: summary, false: ""}[failed > 0])
+	if _, err := s.Tasks.Transition(background, actor.ID, "admin", task.ID, final, summary); err != nil {
+		log.Printf("security: finish batch %s: %v", task.ID, err)
+	}
+}
+
+// runHostAction performs one action on one host and waits for its result.
+func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by string) (string, error) {
+	switch action {
+	case "tools":
+		status, err := s.ToolStatus(ctx, hostID, true)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Lynis %s · ClamAV %s · fail2ban %s", presence(status.Lynis), presence(status.ClamAV), presence(status.Fail2ban)), nil
+	case "lynis", "clamav-quick", "clamav-full":
+		tool, scope := action, ""
+		if strings.HasPrefix(action, "clamav") {
+			tool, scope = "clamav", strings.TrimPrefix(action, "clamav-")
+		}
+		job, err := s.StartScan(ctx, hostID, tool, scope, by)
+		if err != nil {
+			return "", err
+		}
+		return s.waitJob(ctx, job, jobMaxRuntime)
+	case "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "repair-lynis", "repair-clamav", "repair-fail2ban", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban":
+		verb, tool, _ := strings.Cut(action, "-")
+		job, err := s.ComponentAction(ctx, hostID, tool, verb, by)
+		if err != nil {
+			return "", err
+		}
+		return s.waitJob(ctx, job, 30*time.Minute)
+	case "install-lynis", "install-clamav", "install-fail2ban":
+		job, err := s.InstallTool(ctx, hostID, strings.TrimPrefix(action, "install-"), by)
+		if err != nil {
+			return "", err
+		}
+		return s.waitJob(ctx, job, 30*time.Minute)
+	case "precheck":
+		result, err := s.Precheck(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		summary := result.OS + " · " + result.PackageManager
+		if len(result.Problems) > 0 {
+			summary += " · 问题：" + strings.Join(result.Problems, "；")
+			if !result.Compatible {
+				return "", errors.New(summary)
+			}
+		}
+		return summary, nil
+	case "start-fail2ban", "stop-fail2ban", "restart-fail2ban":
+		if err := s.ServiceControl(ctx, hostID, "fail2ban", strings.TrimSuffix(action, "-fail2ban")); err != nil {
+			return "", err
+		}
+		return "完成", nil
+	case "fail2ban-setup":
+		if err := s.SetupFail2ban(ctx, hostID); err != nil {
+			return "", err
+		}
+		return "SSH 防爆破策略已生效", nil
+	case "fail2ban-refresh":
+		status, err := s.RefreshBans(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		if !status.Installed {
+			return "", ErrToolAbsent
+		}
+		banned := 0
+		for _, jail := range status.Jails {
+			banned += len(jail.Banned)
+		}
+		return fmt.Sprintf("当前封禁 %d 个 IP", banned), nil
+	}
+	return "", ErrInvalid
+}
+
+func presence(ok bool) string {
+	if ok {
+		return "已安装"
+	}
+	return "未安装"
+}
+
+// waitJob polls a host job until it finishes, the timeout passes or the
+// batch is cancelled (which stops the job on the host).
+func (s *Service) waitJob(ctx context.Context, job Job, timeout time.Duration) (string, error) {
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.cancelJob(job)
+			return "", ErrCancelled
+		case <-ticker.C:
+		}
+		s.pollJob(context.Background(), job)
+		current, err := s.Store.Job(context.Background(), job.ID)
+		if err != nil {
+			return "", err
+		}
+		switch current.Status {
+		case "done":
+			return jobSummaryText(current), nil
+		case "failed":
+			return "", errors.New(current.Error)
+		case "cancelled":
+			return "", ErrCancelled
+		}
+		if time.Now().After(deadline) {
+			s.cancelJob(job)
+			return "", fmt.Errorf("timed out after %s", timeout)
+		}
+	}
+}
+
+func (s *Service) cancelJob(job Job) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if script, err := cancelJobScript(job.ID); err == nil {
+		_, _, _ = s.run(ctx, job.HostID, script, 40*time.Second)
+	}
+	_ = s.Store.FinishJob(ctx, job.ID, "cancelled", nil, "cancelled", s.now())
+}
+
+func jobSummaryText(job Job) string {
+	var summary map[string]int
+	_ = json.Unmarshal(job.Summary, &summary)
+	switch {
+	case job.Tool == "lynis":
+		return fmt.Sprintf("加固指数 %d，警告 %d，建议 %d", summary["hardeningIndex"], summary["warnings"], summary["suggestions"])
+	case job.Tool == "clamav":
+		return fmt.Sprintf("发现 %d 个恶意文件", summary["detections"])
+	case strings.HasPrefix(job.Tool, "install-") && job.Scope != "":
+		return map[string]string{"upgrade": "升级完成", "repair": "修复完成", "uninstall": "卸载完成"}[job.Scope]
+	case strings.HasPrefix(job.Tool, "install-"):
+		return "安装完成"
+	}
+	return "完成"
+}
+
+// TaskAdapter connects Security Center batches to Task Center cancel, retry
+// and restart recovery.
+type TaskAdapter struct{ Service *Service }
+
+func (a TaskAdapter) Cancel(ctx context.Context, task taskcenter.Task) (taskcenter.Task, error) {
+	runtime := a.Service.batches()
+	runtime.mu.Lock()
+	cancel := runtime.cancels[task.ID]
+	runtime.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelling, "正在取消")
+	}
+	return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Cancelled, "已取消")
+}
+
+// Retry re-runs the hosts whose stage did not succeed.
+func (a TaskAdapter) Retry(ctx context.Context, actor hosts.User, previous, reserved taskcenter.Task) (taskcenter.Task, error) {
+	batch, err := a.Service.Store.BatchByTask(ctx, previous.ID)
+	if err != nil {
+		return taskcenter.Task{}, err
+	}
+	stages, err := a.Service.Tasks.Stages(ctx, previous.UserID, "admin", previous.ID)
+	if err == nil && len(stages) == len(batch.HostIDs) {
+		retry := []string{}
+		for _, stage := range stages {
+			if stage.Status != "success" && stage.Sequence < len(batch.HostIDs) {
+				retry = append(retry, batch.HostIDs[stage.Sequence])
+			}
+		}
+		if len(retry) > 0 {
+			batch.HostIDs = retry
+		}
+	}
+	batch.ID = "batch-" + newID()
+	return a.Service.startBatch(ctx, hosts.User{ID: previous.UserID, Role: "admin"}, batch.By, batch, reserved)
+}
+
+func (a TaskAdapter) RecoverInterrupted(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
+	return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, "面板重启，任务中断，可重试")
+}

@@ -599,6 +599,8 @@ func main() {
 			}
 			return refs
 		}
+		securityService.Tasks = taskCenterService
+		taskCenterService.RegisterSourceAdapter(taskcenter.SourceSecurity, security.TaskAdapter{Service: securityService})
 		securityService.StartMaintenance(context.Background())
 		securityService.Start(context.Background())
 	} else {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
@@ -205,4 +206,47 @@ func (h *SecurityHandler) InstallTool(c *gin.Context) {
 	}
 	h.record(c, principal, "security.tool.install", job.HostID, c.Param("tool"), "install started")
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "job": job})
+}
+
+// Batch runs one action on one or more hosts as a Task Center task.
+func (h *SecurityHandler) Batch(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Action  string   `json:"action"`
+		HostIDs []string `json:"hostIds"`
+		Param   string   `json:"param"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	task, err := h.service.StartBatch(c.Request.Context(), hosts.User{ID: principal.ID, Role: principal.Role}, operatorName(principal), input.Action, input.Param, input.HostIDs)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.batch."+input.Action, task.HostID, task.ID, task.Name)
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
+}
+
+func (h *SecurityHandler) Components(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "components": security.Components, "actions": security.BatchActions})
+}
+
+func (h *SecurityHandler) Precheck(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	result, err := h.service.Precheck(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "precheck": result})
 }

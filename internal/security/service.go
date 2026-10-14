@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
 // Notifier delivers high-severity events through the panel's channels.
@@ -24,12 +26,15 @@ type Service struct {
 	// the Security Center still records panel events.
 	Runner Runner
 	Hosts  func(context.Context) []HostRef
+	// Tasks records every operation in the shared Task Center.
+	Tasks *taskcenter.Service
 
-	mu        sync.Mutex
-	whitelist []WhitelistEntry
-	loaded    bool
-	failures  map[string][]time.Time // recent panel login failures per IP
-	engine    *engineState
+	mu         sync.Mutex
+	whitelist  []WhitelistEntry
+	loaded     bool
+	failures   map[string][]time.Time // recent panel login failures per IP
+	engine     *engineState
+	batchState *batchRuntime
 }
 
 func NewService(store *Store, notify Notifier) *Service {
@@ -464,6 +469,10 @@ type HostScore struct {
 }
 
 type Overview struct {
+	// Score covers checked hosts and panel events only; Unchecked counts the
+	// hosts with no result yet, which are never treated as safe.
+	States     map[string]int `json:"states"`
+	Postures   []HostPosture  `json:"postures"`
 	Score      int            `json:"score"`
 	Open       int            `json:"open"`
 	Severity   map[string]int `json:"severity"`
@@ -527,6 +536,15 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		}
 	}
 	overview.Score = max(0, 100-total)
+	overview.States = map[string]int{}
+	postures, err := s.Postures(ctx)
+	if err != nil {
+		return Overview{}, err
+	}
+	overview.Postures = postures
+	for _, posture := range postures {
+		overview.States[posture.State]++
+	}
 	for _, host := range hosts {
 		overview.Hosts = append(overview.Hosts, *host)
 	}

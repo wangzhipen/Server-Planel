@@ -43,6 +43,22 @@ routes:
     path: /api/v8/security/hosts/{hostId}/tools
     response: V8SecurityTools
     permission: admin
+  - name: security.batch
+    method: POST
+    path: /api/v8/security/batches
+    request: V8SecurityBatchInput
+    response: V8SecurityBatchResult
+    permission: admin
+  - name: security.components
+    method: GET
+    path: /api/v8/security/components
+    response: V8SecurityComponents
+    permission: admin
+  - name: security.precheck
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/precheck
+    response: V8SecurityPrecheck
+    permission: admin
   - name: security.toolInstall
     method: POST
     path: /api/v8/security/hosts/{hostId}/tools/{tool}/install
@@ -174,3 +190,21 @@ schema:
       clamavScope: string
       watchBans: boolean
       fail2ban: object
+  V8SecurityBatchInput:
+    fields:
+      action: string
+      hostIds: string[]
+      param: string?
+  V8SecurityBatchResult:
+    fields:
+      success: boolean
+      task: object
+  V8SecurityComponents:
+    fields:
+      success: boolean
+      components: object[]
+      actions: object
+  V8SecurityPrecheck:
+    fields:
+      success: boolean
+      precheck: object

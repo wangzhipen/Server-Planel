@@ -11,6 +11,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
+import { TaskProgress, impactOf } from "@/pages/security-fleet";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -31,14 +32,15 @@ function record(value: unknown): JsonRecord {
 
 const isIP = (value: string) => /^(\d{1,3}\.){3}\d{1,3}$/.test(value) || (value.includes(":") && /^[0-9a-fA-F:]+$/.test(value));
 
-export function SecurityHostPanel({ hostIds, hostLabel, onChanged }: { hostIds: string[]; hostLabel: (id: string) => string; onChanged: () => void }) {
+export function SecurityHostPanel({ hostIds, hostLabel, onChanged, initialHost = "", onBack }: { hostIds: string[]; hostLabel: (id: string) => string; onChanged: () => void; initialHost?: string; onBack?: () => void }) {
   const { tx } = useI18n();
-  const [hostId, setHostId] = useState("");
+  const [hostId, setHostId] = useState(initialHost);
   useEffect(() => { if (!hostId && hostIds.length) setHostId(hostIds[0]); }, [hostId, hostIds]);
   if (!hostIds.length) return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">{tx("还没有主机。", "No hosts yet.")}</CardContent></Card>;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
+        {onBack ? <Button size="sm" variant="ghost" onClick={onBack}>{tx("← 全部主机", "← All hosts")}</Button> : null}
         <span className="text-sm text-muted-foreground">{tx("主机", "Host")}</span>
         <select className="h-9 rounded-lg border bg-background px-2 text-sm" value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
           {hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
@@ -64,25 +66,32 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
   }, [running.length]);
   const refresh = () => { setTick((value) => value + 1); onChanged(); };
   const [confirm, confirmDialog] = useConfirm();
+  const [taskId, setTaskId] = useState("");
   const installingTool = running.find((job) => job.tool.startsWith("install-"))?.tool.slice("install-".length) || "";
-  const install = async (tool: string, name: string) => {
-    if (!await confirm(tx("将用系统包管理器在这台主机上安装 {name}（找不到软件包时会自动启用 EPEL）。安装在后台进行，完成后自动刷新。", "Install {name} with the system package manager (EPEL is enabled if the package is not found). It runs in the background and the page refreshes when done.", { name }), { title: tx("安装 {name}", "Install {name}", { name }), confirmLabel: tx("安装", "Install") })) return;
+  const batch = async (action: string) => {
     try {
-      record(await v8Api.installSecurityTool(hostId, tool));
-      toast(tx("已开始安装", "Install started"), name);
-      refresh();
-    } catch (error) {
-      toast(tx("无法安装", "Could not install"), errorMessage(error, t));
-    }
-  };
-  const scan = async (tool: string, scope = "") => {
-    try {
-      record(await v8Api.startSecurityScan(hostId, { tool, scope }));
-      toast(tx("已开始", "Started"), tx("扫描在主机后台运行，完成后结果会自动出现。", "The scan runs in the background; results appear when it finishes."));
+      const task = record(await v8Api.startSecurityBatch({ action, hostIds: [hostId] })).task as JsonRecord;
+      setTaskId(String(task.id));
       refresh();
     } catch (error) {
       toast(tx("无法开始", "Could not start"), errorMessage(error, t));
     }
+  };
+  const install = async (tool: string, name: string) => {
+    let precheck = "";
+    try {
+      const result = record(await v8Api.getSecurityPrecheck(hostId)).precheck as { os: string; packageManager: string; freeMb: number; problems: string[]; compatible: boolean };
+      precheck = `${tx("预检", "Pre-check")}：${result.os} · ${result.packageManager} · /var ${result.freeMb} MB` + (result.problems.length ? `\n${tx("问题", "Problems")}：${result.problems.join("；")}` : "");
+      if (!result.compatible) { toast(tx("主机不兼容", "Host not compatible"), result.problems.join("；")); return; }
+    } catch (error) {
+      toast(tx("预检失败", "Pre-check failed"), errorMessage(error, t));
+      return;
+    }
+    if (!await confirm(`${precheck}\n${tx("影响", "Impact")}：${impactOf("install-" + tool, tx)}`, { title: tx("安装 {name}", "Install {name}", { name }), confirmLabel: tx("安装", "Install") })) return;
+    await batch("install-" + tool);
+  };
+  const scan = async (tool: string, scope = "") => {
+    await batch(tool === "clamav" ? `clamav-${scope || "quick"}` : tool);
   };
   const data = tools.data;
   return (
@@ -93,6 +102,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <Button variant="outline" size="sm" onClick={refresh}>{tools.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新", "Refresh")}</Button>
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
+      {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onReplace={setTaskId} /> : null}
       <div className="grid gap-4 xl:grid-cols-3">
         <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />

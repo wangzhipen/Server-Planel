@@ -62,6 +62,7 @@ type engineState struct {
 	tools     map[string]ToolStatus
 	lastBans  time.Time
 	lastDaily map[string]string // host -> date of last automatic run
+	polling   map[string]bool   // jobs whose result is being collected
 }
 
 func (s *Service) state() *engineState {
@@ -163,6 +164,27 @@ func (s *Service) PollJobs(ctx context.Context) {
 }
 
 func (s *Service) pollJob(ctx context.Context, job Job) {
+	// The background loop and a waiting batch may poll the same job; only
+	// one of them collects its result.
+	state := s.state()
+	state.mu.Lock()
+	if state.polling == nil {
+		state.polling = map[string]bool{}
+	}
+	if state.polling[job.ID] {
+		state.mu.Unlock()
+		return
+	}
+	state.polling[job.ID] = true
+	state.mu.Unlock()
+	defer func() {
+		state.mu.Lock()
+		delete(state.polling, job.ID)
+		state.mu.Unlock()
+	}()
+	if current, err := s.Store.Job(ctx, job.ID); err == nil && current.Status != "running" {
+		return
+	}
 	now := s.now()
 	script, err := pollJobScript(job.ID)
 	if err != nil {
@@ -185,6 +207,10 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		if now.Sub(job.StartedAt) > jobMaxRuntime {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan took longer than 4 hours", now)
 		}
+		return
+	}
+	if result.ExitCode == 130 {
+		_ = s.Store.FinishJob(ctx, job.ID, "cancelled", nil, "cancelled", now)
 		return
 	}
 	if strings.HasPrefix(job.Tool, "install-") {

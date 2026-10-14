@@ -94,7 +94,7 @@ func startJobScript(job, body string) (string, error) {
 mkdir -p "$D" && chmod 700 "$D" || exit 1
 find "$D" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null
 printf '%%s' '%s' | base64 -d > "$D/$J.sh"
-nohup setsid sh -c 'sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
+nohup setsid sh -c 'echo $$ > "$0/$1.pid"; sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
 echo __STARTED__`, workDir, job, encoded)), nil
 }
 
@@ -135,4 +135,17 @@ func parsePoll(output string) jobResult {
 		code = -1
 	}
 	return jobResult{Done: true, ExitCode: code, Output: body}
+}
+
+// cancelJobScript stops a running job's whole process group (the job runs in
+// its own session) and records it as cancelled.
+func cancelJobScript(job string) (string, error) {
+	if !jobIDPattern.MatchString(job) {
+		return "", ErrInvalid
+	}
+	return asRoot(fmt.Sprintf(`D=%s; J=%s
+[ -f "$D/$J.done" ] && { echo __FINISHED__; exit 0; }
+P=$(cat "$D/$J.pid" 2>/dev/null)
+[ -n "$P" ] && { kill -TERM -- "-$P" 2>/dev/null || kill -TERM "$P" 2>/dev/null; sleep 1; kill -KILL -- "-$P" 2>/dev/null; }
+echo 130 > "$D/$J.done"; echo __CANCELLED__`, workDir, job)), nil
 }

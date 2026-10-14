@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
+import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -39,7 +40,7 @@ export interface SecurityEvent {
 
 interface WhitelistEntry { id: string; kind: string; value: string; hostId: string; note: string; createdBy: string; createdAt: string }
 interface HostScore { hostId: string; score: number; open: number; severity: Record<string, number> }
-interface Overview { score: number; open: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
+interface Overview { states: Record<string, number>; postures: HostPosture[]; score: number; open: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
@@ -88,7 +89,8 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "hosts" | "whitelist" | "settings">("events");
+  const [tab, setTab] = useState<"fleet" | "events" | "components" | "whitelist" | "settings">("fleet");
+  const [openHost, setOpenHost] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
   const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
@@ -105,12 +107,13 @@ export function SecurityCenterPage() {
       </div>
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} />
       <div className="flex gap-1 border-b" role="tablist">
-        {([["events", tx("安全事件", "Events")], ["hosts", tx("主机防护", "Host protection")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
+        {([["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
         ))}
       </div>
-      {tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
-        : tab === "hosts" ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} onChanged={refresh} />
+      {tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
+        : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
         : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
         : <SecuritySettingsPanel />}
     </div>
@@ -124,6 +127,8 @@ function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Ove
   if (error) return <Card><CardContent className="py-6 text-sm text-destructive" role="alert">{errorMessage(error, t)}</CardContent></Card>;
   if (!overview) return null;
   const severity = overview.severity || {};
+  const hostStates = overview.states || {};
+  const unchecked = (hostStates.unchecked || 0) + (hostStates.failed || 0) + (hostStates.unreachable || 0);
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
@@ -138,12 +143,14 @@ function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Ove
             {SEVERITIES.filter((key) => severity[key]).map((key) => <Badge key={key} variant={severityVariant(key)}>{labels.severity(key)} {severity[key]}</Badge>)}
             <span className="text-xs text-muted-foreground">{tx("近 24 小时活跃 {n}", "{n} active in 24h", { n: overview.last24h })}</span>
           </div>
+          {unchecked > 0 ? <p className="mt-3 text-xs text-warning">{tx("另有 {n} 台主机未检测、检测失败或无法连接，评分未包含它们。", "{n} hosts are unchecked, failed or unreachable and are not in the score.", { n: unchecked })}</p> : null}
+          <HostStateChips states={hostStates} />
         </CardContent>
       </Card>
       <Card>
         <CardHeader className="pb-2"><CardDescription>{tx("风险最高的主机", "Most at-risk")}</CardDescription></CardHeader>
         <CardContent className="space-y-2">
-          {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("所有主机都没有待处理事件。", "No host has open events.")}</p> : overview.hosts.slice(0, 5).map((host) => (
+          {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有待处理事件（未检测的主机不在此列）。", "No open events (unchecked hosts are not listed).")}</p> : overview.hosts.slice(0, 5).map((host) => (
             <div key={host.hostId} className="flex items-center justify-between text-sm">
               <span className="truncate">{hostLabel(host.hostId)}</span>
               <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{tx("{n} 个事件", "{n} events", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
@@ -161,6 +168,13 @@ function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Ove
       </Card>
     </div>
   );
+}
+
+function HostStateChips({ states }: { states: Record<string, number> }) {
+  const labels = useStateLabels();
+  const keys = ["risk", "warning", "failed", "unreachable", "unchecked", "ok"].filter((key) => states[key]);
+  if (!keys.length) return null;
+  return <div className="mt-2 flex flex-wrap gap-1.5">{keys.map((key) => <Badge key={key} variant={labels.variant(key)}>{labels.label(key)} {states[key]}</Badge>)}</div>;
 }
 
 function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void }) {

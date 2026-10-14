@@ -35,7 +35,7 @@ func ensureJobSchema(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
-	return nil
+	return ensureBatchSchema(ctx, db)
 }
 
 const jobColumns = `id,host_id,tool,scope,status,started_by,started_at,finished_at,summary,error`
