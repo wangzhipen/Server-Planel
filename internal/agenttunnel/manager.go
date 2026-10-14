@@ -106,6 +106,20 @@ type Channel struct {
 
 func (c *Channel) IsRelay() bool { return c != nil && c.relay != nil }
 
+// SessionID works for both direct and Relay channels; code that reached into
+// value.session crashed the panel when an Agent was connected via the Relay.
+func (c *Channel) SessionID() string {
+	switch {
+	case c == nil:
+		return ""
+	case c.relay != nil:
+		return c.relay.session.ID
+	case c.value != nil:
+		return c.value.session.ID
+	}
+	return ""
+}
+
 func New(agents agentAuthenticator, sessions sessionCloser) *Manager {
 	return &Manager{agents: agents, sessions: sessions, peers: map[string]*peer{}, channels: map[string]*channel{}, upgrader: websocket.Upgrader{ReadBufferSize: 4096, WriteBufferSize: 4096, CheckOrigin: agentOrigin}}
 }

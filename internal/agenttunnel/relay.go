@@ -34,7 +34,7 @@ func Relay(ctx context.Context, source, destination *Channel, cancel <-chan stru
 		if frame.Type == "error" || frame.Type == "closed" {
 			return fmt.Errorf("source Agent: %s %s: %w", frame.Type, frame.Error, ErrRelayInterrupted)
 		}
-		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.value.session.ID, Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Binary: frame.Binary, Error: frame.Error}); err != nil {
+		if err := destination.Send(protocol.TunnelFrame{Type: frame.Type, SessionID: destination.SessionID(), Purpose: frame.Purpose, Sequence: frame.Sequence, Payload: frame.Payload, Binary: frame.Binary, Error: frame.Error}); err != nil {
 			return err
 		}
 	}
@@ -63,13 +63,13 @@ func RelayFileResumeProgress(ctx context.Context, source, destination *Channel, 
 	if offset < 0 || (size > 0 && offset > size) {
 		return ErrRelayInterrupted
 	}
-	if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Payload: protocolPayload(protocol.FileRequest{Action: "upload.begin", Path: destinationPath, Size: size, Offset: offset})}); err != nil {
+	if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.SessionID(), Payload: protocolPayload(protocol.FileRequest{Action: "upload.begin", Path: destinationPath, Size: size, Offset: offset})}); err != nil {
 		return err
 	}
 	if err := awaitAck(ctx, destination); err != nil {
 		return err
 	}
-	if err := source.Send(protocol.TunnelFrame{Type: "data", SessionID: source.value.session.ID, Payload: protocolPayload(protocol.FileRequest{Action: "download", Path: sourcePath, Offset: offset, Length: 64 * 1024})}); err != nil {
+	if err := source.Send(protocol.TunnelFrame{Type: "data", SessionID: source.SessionID(), Payload: protocolPayload(protocol.FileRequest{Action: "download", Path: sourcePath, Offset: offset, Length: 64 * 1024})}); err != nil {
 		return err
 	}
 	acknowledged := offset
@@ -100,7 +100,7 @@ func RelayFileResumeProgress(ctx context.Context, source, destination *Channel, 
 				return ErrRelayInterrupted
 			}
 			payload := protocolPayload(protocol.FileRequest{Action: "upload.finalize", Checksum: checksum, Size: size})
-			if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Payload: payload}); err != nil {
+			if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.SessionID(), Payload: payload}); err != nil {
 				return err
 			}
 			ackChecksum, err := awaitAckChecksum(ctx, destination)
@@ -124,7 +124,7 @@ func RelayFileResumeProgress(ctx context.Context, source, destination *Channel, 
 			return ErrRelayInterrupted
 		}
 		chunk.Action = "upload.chunk"
-		if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.value.session.ID, Sequence: chunk.Sequence, Payload: protocolPayload(chunk)}); err != nil {
+		if err := destination.Send(protocol.TunnelFrame{Type: "data", SessionID: destination.SessionID(), Sequence: chunk.Sequence, Payload: protocolPayload(chunk)}); err != nil {
 			return err
 		}
 		if err := awaitAck(ctx, destination); err != nil {

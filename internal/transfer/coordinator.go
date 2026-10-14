@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -85,7 +86,15 @@ func (c *Coordinator) Cancel(id string) {
 	}
 	c.mu.Unlock()
 }
-func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) error {
+func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (err error) {
+	// A bug in one transfer must fail that transfer, not crash the panel.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("transfer %s: crashed: %v\n%s", id, recovered, debug.Stack())
+			_ = c.mark(id, Failed)
+			err = fmt.Errorf("transfer crashed: %v", recovered)
+		}
+	}()
 	t, err := c.service.Get(parent, id)
 	if err != nil {
 		return fmt.Errorf("load task: %w", err)
