@@ -35,6 +35,9 @@ var MethodLabels = map[string]string{
 	MethodConfig:   "配置检查（读取主机当前状态）",
 	"signature":    "特征码匹配（ClamAV 病毒库）",
 	"log":          "日志分析",
+	MethodBaseline: "基线比对（与已确认的快照比较）",
+	"package":      "软件包校验（rpm -V / dpkg -V）",
+	"process":      "进程检查（采集时刻的进程快照）",
 }
 
 const vulnJobBody = `. /etc/os-release 2>/dev/null; printf 'OS\t%s\t%s\t%s\n' "$ID" "$VERSION_ID" "$PRETTY_NAME"

@@ -296,7 +296,7 @@ func (s *Service) Jobs(ctx context.Context, hostID string, limit int) ([]Job, er
 func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.Store.Job(ctx, id) }
 
 func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
-	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" {
+	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" && tool != "integrity" {
 		return nil, time.Time{}, ErrInvalid
 	}
 	return s.Store.Report(ctx, hostID, tool)
@@ -498,6 +498,23 @@ func (s *Service) tick(ctx context.Context) {
 					log.Printf("security: daily ClamAV on %s: %v", host.ID, err)
 				}
 			}
+			if _, err := s.StartScan(ctx, host.ID, "vuln", "", "auto"); err != nil && !errors.Is(err, ErrBusy) {
+				log.Printf("security: daily vulnerability check on %s: %v", host.ID, err)
+			}
+			// The quick read-only checks run in the background, one host at a time.
+			go func(hostID string) {
+				checkCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+				defer cancel()
+				if _, err := s.CollectSSH(checkCtx, hostID); err != nil {
+					log.Printf("security: daily SSH check on %s: %v", hostID, err)
+				}
+				if _, err := s.CollectFirewall(checkCtx, hostID); err != nil {
+					log.Printf("security: daily firewall check on %s: %v", hostID, err)
+				}
+				if _, err := s.CollectIntegrity(checkCtx, hostID); err != nil {
+					log.Printf("security: daily integrity check on %s: %v", hostID, err)
+				}
+			}(host.ID)
 		}
 	}
 }

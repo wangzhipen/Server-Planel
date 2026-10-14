@@ -15,6 +15,7 @@ import { TaskProgress, impactOf } from "@/pages/security-fleet";
 import { SSHCard } from "@/pages/security-policy";
 import { FirewallCard } from "@/pages/security-firewall";
 import { VulnCard } from "@/pages/security-vuln";
+import { IntegrityCard } from "@/pages/security-integrity";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -97,6 +98,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     if (!await confirm(impactOf("fw-rollback", tx), { title: tx("恢复防火墙规则", "Restore firewall rules"), confirmLabel: tx("恢复", "Restore"), destructive: true })) return;
     await batch("fw-rollback");
   };
+  const acceptBaseline = async () => {
+    if (!await confirm(impactOf("integrity-accept", tx), { title: tx("确认当前状态为基线", "Accept as baseline"), confirmLabel: tx("确认", "Accept") })) return;
+    await batch("integrity-accept");
+  };
   const patch = async () => {
     if (!await confirm(impactOf("patch", tx), { title: tx("安装安全更新", "Install security updates"), confirmLabel: tx("安装", "Install"), destructive: true })) return;
     await batch("patch");
@@ -123,7 +128,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
         <FirewallCard hostId={hostId} tick={tick} onCheck={() => void batch("firewall")} onRollback={() => void rollbackFirewall()} />
       </div>
-      <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
+        <IntegrityCard hostId={hostId} tick={tick} onCheck={() => void batch("integrity")} onAccept={() => void acceptBaseline()} />
+      </div>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>
@@ -335,7 +343,7 @@ export function SecuritySettingsPanel() {
     <Card>
       <CardHeader><CardTitle className="text-base">{tx("自动防护", "Automatic protection")}</CardTitle><CardDescription>{tx("面板按计划在已安装工具的主机上自动检查。", "The panel checks hosts that have the tools on a schedule.")}</CardDescription></CardHeader>
       <CardContent className="divide-y">
-        <label className={row}><span><span className="block text-sm font-medium">{tx("每日自动检查与查杀", "Daily check and scan")}</span><span className="text-xs text-muted-foreground">{tx("每天运行一次 Lynis 加固检查和 ClamAV 扫描", "Runs Lynis and ClamAV once a day")}</span></span><input type="checkbox" checked={form.autoScan} onChange={(event) => setForm({ ...form, autoScan: event.target.checked })} /></label>
+        <label className={row}><span><span className="block text-sm font-medium">{tx("每日自动检查与查杀", "Daily check and scan")}</span><span className="text-xs text-muted-foreground">{tx("每天在设定时间对所有启用的主机运行一次：SSH、防火墙与端口、漏洞与安全更新、文件完整性与进程检查（只读），以及已安装的 Lynis 与 ClamAV。", "Once a day at the set hour, on every enabled host: SSH, firewall and ports, vulnerabilities, file integrity and processes (read-only), plus Lynis and ClamAV where installed.")}</span></span><input type="checkbox" checked={form.autoScan} onChange={(event) => setForm({ ...form, autoScan: event.target.checked })} /></label>
         <label className={row}><span className="text-sm">{tx("运行时间（服务器时间，整点）", "Hour (server time)")}</span><select className={input} value={form.scanHour} onChange={(event) => setForm({ ...form, scanHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{`${hour}:00`}</option>)}</select></label>
         <label className={row}><span className="text-sm">{tx("每日查杀范围", "Daily scan scope")}</span><select className={input} value={form.clamavScope} onChange={(event) => setForm({ ...form, clamavScope: event.target.value })}><option value="quick">{tx("快速", "Quick")}</option><option value="full">{tx("全盘", "Full")}</option></select></label>
         <label className={row}><span><span className="block text-sm font-medium">{tx("监控封禁情况", "Watch bans")}</span><span className="text-xs text-muted-foreground">{tx("每 5 分钟读取 fail2ban，被封禁的 IP 记为安全事件", "Reads fail2ban every 5 minutes and records banned IPs")}</span></span><input type="checkbox" checked={form.watchBans} onChange={(event) => setForm({ ...form, watchBans: event.target.checked })} /></label>

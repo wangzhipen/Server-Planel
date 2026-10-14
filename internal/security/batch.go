@@ -56,6 +56,8 @@ var BatchActions = map[string]string{
 	"fw-rollback":      "恢复防火墙到上次变更前",
 	"vuln":             "漏洞与安全更新检查",
 	"patch":            "安装安全更新（完成后复测）",
+	"integrity":        "文件完整性与进程检查",
+	"integrity-accept": "确认当前状态为完整性基线",
 }
 
 func init() {
@@ -324,6 +326,14 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		return firewallSummary(report), nil
 	case "fw-rollback":
 		return s.RollbackFirewall(ctx, hostID)
+	case "integrity":
+		report, err := s.CollectIntegrity(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		return integritySummary(report), nil
+	case "integrity-accept":
+		return s.AcceptIntegrityBaseline(ctx, hostID)
 	case "vuln":
 		job, err := s.StartScan(ctx, hostID, "vuln", "", by)
 		if err != nil {

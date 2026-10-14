@@ -1,0 +1,351 @@
+package security
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+)
+
+// File integrity, startup items, scheduled tasks and suspicious processes.
+// This is a snapshot taken on demand or by the daily check and compared with
+// a baseline the administrator accepted. It is not real-time monitoring:
+// a change made and reverted between two snapshots is not seen.
+
+const integrityScript = `F="/etc/passwd /etc/shadow /etc/group /etc/gshadow /etc/sudoers /etc/ssh/sshd_config /etc/crontab /etc/ld.so.preload /etc/rc.local /etc/rc.d/rc.local /etc/profile /etc/bashrc /etc/bash.bashrc /etc/hosts /etc/resolv.conf /root/.bashrc /root/.bash_profile /root/.ssh/authorized_keys"
+B="/usr/bin/ps /bin/ps /usr/bin/ls /usr/bin/ss /usr/sbin/ss /usr/bin/netstat /usr/bin/top /usr/sbin/sshd /usr/bin/login /usr/bin/su /usr/bin/sudo /usr/bin/passwd /usr/bin/crontab /usr/bin/find /usr/bin/lsof /usr/bin/bash /usr/bin/curl /usr/bin/wget"
+for f in $F /etc/sudoers.d/* /etc/ssh/sshd_config.d/* /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/* /etc/profile.d/* /home/*/.ssh/authorized_keys /etc/systemd/system/*.service $B; do
+  [ -f "$f" ] && [ ! -L "$f" ] && printf 'H\t%s\t%s\n' "$(sha256sum "$f" | cut -c1-64)" "$f"
+done
+if command -v rpm >/dev/null 2>&1; then
+  for b in $B; do [ -f "$b" ] && [ ! -L "$b" ] && rpm -Vf "$b" 2>/dev/null | awk -v b="$b" '$NF==b && substr($1,3,1)=="5" {print "P\t"b}'; done
+elif command -v dpkg >/dev/null 2>&1; then
+  for b in $B; do [ -f "$b" ] && [ ! -L "$b" ] && { p=$(dpkg -S "$b" 2>/dev/null | head -n 1 | cut -d: -f1); [ -n "$p" ] && dpkg -V "$p" 2>/dev/null | awk -v b="$b" '$NF==b && substr($1,3,1)=="5" {print "P\t"b}'; }; done
+fi
+systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print "S\t"$1}'
+for f in /etc/crontab /etc/cron.d/* /var/spool/cron/* /var/spool/cron/crontabs/*; do
+  [ -f "$f" ] && grep -vE '^[[:space:]]*(#|$)|^[A-Za-z_]+=' "$f" | cut -c1-300 | sed "s#^#C\t$f\t#"
+done
+for f in /etc/rc.local /etc/rc.d/rc.local; do [ -f "$f" ] && [ ! -L "$f" ] && grep -vE '^[[:space:]]*(#|$|exit 0)' "$f" | cut -c1-300 | sed "s#^#R\t$f\t#"; done
+[ -s /etc/ld.so.preload ] && grep -v '^[[:space:]]*$' /etc/ld.so.preload | sed 's/^/LP\t/'
+for p in /proc/[0-9]*; do
+  e=$(readlink "$p/exe" 2>/dev/null) || continue
+  case $e in *" (deleted)"|/tmp/*|/dev/shm/*|/var/tmp/*|/run/user/*)
+    printf 'X\t%s\t%s\t%s\t%s\n' "${p#/proc/}" "$(stat -c %U "$p" 2>/dev/null)" "$e" "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-200)" ;;
+  esac
+done
+ps -eo pid=,comm= 2>/dev/null | awk 'tolower($2) ~ /^(xmrig|kdevtmpfsi|kinsing|minerd|cpuminer|ccminer|nbminer|t-rex|lolminer|phoenixminer|xmr-stak|sysupdate|networkservice)$/ {print "M\t"$1"\t"$2}'
+echo __END__
+`
+
+type ScheduledTask struct {
+	Source string `json:"source"`
+	Line   string `json:"line"`
+}
+
+type SuspiciousProcess struct {
+	PID     string `json:"pid"`
+	User    string `json:"user,omitempty"`
+	Exe     string `json:"exe"`
+	Command string `json:"command,omitempty"`
+	Reason  string `json:"reason"` // deleted | temp | miner
+}
+
+// IntegritySnapshot is one collection from a host.
+type IntegritySnapshot struct {
+	Files     map[string]string   `json:"files"`    // path -> sha256
+	Modified  []string            `json:"modified"` // binaries whose content differs from the package database
+	Services  []string            `json:"services"`
+	Cron      []ScheduledTask     `json:"cron"`
+	RCLocal   []ScheduledTask     `json:"rcLocal"`
+	Preload   []string            `json:"preload"`
+	Processes []SuspiciousProcess `json:"processes"`
+}
+
+type IntegrityChange struct {
+	Kind   string `json:"kind"`   // file | service | cron | rc
+	Change string `json:"change"` // added | removed | changed
+	Item   string `json:"item"`
+}
+
+// IntegrityReport is the latest snapshot plus its differences from the baseline.
+type IntegrityReport struct {
+	Snapshot        IntegritySnapshot `json:"snapshot"`
+	BaselineAt      string            `json:"baselineAt,omitempty"`
+	BaselineCreated bool              `json:"baselineCreated"`
+	Changes         []IntegrityChange `json:"changes"`
+	PackageUpdated  []string          `json:"packageUpdated"` // binaries that changed but still match their package
+	Findings        []VulnFinding     `json:"findings"`
+	Note            string            `json:"note"`
+}
+
+const integrityNote = "按需或每日一次采集的快照，与已确认的基线比对；不是实时监控，两次采集之间发生又被还原的变化无法发现。"
+
+const MethodBaseline = "baseline"
+
+func parseIntegrity(output string) (IntegritySnapshot, bool) {
+	snapshot := IntegritySnapshot{Files: map[string]string{}, Modified: []string{}, Services: []string{}, Cron: []ScheduledTask{}, RCLocal: []ScheduledTask{}, Preload: []string{}, Processes: []SuspiciousProcess{}}
+	if !strings.Contains(output, "__END__") {
+		return snapshot, false
+	}
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
+		switch {
+		case fields[0] == "H" && len(fields) >= 3 && len(fields[1]) == 64:
+			snapshot.Files[fields[2]] = fields[1]
+		case fields[0] == "P" && len(fields) >= 2:
+			snapshot.Modified = append(snapshot.Modified, fields[1])
+		case fields[0] == "S" && len(fields) >= 2:
+			snapshot.Services = append(snapshot.Services, fields[1])
+		case fields[0] == "C" && len(fields) >= 3:
+			snapshot.Cron = append(snapshot.Cron, ScheduledTask{Source: fields[1], Line: strings.TrimSpace(strings.Join(fields[2:], " "))})
+		case fields[0] == "R" && len(fields) >= 3:
+			snapshot.RCLocal = append(snapshot.RCLocal, ScheduledTask{Source: fields[1], Line: strings.TrimSpace(strings.Join(fields[2:], " "))})
+		case fields[0] == "LP" && len(fields) >= 2:
+			snapshot.Preload = append(snapshot.Preload, fields[1])
+		case fields[0] == "X" && len(fields) >= 4:
+			process := SuspiciousProcess{PID: fields[1], User: fields[2], Exe: fields[3], Reason: "temp"}
+			if len(fields) > 4 {
+				process.Command = strings.TrimSpace(fields[4])
+			}
+			if strings.HasSuffix(process.Exe, " (deleted)") && !inTemp(process.Exe) {
+				process.Reason = "deleted"
+			}
+			snapshot.Processes = append(snapshot.Processes, process)
+		case fields[0] == "M" && len(fields) >= 3:
+			snapshot.Processes = append(snapshot.Processes, SuspiciousProcess{PID: fields[1], Exe: fields[2], Reason: "miner"})
+		}
+	}
+	sort.Strings(snapshot.Services)
+	return snapshot, true
+}
+
+func inTemp(path string) bool {
+	for _, prefix := range []string{"/tmp/", "/dev/shm/", "/var/tmp/", "/run/user/"} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isBinary(path string) bool {
+	return strings.HasPrefix(path, "/usr/bin/") || strings.HasPrefix(path, "/usr/sbin/") || strings.HasPrefix(path, "/bin/")
+}
+
+// compareIntegrity lists what changed since the baseline. Binaries that
+// changed but still match the package database were updated by a package.
+func compareIntegrity(baseline, current IntegritySnapshot) (changes []IntegrityChange, packageUpdated []string) {
+	changes, packageUpdated = []IntegrityChange{}, []string{}
+	modified := map[string]bool{}
+	for _, path := range current.Modified {
+		modified[path] = true
+	}
+	for path, sum := range current.Files {
+		old, ok := baseline.Files[path]
+		switch {
+		case !ok:
+			changes = append(changes, IntegrityChange{"file", "added", path})
+		case old != sum && isBinary(path) && !modified[path]:
+			packageUpdated = append(packageUpdated, path)
+		case old != sum:
+			changes = append(changes, IntegrityChange{"file", "changed", path})
+		}
+	}
+	for path := range baseline.Files {
+		if _, ok := current.Files[path]; !ok {
+			changes = append(changes, IntegrityChange{"file", "removed", path})
+		}
+	}
+	diff := func(kind string, before, after []string) {
+		had, has := map[string]bool{}, map[string]bool{}
+		for _, item := range before {
+			had[item] = true
+		}
+		for _, item := range after {
+			has[item] = true
+			if !had[item] {
+				changes = append(changes, IntegrityChange{kind, "added", item})
+			}
+		}
+		for _, item := range before {
+			if !has[item] {
+				changes = append(changes, IntegrityChange{kind, "removed", item})
+			}
+		}
+	}
+	tasks := func(items []ScheduledTask) []string {
+		out := []string{}
+		for _, item := range items {
+			out = append(out, item.Source+": "+item.Line)
+		}
+		return out
+	}
+	diff("service", baseline.Services, current.Services)
+	diff("cron", tasks(baseline.Cron), tasks(current.Cron))
+	diff("rc", tasks(baseline.RCLocal), tasks(current.RCLocal))
+	sort.Slice(changes, func(i, j int) bool {
+		if changes[i].Kind != changes[j].Kind {
+			return changes[i].Kind < changes[j].Kind
+		}
+		return changes[i].Item < changes[j].Item
+	})
+	sort.Strings(packageUpdated)
+	return changes, packageUpdated
+}
+
+// sensitiveFile rates a changed file.
+func sensitiveFile(path string) (Severity, string) {
+	switch {
+	case strings.HasSuffix(path, "/authorized_keys"):
+		return High, "SSH 登录密钥发生变化（可能被植入后门密钥）"
+	case strings.HasPrefix(path, "/etc/sudoers"):
+		return High, "sudo 权限配置发生变化"
+	case path == "/etc/ld.so.preload":
+		return Critical, "动态库预加载文件发生变化（常见于 rootkit）"
+	case path == "/etc/passwd" || path == "/etc/shadow" || path == "/etc/group" || path == "/etc/gshadow":
+		return Medium, "账号或密码文件发生变化"
+	case isBinary(path):
+		return Critical, "系统命令被修改"
+	case strings.Contains(path, "/cron") || strings.HasSuffix(path, "rc.local") || strings.HasPrefix(path, "/etc/systemd/"):
+		return Medium, "启动或计划任务文件发生变化"
+	case strings.HasPrefix(path, "/etc/ssh/"):
+		return Medium, "SSH 服务配置发生变化"
+	}
+	return Low, "关键配置文件发生变化"
+}
+
+func integrityFindings(report IntegrityReport) []VulnFinding {
+	findings := []VulnFinding{}
+	snapshot := report.Snapshot
+	for _, path := range snapshot.Modified {
+		findings = append(findings, VulnFinding{"int.pkg|" + path, Critical, "package", "系统命令与软件包记录不一致：" + path,
+			"该文件的内容与包管理器记录的校验值不同（rpm -V / dpkg -V），可能被替换。请对照软件包重新安装该命令，并排查入侵痕迹。"})
+	}
+	for _, line := range snapshot.Preload {
+		findings = append(findings, VulnFinding{"int.preload", Critical, MethodConfig, "/etc/ld.so.preload 不为空",
+			"该文件会让所有程序加载指定的动态库，正常服务器上通常为空，常被 rootkit 用于隐藏进程。内容：" + clip(line, 200)})
+	}
+	for _, process := range snapshot.Processes {
+		switch process.Reason {
+		case "miner":
+			findings = append(findings, VulnFinding{"int.miner|" + process.Exe, Critical, "process", "疑似挖矿进程：" + process.Exe,
+				fmt.Sprintf("进程 %s（PID %s）的名称与已知挖矿程序一致。请确认后结束进程并排查其启动方式（计划任务、启动项）。", process.Exe, process.PID)})
+		case "temp":
+			findings = append(findings, VulnFinding{"int.tmpexe|" + process.Exe, High, "process", "进程从临时目录运行：" + process.Exe,
+				fmt.Sprintf("PID %s（用户 %s）运行的程序位于临时目录，恶意程序常这样落地。命令行：%s", process.PID, process.User, clip(process.Command, 200))})
+		case "deleted":
+			findings = append(findings, VulnFinding{"int.deleted|" + strings.TrimSuffix(process.Exe, " (deleted)"), Low, "process", "进程运行的程序已被替换或删除：" + strings.TrimSuffix(process.Exe, " (deleted)"),
+				fmt.Sprintf("PID %s。常见原因是软件更新后服务未重启；如果不是更新造成的，请排查。", process.PID)})
+		}
+	}
+	if report.BaselineCreated {
+		return findings
+	}
+	for _, change := range report.Changes {
+		severity, title, detail := Medium, "", ""
+		switch change.Kind {
+		case "file":
+			severity, title = sensitiveFile(change.Item)
+			if change.Change == "added" && (severity == Low || strings.HasPrefix(change.Item, "/etc/profile.d/")) {
+				severity = Low
+			}
+			detail = fmt.Sprintf("%s 与基线相比%s。如果是你自己做的修改，请在主机卡片上「确认当前状态为基线」。", change.Item, map[string]string{"added": "是新出现的", "removed": "已被删除", "changed": "内容不同"}[change.Change])
+			title += "：" + change.Item
+		case "service":
+			title, detail = map[string]string{"added": "新增开机自启服务：", "removed": "开机自启服务被移除："}[change.Change]+change.Item, "与基线相比开机自启的服务发生变化。新出现的未知服务可能是持久化后门。"
+			if change.Change == "removed" {
+				severity = Low
+			}
+		case "cron":
+			title, detail = map[string]string{"added": "新增计划任务", "removed": "计划任务被移除"}[change.Change], change.Item
+			if change.Change == "removed" {
+				severity = Low
+			}
+		case "rc":
+			title, detail = map[string]string{"added": "rc.local 新增开机命令", "removed": "rc.local 开机命令被移除"}[change.Change], change.Item
+		}
+		findings = append(findings, VulnFinding{"int." + change.Kind + "|" + change.Change + "|" + clip(change.Item, 200), severity, MethodBaseline, title, detail})
+	}
+	return findings
+}
+
+func integrityEvents(hostID string, report IntegrityReport) []Event {
+	events := []Event{}
+	for _, finding := range report.Findings {
+		events = append(events, Event{Category: CategoryIntrusion, Rule: strings.SplitN(finding.Key, "|", 2)[0], Severity: finding.Severity, HostID: hostID,
+			Fingerprint: "int|" + hostID + "|" + finding.Key, Title: finding.Title, Detail: finding.Detail + " " + integrityNote,
+			Evidence: map[string]string{"method": finding.Method, "baselineAt": report.BaselineAt}})
+	}
+	return events
+}
+
+// runScript runs a read-only script as root, uploading it first when it does
+// not fit one terminal line.
+func (s *Service) runScript(ctx context.Context, hostID, name, body string, timeout time.Duration) (string, error) {
+	script := asRoot(body)
+	if len(script) > 3800 {
+		path := workDir + "/" + name + ".sh"
+		if err := s.putFile(ctx, hostID, path, body); err != nil {
+			return "", err
+		}
+		script = asRoot("sh " + path)
+	}
+	output, _, err := s.run(ctx, hostID, script, timeout)
+	return output, err
+}
+
+// CollectIntegrity takes a snapshot and compares it with the baseline; the
+// first snapshot becomes the baseline.
+func (s *Service) CollectIntegrity(ctx context.Context, hostID string) (IntegrityReport, error) {
+	output, err := s.runScript(ctx, hostID, "integrity", integrityScript, 120*time.Second)
+	if err != nil {
+		return IntegrityReport{}, err
+	}
+	snapshot, ok := parseIntegrity(output)
+	if !ok || len(snapshot.Files) == 0 {
+		return IntegrityReport{}, fmt.Errorf("the integrity check returned no data: %s", clip(strings.TrimSpace(output), 200))
+	}
+	report := IntegrityReport{Snapshot: snapshot, Changes: []IntegrityChange{}, PackageUpdated: []string{}, Note: integrityNote}
+	raw, at, err := s.Store.Report(ctx, hostID, "integrity-baseline")
+	if err != nil {
+		if err := s.Store.SaveReport(ctx, hostID, "integrity-baseline", snapshot, s.now()); err != nil {
+			return IntegrityReport{}, err
+		}
+		report.BaselineCreated, report.BaselineAt = true, s.now().Format(time.RFC3339)
+	} else {
+		var baseline IntegritySnapshot
+		_ = json.Unmarshal(raw, &baseline)
+		report.BaselineAt = at.Format(time.RFC3339)
+		report.Changes, report.PackageUpdated = compareIntegrity(baseline, snapshot)
+	}
+	report.Findings = integrityFindings(report)
+	_ = s.Store.SaveReport(ctx, hostID, "integrity", report, s.now())
+	s.recordAll(ctx, integrityEvents(hostID, report), "int|"+hostID+"|")
+	return report, nil
+}
+
+// AcceptIntegrityBaseline makes the latest snapshot the new baseline.
+func (s *Service) AcceptIntegrityBaseline(ctx context.Context, hostID string) (string, error) {
+	report, err := s.CollectIntegrity(ctx, hostID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Store.SaveReport(ctx, hostID, "integrity-baseline", report.Snapshot, s.now()); err != nil {
+		return "", err
+	}
+	report.Changes, report.PackageUpdated, report.BaselineAt = []IntegrityChange{}, []string{}, s.now().Format(time.RFC3339)
+	report.Findings = integrityFindings(report)
+	_ = s.Store.SaveReport(ctx, hostID, "integrity", report, s.now())
+	s.recordAll(ctx, integrityEvents(hostID, report), "int|"+hostID+"|")
+	return fmt.Sprintf("已将当前状态设为基线（%d 个文件、%d 个自启服务、%d 条计划任务）", len(report.Snapshot.Files), len(report.Snapshot.Services), len(report.Snapshot.Cron)), nil
+}
+
+func integritySummary(report IntegrityReport) string {
+	if report.BaselineCreated {
+		return fmt.Sprintf("已建立基线（%d 个文件、%d 个自启服务、%d 条计划任务）· 风险 %d 项", len(report.Snapshot.Files), len(report.Snapshot.Services), len(report.Snapshot.Cron), len(report.Findings))
+	}
+	return fmt.Sprintf("与基线相比变化 %d 项 · 软件包更新 %d 个 · 风险 %d 项", len(report.Changes), len(report.PackageUpdated), len(report.Findings))
+}
