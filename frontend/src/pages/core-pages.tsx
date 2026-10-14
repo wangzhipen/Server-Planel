@@ -1,9 +1,9 @@
+import { lazyPage } from "@/lib/stale-bundle";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
-  lazy,
   useEffect,
   useRef,
   useState,
@@ -80,62 +80,62 @@ import {
 import { hasCapability } from "@/api/capabilities";
 import { useToast } from "@/components/ui/toast";
 import { useTheme, type ThemeMode } from "@/themes/theme-provider";
-const NetworkPage = lazy(() =>
+const NetworkPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.NetworkPage,
   })),
 );
-const PortsPage = lazy(() =>
+const PortsPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.PortsPage,
   })),
 );
-const ProcessesPage = lazy(() =>
+const ProcessesPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProcessesPage,
   })),
 );
-const ProductCronPage = lazy(() =>
+const ProductCronPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProductCronPage,
   })),
 );
-const ProductWebsitePage = lazy(() =>
+const ProductWebsitePage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProductWebsitePage,
   })),
 );
-const FileManagerPage = lazy(() =>
+const FileManagerPage = lazyPage(() =>
   import("@/pages/file-manager-page").then((module) => ({
     default: module.FileManagerPage,
   })),
 );
-const ProductTerminalPage = lazy(() =>
+const ProductTerminalPage = lazyPage(() =>
   import("@/pages/terminal-page").then((module) => ({
     default: module.TerminalPage,
   })),
 );
-const SoftwareManagementPage = lazy(() =>
+const SoftwareManagementPage = lazyPage(() =>
   import("@/pages/software-management-page").then((module) => ({
     default: module.SoftwareManagementPage,
   })),
 );
-const DatabaseManagementPage = lazy(() =>
+const DatabaseManagementPage = lazyPage(() =>
   import("@/pages/database-management-page").then((module) => ({
     default: module.DatabaseManagementPage,
   })),
 );
-const ComposePage = lazy(() =>
+const ComposePage = lazyPage(() =>
   import("@/pages/compose-page").then((module) => ({
     default: module.ComposePage,
   })),
 );
-const BackupCenterPage = lazy(() =>
+const BackupCenterPage = lazyPage(() =>
   import("@/pages/backup-center-page").then((module) => ({
     default: module.BackupCenterPage,
   })),
 );
-const RemoteDesktopPage = lazy(() =>
+const RemoteDesktopPage = lazyPage(() =>
   import("@/pages/remote-desktop-page").then((module) => ({
     default: module.RemoteDesktopPage,
   })),
@@ -2953,7 +2953,7 @@ function ListCard({
 
 import { ServicesPage } from "@/pages/services-page";
 import { SoftwarePage } from "@/pages/software-page";
-const DockerPage = lazy(() =>
+const DockerPage = lazyPage(() =>
   import("@/pages/docker-page").then((module) => ({
     default: module.DockerPage,
   })),

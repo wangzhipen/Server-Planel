@@ -1,7 +1,8 @@
+import { lazyPage } from "@/lib/stale-bundle";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { MainLayout } from "@/layouts/main-layout";
 import {
   APP_ROUTES,
@@ -36,182 +37,182 @@ import type { WorkbenchTab } from "@/layouts/main-layout";
 
 // Keep the first route shell small. Heavy editors, terminal and AI code are
 // fetched only when their route or floating assistant is actually opened.
-const AgentGuidePage = lazy(() =>
+const AgentGuidePage = lazyPage(() =>
   import("@/pages/agent-guide-page").then((module) => ({
     default: module.AgentGuidePage,
   })),
 );
-const HostsPage = lazy(() =>
+const HostsPage = lazyPage(() =>
   import("@/pages/hosts-page").then((module) => ({
     default: module.HostsPage,
   })),
 );
-const DiagnosticPage = lazy(() =>
+const DiagnosticPage = lazyPage(() =>
   import("@/pages/diagnostic-page").then((module) => ({
     default: module.DiagnosticPage,
   })),
 );
-const ServicesPage = lazy(() =>
+const ServicesPage = lazyPage(() =>
   import("@/pages/services-page").then((module) => ({
     default: module.ServicesPage,
   })),
 );
-const SoftwarePage = lazy(() =>
+const SoftwarePage = lazyPage(() =>
   import("@/pages/software-page").then((module) => ({
     default: module.SoftwarePage,
   })),
 );
-const MCPPage = lazy(() =>
+const MCPPage = lazyPage(() =>
   import("@/pages/mcp-page").then((module) => ({
     default: module.MCPPage,
   })),
 );
-const PluginsPage = lazy(() =>
+const PluginsPage = lazyPage(() =>
   import("@/pages/plugins-page").then((module) => ({
     default: module.PluginsPage,
   })),
 );
-const DeploymentsPage = lazy(() =>
+const DeploymentsPage = lazyPage(() =>
   import("@/pages/deployments-page").then((module) => ({
     default: module.DeploymentsPage,
   })),
 );
-const ApplicationCenterPage = lazy(() =>
+const ApplicationCenterPage = lazyPage(() =>
   import("@/pages/application-center-page").then((module) => ({
     default: module.ApplicationCenterPage,
   })),
 );
-const HostWorkspacePage = lazy(() =>
+const HostWorkspacePage = lazyPage(() =>
   import("@/pages/core-pages").then((module) => ({
     default: module.HostWorkspacePage,
   })),
 );
-const MonitoringPage = lazy(() =>
+const MonitoringPage = lazyPage(() =>
   import("@/pages/core-pages").then((module) => ({
     default: module.MonitoringPage,
   })),
 );
-const SettingsPage = lazy(() =>
+const SettingsPage = lazyPage(() =>
   import("@/pages/core-pages").then((module) => ({
     default: module.SettingsPage,
   })),
 );
-const ProductAuditPage = lazy(() =>
+const ProductAuditPage = lazyPage(() =>
   import("@/pages/control-pages").then((module) => ({
     default: module.ProductAuditPage,
   })),
 );
-const ProductTasksPage = lazy(() =>
+const ProductTasksPage = lazyPage(() =>
   import("@/pages/control-pages").then((module) => ({
     default: module.ProductTasksPage,
   })),
 );
-const ProductTransfersPage = lazy(() =>
+const ProductTransfersPage = lazyPage(() =>
   import("@/pages/control-pages").then((module) => ({
     default: module.ProductTransfersPage,
   })),
 );
-const UserManagementPage = lazy(() =>
+const UserManagementPage = lazyPage(() =>
   import("@/pages/user-management-page").then((module) => ({
     default: module.UserManagementPage,
   })),
 );
-const GlobalSearchPage = lazy(() =>
+const GlobalSearchPage = lazyPage(() =>
   import("@/pages/global-search-page").then((module) => ({
     default: module.GlobalSearchPage,
   })),
 );
-const NotificationsPage = lazy(() =>
+const NotificationsPage = lazyPage(() =>
   import("@/pages/notifications-page").then((module) => ({
     default: module.NotificationsPage,
   })),
 );
-const ProbePage = lazy(() =>
+const ProbePage = lazyPage(() =>
   import("@/pages/probe-page").then((module) => ({
     default: module.ProbePage,
   })),
 );
-const SecurityCenterPage = lazy(() =>
+const SecurityCenterPage = lazyPage(() =>
   import("@/pages/security-center-page").then((module) => ({
     default: module.SecurityCenterPage,
   })),
 );
-const PenetrationPage = lazy(() =>
+const PenetrationPage = lazyPage(() =>
   import("@/pages/penetration-page").then((module) => ({
     default: module.PenetrationPage,
   })),
 );
-const DockerPage = lazy(() =>
+const DockerPage = lazyPage(() =>
   import("@/pages/docker-page").then((module) => ({
     default: module.DockerPage,
   })),
 );
-const ComposePage = lazy(() =>
+const ComposePage = lazyPage(() =>
   import("@/pages/compose-page").then((module) => ({
     default: module.ComposePage,
   })),
 );
-const AIAssistantPage = lazy(() =>
+const AIAssistantPage = lazyPage(() =>
   import("@/pages/ai-assistant-page").then((module) => ({
     default: module.AIAssistantPage,
   })),
 );
-const RemoteDesktopPage = lazy(() =>
+const RemoteDesktopPage = lazyPage(() =>
   import("@/pages/remote-desktop-page").then((module) => ({
     default: module.RemoteDesktopPage,
   })),
 );
-const TerminalPage = lazy(() =>
+const TerminalPage = lazyPage(() =>
   import("@/pages/terminal-page").then((module) => ({
     default: module.TerminalPage,
   })),
 );
-const FileManagerPage = lazy(() =>
+const FileManagerPage = lazyPage(() =>
   import("@/pages/file-manager-page").then((module) => ({
     default: module.FileManagerPage,
   })),
 );
-const DatabaseManagementPage = lazy(() =>
+const DatabaseManagementPage = lazyPage(() =>
   import("@/pages/database-management-page").then((module) => ({
     default: module.DatabaseManagementPage,
   })),
 );
-const SoftwareManagementPage = lazy(() =>
+const SoftwareManagementPage = lazyPage(() =>
   import("@/pages/software-management-page").then((module) => ({
     default: module.SoftwareManagementPage,
   })),
 );
-const BackupCenterPage = lazy(() =>
+const BackupCenterPage = lazyPage(() =>
   import("@/pages/backup-center-page").then((module) => ({
     default: module.BackupCenterPage,
   })),
 );
-const NetworkPage = lazy(() =>
+const NetworkPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.NetworkPage,
   })),
 );
-const PortsPage = lazy(() =>
+const PortsPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.PortsPage,
   })),
 );
-const ProcessesPage = lazy(() =>
+const ProcessesPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProcessesPage,
   })),
 );
-const ProductCronPage = lazy(() =>
+const ProductCronPage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProductCronPage,
   })),
 );
-const ProductWebsitePage = lazy(() =>
+const ProductWebsitePage = lazyPage(() =>
   import("@/pages/operations-pages").then((module) => ({
     default: module.ProductWebsitePage,
   })),
 );
-const VMLabPage = lazy(() =>
+const VMLabPage = lazyPage(() =>
   import("@/pages/vmlab-page").then((module) => ({ default: module.VMLabPage })),
 );
 

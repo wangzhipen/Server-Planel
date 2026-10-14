@@ -1,6 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, House, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { bundleIsStale, reloadForNewVersion } from "@/lib/stale-bundle";
 import {
   Card,
   CardContent,
@@ -35,6 +36,11 @@ export class RouteErrorBoundary extends Component<
   componentDidCatch(_error: Error, _info: ErrorInfo) {
     // Keep stack traces out of the UI. The host application may attach a
     // privacy-reviewed reporter here without changing the recovery boundary.
+    // A page that broke because the panel was upgraded underneath this tab
+    // recovers by loading the new release.
+    void bundleIsStale(true).then((stale) => {
+      if (stale) reloadForNewVersion();
+    });
   }
 
   render() {

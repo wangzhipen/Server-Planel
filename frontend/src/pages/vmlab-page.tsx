@@ -110,7 +110,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     "vmlab-instances",
     (signal) => v8Api.listVMLabInstances({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
     [],
-    { cacheTtlMs: 3_000 },
+    { cacheTtlMs: 3_000, retry: 0 },
   );
   const capacity = useV8Query(
     "vmlab-capacity",

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazyPage } from "@/lib/stale-bundle";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Maximize2, Minus, Sparkles } from "lucide-react";
 import { localize } from "@/i18n";
 import type { RouteKey } from "@/app/routes";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 
-const AIAssistantPage = lazy(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
+const AIAssistantPage = lazyPage(() => import("@/pages/ai-assistant-page").then((module) => ({ default: module.AIAssistantPage })));
 
 const storageKey = "server-panel-ai-floating-v3";
 const LAUNCHER = 52;

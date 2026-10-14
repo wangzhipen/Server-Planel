@@ -51,7 +51,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
@@ -60,8 +62,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
-	"github.com/dapenginfo/server-panel-v4/internal/probe"
-	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
 	webassets "github.com/dapenginfo/server-panel-v4/web"
 	"golang.org/x/crypto/ssh"
@@ -543,7 +543,7 @@ func main() {
 			"services":      {"status": sample.ServiceStatus},
 			"processes":     {"count": sample.ProcessCount},
 			"website":       {"health": websiteHealthy},
-			"database":      {"health": databaseHealthy},
+			"database":      {"panelStoreHealth": databaseHealthy, "note": "panel storage, not this host; host database engines are on the database page"},
 			"backup":        {"recentCount": backupCount(backupService, ctx)},
 			"logs":          {"recentCount": recentLogCount},
 			"tasks":         {"recentCount": taskCount(taskCenterService, ctx, userID, role, host.ID)},
@@ -572,7 +572,7 @@ func main() {
 			b.WriteByte('\n')
 		}
 		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
-		fmt.Fprintf(&b, "database: healthy=%v\n", databaseHealthy)
+		fmt.Fprintf(&b, "panel database (the panel's own storage, not this host): healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
 		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
