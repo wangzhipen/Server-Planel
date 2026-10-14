@@ -32,6 +32,7 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.POST(generated.GinPath("security.whitelistAdd"), handler.AddWhitelist)
 	group.DELETE(generated.GinPath("security.whitelistDelete"), handler.DeleteWhitelist)
 	group.GET(generated.GinPath("security.tools"), handler.Tools)
+	group.POST(generated.GinPath("security.toolInstall"), handler.InstallTool)
 	group.POST(generated.GinPath("security.scan"), handler.Scan)
 	group.GET(generated.GinPath("security.report"), handler.Report)
 	group.POST(generated.GinPath("security.fail2banSetup"), handler.Fail2banSetup)

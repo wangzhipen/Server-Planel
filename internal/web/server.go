@@ -1263,6 +1263,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			len(parts) == 3 && parts[0] == "events" && parts[1] != "" && parts[2] == "file" && method == http.MethodPost,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "tools" && method == http.MethodGet,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "scans" && method == http.MethodPost,
+			len(parts) == 5 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "tools" && parts[3] != "" && parts[4] == "install" && method == http.MethodPost,
 			len(parts) == 4 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "reports" && parts[3] != "" && method == http.MethodGet,
 			len(parts) == 4 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "fail2ban" && (parts[3] == "setup" || parts[3] == "refresh" || parts[3] == "ban") && method == http.MethodPost,
 			len(parts) == 2 && parts[0] == "events" && parts[1] != "" && method == http.MethodGet,

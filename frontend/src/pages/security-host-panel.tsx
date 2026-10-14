@@ -63,21 +63,17 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     return () => window.clearInterval(timer);
   }, [running.length]);
   const refresh = () => { setTick((value) => value + 1); onChanged(); };
-  const catalog = useV8Query("market-catalog", (signal) => v8Api.listMarketCatalog({ signal }), [], { staleWhileRevalidate: true });
-  const [installing, setInstalling] = useState("");
   const [confirm, confirmDialog] = useConfirm();
-  const install = async (appId: string, name: string) => {
-    const apps = ((catalog.data as JsonRecord | undefined)?.apps || []) as Array<{ id: string; lines: Array<{ versions: string[] }> }>;
-    const version = apps.find((app) => app.id === appId)?.lines.find((line) => line.versions?.length)?.versions[0];
-    if (!version) { toast(tx("暂时无法安装", "Cannot install yet"), tx("软件目录还没加载好，请稍后再试。", "The software catalogue is still loading; try again shortly.")); return; }
-    if (!await confirm(tx("将用系统包管理器在这台主机上安装 {name}（需要 EPEL 的系统会自动启用）。安装在后台进行，可在任务中心查看进度。", "Install {name} with the system package manager (EPEL is enabled where needed). It runs in the background; follow it in Tasks.", { name }), { title: tx("安装 {name}", "Install {name}", { name }), confirmLabel: tx("安装", "Install") })) return;
-    setInstalling(appId);
+  const installingTool = running.find((job) => job.tool.startsWith("install-"))?.tool.slice("install-".length) || "";
+  const install = async (tool: string, name: string) => {
+    if (!await confirm(tx("将用系统包管理器在这台主机上安装 {name}（找不到软件包时会自动启用 EPEL）。安装在后台进行，完成后自动刷新。", "Install {name} with the system package manager (EPEL is enabled if the package is not found). It runs in the background and the page refreshes when done.", { name }), { title: tx("安装 {name}", "Install {name}", { name }), confirmLabel: tx("安装", "Install") })) return;
     try {
-      record(await v8Api.installMarketApp(hostId, { appId, version, confirm: true }));
-      toast(tx("已开始安装", "Install started"), tx("{name} 安装完成后点「刷新」即可使用。", "Press Refresh once {name} is installed.", { name }));
+      record(await v8Api.installSecurityTool(hostId, tool));
+      toast(tx("已开始安装", "Install started"), name);
+      refresh();
     } catch (error) {
-      toast(tx("安装失败", "Install failed"), errorMessage(error, t));
-    } finally { setInstalling(""); }
+      toast(tx("无法安装", "Could not install"), errorMessage(error, t));
+    }
   };
   const scan = async (tool: string, scope = "") => {
     try {
@@ -98,9 +94,9 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
       <div className="grid gap-4 xl:grid-cols-3">
-        <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installing === "lynis"} />
-        <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installing === "clamav"} onChanged={refresh} />
-        <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installing === "fail2ban"} onChanged={refresh} />
+        <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
+        <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
+        <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />
       </div>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
@@ -109,10 +105,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
             <div className="divide-y text-sm">
               {jobs.data.map((job) => (
                 <div key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                  <span className="w-28 font-medium">{job.tool === "lynis" ? tx("加固检查", "Hardening") : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
+                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
                   <Badge variant={job.status === "done" ? "success" : job.status === "failed" ? "danger" : "secondary"}>{job.status === "running" ? <><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</> : job.status === "done" ? tx("完成", "Done") : tx("失败", "Failed")}</Badge>
                   <span className="text-xs text-muted-foreground">{job.startedBy === "auto" ? tx("自动", "Automatic") : job.startedBy} · {formatTimestamp(job.startedAt)}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{job.error || (job.summary ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : "")}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : "")}</span>
                 </div>
               ))}
             </div>
@@ -129,7 +125,7 @@ function ToolHeader({ title, description, installed, version, onInstall, install
     <CardHeader className="pb-3">
       <div className="flex items-start justify-between gap-2">
         <div><CardTitle className="text-base">{title}</CardTitle><CardDescription>{description}</CardDescription></div>
-        {installed === undefined ? null : installed ? <Badge variant="success" title={version}>{tx("已安装", "Installed")}</Badge> : <Button size="sm" onClick={onInstall} disabled={installing}>{installing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("安装", "Install")}</Button>}
+        {installed === undefined ? null : installed ? <Badge variant="success" title={version}>{tx("已安装", "Installed")}</Badge> : <Button size="sm" onClick={onInstall} disabled={installing}>{installing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{installing ? tx("安装中…", "Installing…") : tx("安装", "Install")}</Button>}
       </div>
     </CardHeader>
   );

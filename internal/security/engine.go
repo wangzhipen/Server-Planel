@@ -187,6 +187,10 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		}
 		return
 	}
+	if strings.HasPrefix(job.Tool, "install-") {
+		s.finishInstall(ctx, job, result)
+		return
+	}
 	if strings.Contains(result.Output, "__MISSING__") {
 		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, ErrToolAbsent.Error(), now)
 		return

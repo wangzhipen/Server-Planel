@@ -192,3 +192,17 @@ func (h *SecurityHandler) SaveSettings(c *gin.Context) {
 	h.record(c, principal, "security.settings.update", "", "settings", "security settings updated")
 	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
 }
+
+func (h *SecurityHandler) InstallTool(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	job, err := h.service.InstallTool(c.Request.Context(), c.Param("hostId"), c.Param("tool"), operatorName(principal))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.tool.install", job.HostID, c.Param("tool"), "install started")
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "job": job})
+}

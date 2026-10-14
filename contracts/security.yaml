@@ -43,6 +43,11 @@ routes:
     path: /api/v8/security/hosts/{hostId}/tools
     response: V8SecurityTools
     permission: admin
+  - name: security.toolInstall
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/tools/{tool}/install
+    response: V8SecurityJobResult
+    permission: admin
   - name: security.scan
     method: POST
     path: /api/v8/security/hosts/{hostId}/scans

@@ -13,6 +13,14 @@ func TestScriptsFitOneTerminalLine(t *testing.T) {
 		}
 		scripts[name] = script
 	}
+	for _, tool := range []string{"lynis", "clamav", "fail2ban"} {
+		body, err := installJobBody(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script, _ := startJobScript("sec-0123456789abcdef01234567", body)
+		scripts["install-"+tool] = script
+	}
 	setup, _ := fail2banSetupScript(Fail2banSettings{}, []string{"203.0.113.0/24", "198.51.100.10", "2001:db8::/32"})
 	scripts["fail2ban-setup"] = setup
 	scripts["fail2ban-status"] = asRoot(fail2banStatusScript)
