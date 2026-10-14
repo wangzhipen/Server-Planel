@@ -114,7 +114,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     <div className="space-y-4">
       {confirmDialog}
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">{data?.error ? <span className="text-destructive">{tx("无法连接主机：{e}", "Cannot reach the host: {e}", { e: data.error })}</span> : tx("安全中心调用 Lynis、ClamAV、fail2ban 这三款成熟的开源工具来检查和防护主机。", "The Security Center drives three established open-source tools: Lynis, ClamAV and fail2ban.")}</p>
+        <p className="text-sm text-muted-foreground">{data?.error ? <span className="text-destructive">{tx("无法连接主机：{e}", "Cannot reach the host: {e}", { e: data.error })}</span> : tx("面板自带的只读检查（SSH、防火墙与端口、漏洞与更新、文件完整性与进程）加上可选安装的开源组件 Lynis、ClamAV、fail2ban。每项结果都标明检测方式与采集时间。", "The panel's own read-only checks (SSH, firewall and ports, vulnerabilities, file integrity and processes) plus the optional open-source components Lynis, ClamAV and fail2ban. Every result states how and when it was collected.")}</p>
         <Button variant="outline" size="sm" onClick={refresh}>{tools.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新", "Refresh")}</Button>
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
@@ -139,10 +139,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
             <div className="divide-y text-sm">
               {jobs.data.map((job) => (
                 <div key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
+                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.tool === "vuln" ? tx("漏洞检查", "Vulnerabilities") : job.tool === "patch" ? tx("安全更新", "Security updates") : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
                   <Badge variant={job.status === "done" ? "success" : job.status === "failed" ? "danger" : "secondary"}>{job.status === "running" ? <><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</> : job.status === "done" ? tx("完成", "Done") : tx("失败", "Failed")}</Badge>
                   <span className="text-xs text-muted-foreground">{job.startedBy === "auto" ? tx("自动", "Automatic") : job.startedBy} · {formatTimestamp(job.startedAt)}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : "")}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : job.tool === "vuln" ? tx("安全公告 {a} · 可用更新 {u}", "{a} advisories · {u} updates", { a: job.summary.advisories ?? 0, u: job.summary.updates ?? 0 }) : job.tool === "clamav" ? tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : "" : "")}</span>
                 </div>
               ))}
             </div>

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
+import { useMethodLabel, useSeverityLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -63,6 +64,8 @@ export function FirewallRulesEditor({ value, onChange }: { value: FirewallPolicy
 /** Host firewall and exposed ports for one host. */
 export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: string; tick: number; onCheck: () => void; onRollback: () => void }) {
   const { tx, language } = useI18n();
+  const severityLabel = useSeverityLabel();
+  const methodLabel = useMethodLabel();
   const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-firewall:${hostId}:${tick}` });
   const data = report.data?.report;
   const exposed = [...new Set((data?.listening || []).filter((item) => item.public && item.allowed).map((item) => `${item.port}/${item.proto}`))];
@@ -80,7 +83,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
             <Badge variant="outline">SSH {data.sshPort || "?"}</Badge>
             <Badge variant={exposed.length ? "secondary" : "outline"}>{tx("对外可达 {n} 个端口", "{n} reachable ports", { n: exposed.length })}</Badge>
           </div>
-          {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={item.severity === "critical" || item.severity === "high" ? "danger" : item.severity === "medium" ? "warning" : "outline"}>{item.severity}</Badge> {item.title}<span className="block text-muted-foreground">{item.advice}</span></li>)}</ul> : <p className="text-xs text-success">{tx("没有发现高风险的对外端口。", "No risky exposed ports found.")}</p>}
+          {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={item.severity === "critical" || item.severity === "high" ? "danger" : item.severity === "medium" ? "warning" : "outline"}>{severityLabel(item.severity)}</Badge> <Badge variant="outline">{methodLabel("config")}</Badge> {item.title}<span className="block text-muted-foreground">{item.advice}</span></li>)}</ul> : <p className="text-xs text-success">{tx("没有发现高风险的对外端口。", "No risky exposed ports found.")}</p>}
           <details className="text-xs" open={data.listening.length <= 12}>
             <summary className="cursor-pointer text-primary">{tx("监听端口（{n}）", "Listening sockets ({n})", { n: data.listening.length })}</summary>
             <div className="mt-1 max-h-56 overflow-y-auto">

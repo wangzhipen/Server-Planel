@@ -32,12 +32,22 @@ export function useMethodLabel() {
   } as Record<string, string>)[method] || method;
 }
 
+/** Localised severity, including distribution advisory levels. */
+export function useSeverityLabel() {
+  const { tx } = useI18n();
+  return (value: string) => ({
+    critical: tx("严重", "Critical"), high: tx("高危", "High"), medium: tx("中危", "Medium"), low: tx("低危", "Low"), info: tx("提示", "Info"),
+    important: tx("重要", "Important"), moderate: tx("中等", "Moderate"), unknown: tx("未分级", "Unrated"),
+  } as Record<string, string>)[value] || value;
+}
+
 const severityVariant = (value: string): "danger" | "warning" | "outline" => value === "critical" || value === "important" || value === "high" ? "danger" : value === "moderate" || value === "medium" ? "warning" : "outline";
 
 /** Vulnerabilities and security updates for one host. */
 export function VulnCard({ hostId, tick, onCheck, onPatch }: { hostId: string; tick: number; onCheck: () => void; onPatch: () => void }) {
   const { tx } = useI18n();
   const methodLabel = useMethodLabel();
+  const severityLabel = useSeverityLabel();
   const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "vuln", { signal }).then((value) => { const item = record(value); return { report: item.report as VulnReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-vuln:${hostId}:${tick}` });
   const data = report.data?.report;
   const advisories = new Map<string, { severity: string; packages: string[] }>();
@@ -63,12 +73,12 @@ export function VulnCard({ hostId, tick, onCheck, onPatch }: { hostId: string; t
             {!data.securityData ? <Badge variant="warning">{tx("软件源无安全公告数据", "No advisory data from the repositories")}</Badge> : null}
           </div>
           {data.warnings.map((warning) => <p key={warning} className="text-xs text-warning">{warning}</p>)}
-          {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={severityVariant(item.severity)}>{item.severity}</Badge> <Badge variant="outline">{methodLabel(item.method)}</Badge> {item.title}<span className="block text-muted-foreground">{item.detail}</span></li>)}</ul> : null}
+          {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={severityVariant(item.severity)}>{severityLabel(item.severity)}</Badge> <Badge variant="outline">{methodLabel(item.method)}</Badge> {item.title}<span className="block text-muted-foreground">{item.detail}</span></li>)}</ul> : null}
           {advisories.size ? (
             <details className="text-xs" open={advisories.size <= 8}>
               <summary className="cursor-pointer text-primary">{tx("安全公告（{n}）· 检测方式：{m}", "Advisories ({n}) · detected by: {m}", { n: advisories.size, m: methodLabel("advisory") })}</summary>
               <div className="mt-1 max-h-56 space-y-1 overflow-y-auto">
-                {[...advisories.entries()].map(([id, item]) => <div key={id} className="flex flex-wrap items-baseline gap-2"><Badge variant={severityVariant(item.severity)}>{item.severity}</Badge><span className="font-mono">{id}</span><span className="min-w-0 flex-1 break-all text-muted-foreground">{item.packages.join(", ")}</span></div>)}
+                {[...advisories.entries()].map(([id, item]) => <div key={id} className="flex flex-wrap items-baseline gap-2"><Badge variant={severityVariant(item.severity)}>{severityLabel(item.severity)}</Badge><span className="font-mono">{id}</span><span className="min-w-0 flex-1 break-all text-muted-foreground">{item.packages.join(", ")}</span></div>)}
               </div>
             </details>
           ) : data.securityData && !securityUpdates ? <p className="text-xs text-success">{tx("没有适用于本机的安全公告。", "No advisories apply to this host.")}</p> : null}

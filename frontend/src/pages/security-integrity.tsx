@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
-import { useMethodLabel } from "@/pages/security-vuln";
+import { useMethodLabel, useSeverityLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -30,6 +30,7 @@ const severityVariant = (value: string): "danger" | "warning" | "outline" => val
 export function IntegrityCard({ hostId, tick, onCheck, onAccept }: { hostId: string; tick: number; onCheck: () => void; onAccept: () => void }) {
   const { tx } = useI18n();
   const methodLabel = useMethodLabel();
+  const severityLabel = useSeverityLabel();
   const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "integrity", { signal }).then((value) => { const item = record(value); return { report: item.report as IntegrityReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-integrity:${hostId}:${tick}` });
   const data = report.data?.report;
   const changeLabel = (change: string) => ({ added: tx("新增", "Added"), removed: tx("移除", "Removed"), changed: tx("变化", "Changed") } as Record<string, string>)[change] || change;
@@ -47,7 +48,7 @@ export function IntegrityCard({ hostId, tick, onCheck, onAccept }: { hostId: str
             <Badge variant={data.changes.length ? "warning" : "outline"}>{data.baselineCreated ? tx("本次建立基线", "Baseline created now") : tx("与基线相比变化 {n}", "{n} changes since baseline", { n: data.changes.length })}</Badge>
             {data.packageUpdated.length ? <Badge variant="outline">{tx("软件包更新 {n}", "{n} updated by packages", { n: data.packageUpdated.length })}</Badge> : null}
           </div>
-          {data.findings.length ? <ul className="max-h-72 space-y-1 overflow-y-auto text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={severityVariant(item.severity)}>{item.severity}</Badge> <Badge variant="outline">{methodLabel(item.method)}</Badge> {item.title}<span className="block break-all text-muted-foreground">{item.detail}</span></li>)}</ul> : <p className="text-xs text-success">{tx("与基线一致，未发现可疑进程。", "Matches the baseline; no suspicious processes.")}</p>}
+          {data.findings.length ? <ul className="max-h-72 space-y-1 overflow-y-auto text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={severityVariant(item.severity)}>{severityLabel(item.severity)}</Badge> <Badge variant="outline">{methodLabel(item.method)}</Badge> {item.title}<span className="block break-all text-muted-foreground">{item.detail}</span></li>)}</ul> : <p className="text-xs text-success">{tx("与基线一致，未发现可疑进程。", "Matches the baseline; no suspicious processes.")}</p>}
           {data.changes.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("全部变化（{n}）", "All changes ({n})", { n: data.changes.length })}</summary><div className="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono">{data.changes.map((item, index) => <div key={index} className="break-all">[{kindLabel(item.kind)} · {changeLabel(item.change)}] {item.item}</div>)}</div></details> : null}
           {data.snapshot.cron.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("计划任务（{n}）", "Scheduled tasks ({n})", { n: data.snapshot.cron.length })}</summary><div className="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono">{data.snapshot.cron.map((item, index) => <div key={index} className="break-all"><span className="text-muted-foreground">{item.source}</span> {item.line}</div>)}</div></details> : null}
           <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("开机自启服务（{n}）", "Startup services ({n})", { n: data.snapshot.services.length })}</summary><div className="mt-1 max-h-48 overflow-y-auto font-mono">{data.snapshot.services.join("  ")}</div></details>
