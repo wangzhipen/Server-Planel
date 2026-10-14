@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { TaskProgress, impactOf } from "@/pages/security-fleet";
+import { SSHCard } from "@/pages/security-policy";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -108,6 +109,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
         <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />
       </div>
+      <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>

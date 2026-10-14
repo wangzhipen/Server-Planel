@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +49,8 @@ var BatchActions = map[string]string{
 	"fail2ban-setup":   "应用防爆破策略（fail2ban）",
 	"fail2ban-refresh": "读取封禁状态（fail2ban）",
 	"precheck":         "安装前预检",
+	"ssh":              "SSH 与登录安全检查",
+	"policy-ssh":       "下发 SSH 策略",
 }
 
 func init() {
@@ -296,6 +299,22 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "", err
 		}
 		return s.waitJob(ctx, job, 30*time.Minute)
+	case "policy-ssh":
+		version, err := strconv.Atoi(param)
+		if err != nil || version < 1 {
+			return "", ErrInvalid
+		}
+		return s.ApplySSHPolicy(ctx, hostID, version)
+	case "ssh":
+		report, err := s.CollectSSH(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		failed := 0
+		for _, item := range report.Failures {
+			failed += item.Count
+		}
+		return fmt.Sprintf("风险配置 %d 项 · 24 小时失败登录 %d 次（%d 个来源）· 成功登录 %d 次", len(report.Findings), failed, len(report.Failures), len(report.Logins)), nil
 	case "precheck":
 		result, err := s.Precheck(ctx, hostID)
 		if err != nil {

@@ -595,7 +595,7 @@ func main() {
 			}
 			refs := make([]security.HostRef, 0, len(list))
 			for _, host := range list {
-				refs = append(refs, security.HostRef{ID: host.ID, Name: host.Name, OS: host.OS, Enabled: host.Enabled})
+				refs = append(refs, security.HostRef{ID: host.ID, Name: host.Name, OS: host.OS, Mode: strings.ToLower(host.ConnectionMode), Enabled: host.Enabled})
 			}
 			return refs
 		}

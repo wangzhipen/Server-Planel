@@ -1,0 +1,67 @@
+package security
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestSSHPolicyVersionsPreviewAndLockoutGuards(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newTestService(t)
+	service.Hosts = func(context.Context) []HostRef {
+		return []HostRef{{ID: "agent", Mode: "agent", Enabled: true}, {ID: "direct", Mode: "direct", Enabled: true}}
+	}
+	if _, err := service.SaveSSHPolicy(ctx, SSHPolicy{PermitRootLogin: "maybe", MaxAuthTries: 4}, "", "admin"); err == nil {
+		t.Fatal("invalid policy accepted")
+	}
+	first, err := service.SaveSSHPolicy(ctx, DefaultSSHPolicy(), "baseline", "admin")
+	if err != nil || first.Version != 1 {
+		t.Fatalf("first=%+v err=%v", first, err)
+	}
+	strict := DefaultSSHPolicy()
+	strict.PasswordAuthentication = false
+	second, _ := service.SaveSSHPolicy(ctx, strict, "keys only", "admin")
+	if second.Version != 2 {
+		t.Fatalf("second=%+v", second)
+	}
+	report := SSHReport{Settings: map[string]string{"permitrootlogin": "without-password", "passwordauthentication": "yes", "permitemptypasswords": "no", "maxauthtries": "6", "x11forwarding": "yes", "clientaliveinterval": "0"}, Keys: map[string]int{"root": 0}, Available: true}
+	for _, host := range []string{"agent", "direct"} {
+		if err := service.Store.SaveReport(ctx, host, "ssh", report, service.now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changes, blockers, err := service.PreviewSSHPolicy(ctx, "agent", 1)
+	if err != nil || len(blockers) != 0 {
+		t.Fatalf("blockers=%v err=%v", blockers, err)
+	}
+	settings := map[string]bool{}
+	for _, change := range changes {
+		settings[change.Setting] = true
+	}
+	// without-password is the same as prohibit-password: not a change.
+	if settings["PermitRootLogin"] || !settings["MaxAuthTries"] || !settings["X11Forwarding"] || !settings["ClientAliveInterval"] {
+		t.Fatalf("changes=%+v", changes)
+	}
+	if _, blockers, _ = service.PreviewSSHPolicy(ctx, "agent", 2); len(blockers) == 0 || !strings.Contains(blockers[0], "登录密钥") {
+		t.Fatalf("disabling passwords without any key must be blocked: %v", blockers)
+	}
+	if _, blockers, _ = service.PreviewSSHPolicy(ctx, "direct", 1); len(blockers) != 0 {
+		t.Fatalf("a direct host keeping root/password settings must be allowed: %v", blockers)
+	}
+	report.Keys["root"] = 1
+	_ = service.Store.SaveReport(ctx, "direct", "ssh", report, service.now())
+	if _, blockers, _ = service.PreviewSSHPolicy(ctx, "direct", 2); len(blockers) == 0 || !strings.Contains(strings.Join(blockers, ""), "SSH 直连") {
+		t.Fatalf("changing password login on a direct host must be blocked: %v", blockers)
+	}
+	script, err := sshApplyScript("ssh-abcdef0123456789", strict)
+	if err != nil || len(script) > 3800 {
+		t.Fatalf("script len=%d err=%v", len(script), err)
+	}
+	body := payloadNoT(script)
+	for _, want := range []string{"PasswordAuthentication no", "PermitEmptyPasswords no", "sshd -t", "sleep 120", "__PENDING__"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("apply script lacks %q", want)
+		}
+	}
+}

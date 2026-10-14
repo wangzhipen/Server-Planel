@@ -43,6 +43,22 @@ routes:
     path: /api/v8/security/hosts/{hostId}/tools
     response: V8SecurityTools
     permission: admin
+  - name: security.policies
+    method: GET
+    path: /api/v8/security/policies/{kind}
+    response: V8SecurityPolicies
+    permission: admin
+  - name: security.policySave
+    method: POST
+    path: /api/v8/security/policies/{kind}
+    request: V8SecurityPolicyInput
+    response: V8SecurityPolicyResult
+    permission: admin
+  - name: security.policyPreview
+    method: GET
+    path: /api/v8/security/policies/{kind}/preview
+    response: V8SecurityPolicyPreview
+    permission: admin
   - name: security.batch
     method: POST
     path: /api/v8/security/batches
@@ -208,3 +224,22 @@ schema:
     fields:
       success: boolean
       precheck: object
+  V8SecurityPolicies:
+    fields:
+      success: boolean
+      versions: object[]
+      hosts: object[]
+      defaults: object
+  V8SecurityPolicyInput:
+    fields:
+      content: object
+      note: string?
+  V8SecurityPolicyResult:
+    fields:
+      success: boolean
+      version: object
+  V8SecurityPolicyPreview:
+    fields:
+      success: boolean
+      changes: object[]
+      blockers: string[]

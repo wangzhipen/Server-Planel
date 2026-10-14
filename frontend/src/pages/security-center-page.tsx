@@ -13,6 +13,7 @@ import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
+import { PolicyPanel } from "@/pages/security-policy";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -89,7 +90,7 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"fleet" | "events" | "components" | "whitelist" | "settings">("fleet");
+  const [tab, setTab] = useState<"fleet" | "events" | "policies" | "components" | "whitelist" | "settings">("fleet");
   const [openHost, setOpenHost] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
@@ -107,12 +108,13 @@ export function SecurityCenterPage() {
       </div>
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} />
       <div className="flex gap-1 border-b" role="tablist">
-        {([["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
+        {([["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
         ))}
       </div>
       {tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
         : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : tab === "policies" ? <PolicyPanel postures={overview.data?.postures || []} onChanged={refresh} />
         : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
         : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
         : <SecuritySettingsPanel />}

@@ -274,7 +274,7 @@ func (s *Service) Jobs(ctx context.Context, hostID string, limit int) ([]Job, er
 func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.Store.Job(ctx, id) }
 
 func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
-	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" {
+	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" {
 		return nil, time.Time{}, ErrInvalid
 	}
 	return s.Store.Report(ctx, hostID, tool)

@@ -250,3 +250,63 @@ func (h *SecurityHandler) Precheck(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "precheck": result})
 }
+
+func (h *SecurityHandler) Policies(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	if c.Param("kind") != "ssh" {
+		writeSecurityError(c, security.ErrInvalid)
+		return
+	}
+	versions, err := h.service.Store.Policies(c.Request.Context(), "ssh")
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	states, err := h.service.Store.PolicyHosts(c.Request.Context(), "ssh")
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "versions": versions, "hosts": states, "defaults": security.DefaultSSHPolicy()})
+}
+
+func (h *SecurityHandler) SavePolicy(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Content security.SSHPolicy `json:"content"`
+		Note    string             `json:"note"`
+	}
+	if c.Param("kind") != "ssh" || c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	version, err := h.service.SaveSSHPolicy(c.Request.Context(), input.Content, input.Note, operatorName(principal))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.policy.save", "", "ssh", strconv.Itoa(version.Version))
+	c.JSON(http.StatusCreated, gin.H{"success": true, "version": version})
+}
+
+func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	version, _ := strconv.Atoi(c.Query("version"))
+	if c.Param("kind") != "ssh" || version < 1 || c.Query("hostId") == "" {
+		writeSecurityError(c, security.ErrInvalid)
+		return
+	}
+	changes, blockers, err := h.service.PreviewSSHPolicy(c.Request.Context(), c.Query("hostId"), version)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "blockers": blockers})
+}
