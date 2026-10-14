@@ -198,6 +198,7 @@ log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LOG"; }
 finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"; exit "$1"; }
 BIN=/usr/local/libexec/server-panel-v8/server-panel-agent
 BROKER=/usr/local/sbin/server-panel-docker-broker
+DRILL=/etc/server-panel-agent-upgrade.drill
 [ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "没有在标准路径找到 Agent（$BIN），请用主机页面的安装命令重新安装"
 command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd"
 command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum"
@@ -280,6 +281,15 @@ if [ -z "$ok" ]; then
   log "新版本在 150 秒内没有连上面板，恢复旧版本"
   restore
   finish 41 "新版本启动后没有连上面板，已自动恢复旧版本"
+fi
+# Rollback drill: root can touch this file to rehearse the rollback once.
+# The new version is installed, started and seen connected, then the
+# previous one is restored exactly as after a failed start.
+if [ -f "$DRILL" ]; then
+  rm -f "$DRILL"
+  log "回滚演练：新版本已连上面板，现在恢复旧版本"
+  restore
+  finish 42 "回滚演练完成：新版本启动并连上面板后，已恢复旧版本"
 fi
 rm -f "$R.bin" "$R.broker"
 finish 0 "已升级到 $TARGET（重启：$(echo $BROKER_UNITS_DONE $UNITS)）"

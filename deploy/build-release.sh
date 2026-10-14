@@ -90,7 +90,7 @@ FEATURE_HASH=$(sed -n 's/.*"featureManifestHash": *"\([^"]*\)".*/\1/p' "$OUT_POS
 SCHEMA_HASH=$(sha256sum "$OUT_POSIX/internal/migration/postgres_schema.sql" | awk '{print $1}')
 [ -n "$FRONTEND_HASH" ] && [ -n "$CONTRACT_HASH" ] && [ -n "$FEATURE_HASH" ] && [ -n "$SCHEMA_HASH" ] || { echo "release artifacts or manifest are incomplete" >&2; exit 1; }
 SCHEMA_VERSION=$(cd "$SOURCE_POSIX" && go run ./cmd/releasegate -print-schema-version)
-AGENT_FINGERPRINT=$(cd "$SOURCE_POSIX" && GOOS=linux GOARCH=amd64 go run ./cmd/agentfp)
+AGENT_FINGERPRINT=$(cd "$SOURCE_POSIX" && go run ./cmd/agentfp)
 [ -n "$AGENT_FINGERPRINT" ] || { echo "agent fingerprint failed" >&2; exit 1; }
 
 LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
