@@ -1,3 +1,5 @@
+import { AskAIButton } from "@/components/ask-ai-button";
+import { askPrompts } from "@/lib/ask-ai";
 import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
 import { useWorkbenchVisible, useWorkbenchEmbedded } from "@/layouts/workbench-context";
 import { fileNameError, textReadError, MAX_TEXT_BYTES, runFileBatch } from "@/lib/file-experience";
@@ -1365,6 +1367,13 @@ export function FileManagerPage({
           {error && <p role="alert" className="shrink-0 text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <span className="mr-auto text-xs text-muted-foreground" role="status">{busy ? localize("正在保存或读取，请稍候", "Saving or reading, please wait") : dirty ? localize("有未保存修改", "Unsaved changes") : localize("内容与已保存版本一致", "Matches the saved version")}</span>
+            {editor && (
+              <AskAIButton
+                hostId={hostId || undefined}
+                // The editor is modal; hand the text over, then leave it (unsaved changes still ask first).
+                prompt={() => { const prompt = askPrompts.file(editor.path, editor.content); window.setTimeout(closeEditor, 0); return prompt; }}
+              />
+            )}
             <Button variant="outline" onClick={closeEditor}>
               {t("common.cancel")}
             </Button>

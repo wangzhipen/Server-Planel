@@ -165,7 +165,7 @@ func (s *Service) takeAction(ctx context.Context, token, userID, role string) (p
 	if s.local == nil {
 		return pendingAction{}, ErrActionNotFound
 	}
-	for _, tool := range s.local(ctx, userID, role, hostID, "") {
+	for _, tool := range s.toolset(ctx, userID, role, hostID, "") {
 		if tool.Name == toolName {
 			action.tool = tool
 			return action, nil
@@ -185,7 +185,7 @@ func (s *Service) localTools(ctx context.Context, input ChatRequest) []MCPTool {
 	if s == nil || s.local == nil {
 		return nil
 	}
-	items := s.local(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
+	items := s.toolset(ctx, input.UserID, input.UserRole, input.HostID, input.ContextType)
 	result := make([]MCPTool, 0, len(items))
 	for index := range items {
 		item := items[index]
@@ -328,6 +328,7 @@ func agentSystemPrompt() string {
 host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令直接运行，其余命令一律等待确认。你提出的命令必须是完成任务所需的最小操作，优先使用结构化工具（host_service_action、market_install 等），并在 reason 里写清楚目的。
 只读排查要写成能被识别为只读的形式，才会直接执行、不打扰用户：多条查看命令用 ; 或 && 连接成一条，可以用管道、单引号、2>/dev/null、awk/sed -n 过滤；不要用 for/while 循环、$() 或反引号、写入文件的重定向、sudo，这些都会变成需要确认的 L2。只读信息不要为了"补充细节"反复申请确认。
 修改配置文件：先 config_read 读取，再用 config_edit 提交 old/new 精确替换（每段 old 必须原样且唯一，尽量只包含要改的几行）；需要生效时填 reload（如 nginx）。系统会备份、校验（nginx -t 等）并在失败时自动恢复，不要用 sed/echo 改配置。新建普通文件可用 config_edit 的 content 或 file.write。
+一个任务需要两步及以上的变更（如改配置再重启服务、多台主机做同样修改）时，先用只读工具查清楚，再用 plan_submit 把这些步骤合成一个计划，让用户一次确认，不要逐步分别申请。
 
 ## 何时停止并给出结论
 - 证据足以回答时立即给出最终结论，不要继续调用工具。

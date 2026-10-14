@@ -1,3 +1,5 @@
+import { AskAIButton } from "@/components/ask-ai-button";
+import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   ArrowLeftRight,
@@ -740,6 +742,12 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                       {t("core.retry")}
                     </Button>
                   )}
+                {task && ["failed", "error"].some((item) => taskStatus.includes(item)) && (
+                  <AskAIButton
+                    hostId={value(task, "hostId") === "—" ? undefined : value(task, "hostId")}
+                    prompt={() => askPrompts.task(value(task, "name", "type", "id"), JSON.stringify({ task: detail.data?.task, logs: logs.data?.logs }, null, 2))}
+                  />
+                )}
               </div>
             </div>
           </CardHeader>

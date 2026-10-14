@@ -48,6 +48,7 @@ import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, wai
 import { cn } from "@/lib/utils";
 import { appPath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 
 type Role = "user" | "assistant" | "tool" | "note";
 
@@ -142,6 +143,7 @@ export function toolLabel(name: string, tx: Tx) {
     knowledge_save: ["沉淀到知识库", "Save to knowledge base"],
     config_read: ["读取配置", "Read config"],
     config_edit: ["修改配置", "Edit config"],
+    plan_submit: ["执行计划", "Run plan"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
@@ -811,6 +813,30 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     setScopeHost(hostId);
     newConversation();
   }
+
+  // "Ask AI" from another page: start a fresh conversation on that host,
+  // then send once the new scope has rendered and a provider is known.
+  const [asked, setAsked] = useState<AskAIRequest | null>(null);
+  useEffect(() => {
+    const take = () => {
+      const request = takeAskAI();
+      if (!request) return;
+      newConversation();
+      setScopeHost(request.hostId || "");
+      setAsked(request);
+    };
+    take();
+    return onAskAI(take);
+    // newConversation only touches refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!asked || sending || conversationId || scopeHost !== (asked.hostId || "") || providers.loading) return;
+    setAsked(null);
+    void send(asked.prompt);
+    // send reads the current render's state, which is what the guard checks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, sending, conversationId, scopeHost, providers.loading]);
 
   async function openConversation(row: Record<string, unknown>) {
     if (sending) return;

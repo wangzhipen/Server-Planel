@@ -1,3 +1,5 @@
+import { AskAIButton } from "@/components/ask-ai-button";
+import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -330,6 +332,7 @@ export function NotificationsPage({
                         {t("notifications.view")}
                       </Badge>
                     </button>
+                    <AskAIButton compact prompt={() => askPrompts.alert(`${alert.title}\n${alert.detail}`)} />
                     <Button
                       type="button"
                       size="sm"

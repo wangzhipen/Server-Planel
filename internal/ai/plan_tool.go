@@ -1,0 +1,190 @@
+package ai
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	planToolName = "plan_submit"
+	planMaxSteps = 8
+)
+
+// toolset is the actor's local tools plus plan_submit, which bundles several
+// of them into one confirmation.
+func (s *Service) toolset(ctx context.Context, userID, role, hostID, contextType string) []LocalTool {
+	if s == nil || s.local == nil {
+		return nil
+	}
+	items := s.local(ctx, userID, role, hostID, contextType)
+	if strings.EqualFold(role, "admin") {
+		items = append(items, s.planTool(items))
+	}
+	return items
+}
+
+type planStep struct {
+	tool      LocalTool
+	arguments map[string]any
+	why       string
+}
+
+// planTool lets the model propose a multi-step change (edit a config, then
+// restart; the same fix on three hosts) that the user approves once. Every
+// step goes through its own tool's checks and preview; on approval the steps
+// run in order and the first failure stops the rest.
+func (s *Service) planTool(items []LocalTool) LocalTool {
+	byName := make(map[string]LocalTool, len(items))
+	for _, item := range items {
+		byName[item.Name] = item
+	}
+	parse := func(arguments map[string]any) ([]planStep, error) {
+		raw, _ := arguments["steps"].([]any)
+		if len(raw) == 0 {
+			return nil, errors.New("steps is required")
+		}
+		if len(raw) > planMaxSteps {
+			return nil, fmt.Errorf("a plan has at most %d steps", planMaxSteps)
+		}
+		steps := make([]planStep, 0, len(raw))
+		for index, value := range raw {
+			entry, _ := value.(map[string]any)
+			name := stringArgument(entry, "tool")
+			tool, ok := byName[name]
+			if !ok {
+				return nil, fmt.Errorf("step %d: unknown tool %q", index+1, name)
+			}
+			stepArguments, _ := entry["arguments"].(map[string]any)
+			if stepArguments == nil {
+				stepArguments = map[string]any{}
+			}
+			needsConfirm := !tool.ReadOnly
+			if tool.NeedsConfirm != nil {
+				needsConfirm = tool.NeedsConfirm(stepArguments)
+			}
+			if !needsConfirm {
+				return nil, fmt.Errorf("step %d: %s does not change anything; call it directly before submitting the plan", index+1, name)
+			}
+			steps = append(steps, planStep{tool: tool, arguments: stepArguments, why: stringArgument(entry, "why")})
+		}
+		return steps, nil
+	}
+	stepHost := func(step planStep, fallback string) string {
+		if hostID := stringArgument(step.arguments, "hostId"); hostID != "" {
+			return hostID
+		}
+		return fallback
+	}
+	stepRisk := func(step planStep) string {
+		risk := step.tool.Risk
+		if risk == "" {
+			risk = "L2"
+		}
+		if step.tool.RiskFor != nil {
+			risk = step.tool.RiskFor(step.arguments)
+		}
+		return risk
+	}
+	return LocalTool{
+		Name:        planToolName,
+		Description: "把同一任务需要确认的多个变更步骤合成一个计划，用户只确认一次，系统按顺序执行，任一步失败即停止后续步骤。适合「修改配置 → 重启服务」或在多台主机上做同样的变更。每一步填写要调用的工具名和它的参数；只读查询不要放进计划，先直接调用。最多 8 步。",
+		Parameters: map[string]any{"type": "object", "properties": map[string]any{
+			"title": map[string]any{"type": "string", "description": "计划要达成的目标，一句话"},
+			"steps": map[string]any{"type": "array", "maxItems": planMaxSteps, "items": map[string]any{"type": "object", "properties": map[string]any{
+				"tool":      map[string]any{"type": "string", "description": "需要确认的工具名，如 config_edit、host_service_action、host_exec"},
+				"arguments": map[string]any{"type": "object", "description": "该工具的参数，与单独调用时相同"},
+				"why":       map[string]any{"type": "string", "description": "这一步的目的"},
+			}, "required": []string{"tool", "arguments"}}},
+		}, "required": []string{"title", "steps"}},
+		Risk: "L2",
+		RiskFor: func(arguments map[string]any) string {
+			steps, err := parse(arguments)
+			if err != nil {
+				return "L2"
+			}
+			risk := "L2"
+			for _, step := range steps {
+				if value := stepRisk(step); value > risk {
+					risk = value
+				}
+			}
+			return risk
+		},
+		Prepare: func(ctx context.Context, call LocalCall) (string, map[string]any, error) {
+			steps, err := parse(call.Arguments)
+			if err != nil {
+				return "", nil, err
+			}
+			var summary strings.Builder
+			title := stringArgument(call.Arguments, "title")
+			if title == "" {
+				title = "执行计划"
+			}
+			fmt.Fprintf(&summary, "计划：%s（共 %d 步，按顺序执行，失败即停止）", title, len(steps))
+			prepared := make([]any, 0, len(steps))
+			for index, step := range steps {
+				hostID := stepHost(step, call.HostID)
+				if err := s.CheckHostAccess(ctx, []string{hostID}, true); err != nil {
+					return "", nil, fmt.Errorf("step %d: %w", index+1, err)
+				}
+				stepSummary := step.tool.Name
+				if step.tool.Summary != nil {
+					stepSummary = step.tool.Summary(step.arguments)
+				}
+				if step.tool.Prepare != nil {
+					text, arguments, err := step.tool.Prepare(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments})
+					if err != nil {
+						return "", nil, fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
+					}
+					if text != "" {
+						stepSummary = text
+					}
+					if arguments != nil {
+						step.arguments = arguments
+					}
+				}
+				fmt.Fprintf(&summary, "\n\n第 %d 步 · %s · %s", index+1, step.tool.Name, stepRisk(step))
+				if step.why != "" {
+					fmt.Fprintf(&summary, "\n目的：%s", step.why)
+				}
+				summary.WriteString("\n" + stepSummary)
+				prepared = append(prepared, map[string]any{"tool": step.tool.Name, "arguments": step.arguments, "why": step.why})
+			}
+			return summary.String(), map[string]any{"title": title, "steps": prepared}, nil
+		},
+		Run: func(ctx context.Context, call LocalCall) (any, error) {
+			steps, err := parse(call.Arguments)
+			if err != nil {
+				return nil, err
+			}
+			results := make([]map[string]any, 0, len(steps))
+			var failed error
+			for index, step := range steps {
+				entry := map[string]any{"step": index + 1, "tool": step.tool.Name}
+				if failed != nil {
+					entry["status"] = "skipped"
+					results = append(results, entry)
+					continue
+				}
+				hostID := stepHost(step, call.HostID)
+				entry["hostId"] = hostID
+				if err := s.CheckHostAccess(ctx, []string{hostID}, true); err != nil {
+					failed = fmt.Errorf("step %d: %w", index+1, err)
+				} else if value, err := step.tool.Run(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
+					failed = fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
+				} else {
+					entry["status"] = "success"
+					entry["result"] = boundedToolResult(value, 3000)
+				}
+				if failed != nil {
+					entry["status"] = "failed"
+					entry["error"] = redact(failed.Error(), "")
+				}
+				results = append(results, entry)
+			}
+			return map[string]any{"steps": results}, failed
+		},
+	}
+}

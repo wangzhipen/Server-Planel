@@ -15,6 +15,7 @@ import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { readHostStatus } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import { ProductTasksPage, ProductTransfersPage } from "@/pages/control-pages";
+import { onAskAI } from "@/lib/ask-ai";
 
 
 const layoutStorageKey = "server-panel-workbench-layout-v1";
@@ -223,6 +224,8 @@ export function WorkbenchLayout({
   const [treeWidth, setTreeWidth] = useState(layout.treeWidth);
   const [treeCollapsed, setTreeCollapsed] = useState(layout.treeCollapsed);
   const [aiOpen, setAiOpen] = useState(layout.aiOpen);
+  // An "Ask AI" button anywhere opens the floating assistant, which picks the request up.
+  useEffect(() => onAskAI(() => setAiOpen(true)), []);
   const [navCollapsed, setNavCollapsed] = useState(layout.navCollapsed);
   const [viewportWidth, setViewportWidth] = useState(() => typeof window === "undefined" ? 1920 : window.innerWidth);
   const [bottomOpen, setBottomOpen] = useState(layout.bottomOpen);

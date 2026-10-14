@@ -1,3 +1,5 @@
+import { AskAIButton } from "@/components/ask-ai-button";
+import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FileText,
@@ -480,6 +482,12 @@ export function ServicesPage({
               <Download className="h-4 w-4" />
               {t("common.download")}
             </Button>
+            {logText && (
+              <AskAIButton
+                hostId={activeHostId || undefined}
+                prompt={() => askPrompts.log(logsService || "service", logLines.slice(-120).join(String.fromCharCode(10)))}
+              />
+            )}
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             {t("services.logLimit", { count: 5000 })}

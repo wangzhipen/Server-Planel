@@ -1,3 +1,4 @@
+import { askAI, askPrompts } from "@/lib/ask-ai";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -19,6 +20,7 @@ import {
   X,
   XCircle,
   Zap,
+  Sparkles,
 } from "lucide-react";
 
 import { v8Api, v8TerminalURL } from "@/api/v8";
@@ -137,6 +139,8 @@ export interface SessionHandle {
   reconnect(): void;
   disconnect(): void;
   download(): void;
+  /** The selection, or the last screenful of output when nothing is selected. */
+  snapshot(): string;
   findNext(term: string): boolean;
   findPrevious(term: string): boolean;
   clearSearch(): void;
@@ -470,6 +474,17 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       anchor.click();
       URL.revokeObjectURL(url);
     },
+    snapshot() {
+      const terminal = terminalRef.current;
+      if (!terminal) return "";
+      const selection = terminal.getSelection();
+      if (selection.trim()) return selection;
+      const buffer = terminal.buffer.active;
+      const lines: string[] = [];
+      for (let index = Math.max(0, buffer.length - 400); index < buffer.length; index += 1) lines.push(buffer.getLine(index)?.translateToString(true) ?? "");
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      return lines.slice(-80).join("\n");
+    },
     findNext(term) {
       return searchRef.current?.findNext(term, { decorations: { matchOverviewRuler: "#fbbf24", activeMatchColorOverviewRuler: "#f97316", matchBackground: "#fbbf2455", activeMatchBackground: "#f9731688" } }) ?? false;
     },
@@ -693,6 +708,7 @@ export function TerminalPage({
             <span className="mx-1 h-5 w-px bg-border" />
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.clear()} title={tx("清屏", "Clear")} aria-label={tx("清屏", "Clear")}><Eraser className="h-4 w-4" /></Button>
             <Button size="sm" variant="ghost" className="h-8 px-2 text-xs font-mono" onClick={() => current?.interrupt()} disabled={!connected} title={tx("发送中断信号", "Send interrupt")}>^C</Button>
+            <Button size="icon" variant="ghost" className={iconButton} onClick={() => { const text = current?.snapshot() || ""; if (text.trim()) askAI({ prompt: askPrompts.terminal(text), hostId: hostId || undefined }); else toast(tx("终端里还没有输出", "No terminal output yet")); }} title={tx("问 AI：解释选中内容或最近的输出", "Ask AI about the selection or recent output")} aria-label={tx("问 AI", "Ask AI")}><Sparkles className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.download()} title={tx("导出会话日志", "Export session log")} aria-label={tx("导出日志", "Export log")}><Download className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" className={iconButton} onClick={toggleFullscreen} title={t("core.fullscreen")} aria-label={t("core.fullscreen")}><Maximize2 className="h-4 w-4" /></Button>
             <Button size="icon" variant={settingsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSettingsOpen((value) => !value)} title={tx("终端设置", "Terminal settings")} aria-label={tx("终端设置", "Terminal settings")}><Settings2 className="h-4 w-4" /></Button>
