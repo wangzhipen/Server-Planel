@@ -385,6 +385,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/backups")) return "backups";
   if (pathname.startsWith("/tasks")) return "tasks";
   if (pathname.startsWith("/audit")) return "audit";
+  if (pathname.startsWith("/security")) return "security";
   if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/ai")) return "ai";
