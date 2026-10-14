@@ -21,6 +21,7 @@ type Runner func(ctx context.Context, hostID, script string, timeout time.Durati
 
 // HostRef is what the scheduler needs to know about a host.
 type HostRef struct {
+	Group        string // inventory environment, used to group hosts
 	ID, Name, OS string
 	Mode         string // agent | direct
 	Enabled      bool

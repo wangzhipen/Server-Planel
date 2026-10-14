@@ -17,6 +17,7 @@ type JsonRecord = Record<string, unknown>;
 export interface HostPosture {
   hostId: string;
   name: string;
+  group?: string;
   os: string;
   enabled: boolean;
   state: "unchecked" | "failed" | "unreachable" | "ok" | "warning" | "risk";
@@ -139,11 +140,13 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [stateFilter, setStateFilter] = useState("");
   const [osFilter, setOsFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [action, setAction] = useState("lynis");
   const [taskId, setTaskId] = useState("");
   const [busy, setBusy] = useState(false);
   const systems = useMemo(() => [...new Set(postures.map((item) => item.os || "unknown"))], [postures]);
-  const visible = postures.filter((item) => (!stateFilter || item.state === stateFilter) && (!osFilter || (item.os || "unknown") === osFilter));
+  const groups = useMemo(() => [...new Set(postures.map((item) => item.group || ""))].filter(Boolean).sort(), [postures]);
+  const visible = postures.filter((item) => (!stateFilter || item.state === stateFilter) && (!osFilter || (item.os || "unknown") === osFilter) && (!groupFilter || (item.group || "") === groupFilter));
   const toggle = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const allSelected = visible.length > 0 && visible.every((item) => selected.has(item.hostId));
   const actionLabel = (key: string) => language === "en-US" ? key : labels[key] || key;
@@ -180,6 +183,9 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
             <select className={select} value={osFilter} onChange={(event) => setOsFilter(event.target.value)} aria-label={tx("系统", "System")}>
               <option value="">{tx("全部系统", "All systems")}</option>{systems.map((os) => <option key={os} value={os}>{os}</option>)}
             </select>
+            {groups.length ? <select className={select} value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)} aria-label={tx("分组", "Group")}>
+              <option value="">{tx("全部分组", "All groups")}</option>{groups.map((group) => <option key={group} value={group}>{group}</option>)}
+            </select> : null}
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <span className="text-sm text-muted-foreground">{tx("已选 {n} 台", "{n} selected", { n: selected.size })}</span>
               <select className={select} value={action} onChange={(event) => setAction(event.target.value)} aria-label={tx("批量操作", "Batch action")}>
@@ -207,7 +213,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
                   return (
                     <tr key={item.hostId} className="hover:bg-muted/30">
                       <td className="px-3 py-2"><input type="checkbox" aria-label={item.name} checked={selected.has(item.hostId)} onChange={() => toggle(item.hostId)} /></td>
-                      <td className="px-3 py-2"><button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</button><span className="block text-xs text-muted-foreground">{item.os || tx("系统未知", "Unknown OS")}</span></td>
+                      <td className="px-3 py-2"><button type="button" className="font-medium text-primary hover:underline" onClick={() => onOpenHost(item.hostId)}>{item.name || item.hostId}</button><span className="block text-xs text-muted-foreground">{item.os && item.os !== "unknown" ? item.os : tx("系统未知（运行漏洞检查后识别）", "Unknown OS (identified by the vulnerability check)")}{item.group ? ` · ${item.group}` : ""}</span></td>
                       <td className="px-3 py-2"><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</td>
                       <td className="px-3 py-2">{item.open ? <span className="text-destructive">{item.open}</span> : 0}</td>

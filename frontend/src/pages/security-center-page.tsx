@@ -114,7 +114,7 @@ export function SecurityCenterPage() {
         ))}
       </div>
       {tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
-        : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
         : tab === "policies" ? <PolicyPanel postures={overview.data?.postures || []} onChanged={refresh} />
         : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
         : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
@@ -180,7 +180,7 @@ function HostStateChips({ states }: { states: Record<string, number> }) {
   return <div className="mt-2 flex flex-wrap gap-1.5">{keys.map((key) => <Badge key={key} variant={labels.variant(key)}>{labels.label(key)} {states[key]}</Badge>)}</div>;
 }
 
-function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void }) {
+function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
   const [status, setStatus] = useState("open");
@@ -239,7 +239,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel:
         )}
         {events.data && events.data.total > events.data.events.length ? <p className="text-xs text-muted-foreground">{tx("显示最近 {n} 条，共 {total} 条", "Showing the latest {n} of {total}", { n: events.data.events.length, total: events.data.total })}</p> : null}
       </CardContent>
-      <EventDrawer event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} />
+      <EventDrawer event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} onOpenHost={(id) => { setSelected(null); onOpenHost(id); }} />
     </Card>
   );
 }
@@ -253,7 +253,7 @@ function Field({ label, children, mono }: { label: string; children: React.React
   return <div className="grid grid-cols-[6.5rem_1fr] gap-2 py-1.5 text-sm"><span className="text-muted-foreground">{label}</span><span className={cn("min-w-0 break-all", mono && "font-mono text-xs")}>{children}</span></div>;
 }
 
-function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void }) {
+function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
   const evidenceLabel = useEvidenceLabel();
@@ -331,7 +331,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
         <div className="divide-y rounded-xl border px-4 py-1">
           <Field label={tx("威胁类型", "Type")}>{labels.category(event.category)}</Field>
           <Field label={tx("检测规则", "Rule")} mono>{event.rule}</Field>
-          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}</Field>
+          <Field label={tx("所在位置", "Where")}>{hostLabel(event.hostId)}{event.hostId ? <button type="button" className="ml-2 text-xs text-primary hover:underline" onClick={() => onOpenHost(event.hostId!)}>{tx("查看主机安全并处理", "Open host security")}</button> : null}</Field>
           {event.sourceIp ? <Field label={tx("来源 IP", "Source IP")} mono>{event.sourceIp}</Field> : null}
           {event.username ? <Field label={tx("账号", "Account")}>{event.username}</Field> : null}
           {event.evidence?.browser ? <Field label={tx("浏览器", "Browser")}>{event.evidence.browser}</Field> : null}

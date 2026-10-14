@@ -50,9 +50,9 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
-	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
@@ -595,7 +595,7 @@ func main() {
 			}
 			refs := make([]security.HostRef, 0, len(list))
 			for _, host := range list {
-				refs = append(refs, security.HostRef{ID: host.ID, Name: host.Name, OS: host.OS, Mode: strings.ToLower(host.ConnectionMode), Enabled: host.Enabled})
+				refs = append(refs, security.HostRef{ID: host.ID, Name: host.Name, OS: host.OS, Group: host.Environment, Mode: strings.ToLower(host.ConnectionMode), Enabled: host.Enabled})
 			}
 			return refs
 		}

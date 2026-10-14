@@ -2,7 +2,9 @@ package security
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -22,6 +24,7 @@ type HostPosture struct {
 	HostID      string            `json:"hostId"`
 	Name        string            `json:"name"`
 	OS          string            `json:"os"`
+	Group       string            `json:"group"` // the host's environment
 	Enabled     bool              `json:"enabled"`
 	State       string            `json:"state"`
 	Score       *int              `json:"score"` // nil until checked
@@ -86,7 +89,10 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 	state := s.state()
 	result := []HostPosture{}
 	for _, host := range s.Hosts(ctx) {
-		posture := HostPosture{HostID: host.ID, Name: host.Name, OS: host.OS, Enabled: host.Enabled, Severity: map[string]int{}, LastChecks: map[string]string{}}
+		posture := HostPosture{HostID: host.ID, Name: host.Name, OS: host.OS, Group: host.Group, Enabled: host.Enabled, Severity: map[string]int{}, LastChecks: map[string]string{}}
+		if posture.OS == "" || strings.EqualFold(posture.OS, "unknown") {
+			posture.OS = s.collectedOS(ctx, host.ID)
+		}
 		for tool, at := range reports[host.ID] {
 			posture.LastChecks[tool] = at.Format(time.RFC3339)
 		}
@@ -143,4 +149,18 @@ func reportAfter(reports map[string]time.Time, at time.Time) bool {
 		}
 	}
 	return false
+}
+
+// collectedOS names the host's system from the last vulnerability check
+// when the inventory does not know it.
+func (s *Service) collectedOS(ctx context.Context, hostID string) string {
+	raw, _, err := s.Store.Report(ctx, hostID, "vuln")
+	if err != nil {
+		return ""
+	}
+	var report struct {
+		OS string `json:"os"`
+	}
+	_ = json.Unmarshal(raw, &report)
+	return report.OS
 }
