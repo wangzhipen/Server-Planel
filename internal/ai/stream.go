@@ -166,6 +166,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if len(input.Messages) == 0 || len(input.Messages) > maxChatMessages {
 		return ErrInvalid
 	}
+	if !validImages(input.Images) {
+		return ErrInvalid
+	}
 	input.Mode = NormalizeMode(input.Mode, input.Reasoning)
 	input.Reasoning = input.Mode == ModeDeep
 	useMemory := input.Memory == nil || *input.Memory
@@ -228,12 +231,17 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if resolveErr != nil || strings.TrimSpace(apiKey) == "" || strings.TrimSpace(baseURL) == "" {
 		return ErrProviderUnavailable
 	}
+	if err := s.checkBudget(ctx); err != nil {
+		return err
+	}
+	var meter *usageMeter
+	ctx, meter = withUsageMeter(ctx)
 	// Never allow the plaintext key to appear in returned errors or logs.
 	deferredRedact := func(err error) error {
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -250,6 +258,16 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if model == "" || len(model) > 160 {
 		return ErrInvalid
 	}
+	// A failed turn still spent tokens on the rounds that did complete.
+	defer func() {
+		if err != nil && meter.calls > 0 && !meter.recorded {
+			code := "AI_REQUEST_FAILED"
+			if errors.Is(err, context.Canceled) {
+				code = "AI_REQUEST_CANCELED"
+			}
+			_ = s.recordTurnUsage(ctx, usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: code})
+		}
+	}()
 	_ = providerReasoning
 	if err = s.emitStatus(ctx, output, started, "collecting_context"); err != nil {
 		return err
@@ -260,6 +278,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	// model decides whether a tool is needed, and every mutation still stops
 	// at a human confirmation.
 	toolsForContext := append(s.localTools(ctx, input), s.availableTools(ctx, userID, input)...)
+	if input.Headless {
+		toolsForContext = headlessTools(toolsForContext)
+	}
 	useMCP := len(toolsForContext) > 0
 	if useMCP {
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
@@ -457,39 +478,47 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 		return err
 	}
-	payload := map[string]any{"model": model, "stream": true, "messages": messages}
+	payload := map[string]any{"model": model, "stream": true, "messages": providerMessagesWithImages(messages, input)}
 	applyModePayload(payload, model, input.Mode)
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return redact(err)
-	}
+	s.addUsageOption(payload, providerID)
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
 		return redact(err)
 	}
-	client := s.providerClient()
-	request, err := http.NewRequestWithContext(s.providerTraceContext(ctx, started), http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return redact(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "text/event-stream")
+	client := s.providerClientFor(baseURL)
 	if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 		return err
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		s.emitProviderTrace(ctx, started, "provider_transport_failed")
-		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_TRANSPORT_FAILED", CreatedAt: s.cfg.Now().UTC()})
-		return redact(classifyProviderTransportFailure(err))
+	var response *http.Response
+	for attempt := 0; ; attempt++ {
+		body, marshalErr := json.Marshal(payload)
+		if marshalErr != nil {
+			return redact(marshalErr)
+		}
+		request, requestErr := http.NewRequestWithContext(s.providerTraceContext(ctx, started), http.MethodPost, endpoint, bytes.NewReader(body))
+		if requestErr != nil {
+			return redact(requestErr)
+		}
+		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "text/event-stream")
+		meterFrom(ctx).request(len(body))
+		response, err = client.Do(request)
+		if err != nil {
+			s.emitProviderTrace(ctx, started, "provider_transport_failed")
+			return redact(classifyProviderTransportFailure(err))
+		}
+		if retryWithoutUsage(response, payload, attempt) {
+			s.rejectUsageOption(providerID)
+			continue
+		}
+		break
 	}
 	defer response.Body.Close()
-	bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
+	bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		detail, _ := io.ReadAll(io.LimitReader(bodyReader, 8192))
 		s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
-		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: false, ErrorCode: "AI_PROVIDER_HTTP_" + strconv.Itoa(response.StatusCode), CreatedAt: s.cfg.Now().UTC()})
 		return redact(classifyProviderFailure(response.StatusCode, string(detail)))
 	}
 	var assistant strings.Builder
@@ -508,7 +537,6 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		streamErr = consumeJSONWithCallback(bodyReader, output, &assistant, onFirstToken)
 	}
 	if streamErr != nil {
-		_ = s.RecordUsage(context.Background(), usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: false, ErrorCode: "AI_PROVIDER_STREAM_FAILED", CreatedAt: s.cfg.Now().UTC()})
 		return redact(classifyProviderTransportFailure(streamErr))
 	}
 	if assistant.Len() == 0 {
@@ -540,11 +568,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if err != nil {
 		return redact(err)
 	}
-	client := s.providerClient()
-	providerMessages := make([]map[string]any, 0, len(messages)+6)
-	for _, message := range messages {
-		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": message["content"]})
-	}
+	client := s.providerClientFor(baseURL)
+	providerMessages := providerMessagesWithImages(messages, input)
 	providerTools := make([]any, 0, len(tools))
 	toolNames := make(map[string]string, len(tools))
 	for _, tool := range tools {
@@ -589,6 +614,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
 		applyModePayload(payload, model, input.Mode)
+		s.addUsageOption(payload, providerID)
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
 			return marshalErr
@@ -603,10 +629,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}
+		meterFrom(ctx).request(len(body))
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
 			return redact(classifyProviderTransportFailure(requestErr))
+		}
+		if retryWithoutUsage(response, payload, 0) {
+			s.rejectUsageOption(providerID)
+			round--
+			continue
 		}
 		before := streamed.Len()
 		if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -625,7 +657,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
 			return redact(classifyProviderFailure(response.StatusCode, string(data)))
 		}
-		bodyReader := &firstByteReader{Reader: response.Body, OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
+		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
 		decoded, decodeErr := decodeProviderToolsStream(bodyReader, response.Header.Get("Content-Type"), func(text string) {
 			emit(filter.Write(text))
@@ -796,14 +828,11 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	if err != nil {
 		return redact(err)
 	}
-	client := s.providerClient()
-	providerMessages := make([]map[string]any, 0, len(messages)+4)
-	for index, message := range messages {
-		content := message["content"]
-		if index == 0 && message["role"] == "system" {
-			content += fallbackToolPrompt(tools)
-		}
-		providerMessages = append(providerMessages, map[string]any{"role": message["role"], "content": content})
+	client := s.providerClientFor(baseURL)
+	providerMessages := providerMessagesWithImages(messages, input)
+	if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
+		content, _ := providerMessages[0]["content"].(string)
+		providerMessages[0]["content"] = content + fallbackToolPrompt(tools)
 	}
 	toolNames := make(map[string]struct{}, len(tools))
 	for _, tool := range tools {
@@ -958,7 +987,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 // and are never silently converted into a successful stream.
 func (s *Service) persistAssistant(ctx context.Context, userID string, input ChatRequest, model, providerID, content string, started time.Time) error {
 	if input.ConversationID == "" {
-		return nil
+		// Headless runs (automation, diagnostics) keep no transcript but
+		// their tokens still count.
+		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -969,18 +1000,23 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	if !inserted {
 		return nil
 	}
-	if err := s.RecordUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true, CreatedAt: s.cfg.Now().UTC()}); err != nil {
+	if err := s.recordTurnUsage(persistCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, MessageID: message.ID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true}); err != nil {
 		return fmt.Errorf("persist AI usage: %w", err)
 	}
 	// Summaries are an optimization layer. A summary failure is traced as
 	// degraded but never changes an already successful provider response.
 	if s.summary != nil {
-		if messages, listErr := listMessages(persistCtx, s.db, userID, input.ConversationID, 40, 0); listErr == nil {
-			if summary := BuildBoundedSummary(messages, input.HostID); summary != "" {
-				if _, summaryErr := s.summary.Upsert(persistCtx, ConversationSummary{UserID: userID, ConversationID: input.ConversationID, Summary: summary, Version: 1}); summaryErr != nil && s.cfg.Trace != nil {
-					s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+		if messages, listErr := listMessages(persistCtx, s.db, userID, input.ConversationID, 200, 0); listErr == nil {
+			existing, _, _ := s.summary.Get(persistCtx, userID, input.ConversationID)
+			if existing.Version < llmSummaryMinMessages {
+				// Until the model has written a summary, keep the bounded one.
+				if summary := BuildBoundedSummary(messages, input.HostID); summary != "" {
+					if _, summaryErr := s.summary.Upsert(persistCtx, ConversationSummary{UserID: userID, ConversationID: input.ConversationID, Summary: summary, Version: 1}); summaryErr != nil && s.cfg.Trace != nil {
+						s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+					}
 				}
 			}
+			s.refreshSummary(ctx, userID, input, providerID, model, messages, existing.Version)
 		} else if s.cfg.Trace != nil {
 			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
 		}
@@ -1068,12 +1104,13 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
+	meterFrom(ctx).request(len(body))
 	response, err := client.Do(request)
 	if err != nil {
 		return "", classifyProviderTransportFailure(err)
 	}
 	defer response.Body.Close()
-	bodyReader := &firstByteReader{Reader: response.Body, OnByte: onFirstByte}
+	bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: onFirstByte}
 	data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
 	if readErr != nil {
 		return "", readErr
@@ -1493,6 +1530,9 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		if tool.ReadOnly {
 			value, err := s.mcp.Invoke(ctx, userID, input.UserRole, hostID, toolName, arguments)
 			return value, err, MCPConfirmation{}
+		}
+		if input.Headless {
+			return nil, errHeadlessChange, MCPConfirmation{}
 		}
 		if s.mcp.Plan == nil {
 			// Mutations must fail closed when the confirmation planner is not

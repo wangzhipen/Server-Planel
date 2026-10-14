@@ -16,8 +16,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -25,6 +27,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
 
@@ -47,6 +51,10 @@ type Deps struct {
 	}
 	Memory     *ai.MemoryStore
 	Market     *marketrun.Service
+	Security   *security.Service
+	Probe      *probe.Service
+	Backups    *backupcenter.Service
+	Knowledge  *aiops.KnowledgeStore
 	PortMap    *portmap.Service
 	Prometheus func(context.Context) string
 }
@@ -124,7 +132,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			{Name: "host_metrics", ReadOnly: true, Description: "读取一台主机的实时指标：CPU（用户/系统/iowait）、内存、交换、负载、各挂载点磁盘、网络与磁盘 IO 速率、TCP 连接数、CPU/内存占用最高的进程。", Parameters: object(map[string]any{"hostId": str(hostIDHelp)}), Run: d.hostMetrics},
 			{Name: "host_metrics_history", ReadOnly: true, Description: "读取一台主机的历史趋势（来自 Prometheus）：CPU、内存、磁盘、负载、网络的最小/平均/最大值以及最近的数据点，用于判断问题从何时开始。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "range": enum("时间范围", "1h", "6h", "24h", "7d")}), Run: d.hostHistory},
 			{Name: "host_diagnose", ReadOnly: true, Description: "对一台主机做一次只读体检：负载、内存、磁盘与 inode、CPU/内存占用最高的进程、失败的 systemd 服务、监听端口、最近 1 小时的错误日志、内核 OOM/错误、Docker 容器状态。排查故障时优先使用。", Parameters: object(map[string]any{"hostId": str(hostIDHelp)}), Run: d.diagnose},
-			{Name: "host_exec", ReadOnly: false, Risk: "L2", Description: "在主机上执行一条 shell 命令并返回输出与退出码。只读诊断命令（如 df、free、ps、ss、cat/tail 日志、systemctl status、journalctl、docker ps/logs）会直接执行；会修改系统的命令需要用户在界面确认后才执行。不要用它做交互式或长时间持续输出的命令。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "command": str("要执行的命令（非交互式）"), "reason": str("执行原因，展示给用户"), "timeoutSeconds": integer("超时秒数，默认 60，最大 600")}, "command"), NeedsConfirm: func(arguments map[string]any) bool { return !hostexec.ReadOnly(arg(arguments, "command")) }, Summary: execSummary, Run: d.exec},
+			{Name: "host_exec", ReadOnly: false, Risk: "L2", Description: "在主机上执行一条 shell 命令并返回输出与退出码。只读诊断命令（如 df、free、ps、ss、cat/tail 日志、systemctl status、journalctl、docker ps/logs）会直接执行；会修改系统的命令需要用户在界面确认后才执行。不要用它做交互式或长时间持续输出的命令。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "command": str("要执行的命令（非交互式）"), "reason": str("执行原因，展示给用户"), "timeoutSeconds": integer("超时秒数，默认 60，最大 600")}, "command"), NeedsConfirm: func(arguments map[string]any) bool { return !hostexec.ReadOnly(arg(arguments, "command")) }, RiskFor: func(arguments map[string]any) string { return hostexec.CommandRisk(arg(arguments, "command")) }, Summary: execSummary, Run: d.exec},
 			{Name: "host_service_logs", ReadOnly: true, Description: "读取一个 systemd 服务最近的日志（journalctl -u）。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "service": str("服务名，例如 nginx、mysqld"), "lines": integer("行数，默认 100，最大 500")}, "service"), Run: d.serviceLogs},
 			{Name: "list_alerts", ReadOnly: true, Description: "列出告警（默认正在触发的），可按主机过滤。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "state": enum("告警状态", "firing", "resolved", "pending", "all")}), Run: d.listAlerts},
 			{Name: "list_tasks", ReadOnly: true, Description: "列出任务中心的任务（安装、部署、备份等），可按主机、状态过滤，包含失败原因。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "status": enum("任务状态", "queued", "running", "success", "failed", "cancelled", "all"), "limit": integer("数量，默认 20")}), Run: d.listTasks},
@@ -141,6 +149,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		}
 		tools = append(tools, d.marketTools(admin)...)
 		tools = append(tools, d.portMapTools(admin)...)
+		tools = append(tools, d.opsTools(admin)...)
 		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {
@@ -184,6 +193,9 @@ func (d *Deps) supports(name string) bool {
 
 func execSummary(arguments map[string]any) string {
 	summary := "执行命令：" + arg(arguments, "command")
+	if hostexec.Destructive(arg(arguments, "command")) {
+		summary += "\n风险：L3 高危（可能删除数据、中断服务或断开连接，执行后难以恢复）"
+	}
 	if reason := arg(arguments, "reason"); reason != "" {
 		summary += "\n原因：" + reason
 	}

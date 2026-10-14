@@ -56,7 +56,12 @@ type ChatRequest struct {
 	// Mode is "fast", "standard" or "deep"; empty falls back to Reasoning.
 	Mode string `json:"mode,omitempty"`
 	// Memory turns long-term memory on (nil or true) or off for this turn.
-	Memory   *bool  `json:"memory,omitempty"`
+	Memory *bool `json:"memory,omitempty"`
+	// Images are screenshots (data URLs) attached to the last user message.
+	Images []string `json:"images,omitempty"`
+	// Headless runs (automation) only get read-only tools and never wait for
+	// a confirmation.
+	Headless bool   `json:"-"`
 	UserID   string `json:"-"`
 	UserRole string `json:"-"`
 }

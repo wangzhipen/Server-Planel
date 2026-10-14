@@ -1,0 +1,175 @@
+package ai
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+)
+
+// The tables below back features added after the PostgreSQL schema contract
+// was frozen at version 27: confirmations that survive a restart, AI
+// automation settings and reports, MCP access tokens and external MCP
+// servers. Like the probe and security stores they are created once at
+// startup, never on a request path.
+var extensionTables = []string{
+	`CREATE TABLE IF NOT EXISTS ai_pending_actions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, role TEXT NOT NULL, host_id TEXT NOT NULL, tool TEXT NOT NULL, arguments TEXT NOT NULL, summary TEXT NOT NULL, risk TEXT NOT NULL, expires_at TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS ai_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS ai_reports (id TEXT PRIMARY KEY, kind TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS ai_reports_created ON ai_reports (created_at)`,
+	`CREATE TABLE IF NOT EXISTS ai_mcp_tokens (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, user_id TEXT NOT NULL, data TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS ai_mcp_servers (id TEXT PRIMARY KEY, data TEXT NOT NULL)`,
+}
+
+// EnsureExtensionSchema creates the extension tables. The panel calls it
+// once at startup; the SQLite test constructor calls it from ensureSchema.
+func EnsureExtensionSchema(ctx context.Context, db *sql.DB) error {
+	if db == nil {
+		return ErrUnavailable
+	}
+	for _, statement := range extensionTables {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SetExtensionsReady records that EnsureExtensionSchema succeeded, so the
+// features that depend on those tables switch on.
+func (s *Service) SetExtensionsReady(ready bool) {
+	if s != nil {
+		s.extReady = ready
+	}
+}
+
+func (s *Service) extensions() bool { return s != nil && s.db != nil && s.extReady }
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	return hex.EncodeToString(sum[:])
+}
+
+// Setting reads one JSON setting into target; a missing key leaves target
+// untouched.
+func (s *Service) Setting(ctx context.Context, key string, target any) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM ai_settings WHERE key=?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(value), target)
+}
+
+func (s *Service) SetSetting(ctx context.Context, key string, value any) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO ai_settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value`, key, string(data))
+	return err
+}
+
+// Report is one stored automation result: an alert analysis or a scheduled
+// inspection.
+type Report struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"` // incident | inspection
+	Title     string    `json:"title"`
+	HostID    string    `json:"hostId,omitempty"`
+	Source    string    `json:"source,omitempty"`
+	Status    string    `json:"status"` // success | failed
+	Summary   string    `json:"summary,omitempty"`
+	Content   string    `json:"content"`
+	Error     string    `json:"error,omitempty"`
+	Tokens    int64     `json:"tokens,omitempty"`
+	Tools     []string  `json:"tools,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	ElapsedMS int64     `json:"elapsedMs,omitempty"`
+}
+
+const reportRetention = 90 * 24 * time.Hour
+
+func (s *Service) SaveReport(ctx context.Context, report Report) (Report, error) {
+	if !s.extensions() {
+		return Report{}, ErrUnavailable
+	}
+	if report.ID == "" {
+		report.ID = uuidString()
+	}
+	if report.CreatedAt.IsZero() {
+		report.CreatedAt = s.cfg.Now().UTC()
+	}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return Report{}, err
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_reports (id,kind,created_at,data) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET data=excluded.data`, report.ID, report.Kind, formatTime(report.CreatedAt), string(data)); err != nil {
+		return Report{}, err
+	}
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_reports WHERE created_at < ?`, formatTime(s.cfg.Now().Add(-reportRetention)))
+	return report, nil
+}
+
+func (s *Service) Reports(ctx context.Context, kind string, limit int) ([]Report, error) {
+	if !s.extensions() {
+		return []Report{}, nil
+	}
+	if limit < 1 || limit > 200 {
+		limit = 50
+	}
+	query, args := `SELECT data FROM ai_reports ORDER BY created_at DESC LIMIT ?`, []any{limit}
+	if kind != "" {
+		query, args = `SELECT data FROM ai_reports WHERE kind=? ORDER BY created_at DESC LIMIT ?`, []any{kind, limit}
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Report{}
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var item Report
+		if json.Unmarshal([]byte(data), &item) == nil {
+			items = append(items, item)
+		}
+	}
+	return items, rows.Err()
+}
+
+func (s *Service) Report(ctx context.Context, id string) (Report, error) {
+	if !s.extensions() {
+		return Report{}, ErrNotFound
+	}
+	var data string
+	if err := s.db.QueryRowContext(ctx, `SELECT data FROM ai_reports WHERE id=?`, id).Scan(&data); err != nil {
+		return Report{}, ErrNotFound
+	}
+	var item Report
+	return item, json.Unmarshal([]byte(data), &item)
+}
+
+func (s *Service) DeleteReport(ctx context.Context, id string) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	_, err := s.db.ExecContext(ctx, `DELETE FROM ai_reports WHERE id=?`, id)
+	return err
+}

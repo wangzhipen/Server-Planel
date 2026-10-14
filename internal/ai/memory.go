@@ -434,6 +434,11 @@ func memoryScore(item MemoryEntry, hostID, taskID string, terms []string, now ti
 			score += 4
 		}
 	}
+	// Token overlap also finds Chinese memories, which keyword splitting on
+	// spaces cannot: a query sentence has no spaces between words.
+	if len(terms) > 0 {
+		score += 8 * relevance(textTokens(strings.Join(terms, " ")), item.Key+" "+item.Value)
+	}
 	return score
 }
 

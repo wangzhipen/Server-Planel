@@ -92,6 +92,8 @@ type Service struct {
 	inspection *InspectionEngine
 	local      LocalToolset
 	actions    actionStore
+	extReady   bool
+	usageOpt   sync.Map // provider ID -> false when stream_options is rejected
 	initErr    error
 	// schemaBootstrap is enabled only for the isolated SQLite/test
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;
@@ -228,6 +230,7 @@ func newService(db *sql.DB, cfg Config, initializeSchema bool) *Service {
 	service := &Service{db: db, cfg: cfg, schemaBootstrap: initializeSchema}
 	if db != nil && initializeSchema {
 		service.initErr = ensureSchema(context.Background(), db)
+		service.extReady = service.initErr == nil && EnsureExtensionSchema(context.Background(), db) == nil
 		service.memory = NewMemoryStore(db)
 		service.summary = NewSummaryStore(db)
 	} else if db != nil {
@@ -368,7 +371,7 @@ func (s *Service) Providers() []Provider {
 func (s *Service) resolveProvider(ctx context.Context, providerID string) (baseURL, apiKey, model string, reasoning bool, err error) {
 	if s != nil && s.store != nil && providerID != "" {
 		if stored, decErr := s.store.Decrypted(ctx, providerID); decErr == nil {
-			return stored.BaseURL, stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
+			return anthropicBase(stored.Kind, stored.BaseURL), stored.APIKeyEnc, stored.Model, stored.Reasoning, nil
 		}
 	}
 	if providerID == "" || providerID == s.cfg.ProviderID {

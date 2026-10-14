@@ -29,6 +29,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
@@ -57,16 +58,17 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
+	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
-	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	"github.com/dapenginfo/server-panel-v4/internal/security"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
@@ -131,6 +133,9 @@ type Services struct {
 	PortMap              *portmap.Service
 	Security             *security.Service
 	Probe                *probe.Service
+	AIAutomation         *aiauto.Service
+	MCPClient            *mcpserver.Client
+	MCPServer            *mcpserver.Server
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
@@ -406,8 +411,13 @@ func NewServer(services Services) *Server {
 	}
 	if services.Alerts != nil && services.NotifyChannels != nil && services.Alerts.OnTransition == nil {
 		channels := services.NotifyChannels
+		automation := services.AIAutomation
 		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
-			channels.Notify(alertMessage(item, state))
+			message := alertMessage(item, state)
+			channels.Notify(message)
+			if state == alerts.Firing {
+				automation.OnAlert(aiauto.Alert{Source: "monitor", Key: item.RuleID + ":" + item.HostID + ":" + item.MountPoint, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID})
+			}
 		}
 	}
 	if services.Security == nil && services.Database != nil {
@@ -422,14 +432,27 @@ func NewServer(services Services) *Server {
 	}
 	if services.Security != nil && services.NotifyChannels != nil && services.Security.Notify == nil {
 		channels := services.NotifyChannels
+		automation := services.AIAutomation
 		services.Security.Notify = func(level, title, text string) {
 			channels.Notify(notification.Message{Kind: notification.EventSecurity, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+			automation.OnAlert(aiauto.Alert{Source: "security", Key: title, Level: level, Title: title, Text: text})
 		}
 	}
 	if services.Probe != nil && services.NotifyChannels != nil && services.Probe.Notify == nil {
 		channels := services.NotifyChannels
+		automation := services.AIAutomation
 		services.Probe.Notify = func(alert probe.Alert) int {
-			return channels.Notify(notification.Message{Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: alert.Text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05"), Channels: alert.Channels, Done: alert.Done})
+			sent := channels.Notify(notification.Message{Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: alert.Text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05"), Channels: alert.Channels, Done: alert.Done})
+			if alert.Level != "recovery" && alert.Level != "resolved" && alert.Level != "info" {
+				automation.OnAlert(aiauto.Alert{Source: "probe", Key: alert.Title, Level: alert.Level, Title: alert.Title, Text: alert.Text})
+			}
+			return sent
+		}
+	}
+	if services.AIAutomation != nil && services.NotifyChannels != nil && services.AIAutomation.Notify == nil {
+		channels := services.NotifyChannels
+		services.AIAutomation.Notify = func(level, title, text string, chosen []string) int {
+			return channels.Notify(notification.Message{Kind: notification.EventAI, Level: level, Title: title, Text: text, Channels: chosen})
 		}
 	}
 	if services.Settings != nil {
@@ -959,7 +982,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			return
 		}
 		hostID := ""
-		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/mcp/invoke" {
+		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/ai/diagnostics/stream" || request.URL.Path == "/api/v8/mcp/invoke" {
 			hostID = v8RequestHostID(request)
 		}
 		if hostID == "" {
@@ -1075,6 +1098,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
+	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
 	if s.services.BrowserRDP != nil {
@@ -1500,6 +1524,29 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if strings.HasPrefix(path, "/api/v8/ai/") {
 		switch path {
+		case "/api/v8/ai/diagnostics/stream":
+			return "host-access", method == http.MethodPost
+		case "/api/v8/ai/usage", "/api/v8/ai/reports":
+			return "admin", method == http.MethodGet
+		case "/api/v8/ai/budget":
+			return "admin", method == http.MethodPut
+		case "/api/v8/ai/automation":
+			return "admin", method == http.MethodGet || method == http.MethodPut
+		case "/api/v8/ai/automation/inspection":
+			return "admin", method == http.MethodPost
+		case "/api/v8/ai/knowledge":
+			if method == http.MethodGet {
+				return "authenticated", true
+			}
+			return "admin", method == http.MethodPost
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/reports/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return "admin", method == http.MethodGet || method == http.MethodDelete
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/knowledge/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return "admin", method == http.MethodDelete
+		}
+		switch path {
 		case "/api/v8/ai/chat":
 			return "authenticated", method == http.MethodPost
 		case "/api/v8/ai/diagnostics":
@@ -1570,6 +1617,19 @@ func v8RoutePermission(path, method string) (string, bool) {
 		}
 	}
 	if strings.HasPrefix(path, "/api/v8/mcp/") {
+		if path == "/api/v8/mcp/tokens" || path == "/api/v8/mcp/servers" {
+			return "admin", method == http.MethodGet || method == http.MethodPost
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/mcp/tokens/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return "admin", method == http.MethodDelete
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/mcp/servers/"); ok && rest != "" {
+			parts := strings.Split(rest, "/")
+			if len(parts) == 1 {
+				return "admin", method == http.MethodPut || method == http.MethodDelete
+			}
+			return "admin", len(parts) == 2 && parts[1] == "test" && method == http.MethodPost
+		}
 		if path == "/api/v8/mcp/invoke" && method == http.MethodPost {
 			return "host-access", true
 		}
@@ -1693,7 +1753,7 @@ func readOnlyAllowed(path, method string) bool {
 	if method == http.MethodGet || method == http.MethodHead || method == http.MethodOptions {
 		return true
 	}
-	for _, prefix := range []string{"/api/v8/account", "/api/v8/ai/chat", "/api/v8/ai/conversations", "/api/v8/ai/memory"} {
+	for _, prefix := range []string{"/api/v8/account", "/api/v8/ai/chat", "/api/v8/ai/conversations", "/api/v8/ai/memory", "/api/v8/ai/diagnostics"} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {
 			return true
 		}
@@ -1849,6 +1909,11 @@ func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	}
 	if s.services.V8Only && isDeprecatedStaticAsset(request.URL.Path) {
 		writeRetiredEndpoint(writer, request)
+		return
+	}
+	if request.URL.Path == mcpserver.ServerPath && s.services.MCPServer != nil {
+		// MCP clients authenticate with a bearer token, not a session.
+		s.services.MCPServer.ServeHTTP(writer, request)
 		return
 	}
 	if s.v8Gateway != nil {
@@ -2793,7 +2858,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 			return
 		case errors.Is(err, auth.ErrLocked):
 			s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
-		observe("", false, "locked")
+			observe("", false, "locked")
 			s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
 			s.renderLoginPage(writer, http.StatusForbidden, username, "多次验证失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
 			return
@@ -2942,4 +3007,12 @@ func (s *Server) addRelayEnrollment(response map[string]any, relayCredential str
 	if pem := strings.TrimSpace(s.services.RelayTrustedCAPEM); pem != "" {
 		response["trustedCaPem"] = s.services.RelayTrustedCAPEM
 	}
+}
+
+// BackupCenter exposes the backup service the server built, for the AI tools.
+func (s *Server) BackupCenter() *backupcenter.Service {
+	if s == nil {
+		return nil
+	}
+	return s.services.BackupCenter
 }

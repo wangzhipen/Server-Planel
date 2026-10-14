@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/table";
 import { Loader2, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { MCPAccessTokens, MCPExternalServers } from "@/components/mcp-access";
 
 function value(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys)
@@ -87,6 +88,8 @@ export function MCPPage() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
+  const session = useV8Query("session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const isAdmin = session.data?.user?.role === "admin";
   const hosts = useV8Query(
     (signal) =>
       v8Api
@@ -317,6 +320,12 @@ export function MCPPage() {
           {t("mcp.refresh")}
         </Button>
       </div>
+      {isAdmin && (
+        <div className="grid gap-6 xl:grid-cols-2">
+          <MCPAccessTokens />
+          <MCPExternalServers />
+        </div>
+      )}
       {error && (
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
           <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">

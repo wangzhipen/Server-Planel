@@ -153,6 +153,70 @@ routes:
     path: /api/v8/ai/actions/{actionToken}/reject
     response: V8AIResult
     permission: authenticated
+  - name: ai.diagnostic.stream
+    method: POST
+    path: /api/v8/ai/diagnostics/stream
+    request: V8AIDiagnosticRequest
+    response: V8AIResult
+    permission: host-access
+  - name: ai.usage
+    method: GET
+    path: /api/v8/ai/usage
+    response: V8AIUsage
+    permission: admin
+  - name: ai.budget.update
+    method: PUT
+    path: /api/v8/ai/budget
+    request: V8AIBudgetInput
+    response: V8AIUsage
+    permission: admin
+  - name: ai.automation
+    method: GET
+    path: /api/v8/ai/automation
+    response: V8AIAutomation
+    permission: admin
+  - name: ai.automation.update
+    method: PUT
+    path: /api/v8/ai/automation
+    request: V8AIAutomationInput
+    response: V8AIAutomation
+    permission: admin
+  - name: ai.automation.inspect
+    method: POST
+    path: /api/v8/ai/automation/inspection
+    response: V8AIReportResult
+    permission: admin
+  - name: ai.reports
+    method: GET
+    path: /api/v8/ai/reports
+    response: V8AIReports
+    permission: admin
+  - name: ai.report.detail
+    method: GET
+    path: /api/v8/ai/reports/{reportId}
+    response: V8AIReportResult
+    permission: admin
+  - name: ai.report.delete
+    method: DELETE
+    path: /api/v8/ai/reports/{reportId}
+    response: V8AIResult
+    permission: admin
+  - name: ai.knowledge
+    method: GET
+    path: /api/v8/ai/knowledge
+    response: V8AIKnowledge
+    permission: authenticated
+  - name: ai.knowledge.create
+    method: POST
+    path: /api/v8/ai/knowledge
+    request: V8AIKnowledgeInput
+    response: V8AIResult
+    permission: admin
+  - name: ai.knowledge.delete
+    method: DELETE
+    path: /api/v8/ai/knowledge/{knowledgeId}
+    response: V8AIResult
+    permission: admin
 schema:
   V8AIProviderList:
     fields:
@@ -273,3 +337,35 @@ schema:
     fields:
       success: boolean
       action: object
+  V8AIUsage:
+    fields:
+      success: boolean
+      usage: object
+  V8AIBudgetInput:
+    fields:
+      monthlyTokens: integer
+      warnPercent: integer?
+  V8AIAutomation:
+    fields:
+      success: boolean
+      settings: object
+  V8AIAutomationInput:
+    fields:
+      settings: object
+  V8AIReportResult:
+    fields:
+      success: boolean
+      report: object
+  V8AIReports:
+    fields:
+      success: boolean
+      reports: object[]
+  V8AIKnowledge:
+    fields:
+      success: boolean
+      items: object[]
+  V8AIKnowledgeInput:
+    fields:
+      problem: string
+      solution: string
+      analysis: string?

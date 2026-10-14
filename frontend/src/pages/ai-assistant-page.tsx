@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type
 import {
   ArrowDown,
   ArrowUp,
+  Bot,
   Brain,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
   Globe2,
+  ImagePlus,
   Loader2,
   MessageSquarePlus,
   PanelLeftClose,
@@ -37,6 +39,7 @@ import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { AIMessageContent } from "@/components/ai-message";
 import { AIModelConfigDialog } from "@/components/ai-model-config";
+import { AIOpsCenter } from "@/components/ai-ops-center";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { readSSEStream } from "@/lib/sse";
@@ -74,6 +77,34 @@ interface ChatItem {
   failed?: boolean;
   /** For a stored tool card: how much of the answer had been written when it ran. */
   offset?: number;
+  /** Screenshots sent with a user message (this session only). */
+  images?: string[];
+}
+
+/** Shrinks a pasted or picked image to at most 1600px, as JPEG. */
+async function imageDataURL(file: File): Promise<string> {
+  const source = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error("image"));
+    element.src = source;
+  });
+  const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return source;
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85);
 }
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -107,8 +138,22 @@ export function toolLabel(name: string, tx: Tx) {
     port_mappings_list: ["端口映射", "Port mappings"],
     port_mapping_create: ["新建端口映射", "Create port mapping"],
     port_mapping_test: ["测试端口映射", "Test port mapping"],
+    knowledge_search: ["检索知识库", "Search knowledge base"],
+    knowledge_save: ["沉淀到知识库", "Save to knowledge base"],
+    backup_status: ["备份状态", "Backup status"],
+    backup_run_policy: ["执行备份", "Run backup"],
+    security_overview: ["安全概览", "Security overview"],
+    security_events: ["安全事件", "Security events"],
+    security_report: ["安全扫描结果", "Security scan report"],
+    security_scan: ["发起安全扫描", "Start security scan"],
+    agent_versions: ["Agent 版本", "Agent versions"],
+    agent_upgrade: ["升级 Agent", "Upgrade Agent"],
+    probe_checks: ["拨测状态", "Probe checks"],
+    probe_test: ["拨测", "Probe test"],
+    probe_block_check: ["拦截检测", "Block check"],
   };
   const label = labels[name];
+  if (!label && name.startsWith("ext_")) return tx("外部工具 · {name}", "External tool · {name}", { name: name.split("__").slice(1).join("__") || name });
   return label ? tx(label[0], label[1]) : name;
 }
 
@@ -277,8 +322,9 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
   const exitCode = typeof data.exitCode === "number" ? data.exitCode : undefined;
   const text = pending ? "" : resultText(tool.result);
   const hostLabel = hostName(String(data.hostId || tool.host || ""));
+  const destructive = String(data.risk || "").toUpperCase() === "L3";
   return (
-    <div className={cn("rounded-xl border text-xs", pending ? "border-warning/50 bg-warning/5" : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
+    <div className={cn("rounded-xl border text-xs", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
@@ -286,6 +332,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
         {command && !pending && <code className="truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]">{command}</code>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
+          {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
           {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
           {!pending && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
@@ -293,7 +340,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5">{summary || tool.toolName}</pre>
-          <p className="text-muted-foreground">{tx("该操作会修改主机，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes the host. It runs only after you approve, and the result is sent back to the assistant.")}</p>
+          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作会修改主机，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes the host. It runs only after you approve, and the result is sent back to the assistant.")}</p>
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{tx("确认执行", "Approve and run")}</Button>
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{tx("拒绝", "Reject")}</Button>
@@ -577,6 +624,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [input, setInput] = useState("");
+  const [images, setImages] = useState<string[]>([]);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [opsOpen, setOpsOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
@@ -807,9 +857,21 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
+  async function addImages(files: FileList | File[] | null) {
+    const list = Array.from(files || []).filter((file) => file.type.startsWith("image/"));
+    if (!list.length) return;
+    try {
+      const encoded = await Promise.all(list.slice(0, 4).map(imageDataURL));
+      setImages((current) => [...current, ...encoded].slice(0, 4));
+    } catch {
+      toast(tx("图片读取失败", "Could not read the image"));
+    }
+  }
+
   async function send(text: string, options: { note?: string; regenerate?: boolean } = {}) {
-    const content = text.trim();
+    const content = text.trim() || (images.length && !options.note && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
     if (!content || sending) return;
+    const attached = options.note || options.regenerate ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
@@ -831,9 +893,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     // Notes travel to the model as a user turn carrying the full result.
     const outgoing = [...history, { role: "user", content: options.note ? `${autoNotePrefix}${options.note}\n${content}` : content }];
     const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "accepted", startedAt, model: activeModel };
-    const userItems: ChatItem[] = options.regenerate ? [] : [options.note ? { key: nextKey(), role: "note", content: options.note } : { key: nextKey(), role: "user", content }];
+    const userItems: ChatItem[] = options.regenerate ? [] : [options.note ? { key: nextKey(), role: "note", content: options.note } : { key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
     setItems([...base, ...userItems, assistant]);
     if (!options.regenerate) setInput("");
+    if (attached.length) setImages([]);
     let activeConversation = conversationId;
     try {
       if (!activeConversation) {
@@ -842,7 +905,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}` };
+      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}`, ...(attached.length ? { images: attached } : {}) } as V8AIChatRequest;
       const response = await v8Api.chatAI(payload, { signal: controller.signal });
       let done = false;
       await readSSEStream(response, (message) => {
@@ -1033,6 +1096,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
           </button>
         )}
+        {isAdmin && (
+          <button type="button" onClick={() => setOpsOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+            <Bot className="h-4 w-4 text-primary" />
+            <span className="flex-1">{tx("自动化 · 用量 · 知识库", "Automation · usage · knowledge")}</span>
+          </button>
+        )}
         <button type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
           <Brain className="h-4 w-4 text-primary" />
           <span className="flex-1">{tx("长期记忆", "Memory")}</span>
@@ -1045,10 +1114,27 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
       <div className="rounded-2xl border border-border/80 bg-card shadow-elev2 transition focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10">
+        {images.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-3 pt-3">
+            {images.map((src, index) => (
+              <span key={index} className="relative">
+                <img src={src} alt="" className="h-14 w-20 rounded-lg border object-cover" />
+                <button type="button" onClick={() => setImages((current) => current.filter((_, other) => other !== index))} className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-foreground text-background" aria-label={tx("移除图片", "Remove image")}><X className="h-3 w-3" /></button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           ref={inputRef}
           value={input}
           onChange={(event) => setInput(event.target.value)}
+          onPaste={(event) => {
+            const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith("image/"));
+            if (files.length) {
+              event.preventDefault();
+              void addImages(files);
+            }
+          }}
           onKeyDown={onKeyDown}
           rows={1}
           disabled={noProvider}
@@ -1058,6 +1144,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
+          <button type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
+            <ImagePlus className="h-3.5 w-3.5" />{!overlay && tx("截图", "Image")}
+          </button>
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
           </button>
@@ -1072,7 +1162,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             {sending ? (
               <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={() => abortRef.current?.abort()} aria-label={tx("停止", "Stop")} title={tx("停止生成", "Stop generating")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
             ) : (
-              <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={!input.trim() || noProvider} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
+              <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={(!input.trim() && !images.length) || noProvider} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
             )}
           </div>
         </div>
@@ -1092,7 +1182,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (item.role === "note") return <div key={item.key} className="flex justify-center"><span className="rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="flex justify-end">
-            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">{item.content}</div>
+            <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
+              {item.images?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{item.images.map((src, index) => <img key={index} src={src} alt="" className="h-20 max-w-[10rem] rounded-lg border object-cover" />)}</div> : null}
+              {item.content}
+            </div>
           </div>
         );
         let start = index;
@@ -1152,6 +1245,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {(!empty || docked) && composer}
       </section>
 
+      {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} />}
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">

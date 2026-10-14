@@ -1,0 +1,416 @@
+import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Bot, FileText, Gauge, Loader2, Play, Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
+import { providerID, providerModel, v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
+import { AIMessageContent } from "@/components/ai-message";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { formatTimestamp } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
+
+type Settings = {
+  alertAnalysis: boolean;
+  alertMinLevel: string;
+  alertSources: string[];
+  cooldownMinutes: number;
+  inspection: boolean;
+  schedule: string;
+  hour: number;
+  weekday: number;
+  providerId: string;
+  model: string;
+  channels: string[];
+  notifyAnalysis: boolean;
+  notifyInspection: boolean;
+  learnKnowledge: boolean;
+  runAs?: string;
+  runAsName?: string;
+  lastInspectionAt?: string;
+};
+
+type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number };
+type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
+type Usage = { budget: { monthlyTokens: number; warnPercent: number }; monthTokens: number; requests: number; failures: number; days: UsageDay[]; models: Array<{ providerId: string; model: string; requests: number; tokens: number }> };
+type Knowledge = { id: string; problem: string; solution: string; analysis: string; createdAt: string; score?: number };
+type Channel = { id: string; name: string; type: string; enabled: boolean };
+
+const sourceLabels: Record<string, [string, string]> = { monitor: ["监控告警", "Monitoring alerts"], probe: ["拨测告警", "Probe alerts"], security: ["安全事件", "Security events"] };
+
+function formatTokens(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return String(value);
+}
+
+function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange: (value: boolean) => void; label: string; hint?: string }) {
+  return (
+    <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+      <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span>
+        <span className="font-medium">{label}</span>
+        {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      </span>
+    </label>
+  );
+}
+
+const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
+
+function AutomationTab({ providers }: { providers: Array<Record<string, unknown>> }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [lastReport, setLastReport] = useState<Report | null>(null);
+  useEffect(() => {
+    v8Api.call<{ settings: Settings }>("GET", "/api/v8/ai/automation").then((response) => setSettings(response.settings)).catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+    v8Api.call<{ channels: Channel[] }>("GET", "/api/v8/notifications/channels").then((response) => setChannels(response.channels || [])).catch(() => setChannels([]));
+  }, [t, toast, tx]);
+  if (!settings) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  const patch = (value: Partial<Settings>) => setSettings({ ...settings, ...value });
+  async function save() {
+    setSaving(true);
+    try {
+      const response = await v8Api.call<{ settings: Settings }>("PUT", "/api/v8/ai/automation", { settings });
+      setSettings(response.settings);
+      toast(tx("已保存", "Saved"), tx("自动化任务将以你的账号权限运行", "Automation runs with your account's access"));
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function runNow() {
+    setRunning(true);
+    setLastReport(null);
+    try {
+      const response = await v8Api.call<{ report: Report }>("POST", "/api/v8/ai/automation/inspection");
+      setLastReport(response.report);
+    } catch (error) {
+      toast(tx("巡检失败", "Inspection failed"), errorMessage(error, t));
+    } finally {
+      setRunning(false);
+    }
+  }
+  const weekdays = [tx("周日", "Sun"), tx("周一", "Mon"), tx("周二", "Tue"), tx("周三", "Wed"), tx("周四", "Thu"), tx("周五", "Fri"), tx("周六", "Sat")];
+  return (
+    <div className="space-y-5">
+      <section className="space-y-3 rounded-xl border p-4">
+        <p className="font-medium">{tx("告警触发 AI 分析", "Analyse alerts with AI")}</p>
+        <Toggle checked={settings.alertAnalysis} onChange={(value) => patch({ alertAnalysis: value })} label={tx("告警触发时自动做一次只读故障分析", "Run a read-only analysis when an alert fires")} hint={tx("分析在后台进行，不延迟告警本身；同一告警在冷却时间内只分析一次，最多同时进行两次。", "Runs in the background without delaying the alert; one analysis per alert per cooldown, at most two at a time.")} />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {Object.entries(sourceLabels).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-1.5">
+              <input type="checkbox" checked={settings.alertSources.includes(key)} onChange={(event) => patch({ alertSources: event.target.checked ? [...settings.alertSources, key] : settings.alertSources.filter((item) => item !== key) })} />
+              {tx(label[0], label[1])}
+            </label>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="flex items-center gap-2">{tx("最低级别", "Minimum level")}
+            <select className={field} value={settings.alertMinLevel} onChange={(event) => patch({ alertMinLevel: event.target.value })}>
+              <option value="warning">{tx("警告及以上", "Warning and above")}</option>
+              <option value="critical">{tx("仅严重", "Critical only")}</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2">{tx("冷却（分钟）", "Cooldown (min)")}
+            <input type="number" min={1} max={1440} className={cn(field, "w-24")} value={settings.cooldownMinutes} onChange={(event) => patch({ cooldownMinutes: Number(event.target.value) })} />
+          </label>
+        </div>
+        <Toggle checked={settings.learnKnowledge} onChange={(value) => patch({ learnKnowledge: value })} label={tx("把分析结论沉淀到知识库", "Save conclusions to the knowledge base")} hint={tx("标记为“AI 告警分析，待验证”，以后排查相似问题时会被检索到。", "Marked as unverified AI analysis; found again for similar problems.")} />
+      </section>
+      <section className="space-y-3 rounded-xl border p-4">
+        <p className="font-medium">{tx("定时 AI 巡检", "Scheduled AI inspection")}</p>
+        <Toggle checked={settings.inspection} onChange={(value) => patch({ inspection: value })} label={tx("定期生成主机健康报告", "Write a health report on a schedule")} hint={tx("覆盖主机资源、告警、安全、拨测、备份、Agent 版本与失败任务，只读不改动。", "Covers resources, alerts, security, probes, backups, Agent versions and failed tasks; read-only.")} />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <select className={field} value={settings.schedule} onChange={(event) => patch({ schedule: event.target.value })}>
+            <option value="daily">{tx("每天", "Daily")}</option>
+            <option value="weekly">{tx("每周", "Weekly")}</option>
+          </select>
+          {settings.schedule === "weekly" && (
+            <select className={field} value={settings.weekday} onChange={(event) => patch({ weekday: Number(event.target.value) })}>
+              {weekdays.map((label, index) => <option key={index} value={index}>{label}</option>)}
+            </select>
+          )}
+          <select className={field} value={settings.hour} onChange={(event) => patch({ hour: Number(event.target.value) })}>
+            {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}
+          </select>
+          <Button size="sm" variant="outline" onClick={() => void runNow()} disabled={running || !settings.runAs}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{running ? tx("巡检中（约 1-3 分钟）…", "Inspecting (1-3 min)…") : tx("立即巡检", "Inspect now")}</Button>
+        </div>
+        {settings.lastInspectionAt && <p className="text-xs text-muted-foreground">{tx("上次巡检：", "Last inspection: ")}{formatTimestamp(settings.lastInspectionAt)}</p>}
+        {lastReport && (
+          <div className="max-h-96 overflow-y-auto rounded-lg border bg-muted/20 p-3">
+            <p className="mb-2 text-sm font-medium">{lastReport.title} {lastReport.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}</p>
+            {lastReport.error ? <p className="text-sm text-destructive">{lastReport.error}</p> : null}
+            <AIMessageContent content={lastReport.content || ""} />
+          </div>
+        )}
+      </section>
+      <section className="space-y-3 rounded-xl border p-4">
+        <p className="font-medium">{tx("模型与通知", "Model and notifications")}</p>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <select className={field} value={settings.providerId} onChange={(event) => { const next = providers.find((item) => providerID(item) === event.target.value); patch({ providerId: event.target.value, model: providerModel(next) }); }}>
+            <option value="">{tx("默认模型", "Default model")}</option>
+            {providers.map((item) => <option key={providerID(item)} value={providerID(item)}>{String(item.name || providerID(item))}</option>)}
+          </select>
+          <input className={cn(field, "w-56")} placeholder={tx("模型（留空用接入默认）", "Model (blank = provider default)")} value={settings.model} onChange={(event) => patch({ model: event.target.value })} />
+        </div>
+        <Toggle checked={settings.notifyAnalysis} onChange={(value) => patch({ notifyAnalysis: value })} label={tx("把告警分析结论发送到通知渠道", "Send alert analyses to channels")} />
+        <Toggle checked={settings.notifyInspection} onChange={(value) => patch({ notifyInspection: value })} label={tx("把巡检报告摘要发送到通知渠道", "Send inspection summaries to channels")} />
+        <div className="flex flex-wrap gap-3 text-sm">
+          {channels.length === 0 ? <span className="text-xs text-muted-foreground">{tx("还没有通知渠道，可在 系统设置 → 通知 中添加。", "No channels yet; add one under Settings → Notifications.")}</span> : channels.map((channel) => (
+            <label key={channel.id} className={cn("flex items-center gap-1.5", !channel.enabled && "opacity-50")}>
+              <input type="checkbox" checked={settings.channels.includes(channel.id)} onChange={(event) => patch({ channels: event.target.checked ? [...settings.channels, channel.id] : settings.channels.filter((item) => item !== channel.id) })} />
+              {channel.name || channel.type}
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">{tx("不勾选渠道时，发送给订阅了“AI 分析与巡检”事件的渠道。", "With no channel ticked, messages go to channels subscribed to AI events.")}</p>
+      </section>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">{settings.runAsName ? tx("以 {name} 的权限运行；保存后改为你的账号。", "Runs as {name}; saving switches to your account.", { name: settings.runAsName }) : tx("保存后，自动化任务以你的账号权限运行。", "After saving, automation runs with your account's access.")}</p>
+        <Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+      </div>
+    </div>
+  );
+}
+
+function ReportsTab() {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [kind, setKind] = useState("");
+  const reports = useV8Query(`ai-reports:${kind}`, () => v8Api.call<{ reports: Report[] }>("GET", `/api/v8/ai/reports?limit=100${kind ? `&kind=${kind}` : ""}`), [kind], { retry: 0 });
+  const [selected, setSelected] = useState<Report | null>(null);
+  const rows = reports.data?.reports || [];
+  useEffect(() => {
+    if (!selected && rows[0]) setSelected(rows[0]);
+  }, [rows, selected]);
+  async function remove(report: Report) {
+    if (!(await confirm(tx("删除这份报告？", "Delete this report?"), { destructive: true, confirmLabel: tx("删除", "Delete") }))) return;
+    try {
+      await v8Api.call("DELETE", `/api/v8/ai/reports/${encodeURIComponent(report.id)}`);
+      setSelected(null);
+      reports.reload();
+    } catch (error) {
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+    }
+  }
+  return (
+    <div className="grid min-h-[420px] gap-3 md:grid-cols-[260px_1fr]">
+      {confirmDialog}
+      <div className="flex min-h-0 flex-col gap-2">
+        <div className="flex gap-1">
+          {[["", tx("全部", "All")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")]].map(([value, label]) => (
+            <Button key={value} size="sm" variant={kind === value ? "default" : "ghost"} onClick={() => { setKind(value); setSelected(null); }}>{label}</Button>
+          ))}
+          <Button size="icon" variant="ghost" className="ml-auto h-8 w-8" onClick={() => reports.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
+        </div>
+        <div className="max-h-[480px] space-y-1 overflow-y-auto">
+          {reports.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {!reports.loading && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{tx("还没有报告。开启告警分析或定时巡检后会出现在这里。", "No reports yet. Turn on alert analysis or inspections.")}</p> : null}
+          {rows.map((report) => (
+            <button key={report.id} type="button" onClick={() => setSelected(report)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected?.id === report.id ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
+              <span className="flex items-center gap-1.5">
+                <Badge variant={report.status === "failed" ? "danger" : report.kind === "incident" ? "warning" : "secondary"}>{report.kind === "incident" ? tx("故障", "Incident") : tx("巡检", "Inspection")}</Badge>
+                <span className="truncate font-medium">{report.title}</span>
+              </span>
+              <span className="mt-1 block text-muted-foreground">{formatTimestamp(report.createdAt)}{report.tokens ? ` · ${formatTokens(report.tokens)} tokens` : ""}</span>
+              {report.summary && <span className="mt-1 line-clamp-2 block text-foreground/80">{report.summary}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="min-w-0 rounded-xl border p-4">
+        {selected ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-medium">{selected.title}</p>
+                <p className="text-xs text-muted-foreground">{formatTimestamp(selected.createdAt)}{selected.elapsedMs ? ` · ${Math.round(selected.elapsedMs / 1000)}s` : ""}{selected.tools?.length ? ` · ${tx("调用工具", "Tools")}: ${selected.tools.join(", ")}` : ""}</p>
+              </div>
+              <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(selected)}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
+            </div>
+            {selected.error && <p className="rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{selected.error}</p>}
+            <div className="max-h-[440px] overflow-y-auto"><AIMessageContent content={selected.content || ""} /></div>
+          </div>
+        ) : <p className="text-sm text-muted-foreground">{tx("选择一份报告查看", "Pick a report")}</p>}
+      </div>
+    </div>
+  );
+}
+
+function UsageTab() {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const usage = useV8Query("ai-usage", () => v8Api.call<{ usage: Usage }>("GET", "/api/v8/ai/usage?days=30"), [], { retry: 0 });
+  const [budget, setBudget] = useState("");
+  const data = usage.data?.usage;
+  useEffect(() => {
+    if (data) setBudget(data.budget.monthlyTokens ? String(data.budget.monthlyTokens) : "");
+  }, [data]);
+  const peak = useMemo(() => Math.max(1, ...(data?.days || []).map((day) => day.tokens)), [data]);
+  async function saveBudget() {
+    try {
+      await v8Api.call("PUT", "/api/v8/ai/budget", { monthlyTokens: Number(budget || 0), warnPercent: data?.budget.warnPercent || 80 });
+      usage.reload();
+      toast(tx("预算已保存", "Budget saved"));
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    }
+  }
+  if (!data) return usage.error ? <p className="text-sm text-destructive">{errorMessage(usage.error, t)}</p> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  const limit = data.budget.monthlyTokens;
+  const percent = limit > 0 ? Math.min(100, (data.monthTokens / limit) * 100) : 0;
+  const warn = limit > 0 && percent >= (data.budget.warnPercent || 80);
+  const estimated = data.days.reduce((sum, day) => sum + day.estimated, 0);
+  return (
+    <div className="space-y-5">
+      <section className="grid gap-3 sm:grid-cols-3">
+        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-2xl font-semibold">{formatTokens(data.monthTokens)}</p></div>
+        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-2xl font-semibold">{data.requests}</p></div>
+        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("失败", "Failed")}</p><p className="mt-1 text-2xl font-semibold">{data.failures}</p></div>
+      </section>
+      <section className="space-y-2 rounded-xl border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-auto font-medium">{tx("月度预算", "Monthly budget")}</p>
+          <input type="number" min={0} step={100000} className={cn(field, "w-40")} placeholder={tx("0 表示不限", "0 = unlimited")} value={budget} onChange={(event) => setBudget(event.target.value)} />
+          <span className="text-xs text-muted-foreground">tokens</span>
+          <Button size="sm" onClick={() => void saveBudget()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button>
+        </div>
+        {limit > 0 ? (
+          <>
+            <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", percent >= 100 ? "bg-destructive" : warn ? "bg-warning" : "bg-primary")} style={{ width: `${percent}%` }} /></div>
+            <p className="text-xs text-muted-foreground">{tx("已用 {used} / {limit}（{percent}%）。用完后对话、诊断与自动化都会暂停到下个月，或调高预算。", "{used} of {limit} used ({percent}%). When it runs out, chat, diagnostics and automation pause until next month.", { used: formatTokens(data.monthTokens), limit: formatTokens(limit), percent: percent.toFixed(0) })}</p>
+          </>
+        ) : <p className="text-xs text-muted-foreground">{tx("未设置预算，不限制用量。", "No budget set; usage is unlimited.")}</p>}
+      </section>
+      <section className="rounded-xl border p-4">
+        <p className="mb-3 font-medium">{tx("近 30 天每日用量", "Daily tokens, 30 days")}</p>
+        <div className="flex h-32 items-end gap-[3px]">
+          {data.days.map((day) => (
+            <div key={day.day} className="group relative flex-1" title={`${day.day} · ${day.tokens} tokens · ${day.requests} ${tx("次", "requests")}`}>
+              <div className={cn("w-full rounded-t", day.failures ? "bg-warning/70" : "bg-primary/70")} style={{ height: `${Math.max(day.tokens ? 4 : 1, (day.tokens / peak) * 120)}px` }} />
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>{data.days[0]?.day}</span><span>{data.days[data.days.length - 1]?.day}</span></div>
+        {estimated > 0 && <p className="mt-2 text-xs text-muted-foreground">{tx("有 {n} 次请求的接口没有返回用量，按字数估算。", "{n} requests came from a provider that reports no usage; their tokens are estimated.", { n: estimated })}</p>}
+      </section>
+      <section className="rounded-xl border p-4">
+        <p className="mb-2 font-medium">{tx("按模型", "By model")}</p>
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1">{tx("模型", "Model")}</th><th>{tx("请求", "Requests")}</th><th>tokens</th></tr></thead>
+          <tbody>
+            {data.models.length === 0 ? <tr><td colSpan={3} className="py-2 text-xs text-muted-foreground">{tx("暂无数据", "No data")}</td></tr> : data.models.map((item) => (
+              <tr key={item.providerId + item.model} className="border-t"><td className="py-1.5">{item.model || "—"} <span className="text-xs text-muted-foreground">{item.providerId}</span></td><td>{item.requests}</td><td>{formatTokens(item.tokens)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}
+
+function KnowledgeTab() {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const knowledge = useV8Query(`ai-knowledge:${search}`, () => v8Api.call<{ items: Knowledge[] }>("GET", `/api/v8/ai/knowledge${search ? `?q=${encodeURIComponent(search)}` : ""}`), [search], { retry: 0 });
+  const [draft, setDraft] = useState({ problem: "", analysis: "", solution: "" });
+  const [adding, setAdding] = useState(false);
+  async function add() {
+    try {
+      await v8Api.call("POST", "/api/v8/ai/knowledge", draft);
+      setDraft({ problem: "", analysis: "", solution: "" });
+      setAdding(false);
+      knowledge.reload();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    }
+  }
+  async function remove(item: Knowledge) {
+    if (!(await confirm(tx("删除这条知识？", "Delete this entry?"), { destructive: true, confirmLabel: tx("删除", "Delete") }))) return;
+    await v8Api.call("DELETE", `/api/v8/ai/knowledge/${encodeURIComponent(item.id)}`).catch((error) => toast(tx("删除失败", "Delete failed"), errorMessage(error, t)));
+    knowledge.reload();
+  }
+  const rows = knowledge.data?.items || [];
+  return (
+    <div className="space-y-3">
+      {confirmDialog}
+      <p className="text-xs text-muted-foreground">{tx("AI 排查故障时会先检索这里的历史案例；故障解决后 AI 会调用 knowledge_save 沉淀，告警分析也可以自动写入（标记为待验证）。", "The assistant searches these cases before troubleshooting; it saves solved problems with knowledge_save, and alert analyses can add entries marked unverified.")}</p>
+      <div className="flex gap-2">
+        <label className="relative flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <input className={cn(field, "w-full pl-8")} placeholder={tx("检索，例如：nginx 502、磁盘写满", "Search, e.g. nginx 502, disk full")} value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") setSearch(query.trim()); }} />
+        </label>
+        <Button variant="outline" onClick={() => setSearch(query.trim())}>{tx("检索", "Search")}</Button>
+        <Button onClick={() => setAdding((value) => !value)}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button>
+      </div>
+      {adding && (
+        <div className="space-y-2 rounded-xl border p-3">
+          <input className={cn(field, "w-full")} placeholder={tx("故障现象", "Symptom")} value={draft.problem} onChange={(event) => setDraft({ ...draft, problem: event.target.value })} />
+          <textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("原因分析", "Cause")} value={draft.analysis} onChange={(event) => setDraft({ ...draft, analysis: event.target.value })} />
+          <textarea className="min-h-16 w-full rounded-lg border bg-background p-2.5 text-sm" placeholder={tx("解决办法与验证方式", "Fix and how it was verified")} value={draft.solution} onChange={(event) => setDraft({ ...draft, solution: event.target.value })} />
+          <div className="flex justify-end"><Button size="sm" onClick={() => void add()} disabled={!draft.problem.trim() || !draft.solution.trim()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button></div>
+        </div>
+      )}
+      <div className="max-h-[460px] space-y-2 overflow-y-auto">
+        {knowledge.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+        {!knowledge.loading && !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")}</p> : null}
+        {rows.map((item) => (
+          <div key={item.id} className="group rounded-xl border p-3 text-sm">
+            <div className="flex items-start gap-2">
+              <p className="flex-1 font-medium">{item.problem}</p>
+              {item.score !== undefined && <Badge variant="secondary">{Math.round(item.score * 100)}%</Badge>}
+              <button type="button" className="rounded p-1 text-destructive opacity-50 hover:bg-destructive/10 group-hover:opacity-100" onClick={() => void remove(item)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></button>
+            </div>
+            {item.analysis && <p className="mt-1 text-xs text-muted-foreground">{tx("原因：", "Cause: ")}{item.analysis}</p>}
+            <p className="mt-1 whitespace-pre-wrap text-xs">{tx("解决：", "Fix: ")}{item.solution}</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">{formatTimestamp(item.createdAt)}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Administrator view of AI automation, reports, token usage and the knowledge base. */
+export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; onOpenChange: (open: boolean) => void; providers: Array<Record<string, unknown>> }) {
+  const { tx } = useI18n();
+  const [tab, setTab] = useState("automation");
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 自动化与用量", "AI automation and usage")}</DialogTitle>
+          <DialogDescription>{tx("告警触发分析、定时巡检、token 用量与预算、运维知识库。自动任务只使用只读工具。", "Alert analysis, scheduled inspections, token usage and budget, and the operations knowledge base. Automated runs use read-only tools only.")}</DialogDescription>
+        </DialogHeader>
+        {open && (
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className="flex-wrap">
+              <TabsTrigger value="automation"><Bot className="h-3.5 w-3.5" />{tx("自动化", "Automation")}</TabsTrigger>
+              <TabsTrigger value="reports"><FileText className="h-3.5 w-3.5" />{tx("报告", "Reports")}</TabsTrigger>
+              <TabsTrigger value="usage"><Gauge className="h-3.5 w-3.5" />{tx("用量与预算", "Usage")}</TabsTrigger>
+              <TabsTrigger value="knowledge"><BookOpen className="h-3.5 w-3.5" />{tx("知识库", "Knowledge")}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="automation"><AutomationTab providers={providers} /></TabsContent>
+            <TabsContent value="reports"><ReportsTab /></TabsContent>
+            <TabsContent value="usage"><UsageTab /></TabsContent>
+            <TabsContent value="knowledge"><KnowledgeTab /></TabsContent>
+          </Tabs>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

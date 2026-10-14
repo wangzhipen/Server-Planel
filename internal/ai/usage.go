@@ -1,0 +1,444 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// usageMeter adds up the tokens of every provider call made for one chat
+// turn (a tool loop makes several). Providers report usage in the last
+// stream chunk when asked with stream_options.include_usage, or in the
+// "usage" object of a JSON response; when a provider reports nothing the
+// meter falls back to an estimate from the bytes sent and received.
+type usageMeter struct {
+	mu            sync.Mutex
+	prompt        int64
+	completion    int64
+	total         int64
+	reported      bool
+	requestBytes  int64
+	responseBytes int64
+	calls         int
+	recorded      bool
+}
+
+type usageMeterKey struct{}
+
+func withUsageMeter(ctx context.Context) (context.Context, *usageMeter) {
+	if meter, ok := ctx.Value(usageMeterKey{}).(*usageMeter); ok && meter != nil {
+		return ctx, meter
+	}
+	meter := &usageMeter{}
+	return context.WithValue(ctx, usageMeterKey{}, meter), meter
+}
+
+func meterFrom(ctx context.Context) *usageMeter {
+	meter, _ := ctx.Value(usageMeterKey{}).(*usageMeter)
+	return meter
+}
+
+func (m *usageMeter) request(size int) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.requestBytes += int64(size)
+	m.calls++
+	m.mu.Unlock()
+}
+
+func (m *usageMeter) observe(usage map[string]any) {
+	if m == nil || usage == nil {
+		return
+	}
+	number := func(keys ...string) int64 {
+		for _, key := range keys {
+			if value, ok := usage[key].(float64); ok && value > 0 {
+				return int64(value)
+			}
+		}
+		return 0
+	}
+	prompt := number("prompt_tokens", "input_tokens")
+	completion := number("completion_tokens", "output_tokens")
+	total := number("total_tokens")
+	if total == 0 {
+		total = prompt + completion
+	}
+	if total == 0 {
+		return
+	}
+	m.mu.Lock()
+	m.prompt += prompt
+	m.completion += completion
+	m.total += total
+	m.reported = true
+	m.mu.Unlock()
+}
+
+// tokensPerByte is a deliberately rough estimate: about one token per CJK
+// character (three bytes) and per four ASCII characters.
+const bytesPerToken = 3.2
+
+// Totals returns prompt, completion and total tokens and whether they were
+// reported by the provider (false means estimated).
+func (m *usageMeter) Totals() (int64, int64, int64, bool) {
+	if m == nil {
+		return 0, 0, 0, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reported {
+		return m.prompt, m.completion, m.total, true
+	}
+	prompt := int64(float64(m.requestBytes) / bytesPerToken)
+	completion := int64(float64(m.responseBytes) / bytesPerToken)
+	return prompt, completion, prompt + completion, false
+}
+
+// usageReader passes a provider response through unchanged while picking
+// the usage object out of it: per "data:" line for a stream, or from the
+// whole body for a JSON answer.
+type usageReader struct {
+	reader io.Reader
+	meter  *usageMeter
+	stream bool
+	line   bytes.Buffer
+	body   bytes.Buffer
+}
+
+func meteredBody(ctx context.Context, body io.Reader, contentType string) io.Reader {
+	meter := meterFrom(ctx)
+	if meter == nil {
+		return body
+	}
+	return &usageReader{reader: body, meter: meter, stream: strings.Contains(strings.ToLower(contentType), "text/event-stream")}
+}
+
+func (r *usageReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p)
+	if n > 0 {
+		chunk := p[:n]
+		if r.stream {
+			for len(chunk) > 0 {
+				index := bytes.IndexByte(chunk, '\n')
+				if index < 0 {
+					if r.line.Len() < 1<<20 {
+						r.line.Write(chunk)
+					}
+					break
+				}
+				r.line.Write(chunk[:index])
+				r.scanLine(r.line.Bytes())
+				r.line.Reset()
+				chunk = chunk[index+1:]
+			}
+		} else if r.body.Len() < maxProviderBody {
+			r.body.Write(chunk)
+		}
+	}
+	if err == io.EOF {
+		if r.stream && r.line.Len() > 0 {
+			r.scanLine(r.line.Bytes())
+			r.line.Reset()
+		}
+		if !r.stream && r.body.Len() > 0 {
+			var payload map[string]any
+			if json.Unmarshal(r.body.Bytes(), &payload) == nil {
+				r.observe(payload)
+			}
+			r.body.Reset()
+		}
+	}
+	return n, err
+}
+
+func (r *usageReader) scanLine(line []byte) {
+	line = bytes.TrimSpace(line)
+	if !bytes.HasPrefix(line, []byte("data:")) {
+		return
+	}
+	value := bytes.TrimSpace(line[len("data:"):])
+	if !bytes.Contains(value, []byte(`"usage"`)) && !bytes.Contains(value, []byte(`"content"`)) {
+		return
+	}
+	var payload map[string]any
+	if json.Unmarshal(value, &payload) == nil {
+		r.observe(payload)
+	}
+}
+
+func (r *usageReader) observe(payload map[string]any) {
+	if usage, ok := payload["usage"].(map[string]any); ok {
+		r.meter.observe(usage)
+	}
+	content, reasoning := providerDelta(payload)
+	if size := len(content) + len(reasoning); size > 0 {
+		r.meter.mu.Lock()
+		r.meter.responseBytes += int64(size)
+		r.meter.mu.Unlock()
+	}
+}
+
+// wantsUsageOption reports whether stream_options may be sent to a
+// provider; one that rejected it is remembered for the process lifetime.
+func (s *Service) wantsUsageOption(providerID string) bool {
+	if s == nil {
+		return false
+	}
+	value, known := s.usageOpt.Load(providerID)
+	return !known || value.(bool)
+}
+
+func (s *Service) rejectUsageOption(providerID string) {
+	if s != nil {
+		s.usageOpt.Store(providerID, false)
+	}
+}
+
+func (s *Service) addUsageOption(payload map[string]any, providerID string) {
+	if streaming, _ := payload["stream"].(bool); streaming && s.wantsUsageOption(providerID) {
+		payload["stream_options"] = map[string]any{"include_usage": true}
+	}
+}
+
+// Budget is the panel-wide monthly token limit; zero means unlimited.
+type Budget struct {
+	MonthlyTokens int64 `json:"monthlyTokens"`
+	// WarnPercent sends no notification on its own; the usage view shows the
+	// budget turning amber once it is crossed.
+	WarnPercent int `json:"warnPercent,omitempty"`
+}
+
+var ErrBudgetExceeded = errorText("AI monthly token budget exhausted")
+
+func monthStart(now time.Time) time.Time {
+	now = now.UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func (s *Service) Budget(ctx context.Context) Budget {
+	var budget Budget
+	_ = s.Setting(ctx, "budget", &budget)
+	if budget.WarnPercent <= 0 || budget.WarnPercent > 100 {
+		budget.WarnPercent = 80
+	}
+	return budget
+}
+
+func (s *Service) SetBudget(ctx context.Context, budget Budget) (Budget, error) {
+	if budget.MonthlyTokens < 0 {
+		return Budget{}, ErrInvalid
+	}
+	if budget.WarnPercent < 0 || budget.WarnPercent > 100 {
+		return Budget{}, ErrInvalid
+	}
+	return budget, s.SetSetting(ctx, "budget", budget)
+}
+
+func (s *Service) monthTokens(ctx context.Context) int64 {
+	var total int64
+	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_records WHERE created_at >= ?`, formatTime(monthStart(s.cfg.Now()))).Scan(&total)
+	return total
+}
+
+func (s *Service) checkBudget(ctx context.Context) error {
+	if !s.extensions() {
+		return nil
+	}
+	budget := s.Budget(ctx)
+	if budget.MonthlyTokens > 0 && s.monthTokens(ctx) >= budget.MonthlyTokens {
+		return ErrBudgetExceeded
+	}
+	return nil
+}
+
+// UsageDay is one day of token use.
+type UsageDay struct {
+	Day       string `json:"day"`
+	Requests  int    `json:"requests"`
+	Tokens    int64  `json:"tokens"`
+	Failures  int    `json:"failures"`
+	Estimated int    `json:"estimated"`
+}
+
+type UsageModel struct {
+	ProviderID string `json:"providerId"`
+	Model      string `json:"model"`
+	Requests   int    `json:"requests"`
+	Tokens     int64  `json:"tokens"`
+}
+
+// UsageReport is the panel-wide view used by the usage page: this month's
+// total against the budget, per day and per model.
+type UsageReport struct {
+	Budget      Budget       `json:"budget"`
+	MonthTokens int64        `json:"monthTokens"`
+	Requests    int          `json:"requests"`
+	Failures    int          `json:"failures"`
+	Days        []UsageDay   `json:"days"`
+	Models      []UsageModel `json:"models"`
+	Since       time.Time    `json:"since"`
+}
+
+func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error) {
+	if err := s.ready(); err != nil {
+		return UsageReport{}, err
+	}
+	if days < 1 || days > 90 {
+		days = 30
+	}
+	now := s.cfg.Now().UTC()
+	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
+	report := UsageReport{Budget: s.Budget(ctx), MonthTokens: s.monthTokens(ctx), Days: []UsageDay{}, Models: []UsageModel{}, Since: since}
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), success, error_code FROM ai_usage_records WHERE created_at >= ?`, formatTime(since))
+	if err != nil {
+		return UsageReport{}, err
+	}
+	defer rows.Close()
+	byDay := map[string]*UsageDay{}
+	byModel := map[string]*UsageModel{}
+	for rows.Next() {
+		var created any
+		var providerID, model, code string
+		var tokens int64
+		var success any
+		if err := rows.Scan(&created, &providerID, &model, &tokens, &success, &code); err != nil {
+			return UsageReport{}, err
+		}
+		at := scanTime(created)
+		day := at.UTC().Format("2006-01-02")
+		entry := byDay[day]
+		if entry == nil {
+			entry = &UsageDay{Day: day}
+			byDay[day] = entry
+		}
+		entry.Requests++
+		entry.Tokens += tokens
+		ok := truthy(success)
+		if !ok {
+			entry.Failures++
+			report.Failures++
+		}
+		if code == usageEstimatedCode {
+			entry.Estimated++
+		}
+		report.Requests++
+		key := providerID + "\x00" + model
+		item := byModel[key]
+		if item == nil {
+			item = &UsageModel{ProviderID: providerID, Model: model}
+			byModel[key] = item
+		}
+		item.Requests++
+		item.Tokens += tokens
+	}
+	for day := since; !day.After(now); day = day.AddDate(0, 0, 1) {
+		key := day.Format("2006-01-02")
+		if entry := byDay[key]; entry != nil {
+			report.Days = append(report.Days, *entry)
+		} else {
+			report.Days = append(report.Days, UsageDay{Day: key})
+		}
+	}
+	for _, item := range byModel {
+		report.Models = append(report.Models, *item)
+	}
+	sortModels(report.Models)
+	return report, rows.Err()
+}
+
+const usageEstimatedCode = "usage_estimated"
+
+func scanTime(value any) time.Time {
+	switch typed := value.(type) {
+	case time.Time:
+		return typed
+	case string:
+		at, _ := time.Parse(time.RFC3339Nano, typed)
+		return at
+	case []byte:
+		at, _ := time.Parse(time.RFC3339Nano, string(typed))
+		return at
+	}
+	return time.Time{}
+}
+
+func truthy(value any) bool {
+	switch typed := value.(type) {
+	case bool:
+		return typed
+	case int64:
+		return typed != 0
+	case int:
+		return typed != 0
+	case string:
+		return typed == "1" || typed == "true" || typed == "t"
+	case []byte:
+		return string(typed) == "1" || string(typed) == "true" || string(typed) == "t"
+	}
+	return false
+}
+
+func sortModels(items []UsageModel) {
+	for i := 1; i < len(items); i++ {
+		for j := i; j > 0 && items[j].Tokens > items[j-1].Tokens; j-- {
+			items[j], items[j-1] = items[j-1], items[j]
+		}
+	}
+}
+
+// recordTurnUsage stores the usage of one chat turn once, with the tokens
+// the meter collected over all of its provider calls.
+func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error {
+	meter := meterFrom(ctx)
+	if meter != nil {
+		meter.mu.Lock()
+		if meter.recorded {
+			meter.mu.Unlock()
+			return nil
+		}
+		meter.recorded = true
+		meter.mu.Unlock()
+	}
+	usageFields(ctx, &record)
+	record.CreatedAt = s.cfg.Now().UTC()
+	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return s.RecordUsage(storeCtx, record)
+}
+
+// retryWithoutUsage drops stream_options after a 400/422 on the first
+// attempt: some compatible gateways reject the field.
+func retryWithoutUsage(response *http.Response, payload map[string]any, attempt int) bool {
+	if attempt > 0 || response == nil || (response.StatusCode != http.StatusBadRequest && response.StatusCode != http.StatusUnprocessableEntity) {
+		return false
+	}
+	if _, ok := payload["stream_options"]; !ok {
+		return false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	response.Body.Close()
+	delete(payload, "stream_options")
+	return true
+}
+
+// usageFields fills a usage record from the meter of this request.
+func usageFields(ctx context.Context, record *usageRecord) {
+	prompt, completion, total, reported := meterFrom(ctx).Totals()
+	if total <= 0 {
+		return
+	}
+	record.PromptTokens = sqlInt64(prompt)
+	record.CompletionTokens = sqlInt64(completion)
+	record.TotalTokens = sqlInt64(total)
+	if !reported && record.Success {
+		record.ErrorCode = usageEstimatedCode
+	}
+}

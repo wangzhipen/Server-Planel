@@ -226,6 +226,15 @@ func (s *Service) TestProviderCapabilities(ctx context.Context, providerID, mode
 		// provider. Each probe remains bounded while allowing normal latency.
 		client = NewProviderHTTPClient(45 * time.Second)
 	}
+	if isAnthropicEndpoint(baseURL) {
+		wrapped := *client
+		inner := client.Transport
+		if inner == nil {
+			inner = http.DefaultTransport
+		}
+		wrapped.Transport = anthropicTransport{inner: inner}
+		client = &wrapped
+	}
 	report := probeProviderCapabilities(ctx, client, endpoint, apiKey, providerID, model)
 	if err := saveProviderCapability(ctx, s.db, report, s.schemaBootstrap); err != nil {
 		return CapabilityReport{}, err

@@ -22,6 +22,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/aitools"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
@@ -45,6 +46,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/market"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
+	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
@@ -574,7 +576,7 @@ func main() {
 		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
 		fmt.Fprintf(&b, "panel database (the panel's own storage, not this host): healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
-		b.WriteString("The assistant may use only server-owned structured V8 tools. L1 tools are read-only; L2 changes require confirm=true; L3 destructive changes require confirm=true and strongConfirm=true. Never execute free-form shell, expose credentials, or claim a change succeeded without the returned task and verification result.")
+		b.WriteString("The assistant may use only the tools the server offers. L1 tools and read-only commands run directly; every L2 change and every non-read-only host_exec command stops at a confirmation card the user must approve; L3 destructive actions additionally need the user's second confirmation. Never expose credentials, and never claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})
 	aiMemory := ai.NewPostgresMemoryStore(database)
@@ -664,7 +666,29 @@ func main() {
 		status := prometheusManager.Status(ctx)
 		return fmt.Sprintf("mode=%s state=%s ready=%v", status.Mode, status.State, status.Ready)
 	}}
-	aiService.SetLocalTools(aiTools.Toolset())
+	aiTools.Security, aiTools.Probe, aiTools.Knowledge = securityService, probeService, aiKnowledge
+	if err := ai.EnsureExtensionSchema(context.Background(), database); err == nil {
+		aiService.SetExtensionsReady(true)
+	} else {
+		log.Printf("AI extension storage is unavailable: %v", err)
+	}
+	// External MCP servers add their tools to the assistant; the panel's own
+	// MCP endpoint never re-exports them.
+	mcpClient := &mcpserver.Client{AI: aiService, Seal: credentialResolver.EncryptSecret, Open: credentialResolver.DecryptSecret}
+	panelTools := aiTools.Toolset()
+	aiService.SetLocalTools(func(ctx context.Context, userID, role, hostID, contextType string) []ai.LocalTool {
+		tools := panelTools(ctx, userID, role, hostID, contextType)
+		if contextType == "mcp-server" {
+			return tools
+		}
+		return append(tools, mcpClient.Tools(ctx, role)...)
+	})
+	mcpServer := &mcpserver.Server{AI: aiService, Audit: auditService, Version: runtimecontract.AgentVersion(), User: func(ctx context.Context, id string) (string, string, error) {
+		user, err := authService.User(ctx, id)
+		return user.Username, user.Role, err
+	}}
+	aiAutomation := &aiauto.Service{AI: aiService, Knowledge: aiKnowledge}
+	aiAutomation.Start(context.Background())
 	aiService.SetSummaryStore(ai.NewPostgresSummaryStore(database))
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {
@@ -715,9 +739,10 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: directFileRoots, Audit: auditService}
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
+	aiTools.Backups = panelHandler.BackupCenter()
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)

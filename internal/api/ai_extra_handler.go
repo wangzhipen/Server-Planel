@@ -1,0 +1,420 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+// AIExtraHandler serves the AI usage and budget, automation (alert analysis
+// and scheduled inspections), the knowledge base, the streamed diagnostic,
+// and MCP access tokens and external MCP servers.
+type AIExtraHandler struct {
+	Core        *core.Service
+	Diagnostics *aiservice.Service
+	Automation  *aiauto.Service
+	Knowledge   *aiops.KnowledgeStore
+	MCPClient   *mcpserver.Client
+	Audit       *audit.Service
+}
+
+func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
+	group.POST(generated.GinPath("ai.diagnostic.stream"), h.DiagnoseStream)
+	group.GET(generated.GinPath("ai.usage"), h.Usage)
+	group.PUT(generated.GinPath("ai.budget.update"), h.SaveBudget)
+	group.GET(generated.GinPath("ai.automation"), h.AutomationSettings)
+	group.PUT(generated.GinPath("ai.automation.update"), h.SaveAutomation)
+	group.POST(generated.GinPath("ai.automation.inspect"), h.Inspect)
+	group.GET(generated.GinPath("ai.reports"), h.Reports)
+	group.GET(generated.GinPath("ai.report.detail"), h.Report)
+	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
+	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
+	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
+	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
+	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
+	group.POST(generated.GinPath("mcp.token.create"), h.CreateToken)
+	group.DELETE(generated.GinPath("mcp.token.delete"), h.DeleteToken)
+	group.GET(generated.GinPath("mcp.servers"), h.Servers)
+	group.POST(generated.GinPath("mcp.server.create"), h.SaveServer)
+	group.PUT(generated.GinPath("mcp.server.update"), h.SaveServer)
+	group.DELETE(generated.GinPath("mcp.server.delete"), h.DeleteServer)
+	group.POST(generated.GinPath("mcp.server.test"), h.TestServer)
+}
+
+func (h *AIExtraHandler) admin(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return server.Principal{}, false
+	}
+	if h == nil || h.Core == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI service unavailable"})
+		return server.Principal{}, false
+	}
+	return principal, true
+}
+
+func (h *AIExtraHandler) record(c *gin.Context, principal server.Principal, action, target string, err error) {
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, Target: target, Outcome: outcome})
+}
+
+func (h *AIExtraHandler) DiagnoseStream(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h == nil || h.Diagnostics == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI service unavailable"})
+		return
+	}
+	var input generated.V8AIDiagnosticRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI diagnostic request"})
+		return
+	}
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	c.Status(http.StatusOK)
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	requestID := uuid.NewString()
+	ctx := core.WithRequestID(c.Request.Context(), requestID)
+	err := h.Diagnostics.DiagnoseStream(ctx, actor, aiservice.DiagnosticRequest{Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, Service: input.Service, Question: input.Question, Reasoning: input.Reasoning}, c.Writer)
+	if err != nil {
+		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "code": aiErrorCode(err), "message": aiErrorMessage(err)})
+	}
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
+func (h *AIExtraHandler) Usage(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	days, _ := strconv.Atoi(c.Query("days"))
+	report, err := h.Core.UsageReport(c.Request.Context(), days)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "usage": report})
+}
+
+func (h *AIExtraHandler) SaveBudget(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input core.Budget
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "预算参数无效"})
+		return
+	}
+	_, err := h.Core.SetBudget(c.Request.Context(), input)
+	h.record(c, principal, "ai.budget.update", strconv.FormatInt(input.MonthlyTokens, 10), err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	h.Usage(c)
+}
+
+func (h *AIExtraHandler) automation(c *gin.Context) (server.Principal, bool) {
+	principal, ok := h.admin(c)
+	if ok && h.Automation == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "AI automation unavailable"})
+		return principal, false
+	}
+	return principal, ok
+}
+
+func (h *AIExtraHandler) AutomationSettings(c *gin.Context) {
+	if _, ok := h.automation(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": h.Automation.Settings(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveAutomation(c *gin.Context) {
+	principal, ok := h.automation(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Settings aiauto.Settings `json:"settings"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "自动化设置无效"})
+		return
+	}
+	settings, err := h.Automation.SaveSettings(c.Request.Context(), input.Settings, principal.ID, principal.Username)
+	h.record(c, principal, "ai.automation.update", "automation", err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
+}
+
+func (h *AIExtraHandler) Inspect(c *gin.Context) {
+	principal, ok := h.automation(c)
+	if !ok {
+		return
+	}
+	report, err := h.Automation.RunInspection(c.Request.Context(), true)
+	h.record(c, principal, "ai.automation.inspect", report.ID, err)
+	switch {
+	case errors.Is(err, aiauto.ErrNoRunAs), errors.Is(err, aiauto.ErrBusy):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case err != nil && report.ID == "":
+		writeAIServiceError(c, err)
+	default:
+		// A failed run is still a stored report the page can show.
+		c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+	}
+}
+
+func (h *AIExtraHandler) Reports(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	items, err := h.Core.Reports(c.Request.Context(), c.Query("kind"), limit)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "reports": items})
+}
+
+func (h *AIExtraHandler) Report(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	item, err := h.Core.Report(c.Request.Context(), c.Param("reportId"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "report not found"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": item})
+}
+
+func (h *AIExtraHandler) DeleteReport(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	err := h.Core.DeleteReport(c.Request.Context(), c.Param("reportId"))
+	h.record(c, principal, "ai.report.delete", c.Param("reportId"), err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIExtraHandler) KnowledgeList(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if h == nil || h.Knowledge == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "items": []any{}})
+		return
+	}
+	if query := strings.TrimSpace(c.Query("q")); query != "" {
+		c.JSON(http.StatusOK, gin.H{"success": true, "items": h.Knowledge.Search(query, 20)})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": h.Knowledge.List(200)})
+}
+
+func (h *AIExtraHandler) KnowledgeCreate(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AIKnowledgeInput
+	if err := c.ShouldBindJSON(&input); err != nil || h.Knowledge == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "知识条目无效"})
+		return
+	}
+	item, err := h.Knowledge.Add(input.Problem, input.Solution, input.Analysis)
+	h.record(c, principal, "ai.knowledge.create", item.ID, err)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "内容为空、过长或包含敏感信息"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "item": item})
+}
+
+func (h *AIExtraHandler) KnowledgeDelete(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	if h.Knowledge == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "knowledge base unavailable"})
+		return
+	}
+	err := h.Knowledge.Delete(c.Param("knowledgeId"))
+	h.record(c, principal, "ai.knowledge.delete", c.Param("knowledgeId"), err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIExtraHandler) Tokens(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	items, err := h.Core.MCPTokens(c.Request.Context())
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tokens": items, "endpoint": mcpserver.ServerPath})
+}
+
+func (h *AIExtraHandler) CreateToken(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8MCPTokenInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "令牌参数无效"})
+		return
+	}
+	ttl := time.Duration(0)
+	if input.Days > 0 {
+		ttl = time.Duration(input.Days) * 24 * time.Hour
+	}
+	token, secret, err := h.Core.CreateMCPToken(c.Request.Context(), principal.ID, principal.Username, input.Name, input.Scope, ttl)
+	h.record(c, principal, "mcp.token.create", token.Name+" ("+token.Scope+")", err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "token": token, "secret": secret})
+}
+
+func (h *AIExtraHandler) DeleteToken(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	err := h.Core.DeleteMCPToken(c.Request.Context(), c.Param("tokenId"))
+	h.record(c, principal, "mcp.token.delete", c.Param("tokenId"), err)
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIExtraHandler) mcpClient(c *gin.Context) (server.Principal, bool) {
+	principal, ok := h.admin(c)
+	if ok && h.MCPClient == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "MCP client unavailable"})
+		return principal, false
+	}
+	return principal, ok
+}
+
+func (h *AIExtraHandler) Servers(c *gin.Context) {
+	if _, ok := h.mcpClient(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "servers": h.MCPClient.Servers(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveServer(c *gin.Context) {
+	principal, ok := h.mcpClient(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name         string            `json:"name"`
+		URL          string            `json:"url"`
+		Enabled      *bool             `json:"enabled"`
+		AllowChanges bool              `json:"allowChanges"`
+		Headers      map[string]string `json:"headers"`
+		KeepHeaders  []string          `json:"keepHeaders"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "MCP 服务器参数无效"})
+		return
+	}
+	enabled := input.Enabled == nil || *input.Enabled
+	view, err := h.MCPClient.Save(c.Request.Context(), mcpserver.External{ID: c.Param("serverId"), Name: input.Name, URL: input.URL, Enabled: enabled, AllowChanges: input.AllowChanges, Headers: input.Headers}, input.KeepHeaders)
+	h.record(c, principal, "mcp.server.save", input.Name, err)
+	if errors.Is(err, mcpserver.ErrExternalInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if errors.Is(err, mcpserver.ErrExternalNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "MCP server not found"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "server": view})
+}
+
+func (h *AIExtraHandler) DeleteServer(c *gin.Context) {
+	principal, ok := h.mcpClient(c)
+	if !ok {
+		return
+	}
+	err := h.MCPClient.Delete(c.Request.Context(), c.Param("serverId"))
+	h.record(c, principal, "mcp.server.delete", c.Param("serverId"), err)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "MCP server not found"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIExtraHandler) TestServer(c *gin.Context) {
+	if _, ok := h.mcpClient(c); !ok {
+		return
+	}
+	view, err := h.MCPClient.Test(c.Request.Context(), c.Param("serverId"))
+	if errors.Is(err, mcpserver.ErrExternalNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "MCP server not found"})
+		return
+	}
+	message := ""
+	if err != nil {
+		message = err.Error()
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "server": view, "error": message})
+}

@@ -29,6 +29,8 @@ const (
 	KindOpenAI    = "openai"
 	KindDashScope = "dashscope"
 	KindCustom    = "custom"
+	// KindAnthropic speaks Anthropic's native Messages API (see anthropic.go).
+	KindAnthropic = "anthropic"
 )
 
 // StoredProvider is the server-side provider record. The API key is stored only
@@ -150,7 +152,7 @@ func (s *ProviderStore) Save(ctx context.Context, id string, input ProviderInput
 	if kind == "" {
 		kind = KindOpenAI
 	}
-	if kind != KindOpenAI && kind != KindDashScope && kind != KindCustom {
+	if kind != KindOpenAI && kind != KindDashScope && kind != KindCustom && kind != KindAnthropic {
 		return ProviderPublic{}, ErrInvalid
 	}
 	now := time.Now().UTC()
@@ -311,6 +313,18 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 	client := s.client
 	if client == nil {
 		client = NewProviderHTTPClient(45 * time.Second)
+	}
+	if baseURL := anthropicBase(stored.Kind, stored.BaseURL); isAnthropicEndpoint(baseURL) {
+		if endpoint, err = providerEndpoint(baseURL, s.allowHTTP, s.allowPrivate); err != nil {
+			return err
+		}
+		wrapped := *client
+		inner := client.Transport
+		if inner == nil {
+			inner = http.DefaultTransport
+		}
+		wrapped.Transport = anthropicTransport{inner: inner}
+		client = &wrapped
 	}
 	body := `{"model":` + jsonString(stored.Model) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))

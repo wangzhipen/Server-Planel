@@ -27,6 +27,8 @@ const PRESETS: Array<{ name: [string, string]; url: string; model: string }> = [
   { name: ["Kimi", "Kimi"], url: "https://api.moonshot.cn/v1", model: "kimi-k2-0905-preview" },
   { name: ["硅基流动", "SiliconFlow"], url: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen3-8B" },
   { name: ["火山方舟", "Volcengine Ark"], url: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-seed-1-6-250615" },
+  { name: ["Claude（原生接口）", "Claude (native API)"], url: "https://api.anthropic.com/v1/messages", model: "claude-sonnet-5-5" },
+  { name: ["Gemini", "Gemini"], url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
 ];
 
 function hostLabel(url: string) {
@@ -104,7 +106,8 @@ export function AIModelConfigDialog({
   async function persist(): Promise<string> {
     const payload: V8AIProviderInput = {
       name: draft.name.trim() || hostLabel(draft.baseUrl.trim()) || tx("AI 接入", "AI provider"),
-      kind: String(current?.kind || current?.Kind || "openai"),
+      // Anthropic addresses use the native Messages API adapter.
+      kind: /anthropic\.com|\/messages\/?$/i.test(draft.baseUrl.trim()) ? "anthropic" : String(current?.kind || current?.Kind || "openai") === "anthropic" ? "openai" : String(current?.kind || current?.Kind || "openai"),
       baseUrl: draft.baseUrl.trim(),
       apiKey: draft.apiKey.trim(),
       model: draft.model.trim(),

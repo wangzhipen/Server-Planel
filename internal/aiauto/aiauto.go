@@ -1,0 +1,402 @@
+// Package aiauto runs the AI without a person in the loop: it analyses an
+// alert as soon as it fires and inspects the fleet on a schedule. Every run
+// is read-only (the AI engine offers no mutating tool to a headless run),
+// costs tokens against the same monthly budget as chat, and is stored as a
+// report that can also be sent to notification channels.
+package aiauto
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiops"
+)
+
+// Settings is stored as the "automation" AI setting.
+type Settings struct {
+	// Alert analysis.
+	AlertAnalysis bool     `json:"alertAnalysis"`
+	AlertMinLevel string   `json:"alertMinLevel"` // warning | critical
+	AlertSources  []string `json:"alertSources"`  // monitor | probe | security
+	CooldownMin   int      `json:"cooldownMinutes"`
+	// Scheduled inspection.
+	Inspection bool   `json:"inspection"`
+	Schedule   string `json:"schedule"` // daily | weekly
+	Hour       int    `json:"hour"`     // local hour, 0-23
+	Weekday    int    `json:"weekday"`  // 0 = Sunday, for weekly
+	// Shared.
+	ProviderID     string   `json:"providerId"`
+	Model          string   `json:"model"`
+	Channels       []string `json:"channels"`
+	NotifyAnalysis bool     `json:"notifyAnalysis"`
+	NotifyReport   bool     `json:"notifyInspection"`
+	LearnKnowledge bool     `json:"learnKnowledge"`
+	// RunAs is the administrator whose host access the runs use; it is the
+	// administrator who last saved these settings.
+	RunAs     string     `json:"runAs"`
+	RunAsName string     `json:"runAsName,omitempty"`
+	LastRunAt *time.Time `json:"lastInspectionAt,omitempty"`
+}
+
+func (s Settings) normalized() Settings {
+	if s.AlertMinLevel != "critical" {
+		s.AlertMinLevel = "warning"
+	}
+	if len(s.AlertSources) == 0 {
+		s.AlertSources = []string{"monitor", "probe", "security"}
+	}
+	if s.CooldownMin <= 0 {
+		s.CooldownMin = 30
+	}
+	if s.CooldownMin > 24*60 {
+		s.CooldownMin = 24 * 60
+	}
+	if s.Schedule != "weekly" {
+		s.Schedule = "daily"
+	}
+	if s.Hour < 0 || s.Hour > 23 {
+		s.Hour = 8
+	}
+	if s.Weekday < 0 || s.Weekday > 6 {
+		s.Weekday = 1
+	}
+	return s
+}
+
+// Alert is one alert as the automation sees it.
+type Alert struct {
+	Source string // monitor | probe | security
+	Key    string // de-duplicates repeats of the same alert
+	Level  string // warning | critical | ...
+	Title  string
+	Text   string
+	HostID string
+}
+
+type Service struct {
+	AI        *ai.Service
+	Knowledge *aiops.KnowledgeStore
+	// Notify sends a message to the given channels (all subscribed to the
+	// AI event when empty) and returns how many deliveries started.
+	Notify func(level, title, text string, channels []string) int
+	// HostName turns a host ID into a display name for report titles.
+	HostName func(string) string
+	// Location is the time zone schedules are read in.
+	Location *time.Location
+
+	mu      sync.Mutex
+	recent  map[string]time.Time
+	running int
+	busy    bool
+}
+
+const settingsKey = "automation"
+
+var (
+	ErrUnavailable = errors.New("AI automation is unavailable")
+	ErrNoRunAs     = errors.New("请先由管理员保存一次自动化设置")
+	ErrBusy        = errors.New("已有一次巡检正在进行")
+)
+
+func (s *Service) Settings(ctx context.Context) Settings {
+	var settings Settings
+	if s != nil && s.AI != nil {
+		_ = s.AI.Setting(ctx, settingsKey, &settings)
+	}
+	return settings.normalized()
+}
+
+func (s *Service) SaveSettings(ctx context.Context, settings Settings, actorID, actorName string) (Settings, error) {
+	if s == nil || s.AI == nil {
+		return Settings{}, ErrUnavailable
+	}
+	previous := s.Settings(ctx)
+	settings = settings.normalized()
+	settings.RunAs, settings.RunAsName = actorID, actorName
+	settings.LastRunAt = previous.LastRunAt
+	return settings, s.AI.SetSetting(ctx, settingsKey, settings)
+}
+
+func levelRank(level string) int {
+	switch strings.ToLower(level) {
+	case "critical", "danger", "high", "down":
+		return 2
+	case "warning", "medium", "slow":
+		return 1
+	}
+	return 0
+}
+
+// OnAlert starts an analysis in the background when the settings ask for
+// one. It never blocks or delays the alert itself.
+func (s *Service) OnAlert(alert Alert) {
+	if s == nil || s.AI == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		settings := s.Settings(ctx)
+		if !settings.AlertAnalysis || settings.RunAs == "" || !contains(settings.AlertSources, alert.Source) {
+			return
+		}
+		if levelRank(alert.Level) < levelRank(settings.AlertMinLevel) {
+			return
+		}
+		key := alert.Source + ":" + firstNonEmpty(alert.Key, alert.Title)
+		if !s.claim(key, time.Duration(settings.CooldownMin)*time.Minute) {
+			return
+		}
+		if _, err := s.Analyze(ctx, settings, alert); err != nil {
+			log.Printf("AI alert analysis failed: %v", err)
+		}
+	}()
+}
+
+// claim allows one analysis per alert key per cooldown and at most two at
+// a time, so an alert storm cannot spend the token budget in minutes.
+func (s *Service) claim(key string, cooldown time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.recent == nil {
+		s.recent = map[string]time.Time{}
+	}
+	now := time.Now()
+	for k, at := range s.recent {
+		if now.Sub(at) > 24*time.Hour {
+			delete(s.recent, k)
+		}
+	}
+	if at, ok := s.recent[key]; ok && now.Sub(at) < cooldown {
+		return false
+	}
+	if s.running >= 2 {
+		return false
+	}
+	s.recent[key] = now
+	s.running++
+	return true
+}
+
+func (s *Service) release() {
+	s.mu.Lock()
+	if s.running > 0 {
+		s.running--
+	}
+	s.mu.Unlock()
+}
+
+const analysisPrompt = `以下告警刚刚触发，请立即做一次只读的故障分析。
+
+告警来源：%s
+告警标题：%s
+告警内容：
+%s
+
+要求：
+1. 先用 knowledge_search 查有没有相似的历史案例，再用只读工具（指标、体检、日志、拨测等）收集证据；不要执行任何修改操作。
+2. 输出 Markdown，包含：**结论**（一句话）、**证据**、**可能原因**（按可能性排序）、**建议处理步骤**（需要人工确认的变更要标明）、**是否需要立即人工介入**。
+3. 最后单独输出一个 json 代码块，格式：{"summary":"一句话结论","cause":"最可能的原因","solution":"建议的处理办法"}。`
+
+const inspectionPrompt = `请对面板管理的全部主机做一次例行巡检（只读，不做任何修改）。
+
+按顺序进行：
+1. panel_overview 了解全局；对资源异常、告警中或离线的主机用 host_metrics / host_diagnose 深入查看。
+2. 如果可用：security_overview 看安全状态，probe_checks 看拨测可用率，backup_status 看备份是否按时成功，agent_versions 看是否有需要升级的 Agent，list_tasks 看最近失败的任务。
+3. 输出 Markdown 巡检报告：**总体结论**（一句话 + 健康评分 0-100）、**需要关注的问题**（表格：主机/问题/严重程度/建议）、**各模块状态**（主机资源、告警、安全、拨测、备份、Agent、任务）、**建议的下一步**。
+4. 最后单独输出一个 json 代码块：{"summary":"一句话总体结论","score":0-100}。`
+
+// Analyze runs one alert analysis and stores its report.
+func (s *Service) Analyze(ctx context.Context, settings Settings, alert Alert) (ai.Report, error) {
+	defer s.release()
+	source := map[string]string{"monitor": "监控告警", "probe": "拨测", "security": "安全中心"}[alert.Source]
+	prompt := fmt.Sprintf(analysisPrompt, firstNonEmpty(source, alert.Source), alert.Title, alert.Text)
+	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", HostID: alert.HostID, ProviderID: settings.ProviderID, Model: settings.Model, ContextType: "ai-automation.incident", Prompt: prompt})
+	report := ai.Report{Kind: "incident", Title: alert.Title, HostID: alert.HostID, Source: alert.Source, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
+	content, facts := splitFacts(result.Content)
+	report.Content = content
+	report.Summary = facts["summary"]
+	if err != nil {
+		report.Status, report.Error = "failed", err.Error()
+	} else {
+		report.Status = "success"
+	}
+	saved, saveErr := s.AI.SaveReport(ctx, report)
+	if saveErr != nil {
+		return report, saveErr
+	}
+	if err != nil {
+		return saved, err
+	}
+	if settings.LearnKnowledge && s.Knowledge != nil && facts["cause"] != "" && facts["solution"] != "" {
+		problem := alert.Title
+		if facts["summary"] != "" {
+			problem += "：" + facts["summary"]
+		}
+		_, _ = s.Knowledge.Add(problem, "（AI 告警分析，待验证）"+facts["solution"], facts["cause"])
+	}
+	if settings.NotifyAnalysis && s.Notify != nil {
+		s.Notify("info", "AI 故障分析 · "+alert.Title, briefText(saved), settings.Channels)
+	}
+	return saved, nil
+}
+
+// RunInspection runs one fleet inspection now.
+func (s *Service) RunInspection(ctx context.Context, manual bool) (ai.Report, error) {
+	if s == nil || s.AI == nil {
+		return ai.Report{}, ErrUnavailable
+	}
+	settings := s.Settings(ctx)
+	if settings.RunAs == "" {
+		return ai.Report{}, ErrNoRunAs
+	}
+	s.mu.Lock()
+	if s.busy {
+		s.mu.Unlock()
+		return ai.Report{}, ErrBusy
+	}
+	s.busy = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.busy = false
+		s.mu.Unlock()
+	}()
+	now := time.Now()
+	settings.LastRunAt = &now
+	_ = s.AI.SetSetting(ctx, settingsKey, settings)
+	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", ProviderID: settings.ProviderID, Model: settings.Model, Mode: ai.ModeStandard, ContextType: "ai-automation.inspection", Prompt: inspectionPrompt})
+	title := "AI 例行巡检"
+	if manual {
+		title = "AI 巡检（手动）"
+	}
+	report := ai.Report{Kind: "inspection", Title: title + " · " + now.In(s.location()).Format("2006-01-02 15:04"), Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
+	content, facts := splitFacts(result.Content)
+	report.Content, report.Summary = content, facts["summary"]
+	if score := facts["score"]; score != "" {
+		report.Summary = strings.TrimSpace(report.Summary + "（健康评分 " + score + "）")
+	}
+	if err != nil {
+		report.Status, report.Error = "failed", err.Error()
+	} else {
+		report.Status = "success"
+	}
+	saved, saveErr := s.AI.SaveReport(ctx, report)
+	if saveErr != nil {
+		return report, saveErr
+	}
+	if err == nil && settings.NotifyReport && s.Notify != nil {
+		s.Notify("info", saved.Title, briefText(saved), settings.Channels)
+	}
+	return saved, err
+}
+
+func (s *Service) location() *time.Location {
+	if s.Location != nil {
+		return s.Location
+	}
+	return time.Local
+}
+
+// Start checks the inspection schedule every minute.
+func (s *Service) Start(ctx context.Context) {
+	if s == nil || s.AI == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				settings := s.Settings(ctx)
+				if !settings.Inspection || settings.RunAs == "" || !due(settings, now.In(s.location())) {
+					continue
+				}
+				runCtx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+				if _, err := s.RunInspection(runCtx, false); err != nil && !errors.Is(err, ErrBusy) {
+					log.Printf("AI scheduled inspection failed: %v", err)
+				}
+				cancel()
+			}
+		}
+	}()
+}
+
+// due reports whether the scheduled slot is now and has not run yet.
+func due(settings Settings, now time.Time) bool {
+	if now.Hour() != settings.Hour || settings.Schedule == "weekly" && int(now.Weekday()) != settings.Weekday {
+		return false
+	}
+	if settings.LastRunAt == nil {
+		return true
+	}
+	last := settings.LastRunAt.In(now.Location())
+	slot := time.Date(now.Year(), now.Month(), now.Day(), settings.Hour, 0, 0, 0, now.Location())
+	return last.Before(slot)
+}
+
+var factsBlock = regexp.MustCompile("(?s)```json\\s*(\\{.*?\\})\\s*```\\s*$")
+
+// splitFacts removes the trailing json block the prompts ask for and
+// returns its fields as text.
+func splitFacts(content string) (string, map[string]string) {
+	facts := map[string]string{}
+	content = strings.TrimSpace(content)
+	match := factsBlock.FindStringSubmatchIndex(content)
+	if match == nil {
+		return content, facts
+	}
+	var raw map[string]any
+	if json.Unmarshal([]byte(content[match[2]:match[3]]), &raw) == nil {
+		for key, value := range raw {
+			switch typed := value.(type) {
+			case string:
+				facts[key] = strings.TrimSpace(typed)
+			case float64:
+				facts[key] = fmt.Sprintf("%.0f", typed)
+			}
+		}
+	}
+	return strings.TrimSpace(content[:match[0]]), facts
+}
+
+func briefText(report ai.Report) string {
+	text := report.Summary
+	if text == "" {
+		text = report.Content
+	}
+	runes := []rune(text)
+	if len(runes) > 1500 {
+		text = string(runes[:1500]) + "…"
+	}
+	return text + "\n\n完整报告：面板 → AI 助手 → 自动化"
+}
+
+func contains(items []string, value string) bool {
+	for _, item := range items {
+		if item == value {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}

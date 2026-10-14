@@ -345,6 +345,49 @@ routes:
     request: V8MCPInvokeRequest
     response: V8MCPInvokeResult
     permission: host-access
+  - name: mcp.tokens
+    method: GET
+    path: /api/v8/mcp/tokens
+    response: V8MCPTokens
+    permission: admin
+  - name: mcp.token.create
+    method: POST
+    path: /api/v8/mcp/tokens
+    request: V8MCPTokenInput
+    response: V8MCPTokenResult
+    permission: admin
+  - name: mcp.token.delete
+    method: DELETE
+    path: /api/v8/mcp/tokens/{tokenId}
+    response: V8MCPResultOK
+    permission: admin
+  - name: mcp.servers
+    method: GET
+    path: /api/v8/mcp/servers
+    response: V8MCPServers
+    permission: admin
+  - name: mcp.server.create
+    method: POST
+    path: /api/v8/mcp/servers
+    request: V8MCPServerInput
+    response: V8MCPServerResult
+    permission: admin
+  - name: mcp.server.update
+    method: PUT
+    path: /api/v8/mcp/servers/{serverId}
+    request: V8MCPServerInput
+    response: V8MCPServerResult
+    permission: admin
+  - name: mcp.server.delete
+    method: DELETE
+    path: /api/v8/mcp/servers/{serverId}
+    response: V8MCPResultOK
+    permission: admin
+  - name: mcp.server.test
+    method: POST
+    path: /api/v8/mcp/servers/{serverId}/test
+    response: V8MCPServerResult
+    permission: admin
 schema:
   V8MCPManifest:
     fields:
@@ -394,3 +437,38 @@ schema:
   V8MCPResult:
     fields:
       success: boolean
+  V8MCPTokens:
+    fields:
+      success: boolean
+      tokens: object[]
+      endpoint: string
+  V8MCPTokenInput:
+    fields:
+      name: string
+      scope: string?
+      days: integer?
+  V8MCPTokenResult:
+    fields:
+      success: boolean
+      token: object
+      secret: string
+  V8MCPResultOK:
+    fields:
+      success: boolean
+  V8MCPServers:
+    fields:
+      success: boolean
+      servers: object[]
+  V8MCPServerInput:
+    fields:
+      name: string
+      url: string
+      enabled: boolean?
+      allowChanges: boolean?
+      headers: object?
+      keepHeaders: string[]?
+  V8MCPServerResult:
+    fields:
+      success: boolean
+      server: object
+      error: string?
