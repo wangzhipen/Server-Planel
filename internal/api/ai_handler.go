@@ -506,6 +506,8 @@ func writeAIServiceError(c *gin.Context, err error) {
 		status, message = http.StatusTooManyRequests, "AI provider quota exceeded"
 	case errors.Is(err, core.ErrBudgetExceeded):
 		status, message = http.StatusTooManyRequests, aiErrorMessage(err)
+	case errors.Is(err, core.ErrHostAIOff):
+		status, message = http.StatusForbidden, aiErrorMessage(err)
 	case errors.Is(err, core.ErrProviderModel):
 		status, message = http.StatusNotFound, "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):
@@ -579,6 +581,8 @@ func aiErrorMessage(err error) string {
 		return "AI provider quota exceeded"
 	case errors.Is(err, core.ErrBudgetExceeded):
 		return "本月 AI token 预算已用完，请管理员在 AI 助手 → 用量 中调整预算"
+	case errors.Is(err, core.ErrHostAIOff):
+		return "这台主机已关闭 AI 访问，可由管理员在 AI 助手 → 自动化 · 用量 · 知识库 → 主机权限 中开启"
 	case errors.Is(err, core.ErrProviderModel):
 		return "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):
@@ -607,6 +611,8 @@ func aiErrorCode(err error) string {
 		return "AI_PROVIDER_QUOTA"
 	case errors.Is(err, core.ErrBudgetExceeded):
 		return "AI_BUDGET_EXCEEDED"
+	case errors.Is(err, core.ErrHostAIOff):
+		return "AI_HOST_DISABLED"
 	case errors.Is(err, core.ErrProviderModel):
 		return "AI_PROVIDER_MODEL"
 	case errors.Is(err, core.ErrProviderTimeout):

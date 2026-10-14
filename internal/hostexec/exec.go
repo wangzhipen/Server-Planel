@@ -56,6 +56,8 @@ type Executor struct {
 	HostKey  ssh.HostKeyCallback
 	Sessions *agentsession.Manager
 	Tunnel   *agenttunnel.Manager
+	// Files writes files on Agent hosts (see WriteFile).
+	Files FileWriter
 }
 
 // Run executes command on hostID as the host's connection identity (root or

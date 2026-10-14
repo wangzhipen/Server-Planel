@@ -21,6 +21,7 @@ type usageMeter struct {
 	prompt        int64
 	completion    int64
 	total         int64
+	cached        int64
 	reported      bool
 	requestBytes  int64
 	responseBytes int64
@@ -75,11 +76,39 @@ func (m *usageMeter) observe(usage map[string]any) {
 		return
 	}
 	m.mu.Lock()
+	m.cached += cachedTokens(usage)
 	m.prompt += prompt
 	m.completion += completion
 	m.total += total
 	m.reported = true
 	m.mu.Unlock()
+}
+
+// cachedTokens is the part of the prompt the provider served from its
+// prompt cache, under the names DeepSeek, OpenAI and Anthropic use.
+func cachedTokens(usage map[string]any) int64 {
+	if value, ok := usage["prompt_cache_hit_tokens"].(float64); ok && value > 0 {
+		return int64(value)
+	}
+	if value, ok := usage["cache_read_input_tokens"].(float64); ok && value > 0 {
+		return int64(value)
+	}
+	if details, ok := usage["prompt_tokens_details"].(map[string]any); ok {
+		if value, ok := details["cached_tokens"].(float64); ok && value > 0 {
+			return int64(value)
+		}
+	}
+	return 0
+}
+
+// Cached returns the prompt tokens served from the provider cache.
+func (m *usageMeter) Cached() int64 {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cached
 }
 
 // tokensPerByte is a deliberately rough estimate: about one token per CJK
@@ -280,6 +309,9 @@ type UsageModel struct {
 type UsageReport struct {
 	Budget      Budget       `json:"budget"`
 	MonthTokens int64        `json:"monthTokens"`
+	// MonthCachedTokens is the part of this month's prompt tokens that the
+	// provider served from its prompt cache (billed at a discount).
+	MonthCachedTokens int64 `json:"monthCachedTokens"`
 	Requests    int          `json:"requests"`
 	Failures    int          `json:"failures"`
 	Days        []UsageDay   `json:"days"`
@@ -297,6 +329,9 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	now := s.cfg.Now().UTC()
 	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
 	report := UsageReport{Budget: s.Budget(ctx), MonthTokens: s.monthTokens(ctx), Days: []UsageDay{}, Models: []UsageModel{}, Since: since}
+	if s.extensions() {
+		_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cached_tokens),0) FROM ai_usage_cache WHERE created_at >= ?`, formatTime(monthStart(now))).Scan(&report.MonthCachedTokens)
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), success, error_code FROM ai_usage_records WHERE created_at >= ?`, formatTime(since))
 	if err != nil {
 		return UsageReport{}, err
@@ -411,6 +446,9 @@ func (s *Service) recordTurnUsage(ctx context.Context, record usageRecord) error
 	record.CreatedAt = s.cfg.Now().UTC()
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	if cached := meter.Cached(); cached > 0 && s.extensions() {
+		_, _ = s.db.ExecContext(storeCtx, `INSERT INTO ai_usage_cache (created_at, cached_tokens) VALUES (?, ?)`, formatTime(record.CreatedAt), cached)
+	}
 	return s.RecordUsage(storeCtx, record)
 }
 

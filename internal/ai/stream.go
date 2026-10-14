@@ -235,6 +235,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if err := s.checkBudget(ctx); err != nil {
 		return err
 	}
+	if s.HostAIAccess(ctx, input.HostID) == HostAIOff {
+		return ErrHostAIOff
+	}
 	var meter *usageMeter
 	ctx, meter = withUsageMeter(ctx)
 	// Never allow the plaintext key to appear in returned errors or logs.
@@ -242,7 +245,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -611,6 +614,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		streamErr = writeEvent(output, streamEvent{Type: "reasoning", Reasoning: text})
 	}
+	// Tool results older than the previous round are shrunk before each new
+	// request; the model already read them and they dominate prompt size.
+	keepToolsFrom := 0
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
@@ -697,6 +703,8 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			final = streamed.String()
 			break
 		}
+		compactToolMessages(providerMessages[:keepToolsFrom], 1500)
+		keepToolsFrom = len(providerMessages)
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
 		for _, call := range calls {
 			if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
@@ -739,7 +747,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			} else {
 				toolContent = mcp.FilterSensitive(result)
 			}
-			toolContent = boundedToolResult(toolContent, 12000)
+			toolContent = boundedToolResult(toolContent, 8000)
 			lifecycle := "tool.completed"
 			if confirmation.Token != "" {
 				lifecycle = "confirmation_required"
@@ -1497,6 +1505,26 @@ func providerSafeToolContent(value any) any {
 	return value
 }
 
+// compactToolMessages shortens earlier tool results in place, keeping a
+// prefix and telling the model the full result was already shown.
+func compactToolMessages(messages []map[string]any, limit int) {
+	for _, message := range messages {
+		if message["role"] != "tool" {
+			continue
+		}
+		content, ok := message["content"].(string)
+		if !ok || len(content) <= limit {
+			continue
+		}
+		cut := limit
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		encoded, _ := json.Marshal(map[string]any{"compacted": true, "preview": content[:cut], "originalBytes": len(content), "note": "Earlier tool result, shortened to save tokens; rerun the tool if the full output is needed."})
+		message["content"] = string(encoded)
+	}
+}
+
 func boundedToolResult(value any, limit int) any {
 	if limit <= 0 {
 		limit = 12000
@@ -1518,6 +1546,17 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 	for _, tool := range tools {
 		if tool.Name != toolName {
 			continue
+		}
+		// The host access table applies before anything runs or is planned.
+		change := !tool.ReadOnly
+		if tool.local != nil {
+			change = !tool.local.ReadOnly
+			if tool.local.NeedsConfirm != nil {
+				change = tool.local.NeedsConfirm(arguments)
+			}
+		}
+		if err := s.CheckHostAccess(ctx, toolHosts(arguments, input.HostID, tool.local == nil || hostBound(tool.Parameters)), change); err != nil {
+			return nil, err, MCPConfirmation{}
 		}
 		if tool.local != nil {
 			input.UserID = userID

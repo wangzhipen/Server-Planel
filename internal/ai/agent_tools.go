@@ -32,6 +32,11 @@ type LocalTool struct {
 	RiskFor func(arguments map[string]any) string
 	// Summary renders the action for the confirmation card.
 	Summary func(arguments map[string]any) string
+	// Prepare runs before a confirmation is created. It can reject the call
+	// (the model gets the error and can correct itself), pin the state the
+	// confirmation was made against into the arguments (a file digest), and
+	// render a precise summary such as a diff.
+	Prepare func(ctx context.Context, call LocalCall) (summary string, arguments map[string]any, err error)
 	Run     func(context.Context, LocalCall) (any, error)
 }
 
@@ -224,6 +229,18 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if tool.Summary != nil {
 		summary = tool.Summary(arguments)
 	}
+	if tool.Prepare != nil {
+		prepared, preparedArguments, err := tool.Prepare(ctx, call)
+		if err != nil {
+			return nil, err, MCPConfirmation{}
+		}
+		if prepared != "" {
+			summary = prepared
+		}
+		if preparedArguments != nil {
+			arguments = preparedArguments
+		}
+	}
 	risk := tool.Risk
 	if risk == "" {
 		risk = "L2"
@@ -244,6 +261,11 @@ func (s *Service) ConfirmAction(ctx context.Context, userID, role, token string)
 	}
 	action, err := s.takeAction(ctx, strings.TrimSpace(token), userID, role)
 	if err != nil {
+		return nil, err
+	}
+	// The host may have been switched to read-only or off since the card
+	// was created.
+	if err := s.CheckHostAccess(ctx, toolHosts(action.arguments, action.hostID, true), true); err != nil {
 		return nil, err
 	}
 	value, runErr := action.tool.Run(ctx, LocalCall{UserID: userID, Role: role, HostID: action.hostID, Arguments: action.arguments})
@@ -305,7 +327,7 @@ func agentSystemPrompt() string {
 - L3 高危：删除数据、格式化、关机重启、清空防火墙、删用户、DROP 数据库等，卡片会标红并要求用户二次确认。
 host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令直接运行，其余命令一律等待确认。你提出的命令必须是完成任务所需的最小操作，优先使用结构化工具（host_service_action、market_install 等），并在 reason 里写清楚目的。
 只读排查要写成能被识别为只读的形式，才会直接执行、不打扰用户：多条查看命令用 ; 或 && 连接成一条，可以用管道、单引号、2>/dev/null、awk/sed -n 过滤；不要用 for/while 循环、$() 或反引号、写入文件的重定向、sudo，这些都会变成需要确认的 L2。只读信息不要为了"补充细节"反复申请确认。
-创建或修改文件用 file.write（path 为绝对路径，data 为内容，可为空表示空文件），不要用 echo > 文件。
+修改配置文件：先 config_read 读取，再用 config_edit 提交 old/new 精确替换（每段 old 必须原样且唯一，尽量只包含要改的几行）；需要生效时填 reload（如 nginx）。系统会备份、校验（nginx -t 等）并在失败时自动恢复，不要用 sed/echo 改配置。新建普通文件可用 config_edit 的 content 或 file.write。
 
 ## 何时停止并给出结论
 - 证据足以回答时立即给出最终结论，不要继续调用工具。

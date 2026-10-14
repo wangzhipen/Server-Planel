@@ -171,6 +171,9 @@ func (s *Service) CallServerTool(ctx context.Context, userID, role, name string,
 		if tool.NeedsConfirm != nil {
 			needsConfirm = tool.NeedsConfirm(arguments)
 		}
+		if err := s.CheckHostAccess(ctx, toolHosts(arguments, "", true), needsConfirm); err != nil {
+			return nil, err
+		}
 		if needsConfirm {
 			if !operate || !strings.EqualFold(role, "admin") {
 				return nil, ErrToolNeedsScope

@@ -88,6 +88,7 @@ type Service struct {
 	store      *ProviderStore
 	memory     *MemoryStore
 	summary    *SummaryStore
+	hostPolicy hostPolicyCache
 	mcp        MCPBridge
 	inspection *InspectionEngine
 	local      LocalToolset

@@ -140,6 +140,8 @@ export function toolLabel(name: string, tx: Tx) {
     port_mapping_test: ["测试端口映射", "Test port mapping"],
     knowledge_search: ["检索知识库", "Search knowledge base"],
     knowledge_save: ["沉淀到知识库", "Save to knowledge base"],
+    config_read: ["读取配置", "Read config"],
+    config_edit: ["修改配置", "Edit config"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
@@ -360,7 +362,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
       </button>
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
-          <pre className="whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5">{summary || tool.toolName}</pre>
+          <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5"><DiffText text={summary || tool.toolName} /></pre>
           <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作会修改主机，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes the host. It runs only after you approve, and the result is sent back to the assistant.")}</p>
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{tx("确认执行", "Approve and run")}</Button>
@@ -370,6 +372,18 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
       )}
       {open && !pending && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
     </div>
+  );
+}
+
+/** Colours diff lines ("+ " added, "- " removed, "@@" hunk headers) in a
+ * confirmation summary; other lines render as plain text. */
+function DiffText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split("\n").map((line, index) => (
+        <span key={index} className={cn("block", line.startsWith("+ ") ? "bg-success/10 text-success" : line.startsWith("- ") ? "bg-destructive/10 text-destructive" : line.startsWith("@@") ? "text-muted-foreground" : "")}>{line || "\u00a0"}</span>
+      ))}
+    </>
   );
 }
 

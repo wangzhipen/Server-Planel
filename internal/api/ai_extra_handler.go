@@ -38,6 +38,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.automation"), h.AutomationSettings)
 	group.PUT(generated.GinPath("ai.automation.update"), h.SaveAutomation)
 	group.POST(generated.GinPath("ai.automation.inspect"), h.Inspect)
+	group.GET(generated.GinPath("ai.host.policy"), h.HostPolicy)
+	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
 	group.GET(generated.GinPath("ai.report.detail"), h.Report)
 	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
@@ -417,4 +419,34 @@ func (h *AIExtraHandler) TestServer(c *gin.Context) {
 		message = err.Error()
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "server": view, "error": message})
+}
+
+// HostPolicy lists hosts whose AI access is read-only or off; every other
+// host has full access.
+func (h *AIExtraHandler) HostPolicy(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "policies": h.Core.HostPolicies(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveHostPolicy(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Policies map[string]string `json:"policies"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || len(input.Policies) > 1000 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host policy"})
+		return
+	}
+	policies, err := h.Core.SetHostPolicies(c.Request.Context(), input.Policies)
+	h.record(c, principal, "ai.host_policy.update", "host-policy", err)
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "could not save the host policy"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "policies": policies})
 }

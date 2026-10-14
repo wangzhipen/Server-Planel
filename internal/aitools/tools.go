@@ -57,6 +57,9 @@ type Deps struct {
 	Knowledge  *aiops.KnowledgeStore
 	PortMap    *portmap.Service
 	Prometheus func(context.Context) string
+	// HostAccess reports the AI access level of a host ("full", "readonly"
+	// or "off"); fleet tools leave out what an "off" host would reveal.
+	HostAccess func(context.Context, string) string
 }
 
 var (
@@ -150,6 +153,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.marketTools(admin)...)
 		tools = append(tools, d.portMapTools(admin)...)
 		tools = append(tools, d.opsTools(admin)...)
+		tools = append(tools, d.configTools(admin)...)
 		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {
@@ -202,6 +206,13 @@ func execSummary(arguments map[string]any) string {
 	return summary
 }
 
+func (d *Deps) hostAccess(ctx context.Context, hostID string) string {
+	if d.HostAccess == nil {
+		return ai.HostAIFull
+	}
+	return d.HostAccess(ctx, hostID)
+}
+
 func (d *Deps) user(call ai.LocalCall) hosts.User {
 	return hosts.User{ID: call.UserID, Role: call.Role}
 }
@@ -246,6 +257,9 @@ func (d *Deps) listHosts(ctx context.Context, call ai.LocalCall) (any, error) {
 		row := hostRow(host)
 		if status := d.agentStatus(ctx, host); status != "" {
 			row["agentStatus"] = status
+		}
+		if access := d.hostAccess(ctx, host.ID); access != ai.HostAIFull {
+			row["aiAccess"] = access
 		}
 		rows = append(rows, row)
 	}
@@ -295,6 +309,13 @@ func (d *Deps) overview(ctx context.Context, call ai.LocalCall) (any, error) {
 		rows[index] = hostRow(host)
 		if status := d.agentStatus(ctx, host); status != "" {
 			rows[index]["agentStatus"] = status
+		}
+		if access := d.hostAccess(ctx, host.ID); access != ai.HostAIFull {
+			rows[index]["aiAccess"] = access
+			if access == ai.HostAIOff {
+				rows[index]["note"] = "AI access to this host is turned off; do not query it"
+				continue
+			}
 		}
 		if d.Monitor == nil || !host.Enabled {
 			continue

@@ -23,6 +23,8 @@ var extensionTables = []string{
 	`CREATE INDEX IF NOT EXISTS ai_reports_created ON ai_reports (created_at)`,
 	`CREATE TABLE IF NOT EXISTS ai_mcp_tokens (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, user_id TEXT NOT NULL, data TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS ai_mcp_servers (id TEXT PRIMARY KEY, data TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS ai_usage_cache (created_at TEXT NOT NULL, cached_tokens BIGINT NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS ai_usage_cache_created ON ai_usage_cache (created_at)`,
 }
 
 // EnsureExtensionSchema creates the extension tables. The panel calls it

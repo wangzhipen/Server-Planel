@@ -202,7 +202,9 @@ func anthropicRequest(payload map[string]any) map[string]any {
 	}
 	out["messages"] = messages
 	if len(system) > 0 {
-		out["system"] = strings.Join(system, "\n\n")
+		// A cache breakpoint on the system prompt (and on the tool list below)
+		// lets every later round of a tool loop reuse the long fixed prefix.
+		out["system"] = []any{map[string]any{"type": "text", "text": strings.Join(system, "\n\n"), "cache_control": map[string]any{"type": "ephemeral"}}}
 	}
 	if tools, ok := payload["tools"].([]any); ok && len(tools) > 0 {
 		converted := make([]any, 0, len(tools))
@@ -215,6 +217,7 @@ func anthropicRequest(payload map[string]any) map[string]any {
 			}
 			converted = append(converted, map[string]any{"name": fn["name"], "description": fn["description"], "input_schema": schema})
 		}
+		converted[len(converted)-1].(map[string]any)["cache_control"] = map[string]any{"type": "ephemeral"}
 		out["tools"] = converted
 		out["tool_choice"] = map[string]any{"type": "auto"}
 	}
@@ -297,7 +300,7 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 		return map[string]any{"choices": []any{choice}}
 	}
 	toolIndex := map[float64]int{}
-	var inputTokens, outputTokens float64
+	var inputTokens, outputTokens, cachedTokens float64
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -315,6 +318,7 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 			inputTokens, _ = usage["input_tokens"].(float64)
 			if cached, ok := usage["cache_read_input_tokens"].(float64); ok {
 				inputTokens += cached
+				cachedTokens = cached
 			}
 		case "content_block_start":
 			block, _ := event["content_block"].(map[string]any)
@@ -344,7 +348,7 @@ func translateAnthropicStream(source io.Reader, target io.Writer) error {
 				err = emit(chunk(map[string]any{}, finish))
 			}
 		case "message_stop":
-			if err = emit(map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": inputTokens, "completion_tokens": outputTokens, "total_tokens": inputTokens + outputTokens}}); err == nil {
+			if err = emit(map[string]any{"choices": []any{}, "usage": map[string]any{"prompt_tokens": inputTokens, "completion_tokens": outputTokens, "total_tokens": inputTokens + outputTokens, "prompt_cache_hit_tokens": cachedTokens}}); err == nil {
 				_, err = io.WriteString(target, "data: [DONE]\n\n")
 			}
 		case "error":

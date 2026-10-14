@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, FileText, Gauge, Loader2, Play, Plus, RefreshCw, Save, Search, Trash2 } from "lucide-react";
+import { BookOpen, Bot, FileText, Gauge, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { providerID, providerModel, v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +36,7 @@ type Settings = {
 
 type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number };
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
-type Usage = { budget: { monthlyTokens: number; warnPercent: number }; monthTokens: number; requests: number; failures: number; days: UsageDay[]; models: Array<{ providerId: string; model: string; requests: number; tokens: number }> };
+type Usage = { budget: { monthlyTokens: number; warnPercent: number }; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: Array<{ providerId: string; model: string; requests: number; tokens: number }> };
 type Knowledge = { id: string; problem: string; solution: string; analysis: string; createdAt: string; score?: number };
 type Channel = { id: string; name: string; type: string; enabled: boolean };
 
@@ -275,7 +275,7 @@ function UsageTab() {
   return (
     <div className="space-y-5">
       <section className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-2xl font-semibold">{formatTokens(data.monthTokens)}</p></div>
+        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-2xl font-semibold">{formatTokens(data.monthTokens)}</p>{data.monthCachedTokens ? <p className="mt-1 text-xs text-muted-foreground">{tx("其中缓存命中 {n}", "{n} served from cache", { n: formatTokens(data.monthCachedTokens) })}</p> : null}</div>
         <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-2xl font-semibold">{data.requests}</p></div>
         <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("失败", "Failed")}</p><p className="mt-1 text-2xl font-semibold">{data.failures}</p></div>
       </section>
@@ -385,6 +385,70 @@ function KnowledgeTab() {
   );
 }
 
+type HostRow = { id: string; name?: string; address?: string; connectionMode?: string };
+const accessLevels: Array<{ value: string; zh: string; en: string; hint: [string, string] }> = [
+  { value: "full", zh: "可修改", en: "Full", hint: ["可以查看；修改需要你确认", "Reads; changes need your approval"] },
+  { value: "readonly", zh: "只读", en: "Read-only", hint: ["只能查看，任何修改都会被拒绝", "Reads only; every change is refused"] },
+  { value: "off", zh: "关闭", en: "Off", hint: ["AI 完全不能访问这台主机", "The AI cannot reach this host at all"] },
+];
+
+/** Per-host AI access: full (changes with approval), read-only, or off. */
+function HostAccessTab() {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [hosts, setHosts] = useState<HostRow[] | null>(null);
+  const [policies, setPolicies] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState("");
+  useEffect(() => {
+    Promise.all([v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), v8Api.call<{ policies: Record<string, string> }>("GET", "/api/v8/ai/host-policy")])
+      .then(([hostList, policy]) => {
+        setHosts(hostList.hosts || []);
+        setPolicies(policy.policies || {});
+      })
+      .catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+  }, [t, toast, tx]);
+  async function change(hostId: string, value: string) {
+    const next = { ...policies, [hostId]: value };
+    if (value === "full") delete next[hostId];
+    setSaving(hostId);
+    try {
+      const response = await v8Api.call<{ policies: Record<string, string> }>("PUT", "/api/v8/ai/host-policy", { policies: next });
+      setPolicies(response.policies || {});
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setSaving("");
+    }
+  }
+  if (!hosts) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">{tx("按主机限制 AI：生产机建议设为「只读」或「关闭」。限制对 AI 助手、诊断、自动化和外部 MCP 客户端同样生效。", "Limit the AI per host; production hosts are best read-only or off. The limit applies to the assistant, diagnostics, automation and external MCP clients.")}</p>
+      {!hosts.length && <p className="text-sm text-muted-foreground">{tx("还没有主机", "No hosts yet")}</p>}
+      <div className="divide-y rounded-xl border">
+        {hosts.map((host) => {
+          const current = policies[host.id] || "full";
+          return (
+            <div key={host.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{host.name || host.address || host.id}</p>
+                <p className="truncate text-xs text-muted-foreground">{host.address}{host.connectionMode ? ` · ${host.connectionMode}` : ""}</p>
+              </div>
+              <div role="radiogroup" aria-label={tx("AI 权限", "AI access")} className="inline-flex rounded-lg border bg-muted/40 p-0.5">
+                {accessLevels.map((level) => (
+                  <button key={level.value} type="button" role="radio" aria-checked={current === level.value} disabled={saving === host.id} title={tx(level.hint[0], level.hint[1])} onClick={() => current !== level.value && void change(host.id, level.value)} className={cn("h-7 rounded-md px-2.5 text-xs transition-colors", current === level.value ? (level.value === "off" ? "bg-destructive text-destructive-foreground" : level.value === "readonly" ? "bg-warning/90 text-background" : "bg-card text-foreground shadow-elev1") : "text-muted-foreground hover:text-foreground")}>
+                    {tx(level.zh, level.en)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** Administrator view of AI automation, reports, token usage and the knowledge base. */
 export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; onOpenChange: (open: boolean) => void; providers: Array<Record<string, unknown>> }) {
   const { tx } = useI18n();
@@ -403,11 +467,13 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
               <TabsTrigger value="reports"><FileText className="h-3.5 w-3.5" />{tx("报告", "Reports")}</TabsTrigger>
               <TabsTrigger value="usage"><Gauge className="h-3.5 w-3.5" />{tx("用量与预算", "Usage")}</TabsTrigger>
               <TabsTrigger value="knowledge"><BookOpen className="h-3.5 w-3.5" />{tx("知识库", "Knowledge")}</TabsTrigger>
+              <TabsTrigger value="hosts"><ShieldCheck className="h-3.5 w-3.5" />{tx("主机权限", "Host access")}</TabsTrigger>
             </TabsList>
             <TabsContent value="automation"><AutomationTab providers={providers} /></TabsContent>
             <TabsContent value="reports"><ReportsTab /></TabsContent>
             <TabsContent value="usage"><UsageTab /></TabsContent>
             <TabsContent value="knowledge"><KnowledgeTab /></TabsContent>
+            <TabsContent value="hosts"><HostAccessTab /></TabsContent>
           </Tabs>
         )}
       </DialogContent>

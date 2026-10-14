@@ -181,6 +181,17 @@ routes:
     request: V8AIAutomationInput
     response: V8AIAutomation
     permission: admin
+  - name: ai.host.policy
+    method: GET
+    path: /api/v8/ai/host-policy
+    response: V8AIHostPolicy
+    permission: admin
+  - name: ai.host.policy.update
+    method: PUT
+    path: /api/v8/ai/host-policy
+    request: V8AIHostPolicyInput
+    response: V8AIHostPolicy
+    permission: admin
   - name: ai.automation.inspect
     method: POST
     path: /api/v8/ai/automation/inspection
@@ -349,6 +360,13 @@ schema:
     fields:
       success: boolean
       settings: object
+  V8AIHostPolicy:
+    fields:
+      success: boolean
+      policies: object
+  V8AIHostPolicyInput:
+    fields:
+      policies: object
   V8AIAutomationInput:
     fields:
       settings: object

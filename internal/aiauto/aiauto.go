@@ -158,6 +158,10 @@ func (s *Service) OnAlert(alert Alert) {
 		if levelRank(alert.Level) < levelRank(settings.AlertMinLevel) {
 			return
 		}
+		// A host the AI may not access is not analysed either.
+		if alert.HostID != "" && s.AI.HostAIAccess(ctx, alert.HostID) == ai.HostAIOff {
+			return
+		}
 		key := alert.Source + ":" + firstNonEmpty(alert.Key, alert.Title)
 		if !s.claim(key, time.Duration(settings.CooldownMin)*time.Minute) {
 			return

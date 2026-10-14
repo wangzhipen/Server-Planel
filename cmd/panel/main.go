@@ -581,7 +581,7 @@ func main() {
 	}})
 	aiMemory := ai.NewPostgresMemoryStore(database)
 	aiService.SetMemoryStore(aiMemory)
-	hostExecutor := &hostexec.Executor{Hosts: hostResolver, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel}
+	hostExecutor := &hostexec.Executor{Hosts: hostResolver, Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Sessions: agentSessions, Tunnel: agentTunnel, Files: agentArtifactFiles}
 	// Security Center: drives Lynis, ClamAV and fail2ban on hosts through the
 	// same execution channel, as a system identity.
 	var securityService *security.Service
@@ -667,6 +667,7 @@ func main() {
 		return fmt.Sprintf("mode=%s state=%s ready=%v", status.Mode, status.State, status.Ready)
 	}}
 	aiTools.Security, aiTools.Probe, aiTools.Knowledge = securityService, probeService, aiKnowledge
+	aiTools.HostAccess = aiService.HostAIAccess
 	if err := ai.EnsureExtensionSchema(context.Background(), database); err == nil {
 		aiService.SetExtensionsReady(true)
 	} else {
