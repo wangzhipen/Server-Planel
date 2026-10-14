@@ -15,11 +15,23 @@ const (
 	Cancelled   Status = "cancelled"
 )
 
+// Task is returned to the browser as-is, so every field carries the
+// camelCase name the transfers page reads.
 type Task struct {
-	ID, UserID, SourceType, SourceHostID, SourcePath, DestinationType, DestinationHostID, DestinationPath, Checksum string
-	Size, Transferred                                                                                               int64
-	Status                                                                                                          Status
-	CreatedAt, UpdatedAt                                                                                            time.Time
+	ID                string    `json:"id"`
+	UserID            string    `json:"userId"`
+	SourceType        string    `json:"sourceType"`
+	SourceHostID      string    `json:"sourceHostId"`
+	SourcePath        string    `json:"sourcePath"`
+	DestinationType   string    `json:"destinationType"`
+	DestinationHostID string    `json:"destinationHostId"`
+	DestinationPath   string    `json:"destinationPath"`
+	Checksum          string    `json:"checksum"`
+	Size              int64     `json:"size"`
+	Transferred       int64     `json:"transferred"`
+	Status            Status    `json:"status"`
+	CreatedAt         time.Time `json:"createdAt"`
+	UpdatedAt         time.Time `json:"updatedAt"`
 }
 
 func (t Task) Terminal() bool {

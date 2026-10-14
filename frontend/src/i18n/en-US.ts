@@ -1745,14 +1745,14 @@ export const enUS: TranslationTree = {
     transferTask: "Transfer task",
     createTransfer: "Create transfer task",
     transferAccessDescription:
-      "Source and destination hosts are checked by the backend HostAccessResolver; the page never executes file operations directly.",
+      "Copy files between two Agent hosts through the panel; the hosts don't need to reach each other. Resumable, and the content is verified when done.",
     sourceHost: "Source host",
     destinationHost: "Destination host",
     sourcePath: "Source path",
     destinationPath: "Destination path",
     createTask: "Create task",
     transferListDescription:
-      "Select a task to inspect details and run controlled lifecycle operations.",
+      "After creating a task, click Start; you can pause, resume or cancel it.",
     noMatchingTransfers: "No transfers match the current filter",
     task: "Task",
     sourceToDestination: "Source → destination",
@@ -1763,7 +1763,7 @@ export const enUS: TranslationTree = {
     transferDetails: "Transfer details",
     selectTask: "Select a task",
     selectTaskHint:
-      "Select a task on the left to view the live backend details.",
+      "Click a task in the list to see its progress and history.",
     taskNotFound: "The task does not exist or is not accessible.",
     cancelTransferDescription:
       "Cancellation preserves the transferred offset; resume it later from the task list.",
