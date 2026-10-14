@@ -87,6 +87,8 @@ func (s *Service) Block(ctx context.Context, target string) (BlockReport, error)
 		report.Findings = append(report.Findings, "境外节点可以打开，境内节点都无法打开：疑似被拦截（IP 封锁或 TLS/SNI 阻断）")
 	case !domesticOK && counted && !overseasOK:
 		report.Findings = append(report.Findings, "境内外节点都无法打开：网站本身可能故障，或服务器拒绝了检测")
+	case !domesticOK && !counted && report.PublicNodes:
+		report.Findings = append(report.Findings, "境内节点无法打开网站；境外公共节点这次没有结果，暂时无法对比判断是否被拦截")
 	case !domesticOK && !counted:
 		report.Findings = append(report.Findings, "境内节点无法打开网站；开启公共节点可与境外访问对比，判断是否被拦截")
 	case domesticOK && !polluted:

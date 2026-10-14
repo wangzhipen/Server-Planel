@@ -286,7 +286,9 @@ func fetchPage(ctx context.Context, spec Spec) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	request.Header.Set("User-Agent", "Mozilla/5.0 (compatible; ServerPanel-Probe/1.0)")
+	// Some sites serve a bare page to unknown clients; ask like a browser.
+	request.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 ServerPanel-Probe/1.0")
+	request.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
 	response, err := client.Do(request)
 	if err != nil {
 		return "", "", fmt.Errorf("%s", friendlyNetError(err))
@@ -311,12 +313,16 @@ type IPInfo struct {
 	Org      string `json:"org,omitempty"`
 	AS       string `json:"as,omitempty"`
 	Reserved bool   `json:"reserved,omitempty"`
+	Cloud    bool   `json:"cloud,omitempty"` // a borrowed range used inside cloud networks
 }
 
 // Location is a one-line place for the IP.
 func (info IPInfo) Location() string {
 	if info.Reserved {
 		return "内网 / 保留地址"
+	}
+	if info.Cloud {
+		return "云厂商内部网络"
 	}
 	parts := []string{}
 	for _, part := range []string{info.Country, info.Region, info.City} {
@@ -347,6 +353,26 @@ type geoEntry struct {
 	at   time.Time
 }
 
+// cloudInternal are ranges registered to others (11/8, 30/8: the US DoD)
+// that large clouds route internally; on a trace they are the provider's
+// own network, not a hop abroad.
+func cloudInternal(ip net.IP) bool {
+	v4 := ip.To4()
+	return v4 != nil && (v4[0] == 11 || v4[0] == 30)
+}
+
+// cleanPlace tidies ip-api's Chinese names ("台湾", "臺灣省 or 台灣省").
+func cleanPlace(country, region, city string) (string, string, string) {
+	if before, _, found := strings.Cut(region, " or "); found {
+		region = before
+	}
+	switch country {
+	case "台湾", "香港", "澳门":
+		country = "中国" + country
+	}
+	return country, region, city
+}
+
 func reserved(ip net.IP) bool {
 	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || inCGNAT(ip)
 }
@@ -363,6 +389,10 @@ func LookupIPs(ctx context.Context, addresses []string) map[string]IPInfo {
 		}
 		if reserved(ip) {
 			found[address] = IPInfo{IP: address, Reserved: true}
+			continue
+		}
+		if cloudInternal(ip) {
+			found[address] = IPInfo{IP: address, Cloud: true}
 			continue
 		}
 		if entry, ok := geo.cache[address]; ok && time.Since(entry.at) < 24*time.Hour {
@@ -398,7 +428,8 @@ func LookupIPs(ctx context.Context, addresses []string) map[string]IPInfo {
 			if row.Status != "success" {
 				continue
 			}
-			info := IPInfo{IP: row.Query, Country: row.Country, Region: row.RegionName, City: row.City, ISP: row.ISP, Org: row.Org, AS: row.AS}
+			country, region, city := cleanPlace(row.Country, row.RegionName, row.City)
+			info := IPInfo{IP: row.Query, Country: country, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS}
 			geo.cache[row.Query] = geoEntry{info: info, at: time.Now()}
 			found[row.Query] = info
 		}

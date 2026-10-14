@@ -131,10 +131,14 @@ func (g *Globalping) Measure(ctx context.Context, kind, target string, group pub
 	case response.StatusCode >= 400:
 		var problem struct {
 			Error struct {
-				Message string `json:"message"`
+				Message string            `json:"message"`
+				Params  map[string]string `json:"params"`
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(data, &problem)
+		for _, reason := range problem.Error.Params {
+			problem.Error.Message += " " + reason
+		}
 		if strings.Contains(strings.ToLower(problem.Error.Message), "no suitable probes") {
 			return nil, errors.New("该地区暂时没有可用的公共节点")
 		}
@@ -228,9 +232,12 @@ func measurementFor(spec Spec) (string, string, map[string]any, error) {
 		if parsed.Scheme == "https" {
 			protocol = "HTTPS"
 		}
-		request := map[string]any{"method": spec.Method, "path": parsed.EscapedPath(), "query": parsed.RawQuery}
+		request := map[string]any{"method": spec.Method, "path": parsed.EscapedPath()}
 		if request["path"] == "" {
 			request["path"] = "/"
+		}
+		if parsed.RawQuery != "" {
+			request["query"] = parsed.RawQuery // the API refuses an empty query
 		}
 		headers := map[string]string{}
 		for _, line := range spec.Headers {
