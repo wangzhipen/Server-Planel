@@ -82,7 +82,7 @@ func TestReadOnlyAllowsModelStyleDiagnostics(t *testing.T) {
 		`awk '/^VmSwap:/{if($2>20000)print $2" kB"}' /proc/1/status`,
 		`df -h && df -i 2>&1 | head`, `systemctl status nginx || journalctl -u nginx -n 50 --no-pager`,
 		`sed -n '1,50p' /var/log/messages`, `du -sh /var/log/* 2>/dev/null | sort -rh | head -20`,
-		`ls -la /root &>/dev/null`, `awk -F: '{print $1}' /etc/group`,
+		`ls -la /root &>/dev/null`, `awk -F: '{print $1}' /etc/group`, `virsh list --all 2>/dev/null; virsh dominfo vm1`,
 	} {
 		if !ReadOnly(command) {
 			t.Errorf("expected read-only: %q", command)
@@ -94,7 +94,7 @@ func TestReadOnlyAllowsModelStyleDiagnostics(t *testing.T) {
 		`cat <<EOF`, `diff <(ls) <(ls /)`, `ls |& tee x`, `awk '{print > "/tmp/x"}' /etc/hosts`,
 		`awk '{print | "sh"}' /etc/hosts`, `awk 'BEGIN{while(("id"|getline l)>0)print l}'`, `sed -i 's/a/b/' /etc/hosts`,
 		`sed -n '1w /tmp/x' /etc/hosts`, `sed 's/a/b/e' /etc/hosts`, `for f in /proc/*/status; do cat $f; done`,
-		`ls;; ls`, `ls 'unterminated`, `x=1 ls`, `ls \`,
+		`ls;; ls`, `virsh destroy vm1`, `virsh dumpxml vm1`, `ls 'unterminated`, `x=1 ls`, `ls \`,
 	} {
 		if ReadOnly(command) {
 			t.Errorf("expected confirmation for: %q", command)

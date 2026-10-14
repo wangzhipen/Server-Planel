@@ -57,7 +57,7 @@ export interface ToolCall {
   host?: string;
   result?: unknown;
   /** Set after the user confirmed or rejected a pending action. */
-  resolution?: "confirmed" | "rejected" | "failed";
+  resolution?: "confirmed" | "rejected" | "failed" | "expired";
 }
 
 interface ChatItem {
@@ -203,7 +203,9 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
         /* a malformed tool row is skipped rather than shown as raw JSON */
       }
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
-      items.push({ key: nextKey(), role: "note", content: content.slice(autoNotePrefix.length).split("\n", 1)[0] });
+      const note = content.slice(autoNotePrefix.length).split("\n", 1)[0];
+      resolveFromNote(items, note);
+      items.push({ key: nextKey(), role: "note", content: note });
     } else if (role === "user") {
       items.push({ key: nextKey(), role: "user", content });
     } else if (role === "assistant") {
@@ -225,7 +227,28 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       if (rest || !tools.length) items.push({ key: nextKey(), role: "assistant", content: tools.length ? rest : content, model });
     }
   }
+  // A card whose token ran out can no longer be approved.
+  const now = Date.now();
+  for (const item of items) {
+    const tool = item.tool;
+    if (!tool || tool.status !== "confirmation_required" || tool.resolution) continue;
+    const expires = Date.parse(String(record(tool.result).expiresAt || ""));
+    if (Number.isFinite(expires) && expires < now) item.tool = { ...tool, resolution: "expired" };
+  }
   return items;
+}
+
+/** A follow-up note ("已执行：…" / "执行失败：…") settles the pending card it
+ * reports on, so a reloaded conversation does not offer it again. */
+function resolveFromNote(items: ChatItem[], note: string) {
+  const failed = /^(执行失败|Failed)/.test(note);
+  const detail = note.replace(/^[^：:]*[：:]\s*/, "");
+  const open = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution);
+  const target = [...open].reverse().find((item) => {
+    const summary = String(record(item.tool?.result).summary || "").split("\n", 1)[0];
+    return summary && detail.startsWith(summary.slice(0, 60));
+  }) || open[open.length - 1];
+  if (target?.tool) target.tool = { ...target.tool, resolution: failed ? "failed" : "confirmed" };
 }
 
 /** The model-facing history: only finished user/assistant turns, bounded. */
@@ -331,7 +354,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
-          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
+          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
           {!pending && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </button>

@@ -40,4 +40,22 @@ describe("historyForModel", () => {
     ]);
     expect(history).toEqual([{ role: "user", content: "q" }, { role: "assistant", content: "part one\n\npart two" }]);
   });
+
+  it("settles a confirmed card from its follow-up note and expires stale ones", () => {
+    const pending = (summary: string, expiresAt: string) => JSON.stringify({ toolName: "host_exec", status: "confirmation_required", offset: 0, result: { summary, expiresAt, confirmationToken: "t" } });
+    const future = new Date(Date.now() + 60_000).toISOString();
+    const items = transcriptFromMessages([
+      { role: "user", content: "q" },
+      { role: "tool", content: pending("执行命令：ps aux", future) },
+      { role: "assistant", content: "a" },
+      { role: "user", content: "[操作结果] 已执行：执行命令：ps aux" + String.fromCharCode(10) + "output" },
+      { role: "tool", content: pending("执行命令：free -m", "2020-01-01T00:00:00Z") },
+      { role: "assistant", content: "b" },
+      { role: "user", content: "q" },
+      { role: "assistant", content: "c" },
+    ]);
+    const tools = items.filter((item) => item.tool).map((item) => item.tool?.resolution);
+    expect(tools).toEqual(["confirmed", "expired"]);
+    expect(items.filter((item) => item.role === "user")).toHaveLength(2);
+  });
 });

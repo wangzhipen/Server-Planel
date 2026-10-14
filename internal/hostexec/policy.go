@@ -23,7 +23,7 @@ var readOnlyPrograms = map[string]bool{
 	"dirname": true, "env": false, "printenv": false, "crontab": true, "getent": true, "ulimit": true, "sysctl": true,
 	"lsmod": true, "modinfo": true, "dmidecode": true, "lspci": true, "lsusb": true, "sensors": true, "smartctl": true,
 	"swapon": true, "awk": true, "sed": true, "find": true, "tree": true, "echo": true, "printf": true, "true": true,
-	"test": true, "nl": true, "fold": true, "rev": true, "base64": false, "xargs": false, "kubectl": true,
+	"test": true, "nl": true, "fold": true, "rev": true, "base64": false, "xargs": false, "kubectl": true, "virsh": true,
 }
 
 // sensitiveFragments mark reads that would copy secrets into an AI provider
@@ -197,6 +197,13 @@ func readOnlyArgs(program string, args []string) bool {
 				sub = args[1]
 			}
 			return sub == "ls" || sub == "list" || sub == "inspect" || sub == "df" || sub == "ps" || sub == "info"
+		}
+		return false
+	case "virsh":
+		// dumpxml can carry graphics passwords; only state and sizing reads.
+		switch firstArg(args) {
+		case "list", "dominfo", "domstate", "domstats", "nodeinfo", "dommemstat", "vcpuinfo", "domblklist", "domiflist", "version", "net-list", "pool-list", "vol-list":
+			return true
 		}
 		return false
 	case "kubectl":
