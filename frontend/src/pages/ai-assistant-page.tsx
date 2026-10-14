@@ -149,6 +149,7 @@ export function toolLabel(name: string, tx: Tx) {
     host_job_stop: ["停止后台任务", "Stop job"],
     runbook_list: ["查看预案", "Runbooks"],
     runbook_save: ["保存预案", "Save runbook"],
+    recent_changes: ["最近变更", "Recent changes"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
