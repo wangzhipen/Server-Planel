@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -115,6 +116,10 @@ func (s *Service) StartScan(ctx context.Context, hostID, tool, scope, by string)
 			scope = "quick"
 		}
 		body = clamavJobBody(scope == "full")
+	case "vuln":
+		body, scope = vulnJobBody, ""
+	case "patch":
+		body, scope = patchJobBody, ""
 	default:
 		return Job{}, ErrInvalid
 	}
@@ -127,24 +132,18 @@ func (s *Service) StartScan(ctx context.Context, hostID, tool, scope, by string)
 			return Job{}, ErrBusy
 		}
 	}
-	status, err := s.ToolStatus(ctx, hostID, true)
-	if err != nil {
-		return Job{}, err
-	}
-	if (tool == "lynis" && !status.Lynis) || (tool == "clamav" && !status.ClamAV) {
-		return Job{}, ErrToolAbsent
+	if tool == "lynis" || tool == "clamav" {
+		status, err := s.ToolStatus(ctx, hostID, true)
+		if err != nil {
+			return Job{}, err
+		}
+		if (tool == "lynis" && !status.Lynis) || (tool == "clamav" && !status.ClamAV) {
+			return Job{}, ErrToolAbsent
+		}
 	}
 	job := Job{ID: "sec-" + newID(), HostID: hostID, Tool: tool, Scope: scope, Status: "running", StartedBy: by, StartedAt: s.now()}
-	script, err := startJobScript(job.ID, body)
-	if err != nil {
+	if err := s.startJob(ctx, hostID, job.ID, body); err != nil {
 		return Job{}, err
-	}
-	output, _, err := s.run(ctx, hostID, script, 40*time.Second)
-	if err != nil {
-		return Job{}, err
-	}
-	if !strings.Contains(output, "__STARTED__") {
-		return Job{}, fmt.Errorf("the scan did not start: %s", clip(output, 200))
 	}
 	return job, s.Store.InsertJob(ctx, job)
 }
@@ -244,7 +243,30 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 			status, message = "failed", "ClamAV: "+scan.Error
 		}
 		_ = s.Store.FinishJob(ctx, job.ID, status, map[string]int{"detections": len(scan.Detections)}, message, now)
+	case "vuln":
+		report, ok := parseVulnReport(result.Output)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the check produced no result: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "vuln", report, now)
+		s.recordAll(ctx, vulnEvents(job.HostID, report), "vuln|"+job.HostID+"|")
+		_ = s.Store.FinishJob(ctx, job.ID, "done", vulnSummary(report), "", now)
+	case "patch":
+		if result.ExitCode != 0 {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "安装安全更新失败（退出码 "+strconv.Itoa(result.ExitCode)+"）："+clip(lastLines(result.Output, 6), 600), now)
+			return
+		}
+		_ = s.Store.FinishJob(ctx, job.ID, "done", nil, clip(lastLines(result.Output, 4), 600), now)
 	}
+}
+
+func lastLines(text string, n int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // recordAll records events; with a prefix it also resolves earlier open
@@ -274,7 +296,7 @@ func (s *Service) Jobs(ctx context.Context, hostID string, limit int) ([]Job, er
 func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.Store.Job(ctx, id) }
 
 func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
-	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" {
+	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" {
 		return nil, time.Time{}, ErrInvalid
 	}
 	return s.Store.Report(ctx, hostID, tool)

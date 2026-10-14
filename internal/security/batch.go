@@ -54,6 +54,8 @@ var BatchActions = map[string]string{
 	"firewall":         "防火墙与端口暴露检查",
 	"policy-firewall":  "下发防火墙策略",
 	"fw-rollback":      "恢复防火墙到上次变更前",
+	"vuln":             "漏洞与安全更新检查",
+	"patch":            "安装安全更新（完成后复测）",
 }
 
 func init() {
@@ -322,6 +324,31 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		return firewallSummary(report), nil
 	case "fw-rollback":
 		return s.RollbackFirewall(ctx, hostID)
+	case "vuln":
+		job, err := s.StartScan(ctx, hostID, "vuln", "", by)
+		if err != nil {
+			return "", err
+		}
+		return s.waitJob(ctx, job, time.Hour)
+	case "patch":
+		job, err := s.StartScan(ctx, hostID, "patch", "", by)
+		if err != nil {
+			return "", err
+		}
+		output, err := s.waitJob(ctx, job, 2*time.Hour)
+		if err != nil {
+			return "", err
+		}
+		// Re-test so the result reflects what is still missing.
+		check, err := s.StartScan(ctx, hostID, "vuln", "", by)
+		if err != nil {
+			return "", fmt.Errorf("updates installed (%s), but the re-test could not start: %w", output, err)
+		}
+		retest, err := s.waitJob(ctx, check, time.Hour)
+		if err != nil {
+			return "", fmt.Errorf("updates installed (%s), but the re-test failed: %w", output, err)
+		}
+		return "已安装安全更新 · 复测：" + retest, nil
 	case "ssh":
 		report, err := s.CollectSSH(ctx, hostID)
 		if err != nil {
@@ -429,6 +456,10 @@ func jobSummaryText(job Job) string {
 		return fmt.Sprintf("加固指数 %d，警告 %d，建议 %d", summary["hardeningIndex"], summary["warnings"], summary["suggestions"])
 	case job.Tool == "clamav":
 		return fmt.Sprintf("发现 %d 个恶意文件", summary["detections"])
+	case job.Tool == "vuln":
+		return fmt.Sprintf("安全公告 %d 条 · 安全更新 %d 个 · 可用更新 %d 个 · 其他风险 %d 项", summary["advisories"], summary["securityUpdates"], summary["updates"], summary["findings"])
+	case job.Tool == "patch":
+		return "完成"
 	case strings.HasPrefix(job.Tool, "install-") && job.Scope != "":
 		return map[string]string{"upgrade": "升级完成", "repair": "修复完成", "uninstall": "卸载完成"}[job.Scope]
 	case strings.HasPrefix(job.Tool, "install-"):

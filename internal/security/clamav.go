@@ -83,7 +83,7 @@ func clamavEvents(hostID string, result ClamAVResult) []Event {
 			Fingerprint: "clamav|" + hostID + "|" + item.Path,
 			Title:       "发现恶意文件：" + item.Signature,
 			Detail:      "ClamAV 在 " + item.Path + " 检测到 " + item.Signature + "。建议先隔离该文件，再排查它是怎么出现的（上传目录、计划任务、弱口令账号等）。",
-			Evidence: map[string]string{"tool": "ClamAV", "path": item.Path, "signature": item.Signature, "sha256": item.SHA256,
+			Evidence: map[string]string{"tool": "ClamAV", "method": "signature", "path": item.Path, "signature": item.Signature, "sha256": item.SHA256,
 				"size": strconv.FormatInt(item.Size, 10), "modified": item.Modified.Format(time.RFC3339)},
 		})
 	}

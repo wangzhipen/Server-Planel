@@ -369,7 +369,7 @@ func firewallEvents(hostID string, report FirewallReport) []Event {
 		}
 		events = append(events, Event{Category: CategoryExposure, Rule: finding.Key, Severity: finding.Severity, HostID: hostID,
 			Fingerprint: "fw|" + hostID + "|" + finding.Key, Title: finding.Title, Detail: finding.Advice + " " + firewallNote,
-			Evidence: map[string]string{"tool": "ss + " + report.Backend, "backend": report.Backend}})
+			Evidence: map[string]string{"tool": "ss + " + report.Backend, "method": MethodConfig, "backend": report.Backend}})
 	}
 	return events
 }

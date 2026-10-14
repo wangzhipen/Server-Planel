@@ -135,7 +135,7 @@ func fail2banEvents(hostID string, status Fail2banStatus) []Event {
 				Fingerprint: "fail2ban|" + hostID + "|" + jail.Name + "|" + ip,
 				Title:       "暴力破解来源已被封禁",
 				Detail:      fmt.Sprintf("fail2ban 的 %s 规则因多次登录失败封禁了 %s。如果这是你自己的地址，可以解封并加入白名单。", jail.Name, ip),
-				Evidence:    map[string]string{"tool": "fail2ban", "jail": jail.Name},
+				Evidence:    map[string]string{"tool": "fail2ban", "method": "log", "jail": jail.Name},
 			})
 		}
 	}

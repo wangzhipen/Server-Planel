@@ -93,7 +93,7 @@ func startJobScript(job, body string) (string, error) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("D=" + workDir + "\nJ=" + job + "\n" + body))
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
 mkdir -p "$D" && chmod 700 "$D" || exit 1
-find "$D" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null
+find "$D" -maxdepth 1 -type f -mtime +7 ! -name "fw*" -delete 2>/dev/null
 printf '%%s' '%s' | base64 -d > "$D/$J.sh"
 nohup setsid sh -c 'echo $$ > "$0/$1.pid"; sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
 echo __STARTED__`, workDir, job, encoded)), nil

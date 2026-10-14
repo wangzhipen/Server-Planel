@@ -110,7 +110,7 @@ func lynisEvents(hostID string, report LynisReport) []Event {
 			Fingerprint: "lynis|" + hostID + "|" + item.Test,
 			Title:       "加固检查警告：" + item.Text,
 			Detail:      detail,
-			Evidence:    map[string]string{"tool": "Lynis", "test": item.Test, "reference": "https://cisofy.com/lynis/controls/" + item.Test + "/"},
+			Evidence:    map[string]string{"tool": "Lynis", "method": MethodConfig, "test": item.Test, "reference": "https://cisofy.com/lynis/controls/" + item.Test + "/"},
 		})
 	}
 	return events

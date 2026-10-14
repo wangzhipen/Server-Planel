@@ -130,7 +130,7 @@ func sshEvents(hostID string, report SSHReport) []Event {
 	for _, finding := range report.Findings {
 		events = append(events, Event{Category: CategoryBaseline, Rule: "ssh." + finding.Setting, Severity: finding.Severity, HostID: hostID,
 			Fingerprint: "ssh|" + hostID + "|" + finding.Setting, Title: "SSH：" + finding.Title,
-			Detail: fmt.Sprintf("当前 %s = %s。%s", finding.Setting, finding.Value, finding.Advice), Evidence: map[string]string{"tool": "sshd -T", "setting": finding.Setting, "value": finding.Value}})
+			Detail: fmt.Sprintf("当前 %s = %s。%s", finding.Setting, finding.Value, finding.Advice), Evidence: map[string]string{"tool": "sshd -T", "method": MethodConfig, "setting": finding.Setting, "value": finding.Value}})
 	}
 	for _, failure := range report.Failures {
 		if failure.Count < 20 {
@@ -143,7 +143,7 @@ func sshEvents(hostID string, report SSHReport) []Event {
 		events = append(events, Event{Category: CategoryLogin, Rule: "ssh.failed_logins", Severity: severity, HostID: hostID, SourceIP: failure.IP, Count: 1,
 			Fingerprint: "sshfail|" + hostID + "|" + failure.IP, Title: "SSH 登录失败次数异常",
 			Detail:   fmt.Sprintf("%s 在过去 24 小时内 SSH 登录失败 %d 次。建议开启 fail2ban 防爆破，或在主机防火墙中限制 SSH 来源。", failure.IP, failure.Count),
-			Evidence: map[string]string{"tool": "sshd 日志", "failures24h": strconv.Itoa(failure.Count)}})
+			Evidence: map[string]string{"tool": "sshd 日志", "method": "log", "failures24h": strconv.Itoa(failure.Count)}})
 	}
 	return events
 }

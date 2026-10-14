@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 import { PolicyPanel } from "@/pages/security-policy";
+import { useMethodLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -245,7 +246,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel:
 
 function useEvidenceLabel() {
   const { tx } = useI18n();
-  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action") } as Record<string, string>)[key] || key;
+  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall") } as Record<string, string>)[key] || key;
 }
 
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
@@ -256,6 +257,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
   const { tx, t } = useI18n();
   const labels = useLabels();
   const evidenceLabel = useEvidenceLabel();
+  const methodLabel = useMethodLabel();
   const { toast } = useToast();
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
@@ -339,7 +341,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
           <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
           <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
           {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
-          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : value}</Field>)}
+          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method"}>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : value}</Field>)}
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>

@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { TaskProgress, impactOf } from "@/pages/security-fleet";
 import { SSHCard } from "@/pages/security-policy";
 import { FirewallCard } from "@/pages/security-firewall";
+import { VulnCard } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -96,6 +97,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     if (!await confirm(impactOf("fw-rollback", tx), { title: tx("恢复防火墙规则", "Restore firewall rules"), confirmLabel: tx("恢复", "Restore"), destructive: true })) return;
     await batch("fw-rollback");
   };
+  const patch = async () => {
+    if (!await confirm(impactOf("patch", tx), { title: tx("安装安全更新", "Install security updates"), confirmLabel: tx("安装", "Install"), destructive: true })) return;
+    await batch("patch");
+  };
   const scan = async (tool: string, scope = "") => {
     await batch(tool === "clamav" ? `clamav-${scope || "quick"}` : tool);
   };
@@ -118,6 +123,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
         <FirewallCard hostId={hostId} tick={tick} onCheck={() => void batch("firewall")} onRollback={() => void rollbackFirewall()} />
       </div>
+      <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>
