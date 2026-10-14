@@ -59,6 +59,13 @@ func (s Settings) normalized() Settings {
 	if s.CooldownMin > 24*60 {
 		s.CooldownMin = 24 * 60
 	}
+	if s.Channels == nil {
+		s.Channels = []string{}
+	}
+	if s.RunAs == "" && s.Hour == 0 && !s.Inspection {
+		// Never saved yet: suggest a morning slot.
+		s.Hour = 8
+	}
 	if s.Schedule != "weekly" {
 		s.Schedule = "daily"
 	}

@@ -168,7 +168,7 @@ function AutomationTab({ providers }: { providers: Array<Record<string, unknown>
         <div className="flex flex-wrap gap-3 text-sm">
           {channels.length === 0 ? <span className="text-xs text-muted-foreground">{tx("还没有通知渠道，可在 系统设置 → 通知 中添加。", "No channels yet; add one under Settings → Notifications.")}</span> : channels.map((channel) => (
             <label key={channel.id} className={cn("flex items-center gap-1.5", !channel.enabled && "opacity-50")}>
-              <input type="checkbox" checked={settings.channels.includes(channel.id)} onChange={(event) => patch({ channels: event.target.checked ? [...settings.channels, channel.id] : settings.channels.filter((item) => item !== channel.id) })} />
+              <input type="checkbox" checked={(settings.channels || []).includes(channel.id)} onChange={(event) => patch({ channels: event.target.checked ? [...(settings.channels || []), channel.id] : (settings.channels || []).filter((item) => item !== channel.id) })} />
               {channel.name || channel.type}
             </label>
           ))}
