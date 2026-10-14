@@ -31,6 +31,17 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.whitelist"), handler.Whitelist)
 	group.POST(generated.GinPath("security.whitelistAdd"), handler.AddWhitelist)
 	group.DELETE(generated.GinPath("security.whitelistDelete"), handler.DeleteWhitelist)
+	group.GET(generated.GinPath("security.tools"), handler.Tools)
+	group.POST(generated.GinPath("security.scan"), handler.Scan)
+	group.GET(generated.GinPath("security.report"), handler.Report)
+	group.POST(generated.GinPath("security.fail2banSetup"), handler.Fail2banSetup)
+	group.POST(generated.GinPath("security.fail2banRefresh"), handler.Fail2banRefresh)
+	group.POST(generated.GinPath("security.fail2banBan"), handler.Fail2banBan)
+	group.GET(generated.GinPath("security.jobs"), handler.Jobs)
+	group.GET(generated.GinPath("security.job"), handler.Job)
+	group.POST(generated.GinPath("security.fileAction"), handler.FileAction)
+	group.GET(generated.GinPath("security.settings"), handler.Settings)
+	group.PUT(generated.GinPath("security.settingsSave"), handler.SaveSettings)
 }
 
 func (h *SecurityHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -60,6 +71,12 @@ func writeSecurityError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrToolAbsent):
+		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, security.ErrNoRunner):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
 	default:
 		writeServiceError(c, err)
 	}

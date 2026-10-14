@@ -1,0 +1,194 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+
+	"github.com/dapenginfo/server-panel-v4/internal/security"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+// Host-side Security Center routes: tool status, scans, reports, fail2ban
+// and file quarantine.
+
+func operatorName(principal server.Principal) string {
+	if principal.Username != "" {
+		return principal.Username
+	}
+	return principal.ID
+}
+
+func (h *SecurityHandler) Tools(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	tools, err := h.service.ToolStatus(c.Request.Context(), c.Param("hostId"), c.Query("fresh") == "1")
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tools": tools})
+}
+
+func (h *SecurityHandler) Scan(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Tool  string `json:"tool"`
+		Scope string `json:"scope"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	job, err := h.service.StartScan(c.Request.Context(), c.Param("hostId"), input.Tool, input.Scope, operatorName(principal))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.scan."+job.Tool, job.HostID, job.ID, "scan started "+job.Scope)
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "job": job})
+}
+
+func (h *SecurityHandler) Report(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	report, created, err := h.service.Report(c.Request.Context(), c.Param("hostId"), c.Param("tool"))
+	if errors.Is(err, security.ErrNotFound) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "report": nil})
+		return
+	}
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": report, "createdAt": created})
+}
+
+func (h *SecurityHandler) Fail2banSetup(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	if err := h.service.SetupFail2ban(c.Request.Context(), c.Param("hostId")); err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.fail2ban.setup", c.Param("hostId"), "sshd", "fail2ban protection applied")
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SecurityHandler) Fail2banRefresh(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	status, err := h.service.RefreshBans(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": status})
+}
+
+func (h *SecurityHandler) Fail2banBan(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Jail string `json:"jail"`
+		IP   string `json:"ip"`
+		Ban  bool   `json:"ban"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	if err := h.service.SetBan(c.Request.Context(), c.Param("hostId"), input.Jail, input.IP, input.Ban); err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	action := "security.fail2ban.unban"
+	if input.Ban {
+		action = "security.fail2ban.ban"
+	}
+	h.record(c, principal, action, c.Param("hostId"), input.IP, input.Jail)
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SecurityHandler) Jobs(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	jobs, err := h.service.Jobs(c.Request.Context(), c.Query("hostId"), limit)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "jobs": jobs})
+}
+
+func (h *SecurityHandler) Job(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	job, err := h.service.Job(c.Request.Context(), c.Param("jobId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "job": job})
+}
+
+func (h *SecurityHandler) FileAction(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Action string `json:"action"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	event, err := h.service.FileAction(c.Request.Context(), c.Param("eventId"), input.Action, operatorName(principal))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.file."+input.Action, event.HostID, event.Evidence["path"], event.Title)
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *SecurityHandler) Settings(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": h.service.Settings(c.Request.Context())})
+}
+
+func (h *SecurityHandler) SaveSettings(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input security.Settings
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	settings, err := h.service.SaveSettings(c.Request.Context(), input)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.settings.update", "", "settings", "security settings updated")
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
+}

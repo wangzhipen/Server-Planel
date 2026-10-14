@@ -1,0 +1,138 @@
+package security
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The Security Center does not ship its own detection rules. It drives
+// established open-source tools on each host — Lynis (hardening audit),
+// ClamAV (malware scan) and fail2ban (brute-force banning) — and turns their
+// results into events and one-click actions.
+
+// Runner runs one panel-authored script on a host and returns its combined
+// output. Only validated values are ever substituted into these scripts.
+type Runner func(ctx context.Context, hostID, script string, timeout time.Duration) (output string, exitCode int, err error)
+
+// HostRef is what the scheduler needs to know about a host.
+type HostRef struct {
+	ID, Name, OS string
+	Enabled      bool
+}
+
+const workDir = "/var/lib/server-panel/security"
+const quarantineDir = "/var/lib/server-panel/quarantine"
+
+// asRoot runs a script as root: directly for root, through sudo -n for a
+// non-root SSH account. The payload is base64 so no quoting reaches the shell.
+func asRoot(script string) string {
+	return `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; printf '%s' '` + base64.StdEncoding.EncodeToString([]byte(script)) + `' | base64 -d | $S sh`
+}
+
+func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
+
+var jobIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{7,63}$`)
+
+// ToolStatus reports which tools a host has.
+type ToolStatus struct {
+	Lynis          bool   `json:"lynis"`
+	LynisVersion   string `json:"lynisVersion,omitempty"`
+	ClamAV         bool   `json:"clamav"`
+	ClamAVVersion  string `json:"clamavVersion,omitempty"`
+	Fail2ban       bool   `json:"fail2ban"`
+	Fail2banActive bool   `json:"fail2banActive"`
+	Fail2banPanel  bool   `json:"fail2banPanel"` // the panel's jail settings are installed
+	CheckedAt      string `json:"checkedAt"`
+	Error          string `json:"error,omitempty"`
+}
+
+const toolStatusScript = `
+if command -v lynis >/dev/null 2>&1; then printf 'lynis\t1\t%s\n' "$(lynis show version 2>/dev/null | head -n1)"; else printf 'lynis\t0\t\n'; fi
+if command -v clamscan >/dev/null 2>&1; then printf 'clamav\t1\t%s\n' "$(clamscan --version 2>/dev/null | head -n1)"; else printf 'clamav\t0\t\n'; fi
+if command -v fail2ban-client >/dev/null 2>&1; then
+  a=0; fail2ban-client ping >/dev/null 2>&1 && a=1
+  p=0; [ -f /etc/fail2ban/jail.d/server-panel.local ] && p=1
+  printf 'fail2ban\t1\t%s\t%s\n' "$a" "$p"
+else printf 'fail2ban\t0\t0\t0\n'; fi
+`
+
+func parseToolStatus(output string) ToolStatus {
+	var status ToolStatus
+	for _, line := range strings.Split(output, "\n") {
+		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
+		if len(fields) < 3 {
+			continue
+		}
+		switch fields[0] {
+		case "lynis":
+			status.Lynis, status.LynisVersion = fields[1] == "1", strings.TrimSpace(fields[2])
+		case "clamav":
+			status.ClamAV, status.ClamAVVersion = fields[1] == "1", strings.TrimSpace(fields[2])
+		case "fail2ban":
+			status.Fail2ban = fields[1] == "1"
+			status.Fail2banActive = fields[2] == "1"
+			status.Fail2banPanel = len(fields) > 3 && fields[3] == "1"
+		}
+	}
+	return status
+}
+
+// startJobScript stores body on the host and runs it detached, so a long
+// scan survives the panel's command timeout. Output lands in <job>.out and
+// the exit code in <job>.done.
+func startJobScript(job, body string) (string, error) {
+	if !jobIDPattern.MatchString(job) {
+		return "", ErrInvalid
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte("D=" + workDir + "\nJ=" + job + "\n" + body))
+	return asRoot(fmt.Sprintf(`D=%s; J=%s
+mkdir -p "$D" && chmod 700 "$D" || exit 1
+find "$D" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null
+printf '%%s' '%s' | base64 -d > "$D/$J.sh"
+nohup setsid sh -c 'sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
+echo __STARTED__`, workDir, job, encoded)), nil
+}
+
+func pollJobScript(job string) (string, error) {
+	if !jobIDPattern.MatchString(job) {
+		return "", ErrInvalid
+	}
+	return asRoot(fmt.Sprintf(`D=%s; J=%s
+if [ -f "$D/$J.done" ]; then echo "__DONE__ $(cat "$D/$J.done")"; tail -c 400000 "$D/$J.out"
+elif [ -f "$D/$J.sh" ]; then echo __RUNNING__
+else echo __UNKNOWN__; fi`, workDir, job)), nil
+}
+
+// jobResult is a parsed poll answer.
+type jobResult struct {
+	Done     bool
+	Unknown  bool
+	ExitCode int
+	Output   string
+}
+
+func parsePoll(output string) jobResult {
+	output = strings.ReplaceAll(output, "\r\n", "\n")
+	switch {
+	case strings.HasPrefix(strings.TrimSpace(output), "__RUNNING__"):
+		return jobResult{}
+	case strings.HasPrefix(strings.TrimSpace(output), "__UNKNOWN__"):
+		return jobResult{Unknown: true}
+	}
+	index := strings.Index(output, "__DONE__ ")
+	if index < 0 {
+		return jobResult{Unknown: true}
+	}
+	rest := output[index+len("__DONE__ "):]
+	line, body, _ := strings.Cut(rest, "\n")
+	code, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		code = -1
+	}
+	return jobResult{Done: true, ExitCode: code, Output: body}
+}

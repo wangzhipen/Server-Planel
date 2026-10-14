@@ -11,6 +11,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
+import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -87,7 +88,7 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "whitelist">("events");
+  const [tab, setTab] = useState<"events" | "hosts" | "whitelist" | "settings">("events");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
   const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
@@ -104,11 +105,14 @@ export function SecurityCenterPage() {
       </div>
       <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} />
       <div className="flex gap-1 border-b" role="tablist">
-        {([["events", tx("安全事件", "Events")], ["whitelist", tx("白名单", "Whitelist")]] as const).map(([key, label]) => (
+        {([["events", tx("安全事件", "Events")], ["hosts", tx("主机防护", "Host protection")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
         ))}
       </div>
-      {tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} /> : <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />}
+      {tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : tab === "hosts" ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} onChanged={refresh} />
+        : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
+        : <SecuritySettingsPanel />}
     </div>
   );
 }
@@ -223,6 +227,11 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLabel:
   );
 }
 
+function useEvidenceLabel() {
+  const { tx } = useI18n();
+  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action") } as Record<string, string>)[key] || key;
+}
+
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
   return <div className="grid grid-cols-[6.5rem_1fr] gap-2 py-1.5 text-sm"><span className="text-muted-foreground">{label}</span><span className={cn("min-w-0 break-all", mono && "font-mono text-xs")}>{children}</span></div>;
 }
@@ -230,6 +239,7 @@ function Field({ label, children, mono }: { label: string; children: React.React
 function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: SecurityEvent | null; hostLabel: (id: string) => string; onClose: () => void; onChanged: (event: SecurityEvent | null) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
+  const evidenceLabel = useEvidenceLabel();
   const { toast } = useToast();
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
@@ -261,6 +271,37 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
     }
   };
   const evidence = Object.entries(event.evidence || {});
+  const fileAction = async (action: string) => {
+    const messages: Record<string, string> = {
+      quarantine: tx("把文件移到隔离区（仅 root 可访问、权限清零），之后可以恢复。确定隔离吗？", "Move the file into the root-only quarantine (it can be restored). Continue?"),
+      restore: tx("把文件放回原位置。只有确认是误报时才这样做。确定恢复吗？", "Put the file back. Only do this for a false positive. Continue?"),
+      purge: tx("永久删除隔离区里的这个文件，无法恢复。确定删除吗？", "Permanently delete the quarantined file. This cannot be undone. Continue?"),
+    };
+    if (!window.confirm(messages[action])) return;
+    setBusy("file:" + action);
+    try {
+      const record = requireOk(await v8Api.securityFileAction(event.id, { action }));
+      toast(tx("已完成", "Done"), "");
+      onChanged(record.event as SecurityEvent);
+    } catch (error) {
+      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  };
+  const ban = async (doBan: boolean) => {
+    if (doBan && !window.confirm(tx("通过 fail2ban 封禁 {ip} 访问这台主机的 SSH 吗？", "Ban {ip} from this host's SSH through fail2ban?", { ip: event.sourceIp }))) return;
+    setBusy(doBan ? "ban" : "unban");
+    try {
+      requireOk(await v8Api.setSecurityBan(event.hostId, { jail: event.evidence?.jail || "sshd", ip: event.sourceIp, ban: doBan }));
+      toast(doBan ? tx("已封禁", "Banned") : tx("已解封", "Unbanned"), event.sourceIp);
+      onChanged(null);
+    } catch (error) {
+      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  };
   return (
     <Drawer open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DrawerContent className="w-[min(34rem,calc(100%-1rem))] space-y-5" aria-describedby={undefined}>
@@ -282,7 +323,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
           <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
           <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
           {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
-          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={key} mono>{value}</Field>)}
+          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : value}</Field>)}
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>
@@ -292,6 +333,21 @@ function EventDrawer({ event, hostLabel, onClose, onChanged }: { event: Security
               <Button variant="outline" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{tx("忽略", "Ignore")}</Button>
             </div>
           </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{tx("重新打开", "Reopen")}</Button>}
+          {event.rule === "clamav.detection" ? <div className="rounded-xl border p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("文件处置", "File action")}</p>
+            <div className="flex flex-wrap gap-2">
+              {event.evidence?.quarantine === "quarantine" ? <>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("restore")}>{tx("从隔离区恢复", "Restore")}</Button>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("purge")}>{tx("永久删除", "Delete permanently")}</Button>
+              </> : event.evidence?.quarantine === "purge" ? <span className="text-xs text-muted-foreground">{tx("文件已永久删除。", "The file was deleted.")}</span> : <Button size="sm" disabled={!!busy} onClick={() => void fileAction("quarantine")}>{tx("一键隔离文件", "Quarantine the file")}</Button>}
+            </div>
+          </div> : null}
+          {event.hostId && event.sourceIp ? <div className="rounded-xl border p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("来源 IP 处置（fail2ban）", "Source IP (fail2ban)")}</p>
+            <div className="flex flex-wrap gap-2">
+              {event.rule === "fail2ban.banned" ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(false)}>{tx("解封此 IP", "Unban this IP")}</Button> : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(true)}>{tx("在这台主机封禁此 IP", "Ban this IP on the host")}</Button>}
+            </div>
+          </div> : null}
           <div className="rounded-xl border p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("加入白名单（以后不再上报）", "Whitelist (stop reporting)")}</p>
             <div className="flex flex-wrap gap-2">

@@ -38,6 +38,9 @@ func NewStore(ctx context.Context, db *sql.DB) (*Store, error) {
 			return nil, err
 		}
 	}
+	if err := ensureJobSchema(ctx, db); err != nil {
+		return nil, err
+	}
 	return &Store{DB: db}, nil
 }
 

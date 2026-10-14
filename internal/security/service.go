@@ -20,11 +20,16 @@ type Service struct {
 	Store  *Store
 	Notify Notifier
 	Now    func() time.Time
+	// Runner and Hosts connect the engine to managed hosts; without them
+	// the Security Center still records panel events.
+	Runner Runner
+	Hosts  func(context.Context) []HostRef
 
 	mu        sync.Mutex
 	whitelist []WhitelistEntry
 	loaded    bool
 	failures  map[string][]time.Time // recent panel login failures per IP
+	engine    *engineState
 }
 
 func NewService(store *Store, notify Notifier) *Service {

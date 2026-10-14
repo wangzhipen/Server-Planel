@@ -202,6 +202,7 @@ var Categories = []Category{
 	{"devops", "DevOps 与协作", "DevOps"},
 	{"storage", "存储", "Storage"},
 	{"network", "网络服务", "Network services"},
+	{"security", "安全防护", "Security"},
 	{"tools", "系统工具", "System tools"},
 }
 

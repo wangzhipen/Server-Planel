@@ -1,0 +1,466 @@
+package security
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+)
+
+var (
+	ErrNoRunner   = errors.New("host command execution is unavailable")
+	ErrBusy       = errors.New("a scan of this kind is already running on the host")
+	ErrToolAbsent = errors.New("the tool is not installed on this host; install it from the software market first")
+	ErrProtected  = errors.New("this address is whitelisted and will not be banned")
+)
+
+// Settings control automatic protection.
+type Settings struct {
+	AutoScan    bool             `json:"autoScan"`    // daily Lynis and ClamAV runs
+	ScanHour    int              `json:"scanHour"`    // local hour for daily runs
+	ClamAVScope string           `json:"clamavScope"` // quick | full
+	WatchBans   bool             `json:"watchBans"`   // poll fail2ban every 5 minutes
+	Fail2ban    Fail2banSettings `json:"fail2ban"`
+}
+
+func DefaultSettings() Settings {
+	return Settings{AutoScan: true, ScanHour: 3, ClamAVScope: "quick", WatchBans: true, Fail2ban: Fail2banSettings{}.normalized()}
+}
+
+func (s Settings) normalized() Settings {
+	if s.ScanHour < 0 || s.ScanHour > 23 {
+		s.ScanHour = 3
+	}
+	if s.ClamAVScope != "full" {
+		s.ClamAVScope = "quick"
+	}
+	s.Fail2ban = s.Fail2ban.normalized()
+	return s
+}
+
+const settingsKey = "settings"
+
+func (s *Service) Settings(ctx context.Context) Settings {
+	settings := DefaultSettings()
+	if err := s.Store.Setting(ctx, settingsKey, &settings); err != nil && !errors.Is(err, ErrNotFound) {
+		log.Printf("security: load settings: %v", err)
+	}
+	return settings.normalized()
+}
+
+func (s *Service) SaveSettings(ctx context.Context, settings Settings) (Settings, error) {
+	settings = settings.normalized()
+	return settings, s.Store.SaveSetting(ctx, settingsKey, settings)
+}
+
+// Engine state lives on the Service so one value is wired everywhere.
+type engineState struct {
+	mu        sync.Mutex
+	tools     map[string]ToolStatus
+	lastBans  time.Time
+	lastDaily map[string]string // host -> date of last automatic run
+}
+
+func (s *Service) state() *engineState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.engine == nil {
+		s.engine = &engineState{tools: map[string]ToolStatus{}, lastDaily: map[string]string{}}
+	}
+	return s.engine
+}
+
+func (s *Service) run(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
+	if s.Runner == nil {
+		return "", -1, ErrNoRunner
+	}
+	return s.Runner(ctx, hostID, script, timeout)
+}
+
+// ToolStatus checks which tools a host has (cached for a minute unless fresh).
+func (s *Service) ToolStatus(ctx context.Context, hostID string, fresh bool) (ToolStatus, error) {
+	state := s.state()
+	state.mu.Lock()
+	cached, ok := state.tools[hostID]
+	state.mu.Unlock()
+	if ok && !fresh && cached.Error == "" {
+		if at, err := time.Parse(time.RFC3339, cached.CheckedAt); err == nil && s.now().Sub(at) < time.Minute {
+			return cached, nil
+		}
+	}
+	output, _, err := s.run(ctx, hostID, asRoot(toolStatusScript), 40*time.Second)
+	status := parseToolStatus(output)
+	status.CheckedAt = s.now().Format(time.RFC3339)
+	if err != nil {
+		status.Error = err.Error()
+	}
+	state.mu.Lock()
+	state.tools[hostID] = status
+	state.mu.Unlock()
+	return status, err
+}
+
+// StartScan launches a Lynis audit or a ClamAV scan in the background.
+func (s *Service) StartScan(ctx context.Context, hostID, tool, scope, by string) (Job, error) {
+	var body string
+	switch tool {
+	case "lynis":
+		body, scope = lynisJobBody, ""
+	case "clamav":
+		if scope != "full" {
+			scope = "quick"
+		}
+		body = clamavJobBody(scope == "full")
+	default:
+		return Job{}, ErrInvalid
+	}
+	running, err := s.Store.Jobs(ctx, hostID, true, 20)
+	if err != nil {
+		return Job{}, err
+	}
+	for _, job := range running {
+		if job.Tool == tool {
+			return Job{}, ErrBusy
+		}
+	}
+	status, err := s.ToolStatus(ctx, hostID, true)
+	if err != nil {
+		return Job{}, err
+	}
+	if (tool == "lynis" && !status.Lynis) || (tool == "clamav" && !status.ClamAV) {
+		return Job{}, ErrToolAbsent
+	}
+	job := Job{ID: "sec-" + newID(), HostID: hostID, Tool: tool, Scope: scope, Status: "running", StartedBy: by, StartedAt: s.now()}
+	script, err := startJobScript(job.ID, body)
+	if err != nil {
+		return Job{}, err
+	}
+	output, _, err := s.run(ctx, hostID, script, 40*time.Second)
+	if err != nil {
+		return Job{}, err
+	}
+	if !strings.Contains(output, "__STARTED__") {
+		return Job{}, fmt.Errorf("the scan did not start: %s", clip(output, 200))
+	}
+	return job, s.Store.InsertJob(ctx, job)
+}
+
+const jobMaxRuntime = 4 * time.Hour
+
+// PollJobs collects finished scans and turns their results into events.
+func (s *Service) PollJobs(ctx context.Context) {
+	jobs, err := s.Store.Jobs(ctx, "", true, 50)
+	if err != nil {
+		log.Printf("security: list running jobs: %v", err)
+		return
+	}
+	for _, job := range jobs {
+		s.pollJob(ctx, job)
+	}
+}
+
+func (s *Service) pollJob(ctx context.Context, job Job) {
+	now := s.now()
+	script, err := pollJobScript(job.ID)
+	if err != nil {
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, err.Error(), now)
+		return
+	}
+	output, _, err := s.run(ctx, job.HostID, script, 60*time.Second)
+	if err != nil {
+		if now.Sub(job.StartedAt) > jobMaxRuntime {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the host could not be reached to collect the result", now)
+		}
+		return
+	}
+	result := parsePoll(output)
+	switch {
+	case result.Unknown:
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan was lost on the host (restarted or cleaned up)", now)
+		return
+	case !result.Done:
+		if now.Sub(job.StartedAt) > jobMaxRuntime {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan took longer than 4 hours", now)
+		}
+		return
+	}
+	if strings.Contains(result.Output, "__MISSING__") {
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, ErrToolAbsent.Error(), now)
+		return
+	}
+	switch job.Tool {
+	case "lynis":
+		report, ok := parseLynisReport(result.Output)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "Lynis produced no report: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "lynis", report, now)
+		s.recordAll(ctx, lynisEvents(job.HostID, report), "lynis|"+job.HostID+"|")
+		_ = s.Store.FinishJob(ctx, job.ID, "done", map[string]int{"hardeningIndex": report.HardeningIndex, "warnings": len(report.Warnings), "suggestions": len(report.Suggestions)}, "", now)
+	case "clamav":
+		scan, ok := parseClamAV(result.Output, job.Scope)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "ClamAV produced no result: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "clamav", scan, now)
+		s.recordAll(ctx, clamavEvents(job.HostID, scan), "")
+		status, message := "done", ""
+		if scan.Error != "" {
+			status, message = "failed", "ClamAV: "+scan.Error
+		}
+		_ = s.Store.FinishJob(ctx, job.ID, status, map[string]int{"detections": len(scan.Detections)}, message, now)
+	}
+}
+
+// recordAll records events; with a prefix it also resolves earlier open
+// events under that prefix which this run no longer reports.
+func (s *Service) recordAll(ctx context.Context, events []Event, prefix string) {
+	still := map[string]bool{}
+	for _, event := range events {
+		still[event.Fingerprint] = true
+		if _, _, err := s.Record(ctx, event); err != nil {
+			log.Printf("security: record %s: %v", event.Rule, err)
+		}
+	}
+	if prefix != "" {
+		if _, err := s.Store.ResolveMissing(ctx, prefix, still, s.now()); err != nil {
+			log.Printf("security: resolve %s: %v", prefix, err)
+		}
+	}
+}
+
+func (s *Service) Jobs(ctx context.Context, hostID string, limit int) ([]Job, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	return s.Store.Jobs(ctx, hostID, false, limit)
+}
+
+func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.Store.Job(ctx, id) }
+
+func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
+	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" {
+		return nil, time.Time{}, ErrInvalid
+	}
+	return s.Store.Report(ctx, hostID, tool)
+}
+
+// RefreshBans reads fail2ban's jails and records the currently banned IPs.
+func (s *Service) RefreshBans(ctx context.Context, hostID string) (Fail2banStatus, error) {
+	output, _, err := s.run(ctx, hostID, asRoot(fail2banStatusScript), 60*time.Second)
+	if err != nil {
+		return Fail2banStatus{}, err
+	}
+	status := parseFail2banStatus(output)
+	if !status.Installed {
+		return status, nil
+	}
+	_ = s.Store.SaveReport(ctx, hostID, "fail2ban", status, s.now())
+	if status.Running {
+		s.recordAll(ctx, fail2banEvents(hostID, status), "fail2ban|"+hostID+"|")
+	}
+	return status, nil
+}
+
+// whitelistIPs returns the IP entries covering a host.
+func (s *Service) whitelistIPs(ctx context.Context, hostID string) []string {
+	ips := []string{}
+	for _, entry := range s.loadWhitelist(ctx) {
+		if entry.Kind == WhitelistIP && (entry.HostID == "" || entry.HostID == hostID) {
+			ips = append(ips, entry.Value)
+		}
+	}
+	return ips
+}
+
+// SetupFail2ban installs the panel's sshd jail with the whitelist as ignoreip.
+func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
+	script, err := fail2banSetupScript(s.Settings(ctx).Fail2ban, s.whitelistIPs(ctx, hostID))
+	if err != nil {
+		return err
+	}
+	output, _, err := s.run(ctx, hostID, script, 90*time.Second)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(output, "__MISSING__") {
+		return ErrToolAbsent
+	}
+	if !strings.Contains(output, "__OK__") {
+		return fmt.Errorf("fail2ban rejected the configuration, the previous one was restored: %s", clip(output, 300))
+	}
+	_, _ = s.ToolStatus(ctx, hostID, true)
+	_, _ = s.RefreshBans(ctx, hostID)
+	return nil
+}
+
+// SetBan bans or unbans an address through fail2ban. A whitelisted address
+// is never banned.
+func (s *Service) SetBan(ctx context.Context, hostID, jail, ip string, ban bool) error {
+	if ban && s.IPWhitelisted(ctx, hostID, ip) {
+		return ErrProtected
+	}
+	if jail == "" {
+		jail = "sshd"
+	}
+	script, err := fail2banBanScript(jail, ip, ban)
+	if err != nil {
+		return err
+	}
+	output, _, err := s.run(ctx, hostID, script, 60*time.Second)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(output, "__OK__") {
+		return fmt.Errorf("fail2ban did not accept the request: %s", clip(output, 200))
+	}
+	_, _ = s.RefreshBans(ctx, hostID)
+	return nil
+}
+
+// FileAction quarantines, restores or permanently deletes the file behind a
+// ClamAV detection event.
+func (s *Service) FileAction(ctx context.Context, eventID, action, by string) (Event, error) {
+	event, err := s.Store.Get(ctx, eventID)
+	if err != nil {
+		return Event{}, err
+	}
+	if event.Rule != "clamav.detection" || event.HostID == "" || event.Evidence["path"] == "" {
+		return Event{}, ErrInvalid
+	}
+	var script, note string
+	switch action {
+	case "quarantine":
+		script, err = quarantineScript(event.ID, event.Evidence["path"])
+		note = "已隔离 / quarantined"
+	case "restore":
+		script, err = restoreScript(event.ID)
+		note = "已从隔离区恢复 / restored"
+	case "purge":
+		script, err = purgeQuarantineScript(event.ID)
+		note = "隔离文件已永久删除 / deleted"
+	default:
+		return Event{}, ErrInvalid
+	}
+	if err != nil {
+		return Event{}, err
+	}
+	output, _, err := s.run(ctx, event.HostID, script, 60*time.Second)
+	if err != nil {
+		return Event{}, err
+	}
+	switch {
+	case strings.Contains(output, "__GONE__"):
+		return Event{}, fmt.Errorf("%w: the file is no longer there", ErrNotFound)
+	case strings.Contains(output, "__EXISTS__"):
+		return Event{}, fmt.Errorf("%w: a file already exists at the original path", ErrInvalid)
+	case !strings.Contains(output, "__OK__"):
+		return Event{}, fmt.Errorf("the host did not complete the action: %s", clip(output, 200))
+	}
+	evidence := map[string]string{}
+	for key, value := range event.Evidence {
+		evidence[key] = value
+	}
+	evidence["quarantine"] = action
+	event.Evidence = evidence
+	if err := s.Store.Touch(ctx, event); err != nil {
+		return Event{}, err
+	}
+	status := Resolved
+	if action == "restore" {
+		status = Open
+	}
+	return s.SetStatus(ctx, event.ID, status, by, note)
+}
+
+// Start runs the background loop: collect finished scans, watch fail2ban
+// bans every five minutes and run the daily scans.
+func (s *Service) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			s.tick(ctx)
+		}
+	}()
+}
+
+func (s *Service) tick(ctx context.Context) {
+	if s.Runner == nil || s.Hosts == nil {
+		return
+	}
+	s.PollJobs(ctx)
+	settings := s.Settings(ctx)
+	state := s.state()
+	now := s.now()
+	state.mu.Lock()
+	watch := settings.WatchBans && now.Sub(state.lastBans) >= 5*time.Minute
+	if watch {
+		state.lastBans = now
+	}
+	state.mu.Unlock()
+	local := now.Local()
+	daily := settings.AutoScan && local.Hour() == settings.ScanHour
+	if !watch && !daily {
+		return
+	}
+	for _, host := range s.Hosts(ctx) {
+		if !host.Enabled || strings.EqualFold(host.OS, "windows") {
+			continue
+		}
+		tools, err := s.ToolStatus(ctx, host.ID, false)
+		if err != nil {
+			continue
+		}
+		if watch && tools.Fail2ban && tools.Fail2banActive {
+			if _, err := s.RefreshBans(ctx, host.ID); err != nil {
+				log.Printf("security: fail2ban status on %s: %v", host.ID, err)
+			}
+		}
+		if daily {
+			today := local.Format("2006-01-02")
+			state.mu.Lock()
+			done := state.lastDaily[host.ID] == today
+			state.lastDaily[host.ID] = today
+			state.mu.Unlock()
+			if done || s.ranRecently(ctx, host.ID) {
+				continue
+			}
+			if tools.Lynis {
+				if _, err := s.StartScan(ctx, host.ID, "lynis", "", "auto"); err != nil && !errors.Is(err, ErrBusy) {
+					log.Printf("security: daily Lynis on %s: %v", host.ID, err)
+				}
+			}
+			if tools.ClamAV {
+				if _, err := s.StartScan(ctx, host.ID, "clamav", settings.ClamAVScope, "auto"); err != nil && !errors.Is(err, ErrBusy) {
+					log.Printf("security: daily ClamAV on %s: %v", host.ID, err)
+				}
+			}
+		}
+	}
+}
+
+// ranRecently keeps a panel restart inside the scan hour from running the
+// daily scans twice.
+func (s *Service) ranRecently(ctx context.Context, hostID string) bool {
+	jobs, err := s.Store.Jobs(ctx, hostID, false, 5)
+	if err != nil {
+		return false
+	}
+	for _, job := range jobs {
+		if job.StartedBy == "auto" && s.now().Sub(job.StartedAt) < 20*time.Hour {
+			return true
+		}
+	}
+	return false
+}

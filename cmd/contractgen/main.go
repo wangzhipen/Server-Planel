@@ -382,6 +382,17 @@ func generatedClient(hash string) string {
   function listSecurityWhitelist(options) { return request("/api/v8/security/whitelist", options); }
   function addSecurityWhitelist(payload, options) { return request("/api/v8/security/whitelist", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
   function deleteSecurityWhitelist(entryID, options) { return request("/api/v8/security/whitelist/" + encodeURIComponent(entryID), Object.assign({}, options, { method: "DELETE" })); }
+  function getSecurityTools(hostID, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/tools" + querySuffix(options && options.query), hostID, options); }
+  function startSecurityScan(hostID, payload, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/scans", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getSecurityReport(hostID, tool, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/reports/" + encodeURIComponent(tool), hostID, options); }
+  function setupSecurityFail2ban(hostID, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/fail2ban/setup", hostID, Object.assign({}, options, { method: "POST" })); }
+  function refreshSecurityFail2ban(hostID, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/fail2ban/refresh", hostID, Object.assign({}, options, { method: "POST" })); }
+  function setSecurityBan(hostID, payload, options) { return hostRequest("/api/v8/security/hosts/" + encodeURIComponent(hostID) + "/fail2ban/ban", hostID, jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function listSecurityJobs(options) { return request("/api/v8/security/jobs" + querySuffix(options && options.query), options); }
+  function getSecurityJob(jobID, options) { return request("/api/v8/security/jobs/" + encodeURIComponent(jobID), options); }
+  function securityFileAction(eventID, payload, options) { return request("/api/v8/security/events/" + encodeURIComponent(eventID) + "/file", jsonOptions(Object.assign({}, options, { method: "POST" }), payload)); }
+  function getSecuritySettings(options) { return request("/api/v8/security/settings", options); }
+  function saveSecuritySettings(payload, options) { return request("/api/v8/security/settings", jsonOptions(Object.assign({}, options, { method: "PUT" }), payload)); }
   function getSoftwareTaskEvents(taskID, options) { return request(pathWithID("/api/v8/software/tasks/{taskId}/events", "{taskId}", taskID) + querySuffix(options && options.query), options); }
   function listDatabaseDatabases(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/databases" + querySuffix(options && options.query), hostID, options); }
   function listDatabaseUsers(hostID, options) { return hostRequest("/api/v8/hosts/" + encodeURIComponent(hostID) + "/database/users" + querySuffix(options && options.query), hostID, options); }
@@ -429,7 +440,7 @@ func generatedClient(hash string) string {
     listSoftwareCatalog: listSoftwareCatalog, getSoftwareCompatibility: getSoftwareCompatibility, listInstalledSoftware: listInstalledSoftware, preflightSoftware: preflightSoftware,
     listSoftwareTasks: listSoftwareTasks, createSoftwareTask: createSoftwareTask, getSoftwareTask: getSoftwareTask, startSoftwareTask: startSoftwareTask,
     cancelSoftwareTask: cancelSoftwareTask, getSoftwareTaskLogs: getSoftwareTaskLogs, getSoftwareTaskEvents: getSoftwareTaskEvents,
-    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping, getSecurityOverview: getSecurityOverview, listSecurityEvents: listSecurityEvents, getSecurityEvent: getSecurityEvent, setSecurityEventStatus: setSecurityEventStatus, listSecurityWhitelist: listSecurityWhitelist, addSecurityWhitelist: addSecurityWhitelist, deleteSecurityWhitelist: deleteSecurityWhitelist,
+    listMarketCatalog: listMarketCatalog, checkMarketHost: checkMarketHost, listMarketInstalled: listMarketInstalled, installMarketApp: installMarketApp, uninstallMarketApp: uninstallMarketApp, listPortMappings: listPortMappings, createPortMapping: createPortMapping, updatePortMapping: updatePortMapping, deletePortMapping: deletePortMapping, testPortMapping: testPortMapping, getSecurityOverview: getSecurityOverview, listSecurityEvents: listSecurityEvents, getSecurityEvent: getSecurityEvent, setSecurityEventStatus: setSecurityEventStatus, listSecurityWhitelist: listSecurityWhitelist, addSecurityWhitelist: addSecurityWhitelist, deleteSecurityWhitelist: deleteSecurityWhitelist, getSecurityTools: getSecurityTools, startSecurityScan: startSecurityScan, getSecurityReport: getSecurityReport, setupSecurityFail2ban: setupSecurityFail2ban, refreshSecurityFail2ban: refreshSecurityFail2ban, setSecurityBan: setSecurityBan, listSecurityJobs: listSecurityJobs, getSecurityJob: getSecurityJob, securityFileAction: securityFileAction, getSecuritySettings: getSecuritySettings, saveSecuritySettings: saveSecuritySettings,
     listDatabaseDatabases: listDatabaseDatabases, listDatabaseUsers: listDatabaseUsers, listDatabasePermissions: listDatabasePermissions,
     createDatabase: createDatabase, deleteDatabase: deleteDatabase, createDatabaseUser: createDatabaseUser, deleteDatabaseUser: deleteDatabaseUser,
     updateDatabaseUserPassword: updateDatabaseUserPassword, updateDatabaseUserPermissions: updateDatabaseUserPermissions, createDatabaseBackup: createDatabaseBackup,
@@ -672,6 +683,17 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  listSecurityWhitelist(options?: V8RequestOptions): Promise<V8SecurityWhitelist>;\n")
 	b.WriteString("  addSecurityWhitelist(payload: V8SecurityWhitelistInput, options?: V8RequestOptions): Promise<V8SecurityWhitelistResult>;\n")
 	b.WriteString("  deleteSecurityWhitelist(entryID: string, options?: V8RequestOptions): Promise<V8Result>;\n")
+	b.WriteString("  getSecurityTools(hostID: string, options?: V8RequestOptions): Promise<V8SecurityTools>;\n")
+	b.WriteString("  startSecurityScan(hostID: string, payload: V8SecurityScanInput, options?: V8RequestOptions): Promise<V8SecurityJobResult>;\n")
+	b.WriteString("  getSecurityReport(hostID: string, tool: string, options?: V8RequestOptions): Promise<V8SecurityReport>;\n")
+	b.WriteString("  setupSecurityFail2ban(hostID: string, options?: V8RequestOptions): Promise<V8Result>;\n")
+	b.WriteString("  refreshSecurityFail2ban(hostID: string, options?: V8RequestOptions): Promise<V8SecurityReport>;\n")
+	b.WriteString("  setSecurityBan(hostID: string, payload: V8SecurityBanInput, options?: V8RequestOptions): Promise<V8Result>;\n")
+	b.WriteString("  listSecurityJobs(options?: V8RequestOptions): Promise<V8SecurityJobList>;\n")
+	b.WriteString("  getSecurityJob(jobID: string, options?: V8RequestOptions): Promise<V8SecurityJobResult>;\n")
+	b.WriteString("  securityFileAction(eventID: string, payload: V8SecurityFileInput, options?: V8RequestOptions): Promise<V8SecurityEventResult>;\n")
+	b.WriteString("  getSecuritySettings(options?: V8RequestOptions): Promise<V8SecurityCenterSettings>;\n")
+	b.WriteString("  saveSecuritySettings(payload: V8SecurityCenterSettingsInput, options?: V8RequestOptions): Promise<V8SecurityCenterSettings>;\n")
 	b.WriteString("  listDatabaseDatabases(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabaseUsers(hostID: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
 	b.WriteString("  listDatabasePermissions(hostID: string, user: string, options?: V8RequestOptions): Promise<V8DatabaseResponse>;\n")
