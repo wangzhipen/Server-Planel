@@ -20,6 +20,44 @@ type channelOpener interface {
 	Close(string)
 }
 
+// contextOpener is implemented by the real tunnel manager; the channel lives
+// as long as the context passed here.
+type contextOpener interface {
+	OpenContext(context.Context, agentsession.Session) (*agenttunnel.Channel, error)
+}
+
+// channelOpenTimeout bounds opening an Agent channel (directly or through
+// the Relay); without it an unanswered dial left the task running forever.
+const channelOpenTimeout = 30 * time.Second
+
+// openChannel opens a channel bound to the transfer's context and gives up,
+// cancelling the transfer, if the open does not return in time.
+func (c *Coordinator) openChannel(ctx context.Context, stop context.CancelFunc, session agentsession.Session) (*agenttunnel.Channel, error) {
+	type result struct {
+		channel *agenttunnel.Channel
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		if opener, ok := c.tunnel.(contextOpener); ok {
+			channel, err := opener.OpenContext(ctx, session)
+			done <- result{channel, err}
+			return
+		}
+		channel, err := c.tunnel.Open(session)
+		done <- result{channel, err}
+	}()
+	timer := time.NewTimer(channelOpenTimeout)
+	defer timer.Stop()
+	select {
+	case value := <-done:
+		return value.channel, value.err
+	case <-timer.C:
+		stop()
+		return nil, errors.New("timed out opening the Agent channel")
+	}
+}
+
 // CompletionHandler receives only a persisted terminal transfer outcome.
 // It is intentionally invoked outside the relay's data path.
 type CompletionHandler func(context.Context, hosts.User, Task)
@@ -81,14 +119,15 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 		return err
 	}
 	defer c.sessions.Close(destinationSession.ID)
-	source, err := c.tunnel.Open(sourceSession)
+	log.Printf("transfer %s: starting %s -> %s", id, t.SourceHostID, t.DestinationHostID)
+	source, err := c.openChannel(ctx, stop, sourceSession)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open the source channel", err)
 		_ = c.mark(t.ID, Interrupted)
 		return err
 	}
 	defer c.tunnel.Close(sourceSession.ID)
-	destination, err := c.tunnel.Open(destinationSession)
+	destination, err := c.openChannel(ctx, stop, destinationSession)
 	if err != nil {
 		log.Printf("transfer %s: %s: %v", id, "open the destination channel", err)
 		_ = c.mark(t.ID, Interrupted)
@@ -132,6 +171,7 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) er
 		return err
 	}
 	_, err = c.service.Finalize(id, t.Checksum)
+	log.Printf("transfer %s: finished: %v", id, err)
 	return err
 }
 
