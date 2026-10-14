@@ -252,7 +252,7 @@ func (h *SecurityHandler) Precheck(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "precheck": result})
 }
 
-func policyKind(kind string) bool { return kind == "ssh" || kind == "firewall" }
+func policyKind(kind string) bool { return kind == "ssh" || kind == "firewall" || kind == "hardening" }
 
 func (h *SecurityHandler) Policies(c *gin.Context) {
 	if _, ok := h.ready(c); !ok {
@@ -274,10 +274,14 @@ func (h *SecurityHandler) Policies(c *gin.Context) {
 		return
 	}
 	var defaults any = security.DefaultSSHPolicy()
-	if kind == "firewall" {
+	var catalog any
+	switch kind {
+	case "firewall":
 		defaults = security.FirewallPolicy{Rules: []security.FirewallPolicyRule{}}
+	case "hardening":
+		defaults, catalog = security.DefaultHardeningPolicy(), security.HardeningCatalog
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "versions": versions, "hosts": states, "defaults": defaults})
+	c.JSON(http.StatusOK, gin.H{"success": true, "versions": versions, "hosts": states, "defaults": defaults, "catalog": catalog})
 }
 
 func (h *SecurityHandler) SavePolicy(c *gin.Context) {
@@ -300,6 +304,11 @@ func (h *SecurityHandler) SavePolicy(c *gin.Context) {
 		var policy security.SSHPolicy
 		if err = json.Unmarshal(input.Content, &policy); err == nil {
 			version, err = h.service.SaveSSHPolicy(c.Request.Context(), policy, input.Note, operatorName(principal))
+		}
+	} else if kind == "hardening" {
+		var policy security.HardeningPolicy
+		if err = json.Unmarshal(input.Content, &policy); err == nil {
+			version, err = h.service.SaveHardeningPolicy(c.Request.Context(), policy, input.Note, operatorName(principal))
 		}
 	} else {
 		var policy security.FirewallPolicy
@@ -331,6 +340,8 @@ func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
 	if kind == "ssh" {
 		changes, blockers, err = h.service.PreviewSSHPolicy(c.Request.Context(), c.Query("hostId"), version)
 		warnings = []string{}
+	} else if kind == "hardening" {
+		changes, blockers, warnings, err = h.service.PreviewHardeningPolicy(c.Request.Context(), c.Query("hostId"), version)
 	} else {
 		changes, blockers, warnings, err = h.service.PreviewFirewallPolicy(c.Request.Context(), c.Query("hostId"), version)
 	}
@@ -339,4 +350,16 @@ func (h *SecurityHandler) PreviewPolicy(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "changes": changes, "blockers": blockers, "warnings": warnings})
+}
+
+func (h *SecurityHandler) Resources(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	result, err := h.service.Resources(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "resources": result})
 }

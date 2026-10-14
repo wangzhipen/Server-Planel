@@ -16,6 +16,7 @@ import { SSHCard } from "@/pages/security-policy";
 import { FirewallCard } from "@/pages/security-firewall";
 import { VulnCard } from "@/pages/security-vuln";
 import { IntegrityCard } from "@/pages/security-integrity";
+import { HardeningCard, ScanCard, WebLogCard } from "@/pages/security-hardening";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -98,6 +99,14 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     if (!await confirm(impactOf("fw-rollback", tx), { title: tx("恢复防火墙规则", "Restore firewall rules"), confirmLabel: tx("恢复", "Restore"), destructive: true })) return;
     await batch("fw-rollback");
   };
+  const fullScan = async () => {
+    if (!await confirm(impactOf("fullscan", tx), { title: tx("服务器安全扫描", "Server security scan"), confirmLabel: tx("开始", "Start") })) return;
+    await batch("fullscan");
+  };
+  const rollbackHardening = async () => {
+    if (!await confirm(impactOf("hardening-rollback", tx), { title: tx("回滚系统加固", "Roll back hardening"), confirmLabel: tx("回滚", "Roll back"), destructive: true })) return;
+    await batch("hardening-rollback");
+  };
   const acceptBaseline = async () => {
     if (!await confirm(impactOf("integrity-accept", tx), { title: tx("确认当前状态为基线", "Accept as baseline"), confirmLabel: tx("确认", "Accept") })) return;
     await batch("integrity-accept");
@@ -119,6 +128,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
       {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onReplace={setTaskId} /> : null}
+      <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
       <div className="grid gap-4 xl:grid-cols-3">
         <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
@@ -131,6 +141,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       <div className="grid gap-4 xl:grid-cols-2">
         <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
         <IntegrityCard hostId={hostId} tick={tick} onCheck={() => void batch("integrity")} onAccept={() => void acceptBaseline()} />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        <HardeningCard hostId={hostId} tick={tick} onCheck={() => void batch("hardening")} onRollback={() => void rollbackHardening()} />
+        <WebLogCard hostId={hostId} tick={tick} onCheck={() => void batch("weblog")} />
       </div>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>

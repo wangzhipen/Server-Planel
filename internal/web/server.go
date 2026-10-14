@@ -1258,8 +1258,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		switch {
 		case (rest == "overview" || rest == "events" || rest == "whitelist" || rest == "jobs" || rest == "settings" || rest == "components") && method == http.MethodGet,
 			rest == "batches" && method == http.MethodPost,
-			len(parts) == 2 && parts[0] == "policies" && (parts[1] == "ssh" || parts[1] == "firewall") && (method == http.MethodGet || method == http.MethodPost),
-			len(parts) == 3 && parts[0] == "policies" && (parts[1] == "ssh" || parts[1] == "firewall") && parts[2] == "preview" && method == http.MethodGet,
+			len(parts) == 2 && parts[0] == "policies" && (parts[1] == "ssh" || parts[1] == "firewall" || parts[1] == "hardening") && (method == http.MethodGet || method == http.MethodPost),
+			len(parts) == 3 && parts[0] == "policies" && (parts[1] == "ssh" || parts[1] == "firewall" || parts[1] == "hardening") && parts[2] == "preview" && method == http.MethodGet,
+			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "resources" && method == http.MethodGet,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "precheck" && method == http.MethodGet,
 			rest == "whitelist" && method == http.MethodPost,
 			rest == "settings" && method == http.MethodPut,

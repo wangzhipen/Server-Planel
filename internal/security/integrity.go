@@ -298,7 +298,7 @@ func (s *Service) runScript(ctx context.Context, hostID, name, body string, time
 	script := asRoot(body)
 	if len(script) > 3800 {
 		path := workDir + "/" + name + ".sh"
-		if err := s.putFile(ctx, hostID, path, body); err != nil {
+		if err := s.ensureFile(ctx, hostID, path, body); err != nil {
 			return "", err
 		}
 		script = asRoot("sh " + path)

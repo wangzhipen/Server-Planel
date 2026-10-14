@@ -43,6 +43,11 @@ routes:
     path: /api/v8/security/hosts/{hostId}/tools
     response: V8SecurityTools
     permission: admin
+  - name: security.resources
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/resources
+    response: V8SecurityResources
+    permission: admin
   - name: security.policies
     method: GET
     path: /api/v8/security/policies/{kind}
@@ -230,6 +235,7 @@ schema:
       versions: object[]
       hosts: object[]
       defaults: object
+      catalog: object[]?
   V8SecurityPolicyInput:
     fields:
       content: object
@@ -244,3 +250,7 @@ schema:
       changes: object[]
       blockers: string[]
       warnings: string[]?
+  V8SecurityResources:
+    fields:
+      success: boolean
+      resources: object

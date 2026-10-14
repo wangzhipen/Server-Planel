@@ -296,7 +296,7 @@ func (s *Service) Jobs(ctx context.Context, hostID string, limit int) ([]Job, er
 func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.Store.Job(ctx, id) }
 
 func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
-	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" && tool != "integrity" {
+	if tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" && tool != "integrity" && tool != "hardening" && tool != "scan" && tool != "weblog" {
 		return nil, time.Time{}, ErrInvalid
 	}
 	return s.Store.Report(ctx, hostID, tool)
@@ -513,6 +513,12 @@ func (s *Service) tick(ctx context.Context) {
 				}
 				if _, err := s.CollectIntegrity(checkCtx, hostID); err != nil {
 					log.Printf("security: daily integrity check on %s: %v", hostID, err)
+				}
+				if _, err := s.CheckHardening(checkCtx, hostID); err != nil {
+					log.Printf("security: daily hardening check on %s: %v", hostID, err)
+				}
+				if _, err := s.ScanWebLogs(checkCtx, hostID); err != nil {
+					log.Printf("security: daily web log check on %s: %v", hostID, err)
 				}
 			}(host.ID)
 		}

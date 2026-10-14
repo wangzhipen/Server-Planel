@@ -39,25 +39,30 @@ type Batch struct {
 
 // BatchActions lists every action a batch can run, with its label.
 var BatchActions = map[string]string{
-	"tools":            "检测组件状态",
-	"lynis":            "安全基线检查（Lynis）",
-	"clamav-quick":     "病毒快速扫描（ClamAV）",
-	"clamav-full":      "病毒全盘扫描（ClamAV）",
-	"install-lynis":    "安装 Lynis",
-	"install-clamav":   "安装 ClamAV",
-	"install-fail2ban": "安装 fail2ban",
-	"fail2ban-setup":   "应用防爆破策略（fail2ban）",
-	"fail2ban-refresh": "读取封禁状态（fail2ban）",
-	"precheck":         "安装前预检",
-	"ssh":              "SSH 与登录安全检查",
-	"policy-ssh":       "下发 SSH 策略",
-	"firewall":         "防火墙与端口暴露检查",
-	"policy-firewall":  "下发防火墙策略",
-	"fw-rollback":      "恢复防火墙到上次变更前",
-	"vuln":             "漏洞与安全更新检查",
-	"patch":            "安装安全更新（完成后复测）",
-	"integrity":        "文件完整性与进程检查",
-	"integrity-accept": "确认当前状态为完整性基线",
+	"tools":              "检测组件状态",
+	"lynis":              "安全基线检查（Lynis）",
+	"clamav-quick":       "病毒快速扫描（ClamAV）",
+	"clamav-full":        "病毒全盘扫描（ClamAV）",
+	"install-lynis":      "安装 Lynis",
+	"install-clamav":     "安装 ClamAV",
+	"install-fail2ban":   "安装 fail2ban",
+	"fail2ban-setup":     "应用防爆破策略（fail2ban）",
+	"fail2ban-refresh":   "读取封禁状态（fail2ban）",
+	"precheck":           "安装前预检",
+	"ssh":                "SSH 与登录安全检查",
+	"policy-ssh":         "下发 SSH 策略",
+	"firewall":           "防火墙与端口暴露检查",
+	"policy-firewall":    "下发防火墙策略",
+	"fw-rollback":        "恢复防火墙到上次变更前",
+	"vuln":               "漏洞与安全更新检查",
+	"patch":              "安装安全更新（完成后复测）",
+	"integrity":          "文件完整性与进程检查",
+	"integrity-accept":   "确认当前状态为完整性基线",
+	"fullscan":           "服务器安全扫描（全部检查）",
+	"hardening":          "系统加固检查",
+	"policy-hardening":   "下发系统加固",
+	"hardening-rollback": "回滚系统加固",
+	"weblog":             "网站访问日志入侵检测",
 }
 
 func init() {
@@ -334,6 +339,28 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		return integritySummary(report), nil
 	case "integrity-accept":
 		return s.AcceptIntegrityBaseline(ctx, hostID)
+	case "fullscan":
+		report, err := s.FullScan(ctx, hostID, by)
+		if err != nil {
+			return "", err
+		}
+		return scanSummary(report), nil
+	case "hardening":
+		report, err := s.CheckHardening(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("通过 %d 项 · 未满足 %d 项", report.Passed, report.Failed), nil
+	case "policy-hardening":
+		version, err := strconv.Atoi(param)
+		if err != nil || version < 1 {
+			return "", ErrInvalid
+		}
+		return s.ApplyHardeningPolicy(ctx, hostID, version)
+	case "hardening-rollback":
+		return s.RollbackHardening(ctx, hostID)
+	case "weblog":
+		return s.scanSiteLogs(ctx, hostID)
 	case "vuln":
 		job, err := s.StartScan(ctx, hostID, "vuln", "", by)
 		if err != nil {

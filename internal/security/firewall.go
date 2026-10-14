@@ -393,6 +393,22 @@ func (s *Service) ensureHelper(ctx context.Context, hostID string) error {
 	return nil
 }
 
+// ensureFile uploads a file only when the host's copy is missing or differs.
+func (s *Service) ensureFile(ctx context.Context, hostID, path, content string) error {
+	if !strings.HasPrefix(path, workDir+"/") || strings.ContainsAny(path, "'\" ;&|$`\\") {
+		return ErrInvalid
+	}
+	sum := sha256.Sum256([]byte(content))
+	output, _, err := s.run(ctx, hostID, `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; $S sh -c 'sha256sum `+path+` 2>/dev/null' | cut -c1-64`, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(output, hex.EncodeToString(sum[:])) {
+		return nil
+	}
+	return s.putFile(ctx, hostID, path, content)
+}
+
 // putFile writes a file on the host (root-only, mode 700) in chunks small
 // enough for one terminal line, and checks its SHA-256 afterwards.
 func (s *Service) putFile(ctx context.Context, hostID, path, content string) error {

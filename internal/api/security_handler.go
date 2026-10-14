@@ -34,6 +34,7 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.tools"), handler.Tools)
 	group.POST(generated.GinPath("security.batch"), handler.Batch)
 	group.GET(generated.GinPath("security.policies"), handler.Policies)
+	group.GET(generated.GinPath("security.resources"), handler.Resources)
 	group.POST(generated.GinPath("security.policySave"), handler.SavePolicy)
 	group.GET(generated.GinPath("security.policyPreview"), handler.PreviewPolicy)
 	group.GET(generated.GinPath("security.components"), handler.Components)

@@ -42,6 +42,7 @@ import {
 import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { LiveMonitor } from "@/pages/monitoring-live";
+import { ResourceMonitor } from "@/pages/security-resources";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -1123,10 +1124,12 @@ export function MonitoringPage({
   } = useV8Hosts(preferredHostId);
   const hostReady = requestedHostReady ?? canUseCapability("monitoring");
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const isAdmin = session.data?.user.role === "admin";
   const [range, setRange] = useState("realtime");
   const history = useV8Query(
     (signal) =>
-      hostId && range !== "realtime"
+      hostId && range !== "realtime" && range !== "resources"
         ? v8Api
             .getMonitoringRange({ query: { hostId, range }, signal })
             .then((response) =>
@@ -1135,10 +1138,10 @@ export function MonitoringPage({
         : Promise.resolve(undefined),
     [hostId, range, hostReady, t],
     {
-      enabled: Boolean(hostId && hostReady && range !== "realtime"),
+      enabled: Boolean(hostId && hostReady && range !== "realtime" && range !== "resources"),
       passSignal: true,
       dedupKey:
-        hostId && range !== "realtime"
+        hostId && range !== "realtime" && range !== "resources"
           ? `monitor-history:${hostId}:${range}`
           : undefined,
     },
@@ -1192,16 +1195,19 @@ export function MonitoringPage({
             {t(label)}
           </Button>
         ))}
+        {isAdmin ? <Button size="sm" variant={range === "resources" ? "default" : "outline"} onClick={() => setRange("resources")}>{tx("资源监视器", "Resource monitor")}</Button> : null}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>{tx("目标", "Target")}：{hostName}</span>
           <span>{tx("历史存储", "History store")}</span>
           <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>
             {monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}
           </Badge>
-          {range !== "realtime" ? <Button size="sm" variant="outline" onClick={history.reload} loading={history.loading || history.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button> : null}
+          {range !== "realtime" && range !== "resources" ? <Button size="sm" variant="outline" onClick={history.reload} loading={history.loading || history.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button> : null}
         </div>
       </div>
-      {range === "realtime" ? (
+      {range === "resources" ? (
+        <ResourceMonitor hostId={hostId || ""} />
+      ) : range === "realtime" ? (
         <LiveMonitor hostId={hostId || ""} enabled={Boolean(hostId && hostReady)} />
       ) : (
         <HistoryCharts

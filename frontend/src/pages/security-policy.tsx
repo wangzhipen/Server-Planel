@@ -12,12 +12,13 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { TaskProgress, type HostPosture } from "@/pages/security-fleet";
 import { FirewallRulesEditor, type FirewallPolicy } from "@/pages/security-firewall";
+import { HardeningEditor, type HardeningCatalogItem, type HardeningPolicy } from "@/pages/security-hardening";
 
 type JsonRecord = Record<string, unknown>;
 
 interface SSHPolicy { permitRootLogin: string; passwordAuthentication: boolean; maxAuthTries: number; x11Forwarding: boolean; clientAliveInterval: number }
-type PolicyKind = "ssh" | "firewall";
-type PolicyContent = SSHPolicy | FirewallPolicy;
+type PolicyKind = "ssh" | "firewall" | "hardening";
+type PolicyContent = SSHPolicy | FirewallPolicy | HardeningPolicy;
 interface PolicyVersion { kind: string; version: number; content: PolicyContent; note: string; createdBy: string; createdAt: string }
 interface PolicyHost { hostId: string; version: number; status: string; message: string; appliedAt: string }
 
@@ -33,7 +34,7 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
   return (
     <div className="space-y-4">
       <div className="flex w-fit gap-1 rounded-lg border p-1 text-sm" role="tablist">
-        {([["ssh", tx("SSH 安全策略", "SSH policy")], ["firewall", tx("防火墙策略", "Firewall policy")]] as Array<[PolicyKind, string]>).map(([key, label]) => (
+        {([["ssh", tx("SSH 安全策略", "SSH policy")], ["firewall", tx("防火墙策略", "Firewall policy")], ["hardening", tx("系统加固", "Hardening")]] as Array<[PolicyKind, string]>).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={kind === key} className={`rounded-md px-3 py-1.5 ${kind === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`} onClick={() => setKind(key)}>{label}</button>
         ))}
       </div>
@@ -98,8 +99,8 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
         }
       }
       if (!runnable.length) { toast(tx("没有可执行的主机", "Nothing to apply"), lines.join("\n")); return; }
-      const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : FIREWALL_SAFEGUARDS;
-      const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : tx("防火墙策略", "firewall policy");
+      const safeguards = kind === "ssh" ? SSH_SAFEGUARDS : kind === "hardening" ? HARDENING_SAFEGUARDS : FIREWALL_SAFEGUARDS;
+      const what = kind === "ssh" ? tx("SSH 策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "hardening") : tx("防火墙策略", "firewall policy");
       const ok = await confirm(`${tx("下发{k} v{v} 到 {n} 台主机：", "Apply {k} v{v} to {n} hosts:", { k: what, v: version, n: runnable.length })}\n${lines.join("\n")}\n\n${tx(safeguards[0], safeguards[1])}`, { title: tx("确认下发策略", "Confirm policy"), confirmLabel: tx("下发", "Apply"), destructive: true });
       if (!ok) return;
       const task = record(await v8Api.startSecurityBatch({ action: `policy-${kind}`, param: String(version), hostIds: runnable })).task as JsonRecord;
@@ -116,10 +117,10 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
       {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => { setTick((value) => value + 1); onChanged(); }} /> : null}
       <div className="grid gap-4 xl:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base">{kind === "ssh" ? tx("SSH 安全策略", "SSH policy") : tx("防火墙策略", "Firewall policy")}</CardTitle><CardDescription>{kind === "ssh" ? tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.") : tx("每次保存生成一个新版本；下发前逐台对比主机现有规则，只执行有差异的项。", "Each save creates a new version; each host is compared with its current rules and only the differences are applied.")}</CardDescription></CardHeader>
+          <CardHeader><CardTitle className="text-base">{kind === "ssh" ? tx("SSH 安全策略", "SSH policy") : kind === "hardening" ? tx("系统加固", "System hardening") : tx("防火墙策略", "Firewall policy")}</CardTitle><CardDescription>{kind === "ssh" ? tx("每次保存生成一个新版本；下发时选择版本与主机。空密码登录始终关闭。", "Each save creates a new version; choose a version and hosts to apply. Empty passwords are always refused.") : kind === "hardening" ? tx("勾选要应用的加固项，每次保存生成一个新版本；下发时只修改未满足的项。", "Choose the items; each save creates a new version and only unmet items are changed.") : tx("每次保存生成一个新版本；下发前逐台对比主机现有规则，只执行有差异的项。", "Each save creates a new version; each host is compared with its current rules and only the differences are applied.")}</CardDescription></CardHeader>
           <CardContent className={kind === "ssh" ? "divide-y" : ""}>
             {!form ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : <>
-              {kind === "firewall" ? <FirewallRulesEditor value={form as FirewallPolicy} onChange={setForm} /> : <SSHEditor form={form as SSHPolicy} setForm={setForm} />}
+              {kind === "firewall" ? <FirewallRulesEditor value={form as FirewallPolicy} onChange={setForm} /> : kind === "hardening" ? <HardeningEditor value={form as HardeningPolicy} onChange={setForm} catalog={(data.data?.catalog || []) as HardeningCatalogItem[]} /> : <SSHEditor form={form as SSHPolicy} setForm={setForm} />}
               <div className="flex flex-wrap gap-2 pt-3">
                 <input className={input + " min-w-0 flex-1"} value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} placeholder={tx("版本说明（可选）", "Version note (optional)")} aria-label={tx("版本说明", "Version note")} />
                 <Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存为新版本", "Save as new version")}</Button>
@@ -164,6 +165,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
 }
 
 const SSH_SAFEGUARDS: [string, string] = ["保护措施：先备份配置并用 sshd -t 校验；重载后用 sshd -T 核对生效值，不一致立即恢复；主机端 2 分钟内收不到面板确认会自动恢复原配置。已有的 SSH 连接不会断开。", "Safeguards: the config is backed up and checked with sshd -t; after reload the effective values are verified and anything off is restored; the host restores the previous config by itself if the panel does not confirm within 2 minutes. Existing SSH sessions stay connected."];
+const HARDENING_SAFEGUARDS: [string, string] = ["保护措施：执行前在主机上记录每一项的原值；应用后逐项核对，任何一项不符即整体恢复；之后可在主机卡片上一键回滚。", "Safeguards: previous values are recorded on the host first; every item is verified and any mismatch restores everything; you can roll back from the host card later."];
 const FIREWALL_SAFEGUARDS: [string, string] = ["保护措施：变更前备份防火墙配置；每条规则执行后立即核对是否生效，任何一条不符即整体恢复；主机端 2 分钟内收不到面板从新会话发来的确认会自动恢复原规则；之后仍可在主机卡片上「恢复到上次变更前」。", "Safeguards: the firewall configuration is backed up first; each rule is checked right after it is applied and any mismatch restores everything; the host restores the previous rules by itself unless the panel confirms from a new session within 2 minutes; you can still restore the previous rules from the host card later."];
 
 function SSHEditor({ form, setForm }: { form: SSHPolicy; setForm: (next: SSHPolicy) => void }) {

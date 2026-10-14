@@ -46,8 +46,8 @@ export function useStateLabels() {
 
 // Action groups shown in the batch menu; labels come from the server.
 const ACTION_GROUPS: Array<{ zh: string; en: string; actions: string[]; risky?: string[] }> = [
-  { zh: "检测", en: "Checks", actions: ["tools", "ssh", "firewall", "vuln", "integrity", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
-  { zh: "修复", en: "Remediation", actions: ["patch", "integrity-accept"], risky: ["patch", "integrity-accept"] },
+  { zh: "检测", en: "Checks", actions: ["fullscan", "tools", "ssh", "firewall", "hardening", "vuln", "integrity", "weblog", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
+  { zh: "修复", en: "Remediation", actions: ["patch", "integrity-accept", "hardening-rollback"], risky: ["patch", "integrity-accept", "hardening-rollback"] },
   { zh: "防护策略", en: "Protection", actions: ["fail2ban-setup", "start-fail2ban", "restart-fail2ban", "stop-fail2ban", "fw-rollback"], risky: ["stop-fail2ban", "fw-rollback"] },
   { zh: "组件", en: "Components", actions: ["precheck", "install-lynis", "install-clamav", "install-fail2ban", "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "repair-lynis", "repair-clamav", "repair-fail2ban", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"], risky: ["uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"] },
 ];
@@ -61,6 +61,11 @@ export function impactOf(action: string, tx: (zh: string, en: string) => string)
   if (action.startsWith("uninstall-")) return tx("卸载该组件；对应的检测与防护会停止。卸载 fail2ban 会同时移除面板写入的规则，已封禁的 IP 会被解封。", "Removes the component and stops its checks or protection. Removing fail2ban also removes the panel's rules and lifts current bans.");
   if (action === "fail2ban-setup") return tx("写入 /etc/fail2ban/jail.d/server-panel.local 并重载 fail2ban。白名单 IP 与面板连接地址不会被封；若 fail2ban 拒绝新配置会自动恢复旧配置。", "Writes the panel's jail file and reloads fail2ban. Whitelisted addresses and the panel's own address are never banned; a rejected configuration is rolled back automatically.");
   if (action === "patch") return tx("通过包管理器只安装发行版标记为安全更新的软件包（dnf/yum --security；apt 仅 -security 仓库），完成后自动复测。会替换软件包，相关服务可能被重启；内核更新需重启主机后生效，面板不会自动重启。如需回退，RPM 系统可在主机上执行 dnf history undo。", "Installs only the packages the distribution marks as security updates (dnf/yum --security; apt -security pockets only), then re-tests. Packages are replaced and related services may restart; kernel updates need a host reboot, which the panel does not do. On RPM systems, dnf history undo can revert it.");
+  if (action === "fullscan") return tx("依次运行全部检查（只读）：SSH、防火墙、系统加固、文件完整性、网站访问日志、漏洞，以及已安装的 Lynis 与 ClamAV 快速扫描。需要几分钟到几十分钟，扫描期间会占用一定 CPU 与磁盘 IO。", "Runs every read-only check in turn: SSH, firewall, hardening, integrity, web logs, vulnerabilities, plus Lynis and a ClamAV quick scan where installed. Takes minutes and uses some CPU and disk IO.");
+  if (action === "hardening") return tx("只读：读取内核参数与敏感文件权限。", "Read-only: reads kernel parameters and file permissions.");
+  if (action === "weblog") return tx("只读：分析网站访问日志最近 2 万行。", "Read-only: analyses the last 20,000 lines of each access log.");
+  if (action === "hardening-rollback") return tx("把内核参数、文件权限和面板写入的 sysctl 配置恢复到上一次加固之前的值。", "Restores kernel parameters, file permissions and the panel's sysctl file to the values before the last hardening.");
+  if (action === "policy-hardening") return tx("修改内核参数（立即生效并写入 /etc/sysctl.d/90-server-panel-hardening.conf）和敏感文件权限；不影响业务服务。执行前记录原值，任何一项验证失败会整体恢复。", "Changes kernel parameters (live and in /etc/sysctl.d/90-server-panel-hardening.conf) and file permissions; services are unaffected. Previous values are recorded and everything is restored if any item fails verification.");
   if (action === "integrity") return tx("只读：计算关键文件与系统命令的哈希、读取自启服务、计划任务和进程。第一次检查会把当前状态记为基线。", "Read-only: hashes key files and system commands and reads startup services, scheduled tasks and processes. The first check records the baseline.");
   if (action === "integrity-accept") return tx("把当前的文件、自启服务和计划任务记为新的基线，与旧基线的差异将不再提示。只在确认这些变化是你自己做的之后执行。可疑进程和软件包校验不受影响。", "Records the current files, services and scheduled tasks as the new baseline; differences from the old baseline stop being reported. Only do this once you know the changes were yours. Suspicious processes and package checks are unaffected.");
   if (action === "vuln") return tx("只读：比对发行版安全公告与已安装版本（会刷新包管理器元数据）。", "Read-only: matches distribution advisories against installed versions (refreshes package metadata).");
