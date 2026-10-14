@@ -135,3 +135,14 @@ func TestStartAgentUpgradeGuardsAndFollowsTheHost(t *testing.T) {
 		t.Fatalf("failed: %+v", current)
 	}
 }
+
+func TestSameAgentCodeComparesFingerprints(t *testing.T) {
+	if !sameAgentCode("v1.1.0-aaa-r80+0123456789", "v1.1.0-bbb-r81+0123456789") {
+		t.Fatal("same fingerprint must count as current")
+	}
+	for _, pair := range [][2]string{{"v1.1.0-aaa-r80+0123456789", "v1.1.0-bbb-r81+9876543210"}, {"v1.1.0-aaa-r73", "v1.1.0-bbb-r81+0123456789"}, {"v1.1.0-aaa-r80+", "v1.1.0-bbb-r81+"}} {
+		if sameAgentCode(pair[0], pair[1]) {
+			t.Fatalf("%v counted as the same code", pair)
+		}
+	}
+}

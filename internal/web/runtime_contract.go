@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -143,7 +144,16 @@ func (s *Server) featuresAPI(writer http.ResponseWriter, request *http.Request) 
 	writeHostJSON(writer, http.StatusOK, map[string]any{"success": true, "version": s.runtimeMeta.ServerVersion, "hash": s.runtimeMeta.FeatureManifestHash, "features": manifest})
 }
 
+// releaseAgentVersion matches this product line's release builds
+// ("v1.1.0-<commit>-r<N>", optionally "+<fingerprint>"); they speak the
+// current protocol, which every envelope checks anyway. The numeric minimum
+// below is for the older 7.x numbering.
+var releaseAgentVersion = regexp.MustCompile(`^v?\d+\.\d+\.\d+-[0-9a-f]{7,40}-r\d+(\+[0-9a-f]+)?$`)
+
 func agentVersionCompatible(value string) bool {
+	if releaseAgentVersion.MatchString(strings.TrimSpace(value)) {
+		return true
+	}
 	value = strings.TrimSpace(strings.TrimPrefix(value, "v"))
 	minimum := strings.TrimPrefix(runtimecontract.MinAgentVersion, "v")
 	parse := func(input string) [3]int {

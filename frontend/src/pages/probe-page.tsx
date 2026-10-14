@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bell, BellOff, Pause, Pencil, Play, Plus, Radar, RefreshCw, Trash2, Zap } from "lucide-react";
+import { Bell, BellOff, Pause, Pencil, Play, Plus, Radar, RefreshCw, Settings2, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -8,40 +8,25 @@ import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
 
-type Tx = ReturnType<typeof useI18n>["tx"];
-type Kind = "http" | "ping" | "tcp" | "dns" | "ssl" | "trace";
-export type ProbeSpec = { kind: Kind; target: string; port?: number; method?: string; expectStatus?: string; keyword?: string; keywordAbsent?: boolean; recordType?: string; dnsServer?: string; expect?: string[]; count?: number; timeout?: number; allowPrivate?: boolean };
-type Node = { id: string; name: string; kind: string; online: boolean; group?: string };
-export type ProbeResult = { node: string; nodeName: string; at: string; ok: boolean; latencyMs: number; code?: number; error?: string; detail?: Record<string, unknown>; certDays?: number };
-type Summary = { nodes: number; ok: number; failed: number; fastest?: string; slowest?: string; minMs: number; avgMs: number; maxMs: number; medianMs: number };
-type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number };
-export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; site?: string; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[] };
+export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
+
+type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; notify?: string[]; channels?: string[] };
+export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[] };
 type Incident = { id: string; checkId: string; kind: string; startedAt: string; resolvedAt?: string; reason: string };
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
 type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[] };
+type Channel = { id: string; name: string; type: string; enabled: boolean; events?: string[] };
 
-const inputClass = "h-9 w-full rounded-lg border bg-background px-3 text-sm";
 const SERIES = ["var(--chart-1, #3b82f6)", "var(--chart-2, #10b981)", "var(--chart-3, #f59e0b)", "var(--chart-4, #8b5cf6)", "var(--chart-5, #ef4444)", "#0ea5e9", "#84cc16", "#ec4899"];
-
-export function kindLabel(kind: string, tx: Tx) {
-  return ({ http: tx("网站", "Website"), ping: "PING", tcp: "TCP", dns: "DNS", ssl: tx("SSL 证书", "SSL"), trace: tx("路由追踪", "Traceroute") } as Record<string, string>)[kind] || kind;
-}
-
-function fmtMs(value?: number) {
-  if (value === undefined || value === null || Number.isNaN(value)) return "—";
-  return value >= 1000 ? `${(value / 1000).toFixed(2)} s` : `${value.toFixed(value < 10 ? 1 : 0)} ms`;
-}
-
-function pct(value: number) {
-  return value < 0 ? "—" : `${value >= 99.995 ? "100" : value.toFixed(2)}%`;
-}
 
 function stateBadge(check: ProbeCheck, tx: Tx) {
   if (!check.enabled) return <Badge variant="secondary">{tx("已停用", "Paused")}</Badge>;
+  if ((check.skipRuns || 0) > 0 && check.state !== "down") return <Badge variant="warning">{tx("调度异常", "Not running")}</Badge>;
   switch (check.state) {
     case "up": return <Badge variant="success">{tx("正常", "Up")}</Badge>;
     case "down": return <Badge variant="danger">{tx("故障", "Down")}</Badge>;
@@ -50,170 +35,40 @@ function stateBadge(check: ProbeCheck, tx: Tx) {
   return <Badge variant="secondary">{tx("等待首次检测", "Pending")}</Badge>;
 }
 
-/** Headline numbers of one node's answer, by kind. */
-export function resultFacts(kind: string, result: ProbeResult, tx: Tx): string[] {
-  const d = result.detail || {};
-  const n = (key: string) => (typeof d[key] === "number" ? (d[key] as number) : undefined);
-  switch (kind) {
-    case "http": return [result.code ? `HTTP ${result.code}` : "", n("dnsMs") !== undefined ? `DNS ${fmtMs(n("dnsMs"))}` : "", n("connectMs") !== undefined ? tx("连接 {v}", "connect {v}", { v: fmtMs(n("connectMs")) }) : "", n("tlsMs") ? `TLS ${fmtMs(n("tlsMs"))}` : "", n("ttfbMs") !== undefined ? tx("首字节 {v}", "TTFB {v}", { v: fmtMs(n("ttfbMs")) }) : "", n("bytes") !== undefined ? `${Math.round((n("bytes") || 0) / 1024)} KB` : "", n("speedKBs") ? `${n("speedKBs")} KB/s` : "", d.remote ? String(d.remote) : ""].filter(Boolean);
-    case "ping": return [d.lossPercent !== undefined ? tx("丢包 {v}%", "loss {v}%", { v: String(d.lossPercent) }) : "", n("minMs") !== undefined ? tx("最小 {a} / 平均 {b} / 最大 {c}", "min {a} / avg {b} / max {c}", { a: fmtMs(n("minMs")), b: fmtMs(n("avgMs")), c: fmtMs(n("maxMs")) }) : "", d.address ? String(d.address) : ""].filter(Boolean);
-    case "tcp": return [tx("连接 {v}", "connect {v}", { v: fmtMs(result.latencyMs) }), d.remote ? String(d.remote) : ""].filter(Boolean);
-    case "dns": return [Array.isArray(d.answers) ? (d.answers as string[]).join(", ") : "", d.server ? tx("服务器 {v}", "server {v}", { v: String(d.server) }) : ""].filter(Boolean);
-    case "ssl": return [d.issuer ? tx("颁发者 {v}", "issuer {v}", { v: String(d.issuer) }) : "", result.certDays !== undefined ? tx("剩余 {n} 天", "{n} days left", { n: result.certDays }) : "", d.notAfter ? String(d.notAfter).slice(0, 10) : "", d.tls ? String(d.tls) : ""].filter(Boolean);
-    case "trace": return [tx("{n} 跳", "{n} hops", { n: Array.isArray(d.hops) ? (d.hops as unknown[]).length : 0 })];
-  }
-  return [];
-}
-
-function NodePicker({ nodes, value, onChange }: { nodes: Node[]; value: string[]; onChange: (value: string[]) => void }) {
-  const { tx } = useI18n();
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {nodes.map((node) => {
-        const on = value.includes(node.id);
-        return (
-          <button key={node.id} type="button" onClick={() => onChange(on ? value.filter((id) => id !== node.id) : [...value, node.id])} className={cn("h-8 rounded-full border px-3 text-xs transition-colors", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
-            {node.name}{node.kind === "panel" ? "" : node.group ? ` · ${node.group}` : ""}
-          </button>
-        );
-      })}
-      <button type="button" className="text-xs text-primary hover:underline" onClick={() => onChange(value.length === nodes.length ? ["panel"] : nodes.map((node) => node.id))}>{value.length === nodes.length ? tx("只用面板", "Panel only") : tx("全选", "All")}</button>
-    </div>
-  );
-}
-
-function SpecFields({ spec, setSpec, scheduled }: { spec: ProbeSpec; setSpec: (spec: ProbeSpec) => void; scheduled?: boolean }) {
-  const { tx } = useI18n();
-  const kinds: Kind[] = scheduled ? ["http", "ping", "tcp", "dns", "ssl"] : ["http", "ping", "tcp", "dns", "ssl", "trace"];
-  const placeholder = { http: "https://www.example.com/", ping: tx("域名或 IP", "Domain or IP"), tcp: tx("主机，例如 db.example.com", "Host, e.g. db.example.com"), dns: "example.com", ssl: "www.example.com", trace: tx("域名或 IP", "Domain or IP") }[spec.kind];
-  return (
-    <div className="space-y-3">
-      <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-        {kinds.map((kind) => (
-          <button key={kind} type="button" role="tab" aria-selected={spec.kind === kind} onClick={() => setSpec({ ...spec, kind, port: kind === "tcp" ? spec.port || 443 : kind === "ssl" ? 443 : undefined })} className={cn("h-8 rounded-md px-3 text-sm", spec.kind === kind ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{kindLabel(kind, tx)}</button>
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <input className={cn(inputClass, "min-w-[240px] flex-1 font-mono")} value={spec.target} placeholder={placeholder} onChange={(event) => setSpec({ ...spec, target: event.target.value.trim() })} />
-        {(spec.kind === "tcp" || spec.kind === "ssl") && <input className={cn(inputClass, "w-24")} inputMode="numeric" value={spec.port || ""} placeholder={tx("端口", "Port")} onChange={(event) => setSpec({ ...spec, port: Number(event.target.value) || undefined })} />}
-        {spec.kind === "dns" && (
-          <>
-            <select className={cn(inputClass, "w-24")} value={spec.recordType || "A"} onChange={(event) => setSpec({ ...spec, recordType: event.target.value })}>{["A", "AAAA", "CNAME", "MX", "TXT", "NS"].map((type) => <option key={type}>{type}</option>)}</select>
-            <input className={cn(inputClass, "w-40 font-mono")} value={spec.dnsServer || ""} placeholder={tx("DNS 服务器（可选）", "DNS server (optional)")} onChange={(event) => setSpec({ ...spec, dnsServer: event.target.value.trim() })} />
-          </>
-        )}
-      </div>
-      {spec.kind === "http" && (
-        <div className="grid gap-2 sm:grid-cols-3">
-          <select className={inputClass} value={spec.method || "GET"} onChange={(event) => setSpec({ ...spec, method: event.target.value })}><option value="GET">GET</option><option value="HEAD">HEAD</option></select>
-          <input className={inputClass} value={spec.expectStatus || ""} placeholder={tx("预期状态码，默认 2xx,3xx", "Expected status, default 2xx,3xx")} onChange={(event) => setSpec({ ...spec, expectStatus: event.target.value })} />
-          <input className={inputClass} value={spec.keyword || ""} placeholder={tx("页面关键字（可选）", "Page keyword (optional)")} onChange={(event) => setSpec({ ...spec, keyword: event.target.value })} />
-          {spec.keyword ? <label className="flex items-center gap-2 text-xs text-muted-foreground sm:col-span-3"><input type="checkbox" checked={Boolean(spec.keywordAbsent)} onChange={(event) => setSpec({ ...spec, keywordAbsent: event.target.checked })} />{tx("出现该关键字视为异常（用于检测挂马、错误页）", "Fail when the keyword appears (defacement, error pages)")}</label> : null}
-        </div>
-      )}
-      {spec.kind === "dns" && <input className={inputClass} value={(spec.expect || []).join(", ")} placeholder={tx("预期解析值（可选，逗号分隔；不一致视为异常，可发现劫持或解析未生效）", "Expected answers (optional, comma separated; a mismatch reveals hijacking or stale records)")} onChange={(event) => setSpec({ ...spec, expect: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })} />}
-      <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={Boolean(spec.allowPrivate)} onChange={(event) => setSpec({ ...spec, allowPrivate: event.target.checked })} />{tx("允许面板访问内网 / 本机地址（默认禁止，防止被用来探测内网）", "Let the panel reach private / loopback addresses (off by default)")}</label>
-    </div>
-  );
-}
-
-function ResultTable({ kind, results }: { kind: string; results: ProbeResult[] }) {
-  const { tx } = useI18n();
-  const [open, setOpen] = useState<string>("");
-  return (
-    <div className="divide-y rounded-lg border text-sm">
-      {results.map((result) => {
-        const hops = Array.isArray(result.detail?.hops) ? (result.detail?.hops as Array<{ hop: number; address: string; ms?: number }>) : [];
-        return (
-          <div key={result.node} className="px-3 py-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className={cn("h-2 w-2 shrink-0 rounded-full", result.ok ? "bg-success" : "bg-destructive")} />
-              <span className="w-32 truncate font-medium">{result.nodeName}</span>
-              <span className="w-20 tabular-nums">{kind === "trace" ? "" : result.ok || result.latencyMs ? fmtMs(result.latencyMs) : "—"}</span>
-              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={resultFacts(kind, result, tx).join(" · ")}>{resultFacts(kind, result, tx).join(" · ")}</span>
-              {kind === "trace" && hops.length > 0 && <button type="button" className="text-xs text-primary hover:underline" onClick={() => setOpen(open === result.node ? "" : result.node)}>{open === result.node ? tx("收起", "Hide") : tx("查看路由", "Hops")}</button>}
-            </div>
-            {result.error ? <p className="mt-1 pl-5 text-xs text-destructive">{result.error}</p> : null}
-            {open === result.node && (
-              <ol className="mt-2 space-y-0.5 pl-5 font-mono text-xs">
-                {hops.map((hop) => <li key={hop.hop} className="flex gap-3"><span className="w-6 text-right text-muted-foreground">{hop.hop}</span><span className="w-40">{hop.address}</span><span className="text-muted-foreground">{hop.ms !== undefined ? fmtMs(hop.ms) : "*"}</span></li>)}
-              </ol>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function QuickTest({ nodes, onSave }: { nodes: Node[]; onSave: (spec: ProbeSpec, nodeIds: string[]) => void }) {
-  const { t, tx } = useI18n();
-  const { toast } = useToast();
-  const [spec, setSpec] = useState<ProbeSpec>({ kind: "http", target: "" });
-  const [selected, setSelected] = useState<string[]>(["panel"]);
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<{ kind: string; results: ProbeResult[]; summary: Summary } | null>(null);
-  const run = async () => {
-    if (!spec.target) return;
-    setBusy(true);
-    try {
-      const response = await v8Api.runProbeTest({ spec, nodes: selected });
-      if (!response.success) throw new Error(t("core.operationFailed"));
-      setOutcome({ kind: spec.kind, results: response.results as ProbeResult[], summary: response.summary as Summary });
-    } catch (error) {
-      toast(tx("检测失败", "Probe failed"), errorMessage(error, t));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Zap className="h-4 w-4 text-primary" />{tx("立即检测", "Probe now")}</CardTitle>
-        <CardDescription>{tx("从面板服务器和选中的主机同时检测一次，比较不同节点看到的结果。", "Probe once from the panel and the chosen hosts at the same time and compare what each sees.")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run(); }}>
-          <SpecFields spec={spec} setSpec={setSpec} />
-          <NodePicker nodes={nodes} value={selected} onChange={setSelected} />
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={busy || !spec.target || !selected.length}>{busy ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Radar className="h-4 w-4" />}{busy ? tx("检测中…", "Probing…") : tx("开始检测", "Probe")}</Button>
-            {outcome && spec.kind !== "trace" && <Button type="button" variant="outline" onClick={() => onSave(spec, selected)}><Plus className="h-4 w-4" />{tx("设为定时拨测", "Schedule it")}</Button>}
-          </div>
-        </form>
-        {outcome && (
-          <div className="space-y-2">
-            {outcome.kind !== "trace" && (
-              <p className="text-sm">
-                <span className={outcome.summary.failed ? "font-medium text-destructive" : "font-medium text-success"}>{tx("{ok}/{n} 个节点正常", "{ok}/{n} nodes OK", { ok: outcome.summary.ok, n: outcome.summary.nodes })}</span>
-                {outcome.summary.ok > 0 && <span className="text-muted-foreground"> · {tx("最快 {a}（{fa}）· 最慢 {b}（{fb}）· 平均 {c}", "fastest {a} ({fa}) · slowest {b} ({fb}) · average {c}", { a: fmtMs(outcome.summary.minMs), fa: outcome.summary.fastest || "", b: fmtMs(outcome.summary.maxMs), fb: outcome.summary.slowest || "", c: fmtMs(outcome.summary.avgMs) })}</span>}
-              </p>
-            )}
-            <ResultTable kind={outcome.kind} results={outcome.results} />
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-const INTERVALS = [30, 60, 300, 600, 1800, 3600];
+const INTERVALS = [30, 60, 300, 600, 900, 1800, 3600];
 
 function intervalLabel(seconds: number, tx: Tx) {
   return seconds < 60 ? tx("{n} 秒", "{n}s", { n: seconds }) : seconds < 3600 ? tx("{n} 分钟", "{n} min", { n: seconds / 60 }) : tx("{n} 小时", "{n} h", { n: seconds / 3600 });
 }
 
-type Draft = { id?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string };
+const ALERT_TYPES = ["down", "recover", "slow", "cert", "availability", "schedule"] as const;
+const DEFAULT_ALERTS = ["down", "recover", "slow", "cert", "availability"];
 
-function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draft; setDraft: (draft: Draft) => void; nodes: Node[]; onClose: () => void; onSaved: () => void }) {
+type Draft = { id?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string };
+
+/** datetime-local value in the browser's zone. */
+function localInput(iso?: string) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draft; setDraft: (draft: Draft) => void; nodes: ProbeNode[]; onClose: () => void; onSaved: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const hostNodes = draft.nodes.some((id) => id !== "panel");
+  const [channels, setChannels] = useState<Channel[]>([]);
+  useEffect(() => {
+    v8Api.call<{ success: boolean; channels: Channel[] }>("GET", "/api/v8/notifications/channels").then((response) => setChannels(response.channels || [])).catch(() => setChannels([]));
+  }, []);
+  const hostNodes = draft.nodes.some((id) => id !== "panel" && !id.startsWith("public:"));
+  const publicNodes = draft.nodes.some((id) => id.startsWith("public:"));
+  const minimum = publicNodes ? 600 : hostNodes ? 60 : 30;
+  const alertTypes = draft.rules.notify?.length ? draft.rules.notify : DEFAULT_ALERTS;
   const save = async () => {
     setBusy(true);
     try {
-      const payload = { name: draft.name, spec: draft.spec, nodes: draft.nodes, interval: draft.interval, rules: draft.rules, enabled: draft.enabled, site: draft.site };
+      const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "" };
       const response = draft.id ? await v8Api.updateProbeCheck(draft.id, payload) : await v8Api.createProbeCheck(payload);
       if (!response.success) throw new Error(t("core.operationFailed"));
       toast(draft.id ? tx("已保存", "Saved") : tx("已创建，马上开始第一次检测", "Created; the first probe runs shortly"));
@@ -225,21 +80,24 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
     }
   };
   const rule = (patch: Partial<Rules>) => setDraft({ ...draft, rules: { ...draft.rules, ...patch } });
+  const toggleAlert = (kind: string) => rule({ notify: alertTypes.includes(kind) ? alertTypes.filter((item) => item !== kind) : [...alertTypes, kind] });
+  const chosen = draft.rules.channels || [];
+  const typeLabels: Record<string, string> = { down: tx("故障", "Down"), recover: tx("恢复正常", "Recovered"), slow: tx("响应变慢", "Slow"), cert: tx("证书到期", "Certificate"), availability: tx("可用率低于阈值", "Availability"), schedule: tx("调度异常（节点无法执行）", "Scheduling (nodes cannot run)") };
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-2xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{draft.id ? tx("编辑定时拨测", "Edit probe") : tx("新建定时拨测", "New scheduled probe")}</DialogTitle>
-          <DialogDescription>{tx("按频率从选中的节点检测，连续失败、变慢或证书快到期时通过「设置 → 通知」里订阅了「拨测告警」的渠道通知你。", "Probes from the chosen nodes on a schedule; failures, slowness and expiring certificates are sent to the channels subscribed to probe alerts in Settings → Notifications.")}</DialogDescription>
+          <DialogDescription>{tx("按频率从选中的节点检测；连续失败、变慢、证书快到期或可用率下降时，通过通知渠道告警。", "Probes from the chosen nodes on a schedule and alerts through your notification channels on failures, slowness, expiring certificates or low availability.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <input className={inputClass} value={draft.name} placeholder={tx("名称，例如 官网首页", "Name, e.g. Home page")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
           <SpecFields scheduled spec={draft.spec} setSpec={(spec) => setDraft({ ...draft, spec })} />
-          <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("检测节点", "Nodes")}</p><NodePicker nodes={nodes} value={draft.nodes} onChange={(value) => setDraft({ ...draft, nodes: value.length ? value : ["panel"] })} /></div>
+          <div className="space-y-1.5"><p className="text-xs text-muted-foreground">{tx("检测节点", "Nodes")}</p><NodePicker nodes={nodes} kind={draft.spec.kind} value={draft.nodes} onChange={(value) => setDraft({ ...draft, nodes: value.length ? value : ["panel"] })} /></div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-xs text-muted-foreground">{tx("检测频率", "Every")}
-              <select className={inputClass} value={draft.interval} onChange={(event) => setDraft({ ...draft, interval: Number(event.target.value) })}>
-                {INTERVALS.filter((value) => !hostNodes || value >= 60).map((value) => <option key={value} value={value}>{intervalLabel(value, tx)}</option>)}
+              <select className={inputClass} value={Math.max(draft.interval, minimum)} onChange={(event) => setDraft({ ...draft, interval: Number(event.target.value) })}>
+                {INTERVALS.filter((value) => value >= minimum).map((value) => <option key={value} value={value}>{intervalLabel(value, tx)}</option>)}
               </select>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("连续失败几次告警", "Alert after failures")}
@@ -254,7 +112,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
                 </select>
               </label>
             )}
-            {draft.spec.kind !== "dns" && (
+            {draft.spec.kind !== "dns" && draft.spec.kind !== "pollution" && (
               <label className="space-y-1 text-xs text-muted-foreground">{tx("响应超过（毫秒）视为变慢，留空不检查", "Slow above (ms), empty = off")}
                 <input className={inputClass} inputMode="numeric" value={draft.rules.latencyMs || ""} onChange={(event) => rule({ latencyMs: Number(event.target.value) || 0 })} />
               </label>
@@ -264,8 +122,35 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
                 <input className={inputClass} inputMode="numeric" value={draft.rules.certDays || ""} onChange={(event) => rule({ certDays: Number(event.target.value) || 0 })} />
               </label>
             )}
+            <label className="space-y-1 text-xs text-muted-foreground">{tx("24 小时可用率低于（%）时告警，留空不检查", "Alert when 24h availability drops below (%), empty = off")}
+              <input className={inputClass} inputMode="decimal" value={draft.rules.availability || ""} placeholder="99.5" onChange={(event) => rule({ availability: Math.min(100, Number(event.target.value) || 0) })} />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">{tx("监控期限", "Watch until")}
+              <div className="flex gap-2">
+                <select className={cn(inputClass, "w-28 shrink-0")} value={draft.endAt ? "until" : "forever"} onChange={(event) => setDraft({ ...draft, endAt: event.target.value === "until" ? new Date(Date.now() + 7 * 86400000).toISOString() : undefined })}>
+                  <option value="forever">{tx("长期", "Always")}</option>
+                  <option value="until">{tx("截止到", "Until")}</option>
+                </select>
+                {draft.endAt && <input type="datetime-local" className={inputClass} value={localInput(draft.endAt)} onChange={(event) => setDraft({ ...draft, endAt: event.target.value ? new Date(event.target.value).toISOString() : undefined })} />}
+              </div>
+            </label>
           </div>
-          {hostNodes && <p className="text-xs text-muted-foreground">{tx("主机节点通过主机连接执行 curl / ping / dig / openssl 等命令，频率最快 1 分钟一次；主机上缺少命令时该节点会报告原因。", "Host nodes run curl / ping / dig / openssl over the host connection, at most once a minute; a missing command is reported by the node.")}</p>}
+          <div className="space-y-2 rounded-lg border p-3">
+            <p className="text-sm font-medium">{tx("告警通知", "Alerts")}</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">{ALERT_TYPES.map((kind) => <label key={kind} className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={alertTypes.includes(kind)} onChange={() => toggleAlert(kind)} />{typeLabels[kind]}</label>)}</div>
+            <p className="pt-1 text-xs text-muted-foreground">{tx("发送到", "Send to")}</p>
+            {channels.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" onClick={() => rule({ channels: [] })} className={cn("h-7 rounded-full border px-3 text-xs", !chosen.length ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{tx("所有订阅「拨测告警」的渠道", "Every channel subscribed to probe alerts")}</button>
+                {channels.map((channel) => {
+                  const on = chosen.includes(channel.id);
+                  return <button key={channel.id} type="button" disabled={!channel.enabled} onClick={() => rule({ channels: on ? chosen.filter((id) => id !== channel.id) : [...chosen, channel.id] })} className={cn("h-7 rounded-full border px-3 text-xs disabled:opacity-50", on ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground")}>{channel.name}{channel.enabled ? "" : tx("（已停用）", " (off)")}</button>;
+                })}
+              </div>
+            ) : <p className="text-xs text-warning">{tx("还没有通知渠道，告警只会记录在「告警记录」里。可在「设置 → 通知」添加钉钉、企业微信、飞书、邮件等渠道。", "No notification channels yet; alerts are only recorded. Add DingTalk, WeCom, Feishu, email and more in Settings → Notifications.")}</p>}
+          </div>
+          {hostNodes && <p className="text-xs text-muted-foreground">{tx("主机节点通过 Agent 用面板同一套检测代码执行（旧版 Agent 改用 curl / ping / dig 等命令），频率最快 1 分钟一次；节点无法执行时记为「调度异常」，不算目标故障。", "Host nodes probe through the Agent with the panel's own code (older Agents fall back to curl / ping / dig), at most once a minute; a node that cannot run counts as a scheduling problem, not a target failure.")}</p>}
+          {publicNodes && <p className="text-xs text-muted-foreground">{tx("公共节点共享每小时额度，定时拨测最快 10 分钟一次；每组的多个探针过半正常即视为该组正常。", "Public nodes share an hourly quota, so scheduled probes run at most every 10 minutes; a group passes when at least half of its probes pass.")}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose} disabled={busy}>{t("common.cancel")}</Button>
             <Button onClick={() => void save()} disabled={busy || !draft.spec.target}>{busy && <RefreshCw className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button>
@@ -276,13 +161,13 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
   );
 }
 
-/** 48 most recent runs: bar height = response time, red = failed. */
+/** 48 most recent runs: bar height = response time, red = failed, grey = no node could run. */
 function RunBars({ recent }: { recent?: number[] }) {
   const values = recent || [];
   const maximum = Math.max(1, ...values.filter((value) => value > 0));
   return (
     <div className="flex h-6 items-end gap-px" aria-hidden>
-      {values.map((value, index) => <span key={index} className={cn("w-1 rounded-sm", value < 0 ? "h-full bg-destructive/80" : "bg-success/70")} style={value < 0 ? undefined : { height: `${Math.max(15, (value / maximum) * 100)}%` }} />)}
+      {values.map((value, index) => <span key={index} className={cn("w-1 rounded-sm", value === -2 ? "h-1/3 bg-muted-foreground/40" : value < 0 ? "h-full bg-destructive/80" : "bg-success/70")} style={value < 0 ? undefined : { height: `${Math.max(15, (value / maximum) * 100)}%` }} />)}
     </div>
   );
 }
@@ -318,7 +203,7 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
 }
 
 function incidentLabel(kind: string, tx: Tx) {
-  return ({ down: tx("无法访问", "Down"), slow: tx("响应变慢", "Slow"), cert: tx("证书将到期", "Certificate expiring") } as Record<string, string>)[kind] || kind;
+  return ({ down: tx("故障", "Down"), slow: tx("响应变慢", "Slow"), cert: tx("证书将到期", "Certificate expiring"), availability: tx("可用率下降", "Low availability"), schedule: tx("调度异常", "Not running") } as Record<string, string>)[kind] || kind;
 }
 
 function durationText(from: string, to: string | undefined, tx: Tx) {
@@ -329,16 +214,17 @@ function durationText(from: string, to: string | undefined, tx: Tx) {
   return tx("{n} 天", "{n} d", { n: (seconds / 86400).toFixed(1) });
 }
 
-function CheckDetail({ checkId, nodes, onClose }: { checkId: string; nodes: Node[]; onClose: () => void }) {
+function CheckDetail({ checkId, nodes, onClose }: { checkId: string; nodes: ProbeNode[]; onClose: () => void }) {
   const { t, tx } = useI18n();
   const [range, setRange] = useState<"24h" | "7d" | "30d">("24h");
   const detail = useV8Query((signal) => v8Api.getProbeCheck(checkId, { query: `?range=${range}`, signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response.detail as Detail; }), [checkId, range], { passSignal: true, dedupKey: `probe-detail-${checkId}-${range}` });
+  const alerts = useV8Query((signal) => v8Api.listProbeAlerts({ query: `?checkId=${encodeURIComponent(checkId)}&limit=20`, signal }).then((response) => (response.alerts || []) as AlertRecord[]), [checkId], { passSignal: true, dedupKey: `probe-alerts-${checkId}` });
   const names = useMemo(() => Object.fromEntries(nodes.map((node) => [node.id, node.name])), [nodes]);
   const series = useMemo(() => {
     const data = detail.data;
     const out: Record<string, Array<{ t: number; v: number; ok: boolean }>> = {};
     if (!data) return out;
-    if (data.results) for (const result of data.results) { if (result.node === "*") continue; (out[result.node] ||= []).push({ t: new Date(result.at).getTime(), v: result.latencyMs, ok: result.ok }); }
+    if (data.results) for (const result of data.results) { if (result.node === "*" || result.skipped) continue; (out[result.node] ||= []).push({ t: new Date(result.at).getTime(), v: result.latencyMs, ok: result.ok }); }
     if (data.hourly) for (const bucket of data.hourly) { if (bucket.node === "*") continue; (out[bucket.node] ||= []).push({ t: new Date(bucket.hour).getTime(), v: bucket.avgMs, ok: bucket.ok > 0 }); }
     return out;
   }, [detail.data]);
@@ -348,14 +234,14 @@ function CheckDetail({ checkId, nodes, onClose }: { checkId: string; nodes: Node
       <DialogContent className="max-h-[92vh] max-w-4xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">{data?.name || "…"}{data && stateBadge(data, tx)}</DialogTitle>
-          <DialogDescription className="break-all font-mono">{data ? `${kindLabel(data.spec.kind, tx)} · ${data.spec.target}${data.spec.port ? `:${data.spec.port}` : ""} · ${intervalLabel(data.interval, tx)}` : ""}</DialogDescription>
+          <DialogDescription className="break-all font-mono">{data ? `${kindLabel(data.spec.kind, tx)} · ${data.spec.target}${data.spec.port ? `:${data.spec.port}` : ""} · ${intervalLabel(data.interval, tx)}${data.endAt ? tx(" · 截止 {d}", " · until {d}", { d: formatTimestamp(data.endAt) }) : ""}` : ""}</DialogDescription>
         </DialogHeader>
         {data && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[[tx("24 小时可用率", "24h availability"), pct(data.availability24h)], [tx("7 天", "7 days"), pct(data.availability7d)], [tx("30 天", "30 days"), pct(data.availability30d)], [tx("24 小时平均响应", "24h average"), fmtMs(data.avgMs24h)]].map(([label, value]) => <div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
             </div>
-            {data.certNotice && <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{data.certNotice}</p>}
+            {[data.certNotice, data.availNotice].filter(Boolean).map((notice) => <p key={notice} className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{notice}</p>)}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-medium">{tx("响应时间", "Response time")}</p>
@@ -368,6 +254,10 @@ function CheckDetail({ checkId, nodes, onClose }: { checkId: string; nodes: Node
             <div className="space-y-2">
               <p className="text-sm font-medium">{tx("故障记录", "Incidents")}</p>
               {data.incidents.length ? <IncidentList incidents={data.incidents} /> : <p className="text-sm text-muted-foreground">{tx("没有故障", "No incidents")}</p>}
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{tx("告警记录", "Alerts")}</p>
+              <AlertList alerts={alerts.data || []} />
             </div>
           </div>
         )}
@@ -396,15 +286,20 @@ function newDraft(spec?: ProbeSpec, nodeIds?: string[], site?: string): Draft {
   return { name: site || "", spec: spec || { kind: "http", target: "" }, nodes: nodeIds?.length ? nodeIds : ["panel"], interval: 60, rules: { failCount: 2, quorum: "majority", certDays: 14 }, enabled: true, site };
 }
 
+type View = "checks" | "test" | "domain" | "incidents" | "alerts";
+
 export function ProbePage() {
   const { t, tx } = useI18n();
   const { toast } = useToast();
-  const [view, setView] = useState<"checks" | "test" | "incidents">("checks");
-  const nodes = useV8Query((signal) => v8Api.getProbeNodes({ signal }).then((response) => (response.nodes || []) as Node[]), [], { passSignal: true, dedupKey: "probe-nodes" });
+  const [view, setView] = useState<View>("checks");
+  const [nodesTick, setNodesTick] = useState(0);
+  const nodes = useV8Query((signal) => v8Api.getProbeNodes({ signal }).then((response) => (response.nodes || []) as ProbeNode[]), [nodesTick], { passSignal: true, dedupKey: `probe-nodes-${nodesTick}` });
   const [tick, setTick] = useState(0);
   const checks = useV8Query((signal) => v8Api.listProbeChecks({ signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response; }), [tick], { passSignal: true, dedupKey: `probe-checks-${tick}` });
+  const alerts = useV8Query((signal) => (view === "alerts" ? v8Api.listProbeAlerts({ query: "?limit=100", signal }).then((response) => (response.alerts || []) as AlertRecord[]) : Promise.resolve([] as AlertRecord[])), [view, tick], { passSignal: true, dedupKey: `probe-alerts-${view}-${tick}` });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detailId, setDetailId] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState("");
   useEffect(() => { const timer = window.setInterval(() => setTick((value) => value + 1), 30000); return () => window.clearInterval(timer); }, []);
   // The website page links here with ?add=<url>&site=<domain>.
@@ -434,30 +329,36 @@ export function ProbePage() {
       setBusy("");
     }
   };
-  const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, ...patch });
+  const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, endAt: check.endAt || "", ...patch });
   const names = Object.fromEntries(list.map((check) => [check.id, check.name]));
+  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")]];
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight">{tx("拨测", "Probes")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("从面板服务器和你的主机检测网站、端口、解析和证书；定时拨测出现故障、变慢或证书快到期时告警。", "Check sites, ports, DNS and certificates from the panel and your hosts; scheduled probes alert on outages, slowness and expiring certificates.")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tx("从面板、你的主机和全国 / 全球公共节点检测网站、端口、解析、证书与域名状态；定时拨测出现故障、变慢、证书快到期或可用率下降时告警。", "Check sites, ports, DNS, certificates and domain status from the panel, your hosts and public nodes across China and the world; scheduled probes alert on outages, slowness, expiring certificates and low availability.")}</p>
         </div>
         <div className="ml-auto flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
           <Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-          {([["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["test", tx("立即检测", "Probe now")], ["incidents", tx("故障记录", "Incidents")]] as const).map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
+        <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
+          {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
         </div>
         {list.length > 0 && <p className="text-xs text-muted-foreground"><span className="text-success">{tx("正常 {n}", "{n} up", { n: counts.up })}</span> · <span className={counts.down ? "text-destructive" : ""}>{tx("故障 {n}", "{n} down", { n: counts.down })}</span> · <span className={counts.slow ? "text-warning" : ""}>{tx("变慢 {n}", "{n} slow", { n: counts.slow })}</span></p>}
       </div>
 
       {view === "test" && <QuickTest nodes={nodeList} onSave={(spec, nodeIds) => setDraft(newDraft(spec, nodeIds))} />}
 
+      {view === "domain" && <DomainCheck />}
+
       {view === "incidents" && (incidents.length ? <IncidentList incidents={incidents} names={names} /> : <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有故障记录", "No incidents yet")}</p>)}
+
+      {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : <AlertList alerts={alerts.data || []} />)}
 
       {view === "checks" && (
         checks.error ? <p className="text-sm text-destructive">{errorMessage(checks.error, t)}</p> : !list.length ? (
@@ -475,13 +376,13 @@ export function ProbePage() {
                   <button type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{muted && <BellOff className="h-3.5 w-3.5 text-muted-foreground" />}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
-                    {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{check.lastSummary}{check.certNotice ? ` · ${check.certNotice}` : ""}</p>}
+                    {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{check.lastSummary}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </button>
                   <div className="w-52 max-w-full overflow-hidden"><RunBars recent={check.recent} /></div>
                   <div className="w-28 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p></div>
                   <div className="flex gap-1">
                     <Button size="sm" variant="ghost" title={tx("立即检测", "Run now")} disabled={busy === check.id} onClick={() => void act(check.id, () => v8Api.runProbeCheck(check.id), tx("已完成检测", "Probed"))}><Play className="h-3.5 w-3.5" /></Button>
-                    <Button size="sm" variant="ghost" title={tx("编辑", "Edit")} onClick={() => setDraft({ id: check.id, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site })}><Pencil className="h-3.5 w-3.5" /></Button>
+                    <Button size="sm" variant="ghost" title={tx("编辑", "Edit")} onClick={() => setDraft({ id: check.id, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt })}><Pencil className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="ghost" title={muted ? tx("恢复告警", "Unmute") : tx("静默 24 小时", "Mute 24h")} onClick={() => void act(check.id, () => update(check, { mutedUntil: muted ? "" : new Date(Date.now() + 86400000).toISOString() }), muted ? tx("已恢复告警", "Alerts on") : tx("24 小时内不发告警", "Muted for 24 hours"))}>{muted ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}</Button>
                     <Button size="sm" variant="ghost" title={check.enabled ? tx("停用", "Pause") : tx("启用", "Resume")} onClick={() => void act(check.id, () => update(check, { enabled: !check.enabled }), check.enabled ? tx("已停用", "Paused") : tx("已启用", "Resumed"))}>{check.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 text-success" />}</Button>
                     <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" title={tx("删除", "Delete")} onClick={() => { if (window.confirm(tx("删除「{n}」及其全部历史数据？", "Delete \"{n}\" and its history?", { n: check.name }))) void act(check.id, () => v8Api.deleteProbeCheck(check.id), tx("已删除", "Deleted")); }}><Trash2 className="h-3.5 w-3.5" /></Button>
@@ -495,6 +396,8 @@ export function ProbePage() {
 
       {draft && <CheckEditor draft={draft} setDraft={setDraft} nodes={nodeList} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); setView("checks"); setTick((value) => value + 1); }} />}
       {detailId && <CheckDetail checkId={detailId} nodes={nodeList} onClose={() => setDetailId("")} />}
+      {settingsOpen && <ProbeSettings onClose={() => setSettingsOpen(false)} onSaved={() => setNodesTick((value) => value + 1)} />}
     </div>
   );
 }
+

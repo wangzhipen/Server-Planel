@@ -23,7 +23,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
-var version = runtimecontract.BuildVersion
+var version = runtimecontract.AgentVersion()
 
 func main() {
 	if len(os.Args) < 2 {
@@ -72,6 +72,11 @@ func main() {
 		}
 	case "version":
 		fmt.Println(version)
+	case "probe-run":
+		if err := probeRun(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
 		usage()
 		os.Exit(2)
@@ -97,7 +102,7 @@ func checkConfig(args []string) error {
 	return nil
 }
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|re-enroll|update-panel-url|run|inventory|software-helper|software-broker|operation-helper|setup-privileged-software|version")
+	fmt.Fprintln(os.Stderr, "usage: server-panel-agent register|re-enroll|update-panel-url|run|inventory|software-helper|software-broker|operation-helper|setup-privileged-software|probe-run|version")
 }
 
 func printInventory() {

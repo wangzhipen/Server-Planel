@@ -401,6 +401,9 @@ func NewServer(services Services) *Server {
 		}
 		services.NotifyChannels = notification.NewChannels(services.Settings.Store, sealer)
 	}
+	if services.Probe != nil && services.Credentials != nil && services.Probe.Seal == nil {
+		services.Probe.Seal, services.Probe.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
+	}
 	if services.Alerts != nil && services.NotifyChannels != nil && services.Alerts.OnTransition == nil {
 		channels := services.NotifyChannels
 		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
@@ -425,8 +428,8 @@ func NewServer(services Services) *Server {
 	}
 	if services.Probe != nil && services.NotifyChannels != nil && services.Probe.Notify == nil {
 		channels := services.NotifyChannels
-		services.Probe.Notify = func(level, title, text string) {
-			channels.Notify(notification.Message{Kind: notification.EventProbe, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+		services.Probe.Notify = func(alert probe.Alert) int {
+			return channels.Notify(notification.Message{Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: alert.Text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05"), Channels: alert.Channels, Done: alert.Done})
 		}
 	}
 	if services.Settings != nil {
@@ -1266,6 +1269,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 		switch {
 		case rest == "nodes" && method == http.MethodGet,
 			rest == "test" && method == http.MethodPost,
+			rest == "settings" && (method == http.MethodGet || method == http.MethodPut),
+			rest == "quota" && method == http.MethodGet,
+			rest == "alerts" && method == http.MethodGet,
+			rest == "block" && method == http.MethodPost,
 			rest == "checks" && (method == http.MethodGet || method == http.MethodPost),
 			len(parts) == 2 && parts[0] == "checks" && parts[1] != "" && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete),
 			len(parts) == 3 && parts[0] == "checks" && parts[1] != "" && parts[2] == "run" && method == http.MethodPost:

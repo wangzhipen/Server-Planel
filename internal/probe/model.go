@@ -27,9 +27,20 @@ const (
 	KindDNS   = "dns"
 	KindSSL   = "ssl"
 	KindTrace = "trace" // one-off only
+	// Domain checks.
+	KindPollution = "pollution" // DNS poisoning on the path to foreign resolvers
+	KindICP       = "icp"       // ICP filing number the site declares (one-off)
+	KindIP        = "ip"        // IP location and network (one-off)
 
 	PanelNode = "panel"
 )
+
+// panelOnly kinds ask third-party services from the panel; other nodes
+// would only repeat the same question.
+func panelOnly(kind string) bool { return kind == KindICP || kind == KindIP }
+
+// oneOff kinds are lookups, not something to watch.
+func oneOff(kind string) bool { return kind == KindTrace || kind == KindICP || kind == KindIP }
 
 // Spec is what to probe and how to judge one node's answer.
 type Spec struct {
@@ -37,10 +48,13 @@ type Spec struct {
 	Target string `json:"target"` // URL (http), host (ping/dns/ssl/trace), host (tcp)
 	Port   int    `json:"port,omitempty"`
 	// HTTP
-	Method        string `json:"method,omitempty"`       // GET | HEAD
-	ExpectStatus  string `json:"expectStatus,omitempty"` // "2xx,3xx" (default) or codes "200,301"
-	Keyword       string `json:"keyword,omitempty"`
-	KeywordAbsent bool   `json:"keywordAbsent,omitempty"` // fail when the keyword IS present
+	Method        string   `json:"method,omitempty"`       // GET | HEAD | POST
+	Headers       []string `json:"headers,omitempty"`      // "Name: value"
+	Body          string   `json:"body,omitempty"`         // POST body
+	NoRedirect    bool     `json:"noRedirect,omitempty"`   // judge the first response
+	ExpectStatus  string   `json:"expectStatus,omitempty"` // "2xx,3xx" (default) or codes "200,301"
+	Keyword       string   `json:"keyword,omitempty"`
+	KeywordAbsent bool     `json:"keywordAbsent,omitempty"` // fail when the keyword IS present
 	// DNS
 	RecordType string   `json:"recordType,omitempty"` // A AAAA CNAME MX TXT NS
 	DNSServer  string   `json:"dnsServer,omitempty"`  // IP; empty = the node's resolver
@@ -59,6 +73,29 @@ type Rules struct {
 	Quorum    string `json:"quorum"`              // majority | any | all: how many nodes must fail for the run to fail
 	LatencyMs int    `json:"latencyMs,omitempty"` // median above this for FailCount runs = slow
 	CertDays  int    `json:"certDays,omitempty"`  // certificate expiring within this many days
+	// Availability alerts when the 24-hour availability drops below it (percent).
+	Availability float64 `json:"availability,omitempty"`
+	// Notify lists the alert types to send: down, recover, slow, cert,
+	// availability, schedule. Empty means all but schedule.
+	Notify []string `json:"notify,omitempty"`
+	// Channels limits alerts to these notification channels; empty means
+	// every channel subscribed to probe alerts.
+	Channels []string `json:"channels,omitempty"`
+}
+
+var alertTypes = map[string]bool{"down": true, "recover": true, "slow": true, "cert": true, "availability": true, "schedule": true}
+
+// wants reports whether alerts of a type are sent.
+func (r Rules) wants(kind string) bool {
+	if len(r.Notify) == 0 {
+		return kind != "schedule"
+	}
+	for _, item := range r.Notify {
+		if item == kind {
+			return true
+		}
+	}
+	return false
 }
 
 type Check struct {
@@ -70,7 +107,8 @@ type Check struct {
 	Rules       Rules      `json:"rules"`
 	Enabled     bool       `json:"enabled"`
 	MutedUntil  *time.Time `json:"mutedUntil,omitempty"`
-	Site        string     `json:"site,omitempty"` // website domain it was created from
+	Site        string     `json:"site,omitempty"`  // website domain it was created from
+	EndAt       *time.Time `json:"endAt,omitempty"` // stop watching after this time
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	State       string     `json:"state"` // unknown | up | down | slow
@@ -80,6 +118,8 @@ type Check struct {
 	SlowRuns    int        `json:"slowRuns"`
 	LastSummary string     `json:"lastSummary,omitempty"`
 	CertNotice  string     `json:"certNotice,omitempty"`
+	SkipRuns    int        `json:"skipRuns,omitempty"` // consecutive runs no node could execute
+	AvailNotice string     `json:"availNotice,omitempty"`
 }
 
 // Result is one node's answer to one probe.
@@ -94,6 +134,9 @@ type Result struct {
 	Error    string         `json:"error,omitempty"`  // why it failed
 	Detail   map[string]any `json:"detail,omitempty"` // timings, answers, certificate, hops
 	CertDays *int           `json:"certDays,omitempty"`
+	// Skipped means the node could not probe at all (offline host, quota,
+	// unsupported); it does not count against the target.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // Summary condenses one run over all nodes.
@@ -101,6 +144,7 @@ type Summary struct {
 	Nodes    int     `json:"nodes"`
 	OK       int     `json:"ok"`
 	Failed   int     `json:"failed"`
+	Skipped  int     `json:"skipped,omitempty"` // nodes that could not probe
 	Fastest  string  `json:"fastest,omitempty"`
 	Slowest  string  `json:"slowest,omitempty"`
 	MinMs    float64 `json:"minMs"`
@@ -112,7 +156,7 @@ type Summary struct {
 type Incident struct {
 	ID         string     `json:"id"`
 	CheckID    string     `json:"checkId"`
-	Kind       string     `json:"kind"` // down | slow | cert
+	Kind       string     `json:"kind"` // down | slow | cert | availability | schedule
 	StartedAt  time.Time  `json:"startedAt"`
 	ResolvedAt *time.Time `json:"resolvedAt,omitempty"`
 	Reason     string     `json:"reason"`
@@ -120,18 +164,22 @@ type Incident struct {
 
 // Node is a place probes run from.
 type Node struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Kind   string `json:"kind"` // panel | host
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // panel | host | public
+	// Public nodes: probes per run and where they are.
+	Limit  int    `json:"limit,omitempty"`
+	Detail string `json:"detail,omitempty"`
 	Online bool   `json:"online"`
 	Group  string `json:"group,omitempty"`
 }
 
 var (
-	hostnamePattern = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$`)
-	keywordPattern  = regexp.MustCompile(`^[^\x00-\x1f]{1,200}$`)
-	statusPattern   = regexp.MustCompile(`^([1-5]xx|[1-5][0-9]{2})(,([1-5]xx|[1-5][0-9]{2}))*$`)
-	recordTypes     = map[string]bool{"A": true, "AAAA": true, "CNAME": true, "MX": true, "TXT": true, "NS": true}
+	hostnamePattern   = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*\.?$`)
+	keywordPattern    = regexp.MustCompile(`^[^\x00-\x1f]{1,200}$`)
+	statusPattern     = regexp.MustCompile(`^([1-5]xx|[1-5][0-9]{2})(,([1-5]xx|[1-5][0-9]{2}))*$`)
+	headerNamePattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	recordTypes       = map[string]bool{"A": true, "AAAA": true, "CNAME": true, "MX": true, "TXT": true, "NS": true}
 )
 
 func validHost(value string) bool {
@@ -164,8 +212,27 @@ func (s Spec) Normalize() (Spec, error) {
 		if s.Method == "" {
 			s.Method = "GET"
 		}
-		if s.Method != "GET" && s.Method != "HEAD" {
-			return s, fmt.Errorf("%w: method must be GET or HEAD", ErrInvalid)
+		if s.Method != "GET" && s.Method != "HEAD" && s.Method != "POST" {
+			return s, fmt.Errorf("%w: method must be GET, HEAD or POST", ErrInvalid)
+		}
+		headers := []string{}
+		for _, line := range s.Headers {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			name, value, ok := strings.Cut(line, ":")
+			if !ok || !headerNamePattern.MatchString(strings.TrimSpace(name)) || strings.ContainsAny(value, "\r\n") || len(line) > 1000 || len(headers) >= 20 {
+				return s, fmt.Errorf("%w: headers are lines of Name: value", ErrInvalid)
+			}
+			headers = append(headers, strings.TrimSpace(name)+": "+strings.TrimSpace(value))
+		}
+		s.Headers = headers
+		if s.Method != "POST" {
+			s.Body = ""
+		}
+		if len(s.Body) > 64<<10 {
+			return s, fmt.Errorf("%w: body is limited to 64 KB", ErrInvalid)
 		}
 		s.ExpectStatus = strings.ReplaceAll(strings.ToLower(strings.TrimSpace(s.ExpectStatus)), " ", "")
 		if s.ExpectStatus == "" {
@@ -177,7 +244,7 @@ func (s Spec) Normalize() (Spec, error) {
 		if s.Keyword != "" && !keywordPattern.MatchString(s.Keyword) {
 			return s, fmt.Errorf("%w: keyword", ErrInvalid)
 		}
-	case KindPing, KindTrace, KindDNS, KindSSL, KindTCP:
+	case KindPing, KindTrace, KindDNS, KindSSL, KindTCP, KindPollution, KindICP, KindIP:
 		s.Target = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(s.Target, "https://"), "http://"), "/")
 		if host, port, err := net.SplitHostPort(s.Target); err == nil && s.Kind != KindDNS {
 			s.Target = host
@@ -185,8 +252,14 @@ func (s Spec) Normalize() (Spec, error) {
 				fmt.Sscanf(port, "%d", &s.Port)
 			}
 		}
+		if before, _, found := strings.Cut(s.Target, "/"); found {
+			s.Target = before
+		}
 		if !validHost(s.Target) {
 			return s, fmt.Errorf("%w: enter a domain or IP address", ErrInvalid)
+		}
+		if (s.Kind == KindPollution || s.Kind == KindICP) && net.ParseIP(s.Target) != nil {
+			return s, fmt.Errorf("%w: enter a domain", ErrInvalid)
 		}
 		switch s.Kind {
 		case KindTCP:
@@ -254,8 +327,8 @@ func (c Check) normalize() (Check, error) {
 	if err != nil {
 		return c, err
 	}
-	if spec.Kind == KindTrace {
-		return c, fmt.Errorf("%w: route tracing is a one-off tool", ErrInvalid)
+	if oneOff(spec.Kind) {
+		return c, fmt.Errorf("%w: %s is a one-off lookup", ErrInvalid, spec.Kind)
 	}
 	c.Spec = spec
 	c.Name = strings.TrimSpace(c.Name)
@@ -273,20 +346,28 @@ func (c Check) normalize() (Check, error) {
 	}
 	seen := map[string]bool{}
 	nodes := []string{}
-	hostNodes := false
+	hostNodes, publicNodes := false, false
 	for _, node := range c.Nodes {
 		if node = strings.TrimSpace(node); node != "" && !seen[node] {
 			seen[node] = true
 			nodes = append(nodes, node)
-			hostNodes = hostNodes || node != PanelNode
+			hostNodes = hostNodes || node != PanelNode && !isPublic(node)
+			publicNodes = publicNodes || isPublic(node)
 		}
+	}
+	if panelOnly(spec.Kind) {
+		nodes = []string{PanelNode}
 	}
 	c.Nodes = nodes
 	// Host nodes run through the host's shell channel; once a minute per
 	// host is the floor there, the panel node can go down to 30 seconds.
+	// Public nodes spend a shared hourly quota: every 10 minutes at most.
 	minimum := 30
 	if hostNodes {
 		minimum = 60
+	}
+	if publicNodes {
+		minimum = 600
 	}
 	if c.Interval == 0 {
 		c.Interval = 60
@@ -308,7 +389,15 @@ func (c Check) normalize() (Check, error) {
 	default:
 		c.Rules.Quorum = "majority"
 	}
-	if c.Rules.LatencyMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 {
+	if c.Rules.LatencyMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 || c.Rules.Availability < 0 || c.Rules.Availability > 100 {
+		return c, ErrInvalid
+	}
+	for _, kind := range c.Rules.Notify {
+		if !alertTypes[kind] {
+			return c, fmt.Errorf("%w: alert type %s", ErrInvalid, kind)
+		}
+	}
+	if len(c.Rules.Channels) > 20 {
 		return c, ErrInvalid
 	}
 	return c, nil

@@ -54,6 +54,14 @@ var (
 
 const agentUpgradeTool = "agent-upgrade"
 
+// sameAgentCode reports whether two Agent versions carry the same source
+// fingerprint ("v1.1.0-abc-r80+0123456789").
+func sameAgentCode(a, b string) bool {
+	_, left, okLeft := strings.Cut(a, "+")
+	_, right, okRight := strings.Cut(b, "+")
+	return okLeft && okRight && left != "" && left == right
+}
+
 func (s *Service) release() (AgentRelease, error) {
 	if s.AgentRelease == nil {
 		return AgentRelease{}, fmt.Errorf("%w: agent upgrade is not configured", ErrInvalid)
@@ -100,6 +108,8 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 				row.Reason = releaseErr.Error()
 			case info.Version == release.Version:
 				row.Reason = "已是最新"
+			case sameAgentCode(info.Version, release.Version):
+				row.Reason = "与面板版本的 Agent 代码相同，无需升级"
 			case info.Status != "online":
 				row.Reason = "Agent 离线"
 			case strings.Contains(strings.ToLower(host.OS), "windows"):
@@ -140,7 +150,7 @@ func (s *Service) StartAgentUpgrade(ctx context.Context, hostID, by string) (Job
 	if err != nil {
 		return Job{}, fmt.Errorf("%w: the host has no registered Agent", ErrInvalid)
 	}
-	if info.Version == release.Version {
+	if info.Version == release.Version || sameAgentCode(info.Version, release.Version) {
 		return Job{}, ErrAgentCurrent
 	}
 	if info.Status != "online" {

@@ -15,21 +15,129 @@ import (
 // Runner runs a shell script on a managed host (Agent or SSH).
 type Runner func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error)
 
+// Alert is one notification. Channels limits the destinations (empty = every
+// channel subscribed to probe alerts); Done reports each delivery.
+type Alert struct {
+	Level    string
+	Title    string
+	Text     string
+	Channels []string
+	Done     func(channel, name string, err error)
+}
+
 type Service struct {
 	Store  *Store
 	Runner Runner
 	// Hosts lists the managed hosts usable as probe nodes.
-	Hosts  func(context.Context) []Node
-	Notify func(level, title, text string)
+	Hosts func(context.Context) []Node
+	// Notify sends an alert and returns how many channels it went to.
+	Notify func(Alert) int
 	Now    func() time.Time
+	// Public runs probes from Globalping's public nodes.
+	Public *Globalping
+	// Seal and Open protect the Globalping token at rest.
+	Seal func(string) (string, error)
+	Open func(string) (string, error)
 
 	mu       sync.Mutex
 	inflight map[string]bool
 	started  bool
+	token    *string
+	alertMu  sync.Mutex
 }
 
 func NewService(store *Store) *Service {
-	return &Service{Store: store, Now: time.Now, inflight: map[string]bool{}}
+	service := &Service{Store: store, Now: time.Now, inflight: map[string]bool{}}
+	service.Public = &Globalping{Token: service.publicToken}
+	return service
+}
+
+// Settings are the probe page's own settings.
+type Settings struct {
+	PublicNodes     bool `json:"publicNodes"`
+	TokenConfigured bool `json:"tokenConfigured"`
+}
+
+const (
+	settingPublic = "public_nodes"
+	settingToken  = "globalping_token"
+)
+
+func (s *Service) Settings(ctx context.Context) Settings {
+	enabled, _ := s.Store.Setting(ctx, settingPublic)
+	return Settings{PublicNodes: enabled == "1", TokenConfigured: s.publicToken() != ""}
+}
+
+// SaveSettings switches public nodes and sets (non-empty), keeps (nil) or
+// clears (empty) the Globalping token.
+func (s *Service) SaveSettings(ctx context.Context, publicNodes *bool, token *string) (Settings, error) {
+	if publicNodes != nil {
+		value := "0"
+		if *publicNodes {
+			value = "1"
+		}
+		if err := s.Store.SetSetting(ctx, settingPublic, value); err != nil {
+			return Settings{}, err
+		}
+	}
+	if token != nil {
+		value := strings.TrimSpace(*token)
+		if len(value) > 200 || strings.ContainsAny(value, " \r\n\t") {
+			return Settings{}, fmt.Errorf("%w: token", ErrInvalid)
+		}
+		stored := value
+		if value != "" && s.Seal != nil {
+			sealed, err := s.Seal(value)
+			if err != nil {
+				return Settings{}, err
+			}
+			stored = sealed
+		}
+		if err := s.Store.SetSetting(ctx, settingToken, stored); err != nil {
+			return Settings{}, err
+		}
+		s.mu.Lock()
+		s.token = &value
+		s.mu.Unlock()
+	}
+	return s.Settings(ctx), nil
+}
+
+func (s *Service) publicToken() string {
+	s.mu.Lock()
+	cached := s.token
+	s.mu.Unlock()
+	if cached != nil {
+		return *cached
+	}
+	stored, err := s.Store.Setting(context.Background(), settingToken)
+	if err != nil {
+		return ""
+	}
+	if stored != "" && s.Open == nil {
+		return "" // not wired yet; read again once the sealer is there
+	}
+	if stored != "" {
+		if opened, err := s.Open(stored); err == nil {
+			stored = opened
+		} else {
+			stored = ""
+		}
+	}
+	s.mu.Lock()
+	s.token = &stored
+	s.mu.Unlock()
+	return stored
+}
+
+// PublicQuota reports the public nodes' remaining hourly quota.
+func (s *Service) PublicQuota(ctx context.Context) (map[string]any, error) {
+	if s.Public == nil {
+		return nil, fmt.Errorf("%w: public nodes are not configured", ErrInvalid)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return s.Public.Quota(ctx)
 }
 
 func (s *Service) now() time.Time {
@@ -45,13 +153,19 @@ func newID() string {
 	return "pc-" + hex.EncodeToString(buffer)
 }
 
-// Nodes lists the panel and every enabled managed host.
+// Nodes lists the panel, every enabled managed host and, when enabled, the
+// public node groups.
 func (s *Service) Nodes(ctx context.Context) []Node {
 	nodes := []Node{{ID: PanelNode, Name: "面板服务器", Kind: "panel", Online: true}}
 	if s.Hosts != nil {
 		hosts := s.Hosts(ctx)
 		sort.Slice(hosts, func(i, j int) bool { return hosts[i].Name < hosts[j].Name })
 		nodes = append(nodes, hosts...)
+	}
+	if s.Public != nil && s.Settings(ctx).PublicNodes {
+		for _, group := range publicGroups {
+			nodes = append(nodes, Node{ID: group.ID, Name: group.Name, Kind: "public", Online: true, Limit: group.size(), Detail: group.Detail})
+		}
 	}
 	return nodes
 }
@@ -68,6 +182,14 @@ func (s *Service) resolveNodes(ctx context.Context, ids []string) ([]Node, error
 	for _, id := range ids {
 		node, ok := known[id]
 		if !ok {
+			if isPublic(id) {
+				// A saved check keeps its public groups while they are off;
+				// they report "skipped" instead of failing the check.
+				if group, found := publicGroupByID(id); found {
+					nodes = append(nodes, Node{ID: id, Name: group.Name, Kind: "public"})
+					continue
+				}
+			}
 			return nil, fmt.Errorf("%w: unknown node %s", ErrInvalid, id)
 		}
 		nodes = append(nodes, node)
@@ -75,30 +197,58 @@ func (s *Service) resolveNodes(ctx context.Context, ids []string) ([]Node, error
 	return nodes, nil
 }
 
-// runSpec probes from every node at once.
-func (s *Service) runSpec(ctx context.Context, spec Spec, nodes []Node) []Result {
-	results := make([]Result, len(nodes))
+// runSpec probes from every node at once. Public groups answer with one
+// result per probe, or one folded result when expand is false.
+func (s *Service) runSpec(ctx context.Context, spec Spec, nodes []Node, expand bool) []Result {
+	groups := make([][]Result, len(nodes))
 	var wait sync.WaitGroup
+	publicOn := s.Settings(ctx).PublicNodes
 	for index, node := range nodes {
 		wait.Add(1)
 		go func(index int, node Node) {
 			defer wait.Done()
-			if node.ID == PanelNode {
-				results[index] = s.runPanel(ctx, spec)
-			} else {
-				results[index] = s.runHost(ctx, node, spec)
+			switch {
+			case node.ID == PanelNode:
+				result := s.runPanel(ctx, spec)
+				result.NodeName = node.Name
+				groups[index] = []Result{result}
+			case node.Kind == "public":
+				if !publicOn {
+					groups[index] = []Result{{Node: node.ID, NodeName: node.Name, At: s.now(), Error: "公共节点已在拨测设置中关闭", Skipped: true}}
+					return
+				}
+				results := s.runPublic(ctx, node, spec)
+				if !expand {
+					results = []Result{aggregatePublic(node, results)}
+				}
+				groups[index] = results
+			default:
+				result := s.runHost(ctx, node, spec)
+				result.NodeName = node.Name
+				groups[index] = []Result{result}
 			}
-			results[index].NodeName = node.Name
 		}(index, node)
 	}
 	wait.Wait()
+	results := []Result{}
+	for _, group := range groups {
+		results = append(results, group...)
+	}
+	if spec.Kind == KindTrace {
+		enrichHops(ctx, results)
+	}
 	return results
 }
 
 func summarize(results []Result) Summary {
-	summary := Summary{Nodes: len(results)}
+	summary := Summary{}
 	latencies := []float64{}
 	for _, result := range results {
+		if result.Skipped {
+			summary.Skipped++
+			continue
+		}
+		summary.Nodes++
 		if !result.OK {
 			summary.Failed++
 			continue
@@ -130,6 +280,9 @@ func (s *Service) Test(ctx context.Context, spec Spec, nodeIDs []string) ([]Resu
 	if err != nil {
 		return nil, Summary{}, err
 	}
+	if panelOnly(spec.Kind) {
+		nodeIDs = []string{PanelNode}
+	}
 	nodes, err := s.resolveNodes(ctx, nodeIDs)
 	if err != nil {
 		return nil, Summary{}, err
@@ -137,7 +290,7 @@ func (s *Service) Test(ctx context.Context, spec Spec, nodeIDs []string) ([]Resu
 	if len(nodes) > 20 {
 		return nil, Summary{}, fmt.Errorf("%w: at most 20 nodes", ErrInvalid)
 	}
-	results := s.runSpec(ctx, spec, nodes)
+	results := s.runSpec(ctx, spec, nodes, true)
 	return results, summarize(results), nil
 }
 
@@ -148,7 +301,7 @@ type CheckView struct {
 	Availability7d  float64   `json:"availability7d"`
 	Availability30d float64   `json:"availability30d"`
 	AvgMs24h        float64   `json:"avgMs24h"`
-	Recent          []float64 `json:"recent"` // run latency, -1 = failed; oldest first
+	Recent          []float64 `json:"recent"` // run latency, -1 = failed, -2 = no node could run; oldest first
 }
 
 func (s *Service) view(ctx context.Context, check Check) CheckView {
@@ -162,9 +315,12 @@ func (s *Service) view(ctx context.Context, check Check) CheckView {
 			if result.Node != RunNode {
 				continue
 			}
-			if result.OK {
+			switch {
+			case result.Skipped:
+				view.Recent = append(view.Recent, -2)
+			case result.OK:
 				view.Recent = append(view.Recent, result.Latency)
-			} else {
+			default:
 				view.Recent = append(view.Recent, -1)
 			}
 		}
@@ -205,9 +361,9 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 			return Check{}, err
 		}
 		// Keep the runtime state; a changed target starts over.
-		check.CreatedAt, check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice = previous.CreatedAt, previous.State, previous.StateSince, previous.LastRunAt, previous.FailRuns, previous.SlowRuns, previous.LastSummary, previous.CertNotice
+		check.CreatedAt, check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice, check.SkipRuns, check.AvailNotice = previous.CreatedAt, previous.State, previous.StateSince, previous.LastRunAt, previous.FailRuns, previous.SlowRuns, previous.LastSummary, previous.CertNotice, previous.SkipRuns, previous.AvailNotice
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
-			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince = "unknown", 0, 0, "", nil
+			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
 		}
 	}
 	check.UpdatedAt = now
@@ -243,6 +399,9 @@ func (s *Service) Detail(ctx context.Context, id, span string) (Detail, error) {
 		return Detail{}, err
 	}
 	names := map[string]string{}
+	for _, group := range publicGroups {
+		names[group.ID] = group.Name
+	}
 	for _, node := range s.Nodes(ctx) {
 		names[node.ID] = node.Name
 	}
@@ -322,7 +481,7 @@ func quorumNeeded(rule string, nodes int) int {
 func describeFailures(results []Result) string {
 	parts := []string{}
 	for _, result := range results {
-		if !result.OK {
+		if !result.OK && result.Error != "" {
 			parts = append(parts, result.NodeName+"："+result.Error)
 		}
 	}
@@ -335,26 +494,56 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 	if err != nil {
 		return check, err
 	}
-	results := s.runSpec(ctx, check.Spec, nodes)
+	results := s.runSpec(ctx, check.Spec, nodes, false)
 	now := s.now()
 	summary := summarize(results)
+	for index := range results {
+		results[index].CheckID = check.ID
+	}
+	check.LastRunAt = &now
+	setState := func(state string) {
+		check.State = state
+		check.StateSince = &now
+	}
+	// No node could probe at all: that is the scheduler's problem (offline
+	// hosts, exhausted public quota), not the target's, so the run is not
+	// counted towards availability.
+	if summary.Nodes == 0 {
+		if err := s.Store.AddResults(ctx, check.ID, results, Result{Node: RunNode, At: now, Skipped: true, Error: describeFailures(results)}); err != nil {
+			return check, err
+		}
+		check.SkipRuns++
+		check.LastSummary = "所有节点都无法执行检测：" + clip(describeFailures(results), 300)
+		if check.SkipRuns == check.Rules.FailCount {
+			_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "schedule", StartedAt: now, Reason: clip(describeFailures(results), 1000)})
+			s.alert(check, "schedule", "warning", "拨测调度异常："+check.Name, fmt.Sprintf("连续 %d 次没有任何节点能执行检测，目标 %s 的状态未知。\n%s", check.SkipRuns, check.Spec.Target, describeFailures(results)))
+		}
+		return s.finish(ctx, check, now)
+	}
+	if check.SkipRuns > 0 {
+		if check.SkipRuns >= check.Rules.FailCount {
+			_, _ = s.Store.ResolveIncidents(ctx, check.ID, "schedule", now)
+			s.alert(check, "schedule", "info", "拨测调度恢复："+check.Name, "节点已恢复执行检测。")
+		}
+		check.SkipRuns = 0
+	}
 	run := Result{Node: RunNode, At: now, Latency: summary.MedianMs}
-	runFailed := summary.Failed >= quorumNeeded(check.Rules.Quorum, len(results))
+	runFailed := summary.Failed >= quorumNeeded(check.Rules.Quorum, summary.Nodes)
 	run.OK = !runFailed
 	if runFailed {
 		run.Error = describeFailures(results)
 	}
-	for index := range results {
-		results[index].CheckID = check.ID
-	}
 	if err := s.Store.AddResults(ctx, check.ID, results, run); err != nil {
 		return check, err
 	}
-	check.LastRunAt = &now
+	skipped := ""
+	if summary.Skipped > 0 {
+		skipped = fmt.Sprintf(" · %d 个节点未执行", summary.Skipped)
+	}
 	if runFailed {
 		check.FailRuns++
 		check.SlowRuns = 0
-		check.LastSummary = fmt.Sprintf("%d/%d 个节点失败：%s", summary.Failed, summary.Nodes, clip(describeFailures(results), 300))
+		check.LastSummary = fmt.Sprintf("%d/%d 个节点失败：%s", summary.Failed, summary.Nodes, clip(describeFailures(results), 300)) + skipped
 	} else {
 		check.FailRuns = 0
 		if check.Rules.LatencyMs > 0 && summary.MedianMs > float64(check.Rules.LatencyMs) {
@@ -362,14 +551,10 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		} else {
 			check.SlowRuns = 0
 		}
-		check.LastSummary = fmt.Sprintf("%d/%d 个节点正常 · 中位 %.0f ms", summary.OK, summary.Nodes, summary.MedianMs)
+		check.LastSummary = fmt.Sprintf("%d/%d 个节点正常 · 中位 %.0f ms", summary.OK, summary.Nodes, summary.MedianMs) + skipped
 		if summary.Failed > 0 {
 			check.LastSummary += " · 失败：" + clip(describeFailures(results), 200)
 		}
-	}
-	setState := func(state string) {
-		check.State = state
-		check.StateSince = &now
 	}
 	switch {
 	case check.FailRuns >= check.Rules.FailCount && check.State != "down":
@@ -379,7 +564,7 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		setState("down")
 		reason := describeFailures(results)
 		_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "down", StartedAt: now, Reason: clip(reason, 1000)})
-		s.alert(check, "critical", "拨测告警："+check.Name+" 无法访问", fmt.Sprintf("目标 %s（%s）连续 %d 次检测失败。\n%s", check.Spec.Target, strings.ToUpper(check.Spec.Kind), check.FailRuns, reason))
+		s.alert(check, "down", "critical", "拨测告警："+check.Name+" "+downWord(check.Spec.Kind), fmt.Sprintf("目标 %s（%s）连续 %d 次检测失败。\n%s", check.Spec.Target, kindName(check.Spec.Kind), check.FailRuns, reason))
 	case !runFailed && check.State == "down":
 		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "down", now)
 		since := ""
@@ -387,30 +572,56 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 			since = "，故障持续 " + now.Sub(*check.StateSince).Round(time.Second).String()
 		}
 		setState("up")
-		s.alert(check, "info", "拨测恢复："+check.Name, fmt.Sprintf("目标 %s 已恢复访问%s。%s", check.Spec.Target, since, check.LastSummary))
+		s.alert(check, "recover", "info", "拨测恢复："+check.Name, fmt.Sprintf("目标 %s 已恢复正常%s。%s", check.Spec.Target, since, check.LastSummary))
 	case check.SlowRuns >= check.Rules.FailCount && check.State != "slow" && check.State != "down":
 		setState("slow")
 		reason := fmt.Sprintf("中位响应 %.0f ms，超过阈值 %d ms", summary.MedianMs, check.Rules.LatencyMs)
 		_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "slow", StartedAt: now, Reason: reason})
-		s.alert(check, "warning", "拨测告警："+check.Name+" 响应变慢", fmt.Sprintf("目标 %s 连续 %d 次%s。", check.Spec.Target, check.SlowRuns, reason))
+		s.alert(check, "slow", "warning", "拨测告警："+check.Name+" 响应变慢", fmt.Sprintf("目标 %s 连续 %d 次%s。", check.Spec.Target, check.SlowRuns, reason))
 	case !runFailed && check.SlowRuns == 0 && check.State == "slow":
 		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "slow", now)
 		setState("up")
-		s.alert(check, "info", "拨测恢复："+check.Name+" 响应恢复正常", check.LastSummary)
+		s.alert(check, "recover", "info", "拨测恢复："+check.Name+" 响应恢复正常", check.LastSummary)
 	case !runFailed && check.State == "unknown":
 		setState("up")
 	}
 	s.checkCertificate(ctx, &check, results, now)
-	check.UpdatedAt = now
-	// Re-read so an edit made while probing is not overwritten, then carry
-	// the runtime state over.
-	if current, err := s.Store.Check(ctx, check.ID); err == nil {
-		current.State, current.StateSince, current.LastRunAt, current.FailRuns, current.SlowRuns, current.LastSummary, current.CertNotice = check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice
-		check = current
-	} else {
+	s.checkAvailability(ctx, &check, now)
+	return s.finish(ctx, check, now)
+}
+
+// finish saves the runtime state onto the stored check, so an edit made
+// while probing is not overwritten.
+func (s *Service) finish(ctx context.Context, check Check, now time.Time) (Check, error) {
+	current, err := s.Store.Check(ctx, check.ID)
+	if err != nil {
 		return check, nil // deleted meanwhile
 	}
-	return check, s.Store.SaveCheck(ctx, check)
+	current.State, current.StateSince, current.LastRunAt, current.FailRuns, current.SlowRuns, current.LastSummary, current.CertNotice, current.SkipRuns, current.AvailNotice = check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice, check.SkipRuns, check.AvailNotice
+	current.UpdatedAt = now
+	return current, s.Store.SaveCheck(ctx, current)
+}
+
+func kindName(kind string) string {
+	switch kind {
+	case KindHTTP:
+		return "网站"
+	case KindPollution:
+		return "DNS 污染"
+	}
+	return strings.ToUpper(kind)
+}
+
+func downWord(kind string) string {
+	switch kind {
+	case KindPollution:
+		return "检测到 DNS 污染"
+	case KindDNS:
+		return "解析异常"
+	case KindSSL:
+		return "证书异常"
+	}
+	return "无法访问"
 }
 
 func (s *Service) checkCertificate(ctx context.Context, check *Check, results []Result, now time.Time) {
@@ -430,19 +641,109 @@ func (s *Service) checkCertificate(ctx context.Context, check *Check, results []
 	case least < check.Rules.CertDays && check.CertNotice == "":
 		check.CertNotice = fmt.Sprintf("证书还剩 %d 天到期", least)
 		_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "cert", StartedAt: now, Reason: check.CertNotice})
-		s.alert(*check, "warning", "拨测告警："+check.Name+" 证书即将到期", fmt.Sprintf("%s 的证书还剩 %d 天到期（提醒阈值 %d 天），请及时续期。", check.Spec.Host(), least, check.Rules.CertDays))
+		s.alert(*check, "cert", "warning", "拨测告警："+check.Name+" 证书即将到期", fmt.Sprintf("%s 的证书还剩 %d 天到期（提醒阈值 %d 天），请及时续期。", check.Spec.Host(), least, check.Rules.CertDays))
 	case least >= check.Rules.CertDays && check.CertNotice != "":
 		check.CertNotice = ""
 		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "cert", now)
-		s.alert(*check, "info", "拨测恢复："+check.Name+" 证书已续期", fmt.Sprintf("%s 的证书现在还有 %d 天。", check.Spec.Host(), least))
+		s.alert(*check, "cert", "info", "拨测恢复："+check.Name+" 证书已续期", fmt.Sprintf("%s 的证书现在还有 %d 天。", check.Spec.Host(), least))
 	}
 }
 
-func (s *Service) alert(check Check, level, title, text string) {
-	if s.Notify == nil || check.MutedUntil != nil && check.MutedUntil.After(s.now()) {
+// checkAvailability alerts when the 24-hour availability drops below the
+// rule, once enough runs exist to mean something.
+func (s *Service) checkAvailability(ctx context.Context, check *Check, now time.Time) {
+	if check.Rules.Availability <= 0 {
+		if check.AvailNotice != "" {
+			check.AvailNotice = ""
+			_, _ = s.Store.ResolveIncidents(ctx, check.ID, "availability", now)
+		}
 		return
 	}
-	s.Notify(level, title, text)
+	availability, _, err := s.Store.Availability(ctx, check.ID, now.Add(-24*time.Hour))
+	if err != nil || availability < 0 {
+		return
+	}
+	runs, _ := s.Store.RunCount(ctx, check.ID, now.Add(-24*time.Hour))
+	switch {
+	case availability < check.Rules.Availability && check.AvailNotice == "" && runs >= 5:
+		check.AvailNotice = fmt.Sprintf("24 小时可用率 %.2f%%，低于 %.2f%%", availability, check.Rules.Availability)
+		_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "availability", StartedAt: now, Reason: check.AvailNotice})
+		s.alert(*check, "availability", "warning", "拨测告警："+check.Name+" 可用率下降", fmt.Sprintf("目标 %s 的%s。", check.Spec.Target, check.AvailNotice))
+	case availability >= check.Rules.Availability && check.AvailNotice != "":
+		check.AvailNotice = ""
+		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "availability", now)
+		s.alert(*check, "availability", "info", "拨测恢复："+check.Name+" 可用率恢复", fmt.Sprintf("目标 %s 的 24 小时可用率回到 %.2f%%。", check.Spec.Target, availability))
+	}
+}
+
+// alert records the alert and sends it unless the check is muted or the
+// type is switched off.
+func (s *Service) alert(check Check, kind, level, title, text string) {
+	if !check.Rules.wants(kind) {
+		return
+	}
+	ctx := context.Background()
+	record := AlertRecord{ID: newID(), CheckID: check.ID, CheckName: check.Name, Kind: kind, Level: level, Title: title, Text: text, At: s.now(), Status: "sending", Deliveries: []Delivery{}}
+	switch {
+	case check.MutedUntil != nil && check.MutedUntil.After(s.now()):
+		record.Status = "muted"
+	case s.Notify == nil:
+		record.Status = "no-channel"
+	}
+	if record.Status != "sending" {
+		_ = s.Store.SaveAlert(ctx, record)
+		return
+	}
+	s.alertMu.Lock()
+	_ = s.Store.SaveAlert(ctx, record)
+	s.alertMu.Unlock()
+	sent := s.Notify(Alert{Level: level, Title: title, Text: text, Channels: check.Rules.Channels, Done: func(channel, name string, err error) {
+		s.alertMu.Lock()
+		defer s.alertMu.Unlock()
+		current, loadErr := s.Store.Alert(ctx, record.ID)
+		if loadErr != nil {
+			return
+		}
+		delivery := Delivery{Channel: channel, Name: name, OK: err == nil, At: s.now()}
+		if err != nil {
+			delivery.Error = clip(err.Error(), 200)
+		}
+		current.Deliveries = append(current.Deliveries, delivery)
+		current.Status = deliveryStatus(current.Deliveries)
+		_ = s.Store.SaveAlert(ctx, current)
+	}})
+	if sent == 0 {
+		s.alertMu.Lock()
+		if current, err := s.Store.Alert(ctx, record.ID); err == nil && len(current.Deliveries) == 0 {
+			current.Status = "no-channel"
+			_ = s.Store.SaveAlert(ctx, current)
+		}
+		s.alertMu.Unlock()
+	}
+}
+
+func deliveryStatus(deliveries []Delivery) string {
+	ok := 0
+	for _, delivery := range deliveries {
+		if delivery.OK {
+			ok++
+		}
+	}
+	switch {
+	case ok == len(deliveries):
+		return "sent"
+	case ok == 0:
+		return "failed"
+	}
+	return "partial"
+}
+
+// Alerts lists recent alerts with their deliveries.
+func (s *Service) Alerts(ctx context.Context, checkID string, limit int) ([]AlertRecord, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	return s.Store.Alerts(ctx, checkID, limit)
 }
 
 // Start runs due checks every 10 seconds, at most 8 at a time, and prunes
@@ -478,6 +779,13 @@ func (s *Service) Start(ctx context.Context) {
 				continue
 			}
 			for _, check := range checks {
+				if check.Enabled && check.EndAt != nil && now.After(*check.EndAt) {
+					check.Enabled = false
+					check.LastSummary = "已到结束时间，自动停用"
+					check.UpdatedAt = now
+					_ = s.Store.SaveCheck(ctx, check)
+					continue
+				}
 				due := check.LastRunAt == nil || now.Sub(*check.LastRunAt) >= time.Duration(check.Interval)*time.Second-5*time.Second
 				if !check.Enabled || !due || !s.acquire(check.ID) {
 					continue

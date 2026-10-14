@@ -11,20 +11,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"os"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"golang.org/x/net/icmp"
-	"golang.org/x/net/ipv4"
-	"golang.org/x/net/ipv6"
 )
 
-// Panel-node probes run in the panel process, without privileges.
+// Panel-node probes run in the panel process, without privileges, guarded
+// against metadata and (unless allowed) private addresses.
 
 func ms(d time.Duration) float64 { return math.Round(float64(d.Microseconds())/10) / 100 }
 
@@ -34,30 +29,9 @@ func (s *Service) runPanel(ctx context.Context, spec Spec) Result {
 		result.Error = err.Error()
 		return result
 	}
-	budget := time.Duration(spec.Timeout+2) * time.Second
-	switch spec.Kind {
-	case KindTrace:
-		budget = 75 * time.Second // tracepath buffers its output; a killed run returns nothing
-	case KindPing:
-		budget += time.Duration(spec.Count) * 2200 * time.Millisecond
-	}
-	ctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	switch spec.Kind {
-	case KindHTTP:
-		panelHTTP(ctx, spec, &result)
-	case KindTCP:
-		panelTCP(ctx, spec, &result)
-	case KindDNS:
-		panelDNS(ctx, spec, &result)
-	case KindSSL:
-		panelSSL(ctx, spec, &result)
-	case KindPing:
-		panelPing(ctx, spec, &result)
-	case KindTrace:
-		panelTrace(ctx, spec, &result)
-	}
-	return result
+	local := RunLocal(ctx, spec)
+	local.Node, local.NodeName, local.At = result.Node, result.NodeName, result.At
+	return local
 }
 
 // statusMatches reads "2xx,3xx" or "200,301".
@@ -119,18 +93,36 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 	defer transport.CloseIdleConnections()
 	redirects := 0
 	client := &http.Client{Transport: transport, Timeout: time.Duration(spec.Timeout) * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		if spec.NoRedirect {
+			return http.ErrUseLastResponse
+		}
 		redirects++
 		if redirects > 5 {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}}
-	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), spec.Method, spec.Target, nil)
+	var requestBody io.Reader
+	if spec.Method == "POST" {
+		requestBody = strings.NewReader(spec.Body)
+	}
+	request, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), spec.Method, spec.Target, requestBody)
 	if err != nil {
 		result.Error = err.Error()
 		return
 	}
 	request.Header.Set("User-Agent", "ServerPanel-Probe/1.0")
+	for _, line := range spec.Headers {
+		name, value, _ := strings.Cut(line, ":")
+		if strings.EqualFold(strings.TrimSpace(name), "Host") {
+			request.Host = strings.TrimSpace(value)
+			continue
+		}
+		request.Header.Set(strings.TrimSpace(name), strings.TrimSpace(value))
+	}
+	if spec.Method == "POST" && request.Header.Get("Content-Type") == "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	start := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
@@ -340,76 +332,6 @@ func judgeCert(spec Spec, result *Result, chain []*x509.Certificate, version str
 	detail["valid"] = result.OK
 }
 
-// panelPing uses unprivileged ICMP sockets (net.ipv4.ping_group_range).
-func panelPing(ctx context.Context, spec Spec, result *Result) {
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", spec.Target)
-	if err != nil || len(ips) == 0 {
-		result.Error = "域名无法解析"
-		return
-	}
-	ip := ips[0]
-	for _, candidate := range ips {
-		if candidate.To4() != nil {
-			ip = candidate
-			break
-		}
-	}
-	network, proto := "udp4", 1
-	if ip.To4() == nil {
-		network, proto = "udp6", 58
-	}
-	conn, err := icmp.ListenPacket(network, "")
-	if err != nil {
-		result.Error = "面板服务器不允许发送 ICMP（系统参数 net.ipv4.ping_group_range 未包含面板用户），请改用 TCP 检测或选择主机节点"
-		return
-	}
-	defer conn.Close()
-	rtts := []float64{}
-	id := os.Getpid() & 0xffff
-	for seq := 1; seq <= spec.Count; seq++ {
-		var kind icmp.Type = ipv4.ICMPTypeEcho
-		if proto == 58 {
-			kind = ipv6.ICMPTypeEchoRequest
-		}
-		payload := []byte(fmt.Sprintf("server-panel-%d", seq))
-		message, _ := (&icmp.Message{Type: kind, Body: &icmp.Echo{ID: id, Seq: seq, Data: payload}}).Marshal(nil)
-		start := time.Now()
-		if _, err := conn.WriteTo(message, &net.UDPAddr{IP: ip}); err != nil {
-			continue
-		}
-		deadline := start.Add(2 * time.Second)
-		_ = conn.SetReadDeadline(deadline)
-		buffer := make([]byte, 1500)
-		for time.Now().Before(deadline) && ctx.Err() == nil {
-			n, _, err := conn.ReadFrom(buffer)
-			if err != nil {
-				break
-			}
-			reply, err := icmp.ParseMessage(proto, buffer[:n])
-			if err != nil {
-				continue
-			}
-			if echo, ok := reply.Body.(*icmp.Echo); ok && echo.Seq == seq && bytes.Equal(echo.Data, payload) {
-				rtts = append(rtts, ms(time.Since(start)))
-				break
-			}
-		}
-		if seq < spec.Count {
-			time.Sleep(200 * time.Millisecond)
-		}
-	}
-	minimum, average, maximum := 0.0, 0.0, 0.0
-	if len(rtts) > 0 {
-		sort.Float64s(rtts)
-		sum := 0.0
-		for _, value := range rtts {
-			sum += value
-		}
-		minimum, average, maximum = rtts[0], math.Round(sum/float64(len(rtts))*100)/100, rtts[len(rtts)-1]
-	}
-	judgePing(spec, result, len(rtts), minimum, average, maximum, ip.String())
-}
-
 func judgePing(spec Spec, result *Result, received int, minimum, average, maximum float64, address string) {
 	loss := 100 - received*100/spec.Count
 	detail := map[string]any{"sent": spec.Count, "received": received, "lossPercent": loss, "address": address}
@@ -429,35 +351,9 @@ func judgePing(spec Spec, result *Result, received int, minimum, average, maximu
 
 var hopPattern = regexp.MustCompile(`^\s*(\d+)[?:]?\s+(.*)$`)
 
-func panelTrace(ctx context.Context, spec Spec, result *Result) {
-	ctx, cancel := context.WithTimeout(ctx, 72*time.Second)
-	defer cancel()
-	var output []byte
-	var err error
-	if path, lookErr := exec.LookPath("tracepath"); lookErr == nil {
-		output, err = exec.CommandContext(ctx, path, "-n", "-m", "18", spec.Target).CombinedOutput()
-	} else if path, lookErr := exec.LookPath("traceroute"); lookErr == nil {
-		output, err = exec.CommandContext(ctx, path, "-n", "-q", "1", "-w", "2", "-m", "20", spec.Target).CombinedOutput()
-	} else {
-		result.Error = "面板服务器没有安装 tracepath / traceroute"
-		return
-	}
-	hops := parseHops(string(output))
-	result.Detail = map[string]any{"hops": hops, "raw": clip(string(output), 6000)}
-	if len(hops) == 0 {
-		result.Error = "路由追踪没有结果：" + clip(strings.TrimSpace(string(output)), 200)
-		if err != nil && result.Error == "" {
-			result.Error = err.Error()
-		}
-		return
-	}
-	result.OK = true
-	result.Latency = float64(len(hops))
-}
-
-// parseHops reads tracepath and traceroute output into hop, address, time.
-func parseHops(output string) []map[string]any {
-	hops := []map[string]any{}
+// parseHops reads tracepath output: one probe per hop.
+func parseHops(output string) []Hop {
+	hops := []Hop{}
 	last := -1
 	for _, line := range strings.Split(output, "\n") {
 		match := hopPattern.FindStringSubmatch(line)
@@ -469,19 +365,20 @@ func parseHops(output string) []map[string]any {
 			continue // tracepath repeats a hop on MTU changes
 		}
 		fields := strings.Fields(match[2])
-		hop := map[string]any{"hop": number, "address": "*"}
+		address := "*"
 		if len(fields) > 0 && fields[0] != "*" && !strings.HasPrefix(fields[0], "no") {
-			hop["address"] = fields[0]
+			address = fields[0]
 		}
+		rtts := []float64{}
 		for index, field := range fields {
 			if strings.HasSuffix(field, "ms") || index+1 < len(fields) && fields[index+1] == "ms" {
 				if value, err := strconv.ParseFloat(strings.TrimSuffix(field, "ms"), 64); err == nil {
-					hop["ms"] = value
+					rtts = append(rtts, value)
 					break
 				}
 			}
 		}
-		hops = append(hops, hop)
+		hops = append(hops, newHop(number, address, rtts, 1))
 		last = number
 	}
 	return hops

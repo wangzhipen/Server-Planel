@@ -82,6 +82,11 @@ type Message struct {
 	Title string
 	Text  string
 	Level string
+	// Channels sends to these channels only (enabled ones, whatever their
+	// subscriptions); empty means every channel subscribed to Kind.
+	Channels []string
+	// Done, when set, hears every delivery's outcome.
+	Done func(id, name string, err error)
 }
 
 // Sealer protects channel secrets at rest.
@@ -314,31 +319,46 @@ func (c *Channels) httpClient() *http.Client {
 	return &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safeDialer().DialContext, TLSHandshakeTimeout: 5 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-// Notify sends message to every enabled channel subscribed to its kind. It
-// returns immediately; delivery runs on a small bounded worker pool.
-func (c *Channels) Notify(message Message) {
+// Notify sends message to every enabled channel subscribed to its kind (or
+// to the channels it names) and returns how many it went to. It returns
+// immediately; delivery runs on a small bounded worker pool.
+func (c *Channels) Notify(message Message) int {
 	if c == nil || c.Store == nil {
-		return
+		return 0
 	}
 	items, err := c.load(context.Background())
 	if err != nil {
-		return
+		return 0
 	}
+	chosen := map[string]bool{}
+	for _, id := range message.Channels {
+		chosen[id] = true
+	}
+	sent := 0
 	for _, item := range items {
-		if !item.Enabled || !subscribed(item, message.Kind) {
+		if !item.Enabled || len(chosen) > 0 && !chosen[item.ID] || len(chosen) == 0 && !subscribed(item, message.Kind) {
 			continue
 		}
 		select {
 		case c.slots <- struct{}{}:
+			sent++
 			go func(item Channel) {
 				defer func() { <-c.slots }()
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
-				c.record(ctx, item.ID, c.send(ctx, item, message))
+				err := c.send(ctx, item, message)
+				c.record(ctx, item.ID, err)
+				if message.Done != nil {
+					message.Done(item.ID, item.Name, err)
+				}
 			}(item)
 		default:
+			if message.Done != nil {
+				message.Done(item.ID, item.Name, errors.New("通知队列已满，本条未发送"))
+			}
 		}
 	}
+	return sent
 }
 
 func subscribed(item Channel, kind string) bool {

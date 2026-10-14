@@ -30,6 +30,9 @@ func NewStore(ctx context.Context, db *sql.DB) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS probe_hourly (check_id TEXT NOT NULL, node TEXT NOT NULL, hour TEXT NOT NULL, total INTEGER NOT NULL, ok INTEGER NOT NULL, latency_sum_us INTEGER NOT NULL, latency_max_us INTEGER NOT NULL, PRIMARY KEY (check_id, node, hour))`,
 		`CREATE TABLE IF NOT EXISTS probe_incidents (id TEXT PRIMARY KEY, check_id TEXT NOT NULL, kind TEXT NOT NULL, started_at TEXT NOT NULL, resolved_at TEXT NOT NULL, reason TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS probe_incidents_check ON probe_incidents (check_id, started_at)`,
+		`CREATE TABLE IF NOT EXISTS probe_alerts (id TEXT PRIMARY KEY, check_id TEXT NOT NULL, at TEXT NOT NULL, data TEXT NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS probe_alerts_at ON probe_alerts (at)`,
+		`CREATE TABLE IF NOT EXISTS probe_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return nil, err
@@ -87,7 +90,7 @@ func (s *Store) Check(ctx context.Context, id string) (Check, error) {
 }
 
 func (s *Store) DeleteCheck(ctx context.Context, id string) error {
-	for _, statement := range []string{`DELETE FROM probe_checks WHERE id=?`, `DELETE FROM probe_results WHERE check_id=?`, `DELETE FROM probe_hourly WHERE check_id=?`, `DELETE FROM probe_incidents WHERE check_id=?`} {
+	for _, statement := range []string{`DELETE FROM probe_checks WHERE id=?`, `DELETE FROM probe_results WHERE check_id=?`, `DELETE FROM probe_hourly WHERE check_id=?`, `DELETE FROM probe_incidents WHERE check_id=?`, `DELETE FROM probe_alerts WHERE check_id=?`} {
 		if _, err := s.DB.ExecContext(ctx, statement, id); err != nil {
 			return err
 		}
@@ -100,8 +103,16 @@ func micro(ms float64) int64 { return int64(ms * 1000) }
 // AddResults stores one run: every node's answer plus the run verdict.
 func (s *Store) AddResults(ctx context.Context, checkID string, results []Result, run Result) error {
 	for _, result := range append(append([]Result(nil), results...), run) {
-		detail, _ := json.Marshal(result.Detail)
-		if result.Detail == nil {
+		stored := result.Detail
+		if result.Skipped {
+			stored = map[string]any{}
+			for key, value := range result.Detail {
+				stored[key] = value
+			}
+			stored["skipped"] = true
+		}
+		detail, _ := json.Marshal(stored)
+		if stored == nil {
 			detail = []byte("{}")
 		}
 		ok := 0
@@ -110,6 +121,9 @@ func (s *Store) AddResults(ctx context.Context, checkID string, results []Result
 		}
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO probe_results (check_id,node,at,ok,latency_us,code,error,detail) VALUES (?,?,?,?,?,?,?,?)`, checkID, result.Node, formatTime(result.At), ok, micro(result.Latency), result.Code, result.Error, string(detail)); err != nil {
 			return err
+		}
+		if result.Skipped {
+			continue
 		}
 		hour := formatTime(result.At.UTC().Truncate(time.Hour))
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO probe_hourly (check_id,node,hour,total,ok,latency_sum_us,latency_max_us) VALUES (?,?,?,1,?,?,?)
@@ -139,6 +153,10 @@ func (s *Store) Results(ctx context.Context, checkID string, since time.Time, li
 		}
 		result.CheckID, result.At, result.OK, result.Latency = checkID, parseTime(at), ok == 1, float64(latency)/1000
 		_ = json.Unmarshal([]byte(detail), &result.Detail)
+		if skipped, _ := result.Detail["skipped"].(bool); skipped {
+			result.Skipped = true
+			delete(result.Detail, "skipped")
+		}
 		results = append(results, result)
 	}
 	for i, j := 0, len(results)-1; i < j; i, j = i+1, j-1 {
@@ -194,6 +212,13 @@ func (s *Store) Availability(ctx context.Context, checkID string, since time.Tim
 	return float64(ok.Int64) * 100 / float64(total.Int64), float64(sum.Int64) / float64(total.Int64) / 1000, nil
 }
 
+// RunCount is how many counted runs happened since a time.
+func (s *Store) RunCount(ctx context.Context, checkID string, since time.Time) (int, error) {
+	var total sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT SUM(total) FROM probe_hourly WHERE check_id=? AND node=? AND hour>=?`, checkID, RunNode, formatTime(since.UTC().Truncate(time.Hour))).Scan(&total)
+	return int(total.Int64), err
+}
+
 func (s *Store) OpenIncident(ctx context.Context, incident Incident) error {
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO probe_incidents (id,check_id,kind,started_at,resolved_at,reason) VALUES (?,?,?,?,?,?)`, incident.ID, incident.CheckID, incident.Kind, formatTime(incident.StartedAt), "", incident.Reason)
 	return err
@@ -239,10 +264,90 @@ func (s *Store) Prune(ctx context.Context, now time.Time) error {
 		`DELETE FROM probe_results WHERE at<?`:                               now.Add(-rawRetention),
 		`DELETE FROM probe_hourly WHERE hour<?`:                              now.Add(-hourlyRetention),
 		`DELETE FROM probe_incidents WHERE resolved_at<>'' AND started_at<?`: now.Add(-180 * 24 * time.Hour),
+		`DELETE FROM probe_alerts WHERE at<?`:                                now.Add(-90 * 24 * time.Hour),
 	} {
 		if _, err := s.DB.ExecContext(ctx, statement, formatTime(cutoff)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// AlertRecord is one alert and where it was delivered.
+type AlertRecord struct {
+	ID         string     `json:"id"`
+	CheckID    string     `json:"checkId"`
+	CheckName  string     `json:"checkName"`
+	Kind       string     `json:"kind"` // down | recover | slow | cert | availability | schedule
+	Level      string     `json:"level"`
+	Title      string     `json:"title"`
+	Text       string     `json:"text"`
+	At         time.Time  `json:"at"`
+	Status     string     `json:"status"` // sent | partial | failed | sending | muted | no-channel
+	Deliveries []Delivery `json:"deliveries"`
+}
+
+type Delivery struct {
+	Channel string    `json:"channel"`
+	Name    string    `json:"name"`
+	OK      bool      `json:"ok"`
+	Error   string    `json:"error,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+func (s *Store) SaveAlert(ctx context.Context, record AlertRecord) error {
+	data, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO probe_alerts (id,check_id,at,data) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET data=excluded.data`, record.ID, record.CheckID, formatTime(record.At), string(data))
+	return err
+}
+
+func (s *Store) Alert(ctx context.Context, id string) (AlertRecord, error) {
+	var data string
+	if err := s.DB.QueryRowContext(ctx, `SELECT data FROM probe_alerts WHERE id=?`, id).Scan(&data); err != nil {
+		return AlertRecord{}, err
+	}
+	var record AlertRecord
+	return record, json.Unmarshal([]byte(data), &record)
+}
+
+// Alerts lists the newest alerts, of one check or all.
+func (s *Store) Alerts(ctx context.Context, checkID string, limit int) ([]AlertRecord, error) {
+	query, args := `SELECT data FROM probe_alerts ORDER BY at DESC LIMIT ?`, []any{limit}
+	if checkID != "" {
+		query, args = `SELECT data FROM probe_alerts WHERE check_id=? ORDER BY at DESC LIMIT ?`, []any{checkID, limit}
+	}
+	rows, err := s.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	records := []AlertRecord{}
+	for rows.Next() {
+		var data string
+		if err := rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		var record AlertRecord
+		if json.Unmarshal([]byte(data), &record) == nil {
+			records = append(records, record)
+		}
+	}
+	return records, rows.Err()
+}
+
+func (s *Store) Setting(ctx context.Context, key string) (string, error) {
+	var value string
+	err := s.DB.QueryRowContext(ctx, `SELECT value FROM probe_settings WHERE key=?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return value, err
+}
+
+func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO probe_settings (key,value) VALUES (?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value`, key, value)
+	return err
 }

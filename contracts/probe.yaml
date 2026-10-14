@@ -44,6 +44,33 @@ routes:
     path: /api/v8/probe/checks/{checkId}/run
     response: V8ProbeCheckResult
     permission: admin
+  - name: probe.settings
+    method: GET
+    path: /api/v8/probe/settings
+    response: V8ProbeSettings
+    permission: admin
+  - name: probe.settingsUpdate
+    method: PUT
+    path: /api/v8/probe/settings
+    request: V8ProbeSettingsInput
+    response: V8ProbeSettings
+    permission: admin
+  - name: probe.quota
+    method: GET
+    path: /api/v8/probe/quota
+    response: V8ProbeQuota
+    permission: admin
+  - name: probe.alerts
+    method: GET
+    path: /api/v8/probe/alerts
+    response: V8ProbeAlerts
+    permission: admin
+  - name: probe.block
+    method: POST
+    path: /api/v8/probe/block
+    request: V8ProbeBlockInput
+    response: V8ProbeBlockResult
+    permission: admin
 schema:
   V8ProbeNodes:
     fields:
@@ -72,6 +99,7 @@ schema:
       rules: object?
       enabled: boolean?
       mutedUntil: string?
+      endAt: string?
       site: string?
   V8ProbeCheckResult:
     fields:
@@ -81,3 +109,26 @@ schema:
     fields:
       success: boolean
       detail: object
+  V8ProbeSettings:
+    fields:
+      success: boolean
+      settings: object
+  V8ProbeSettingsInput:
+    fields:
+      publicNodes: boolean?
+      token: string?
+  V8ProbeQuota:
+    fields:
+      success: boolean
+      quota: object
+  V8ProbeAlerts:
+    fields:
+      success: boolean
+      alerts: object[]
+  V8ProbeBlockInput:
+    fields:
+      target: string
+  V8ProbeBlockResult:
+    fields:
+      success: boolean
+      report: object

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -31,6 +32,11 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.PUT(generated.GinPath("probe.checkUpdate"), handler.Save)
 	group.DELETE(generated.GinPath("probe.checkDelete"), handler.Delete)
 	group.POST(generated.GinPath("probe.checkRun"), handler.Run)
+	group.GET(generated.GinPath("probe.settings"), handler.Settings)
+	group.PUT(generated.GinPath("probe.settingsUpdate"), handler.SaveSettings)
+	group.GET(generated.GinPath("probe.quota"), handler.Quota)
+	group.GET(generated.GinPath("probe.alerts"), handler.Alerts)
+	group.POST(generated.GinPath("probe.block"), handler.Block)
 }
 
 func (h *ProbeHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -127,14 +133,15 @@ func (h *ProbeHandler) Save(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Name       string     `json:"name"`
-		Spec       probe.Spec `json:"spec"`
-		Nodes      []string   `json:"nodes"`
-		Interval   int        `json:"interval"`
+		Name       string      `json:"name"`
+		Spec       probe.Spec  `json:"spec"`
+		Nodes      []string    `json:"nodes"`
+		Interval   int         `json:"interval"`
 		Rules      probe.Rules `json:"rules"`
-		Enabled    *bool      `json:"enabled"`
-		MutedUntil string     `json:"mutedUntil"`
-		Site       string     `json:"site"`
+		Enabled    *bool       `json:"enabled"`
+		MutedUntil string      `json:"mutedUntil"`
+		EndAt      string      `json:"endAt"`
+		Site       string      `json:"site"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
@@ -148,6 +155,14 @@ func (h *ProbeHandler) Save(c *gin.Context) {
 			return
 		}
 		check.MutedUntil = &muted
+	}
+	if input.EndAt != "" {
+		end, err := time.Parse(time.RFC3339, input.EndAt)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "endAt must be RFC3339"})
+			return
+		}
+		check.EndAt = &end
 	}
 	saved, err := h.service.Save(c.Request.Context(), check)
 	if err != nil {
@@ -185,4 +200,77 @@ func (h *ProbeHandler) Run(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "check": check})
+}
+
+func (h *ProbeHandler) Settings(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": h.service.Settings(c.Request.Context())})
+}
+
+func (h *ProbeHandler) SaveSettings(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		PublicNodes *bool   `json:"publicNodes"`
+		Token       *string `json:"token"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	settings, err := h.service.SaveSettings(c.Request.Context(), input.PublicNodes, input.Token)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	h.record(c, principal, "probe.settings.update", "public nodes")
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
+}
+
+func (h *ProbeHandler) Quota(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	quota, err := h.service.PublicQuota(c.Request.Context())
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "公共节点服务暂时无法访问"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "quota": quota})
+}
+
+func (h *ProbeHandler) Alerts(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	alerts, err := h.service.Alerts(c.Request.Context(), c.Query("checkId"), limit)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "alerts": alerts})
+}
+
+func (h *ProbeHandler) Block(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input struct {
+		Target string `json:"target"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	report, err := h.service.Block(c.Request.Context(), input.Target)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
 }

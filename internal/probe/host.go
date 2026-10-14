@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"math"
 	"regexp"
 	"strconv"
@@ -10,13 +11,26 @@ import (
 	"time"
 )
 
-// Host-node probes run as a short shell script through the host's own
-// channel (Agent or SSH) with the tools hosts usually have: curl, ping,
-// bash /dev/tcp or nc, dig or getent, openssl, tracepath or traceroute.
+// Host-node probes run through the host's own channel (Agent or SSH). An
+// Agent that knows "probe-run" probes natively with the panel's own code;
+// older Agents and SSH hosts fall back to a shell script with the tools hosts
+// usually have: curl, ping, bash /dev/tcp or nc, dig or getent, openssl,
+// tracepath or traceroute. A missing tool is reported with __SKIP__: the node
+// could not probe, which says nothing about the target.
+
+const AgentBinary = "/usr/local/libexec/server-panel-v8/server-panel-agent"
 
 func shellQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
 
 func hostScript(spec Spec) string {
+	encoded, _ := json.Marshal(spec)
+	native := `A=` + AgentBinary + `
+if [ -x "$A" ] && OUT=$("$A" probe-run ` + shellQuote(base64.StdEncoding.EncodeToString(encoded)) + ` 2>/dev/null) && [ "${OUT#\{}" != "$OUT" ]; then printf '__AGENTJSON__ %s\n' "$OUT"; exit 0; fi
+`
+	return native + legacyScript(spec)
+}
+
+func legacyScript(spec Spec) string {
 	t := strconv.Itoa(spec.Timeout)
 	target := shellQuote(spec.Target)
 	switch spec.Kind {
@@ -29,13 +43,13 @@ func hostScript(spec Spec) string {
 		if spec.Keyword != "" {
 			keyword = `KW=$(printf '%s' ` + shellQuote(base64.StdEncoding.EncodeToString([]byte(spec.Keyword))) + ` | base64 -d); if grep -qF -- "$KW" "$B"; then echo "__KW__ 1"; else echo "__KW__ 0"; fi`
 		}
-		return `command -v curl >/dev/null 2>&1 || { echo "__ERR__ 该主机没有安装 curl"; exit 0; }
+		return `command -v curl >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有安装 curl"; exit 0; }
 B=$(mktemp)
 curl -sS -k -L --max-redirs 5 --compressed -A 'ServerPanel-Probe/1.0'` + head + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
 ` + keyword + `
 rm -f "$B" "$B.err"`
 	case KindPing:
-		return `command -v ping >/dev/null 2>&1 || { echo "__ERR__ 该主机没有 ping"; exit 0; }
+		return `command -v ping >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有 ping"; exit 0; }
 I=""; [ "$(id -u)" = 0 ] && I="-i 0.2"
 echo "__PING__"; ping -n $I -c ` + strconv.Itoa(spec.Count) + ` -W 2 ` + target + ` 2>&1 | tail -n 4`
 	case KindTCP:
@@ -44,7 +58,7 @@ echo "__PING__"; ping -n $I -c ` + strconv.Itoa(spec.Count) + ` -W 2 ` + target 
 if command -v bash >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
   timeout ` + t + ` bash -c 'cat </dev/null >/dev/tcp/'` + target + `'/` + port + `' 2>/dev/null; rc=$?
 elif command -v nc >/dev/null 2>&1; then nc -z -w ` + t + ` ` + target + ` ` + port + ` >/dev/null 2>&1; rc=$?
-else echo "__ERR__ 该主机没有 bash/timeout 或 nc"; exit 0; fi
+else echo "__SKIP__ 该主机没有 bash/timeout 或 nc"; exit 0; fi
 e=$(date +%s%N)
 echo "__TCP__ $rc $(( (e - s) / 1000 ))"`
 	case KindDNS:
@@ -52,7 +66,7 @@ echo "__TCP__ $rc $(( (e - s) / 1000 ))"`
 		if spec.DNSServer != "" {
 			server = " @" + spec.DNSServer
 		}
-		fallback := `echo "__ERR__ 该主机没有 dig（bind-utils / dnsutils）"`
+		fallback := `echo "__SKIP__ 该主机没有 dig（bind-utils / dnsutils），升级 Agent 后无需 dig"`
 		if spec.RecordType == "A" || spec.RecordType == "AAAA" {
 			family := map[string]string{"A": "ahostsv4", "AAAA": "ahostsv6"}[spec.RecordType]
 			fallback = `s=$(date +%s%N); out=$(getent ` + family + ` ` + target + ` | awk '{print $1}' | sort -u); e=$(date +%s%N); echo "__DNS__ $(( (e - s) / 1000 )) getent"; printf '%s\n' "$out" | sed '/^$/d; s/^/__ANS__ /'`
@@ -62,7 +76,7 @@ echo "__TCP__ $rc $(( (e - s) / 1000 ))"`
   echo "__DNS__ $(( (e - s) / 1000 )) dig $rc"; printf '%s\n' "$out" | sed '/^$/d; /^;;/d; s/^/__ANS__ /'
 else ` + fallback + `; fi`
 	case KindSSL:
-		return `command -v openssl >/dev/null 2>&1 || { echo "__ERR__ 该主机没有 openssl"; exit 0; }
+		return `command -v openssl >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有 openssl"; exit 0; }
 s=$(date +%s%N)
 out=$(echo | timeout ` + t + ` openssl s_client -connect ` + shellQuote(spec.Target+":"+strconv.Itoa(spec.Port)) + ` -servername ` + target + ` 2>/dev/null)
 e=$(date +%s%N)
@@ -73,9 +87,9 @@ printf '%s\n' "$out" | grep -m 1 -E '^ *Protocol *:' | sed 's/^ */__P__ /'`
 	case KindTrace:
 		return `if command -v tracepath >/dev/null 2>&1; then timeout 70 tracepath -n -m 20 ` + target + ` 2>&1
 elif command -v traceroute >/dev/null 2>&1; then timeout 70 traceroute -n -q 1 -w 2 -m 20 ` + target + ` 2>&1
-else echo "__ERR__ 该主机没有 tracepath / traceroute"; fi`
+else echo "__SKIP__ 该主机没有 tracepath / traceroute"; fi`
 	}
-	return `echo "__ERR__ unsupported"`
+	return `echo "__SKIP__ 该主机的 Agent 版本不支持这种检测，请先升级 Agent"`
 }
 
 var (
@@ -92,6 +106,22 @@ func seconds(value string) float64 {
 func parseHost(spec Spec, output string, result *Result) {
 	output = strings.ReplaceAll(output, "\r", "")
 	lines := strings.Split(output, "\n")
+	for _, line := range lines {
+		if payload, ok := strings.CutPrefix(line, "__AGENTJSON__ "); ok {
+			var native Result
+			if err := json.Unmarshal([]byte(payload), &native); err != nil {
+				result.Error, result.Skipped = "Agent 返回了无法识别的结果", true
+				return
+			}
+			native.Node, native.NodeName, native.At, native.CheckID = result.Node, result.NodeName, result.At, result.CheckID
+			*result = native
+			return
+		}
+		if message, ok := strings.CutPrefix(line, "__SKIP__"); ok {
+			result.Error, result.Skipped = strings.TrimSpace(message), true
+			return
+		}
+	}
 	for _, line := range lines {
 		if strings.HasPrefix(line, "__ERR__") && spec.Kind != KindHTTP {
 			result.Error = strings.TrimSpace(strings.TrimPrefix(line, "__ERR__"))
@@ -237,7 +267,10 @@ func parseHost(spec Spec, output string, result *Result) {
 			result.OK = true
 		}
 	case KindTrace:
-		hops := parseHops(output)
+		hops := parseTraceroute(output)
+		if strings.Contains(output, "pmtu") || len(hops) == 0 {
+			hops = parseHops(output)
+		}
 		result.Detail = map[string]any{"hops": hops, "raw": clip(output, 6000)}
 		if len(hops) == 0 {
 			result.Error = "路由追踪没有结果：" + clip(strings.TrimSpace(output), 200)
@@ -279,9 +312,12 @@ func (s *Service) runHost(ctx context.Context, node Node, spec Spec) Result {
 	if spec.Kind == KindTrace {
 		timeout = 90 * time.Second
 	}
+	if spec.Kind == KindPollution {
+		timeout = 30 * time.Second
+	}
 	output, _, err := s.Runner(ctx, node.ID, hostScript(spec), timeout)
 	if err != nil {
-		result.Error = "无法在该节点执行：" + clip(err.Error(), 160)
+		result.Error, result.Skipped = "无法在该节点执行："+clip(err.Error(), 160), true
 		return result
 	}
 	parseHost(spec, output, &result)

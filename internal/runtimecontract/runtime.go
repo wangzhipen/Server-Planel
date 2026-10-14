@@ -29,7 +29,24 @@ var (
 	BuildVersion = "development"
 	BuildCommit  = "dev"
 	BuildTime    = "unknown"
+	// AgentFingerprint hashes the Go source the Agent and Docker broker are
+	// built from (cmd/agentfp), so an Agent counts as outdated only when its
+	// code changed, not with every panel release.
+	AgentFingerprint = ""
 )
+
+// AgentVersion is the version an Agent from this build reports: the release
+// version, then "+" and the start of the source fingerprint.
+func AgentVersion() string {
+	if AgentFingerprint == "" {
+		return BuildVersion
+	}
+	fingerprint := AgentFingerprint
+	if len(fingerprint) > 10 {
+		fingerprint = fingerprint[:10]
+	}
+	return BuildVersion + "+" + fingerprint
+}
 
 const (
 	APIVersion            = "v8"

@@ -36,7 +36,7 @@ func TestSpecValidation(t *testing.T) {
 		{Kind: "http", Target: "ftp://x.example"},
 		{Kind: "http", Target: "http://user:pw@x.example/"},
 		{Kind: "http", Target: "http://x.example/'$(id)"},
-		{Kind: "http", Target: "http://x.example/", Method: "POST"},
+		{Kind: "http", Target: "http://x.example/", Method: "PUT"},
 		{Kind: "http", Target: "http://x.example/", ExpectStatus: "ok"},
 		{Kind: "tcp", Target: "x.example"},
 		{Kind: "ping", Target: "x.example; reboot"},
@@ -174,14 +174,14 @@ func TestHostOutputParsing(t *testing.T) {
 	if r := parse(Spec{Kind: "dns", Target: "shop.example.com", Expect: []string{"203.0.113.5"}}, "__DNS__ 3200 dig 0\n__ANS__ 198.51.100.9\n"); r.OK || !strings.Contains(r.Error, "预期") {
 		t.Fatalf("dns hijack: %+v", r)
 	}
-	future := time.Now().Add(40 * 24 * time.Hour).UTC().Format("Jan _2 15:04:05 2006") + " GMT"
+	future := time.Now().Add(40*24*time.Hour).UTC().Format("Jan _2 15:04:05 2006") + " GMT"
 	if r := parse(Spec{Kind: "ssl", Target: "shop.example.com"}, "__SSL__ 80000\n__X__ subject=CN = shop.example.com\n__X__ issuer=C = US, O = Let's Encrypt, CN = R3\n__X__ notAfter="+future+"\n__V__ Verify return code: 0 (ok)\n"); !r.OK || *r.CertDays < 38 || r.Detail["issuer"] != "R3" {
 		t.Fatalf("ssl: %+v", r)
 	}
 	if r := parse(Spec{Kind: "ssl", Target: "shop.example.com"}, "__SSL__ 80000\n__X__ notAfter="+future+"\n__V__ Verify return code: 18 (self signed certificate)\n"); r.OK || !strings.Contains(r.Error, "self signed") {
 		t.Fatalf("ssl self-signed: %+v", r)
 	}
-	if r := parse(Spec{Kind: "trace", Target: "x.example"}, " 1?: [LOCALHOST]     pmtu 1500\n 1:  10.0.0.1      0.512ms\n 1:  10.0.0.1      0.401ms\n 2:  no reply\n 3:  203.0.113.5   12.880ms reached\n"); !r.OK || len(r.Detail["hops"].([]map[string]any)) != 3 {
+	if r := parse(Spec{Kind: "trace", Target: "x.example"}, " 1?: [LOCALHOST]     pmtu 1500\n 1:  10.0.0.1      0.512ms\n 1:  10.0.0.1      0.401ms\n 2:  no reply\n 3:  203.0.113.5   12.880ms reached\n"); !r.OK || len(r.Detail["hops"].([]Hop)) != 3 {
 		t.Fatalf("trace: %+v", r.Detail)
 	}
 	if sh, err := exec.LookPath("sh"); err == nil {
@@ -209,7 +209,7 @@ func TestScheduledCheckStateMachine(t *testing.T) {
 		return answers[hostID], 0, nil
 	}
 	alerts := []string{}
-	service.Notify = func(level, title, _ string) { alerts = append(alerts, level+":"+title) }
+	service.Notify = func(alert Alert) int { alerts = append(alerts, alert.Level+":"+alert.Title); return 1 }
 	ok := "__TCP__ 0 20000\n"
 	slow := "__TCP__ 0 900000\n"
 	refused := "__TCP__ 1 3000\n"
@@ -290,12 +290,12 @@ func TestCertificateExpiryAlert(t *testing.T) {
 	ctx := context.Background()
 	service := newTestService(t)
 	service.Hosts = func(context.Context) []Node { return []Node{{ID: "h1", Name: "web01", Kind: "host"}} }
-	expiry := time.Now().Add(10 * 24 * time.Hour).UTC().Format("Jan _2 15:04:05 2006") + " GMT"
+	expiry := time.Now().Add(10*24*time.Hour).UTC().Format("Jan _2 15:04:05 2006") + " GMT"
 	service.Runner = func(context.Context, string, string, time.Duration) (string, int, error) {
 		return "__SSL__ 50000\n__X__ notAfter=" + expiry + "\n__V__ Verify return code: 0 (ok)\n", 0, nil
 	}
 	alerts := []string{}
-	service.Notify = func(level, title, _ string) { alerts = append(alerts, title) }
+	service.Notify = func(alert Alert) int { alerts = append(alerts, alert.Title); return 1 }
 	check, err := service.Save(ctx, Check{Spec: Spec{Kind: "ssl", Target: "shop.example.com"}, Nodes: []string{"h1"}, Enabled: true, Rules: Rules{CertDays: 30}})
 	if err != nil {
 		t.Fatal(err)
