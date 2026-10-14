@@ -132,6 +132,9 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 		}
 		return append([]string{client}, append(args, target)...)
 	default:
+		if sql := databaseservice.OpsSQL(request); sql != "" {
+			return append([]string{client}, append(queryArgs, "--execute="+sql)...)
+		}
 		return nil
 	}
 }

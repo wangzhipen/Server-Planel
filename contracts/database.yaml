@@ -80,6 +80,17 @@ routes:
     request: V8DatabaseConfirm
     response: V8DatabaseResult
     permission: host-access
+  - name: database.ops
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/ops/{op}
+    response: V8DatabaseResponse
+    permission: host-access
+  - name: database.ops.run
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/ops/{op}
+    request: V8DatabaseRequest
+    response: V8DatabaseResult
+    permission: host-access
 schema:
   V8DatabaseRequest:
     fields:
@@ -94,6 +105,7 @@ schema:
       backupPath: string?
       backupId: string?
       action: string?
+      target: string?
       confirm: boolean?
   V8DatabaseConfirm:
     fields:

@@ -25,6 +25,7 @@ var allowedActions = map[string]struct{}{
 	"status": {}, "size": {}, "list_databases": {}, "create_database": {}, "delete_database": {},
 	"list_users": {}, "create_user": {}, "update_user_password": {}, "delete_user": {},
 	"grant": {}, "revoke": {}, "list_permissions": {}, "backup": {}, "restore": {},
+	"ops_overview": {}, "ops_processes": {}, "ops_tables": {}, "ops_kill": {}, "ops_optimize": {}, "ops_analyze": {}, "ops_check": {},
 }
 
 func NormalizeEngine(value string) string {
@@ -107,6 +108,9 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 	}
 	if request.Database != "" && !SafeIdentifier(request.Database) || request.User != "" && !SafeIdentifier(request.User) {
 		return ErrInvalid
+	}
+	if opsAction(action) {
+		return validateOps(request, action)
 	}
 	switch action {
 	case "size":

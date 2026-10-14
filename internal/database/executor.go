@@ -185,6 +185,9 @@ func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (str
 	case "restore":
 		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
+		if sql := OpsSQL(request); sql != "" {
+			return client + args + " --execute=" + shellQuote(sql), nil
+		}
 		return "", ErrInvalid
 	}
 }
@@ -217,6 +220,10 @@ func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
 
 func ParseResponse(request protocol.DatabaseRequest, output string) protocol.DatabaseResponse {
 	response := protocol.DatabaseResponse{Success: true, Output: strings.TrimSpace(output)}
+	if opsAction(strings.ToLower(strings.TrimSpace(request.Action))) {
+		response.Rows, response.Output = parseOpsRows(output), ""
+		return response
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "status") {
 		response.Version = strings.TrimSpace(strings.Split(response.Output, "\n")[0])
 	}

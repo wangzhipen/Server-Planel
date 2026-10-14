@@ -1706,6 +1706,8 @@ func v8DatabaseRoutePermission(path, method string) (string, bool) {
 		return "host-access", true
 	case len(parts) == 3 && parts[2] == "backups" && method == http.MethodGet:
 		return "host-access", true
+	case len(parts) == 4 && parts[2] == "ops" && nonEmpty(parts[3]) && (method == http.MethodGet || method == http.MethodPost):
+		return "host-access", true
 	case len(parts) == 5 && parts[2] == "backups" && nonEmpty(parts[3]) && parts[4] == "download" && method == http.MethodGet:
 		return "host-access", true
 	case len(parts) == 4 && parts[2] == "backups" && nonEmpty(parts[3]) && method == http.MethodDelete:

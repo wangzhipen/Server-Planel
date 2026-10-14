@@ -332,7 +332,9 @@ type DatabaseRequest struct {
 	Password        string `json:"password,omitempty"`
 	BackupPath      string `json:"backupPath,omitempty"`
 	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
-	Confirm         bool   `json:"confirm,omitempty"`
+	// Target is the table name or thread id of an operations action.
+	Target  string `json:"target,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
 }
 
 type DatabaseEntry struct {
@@ -355,6 +357,7 @@ type DatabaseResponse struct {
 	Users       []DatabaseUser       `json:"users,omitempty"`
 	Permissions []DatabasePermission `json:"permissions,omitempty"`
 	Output      string               `json:"output,omitempty"`
+	Rows        [][]string           `json:"rows,omitempty"`
 	Error       string               `json:"error,omitempty"`
 }
 

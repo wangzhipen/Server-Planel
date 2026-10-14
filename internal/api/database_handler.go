@@ -55,6 +55,8 @@ func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
 	group.GET(generated.GinPath("database.backups"), handler.ListBackups)
 	group.GET(generated.GinPath("database.backup.download"), handler.DownloadBackup)
 	group.DELETE(generated.GinPath("database.backup.delete"), handler.DeleteBackup)
+	group.GET(generated.GinPath("database.ops"), handler.OpsRead)
+	group.POST(generated.GinPath("database.ops.run"), handler.OpsRun)
 }
 
 func (h *DatabaseHandler) actor(c *gin.Context) (hosts.User, bool) {
@@ -98,6 +100,27 @@ func (h *DatabaseHandler) read(c *gin.Context, action, user string) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "response": response, "source": source})
+}
+
+// OpsRead serves the read-only operations views (overview, processes,
+// tables); OpsRun the confirmed ones (kill, optimize, analyze, check), which
+// are admin-only and recorded as tasks like every other mutation.
+func (h *DatabaseHandler) OpsRead(c *gin.Context) {
+	switch op := c.Param("op"); op {
+	case "overview", "processes", "tables":
+		h.read(c, "ops_"+op, "")
+	default:
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "unknown database operation"})
+	}
+}
+
+func (h *DatabaseHandler) OpsRun(c *gin.Context) {
+	switch op := c.Param("op"); op {
+	case "kill", "optimize", "analyze", "check":
+		h.mutate(c, "ops_"+op, "")
+	default:
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "unknown database operation"})
+	}
 }
 
 func (h *DatabaseHandler) CreateDatabase(c *gin.Context) { h.mutate(c, "create_database", "") }
@@ -316,7 +339,7 @@ func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.
 	if err != nil {
 		return protocol.DatabaseRequest{}, func() {}, err
 	}
-	request := protocol.DatabaseRequest{Action: action, Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, AdminUsername: secret.Username, AdminPassword: secret.Password, Database: valueOr(input.Database, pathValue), RestoreDatabase: input.RestoreDatabase, User: valueOr(input.User, pathValue), Permission: input.Permission, BackupPath: input.BackupPath, Confirm: input.Confirm}
+	request := protocol.DatabaseRequest{Action: action, Engine: databaseservice.NormalizeEngine(input.Engine), Port: input.Port, AdminUsername: secret.Username, AdminPassword: secret.Password, Database: valueOr(input.Database, pathValue), RestoreDatabase: input.RestoreDatabase, User: valueOr(input.User, pathValue), Permission: input.Permission, BackupPath: input.BackupPath, Target: input.Target, Confirm: input.Confirm}
 	if request.Port == 0 {
 		request.Port = 3306
 	}

@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
+import { DatabaseOps } from "@/pages/database-ops";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -165,7 +166,7 @@ export function DatabaseManagementPage({
   }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId]);
   const [login, setLogin] = useState({ username: "root", password: "", port: "3306" });
   const [connecting, setConnecting] = useState(false);
-  const [tab, setTab] = useState<"databases" | "users">("databases");
+  const [tab, setTab] = useState<"databases" | "users" | "ops">("databases");
   const [newDatabase, setNewDatabase] = useState("");
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
   const [grantDraft, setGrantDraft] = useState({ database: "", permission: "ALL PRIVILEGES" });
@@ -326,13 +327,13 @@ export function DatabaseManagementPage({
           ) : (
             <div className="space-y-4">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                {(["databases", "users"] as const).map((value) => (
+                {(["databases", "users", "ops"] as const).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
-                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : tx("用户 ({n})", "Users ({n})", { n: userRows.length })}
+                    {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : tx("运维与性能", "Operations")}
                   </button>
                 ))}
               </div>
-              {tab === "databases" ? (
+              {tab === "ops" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void createDatabase(); }}>
                     <input className={`${inputClass} max-w-xs`} value={newDatabase} onChange={(event) => setNewDatabase(event.target.value)} placeholder={tx("新数据库名，例如 blog", "New database, e.g. blog")} />
