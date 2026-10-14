@@ -789,7 +789,11 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	case "list":
 		entries, readErr := os.ReadDir(path)
 		if readErr != nil {
-			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file list failed"})
+			message := "file list failed"
+			if errors.Is(readErr, os.ErrNotExist) {
+				message = "file list failed: the directory does not exist"
+			}
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: message})
 			return
 		}
 		values := make([]protocol.FileEntry, 0, len(entries))
@@ -969,9 +973,18 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Payload: protocolPayload(result)})
 }
 
+// drives lists the allowed roots, existing ones first: the file manager
+// opens the first root, and a fresh server often has no /var/www yet.
 func (o *Operations) drives() []string {
-	roots := append([]string(nil), o.files.AllowedRoots...)
-	return roots
+	existing, missing := []string{}, []string{}
+	for _, root := range o.files.AllowedRoots {
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			existing = append(existing, root)
+		} else {
+			missing = append(missing, root)
+		}
+	}
+	return append(existing, missing...)
 }
 
 func (o *Operations) uploadBegin(id, path string, request protocol.FileRequest) any {

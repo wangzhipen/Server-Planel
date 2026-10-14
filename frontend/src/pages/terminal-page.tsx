@@ -37,6 +37,8 @@ import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
 import { useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-context";
 import { v8WebSocketURL } from "@/lib/network";
+import { copyText } from "@/lib/clipboard";
+export { copyText };
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 
@@ -116,24 +118,6 @@ const defaultSnippets = (tx: Tx): Snippet[] => [
   { name: tx("最近错误日志", "Recent errors"), command: "journalctl -p err -n 50 --no-pager" },
   { name: tx("Docker 容器", "Docker containers"), command: "docker ps -a" },
 ];
-
-/** Copies text even on plain-HTTP origins where navigator.clipboard is absent. */
-export async function copyText(value: string) {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
-  const area = document.createElement("textarea");
-  area.value = value;
-  area.setAttribute("readonly", "");
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  const ok = document.execCommand("copy");
-  area.remove();
-  if (!ok) throw new Error("copy failed");
-}
 
 async function readClipboard(): Promise<string | null> {
   if (!navigator.clipboard?.readText || !window.isSecureContext) return null;

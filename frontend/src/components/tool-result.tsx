@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, ChevronDown, Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 const SENSITIVE_KEY = /(password|token|secret|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key)/i;
 const SENSITIVE_TEXT =
@@ -106,7 +107,7 @@ export function ToolResultRenderer({ value, onConfirm }: { value: unknown; onCon
   const [copied, setCopied] = useState(false);
   async function copyRaw() {
     try {
-      await navigator.clipboard.writeText(model.raw);
+      await copyToClipboard(model.raw);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);
     } catch {

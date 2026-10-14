@@ -11,6 +11,7 @@ import { openRDP, type RDPHandle } from "@/lib/rdp-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
@@ -359,7 +360,7 @@ export function RemoteDesktopPage() {
             <textarea value={pasteText} onChange={(event) => setPasteText(event.target.value)} rows={3} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" />
             <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到远程", "Send")}</Button><Button size="sm" variant="outline" onClick={() => void pasteFromLocalClipboard()}>{tx("读取本地剪贴板", "Read local clipboard")}</Button></div>
           </div>}
-          {remoteClipboard && <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs" data-ai-avoid-ai><span className="shrink-0 text-muted-foreground">{tx("远程剪贴板：", "Remote clipboard:")}</span><code className="min-w-0 flex-1 truncate">{remoteClipboard}</code><Button size="sm" variant="ghost" className="h-7" onClick={() => void navigator.clipboard.writeText(remoteClipboard).then(() => toast(tx("已复制到本地", "Copied locally")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>}
+          {remoteClipboard && <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs" data-ai-avoid-ai><span className="shrink-0 text-muted-foreground">{tx("远程剪贴板：", "Remote clipboard:")}</span><code className="min-w-0 flex-1 truncate">{remoteClipboard}</code><Button size="sm" variant="ghost" className="h-7" onClick={() => void copyToClipboard(remoteClipboard).then(() => toast(tx("已复制到本地", "Copied locally")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>}
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
         </>}
       </CardContent>

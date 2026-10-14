@@ -24,7 +24,11 @@ func TestServiceReplacesInventoryWithoutDuplicateKeys(t *testing.T) {
 	if len(items) != 2 {
 		t.Fatalf("replace should remove stale items: %#v", items)
 	}
-	if err := service.Replace(context.Background(), "host-1", []Item{{Category: "system", Key: "hostname", Value: "a"}, {Category: "system", Key: "hostname", Value: "b"}}); err != ErrInvalid {
+	if err := service.Replace(context.Background(), "host-1", []Item{{Category: "system", Key: "hostname", Value: "a"}, {Category: "system", Key: "hostname", Value: "b"}}); err != nil {
 		t.Fatalf("duplicate key error=%v", err)
+	}
+	items, _ = service.List(context.Background(), "host-1")
+	if len(items) != 1 || items[0].Value != "b" {
+		t.Fatalf("a repeated key keeps the last value: %#v", items)
 	}
 }

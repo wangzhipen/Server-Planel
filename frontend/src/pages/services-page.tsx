@@ -35,6 +35,7 @@ import { actionLabel, statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 function statusVariant(status?: string) {
   if (status === "active" || status === "running") return "success" as const;
@@ -200,7 +201,7 @@ export function ServicesPage({
     if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
   }, [logText]);
   function copyLogs() {
-    if (logText) void navigator.clipboard?.writeText(logText);
+    if (logText) void copyToClipboard(logText);
   }
   function downloadLogs() {
     if (!logText) return;

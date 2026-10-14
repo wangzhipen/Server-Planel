@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { ToolResultRenderer } from "@/components/tool-result";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 export type ToolResult = {
   toolName?: string;
@@ -358,7 +359,7 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyToClipboard(text);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1200);
     } catch {
@@ -587,7 +588,7 @@ export function AIMessageContent({
   const structured = parseStructuredResult(content);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(content);
+      await copyToClipboard(content);
     } catch {
       /* clipboard may be unavailable in an embedded browser */
     }

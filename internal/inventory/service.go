@@ -50,7 +50,10 @@ func (s *Service) Replace(ctx context.Context, hostID string, items []Item) erro
 	if len(items) > MaxItems {
 		return ErrInvalid
 	}
-	seen := map[string]struct{}{}
+	// A repeated category/key keeps the last value: hosts legitimately list
+	// one mount point twice (stacked mounts) or one route more than once, and
+	// rejecting the whole report would leave the host with no inventory.
+	seen := map[string]int{}
 	for _, item := range items {
 		item.HostID = hostID
 		item.Category = strings.TrimSpace(item.Category)
@@ -58,13 +61,16 @@ func (s *Service) Replace(ctx context.Context, hostID string, items []Item) erro
 		if item.Category == "" || item.Key == "" || len(item.Category) > 64 || len(item.Key) > 256 || len(item.Value) > 1<<20 {
 			return ErrInvalid
 		}
-		identity := item.Category + "\x00" + item.Key
-		if _, ok := seen[identity]; ok {
-			return ErrInvalid
-		}
-		seen[identity] = struct{}{}
+		// PostgreSQL text cannot hold NUL bytes.
+		item.Value = strings.ReplaceAll(item.Value, "\x00", "")
 		item.ID = uuid.NewString()
 		item.UpdatedAt = stamp
+		identity := item.Category + "\x00" + item.Key
+		if index, ok := seen[identity]; ok {
+			validated[index] = item
+			continue
+		}
+		seen[identity] = len(validated)
 		validated = append(validated, item)
 	}
 	return s.store.Replace(ctx, hostID, validated)

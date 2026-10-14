@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { localize, useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -95,7 +96,7 @@ function MappingCard({ mapping, address, isAdmin, onChanged }: { mapping: Mappin
           <span className="text-muted-foreground">→</span>
           <span>{mapping.targetHost}:{mapping.targetPort}</span>
           {mapping.protocol === "udp" ? <span className="rounded bg-sky-500/10 px-1.5 text-xs text-sky-600 dark:text-sky-400">UDP</span> : null}
-          <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={() => { void navigator.clipboard?.writeText(endpoint); toast(tx("已复制连接地址", "Address copied")); }} aria-label={tx("复制地址", "Copy address")}><Copy className="h-3.5 w-3.5" /></Button>
+          <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={() => { void copyToClipboard(endpoint); toast(tx("已复制连接地址", "Address copied")); }} aria-label={tx("复制地址", "Copy address")}><Copy className="h-3.5 w-3.5" /></Button>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
           <div><p className="text-muted-foreground">{tx("活动 / 累计连接", "Active / total")}</p><p className="font-medium tabular-nums">{mapping.active} / {mapping.total}</p></div>

@@ -499,7 +499,19 @@ export function FileManagerPage({
         if (generation !== socketGenerationRef.current) return;
         if (!Array.isArray(frame.payload)) throw new Error(t("core.serverResponse"));
         const values = frame.payload as string[]; setRoots(values);
-        if (values[0]) void loadPath(path || values[0]);
+        // Open the first root that exists: a fresh server often has no
+        // /var/www, and older Agents list roots in their configured order.
+        if (path) void loadPath(path);
+        else if (values.length) void (async () => {
+          for (const root of values) {
+            try {
+              await requestFile({ action: "stat", path: root });
+              if (generation === socketGenerationRef.current) void loadPath(root);
+              return;
+            } catch { /* try the next root */ }
+          }
+          if (generation === socketGenerationRef.current) void loadPath(values[0]);
+        })();
         const draft = editorRef.current;
         if (draft) void requestFile({ action: "read", path: draft.path, offset: 0, length: MAX_TEXT_BYTES }).then((read) => {
           if (generation !== socketGenerationRef.current) return;

@@ -571,7 +571,17 @@ const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/n
 done
 if command -v nginx >/dev/null 2>&1; then installed=installed; else installed=missing; fi
 state=$(systemctl is-active nginx 2>/dev/null); [ -n "$state" ] || state=unknown
-printf 'nginx\t%s\t%s\n' "$installed" "$state"`
+# An nginx that is running but not on PATH belongs to another tool (BaoTa,
+# a source build under /www/server, ...). The panel must neither manage nor
+# reinstall it, because a second nginx would fight it for ports 80/443.
+foreign=
+if [ "$installed" = missing ]; then
+  for pid in $(pgrep -x nginx 2>/dev/null); do foreign=$(readlink "/proc/$pid/exe" 2>/dev/null); [ -n "$foreign" ] && break; done
+  [ -n "$foreign" ] || foreign=$(ls /www/server/nginx/sbin/nginx 2>/dev/null)
+  [ -n "$foreign" ] || ! pgrep -x nginx >/dev/null 2>&1 || foreign=nginx
+  [ -z "$foreign" ] || installed=foreign
+fi
+printf 'nginx\t%s\t%s\t%s\n' "$installed" "$state" "$foreign"`
 
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {

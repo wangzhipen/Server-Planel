@@ -44,6 +44,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
 import { appPath, hostIdFromPath, type RouteKey } from "@/app/routes";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 type Role = "user" | "assistant" | "tool" | "note";
 
@@ -799,7 +800,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
 
   async function copyText(text: string) {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyToClipboard(text);
       toast(tx("已复制", "Copied"));
     } catch {
       toast(tx("复制失败", "Copy failed"));

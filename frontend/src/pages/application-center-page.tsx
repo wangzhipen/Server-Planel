@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { appRelativePath } from "@/app/routes";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 type RecordValue = Record<string, unknown>;
 const categories = ["", "web", "database", "cache", "storage", "tools"];
@@ -1161,7 +1162,7 @@ function InstanceView({
                   size="sm"
                   variant="ghost"
                   onClick={() =>
-                    navigator.clipboard?.writeText(filteredLogs.join("\n"))
+                    copyToClipboard(filteredLogs.join("\n"))
                   }
                 >
                   <Copy className="h-4 w-4" />

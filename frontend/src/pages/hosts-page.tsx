@@ -52,6 +52,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { appPath } from "@/app/routes";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -442,7 +443,7 @@ export function HostsPage({
   async function copyAgentEnrollmentToken() {
     if (!agentEnrollment?.registrationToken) return;
     try {
-      await navigator.clipboard.writeText(agentEnrollment.registrationToken);
+      await copyToClipboard(agentEnrollment.registrationToken);
       toast(t("hosts.agentEnrollmentCopied"));
     } catch {
       toast(t("hosts.agentEnrollmentCopyFailed"));
@@ -1084,7 +1085,7 @@ function LinuxInstallCommand({ command, token, reveal }: { command: string; toke
     <div className="space-y-1.5 rounded-md border border-primary/30 bg-primary/5 p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium">{tx("Linux 一键安装（在目标主机上以 root 执行）", "Linux one-line install (run as root on the target host)")}</p>
-        <Button type="button" size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(command).then(() => toast(tx("安装命令已复制", "Install command copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
+        <Button type="button" size="sm" variant="outline" onClick={() => { void copyToClipboard(command).then(() => toast(tx("安装命令已复制", "Install command copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
           <Copy className="h-4 w-4" />
           {tx("复制命令", "Copy command")}
         </Button>

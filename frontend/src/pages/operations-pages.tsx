@@ -1902,16 +1902,17 @@ export type ManagedSite = {
 
 /** Parses the website "list" operation: tab-separated "site" rows plus one
  * "nginx" row (installed|missing, systemd state). */
-export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string } } {
+export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string; foreign?: string } } {
   const sites: ManagedSite[] = [];
-  let nginx: { installed: boolean; state: string } | undefined;
+  let nginx: { installed: boolean; state: string; foreign?: string } | undefined;
   for (const line of output.replace(/\r/g, "").split("\n")) {
     const fields = line.split("\t");
     if (fields[0] === "site" && fields.length >= 7) {
       const domain = fields[1].trim().split(/\s+/)[0] || fields[6].replace(/^server-panel-|\.conf(\.disabled)?$/g, "");
       sites.push({ domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim() });
     } else if (fields[0] === "nginx" && fields.length >= 3) {
-      nginx = { installed: fields[1] === "installed", state: fields[2].trim() };
+      // "foreign": an nginx another tool (e.g. BaoTa) runs and manages.
+      nginx = fields[1] === "foreign" ? { installed: false, state: fields[2].trim(), foreign: (fields[3] || "").trim() || "nginx" } : { installed: fields[1] === "installed", state: fields[2].trim() };
     }
   }
   sites.sort((a, b) => a.domain.localeCompare(b.domain));
@@ -2019,11 +2020,13 @@ export function ProductWebsitePage({
             setSaving(false);
           }
         }
+        const nginxForeign = listed.nginx?.foreign;
         const nginxMissing = listed.nginx && !listed.nginx.installed;
         const nginxStopped = listed.nginx?.installed && listed.nginx.state !== "active";
         return (
           <>
-            {nginxMissing && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>}
+            {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
+              : nginxMissing && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>}
             {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{tx("Nginx 当前未运行，创建或更新网站时会自动启动。", "Nginx is not running; creating or updating a site starts it.")}</div>}
             <Card>
               <CardHeader>

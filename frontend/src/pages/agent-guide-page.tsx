@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
+import { copyText as copyToClipboard } from "@/lib/clipboard";
 
 /** The Agent setup guide: everything an operator needs to connect a server
  * through the Agent, from prerequisites to troubleshooting. Linked from the
@@ -155,7 +156,7 @@ function Code({ value }: { value: string }) {
   return (
     <div className="group relative mt-2">
       <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border bg-muted/40 p-3 pr-20 font-mono text-xs leading-5 text-foreground">{value}</pre>
-      <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 h-7 px-2 text-xs" onClick={() => { void navigator.clipboard.writeText(value).then(() => toast(tx("已复制", "Copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
+      <Button type="button" size="sm" variant="outline" className="absolute right-2 top-2 h-7 px-2 text-xs" onClick={() => { void copyToClipboard(value).then(() => toast(tx("已复制", "Copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
         <Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}
       </Button>
     </div>
