@@ -34,7 +34,14 @@ func (s *Service) runPanel(ctx context.Context, spec Spec) Result {
 		result.Error = err.Error()
 		return result
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(spec.Timeout+2)*time.Second)
+	budget := time.Duration(spec.Timeout+2) * time.Second
+	switch spec.Kind {
+	case KindTrace:
+		budget = 75 * time.Second // tracepath buffers its output; a killed run returns nothing
+	case KindPing:
+		budget += time.Duration(spec.Count) * 2200 * time.Millisecond
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	switch spec.Kind {
 	case KindHTTP:
@@ -124,7 +131,6 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 		return
 	}
 	request.Header.Set("User-Agent", "ServerPanel-Probe/1.0")
-	request.Header.Set("Accept-Encoding", "gzip")
 	start := time.Now()
 	response, err := client.Do(request)
 	if err != nil {
@@ -424,12 +430,12 @@ func judgePing(spec Spec, result *Result, received int, minimum, average, maximu
 var hopPattern = regexp.MustCompile(`^\s*(\d+)[?:]?\s+(.*)$`)
 
 func panelTrace(ctx context.Context, spec Spec, result *Result) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 72*time.Second)
 	defer cancel()
 	var output []byte
 	var err error
 	if path, lookErr := exec.LookPath("tracepath"); lookErr == nil {
-		output, err = exec.CommandContext(ctx, path, "-n", "-m", "20", spec.Target).CombinedOutput()
+		output, err = exec.CommandContext(ctx, path, "-n", "-m", "18", spec.Target).CombinedOutput()
 	} else if path, lookErr := exec.LookPath("traceroute"); lookErr == nil {
 		output, err = exec.CommandContext(ctx, path, "-n", "-q", "1", "-w", "2", "-m", "20", spec.Target).CombinedOutput()
 	} else {
