@@ -40,6 +40,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.POST(generated.GinPath("ai.automation.inspect"), h.Inspect)
 	group.GET(generated.GinPath("ai.host.policy"), h.HostPolicy)
 	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
+	group.GET(generated.GinPath("ai.runbooks"), h.Runbooks)
+	group.PUT(generated.GinPath("ai.runbooks.update"), h.SaveRunbooks)
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
 	group.GET(generated.GinPath("ai.report.detail"), h.Report)
 	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
@@ -419,6 +421,38 @@ func (h *AIExtraHandler) TestServer(c *gin.Context) {
 		message = err.Error()
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "server": view, "error": message})
+}
+
+func (h *AIExtraHandler) Runbooks(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "runbooks": h.Core.Runbooks(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveRunbooks(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Runbooks []core.Runbook `json:"runbooks"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid runbooks"})
+		return
+	}
+	runbooks, err := h.Core.SetRunbooks(c.Request.Context(), input.Runbooks)
+	h.record(c, principal, "ai.runbooks.update", "runbooks", err)
+	if errors.Is(err, core.ErrInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "at most 50 runbooks"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "could not save the runbooks"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "runbooks": runbooks})
 }
 
 // HostPolicy lists hosts whose AI access is read-only or off; every other

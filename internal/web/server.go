@@ -1530,7 +1530,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", method == http.MethodGet
 		case "/api/v8/ai/budget":
 			return "admin", method == http.MethodPut
-		case "/api/v8/ai/automation", "/api/v8/ai/host-policy":
+		case "/api/v8/ai/automation", "/api/v8/ai/host-policy", "/api/v8/ai/runbooks":
 			return "admin", method == http.MethodGet || method == http.MethodPut
 		case "/api/v8/ai/automation/inspection":
 			return "admin", method == http.MethodPost

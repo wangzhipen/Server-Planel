@@ -50,6 +50,8 @@ export const askPrompts = {
     localize("请分析这段日志（{source}）：找出错误与异常、可能的原因和下一步排查方向。", "Analyse this log ({source}): errors and anomalies, likely causes and what to check next.", { source }) + block(text),
   terminal: (text: string) =>
     localize("这是终端里最近的输出，请解释发生了什么；如果有报错，说明原因和修复办法：", "This is recent terminal output. Explain what happened; for errors, give the cause and the fix:") + block(text),
+  runbook: (name: string, steps: string) =>
+    localize("请在这台主机上按预案「{name}」执行：先用只读工具确认现状并说明发现；需要变更时把这些步骤用 plan_submit 合成一次确认；执行后验证结果并总结。预案步骤：", "Run the runbook \"{name}\" on this host: check the current state with read-only tools and report what you find; batch the changes into one plan_submit confirmation; verify and summarise afterwards. Steps:", { name }) + "\n\n" + clip(steps, 8000),
   file: (path: string, text: string) =>
     localize("请检查这个文件 {path}：解释它的作用，指出错误或有风险的配置，并给出修改建议（需要修改时用 config_edit 生成待确认操作）。", "Review the file {path}: explain what it does, point out errors or risky settings and suggest changes (use config_edit for a confirmed change).", { path }) + block(text, 8000),
 };

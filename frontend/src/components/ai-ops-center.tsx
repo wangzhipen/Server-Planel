@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, FileText, Gauge, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpen, Bot, FileText, Gauge, ListChecks, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { providerID, providerModel, v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { askAI, askPrompts } from "@/lib/ask-ai";
 
 type Settings = {
   alertAnalysis: boolean;
@@ -449,6 +450,114 @@ function HostAccessTab() {
   );
 }
 
+type Runbook = { id?: string; name: string; description?: string; steps: string; updatedAt?: string };
+
+function sampleRunbooks(tx: (zh: string, en: string) => string): Runbook[] {
+  return [
+    { name: tx("磁盘空间不足", "Disk almost full"), description: tx("根分区或数据盘使用率超过 85%", "Root or data volume above 85%"), steps: tx("1. df -h 与 du 找出占用最大的目录（/var/log、/var/lib/docker、/tmp、备份目录）\n2. journalctl --vacuum-size=500M 清理系统日志；清理已轮转的旧日志（*.gz、*.1）\n3. 有 Docker 时清理悬空镜像与已停止容器（docker image prune、docker container prune）\n4. 再次 df -h 确认使用率回落，列出仍然较大的目录供用户决定", "1. df -h and du to find the biggest directories (/var/log, /var/lib/docker, /tmp, backups)\n2. journalctl --vacuum-size=500M; remove rotated logs (*.gz, *.1)\n3. With Docker, prune dangling images and stopped containers\n4. df -h again and list what is still large for the user to decide") },
+    { name: tx("网站 502 / 504", "Site returns 502 / 504"), description: tx("Nginx 返回网关错误", "Nginx answers with a gateway error"), steps: tx("1. 查看 Nginx error.log 最近的错误，确认上游地址和端口\n2. 检查上游服务（PHP-FPM / Node / Java 等）是否运行、端口是否在监听\n3. 查看上游服务日志与资源（内存、连接数、慢请求）\n4. 上游挂了就重启它；超时类问题适当调大 proxy_read_timeout / fastcgi_read_timeout（用 config_edit，nginx -t 校验后重载）\n5. curl 验证站点恢复", "1. Read recent errors in the Nginx error.log and confirm the upstream address and port\n2. Check that the upstream (PHP-FPM / Node / Java …) runs and listens\n3. Look at upstream logs and resources (memory, connections, slow requests)\n4. Restart a dead upstream; for timeouts raise proxy_read_timeout / fastcgi_read_timeout with config_edit (nginx -t, then reload)\n5. Verify with curl") },
+    { name: tx("服务异常退出", "Service keeps failing"), description: tx("systemd 服务 failed 或反复重启", "A systemd unit is failed or restarting"), steps: tx("1. systemctl status 与 journalctl -u 查看最近 100 行日志，找出退出原因\n2. 检查配置文件语法、端口冲突、磁盘与内存\n3. 修复原因后重启服务\n4. 确认 systemctl is-active 为 active，并观察 1 分钟内没有再次退出", "1. systemctl status and the last 100 journal lines to find why it exits\n2. Check config syntax, port conflicts, disk and memory\n3. Fix the cause and restart the unit\n4. Confirm it is active and stays up for a minute") },
+  ];
+}
+
+function RunbooksTab({ onRun }: { onRun: () => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [items, setItems] = useState<Runbook[] | null>(null);
+  const [hosts, setHosts] = useState<HostRow[]>([]);
+  const [draft, setDraft] = useState<(Runbook & { index: number }) | null>(null);
+  const [runHost, setRunHost] = useState<Record<number, string>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    Promise.all([v8Api.call<{ runbooks: Runbook[] }>("GET", "/api/v8/ai/runbooks"), v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts")])
+      .then(([list, hostList]) => {
+        setItems(list.runbooks || []);
+        setHosts(hostList.hosts || []);
+      })
+      .catch((error) => toast(tx("读取失败", "Load failed"), errorMessage(error, t)));
+  }, [t, toast, tx]);
+  async function save(next: Runbook[]) {
+    setSaving(true);
+    try {
+      const response = await v8Api.call<{ runbooks: Runbook[] }>("PUT", "/api/v8/ai/runbooks", { runbooks: next });
+      setItems(response.runbooks || []);
+      return true;
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function saveDraft() {
+    if (!draft || !items) return;
+    const { index, ...entry } = draft;
+    const next = [...items];
+    if (index < 0) next.push(entry);
+    else next[index] = entry;
+    if (await save(next)) setDraft(null);
+  }
+  async function remove(index: number) {
+    if (!items) return;
+    if (!(await confirm({ title: tx("删除预案「{name}」？", "Delete runbook \"{name}\"?", { name: items[index].name }), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
+    await save(items.filter((_, position) => position !== index));
+  }
+  function run(index: number) {
+    if (!items) return;
+    const hostId = runHost[index] || hosts[0]?.id || "";
+    if (!hostId) {
+      toast(tx("请先选择主机", "Pick a host first"));
+      return;
+    }
+    askAI({ prompt: askPrompts.runbook(items[index].name, items[index].steps), hostId });
+    onRun();
+  }
+  if (!items) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  const field = "w-full rounded-md border bg-background px-3 py-2 text-sm";
+  return (
+    <div className="space-y-3">
+      {confirmDialog}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("把常见故障和例行操作写成预案，选择主机后一键交给 AI 执行：AI 先只读确认现状，再把变更合成一次确认。", "Write procedures for recurring incidents and chores, then hand one to the AI for a host: it checks first, then asks for one confirmation for all the changes.")}</p>
+        {!items.length && <Button size="sm" variant="outline" disabled={saving} onClick={() => void save(sampleRunbooks(tx))}>{tx("添加示例预案", "Add examples")}</Button>}
+        <Button size="sm" onClick={() => setDraft({ index: -1, name: "", description: "", steps: "" })}><Plus className="h-3.5 w-3.5" />{tx("新建预案", "New runbook")}</Button>
+      </div>
+      {draft && (
+        <div className="space-y-2 rounded-xl border p-3">
+          <input className={field} value={draft.name} maxLength={80} placeholder={tx("名称，例如：磁盘空间不足", "Name, e.g. Disk almost full")} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <input className={field} value={draft.description || ""} maxLength={300} placeholder={tx("适用场景（可选）", "When to use it (optional)")} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+          <textarea className={cn(field, "min-h-40 font-mono text-xs")} value={draft.steps} maxLength={8000} placeholder={tx("编号的步骤：检查什么、改什么、怎么验证", "Numbered steps: what to check, what to change, how to verify")} onChange={(event) => setDraft({ ...draft, steps: event.target.value })} />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setDraft(null)}>{tx("取消", "Cancel")}</Button>
+            <Button size="sm" disabled={saving || !draft.name.trim() || !draft.steps.trim()} onClick={() => void saveDraft()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button>
+          </div>
+        </div>
+      )}
+      {!items.length && !draft && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有预案", "No runbooks yet")}</p>}
+      <div className="space-y-2">
+        {items.map((item, index) => (
+          <div key={item.id || index} className="rounded-xl border p-3">
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{item.name}</p>
+                {item.description && <p className="text-xs text-muted-foreground">{item.description}</p>}
+              </div>
+              <select aria-label={tx("在哪台主机执行", "Host to run on")} className="h-8 max-w-44 rounded-md border bg-background px-2 text-xs" value={runHost[index] || hosts[0]?.id || ""} onChange={(event) => setRunHost({ ...runHost, [index]: event.target.value })}>
+                {hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address || host.id}</option>)}
+              </select>
+              <Button size="sm" disabled={!hosts.length} onClick={() => run(index)}><Play className="h-3.5 w-3.5" />{tx("交给 AI 执行", "Run with AI")}</Button>
+              <Button size="sm" variant="outline" onClick={() => setDraft({ ...item, index })}>{tx("编辑", "Edit")}</Button>
+              <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("删除", "Delete")} onClick={() => void remove(index)}><Trash2 className="h-3.5 w-3.5" /></Button>
+            </div>
+            <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-muted/40 p-2 text-xs text-muted-foreground">{item.steps}</pre>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Administrator view of AI automation, reports, token usage and the knowledge base. */
 export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; onOpenChange: (open: boolean) => void; providers: Array<Record<string, unknown>> }) {
   const { tx } = useI18n();
@@ -458,7 +567,7 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
       <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 自动化与用量", "AI automation and usage")}</DialogTitle>
-          <DialogDescription>{tx("告警触发分析、定时巡检、token 用量与预算、运维知识库。自动任务只使用只读工具。", "Alert analysis, scheduled inspections, token usage and budget, and the operations knowledge base. Automated runs use read-only tools only.")}</DialogDescription>
+          <DialogDescription>{tx("告警触发分析、定时巡检、token 用量与预算、运维知识库、主机权限与预案。自动任务只使用只读工具。", "Alert analysis, scheduled inspections, token usage and budget, and the operations knowledge base. Automated runs use read-only tools only.")}</DialogDescription>
         </DialogHeader>
         {open && (
           <Tabs value={tab} onValueChange={setTab}>
@@ -468,12 +577,14 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
               <TabsTrigger value="usage"><Gauge className="h-3.5 w-3.5" />{tx("用量与预算", "Usage")}</TabsTrigger>
               <TabsTrigger value="knowledge"><BookOpen className="h-3.5 w-3.5" />{tx("知识库", "Knowledge")}</TabsTrigger>
               <TabsTrigger value="hosts"><ShieldCheck className="h-3.5 w-3.5" />{tx("主机权限", "Host access")}</TabsTrigger>
+              <TabsTrigger value="runbooks"><ListChecks className="h-3.5 w-3.5" />{tx("预案", "Runbooks")}</TabsTrigger>
             </TabsList>
             <TabsContent value="automation"><AutomationTab providers={providers} /></TabsContent>
             <TabsContent value="reports"><ReportsTab /></TabsContent>
             <TabsContent value="usage"><UsageTab /></TabsContent>
             <TabsContent value="knowledge"><KnowledgeTab /></TabsContent>
             <TabsContent value="hosts"><HostAccessTab /></TabsContent>
+            <TabsContent value="runbooks"><RunbooksTab onRun={() => onOpenChange(false)} /></TabsContent>
           </Tabs>
         )}
       </DialogContent>

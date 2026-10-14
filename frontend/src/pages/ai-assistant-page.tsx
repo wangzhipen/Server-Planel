@@ -46,7 +46,7 @@ import { readSSEStream } from "@/lib/sse";
 import { formatTimestamp } from "@/lib/formatters";
 import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
-import { appPath, hostIdFromPath, type RouteKey } from "@/app/routes";
+import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
 
@@ -147,6 +147,8 @@ export function toolLabel(name: string, tx: Tx) {
     host_job_start: ["后台任务", "Background job"],
     host_job_status: ["后台任务进度", "Job status"],
     host_job_stop: ["停止后台任务", "Stop job"],
+    runbook_list: ["查看预案", "Runbooks"],
+    runbook_save: ["保存预案", "Save runbook"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
@@ -822,6 +824,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [asked, setAsked] = useState<AskAIRequest | null>(null);
   useEffect(() => {
     const take = () => {
+      // On the AI page the hidden floating copy leaves the request to the page.
+      if (docked && routeFromPath(window.location.pathname) === "ai") return;
       const request = takeAskAI();
       if (!request) return;
       newConversation();

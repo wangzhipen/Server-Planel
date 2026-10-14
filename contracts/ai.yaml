@@ -192,6 +192,17 @@ routes:
     request: V8AIHostPolicyInput
     response: V8AIHostPolicy
     permission: admin
+  - name: ai.runbooks
+    method: GET
+    path: /api/v8/ai/runbooks
+    response: V8AIRunbooks
+    permission: admin
+  - name: ai.runbooks.update
+    method: PUT
+    path: /api/v8/ai/runbooks
+    request: V8AIRunbooksInput
+    response: V8AIRunbooks
+    permission: admin
   - name: ai.automation.inspect
     method: POST
     path: /api/v8/ai/automation/inspection
@@ -367,6 +378,13 @@ schema:
   V8AIHostPolicyInput:
     fields:
       policies: object
+  V8AIRunbooks:
+    fields:
+      success: boolean
+      runbooks: object[]
+  V8AIRunbooksInput:
+    fields:
+      runbooks: object[]
   V8AIAutomationInput:
     fields:
       settings: object

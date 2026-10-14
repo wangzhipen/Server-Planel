@@ -12,13 +12,14 @@ const (
 	planMaxSteps = 8
 )
 
-// toolset is the actor's local tools plus plan_submit, which bundles several
-// of them into one confirmation.
+// toolset is the actor's local tools plus the runbook tools and
+// plan_submit, which bundles several changes into one confirmation.
 func (s *Service) toolset(ctx context.Context, userID, role, hostID, contextType string) []LocalTool {
 	if s == nil || s.local == nil {
 		return nil
 	}
 	items := s.local(ctx, userID, role, hostID, contextType)
+	items = append(items, s.runbookTools(strings.EqualFold(role, "admin"))...)
 	if strings.EqualFold(role, "admin") {
 		items = append(items, s.planTool(items))
 	}
