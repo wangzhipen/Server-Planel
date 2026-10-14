@@ -273,6 +273,20 @@ func (s *Service) Pause(id string) (Task, error)  { return s.Update(id, Paused, 
 func (s *Service) Resume(id string) (Task, error) { return s.Update(id, Running, -1, "") }
 func (s *Service) Cancel(id string) (Task, error) { return s.Update(id, Cancelled, -1, "") }
 func (s *Service) Fail(id string) (Task, error)   { return s.Update(id, Failed, -1, "") }
+
+// FinalizeCopied completes a task with the byte count and checksum the
+// destination reported, which matters when the size was not known up front.
+func (s *Service) FinalizeCopied(id string, copied int64, checksum string) (Task, error) {
+	t, err := s.Get(context.Background(), id)
+	if err != nil {
+		return Task{}, err
+	}
+	if t.Size > 0 && copied != t.Size {
+		return Task{}, errors.New("transfer is incomplete")
+	}
+	return s.Update(id, Success, copied, checksum)
+}
+
 func (s *Service) Finalize(id, checksum string) (Task, error) {
 	t, err := s.Get(context.Background(), id)
 	if err != nil {

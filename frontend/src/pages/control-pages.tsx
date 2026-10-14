@@ -112,6 +112,7 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
     [],
     { passSignal: true, dedupKey: "hosts-list" },
   );
+  const hostLabel = (id: string) => hosts.data?.hosts.find((host) => host.id === id)?.name || id;
   const transfers = useV8Query(
     (signal) =>
       v8Api
@@ -384,9 +385,9 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
                         <TableCell className="font-mono text-xs">
                           {id}
                         </TableCell>
-                        <TableCell className="max-w-56 truncate">
-                          {value(item, "sourcePath")} →{" "}
-                          {value(item, "destinationPath")}
+                        <TableCell className="max-w-72 truncate" title={`${hostLabel(value(item, "sourceHostId"))}:${value(item, "sourcePath")} → ${hostLabel(value(item, "destinationHostId"))}:${value(item, "destinationPath")}`}>
+                          <span className="font-medium">{hostLabel(value(item, "sourceHostId"))}</span>:{value(item, "sourcePath")} →{" "}
+                          <span className="font-medium">{hostLabel(value(item, "destinationHostId"))}</span>:{value(item, "destinationPath")}
                         </TableCell>
                         <TableCell>{progress}</TableCell>
                         <TableCell>

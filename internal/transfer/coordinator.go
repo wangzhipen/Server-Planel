@@ -169,7 +169,8 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 		}
 		return progressErr
 	}
-	if err = agenttunnel.RelayFileResumeProgress(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done(), progress); err != nil {
+	copied, sum, err := agenttunnel.RelayFileResult(ctx, source, destination, t.SourcePath, t.DestinationPath, t.Size, t.Checksum, t.Transferred, ctx.Done(), progress)
+	if err != nil {
 		status := Interrupted
 		c.mu.Lock()
 		if reason := c.reasons[id]; reason != "" {
@@ -180,7 +181,7 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 		_ = c.mark(t.ID, status)
 		return err
 	}
-	_, err = c.service.Finalize(id, t.Checksum)
+	_, err = c.service.FinalizeCopied(id, copied, sum)
 	log.Printf("transfer %s: finished: %v", id, err)
 	return err
 }
