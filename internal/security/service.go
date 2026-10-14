@@ -28,6 +28,10 @@ type Service struct {
 	Hosts  func(context.Context) []HostRef
 	// Tasks records every operation in the shared Task Center.
 	Tasks *taskcenter.Service
+	// Agent and AgentRelease connect the one-click Agent upgrade to the
+	// Agent registry and to the Agent binaries of the running release.
+	Agent        func(context.Context, string) (AgentInfo, error)
+	AgentRelease func() AgentRelease
 
 	mu         sync.Mutex
 	whitelist  []WhitelistEntry

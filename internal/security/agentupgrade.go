@@ -1,0 +1,372 @@
+package security
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// One-click Agent upgrade. The panel's own release carries the matching
+// Agent binary; the host downloads it from the panel URL the Agent already
+// uses, verifies the SHA-256 the panel computed, checks that the new binary
+// reports the target version and reads every Agent configuration, swaps it
+// atomically and restarts every service running that binary. A watchdog on
+// the host waits for the panel connection and restores the previous binary
+// when it does not come back. The worker runs in its own transient systemd
+// unit because restarting the Agent ends the shell that started it.
+
+type AgentInfo struct {
+	AgentID       string    `json:"agentId"`
+	Version       string    `json:"version"`
+	Status        string    `json:"status"`
+	LastHeartbeat time.Time `json:"lastHeartbeat"`
+}
+
+type AgentRelease struct {
+	Version   string `json:"version"`
+	AgentSHA  string `json:"agentSha256"`
+	BrokerSHA string `json:"brokerSha256,omitempty"`
+}
+
+// AgentVersionRow is one host in the upgrade overview.
+type AgentVersionRow struct {
+	HostID     string `json:"hostId"`
+	Name       string `json:"name"`
+	Mode       string `json:"mode"`
+	Version    string `json:"version"`
+	Status     string `json:"status"`
+	Upgradable bool   `json:"upgradable"`
+	Reason     string `json:"reason,omitempty"`
+	Job        *Job   `json:"job,omitempty"`
+}
+
+var (
+	ErrAgentCurrent = errors.New("the Agent already runs the panel version")
+	ErrAgentOffline = errors.New("the Agent is offline")
+	sha256Pattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	versionPattern  = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,80}$`)
+	agentIDPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+)
+
+const agentUpgradeTool = "agent-upgrade"
+
+func (s *Service) release() (AgentRelease, error) {
+	if s.AgentRelease == nil {
+		return AgentRelease{}, fmt.Errorf("%w: agent upgrade is not configured", ErrInvalid)
+	}
+	release := s.AgentRelease()
+	if !versionPattern.MatchString(release.Version) || release.Version == "development" || !sha256Pattern.MatchString(release.AgentSHA) {
+		return AgentRelease{}, errors.New("this panel release does not include a Linux Agent")
+	}
+	if release.BrokerSHA != "" && !sha256Pattern.MatchString(release.BrokerSHA) {
+		release.BrokerSHA = ""
+	}
+	return release, nil
+}
+
+// AgentVersions lists every host with its Agent version and whether it can
+// be upgraded to the panel's version.
+func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRelease, error) {
+	release, releaseErr := s.release()
+	rows := []AgentVersionRow{}
+	running := map[string]*Job{}
+	if jobs, err := s.Store.Jobs(ctx, "", true, 100); err == nil {
+		for index := range jobs {
+			if jobs[index].Tool == agentUpgradeTool {
+				running[jobs[index].HostID] = &jobs[index]
+			}
+		}
+	}
+	for _, host := range s.hostsList(ctx) {
+		row := AgentVersionRow{HostID: host.ID, Name: host.Name, Mode: host.Mode}
+		switch {
+		case host.Mode != "agent":
+			row.Reason = "SSH 直连主机没有 Agent"
+		case s.Agent == nil:
+			row.Reason = "Agent 信息不可用"
+		default:
+			info, err := s.Agent(ctx, host.ID)
+			if err != nil {
+				row.Reason = "尚未注册 Agent"
+				break
+			}
+			row.Version, row.Status = info.Version, info.Status
+			switch {
+			case releaseErr != nil:
+				row.Reason = releaseErr.Error()
+			case info.Version == release.Version:
+				row.Reason = "已是最新"
+			case info.Status != "online":
+				row.Reason = "Agent 离线"
+			case strings.Contains(strings.ToLower(host.OS), "windows"):
+				row.Reason = "暂不支持 Windows Agent"
+			default:
+				row.Upgradable = true
+			}
+		}
+		row.Job = running[host.ID]
+		rows = append(rows, row)
+	}
+	return rows, release, nil
+}
+
+// StartAgentUpgrade checks the host and starts the upgrade job.
+func (s *Service) StartAgentUpgrade(ctx context.Context, hostID, by string) (Job, error) {
+	release, err := s.release()
+	if err != nil {
+		return Job{}, err
+	}
+	var host *HostRef
+	for _, item := range s.hostsList(ctx) {
+		if item.ID == hostID {
+			item := item
+			host = &item
+		}
+	}
+	if host == nil || !host.Enabled {
+		return Job{}, fmt.Errorf("%w: unknown or disabled host", ErrInvalid)
+	}
+	if host.Mode != "agent" || s.Agent == nil {
+		return Job{}, fmt.Errorf("%w: only Agent hosts can be upgraded", ErrInvalid)
+	}
+	if strings.Contains(strings.ToLower(host.OS), "windows") {
+		return Job{}, fmt.Errorf("%w: Windows Agents are not upgraded from the panel yet", ErrInvalid)
+	}
+	info, err := s.Agent(ctx, hostID)
+	if err != nil {
+		return Job{}, fmt.Errorf("%w: the host has no registered Agent", ErrInvalid)
+	}
+	if info.Version == release.Version {
+		return Job{}, ErrAgentCurrent
+	}
+	if info.Status != "online" {
+		return Job{}, ErrAgentOffline
+	}
+	if !agentIDPattern.MatchString(info.AgentID) {
+		return Job{}, fmt.Errorf("%w: unexpected Agent id", ErrInvalid)
+	}
+	running, err := s.Store.Jobs(ctx, hostID, true, 20)
+	if err != nil {
+		return Job{}, err
+	}
+	for _, job := range running {
+		if job.Tool == agentUpgradeTool {
+			return Job{}, ErrBusy
+		}
+	}
+	job := Job{ID: "sec-" + newID(), HostID: hostID, Tool: agentUpgradeTool, Scope: release.Version, Status: "running", StartedBy: by, StartedAt: s.now()}
+	if err := s.startJob(ctx, hostID, job.ID, agentUpgradeBody(info.AgentID, release)); err != nil {
+		return Job{}, err
+	}
+	return job, s.Store.InsertJob(ctx, job)
+}
+
+// agentUpgradeBody writes the worker and starts it in a transient unit. The
+// job itself ends right away; the panel follows the worker's own files.
+func agentUpgradeBody(agentID string, release AgentRelease) string {
+	return `W="$D/$J.worker"
+cat > "$W" <<'SPAU_WORKER'
+` + agentUpgradeWorker + `SPAU_WORKER
+chmod 700 "$W"
+rm -f "$D/$J.rc" "$D/$J.msg" "$D/$J.log"
+if command -v systemd-run >/dev/null 2>&1; then
+  systemd-run --unit="server-panel-agent-upgrade-$J" --description="Server Panel Agent upgrade" /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 || { echo "systemd-run failed"; exit 97; }
+else
+  nohup setsid /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 &
+fi
+echo dispatched
+`
+}
+
+const agentUpgradeWorker = `D=$1; J=$2; AGENT_ID=$3; TARGET=$4; SHA=$5; BSHA=$6
+R="$D/$J"; LOG="$R.log"
+log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LOG"; }
+finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"; exit "$1"; }
+BIN=/usr/local/libexec/server-panel-v8/server-panel-agent
+BROKER=/usr/local/sbin/server-panel-docker-broker
+[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "没有在标准路径找到 Agent（$BIN），请用主机页面的安装命令重新安装"
+command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd"
+command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum"
+UNITS=""; BROKER_UNITS=""; CONFIGS=""; OUR_UNIT=""; URL=""
+for u in $(systemctl list-units --type=service --all --no-legend 'server-panel*' 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /\.service$/) {print $i; break}}'); do
+  exec_line=$(systemctl show -p ExecStart "$u" 2>/dev/null)
+  case "$exec_line" in
+    *"path=$BROKER ;"*) systemctl is-active --quiet "$u" && BROKER_UNITS="$BROKER_UNITS $u"; continue;;
+    *"path=$BIN ;"*) ;;
+    *) continue;;
+  esac
+  systemctl is-active --quiet "$u" || continue
+  UNITS="$UNITS $u"
+  cfg=$(printf '%s' "$exec_line" | sed -n 's/.*--config \([^ ;]*\).*/\1/p')
+  [ -n "$cfg" ] && [ -f "$cfg" ] || continue
+  CONFIGS="$CONFIGS $cfg"
+  id=$(sed -n 's/.*"agentId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
+  if [ "$id" = "$AGENT_ID" ]; then
+    OUR_UNIT=$u
+    URL=$(sed -n 's/.*"panelUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
+  fi
+done
+[ -n "$UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务"
+[ -n "$OUR_UNIT" ] || finish 13 "没有找到与面板记录一致的 Agent 配置，未做任何改动"
+case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效";; esac
+URL=${URL%/}
+log "运行该 Agent 的服务：$UNITS（连接本面板：$OUR_UNIT）"
+avail=$(df -Pk "$D" | awk 'NR==2 {print $4}')
+[ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB）"
+fetch() {
+  if command -v curl >/dev/null 2>&1; then curl -fsS --retry 2 --connect-timeout 15 -m 600 "$URL/agent/linux/$1" -o "$2"
+  else wget -q -T 600 -O "$2" "$URL/agent/linux/$1"; fi
+}
+log "从 $URL 下载 $TARGET"
+fetch server-panel-agent "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动"
+[ "$(sha256sum "$R.bin" | cut -d ' ' -f 1)" = "$SHA" ] || finish 21 "下载文件的 SHA-256 与面板不一致，未做任何改动"
+chmod 0755 "$R.bin"
+got=$("$R.bin" version 2>/dev/null | head -n 1)
+[ "$got" = "$TARGET" ] || finish 22 "新版本自检失败（报告版本：${got:-无}），未做任何改动"
+for cfg in $CONFIGS; do
+  "$R.bin" check-config --config "$cfg" >/dev/null 2>&1 || finish 23 "新版本无法读取配置 $cfg，未做任何改动"
+done
+DO_BROKER=""
+if [ -n "$BSHA" ] && [ -n "$BROKER_UNITS" ] && [ -x "$BROKER" ]; then
+  if fetch server-panel-docker-broker "$R.broker" && [ "$(sha256sum "$R.broker" | cut -d ' ' -f 1)" = "$BSHA" ]; then
+    DO_BROKER=1
+  else
+    log "Docker broker 下载或校验失败，本次只升级 Agent"
+  fi
+fi
+cp -p "$BIN" "$R.prev" || finish 30 "无法备份旧版本，未做任何改动"
+[ -z "$DO_BROKER" ] || cp -p "$BROKER" "$R.prev-broker" || finish 30 "无法备份旧 Docker broker，未做任何改动"
+install -o root -g root -m 0755 "$R.bin" "$BIN.new" && mv -f "$BIN.new" "$BIN" || finish 31 "替换 Agent 失败，未重启服务"
+if [ -n "$DO_BROKER" ]; then
+  install -o root -g root -m 0755 "$R.broker" "$BROKER.new" && mv -f "$BROKER.new" "$BROKER" || DO_BROKER=""
+fi
+restore() {
+  install -o root -g root -m 0755 "$R.prev" "$BIN.new" && mv -f "$BIN.new" "$BIN"
+  [ -z "$DO_BROKER" ] || { install -o root -g root -m 0755 "$R.prev-broker" "$BROKER.new" && mv -f "$BROKER.new" "$BROKER"; }
+  systemctl restart $BROKER_UNITS_DONE $UNITS
+}
+BROKER_UNITS_DONE=""
+[ -z "$DO_BROKER" ] || BROKER_UNITS_DONE=$BROKER_UNITS
+since=$(date '+%Y-%m-%d %H:%M:%S')
+log "重启服务"
+systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本"; }
+ok=""; i=0
+while [ $i -lt 30 ]; do
+  sleep 5; i=$((i + 1))
+  up=1
+  for u in $BROKER_UNITS_DONE $UNITS; do systemctl is-active --quiet "$u" || up=""; done
+  [ -n "$up" ] || continue
+  if command -v journalctl >/dev/null 2>&1; then
+    journalctl -u "$OUR_UNIT" --since "$since" --no-pager 2>/dev/null | grep -q 'agent tunnel status: connected' && { ok=1; break; }
+  elif [ $i -ge 6 ]; then
+    ok=1; break
+  fi
+done
+if [ -z "$ok" ]; then
+  log "新版本在 150 秒内没有连上面板，恢复旧版本"
+  restore
+  finish 41 "新版本启动后没有连上面板，已自动恢复旧版本"
+fi
+rm -f "$R.bin" "$R.broker"
+finish 0 "已升级到 $TARGET（重启：$(echo $BROKER_UNITS_DONE $UNITS)）"
+`
+
+func agentUpgradePollScript(job string) (string, error) {
+	if !jobIDPattern.MatchString(job) {
+		return "", ErrInvalid
+	}
+	return asRoot(`D=` + workDir + `; R="$D/` + job + `"
+if [ -f "$R.rc" ]; then echo "__RC__ $(cat "$R.rc")"; echo "__MSG__ $(head -n 1 "$R.msg" 2>/dev/null)"; tail -n 20 "$R.log" 2>/dev/null
+elif [ -f "$R.worker" ]; then echo __RUNNING__; tail -n 3 "$R.log" 2>/dev/null
+else echo __UNKNOWN__; fi`), nil
+}
+
+type agentUpgradePoll struct {
+	State   string // running | finished | unknown
+	Code    int
+	Message string
+	Log     string
+}
+
+func parseAgentUpgradePoll(output string) agentUpgradePoll {
+	output = strings.ReplaceAll(output, "\r", "")
+	switch {
+	case strings.Contains(output, "__UNKNOWN__"):
+		return agentUpgradePoll{State: "unknown"}
+	case strings.Contains(output, "__RUNNING__"):
+		return agentUpgradePoll{State: "running", Log: strings.TrimSpace(output[strings.Index(output, "__RUNNING__")+len("__RUNNING__"):])}
+	}
+	index := strings.Index(output, "__RC__ ")
+	if index < 0 {
+		return agentUpgradePoll{State: "unknown"}
+	}
+	poll := agentUpgradePoll{State: "finished", Code: -1}
+	for _, line := range strings.Split(output[index:], "\n") {
+		switch {
+		case strings.HasPrefix(line, "__RC__ "):
+			if code, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "__RC__ "))); err == nil {
+				poll.Code = code
+			}
+		case strings.HasPrefix(line, "__MSG__ "):
+			poll.Message = strings.TrimSpace(strings.TrimPrefix(line, "__MSG__ "))
+		default:
+			poll.Log += line + "\n"
+		}
+	}
+	poll.Log = strings.TrimSpace(poll.Log)
+	return poll
+}
+
+const (
+	agentUpgradeMax       = 20 * time.Minute
+	agentHeartbeatTimeout = 10 * time.Minute
+)
+
+// pollAgentUpgrade follows the worker on the host. While the Agent
+// restarts the host cannot be reached; that is expected and only the
+// overall deadline ends the job.
+func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) {
+	script, err := agentUpgradePollScript(job.ID)
+	if err != nil {
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, err.Error(), now)
+		return
+	}
+	output, _, err := s.run(ctx, job.HostID, script, 30*time.Second)
+	if err != nil {
+		if now.Sub(job.StartedAt) > agentUpgradeMax {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时：20 分钟内无法连接主机读取结果，请检查 Agent 状态", now)
+		}
+		return
+	}
+	poll := parseAgentUpgradePoll(output)
+	switch {
+	case poll.State == "unknown":
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级任务在主机上丢失（主机重启或文件被清理）", now)
+	case poll.State == "running":
+		if now.Sub(job.StartedAt) > agentUpgradeMax {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "升级超时（20 分钟）："+clip(poll.Log, 300), now)
+		}
+	case poll.Code != 0:
+		message := poll.Message
+		if message == "" {
+			message = fmt.Sprintf("升级失败（退出码 %d）", poll.Code)
+		}
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, message, now)
+	default:
+		// The host is done; the job succeeds once the panel sees the new
+		// version in a heartbeat.
+		if s.Agent != nil {
+			if info, err := s.Agent(ctx, job.HostID); err == nil && info.Version == job.Scope {
+				_ = s.Store.FinishJob(ctx, job.ID, "done", nil, poll.Message, now)
+				return
+			}
+		}
+		if now.Sub(job.StartedAt) > agentHeartbeatTimeout {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "主机端已升级（"+poll.Message+"），但面板 10 分钟内没有收到新版本的心跳", now)
+		}
+	}
+}

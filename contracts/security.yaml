@@ -71,6 +71,11 @@ routes:
     request: V8SecurityTamperInput
     response: V8SecurityTamperResult
     permission: admin
+  - name: security.agents
+    method: GET
+    path: /api/v8/security/agents
+    response: V8SecurityAgentVersions
+    permission: admin
   - name: security.policies
     method: GET
     path: /api/v8/security/policies/{kind}
@@ -312,3 +317,8 @@ schema:
       success: boolean
       site: object?
       message: string?
+  V8SecurityAgentVersions:
+    fields:
+      success: boolean
+      hosts: object[]
+      release: object

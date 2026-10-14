@@ -63,6 +63,7 @@ var BatchActions = map[string]string{
 	"policy-hardening":   "下发系统加固",
 	"hardening-rollback": "回滚系统加固",
 	"weblog":             "网站访问日志入侵检测",
+	"agent-upgrade":      "升级 Agent 到面板版本",
 }
 
 func init() {
@@ -223,7 +224,13 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 		mu.Unlock()
 		_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, progress, message, "")
 	}
-	slots := make(chan struct{}, batchConcurrency)
+	// Agent upgrades run one host at a time and stop at the first failure,
+	// so a bad release never reaches the whole fleet.
+	concurrency, serial, stopped := batchConcurrency, batch.Action == "agent-upgrade", false
+	if serial {
+		concurrency = 1
+	}
+	slots := make(chan struct{}, concurrency)
 	var wait sync.WaitGroup
 	for index, hostID := range batch.HostIDs {
 		index, hostID := index, hostID
@@ -235,6 +242,17 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(background, hostID), 120), Status: "cancelled", Message: "已取消"})
 			continue
 		case slots <- struct{}{}:
+		}
+		mu.Lock()
+		halt := stopped
+		mu.Unlock()
+		if halt {
+			<-slots
+			mu.Lock()
+			cancelled++
+			mu.Unlock()
+			_, _ = s.Tasks.SetStage(background, actor.ID, "admin", taskcenter.Stage{TaskID: task.ID, Sequence: index, Name: clip(s.hostName(background, hostID), 120), Status: "cancelled", Message: "前一台升级失败，已停止后续主机"})
+			continue
 		}
 		wait.Add(1)
 		go func() {
@@ -252,6 +270,9 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 			case err != nil:
 				status, message = "failed", err.Error()
 				failed++
+				if serial {
+					stopped = true
+				}
 			default:
 				succeeded++
 			}
@@ -361,6 +382,15 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		return s.RollbackHardening(ctx, hostID)
 	case "weblog":
 		return s.scanSiteLogs(ctx, hostID)
+	case "agent-upgrade":
+		job, err := s.StartAgentUpgrade(ctx, hostID, by)
+		if errors.Is(err, ErrAgentCurrent) {
+			return "已是最新版本，无需升级", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		return s.waitAgentUpgrade(job)
 	case "vuln":
 		job, err := s.StartScan(ctx, hostID, "vuln", "", by)
 		if err != nil {
@@ -497,6 +527,8 @@ func jobSummaryText(job Job) string {
 		return fmt.Sprintf("安全公告 %d 条 · 安全更新 %d 个 · 可用更新 %d 个 · 其他风险 %d 项", summary["advisories"], summary["securityUpdates"], summary["updates"], summary["findings"])
 	case job.Tool == "patch":
 		return "完成"
+	case job.Tool == agentUpgradeTool:
+		return "已升级到 " + job.Scope
 	case strings.HasPrefix(job.Tool, "install-") && job.Scope != "":
 		return map[string]string{"upgrade": "升级完成", "repair": "修复完成", "uninstall": "卸载完成"}[job.Scope]
 	case strings.HasPrefix(job.Tool, "install-"):
@@ -545,4 +577,26 @@ func (a TaskAdapter) Retry(ctx context.Context, actor hosts.User, previous, rese
 
 func (a TaskAdapter) RecoverInterrupted(ctx context.Context, actor hosts.User, task taskcenter.Task) (taskcenter.Task, error) {
 	return a.Service.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, "面板重启，任务中断，可重试")
+}
+
+// waitAgentUpgrade follows an upgrade to its end. Cancelling the batch does
+// not interrupt an upgrade in progress (the host restores on its own when
+// the new version fails); it only skips the hosts that have not started.
+func (s *Service) waitAgentUpgrade(job Job) (string, error) {
+	deadline := time.Now().Add(agentUpgradeMax + time.Minute)
+	for time.Now().Before(deadline) {
+		time.Sleep(10 * time.Second)
+		s.pollJob(context.Background(), job)
+		current, err := s.Store.Job(context.Background(), job.ID)
+		if err != nil {
+			return "", err
+		}
+		switch current.Status {
+		case "done":
+			return jobSummaryText(current), nil
+		case "failed", "cancelled":
+			return "", errors.New(current.Error)
+		}
+	}
+	return "", errors.New("升级超时")
 }

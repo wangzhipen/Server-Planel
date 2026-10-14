@@ -1,0 +1,134 @@
+import { useMemo, useState } from "react";
+import { ArrowUpCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { useToast } from "@/components/ui/toast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { TaskProgress } from "@/pages/security-fleet";
+
+export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string } };
+type Release = { version: string; agentSha256: string };
+
+export function readAgentVersions(value: unknown): { rows: AgentRow[]; release?: Release } {
+  const data = (value || {}) as { hosts?: AgentRow[]; release?: Release };
+  return { rows: Array.isArray(data.hosts) ? data.hosts : [], release: data.release };
+}
+
+function useAgentVersions(enabled: boolean) {
+  const { t } = useI18n();
+  return useV8Query((signal) => v8Api.getSecurityAgents({ signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response; }), [enabled], { enabled, passSignal: true, dedupKey: "agent-versions" });
+}
+
+function ConfirmUpgrade({ open, names, version, busy, onCancel, onConfirm }: { open: boolean; names: string[]; version: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const { tx } = useI18n();
+  return (
+    <Dialog open={open} onOpenChange={(value) => !value && !busy && onCancel()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{tx("升级 Agent 到 {v}", "Upgrade the Agent to {v}", { v: version })}</DialogTitle>
+          <DialogDescription>{tx("从本面板下载同版本 Agent 并校验 SHA-256，替换后重启该主机上所有使用它的服务。新版本 150 秒内没有连上面板会自动换回旧版本。升级期间该主机的终端、文件等连接会中断约 10–30 秒，网站和业务服务不受影响。", "Downloads the matching Agent from this panel, verifies its SHA-256, swaps it and restarts every service running it. If the new version does not reconnect within 150 seconds the previous one is restored. Terminal and file sessions on the host drop for 10–30 seconds; websites and other services are not affected.")}</DialogDescription>
+        </DialogHeader>
+        <p className="rounded-lg bg-muted/40 p-3 text-sm">{names.join("、")}</p>
+        {names.length > 1 && <p className="text-xs text-muted-foreground">{tx("多台主机逐台升级；任何一台失败就停止，其余主机保持原版本。", "Hosts are upgraded one at a time; the batch stops at the first failure and the rest keep their version.")}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onCancel} disabled={busy}>{tx("取消", "Cancel")}</Button>
+          <Button onClick={onConfirm} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始升级", "Upgrade")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function useStartUpgrade(onStarted: (taskId: string) => void) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const start = async (hostIds: string[]) => {
+    setBusy(true);
+    try {
+      const response = await v8Api.startSecurityBatch({ action: "agent-upgrade", hostIds });
+      const task = (response as { task?: { id?: string } }).task;
+      if (!response.success || !task?.id) throw new Error(t("core.operationFailed"));
+      onStarted(String(task.id));
+      return true;
+    } catch (error) {
+      toast(tx("无法开始升级", "Could not start the upgrade"), errorMessage(error, t));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, start };
+}
+
+/** Fleet view on the hosts page: Agent versions against the panel version. */
+export function AgentUpgradePanel() {
+  const { tx } = useI18n();
+  const versions = useAgentVersions(true);
+  const { rows, release } = readAgentVersions(versions.data);
+  const agentRows = rows.filter((row) => row.mode === "agent");
+  const upgradable = agentRows.filter((row) => row.upgradable);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [taskId, setTaskId] = useState("");
+  const { busy, start } = useStartUpgrade(setTaskId);
+  const chosen = useMemo(() => upgradable.filter((row) => selected.includes(row.hostId)), [upgradable, selected]);
+  if (!release || !agentRows.length) return null;
+  if (!upgradable.length && !taskId) {
+    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: release.version })}</p>;
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
+        <CardDescription>{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: release.version, n: upgradable.length })}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}
+        <div className="divide-y rounded-lg border text-sm">
+          {agentRows.map((row) => (
+            <label key={row.hostId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+              <input type="checkbox" disabled={!row.upgradable || Boolean(row.job)} checked={selected.includes(row.hostId)} onChange={(event) => setSelected((value) => event.target.checked ? [...value, row.hostId] : value.filter((id) => id !== row.hostId))} />
+              <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
+              <span className="font-mono text-xs text-muted-foreground">{row.version || "—"}</span>
+              <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{row.reason}</span>}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setSelected(upgradable.filter((row) => !row.job).map((row) => row.hostId))}>{tx("全选可升级", "Select all")}</Button>
+          <Button size="sm" disabled={!chosen.length || busy} onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级选中的 {n} 台", "Upgrade {n} selected", { n: chosen.length })}</Button>
+        </div>
+      </CardContent>
+      <ConfirmUpgrade open={confirming} names={chosen.map((row) => row.name || row.hostId)} version={release.version} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start(chosen.map((row) => row.hostId)).then((ok) => { if (ok) { setConfirming(false); setSelected([]); } })} />
+    </Card>
+  );
+}
+
+/** One host: its Agent version, with an upgrade button when it is behind. */
+export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: string; version?: string; isAdmin: boolean }) {
+  const { t, tx } = useI18n();
+  const versions = useAgentVersions(isAdmin);
+  const { rows, release } = readAgentVersions(versions.data);
+  const row = rows.find((item) => item.hostId === hostId);
+  const [confirming, setConfirming] = useState(false);
+  const [taskId, setTaskId] = useState("");
+  const { busy, start } = useStartUpgrade(setTaskId);
+  return (
+    <div className="rounded-lg border p-3 sm:col-span-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-muted-foreground">{t("common.agent")}</span>
+        <span className="font-mono text-sm">{row?.version || version || "—"}</span>
+        {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: release?.version || "" })}</Button>}
+        {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{row.reason}</span>}
+      </div>
+      {taskId ? <div className="mt-3"><TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /></div> : null}
+      <ConfirmUpgrade open={confirming} names={[row?.name || hostId]} version={release?.version || ""} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start([hostId]).then((ok) => ok && setConfirming(false))} />
+    </div>
+  );
+}

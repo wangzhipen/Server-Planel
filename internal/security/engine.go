@@ -185,6 +185,10 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		return
 	}
 	now := s.now()
+	if job.Tool == agentUpgradeTool {
+		s.pollAgentUpgrade(ctx, job, now)
+		return
+	}
 	script, err := pollJobScript(job.ID)
 	if err != nil {
 		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, err.Error(), now)

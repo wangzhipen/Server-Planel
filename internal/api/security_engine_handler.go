@@ -467,3 +467,15 @@ func (h *SecurityHandler) TamperAction(c *gin.Context) {
 	h.record(c, principal, "security.tamper."+input.Action, hostID, input.Domain, input.Mode)
 	c.JSON(http.StatusOK, gin.H{"success": true, "site": site})
 }
+
+func (h *SecurityHandler) AgentVersions(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	rows, release, err := h.service.AgentVersions(c.Request.Context())
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hosts": rows, "release": release})
+}

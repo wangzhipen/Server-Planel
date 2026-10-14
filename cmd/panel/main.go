@@ -60,6 +60,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
+	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
 	webassets "github.com/dapenginfo/server-panel-v4/web"
 	"golang.org/x/crypto/ssh"
@@ -600,6 +601,16 @@ func main() {
 			return refs
 		}
 		securityService.Tasks = taskCenterService
+		securityService.Agent = func(ctx context.Context, hostID string) (security.AgentInfo, error) {
+			record, err := agents.ByHost(ctx, hostID)
+			if err != nil {
+				return security.AgentInfo{}, err
+			}
+			return security.AgentInfo{AgentID: record.AgentID, Version: record.Version, Status: record.Status, LastHeartbeat: record.LastHeartbeat}, nil
+		}
+		securityService.AgentRelease = func() security.AgentRelease {
+			return security.AgentRelease{Version: runtimecontract.BuildVersion, AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker")}
+		}
 		taskCenterService.RegisterSourceAdapter(taskcenter.SourceSecurity, security.TaskAdapter{Service: securityService})
 		securityService.StartMaintenance(context.Background())
 		securityService.Start(context.Background())

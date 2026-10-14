@@ -65,6 +65,16 @@ func artifactSHA256(path string) string {
 	return digest
 }
 
+// LinuxAgentArtifactSHA256 is the digest of one Linux Agent artifact of the
+// running release ("" when the release does not carry it).
+func LinuxAgentArtifactSHA256(name string) string {
+	artifact, ok := linuxAgentArtifacts[name]
+	if !ok {
+		return ""
+	}
+	return artifactSHA256(filepath.Join(releaseRoot(), filepath.FromSlash(artifact.path)))
+}
+
 func (s *Server) linuxAgentArtifact(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		writer.WriteHeader(http.StatusMethodNotAllowed)

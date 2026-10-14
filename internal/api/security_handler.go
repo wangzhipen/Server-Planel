@@ -35,6 +35,7 @@ func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.POST(generated.GinPath("security.batch"), handler.Batch)
 	group.GET(generated.GinPath("security.policies"), handler.Policies)
 	group.GET(generated.GinPath("security.resources"), handler.Resources)
+	group.GET(generated.GinPath("security.agents"), handler.AgentVersions)
 	group.POST(generated.GinPath("security.speedtest"), handler.SpeedTest)
 	group.POST(generated.GinPath("security.siteOptimize"), handler.OptimizeSite)
 	group.GET(generated.GinPath("security.tamper"), handler.Tamper)
@@ -83,7 +84,7 @@ func writeSecurityError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrInvalid):
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected):
+	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected), errors.Is(err, security.ErrAgentCurrent), errors.Is(err, security.ErrAgentOffline):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrToolAbsent):
 		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": err.Error()})

@@ -53,6 +53,7 @@ import { useToast } from "@/components/ui/toast";
 import { appPath } from "@/app/routes";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { AgentUpgradePanel, AgentVersionDetail } from "@/pages/agent-upgrade";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -486,6 +487,7 @@ export function HostsPage({
           </CardContent>
         </Card>
       )}
+      {isAdmin && <AgentUpgradePanel />}
       <div className="grid gap-6 xl:grid-cols-[.8fr_1.2fr]">
         <Card>
           <CardHeader>
@@ -786,6 +788,8 @@ export function HostsPage({
                   <SystemOverview
                     capabilities={capabilities.data}
                     system={system}
+                    hostId={selectedHostId}
+                    isAdmin={isAdmin}
                   />
                 </TabsContent>
                 <TabsContent value="services">
@@ -927,9 +931,13 @@ export function HostsPage({
 function SystemOverview({
   capabilities,
   system,
+  hostId,
+  isAdmin,
 }: {
   capabilities?: V8HostCapabilities;
   system?: V8HostCapabilities["system"];
+  hostId: string;
+  isAdmin: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -963,10 +971,14 @@ function SystemOverview({
         />
         <Detail label={t("hosts.kernel")} value={system?.kernel} />
         <Detail label={t("hosts.architecture")} value={system?.architecture} />
-        <Detail
-          label={t("common.agent")}
-          value={capabilities?.agent.version || "—"}
-        />
+        {capabilities?.agent.version && isAdmin ? (
+          <AgentVersionDetail hostId={hostId} version={capabilities.agent.version} isAdmin={isAdmin} />
+        ) : (
+          <Detail
+            label={t("common.agent")}
+            value={capabilities?.agent.version || "—"}
+          />
+        )}
         <Detail
           label={t("hosts.lastHeartbeat")}
           value={capabilities?.agent.lastHeartbeat || "—"}
