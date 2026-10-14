@@ -154,6 +154,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.portMapTools(admin)...)
 		tools = append(tools, d.opsTools(admin)...)
 		tools = append(tools, d.configTools(admin)...)
+		tools = append(tools, d.jobTools(admin)...)
 		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {
