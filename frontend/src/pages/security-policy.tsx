@@ -135,7 +135,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
               {versions.map((item) => <option key={item.version} value={item.version}>v{item.version} · {item.createdBy} · {formatTimestamp(item.createdAt)}{item.note ? ` · ${item.note}` : ""}</option>)}
             </select>
             <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border p-2">
-              {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
+              {postures.map((item) => <label key={item.hostId} className="flex items-center gap-2 text-sm"><input type="checkbox" aria-label={item.name || item.hostId} checked={selected.has(item.hostId)} onChange={() => setSelected((current) => { const next = new Set(current); if (next.has(item.hostId)) next.delete(item.hostId); else next.add(item.hostId); return next; })} />{item.name || item.hostId}</label>)}
             </div>
             <Button onClick={() => void apply()} disabled={!version || !selected.size || applying}>{applying ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("预览并下发", "Preview and apply")}</Button>
           </CardContent>

@@ -546,7 +546,8 @@ func (r FirewallReport) hasRule(rule FirewallPolicyRule) (bool, string) {
 func firewallPlan(policy FirewallPolicy, report FirewallReport, direct bool) (changes []PolicyChange, ops []string, blockers, warnings []string) {
 	changes, blockers, warnings = []PolicyChange{}, []string{}, []string{}
 	if !report.Managed {
-		blockers = append(blockers, fmt.Sprintf("主机防火墙为 %s，面板只能管理已启用的 firewalld、ufw 或 iptables；请先在主机上启用防火墙（启用前放行 SSH 端口）。", firstNonEmpty(report.Backend, "未知")))
+		state := map[string]string{"none": "未启用", "nftables": "nftables（面板暂不管理）"}[report.Backend]
+		blockers = append(blockers, fmt.Sprintf("主机防火墙%s，面板只能管理已启用的 firewalld、ufw 或 iptables；请先在主机上启用防火墙（启用前放行 SSH 端口）。", firstNonEmpty(state, "状态未知")))
 		return
 	}
 	sshPort := report.SSHPort
