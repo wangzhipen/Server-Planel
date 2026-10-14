@@ -1,0 +1,1 @@
+async function a(t){if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return}const e=document.createElement("textarea");e.value=t,e.setAttribute("readonly",""),e.style.position="fixed",e.style.opacity="0",document.body.appendChild(e),e.select();const o=document.execCommand("copy");if(e.remove(),!o)throw new Error("copy failed")}export{a as c};
