@@ -48,7 +48,7 @@ export function PolicyPanel({ postures, onChanged }: { postures: HostPosture[]; 
     if (!form) return;
     setSaving(true);
     try {
-      const saved = record(await v8Api.saveSecurityPolicy("ssh", { content: form, note })).version as PolicyVersion;
+      const saved = record(await v8Api.saveSecurityPolicy("ssh", { content: form as unknown as Record<string, unknown>, note })).version as PolicyVersion;
       toast(tx("已保存为新版本", "Saved as a new version"), `v${saved.version}`);
       setVersion(saved.version);
       setNote("");
