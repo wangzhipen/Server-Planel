@@ -77,6 +77,7 @@ export const enUS: TranslationTree = {
     tasks: { label: "Tasks", description: "All background tasks" },
     audit: { label: "Audit", description: "User and host activity" },
     security: { label: "Security", description: "Threats, login security and host protection" },
+    probe: { label: "Probes", description: "Check sites, ports, DNS and certificates from the panel and your servers, with alerts" },
     users: { label: "Users", description: "Users and host access" },
     settings: { label: "Settings", description: "System settings and preferences" },
   },

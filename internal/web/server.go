@@ -62,6 +62,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
@@ -129,6 +130,7 @@ type Services struct {
 	Market               *marketrun.Service
 	PortMap              *portmap.Service
 	Security             *security.Service
+	Probe                *probe.Service
 	Alerts               *alerts.Service
 	Settings             *settings.Service
 	AI                   *ai.Service
@@ -419,6 +421,12 @@ func NewServer(services Services) *Server {
 		channels := services.NotifyChannels
 		services.Security.Notify = func(level, title, text string) {
 			channels.Notify(notification.Message{Kind: notification.EventSecurity, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+		}
+	}
+	if services.Probe != nil && services.NotifyChannels != nil && services.Probe.Notify == nil {
+		channels := services.NotifyChannels
+		services.Probe.Notify = func(level, title, text string) {
+			channels.Notify(notification.Message{Kind: notification.EventProbe, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
 		}
 	}
 	if services.Settings != nil {
@@ -1063,6 +1071,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
+	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
 	if s.services.BrowserRDP != nil {
@@ -1249,6 +1258,17 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, "/api/v8/port-mappings/"); ok && rest != "" {
 		id, action, _ := strings.Cut(rest, "/")
 		if id != "" && !strings.Contains(action, "/") && ((action == "" && (method == http.MethodPatch || method == http.MethodDelete)) || (action == "test" && method == http.MethodPost)) {
+			return "admin", true
+		}
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/probe/"); ok {
+		parts := strings.Split(rest, "/")
+		switch {
+		case rest == "nodes" && method == http.MethodGet,
+			rest == "test" && method == http.MethodPost,
+			rest == "checks" && (method == http.MethodGet || method == http.MethodPost),
+			len(parts) == 2 && parts[0] == "checks" && parts[1] != "" && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete),
+			len(parts) == 3 && parts[0] == "checks" && parts[1] != "" && parts[2] == "run" && method == http.MethodPost:
 			return "admin", true
 		}
 	}
@@ -2023,7 +2043,7 @@ func v8PageAlias(path string) (string, bool) {
 	if strings.HasPrefix(path, "/hosts/") {
 		return "/app" + path, true
 	}
-	for _, route := range []string{"/search", "/notifications", "/monitor", "/terminal", "/files", "/transfers", "/services", "/processes", "/ports", "/software", "/cron", "/network", "/docker", "/compose", "/websites", "/database", "/backups", "/deployments", "/apps", "/plugins", "/ai", "/diagnostic", "/mcp", "/tasks", "/audit", "/users"} {
+	for _, route := range []string{"/search", "/notifications", "/monitor", "/terminal", "/files", "/transfers", "/services", "/processes", "/ports", "/software", "/cron", "/network", "/docker", "/compose", "/websites", "/database", "/backups", "/probe", "/deployments", "/apps", "/plugins", "/ai", "/diagnostic", "/mcp", "/tasks", "/audit", "/users"} {
 		if path == route || strings.HasPrefix(path, route+"/") {
 			return "/app" + path, true
 		}

@@ -10,7 +10,7 @@ import { useI18n, localize } from "@/i18n";
  * floats on every page. */
 export const NAV_GROUPS: Array<{ title: string; en: string; keys: RouteKey[]; folded?: boolean }> = [
   { title: "", en: "", keys: ["ai", "dashboard", "hosts", "security", "apps", "files", "terminal", "settings"] },
-  { title: "更多", en: "More", keys: ["penetration", "backups", "monitor", "tasks", "notifications", "users", "audit"], folded: true },
+  { title: "更多", en: "More", keys: ["penetration", "backups", "monitor", "probe", "tasks", "notifications", "users", "audit"], folded: true },
 ];
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));

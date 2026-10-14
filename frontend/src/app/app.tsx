@@ -126,6 +126,11 @@ const NotificationsPage = lazy(() =>
     default: module.NotificationsPage,
   })),
 );
+const ProbePage = lazy(() =>
+  import("@/pages/probe-page").then((module) => ({
+    default: module.ProbePage,
+  })),
+);
 const SecurityCenterPage = lazy(() =>
   import("@/pages/security-center-page").then((module) => ({
     default: module.SecurityCenterPage,
@@ -264,6 +269,7 @@ function pageFor(
   if (route === "tasks") return <ProductTasksPage />;
   if (route === "audit") return <ProductAuditPage />;
   if (route === "security") return <SecurityCenterPage />;
+  if (route === "probe") return <ProbePage />;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
     return settingsSectionFromPath(pathname) === "ai" ? <Redirect to="/ai" onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;

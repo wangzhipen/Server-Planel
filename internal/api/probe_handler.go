@@ -1,0 +1,188 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+// ProbeHandler serves synthetic monitoring (拨测). Every route is admin-only.
+type ProbeHandler struct {
+	service *probe.Service
+	audit   *audit.Service
+}
+
+func NewProbeHandler(service *probe.Service, auditService *audit.Service) *ProbeHandler {
+	return &ProbeHandler{service: service, audit: auditService}
+}
+
+func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
+	group.GET(generated.GinPath("probe.nodes"), handler.Nodes)
+	group.POST(generated.GinPath("probe.test"), handler.Test)
+	group.GET(generated.GinPath("probe.checks"), handler.Checks)
+	group.POST(generated.GinPath("probe.checkCreate"), handler.Save)
+	group.GET(generated.GinPath("probe.check"), handler.Check)
+	group.PUT(generated.GinPath("probe.checkUpdate"), handler.Save)
+	group.DELETE(generated.GinPath("probe.checkDelete"), handler.Delete)
+	group.POST(generated.GinPath("probe.checkRun"), handler.Run)
+}
+
+func (h *ProbeHandler) ready(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return server.Principal{}, false
+	}
+	if h == nil || h.service == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "probe service unavailable"})
+		return server.Principal{}, false
+	}
+	return principal, true
+}
+
+func writeProbeError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, probe.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, probe.ErrInvalid), errors.Is(err, probe.ErrBlocked):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	default:
+		writeServiceError(c, err)
+	}
+}
+
+func (h *ProbeHandler) record(c *gin.Context, principal server.Principal, action, target string) {
+	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: action, Target: target, Outcome: "success"})
+}
+
+func (h *ProbeHandler) Nodes(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "nodes": h.service.Nodes(c.Request.Context())})
+}
+
+func (h *ProbeHandler) Test(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input struct {
+		Spec  probe.Spec `json:"spec"`
+		Nodes []string   `json:"nodes"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	results, summary, err := h.service.Test(c.Request.Context(), input.Spec, input.Nodes)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "results": results, "summary": summary})
+}
+
+func (h *ProbeHandler) Checks(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	checks, err := h.service.List(c.Request.Context())
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	incidents, err := h.service.Store.Incidents(c.Request.Context(), "", 30)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "checks": checks, "incidents": incidents})
+}
+
+func (h *ProbeHandler) Check(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	detail, err := h.service.Detail(c.Request.Context(), c.Param("checkId"), c.Query("range"))
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "detail": detail})
+}
+
+func (h *ProbeHandler) Save(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name       string     `json:"name"`
+		Spec       probe.Spec `json:"spec"`
+		Nodes      []string   `json:"nodes"`
+		Interval   int        `json:"interval"`
+		Rules      probe.Rules `json:"rules"`
+		Enabled    *bool      `json:"enabled"`
+		MutedUntil string     `json:"mutedUntil"`
+		Site       string     `json:"site"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	check := probe.Check{ID: c.Param("checkId"), Name: input.Name, Spec: input.Spec, Nodes: input.Nodes, Interval: input.Interval, Rules: input.Rules, Enabled: input.Enabled == nil || *input.Enabled, Site: input.Site}
+	if input.MutedUntil != "" {
+		muted, err := time.Parse(time.RFC3339, input.MutedUntil)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "mutedUntil must be RFC3339"})
+			return
+		}
+		check.MutedUntil = &muted
+	}
+	saved, err := h.service.Save(c.Request.Context(), check)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	action := "probe.check.update"
+	if check.ID == "" {
+		action = "probe.check.create"
+	}
+	h.record(c, principal, action, saved.Name+" "+saved.Spec.Target)
+	c.JSON(http.StatusOK, gin.H{"success": true, "check": saved})
+}
+
+func (h *ProbeHandler) Delete(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), c.Param("checkId")); err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	h.record(c, principal, "probe.check.delete", c.Param("checkId"))
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *ProbeHandler) Run(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	check, err := h.service.RunNow(c.Request.Context(), c.Param("checkId"))
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "check": check})
+}

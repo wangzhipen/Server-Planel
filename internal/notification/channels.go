@@ -39,10 +39,11 @@ const (
 	EventAlertFiring   = "alert.firing"
 	EventAlertResolved = "alert.resolved"
 	EventSecurity      = "security"
+	EventProbe         = "probe"
 )
 
 // EventKinds lists every subscribable kind, in display order.
-var EventKinds = []string{EventTaskFailed, EventTaskSucceeded, EventAlertFiring, EventAlertResolved, EventSecurity}
+var EventKinds = []string{EventTaskFailed, EventTaskSucceeded, EventAlertFiring, EventAlertResolved, EventSecurity, EventProbe}
 
 // Channel is one destination. URL, Secret and SMTPPassword are sealed when
 // stored and never returned to the browser.

@@ -20,6 +20,7 @@ import {
   Network,
   PackageCheck,
   Puzzle,
+  Radar,
   Search,
   Server,
   Settings2,
@@ -62,6 +63,7 @@ export type RouteKey =
   | "tasks"
   | "audit"
   | "security"
+  | "probe"
   | "users"
   | "settings";
 
@@ -310,6 +312,13 @@ export const APP_ROUTES: AppRoute[] = [
     icon: ShieldCheck,
   },
   {
+    key: "probe",
+    labelKey: "nav.probe.label",
+    descriptionKey: "nav.probe.description",
+    path: "/probe",
+    icon: Radar,
+  },
+  {
     key: "audit",
     labelKey: "nav.audit.label",
     descriptionKey: "nav.audit.description",
@@ -386,6 +395,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/tasks")) return "tasks";
   if (pathname.startsWith("/audit")) return "audit";
   if (pathname.startsWith("/security")) return "security";
+  if (pathname.startsWith("/probe")) return "probe";
   if (pathname.startsWith("/users")) return "users";
   if (pathname.startsWith("/settings")) return "settings";
   if (pathname.startsWith("/ai")) return "ai";

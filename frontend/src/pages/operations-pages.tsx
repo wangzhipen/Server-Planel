@@ -2070,6 +2070,7 @@ export function ProductWebsitePage({
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "speed" })}>{tx("测速优化", "Speed")}</Button> : null}
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "tamper" })}>{tx("防篡改", "Tamper")}</Button> : null}
+                          <Button size="sm" variant="ghost" onClick={() => { const port = Number(site.port); const url = port === 443 ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("拨测", "Probe")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
                           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
                         </div>

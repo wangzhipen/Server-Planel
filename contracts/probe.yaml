@@ -1,0 +1,83 @@
+version: v8
+name: probe
+routes:
+  - name: probe.nodes
+    method: GET
+    path: /api/v8/probe/nodes
+    response: V8ProbeNodes
+    permission: admin
+  - name: probe.test
+    method: POST
+    path: /api/v8/probe/test
+    request: V8ProbeTestInput
+    response: V8ProbeTestResult
+    permission: admin
+  - name: probe.checks
+    method: GET
+    path: /api/v8/probe/checks
+    response: V8ProbeChecks
+    permission: admin
+  - name: probe.checkCreate
+    method: POST
+    path: /api/v8/probe/checks
+    request: V8ProbeCheckInput
+    response: V8ProbeCheckResult
+    permission: admin
+  - name: probe.check
+    method: GET
+    path: /api/v8/probe/checks/{checkId}
+    response: V8ProbeCheckDetail
+    permission: admin
+  - name: probe.checkUpdate
+    method: PUT
+    path: /api/v8/probe/checks/{checkId}
+    request: V8ProbeCheckInput
+    response: V8ProbeCheckResult
+    permission: admin
+  - name: probe.checkDelete
+    method: DELETE
+    path: /api/v8/probe/checks/{checkId}
+    response: V8Result
+    permission: admin
+  - name: probe.checkRun
+    method: POST
+    path: /api/v8/probe/checks/{checkId}/run
+    response: V8ProbeCheckResult
+    permission: admin
+schema:
+  V8ProbeNodes:
+    fields:
+      success: boolean
+      nodes: object[]
+  V8ProbeTestInput:
+    fields:
+      spec: object
+      nodes: string[]?
+  V8ProbeTestResult:
+    fields:
+      success: boolean
+      results: object[]
+      summary: object
+  V8ProbeChecks:
+    fields:
+      success: boolean
+      checks: object[]
+      incidents: object[]
+  V8ProbeCheckInput:
+    fields:
+      name: string?
+      spec: object
+      nodes: string[]?
+      interval: integer?
+      rules: object?
+      enabled: boolean?
+      mutedUntil: string?
+      site: string?
+  V8ProbeCheckResult:
+    fields:
+      success: boolean
+      check: object
+  V8ProbeCheckDetail:
+    fields:
+      success: boolean
+      detail: object
