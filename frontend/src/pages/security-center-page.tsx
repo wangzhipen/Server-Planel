@@ -218,7 +218,8 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
     const ids = shown.filter((event) => checked.has(event.id)).map((event) => event.id);
     if (!ids.length) return;
     const label = labels.status(target);
-    if (!await confirm(tx("把选中的 {n} 个事件标记为「{s}」？", "Mark the {n} selected events as {s}?", { n: ids.length, s: label }), { title: tx("批量处理", "Bulk update"), confirmLabel: label })) return;
+    const verb = target === "resolved" ? tx("标记已处理", "Mark resolved") : target === "ignored" ? tx("忽略", "Ignore") : tx("重新打开", "Reopen");
+    if (!await confirm(tx("把选中的 {n} 个事件标记为「{s}」？", "Mark the {n} selected events as {s}?", { n: ids.length, s: label }), { title: tx("批量处理", "Bulk update"), confirmLabel: verb })) return;
     setBulk(target);
     let failed = 0;
     const queue = [...ids];
