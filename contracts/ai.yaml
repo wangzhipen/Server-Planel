@@ -192,6 +192,17 @@ routes:
     request: V8AIHostPolicyInput
     response: V8AIHostPolicy
     permission: admin
+  - name: ai.fallback
+    method: GET
+    path: /api/v8/ai/fallback
+    response: V8AIFallback
+    permission: admin
+  - name: ai.fallback.update
+    method: PUT
+    path: /api/v8/ai/fallback
+    request: V8AIFallbackInput
+    response: V8AIFallback
+    permission: admin
   - name: ai.runbooks
     method: GET
     path: /api/v8/ai/runbooks
@@ -378,6 +389,14 @@ schema:
   V8AIHostPolicyInput:
     fields:
       policies: object
+  V8AIFallback:
+    fields:
+      success: boolean
+      fallback: object
+  V8AIFallbackInput:
+    fields:
+      providerId: string
+      model: string
   V8AIRunbooks:
     fields:
       success: boolean

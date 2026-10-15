@@ -18,6 +18,8 @@ type Conversation struct {
 	DefaultHostID string    `json:"defaultHostId,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
+	// Tokens is what the whole conversation has used so far.
+	Tokens int64 `json:"tokens,omitempty"`
 }
 
 type Message struct {
@@ -30,6 +32,8 @@ type Message struct {
 	HostID         string    `json:"hostId,omitempty"`
 	ContextType    string    `json:"contextType,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
+	// Tokens is the usage of the turn that produced an assistant message.
+	Tokens int64 `json:"tokens,omitempty"`
 }
 
 type UsageSummary struct {

@@ -48,6 +48,61 @@ type TestState = { kind: "idle" } | { kind: "running" } | { kind: "ok"; ms: numb
 
 /** Add or edit an AI model endpoint right from the assistant. Saving makes it
  * the global default for everyone (Settings → AI used to hold this). */
+/** The backup model answers when the main one fails before saying anything. */
+function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [value, setValue] = useState<{ providerId: string; model: string } | null>(null);
+  const [saved, setSaved] = useState({ providerId: "", model: "" });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    v8Api.call<{ fallback?: { providerId?: string; model?: string } }>("GET", "/api/v8/ai/fallback")
+      .then((response) => {
+        const next = { providerId: response.fallback?.providerId || "", model: response.fallback?.model || "" };
+        setValue(next);
+        setSaved(next);
+      })
+      .catch(() => setValue({ providerId: "", model: "" }));
+  }, []);
+  if (!value) return null;
+  const dirty = value.providerId !== saved.providerId || value.model !== saved.model;
+  async function save() {
+    if (!value) return;
+    setBusy(true);
+    try {
+      const response = await v8Api.call<{ fallback?: { providerId?: string; model?: string } }>("PUT", "/api/v8/ai/fallback", { providerId: value.providerId, model: value.providerId ? value.model : "" });
+      const next = { providerId: response.fallback?.providerId || "", model: response.fallback?.model || "" };
+      setValue(next);
+      setSaved(next);
+      toast(tx("备用模型已保存", "Backup model saved"));
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const chip = (active: boolean) => cn("inline-flex h-7 items-center rounded-md border px-2 text-xs transition-colors", active ? "border-primary/40 bg-primary/10 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground");
+  return (
+    <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
+      <div>
+        <p className="text-sm font-medium">{tx("备用模型", "Backup model")}</p>
+        <p className="text-xs text-muted-foreground">{tx("主模型连不上、超时或额度用完且还没开始回答时，自动改用备用模型回答。已经开始输出的回答不会重来，不会重复执行操作。", "When the main model is unreachable, times out or runs out of quota before answering, the backup answers instead. An answer that already started is never repeated, so no action runs twice.")}</p>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        <button type="button" className={chip(!value.providerId)} onClick={() => setValue({ providerId: "", model: "" })}>{tx("不使用", "None")}</button>
+        {providers.map((item) => {
+          const id = providerID(item);
+          return <button key={id} type="button" className={chip(value.providerId === id)} onClick={() => setValue({ providerId: id, model: value.providerId === id ? value.model : "" })}>{String(item.name || id)}</button>;
+        })}
+      </div>
+      <div className="flex gap-2">
+        {value.providerId && <input value={value.model} onChange={(event) => setValue({ ...value, model: event.target.value })} placeholder={tx("模型名称，留空用该接入的默认模型", "Model; empty uses the provider's default")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />}
+        <Button size="sm" variant="outline" className="ml-auto h-8" disabled={busy || !dirty} onClick={() => void save()}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("保存备用模型", "Save backup")}</Button>
+      </div>
+    </div>
+  );
+}
+
 export function AIModelConfigDialog({
   open,
   onOpenChange,
@@ -255,6 +310,8 @@ export function AIModelConfigDialog({
           {tx("设为全局默认模型", "Make this the global default")}
         </label>
         {problem && editable && (draft.baseUrl || draft.apiKey || draft.model) ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
+
+        {providers.length > 0 && <FallbackSection providers={providers} />}
 
         <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
           {selected && editable && <Button variant="ghost" className="text-destructive hover:text-destructive" onClick={() => void remove()} disabled={Boolean(busy)}>{busy === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}{tx("删除", "Delete")}</Button>}

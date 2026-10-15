@@ -331,27 +331,61 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "memory_degraded", ElapsedMS: time.Since(started).Milliseconds()})
 		}
 	}
-	if useMCP {
-		if err = s.emitStatus(ctx, output, started, "capability_check"); err != nil {
-			return err
-		}
-		if tools := toolsForContext; len(tools) > 0 {
-			if err = s.emitStatus(ctx, output, started, "tools_running"); err != nil {
+	attempt := func(baseURL, apiKey, model, providerID string, output io.Writer, redact func(error) error) error {
+		if useMCP {
+			if err := s.emitStatus(ctx, output, started, "capability_check"); err != nil {
 				return err
 			}
-			// Explicit operations enter the structured V8 tool path. A persisted
-			// capability report that explicitly disables native tools selects the
-			// bounded JSON-intent protocol; an unknown provider is attempted once
-			// with the native envelope and streamWithMCP falls back on rejection.
-			// Ordinary assistance never reaches this branch and therefore carries
-			// no MCP schemas.
-			if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
-				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
+			if tools := toolsForContext; len(tools) > 0 {
+				if err := s.emitStatus(ctx, output, started, "tools_running"); err != nil {
+					return err
+				}
+				// Explicit operations enter the structured V8 tool path. A persisted
+				// capability report that explicitly disables native tools selects the
+				// bounded JSON-intent protocol; an unknown provider is attempted once
+				// with the native envelope and streamWithMCP falls back on rejection.
+				// Ordinary assistance never reaches this branch and therefore carries
+				// no MCP schemas.
+				if capability, known := s.ProviderCapability(ctx, providerID, model); known && !capability.Tools {
+					return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
+				}
+				return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
 			}
-			return s.streamWithMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, deferredRedact)
 		}
+		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 	}
-	return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, deferredRedact)
+	watched := &shownWriter{Writer: output}
+	err = attempt(baseURL, apiKey, model, providerID, watched, deferredRedact)
+	// The main model failed before showing anything: answer with the backup
+	// model instead of an error. Once text or a tool card went out the turn
+	// is never repeated, so no action can run twice.
+	if err == nil || watched.Shown() || !fallbackWorthy(err) || !s.extensions() {
+		return err
+	}
+	backup := s.Fallback(ctx)
+	if backup.ProviderID == "" || (backup.ProviderID == providerID && (backup.Model == "" || backup.Model == model)) {
+		return err
+	}
+	backupURL, backupKey, backupDefault, _, resolveErr := s.resolveProvider(ctx, backup.ProviderID)
+	backupModel := backup.Model
+	if backupModel == "" {
+		backupModel = backupDefault
+	}
+	if resolveErr != nil || strings.TrimSpace(backupKey) == "" || strings.TrimSpace(backupURL) == "" || backupModel == "" {
+		return err
+	}
+	if s.cfg.Trace != nil {
+		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_fallback", ElapsedMS: time.Since(started).Milliseconds()})
+	}
+	_ = writeEvent(output, streamEvent{Type: "status", Status: "fallback", Stage: "FALLBACK", Result: map[string]any{"from": model, "model": backupModel, "providerId": backup.ProviderID}})
+	providerID, model = backup.ProviderID, backupModel
+	return attempt(backupURL, backupKey, backupModel, backup.ProviderID, output, func(err error) error {
+		safe := deferredRedact(err)
+		if safe == nil || !strings.Contains(safe.Error(), backupKey) {
+			return safe
+		}
+		return errors.New(redact(safe.Error(), backupKey))
+	})
 }
 
 // requiresMCPTool recognizes an explicit request to operate on a managed
@@ -560,6 +594,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
 		return err
 	}
+	s.emitUsage(ctx, output)
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
 		return err
 	}
@@ -827,6 +862,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
 		return err
 	}
+	s.emitUsage(ctx, output)
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
 		return err
 	}
@@ -988,6 +1024,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 	if err := s.emitStatus(ctx, output, started, "done"); err != nil {
 		return err
 	}
+	s.emitUsage(ctx, output)
 	if err := writeEvent(output, streamEvent{Type: "done"}); err != nil {
 		return err
 	}
@@ -1736,4 +1773,15 @@ func mcpPlanSummary(toolName string, arguments map[string]any) string {
 		lines = append(lines, key+"："+text)
 	}
 	return redact(strings.Join(lines, "\n"), "")
+}
+
+// emitUsage tells the client what this turn used, from the provider's report
+// or, when it reported nothing, an estimate.
+func (s *Service) emitUsage(ctx context.Context, output io.Writer) {
+	meter := meterFrom(ctx)
+	prompt, completion, total, reported := meter.Totals()
+	if total <= 0 {
+		return
+	}
+	_ = writeEvent(output, streamEvent{Type: "usage", Result: map[string]any{"promptTokens": prompt, "completionTokens": completion, "totalTokens": total, "cachedTokens": meter.Cached(), "estimated": !reported}})
 }

@@ -412,6 +412,9 @@ func (s *Service) GetConversation(ctx context.Context, userID, id string) (Conve
 	if err == sql.ErrNoRows {
 		return Conversation{}, ErrNotFound
 	}
+	if err == nil {
+		_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_records WHERE conversation_id=? AND user_id=?`, id, userID).Scan(&item.Tokens)
+	}
 	return item, err
 }
 
@@ -475,7 +478,28 @@ func (s *Service) Messages(ctx context.Context, userID, conversationID string, l
 	if err := s.ready(); err != nil {
 		return nil, err
 	}
-	return listMessages(ctx, s.db, userID, conversationID, limit, offset)
+	messages, err := listMessages(ctx, s.db, userID, conversationID, limit, offset)
+	if err != nil || len(messages) == 0 {
+		return messages, err
+	}
+	// Each assistant answer carries the tokens its turn used.
+	rows, queryErr := s.db.QueryContext(ctx, `SELECT message_id, COALESCE(SUM(total_tokens),0) FROM ai_usage_records WHERE conversation_id=? AND user_id=? AND message_id IS NOT NULL GROUP BY message_id`, conversationID, userID)
+	if queryErr != nil {
+		return messages, nil
+	}
+	defer rows.Close()
+	byMessage := map[string]int64{}
+	for rows.Next() {
+		var id string
+		var tokens int64
+		if rows.Scan(&id, &tokens) == nil {
+			byMessage[id] = tokens
+		}
+	}
+	for index := range messages {
+		messages[index].Tokens = byMessage[messages[index].ID]
+	}
+	return messages, nil
 }
 func (s *Service) UsageSummary(ctx context.Context, userID string, from time.Time) (UsageSummary, error) {
 	if err := s.ready(); err != nil {

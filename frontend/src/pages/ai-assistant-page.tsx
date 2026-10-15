@@ -75,6 +75,9 @@ interface ChatItem {
   reasoningAt?: number;
   reasoningEndAt?: number;
   finishedAt?: number;
+  /** Tokens this answer's turn used; estimated when the provider reported none. */
+  tokens?: number;
+  estimatedTokens?: boolean;
   model?: string;
   failed?: boolean;
   /** For a stored tool card: how much of the answer had been written when it ran. */
@@ -174,6 +177,7 @@ function statusLabel(status: string, tx: Tx) {
     context_prepare: ["准备上下文", "Preparing context"],
     memory_loading: ["读取记忆", "Loading memory"],
     provider_resolving: ["选择模型", "Selecting the model"],
+    fallback: ["主模型不可用，已切换备用模型", "Main model unavailable; using the backup model"],
     collecting_context: ["收集面板数据", "Collecting panel data"],
     context_ready: ["上下文就绪", "Context ready"],
     capability_check: ["检查能力", "Checking capabilities"],
@@ -236,6 +240,8 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       }
       const rest = content.slice(cursor).trim();
       if (rest || !tools.length) items.push({ key: nextKey(), role: "assistant", content: tools.length ? rest : content, model });
+      const last = items[items.length - 1];
+      if (last?.role === "assistant" && typeof row.tokens === "number" && row.tokens > 0) last.tokens = row.tokens;
     }
   }
   // A card whose token ran out can no longer be approved.
@@ -492,6 +498,12 @@ export function displayText(content: string) {
   return content.includes(PENDING_LINE) ? content.split(PENDING_LINE).join("").trim() : content;
 }
 
+export function tokenLabel(value: number) {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
+  return String(value);
+}
+
 function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
   const shown = displayText(item.content);
   const waiting = item.pending && !item.content && !item.reasoning;
@@ -518,9 +530,9 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
             {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
             {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
-            {(firstToken !== undefined || total !== undefined || item.model) && (
+            {(firstToken !== undefined || total !== undefined || item.model || item.tokens) && (
               <span className="ml-1 truncate">
-                {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : ""].filter(Boolean).join(" · ")}
+                {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : "", item.tokens ? `${item.estimatedTokens ? "≈" : ""}${tokenLabel(item.tokens)} tokens` : ""].filter(Boolean).join(" · ")}
               </span>
             )}
           </div>
@@ -765,6 +777,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
+  const [conversationTokens, setConversationTokens] = useState(0);
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -910,6 +923,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     abortRef.current?.abort();
     setItems([]);
     setConversationId("");
+    setConversationTokens(0);
     setSending(false);
     if (overlay) setSidebarOpen(false);
     window.setTimeout(() => inputRef.current?.focus(), 0);
@@ -955,6 +969,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       const conversation = record(detail.conversation);
       setScopeHost(String(conversation.defaultHostId || ""));
       setConversationId(id);
+      setConversationTokens(Number(conversation.tokens || 0));
       stickRef.current = true;
       setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
       if (overlay) setSidebarOpen(false);
@@ -1096,6 +1111,15 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           done = true;
           return;
         }
+        if (type === "usage") {
+          const usage = record(event.result);
+          const used = Number(usage.totalTokens || 0);
+          if (used > 0) {
+            updatePending((item) => ({ ...item, tokens: used, estimatedTokens: usage.estimated === true }));
+            setConversationTokens((value) => value + used);
+          }
+          return;
+        }
         if (type === "reasoning" && typeof event.reasoning === "string") {
           const delta = event.reasoning;
           updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + delta, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
@@ -1124,6 +1148,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
             return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
           });
+          return;
+        }
+        if (type === "status" && event.status === "fallback") {
+          const backup = String(record(event.result).model || "");
+          updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
           return;
         }
         if (type === "status" && typeof event.status === "string") {
@@ -1412,6 +1441,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
+          {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>

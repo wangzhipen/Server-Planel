@@ -40,6 +40,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.POST(generated.GinPath("ai.automation.inspect"), h.Inspect)
 	group.GET(generated.GinPath("ai.host.policy"), h.HostPolicy)
 	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
+	group.GET(generated.GinPath("ai.fallback"), h.Fallback)
+	group.PUT(generated.GinPath("ai.fallback.update"), h.SaveFallback)
 	group.GET(generated.GinPath("ai.runbooks"), h.Runbooks)
 	group.PUT(generated.GinPath("ai.runbooks.update"), h.SaveRunbooks)
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
@@ -421,6 +423,36 @@ func (h *AIExtraHandler) TestServer(c *gin.Context) {
 		message = err.Error()
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "server": view, "error": message})
+}
+
+func (h *AIExtraHandler) Fallback(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "fallback": h.Core.Fallback(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveFallback(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input core.Fallback
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid backup model"})
+		return
+	}
+	saved, err := h.Core.SetFallback(c.Request.Context(), input)
+	h.record(c, principal, "ai.fallback.update", "fallback", err)
+	if errors.Is(err, core.ErrInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid backup model"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "could not save the backup model"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "fallback": saved})
 }
 
 func (h *AIExtraHandler) Runbooks(c *gin.Context) {
