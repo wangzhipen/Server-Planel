@@ -6,6 +6,11 @@ routes:
     path: /api/v8/security/overview
     response: V8SecurityOverview
     permission: admin
+  - name: security.periodReport
+    method: GET
+    path: /api/v8/security/report
+    response: V8SecurityPeriodReport
+    permission: admin
   - name: security.events
     method: GET
     path: /api/v8/security/events
@@ -197,6 +202,10 @@ schema:
     fields:
       success: boolean
       overview: object
+  V8SecurityPeriodReport:
+    fields:
+      success: boolean
+      report: object
   V8SecurityEventList:
     fields:
       success: boolean

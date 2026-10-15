@@ -283,43 +283,46 @@ func vulnEvents(hostID string, report VulnReport) []Event {
 			Fingerprint: "vuln|" + hostID + "|" + finding.Key, Title: finding.Title, Detail: finding.Detail,
 			Evidence: map[string]string{"method": finding.Method, "os": report.OS, "packageManager": report.PackageManager}})
 	}
-	// One event per advisory, listing the affected packages.
-	type group struct {
-		severity string
-		packages []string
+	// One event per severity level, listing its advisories: dozens of
+	// advisories are fixed by the same "install security updates" run, so one
+	// event each would only bury the rest of the list.
+	type advisoryGroup struct {
+		ids      []string
+		packages map[string]bool
 	}
-	groups := map[string]*group{}
+	levels := map[Severity]*advisoryGroup{}
+	seen := map[string]bool{}
 	for _, advisory := range report.Advisories {
-		if groups[advisory.ID] == nil {
-			groups[advisory.ID] = &group{severity: advisory.Severity}
+		level := advisorySeverity(advisory.Severity)
+		group := levels[level]
+		if group == nil {
+			group = &advisoryGroup{packages: map[string]bool{}}
+			levels[level] = group
 		}
-		groups[advisory.ID].packages = append(groups[advisory.ID].packages, advisory.Package)
+		if !seen[advisory.ID] {
+			seen[advisory.ID] = true
+			group.ids = append(group.ids, advisory.ID)
+		}
+		group.packages[rpmName(advisory.Package)] = true
 	}
-	ids := make([]string, 0, len(groups))
-	for id := range groups {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool {
-		a, b := advisorySeverity(groups[ids[i]].severity).rank(), advisorySeverity(groups[ids[j]].severity).rank()
-		if a != b {
-			return a > b
+	labels := map[Severity]string{Critical: "严重", High: "高危", Medium: "中危", Low: "低危"}
+	for _, level := range []Severity{Critical, High, Medium, Low} {
+		group := levels[level]
+		if group == nil {
+			continue
 		}
-		return ids[i] > ids[j]
-	})
-	for index, id := range ids {
-		if index >= 300 {
-			break
+		sort.Sort(sort.Reverse(sort.StringSlice(group.ids)))
+		names := make([]string, 0, len(group.packages))
+		for name := range group.packages {
+			names = append(names, name)
 		}
-		item := groups[id]
-		packages := item.packages
-		names := []string{}
-		for _, pkg := range packages {
-			names = append(names, rpmName(pkg))
-		}
-		events = append(events, Event{Category: CategoryVulnerability, Rule: "vuln.advisory", Severity: advisorySeverity(item.severity), HostID: hostID,
-			Fingerprint: "vuln|" + hostID + "|" + id, Title: fmt.Sprintf("安全公告 %s：%s", id, clip(strings.Join(uniqueStrings(names), ", "), 120)),
-			Detail:   fmt.Sprintf("发行版安全公告 %s（等级 %s）适用于本机已安装的版本，修复版本：%s。可批量执行「安装安全更新」修复，完成后自动复测。检测方式：安全公告与已安装版本比对，未做利用验证。", id, item.severity, clip(strings.Join(packages, ", "), 600)),
-			Evidence: map[string]string{"method": MethodAdvisory, "advisory": id, "severity": item.severity, "packages": strconv.Itoa(len(packages))}})
+		sort.Strings(names)
+		events = append(events, Event{Category: CategoryVulnerability, Rule: "vuln.advisory", Severity: level, HostID: hostID,
+			Fingerprint: "vuln|" + hostID + "|advisories|" + string(level),
+			Title:       fmt.Sprintf("%d 条%s安全公告待修复：%s", len(group.ids), labels[level], clip(strings.Join(names, ", "), 100)),
+			Detail: fmt.Sprintf("发行版安全公告与本机已安装的版本比对，%d 条%s公告适用，涉及软件包：%s。公告编号：%s。可执行「安装安全更新」一次修复，完成后自动复测，修复的公告会自动从这里消失。检测方式：安全公告与已安装版本比对，未做利用验证。",
+				len(group.ids), labels[level], clip(strings.Join(names, ", "), 600), clip(strings.Join(group.ids, ", "), 800)),
+			Evidence: map[string]string{"method": MethodAdvisory, "advisories": strconv.Itoa(len(group.ids)), "packages": strconv.Itoa(len(names)), "advisory": clip(strings.Join(group.ids, ", "), 300)}})
 	}
 	return events
 }

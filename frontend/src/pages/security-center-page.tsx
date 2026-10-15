@@ -17,6 +17,7 @@ import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@
 import { PolicyPanel } from "@/pages/security-policy";
 import { guardAction } from "@/pages/security-guard";
 import { useMethodLabel } from "@/pages/security-vuln";
+import { ReportPanel } from "@/pages/security-report";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -47,6 +48,7 @@ interface HostScore { hostId: string; score: number; open: number; severity: Rec
 interface Overview { states: Record<string, number>; postures: HostPosture[]; score: number; open: number; severity: Record<string, number>; categories: Record<string, number>; hosts: HostScore[]; topSources: Array<{ ip: string; count: number }>; last24h: number }
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+const PAGE_SIZE = 100;
 
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" ? value as JsonRecord : {};
@@ -93,7 +95,9 @@ function useHostNames() {
 
 export function SecurityCenterPage() {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"fleet" | "events" | "policies" | "components" | "whitelist" | "settings">("fleet");
+  const [tab, setTab] = useState<"fleet" | "events" | "report" | "policies" | "components" | "whitelist" | "settings">("fleet");
+  const labels = useLabels();
+  const states = useStateLabels();
   const [openHost, setOpenHost] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
@@ -109,14 +113,15 @@ export function SecurityCenterPage() {
         </div>
         <Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
       </div>
-      <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} />
+      <OverviewCards overview={overview.data} loading={overview.loading} error={overview.error} hostLabel={hostLabel} onOpenHost={(id) => { setTab("fleet"); setOpenHost(id); }} />
       <div className="flex gap-1 border-b" role="tablist">
-        {([["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
+        {([["fleet", tx("主机安全", "Hosts")], ["events", tx("安全事件", "Events")], ["report", tx("安全报告", "Reports")], ["policies", tx("策略管理", "Policies")], ["components", tx("组件管理", "Components")], ["whitelist", tx("白名单", "Whitelist")], ["settings", tx("防护设置", "Settings")]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setOpenHost(""); }} className={cn("-mb-px border-b-2 px-4 py-2 text-sm", tab === key ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>{label}</button>
         ))}
       </div>
       {tab === "fleet" ? (openHost ? <SecurityHostPanel hostIds={[...hostNames.keys()]} hostLabel={hostLabel} initialHost={openHost} onBack={() => setOpenHost("")} onChanged={refresh} /> : <FleetPanel postures={overview.data?.postures || []} onOpenHost={setOpenHost} onChanged={refresh} />)
         : tab === "events" ? <EventsPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} onOpenHost={(id) => { setOpenHost(id); setTab("fleet"); }} />
+        : tab === "report" ? <ReportPanel hostLabel={hostLabel} severityLabel={labels.severity} categoryLabel={labels.category} stateLabel={states.label} />
         : tab === "policies" ? <PolicyPanel postures={overview.data?.postures || []} onChanged={refresh} />
         : tab === "components" ? <ComponentsPanel postures={overview.data?.postures || []} />
         : tab === "whitelist" ? <WhitelistPanel hostLabel={hostLabel} hostIds={[...hostNames.keys()]} refreshKey={refreshKey} onChanged={refresh} />
@@ -125,7 +130,7 @@ export function SecurityCenterPage() {
   );
 }
 
-function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Overview; loading: boolean; error?: Error | null; hostLabel: (id: string) => string }) {
+function OverviewCards({ overview, loading, error, hostLabel, onOpenHost }: { overview?: Overview; loading: boolean; error?: Error | null; hostLabel: (id: string) => string; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
   if (loading && !overview) return <Card><CardContent className="py-10"><Loader2 className="mx-auto h-5 w-5 animate-spin" /></CardContent></Card>;
@@ -157,7 +162,7 @@ function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Ove
         <CardContent className="space-y-2">
           {overview.hosts.length === 0 ? <p className="text-sm text-muted-foreground">{tx("没有待处理事件（未检测的主机不在此列）。", "No open events (unchecked hosts are not listed).")}</p> : overview.hosts.slice(0, 5).map((host) => (
             <div key={host.hostId} className="flex items-center justify-between text-sm">
-              <span className="truncate">{hostLabel(host.hostId)}</span>
+              {host.hostId === "panel" ? <span className="truncate">{hostLabel(host.hostId)}</span> : <button type="button" className="truncate text-left text-primary hover:underline" onClick={() => onOpenHost(host.hostId)}>{hostLabel(host.hostId)}</button>}
               <span className="flex items-center gap-3"><span className="text-xs text-muted-foreground">{tx("{n} 个事件", "{n} events", { n: host.open })}</span><span className={cn("w-8 text-right font-semibold tabular-nums", scoreTone(host.score))}>{host.score}</span></span>
             </div>
           ))}
@@ -201,7 +206,11 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
   if (category) search.set("category", category);
   if (hostId) search.set("hostId", hostId);
   if (query.trim()) search.set("q", query.trim());
-  search.set("limit", "200");
+  const filters = search.toString();
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [filters]);
+  search.set("limit", String(PAGE_SIZE));
+  if (page) search.set("offset", String(page * PAGE_SIZE));
   const queryString = "?" + search.toString();
   useEffect(() => { setChecked(new Set()); }, [queryString]);
   const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: queryString }).then((value) => {
@@ -282,7 +291,11 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
             ))}
           </div>
         )}
-        {events.data && events.data.total > events.data.events.length ? <p className="text-xs text-muted-foreground">{tx("显示最近 {n} 条，共 {total} 条", "Showing the latest {n} of {total}", { n: events.data.events.length, total: events.data.total })}</p> : null}
+        {events.data && events.data.total > PAGE_SIZE ? <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+          <span>{tx("共 {total} 条 · 第 {p} / {n} 页", "{total} in all · page {p} of {n}", { total: events.data.total, p: page + 1, n: Math.ceil(events.data.total / PAGE_SIZE) })}</span>
+          <Button size="sm" variant="outline" className="h-7" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>{tx("上一页", "Previous")}</Button>
+          <Button size="sm" variant="outline" className="h-7" disabled={(page + 1) * PAGE_SIZE >= events.data.total} onClick={() => setPage((value) => value + 1)}>{tx("下一页", "Next")}</Button>
+        </div> : null}
       </CardContent>
       <EventDrawer event={selected} hostLabel={hostLabel} onClose={() => setSelected(null)} onChanged={(next) => { setSelected(next); onChanged(); }} onOpenHost={(id) => { setSelected(null); onOpenHost(id); }} />
     </Card>
@@ -291,7 +304,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
 
 function useEvidenceLabel() {
   const { tx } = useI18n();
-  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall"), process: tx("进程名", "Process"), failures24h: tx("24 小时失败次数", "Failures in 24h"), baselineAt: tx("基线时间", "Baseline"), loginMethod: tx("登录方式", "Login method"), log: tx("日志文件", "Log file"), requests: tx("可疑请求数", "Suspicious requests"), ports: tx("端口范围", "Ports"), mode: tx("模式", "Mode"), setting: tx("配置项", "Setting"), value: tx("当前值", "Value"), current: tx("当前值", "Current"), want: tx("期望值", "Expected"), target: tx("检查对象", "Target"), changes: tx("变化", "Changes"), time: tx("时间", "Time") } as Record<string, string>)[key] || key;
+  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall"), process: tx("进程名", "Process"), failures24h: tx("24 小时失败次数", "Failures in 24h"), baselineAt: tx("基线时间", "Baseline"), loginMethod: tx("登录方式", "Login method"), log: tx("日志文件", "Log file"), requests: tx("可疑请求数", "Suspicious requests"), ports: tx("端口范围", "Ports"), mode: tx("模式", "Mode"), setting: tx("配置项", "Setting"), value: tx("当前值", "Value"), current: tx("当前值", "Current"), want: tx("期望值", "Expected"), target: tx("检查对象", "Target"), changes: tx("变化", "Changes"), time: tx("时间", "Time"), advisories: tx("公告数", "Advisories"), pid: "PID", killed: tx("已结束进程", "Process ended") } as Record<string, string>)[key] || key;
 }
 
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
@@ -337,11 +350,12 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
   const evidence = Object.entries(event.evidence || {});
   const fileAction = async (action: string) => {
     const messages: Record<string, string> = {
+      kill: tx("立即结束进程 {pid}（{p}）。只有当这个 PID 仍在运行同一个程序时才会执行。结束后请继续排查它是怎么启动的（计划任务、自启服务、网站漏洞），否则可能会再次出现。确定结束吗？", "End process {pid} ({p}) now. It is only done while the PID still runs the same program. Afterwards find out how it started (cron, services, a web hole) or it may come back. Continue?", { pid: event.evidence?.pid || "", p: event.evidence?.path || "" }),
       quarantine: tx("把文件移到隔离区（仅 root 可访问、权限清零），之后可以恢复。确定隔离吗？", "Move the file into the root-only quarantine (it can be restored). Continue?"),
       restore: tx("把文件放回原位置。只有确认是误报时才这样做。确定恢复吗？", "Put the file back. Only do this for a false positive. Continue?"),
       purge: tx("永久删除隔离区里的这个文件，无法恢复。确定删除吗？", "Permanently delete the quarantined file. This cannot be undone. Continue?"),
     };
-    if (!await confirm(messages[action], { title: tx("文件处置", "File action"), destructive: action === "purge" })) return;
+    if (!await confirm(messages[action], { title: action === "kill" ? tx("结束进程", "End process") : tx("文件处置", "File action"), confirmLabel: action === "kill" ? tx("结束进程", "End process") : undefined, destructive: action === "purge" || action === "kill" })) return;
     setBusy("file:" + action);
     try {
       const record = requireOk(await v8Api.securityFileAction(event.id, { action }));
@@ -390,7 +404,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
           <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
           <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
           {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
-          {evidence.filter(([key, value]) => key !== "browser" && key !== "device" && value !== "").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method" && key !== "baselineAt" && key !== "modified"}>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : key === "baselineAt" ? formatTimestamp(value) : key === "modified" && /^\d{9,}$/.test(value) ? formatTimestamp(new Date(Number(value) * 1000).toISOString()) : value}</Field>)}
+          {evidence.filter(([key, value]) => key !== "browser" && key !== "device" && value !== "").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method" && key !== "baselineAt" && key !== "modified" && key !== "killed"}>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : key === "baselineAt" || key === "killed" ? formatTimestamp(value) : key === "modified" && /^\d{9,}$/.test(value) ? formatTimestamp(new Date(Number(value) * 1000).toISOString()) : value}</Field>)}
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>
@@ -408,6 +422,10 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void fileAction("purge")}>{tx("永久删除", "Delete permanently")}</Button>
               </> : event.evidence?.quarantine === "purge" ? <span className="text-xs text-muted-foreground">{tx("文件已永久删除。", "The file was deleted.")}</span> : <Button size="sm" disabled={!!busy} onClick={() => void fileAction("quarantine")}>{tx("一键隔离文件", "Quarantine the file")}</Button>}
             </div>
+          </div> : null}
+          {(event.rule === "int.miner" || event.rule === "int.tmpexe" || event.rule === "int.revshell") && event.evidence?.pid ? <div className="rounded-xl border p-3">
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("进程处置", "Process")}</p>
+            {event.evidence.killed ? <span className="text-xs text-muted-foreground">{tx("进程已结束（{t}）。", "The process was ended ({t}).", { t: formatTimestamp(event.evidence.killed) })}</span> : <Button size="sm" variant="destructive" disabled={!!busy} onClick={() => void fileAction("kill")}>{busy === "file:kill" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("结束进程 PID {pid}", "End process {pid}", { pid: event.evidence.pid })}</Button>}
           </div> : null}
           {event.hostId && event.sourceIp ? <div className="rounded-xl border p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{event.rule === "fail2ban.banned" ? tx("来源 IP 处置（fail2ban）", "Source IP (fail2ban)") : tx("来源 IP 处置（主机防护）", "Source IP (host guard)")}</p>

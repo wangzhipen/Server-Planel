@@ -179,6 +179,25 @@ func (s *Store) OpenEvents(ctx context.Context) ([]Event, error) {
 	return events, err
 }
 
+// Since returns events seen or closed after the cutoff (bounded), for reports.
+func (s *Store) Since(ctx context.Context, since time.Time) ([]Event, error) {
+	cutoff := formatTime(since)
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+eventColumns+` FROM security_events WHERE last_seen>=? OR resolved_at>=? ORDER BY last_seen DESC LIMIT 5000`, cutoff, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []Event{}
+	for rows.Next() {
+		event, err := scanEvent(rows)
+		if err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
 // Prune drops closed events older than the cutoff so the table stays small.
 func (s *Store) Prune(ctx context.Context, before time.Time) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM security_events WHERE status<>? AND last_seen<?`, string(Open), formatTime(before))

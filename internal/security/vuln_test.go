@@ -44,21 +44,25 @@ func TestParseVulnReportDnf(t *testing.T) {
 		t.Fatalf("findings=%+v", report.Findings)
 	}
 	events := vulnEvents("h1", report)
-	advisories := map[string]Event{}
+	// Advisories are grouped into one event per severity level.
+	bySeverity := map[Severity]Event{}
 	for _, event := range events {
 		if event.Rule == "vuln.advisory" {
-			advisories[event.Evidence["advisory"]] = event
+			if _, dup := bySeverity[event.Severity]; dup {
+				t.Fatalf("one event per severity: %+v", events)
+			}
+			bySeverity[event.Severity] = event
 		}
 		if event.Evidence["method"] == "" {
 			t.Fatalf("every finding must say how it was detected: %+v", event)
 		}
 	}
-	first := advisories["ALINUX3-SA-2024:0123"]
-	if len(advisories) != 3 || first.Severity != High || first.Evidence["packages"] != "2" || !strings.Contains(first.Detail, "未做利用验证") {
-		t.Fatalf("advisory events=%+v", advisories)
+	high := bySeverity[High]
+	if high.Fingerprint != "vuln|h1|advisories|high" || !strings.Contains(high.Detail, "ALINUX3-SA-2024:0123") || !strings.Contains(high.Detail, "未做利用验证") || high.Evidence["advisories"] != "1" {
+		t.Fatalf("high advisories=%+v", high)
 	}
-	if advisories["FEDORA-2024-1a2b3c4d5e"].Severity != Critical {
-		t.Fatal("critical advisory severity")
+	if !strings.Contains(bySeverity[Critical].Detail, "FEDORA-2024-1a2b3c4d5e") {
+		t.Fatalf("critical advisories=%+v", bySeverity[Critical])
 	}
 }
 

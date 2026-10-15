@@ -7,6 +7,7 @@ import (
 	"net"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -397,6 +398,9 @@ func integrityEvents(hostID string, report IntegrityReport) []Event {
 		// entries can match it.
 		parts := strings.Split(finding.Key, "|")
 		subject := parts[len(parts)-1]
+		if pid := processPID(report.Snapshot.Processes, event.Rule, parts); pid != "" {
+			event.Evidence["pid"] = pid
+		}
 		switch event.Rule {
 		case "int.revshell":
 			// A reverse shell stays open until someone handles it, even after
@@ -510,4 +514,38 @@ func peerHost(peer string) string {
 func revshellDetail(process SuspiciousProcess) string {
 	return fmt.Sprintf("进程 %s（PID %s，用户 %s）的输入和输出直接接在一条 TCP 连接上（对端 %s），这是反弹 Shell 的典型特征：对端可以远程执行任意命令。请立即结束该进程（kill -9 %s），封禁对端地址，并排查入侵入口（网站漏洞、弱口令、被入侵的程序）。命令行：%s",
 		process.Exe, process.PID, firstNonEmpty(process.User, "?"), firstNonEmpty(process.Peer, "未知"), process.PID, firstNonEmpty(clip(process.Command, 200), "—"))
+}
+
+// processPID finds the process behind a process finding, so the event can
+// offer to end it.
+func processPID(processes []SuspiciousProcess, rule string, keyParts []string) string {
+	reason := map[string]string{"int.revshell": "revshell", "int.miner": "miner", "int.tmpexe": "temp"}[rule]
+	if reason == "" {
+		return ""
+	}
+	exe := keyParts[len(keyParts)-1]
+	for _, process := range processes {
+		if process.Reason != reason || process.Exe != exe {
+			continue
+		}
+		if reason == "revshell" && peerHost(process.Peer) != keyParts[1] {
+			continue
+		}
+		return process.PID
+	}
+	return ""
+}
+
+// killScript ends one process, but only while the PID still runs the program
+// the event saw (by path, or by name for miners): a PID that was reused by
+// another process is left alone.
+func killScript(pid, program string) (string, error) {
+	if _, err := strconv.Atoi(pid); err != nil || program == "" || strings.ContainsAny(program, "\x00\n") {
+		return "", ErrInvalid
+	}
+	return asRoot(`P=` + pid + `; X=` + shellQuote(program) + `
+[ -d "/proc/$P" ] || { echo __GONE__; exit 0; }
+e=$(readlink "/proc/$P/exe" 2>/dev/null); c=$(cat "/proc/$P/comm" 2>/dev/null)
+case "$e" in "$X"|"$X (deleted)") ;; *) [ "$c" = "$X" ] || { echo __MISMATCH__; exit 0; };; esac
+kill -9 "$P" && echo __OK__`), nil
 }

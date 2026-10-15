@@ -30,10 +30,13 @@ type Settings struct {
 	// for WebBlockHours (0 = until removed).
 	WebAutoBlock  bool `json:"webAutoBlock"`
 	WebBlockHours int  `json:"webBlockHours"`
+	// WeeklyReport sends last week's summary to the notification channels on
+	// Monday at 09:00.
+	WeeklyReport bool `json:"weeklyReport"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{AutoScan: true, ScanHour: 3, ClamAVScope: "quick", WatchBans: true, Fail2ban: Fail2banSettings{}.normalized(), WebBlockHours: 24}
+	return Settings{AutoScan: true, ScanHour: 3, ClamAVScope: "quick", WatchBans: true, Fail2ban: Fail2banSettings{}.normalized(), WebBlockHours: 24, WeeklyReport: true}
 }
 
 func (s Settings) normalized() Settings {
@@ -446,6 +449,9 @@ func (s *Service) FileAction(ctx context.Context, eventID, action, by string) (E
 	if err != nil {
 		return Event{}, err
 	}
+	if action == "kill" {
+		return s.killEventProcess(ctx, event, by)
+	}
 	if (event.Rule != "clamav.detection" && event.Rule != "webshell.file") || event.HostID == "" || event.Evidence["path"] == "" {
 		return Event{}, ErrInvalid
 	}
@@ -494,6 +500,45 @@ func (s *Service) FileAction(ctx context.Context, eventID, action, by string) (E
 	return s.SetStatus(ctx, event.ID, status, by, note)
 }
 
+// killEventProcess ends the process a suspicious-process event points at
+// (miner, program in a temporary directory, reverse shell) and resolves it.
+func (s *Service) killEventProcess(ctx context.Context, event Event, by string) (Event, error) {
+	switch event.Rule {
+	case "int.miner", "int.tmpexe", "int.revshell":
+	default:
+		return Event{}, ErrInvalid
+	}
+	if event.HostID == "" || event.Evidence["pid"] == "" || event.Evidence["killed"] != "" {
+		return Event{}, ErrInvalid
+	}
+	script, err := killScript(event.Evidence["pid"], event.Evidence["path"])
+	if err != nil {
+		return Event{}, err
+	}
+	output, _, err := s.run(ctx, event.HostID, script, 30*time.Second)
+	if err != nil {
+		return Event{}, err
+	}
+	switch {
+	case strings.Contains(output, "__GONE__"):
+		return Event{}, fmt.Errorf("%w: the process has already exited", ErrNotFound)
+	case strings.Contains(output, "__MISMATCH__"):
+		return Event{}, fmt.Errorf("%w: the PID now belongs to another program; run the integrity check again", ErrInvalid)
+	case !strings.Contains(output, "__OK__"):
+		return Event{}, fmt.Errorf("the host did not end the process: %s", clip(output, 200))
+	}
+	evidence := map[string]string{}
+	for key, value := range event.Evidence {
+		evidence[key] = value
+	}
+	evidence["killed"] = s.now().Format(time.RFC3339)
+	event.Evidence = evidence
+	if err := s.Store.Touch(ctx, event); err != nil {
+		return Event{}, err
+	}
+	return s.SetStatus(ctx, event.ID, Resolved, by, "已结束进程 PID "+event.Evidence["pid"]+"；请继续排查它的启动方式 / process ended")
+}
+
 // Start runs the background loop: collect finished scans, watch fail2ban
 // bans every five minutes and run the daily scans.
 func (s *Service) Start(ctx context.Context) {
@@ -528,6 +573,7 @@ func (s *Service) tick(ctx context.Context) {
 	}
 	state.mu.Unlock()
 	local := now.Local()
+	s.sendWeeklyReport(ctx, settings, local)
 	daily := settings.AutoScan && local.Hour() == settings.ScanHour
 	if !watch && !daily {
 		return

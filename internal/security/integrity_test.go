@@ -221,3 +221,47 @@ func TestIntegrityEventsCarrySubjects(t *testing.T) {
 		t.Fatal("process and account whitelist entries must match integrity events")
 	}
 }
+
+func TestKillProcessFromEvent(t *testing.T) {
+	ctx := context.Background()
+	service, _ := newTestService(t)
+	answer := "__OK__\n"
+	var ran string
+	service.Runner = func(_ context.Context, _ string, script string, _ time.Duration) (string, int, error) {
+		ran = script
+		return answer, 0, nil
+	}
+	snapshot := IntegritySnapshot{Processes: []SuspiciousProcess{{PID: "4242", User: "www", Exe: "/usr/bin/bash", Peer: "203.0.113.9:4444", Reason: "revshell"}}}
+	events := integrityEvents("h1", IntegrityReport{Snapshot: snapshot, Findings: integrityFindings(IntegrityReport{Snapshot: snapshot, BaselineCreated: true})})
+	if len(events) != 1 || events[0].Evidence["pid"] != "4242" {
+		t.Fatalf("events=%+v", events)
+	}
+	recorded, _, err := service.Record(ctx, events[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := service.FileAction(ctx, recorded.ID, "kill", "admin")
+	if err != nil || done.Status != Resolved || done.Evidence["killed"] == "" {
+		t.Fatalf("kill: %v %+v", err, done)
+	}
+	if !strings.Contains(ran, "base64") {
+		t.Fatalf("the kill script must run as root: %s", ran)
+	}
+	if _, err := service.FileAction(ctx, recorded.ID, "kill", "admin"); err == nil {
+		t.Fatal("a process must not be killed twice from one event")
+	}
+	// A PID that now runs another program is left alone.
+	other, _, _ := service.Record(ctx, Event{Rule: "int.miner", Title: "t", Severity: Critical, HostID: "h1", Fingerprint: "int|h1|int.miner|xmrig", Evidence: map[string]string{"pid": "77", "path": "xmrig"}})
+	answer = "__MISMATCH__\n"
+	if _, err := service.FileAction(ctx, other.ID, "kill", "admin"); err == nil {
+		t.Fatal("a reused PID must not be killed")
+	}
+	// Only suspicious-process events can end a process.
+	plain, _, _ := service.Record(ctx, Event{Rule: "int.deleted", Title: "t", Severity: Low, HostID: "h1", Evidence: map[string]string{"pid": "1", "path": "/usr/sbin/sshd"}})
+	if _, err := service.FileAction(ctx, plain.ID, "kill", "admin"); err == nil {
+		t.Fatal("kill must be limited to suspicious processes")
+	}
+	if _, err := killScript("1; rm -rf /", "x"); err == nil {
+		t.Fatal("the PID must be a number")
+	}
+}

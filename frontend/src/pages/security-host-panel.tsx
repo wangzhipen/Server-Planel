@@ -346,7 +346,7 @@ function BanCard({ hostId, tick, tools, onInstall, installing, onChanged }: { ho
   );
 }
 
-export interface SecuritySettingsValue { autoScan: boolean; scanHour: number; clamavScope: string; watchBans: boolean; fail2ban: { maxRetry: number; findTime: number; banTime: number }; webAutoBlock?: boolean; webBlockHours?: number }
+export interface SecuritySettingsValue { autoScan: boolean; scanHour: number; clamavScope: string; watchBans: boolean; fail2ban: { maxRetry: number; findTime: number; banTime: number }; webAutoBlock?: boolean; webBlockHours?: number; weeklyReport?: boolean }
 
 export function SecuritySettingsPanel() {
   const { tx, t } = useI18n();
@@ -382,6 +382,7 @@ export function SecuritySettingsPanel() {
         <div className={row}><span className="text-sm">{tx("封禁时长（分钟，-1 为永久）", "Ban length (minutes, -1 = forever)")}</span><input type="number" min={-1} max={43200} className={input} value={form.fail2ban.banTime === -1 ? -1 : Math.round(form.fail2ban.banTime / 60)} onChange={(event) => { const minutes = Number(event.target.value); setForm({ ...form, fail2ban: { ...form.fail2ban, banTime: minutes === -1 ? -1 : minutes * 60 } }); }} aria-label={tx("封禁时长", "Ban length")} /></div>
         <label className={row}><span><span className="block text-sm font-medium">{tx("自动封禁 Web 攻击来源", "Block web attackers automatically")}</span><span className="text-xs text-muted-foreground">{tx("在开启了「主机防护」的主机上，每 10 分钟分析一次访问日志，命令执行、Webshell 访问或大量注入的来源会被禁止访问 80/443。白名单地址和面板自己的地址不会被封。", "On hosts with the host guard, access logs are analysed every 10 minutes and sources of command execution, webshell access or mass injection lose access to ports 80/443. Whitelisted addresses and the panel's own are never blocked.")}</span></span><input type="checkbox" checked={Boolean(form.webAutoBlock)} onChange={(event) => setForm({ ...form, webAutoBlock: event.target.checked })} /></label>
         <label className={row}><span className="text-sm">{tx("自动封禁时长", "Automatic block length")}</span><select className={input} value={form.webBlockHours ?? 24} onChange={(event) => setForm({ ...form, webBlockHours: Number(event.target.value) })}><option value={1}>{tx("1 小时", "1 hour")}</option><option value={24}>{tx("24 小时", "24 hours")}</option><option value={168}>{tx("7 天", "7 days")}</option><option value={0}>{tx("永久", "Permanent")}</option></select></label>
+        <label className={row}><span><span className="block text-sm font-medium">{tx("每周安全报告", "Weekly security report")}</span><span className="text-xs text-muted-foreground">{tx("每周一 9:00 把上周的安全报告（评分、新发现与已处理的事件、需要优先处理的问题）发到订阅了「安全」的通知渠道。完整报告可在「安全报告」中查看和下载。", "Every Monday at 09:00 last week's report (score, new and handled events, what to handle first) goes to the notification channels subscribed to security. The full report can be viewed and downloaded under Reports.")}</span></span><input type="checkbox" checked={form.weeklyReport ?? true} onChange={(event) => setForm({ ...form, weeklyReport: event.target.checked })} /></label>
         <div className="pt-4"><Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("保存", "Save")}</Button></div>
       </CardContent>
     </Card>
