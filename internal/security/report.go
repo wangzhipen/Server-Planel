@@ -87,10 +87,13 @@ func (s *Service) BuildReport(ctx context.Context, days int) (SecurityReport, er
 		if host := hosts[event.HostID]; host != nil {
 			host.New++
 		}
-		rule := rules[event.Rule]
+		// Grouped by what the problem is called: one rule per hardening item
+		// or advisory would list the same problem many times.
+		title := reportRuleTitle(event)
+		rule := rules[title]
 		if rule == nil {
-			rule = &ReportRule{Rule: event.Rule, Title: reportRuleTitle(event), Severity: string(event.Severity)}
-			rules[event.Rule] = rule
+			rule = &ReportRule{Rule: event.Rule, Title: title, Severity: string(event.Severity)}
+			rules[title] = rule
 		}
 		rule.Count++
 		if event.Severity.rank() > Severity(rule.Severity).rank() {
@@ -158,6 +161,9 @@ func (s *Service) BuildReport(ctx context.Context, days int) (SecurityReport, er
 // reportRuleTitle names a rule by one of its events, without the varying
 // part after the colon (file path, address, package list).
 func reportRuleTitle(event Event) string {
+	if event.Rule == "vuln.advisory" {
+		return "安全公告待修复"
+	}
 	title := event.Title
 	if index := strings.Index(title, "："); index > 0 {
 		title = title[:index]

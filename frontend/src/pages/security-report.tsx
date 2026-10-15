@@ -95,7 +95,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{tx("本期最多的问题", "Most frequent findings")}</CardTitle><CardDescription>{Object.entries(data.newCategories).map(([key, count]) => `${categoryLabel(key)} ${count}`).join(" · ") || tx("本期没有新事件", "No new events")}</CardDescription></CardHeader>
             <CardContent className="space-y-1.5 text-sm">
-              {data.topRules.length ? data.topRules.map((rule) => <div key={rule.rule} className="flex items-center gap-2"><Badge variant={rule.severity === "critical" || rule.severity === "high" ? "danger" : rule.severity === "medium" ? "warning" : "outline"}>{severityLabel(rule.severity)}</Badge><span className="min-w-0 flex-1 truncate">{rule.title}</span><span className="text-xs text-muted-foreground">{tx("{n} 个", "{n}", { n: rule.count })}</span></div>) : <p className="text-muted-foreground">{tx("本期没有新事件。", "No new events.")}</p>}
+              {data.topRules.length ? data.topRules.map((rule) => <div key={rule.title} className="flex items-center gap-2"><Badge variant={rule.severity === "critical" || rule.severity === "high" ? "danger" : rule.severity === "medium" ? "warning" : "outline"}>{severityLabel(rule.severity)}</Badge><span className="min-w-0 flex-1 truncate">{rule.title}</span><span className="text-xs text-muted-foreground">{tx("{n} 个", "{n}", { n: rule.count })}</span></div>) : <p className="text-muted-foreground">{tx("本期没有新事件。", "No new events.")}</p>}
             </CardContent>
           </Card>
           <Card>
