@@ -566,7 +566,7 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 自动化与用量", "AI automation and usage")}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 运维中心", "AI operations")}</DialogTitle>
           <DialogDescription>{tx("告警触发分析、定时巡检、token 用量与预算、运维知识库、主机权限与预案。自动任务只使用只读工具。", "Alert analysis, scheduled inspections, token usage and budget, and the operations knowledge base. Automated runs use read-only tools only.")}</DialogDescription>
         </DialogHeader>
         {open && (

@@ -620,6 +620,63 @@ function ModelPicker({ providers, providerId, model, models, traits, loading, on
   );
 }
 
+/** Chooses which host the conversation is about. A themed menu rather than a
+ * native select, whose option list ignores the dark theme on Windows. */
+function ScopePicker({ hosts, value, onChange, disabled, compact, tx }: {
+  hosts: Array<{ id: string; name?: string; address?: string }>;
+  value: string;
+  onChange: (hostId: string) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  tx: Tx;
+}) {
+  const [open, setOpen] = useState(false);
+  const current = hosts.find((host) => host.id === value);
+  const label = current ? current.name || current.address || current.id : tx("全部主机", "All hosts");
+  const pick = (hostId: string) => {
+    setOpen(false);
+    onChange(hostId);
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      side="top"
+      align="start"
+      className="w-64"
+      trigger={
+        <button type="button" disabled={disabled} onClick={() => setOpen((next) => !next)} aria-expanded={open} aria-haspopup="menu" title={tx("对话范围", "Scope")} className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50">
+          {value ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0" />}
+          <span className={cn("truncate", compact ? "max-w-[5rem]" : "max-w-[9rem]", value && "text-foreground")}>{label}</span>
+          <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+        </button>
+      }
+    >
+      <MenuLabel>{tx("对话范围", "Scope")}</MenuLabel>
+      <div className="max-h-72 overflow-y-auto">
+        <button type="button" role="menuitem" onClick={() => pick("")} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", !value ? "bg-primary/10" : "hover:bg-muted")}>
+          <Globe2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 flex-1">
+            <span className="block">{tx("全部主机", "All hosts")}</span>
+            <span className="block text-[11px] text-muted-foreground">{tx("跨主机提问，AI 按需选择主机", "Ask across hosts; the AI picks hosts as needed")}</span>
+          </span>
+          {!value && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+        </button>
+        {hosts.map((host) => (
+          <button key={host.id} type="button" role="menuitem" onClick={() => pick(host.id)} className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors", host.id === value ? "bg-primary/10" : "hover:bg-muted")}>
+            <Server className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{host.name || host.address || host.id}</span>
+              {host.address && host.name && <span className="block truncate font-mono text-[11px] text-muted-foreground">{host.address}</span>}
+            </span>
+            {host.id === value && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+          </button>
+        ))}
+      </div>
+    </Popover>
+  );
+}
+
 /** Tells every assistant instance (page and floating window) that the model
  * settings changed. */
 const configEvent = "server-panel:ai-config-changed";
@@ -1176,7 +1233,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {isAdmin && (
           <button type="button" onClick={() => setOpsOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
-            <span className="flex-1">{tx("自动化 · 用量 · 知识库", "Automation · usage · knowledge")}</span>
+            <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
           </button>
         )}
         <button type="button" onClick={() => setMemoryOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
@@ -1190,7 +1247,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
 
   const composer = (
     <form className={cn("mx-auto w-full max-w-3xl", docked ? "px-2 pb-2" : "px-4 pb-4")} onSubmit={(event: FormEvent) => { event.preventDefault(); void send(input); }}>
-      <div className="rounded-2xl border border-border/80 bg-card shadow-elev2 transition focus-within:border-primary/40 focus-within:ring-4 focus-within:ring-primary/10">
+      <div className="rounded-2xl border border-border/80 bg-card shadow-elev2 transition-[border-color,box-shadow] focus-within:border-primary/50 focus-within:shadow-[0_0_0_3px_hsl(var(--primary)/0.12)]">
         {images.length > 0 && (
           <div className="flex flex-wrap gap-2 px-3 pt-3">
             {images.map((src, index) => (
@@ -1216,7 +1273,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           rows={1}
           disabled={noProvider}
           placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问任何关于服务器或面板的问题…", "Ask anything about your servers or the panel…")}
-          className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 outline-none placeholder:text-muted-foreground/70"
+          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
@@ -1228,13 +1285,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
           </button>
-          <label className="inline-flex h-8 min-w-0 items-center gap-1 rounded-lg px-1.5 text-xs text-muted-foreground hover:bg-muted" title={tx("对话范围", "Scope")}>
-            {scopeHost ? <Server className="h-3.5 w-3.5 shrink-0 text-primary" /> : <Globe2 className="h-3.5 w-3.5 shrink-0" />}
-            <select aria-label={tx("对话范围", "Scope")} value={scopeHost} onChange={(event) => changeScope(event.target.value)} disabled={sending} className="min-w-0 max-w-[9rem] cursor-pointer truncate bg-transparent outline-none">
-              <option value="">{tx("全部主机", "All hosts")}</option>
-              {hostList.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
-            </select>
-          </label>
+          <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending} compact={overlay} tx={tx} />
           <div className="ml-auto">
             {sending ? (
               <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={() => abortRef.current?.abort()} aria-label={tx("停止", "Stop")} title={tx("停止生成", "Stop generating")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
@@ -1313,12 +1364,16 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
         </header>
-        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
-          {empty ? emptyState : transcript}
+        {/* The jump-to-bottom button lives in the transcript area, so it always
+            sits just above the composer whatever the composer's height. */}
+        <div className="relative min-h-0 flex-1">
+          <div ref={scrollRef} onScroll={onScroll} className="h-full overflow-y-auto">
+            {empty ? emptyState : transcript}
+          </div>
+          {!atBottom && !empty && (
+            <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></button>
+          )}
         </div>
-        {!atBottom && !empty && (
-          <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} className="absolute bottom-28 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full border border-border/80 bg-card shadow-elev2 hover:bg-muted"><ArrowDown className="h-4 w-4" /></button>
-        )}
         {(!empty || docked) && composer}
       </section>
 

@@ -116,6 +116,23 @@ textarea {
   outline: none;
 }
 
+/* A field embedded in a larger control (the AI composer) draws no border or
+   glow of its own; the surrounding control shows focus instead. */
+.field-bare,
+.field-bare:hover,
+.field-bare:focus {
+  border-color: transparent;
+  box-shadow: none;
+  outline: none;
+}
+
+/* Native option lists follow the theme (Windows draws them white otherwise). */
+select option,
+select optgroup {
+  background-color: hsl(var(--card));
+  color: hsl(var(--foreground));
+}
+
 :where(input, select, textarea):disabled {
   cursor: not-allowed;
   opacity: 0.6;

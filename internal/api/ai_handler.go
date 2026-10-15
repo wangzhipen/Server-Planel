@@ -582,7 +582,7 @@ func aiErrorMessage(err error) string {
 	case errors.Is(err, core.ErrBudgetExceeded):
 		return "本月 AI token 预算已用完，请管理员在 AI 助手 → 用量 中调整预算"
 	case errors.Is(err, core.ErrHostAIOff):
-		return "这台主机已关闭 AI 访问，可由管理员在 AI 助手 → 自动化 · 用量 · 知识库 → 主机权限 中开启"
+		return "这台主机已关闭 AI 访问，可由管理员在 AI 助手 → AI 运维中心 → 主机权限 中开启"
 	case errors.Is(err, core.ErrProviderModel):
 		return "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):
