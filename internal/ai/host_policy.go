@@ -20,8 +20,8 @@ const (
 const hostPolicyKey = "host.policy"
 
 var (
-	ErrHostAIOff      = errorText("AI access to this host is turned off")
-	ErrHostAIReadOnly = errorText("AI is read-only on this host; changes are not allowed")
+	ErrHostAIOff      = errorText("AI access to this host is turned off (an administrator can change it under AI 助手 → 自动化 · 用量 · 知识库 → 主机权限)")
+	ErrHostAIReadOnly = errorText("AI is read-only on this host; changes are not allowed (an administrator can change it under AI 助手 → 自动化 · 用量 · 知识库 → 主机权限)")
 )
 
 type hostPolicyCache struct {

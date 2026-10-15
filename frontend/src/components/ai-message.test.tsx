@@ -73,3 +73,11 @@ describe("AI markdown renderer blocks", () => {
     expect(safeHref("javascript:alert(1)")).toBeUndefined();
   });
 });
+
+describe("AI markdown inline emphasis", () => {
+  it("keeps underscores inside identifiers and still splits out _emphasis_", async () => {
+    const { inlineTokens } = await import("./ai-message");
+    expect(inlineTokens("用 host_job_start 和 config_edit")).toEqual(["用 host_job_start 和 config_edit"]);
+    expect(inlineTokens("这是 _重点_ 和 __加粗__")).toEqual(["这是 ", "_重点_", " 和 ", "__加粗__"]);
+  });
+});

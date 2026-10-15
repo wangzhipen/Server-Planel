@@ -291,13 +291,18 @@ export function safeHref(value: string) {
   }
 }
 
-function inline(value: string) {
-  const tokens = value
+export function inlineTokens(value: string) {
+  return value
     .split(
-      /(\[[^\]\n]+\]\([^\)\n]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_)/g,
+      // Underscore emphasis never starts or ends inside a word, so names
+      // like host_job_start keep their underscores (as in GitHub Markdown).
+      /(\[[^\]\n]+\]\([^\)\n]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\p{L}\p{N}_])__[^_\n]+__(?![\p{L}\p{N}_])|\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]))/gu,
     )
     .filter(Boolean);
-  return tokens.map((token, index) => {
+}
+
+function inline(value: string) {
+  return inlineTokens(value).map((token, index) => {
     const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (link) {
       const href = safeHref(link[2]);
