@@ -722,11 +722,11 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
       <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 运维中心", "AI operations")}</DialogTitle>
-          <DialogDescription>{tx("告警触发分析、定时巡检、token 用量与预算、运维知识库、主机权限与预案。自动任务只使用只读工具。", "Alert analysis, scheduled inspections, token usage and budget, and the operations knowledge base. Automated runs use read-only tools only.")}</DialogDescription>
+          <DialogDescription>{tx("告警分析、定时巡检与定时任务、用量与预算、知识库、主机权限与预案。自动运行的任务只使用只读工具。", "Alert analysis, inspections and scheduled tasks, usage and budget, knowledge, host access and runbooks. Automated runs use read-only tools only.")}</DialogDescription>
         </DialogHeader>
         {open && (
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList className="flex-wrap">
+            <TabsList className="h-auto flex-wrap justify-start gap-y-1">
               <TabsTrigger value="automation"><Bot className="h-3.5 w-3.5" />{tx("自动化", "Automation")}</TabsTrigger>
               <TabsTrigger value="reports"><FileText className="h-3.5 w-3.5" />{tx("报告", "Reports")}</TabsTrigger>
               <TabsTrigger value="usage"><Gauge className="h-3.5 w-3.5" />{tx("用量与预算", "Usage")}</TabsTrigger>
