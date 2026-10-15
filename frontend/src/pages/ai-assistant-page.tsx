@@ -788,7 +788,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     if (!node) return;
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, 220)}px`;
-  }, [input]);
+    // Re-measure on resize too: measured while the layout was still narrow,
+    // the wrapped placeholder would otherwise leave the box several lines tall.
+  }, [input, width, items.length === 0]);
 
   function onScroll() {
     const node = scrollRef.current;
