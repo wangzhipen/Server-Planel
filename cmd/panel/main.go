@@ -689,6 +689,7 @@ func main() {
 		return user.Username, user.Role, err
 	}}
 	aiAutomation := &aiauto.Service{AI: aiService, Knowledge: aiKnowledge}
+	aiTools.Scheduled = aiAutomation
 	aiAutomation.Start(context.Background())
 	aiService.SetSummaryStore(ai.NewPostgresSummaryStore(database))
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))

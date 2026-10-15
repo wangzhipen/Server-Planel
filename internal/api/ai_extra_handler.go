@@ -42,6 +42,9 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.PUT(generated.GinPath("ai.host.policy.update"), h.SaveHostPolicy)
 	group.GET(generated.GinPath("ai.fallback"), h.Fallback)
 	group.PUT(generated.GinPath("ai.fallback.update"), h.SaveFallback)
+	group.GET(generated.GinPath("ai.tasks"), h.ScheduledTasks)
+	group.PUT(generated.GinPath("ai.tasks.update"), h.SaveScheduledTasks)
+	group.POST(generated.GinPath("ai.task.run"), h.RunScheduledTask)
 	group.GET(generated.GinPath("ai.runbooks"), h.Runbooks)
 	group.PUT(generated.GinPath("ai.runbooks.update"), h.SaveRunbooks)
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
@@ -453,6 +456,57 @@ func (h *AIExtraHandler) SaveFallback(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "fallback": saved})
+}
+
+func (h *AIExtraHandler) ScheduledTasks(c *gin.Context) {
+	if _, ok := h.automation(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": h.Automation.Tasks(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveScheduledTasks(c *gin.Context) {
+	principal, ok := h.automation(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Tasks []aiauto.Task `json:"tasks"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid tasks"})
+		return
+	}
+	tasks, err := h.Automation.SaveTasks(c.Request.Context(), input.Tasks, principal.ID)
+	h.record(c, principal, "ai.tasks.update", "tasks", err)
+	if errors.Is(err, aiauto.ErrTaskInvalid) || errors.Is(err, aiauto.ErrTaskLimit) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "tasks": tasks})
+}
+
+func (h *AIExtraHandler) RunScheduledTask(c *gin.Context) {
+	principal, ok := h.automation(c)
+	if !ok {
+		return
+	}
+	report, err := h.Automation.RunTask(c.Request.Context(), c.Param("taskId"))
+	h.record(c, principal, "ai.task.run", c.Param("taskId"), err)
+	switch {
+	case errors.Is(err, aiauto.ErrTaskNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, aiauto.ErrNoRunAs):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case err != nil && report.ID == "":
+		writeAIServiceError(c, err)
+	default:
+		c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+	}
 }
 
 func (h *AIExtraHandler) Runbooks(c *gin.Context) {

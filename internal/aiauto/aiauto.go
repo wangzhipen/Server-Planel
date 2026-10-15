@@ -317,11 +317,23 @@ func (s *Service) location() *time.Location {
 	return time.Local
 }
 
-// Start checks the inspection schedule every minute.
+// Start checks the inspection schedule and the scheduled tasks every minute.
 func (s *Service) Start(ctx context.Context) {
 	if s == nil || s.AI == nil {
 		return
 	}
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				s.runDueTasks(ctx, now)
+			}
+		}
+	}()
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
@@ -376,6 +388,8 @@ func splitFacts(content string) (string, map[string]string) {
 				facts[key] = strings.TrimSpace(typed)
 			case float64:
 				facts[key] = fmt.Sprintf("%.0f", typed)
+			case bool:
+				facts[key] = fmt.Sprintf("%t", typed)
 			}
 		}
 	}

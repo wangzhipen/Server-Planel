@@ -203,6 +203,22 @@ routes:
     request: V8AIFallbackInput
     response: V8AIFallback
     permission: admin
+  - name: ai.tasks
+    method: GET
+    path: /api/v8/ai/tasks
+    response: V8AITasks
+    permission: admin
+  - name: ai.tasks.update
+    method: PUT
+    path: /api/v8/ai/tasks
+    request: V8AITasksInput
+    response: V8AITasks
+    permission: admin
+  - name: ai.task.run
+    method: POST
+    path: /api/v8/ai/tasks/{taskId}/run
+    response: V8AIReportResult
+    permission: admin
   - name: ai.runbooks
     method: GET
     path: /api/v8/ai/runbooks
@@ -397,6 +413,13 @@ schema:
     fields:
       providerId: string
       model: string
+  V8AITasks:
+    fields:
+      success: boolean
+      tasks: object[]
+  V8AITasksInput:
+    fields:
+      tasks: object[]
   V8AIRunbooks:
     fields:
       success: boolean

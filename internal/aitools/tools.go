@@ -16,6 +16,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -49,12 +50,14 @@ type Deps struct {
 	Agents     interface {
 		ByHost(context.Context, string) (agent.Record, error)
 	}
-	Memory     *ai.MemoryStore
-	Market     *marketrun.Service
-	Security   *security.Service
-	Probe      *probe.Service
-	Backups    *backupcenter.Service
-	Knowledge  *aiops.KnowledgeStore
+	Memory    *ai.MemoryStore
+	Market    *marketrun.Service
+	Security  *security.Service
+	Probe     *probe.Service
+	Backups   *backupcenter.Service
+	Knowledge *aiops.KnowledgeStore
+	// Tasks holds the AI scheduled tasks (schedule_task / scheduled_tasks).
+	Scheduled  *aiauto.Service
 	PortMap    *portmap.Service
 	Prometheus func(context.Context) string
 	// HostAccess reports the AI access level of a host ("full", "readonly"
@@ -156,6 +159,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.configTools(admin)...)
 		tools = append(tools, d.jobTools(admin)...)
 		tools = append(tools, d.changeTools()...)
+		tools = append(tools, d.scheduleTools(admin)...)
 		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {
