@@ -159,6 +159,7 @@ export function toolLabel(name: string, tx: Tx) {
     schedule_task: ["新建定时任务", "Schedule task"],
     scheduled_tasks: ["定时任务", "Scheduled tasks"],
     alert_tuning: ["告警阈值评估", "Alert tuning"],
+    alert_rule_save: ["告警规则", "Alert rule"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
@@ -408,7 +409,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { t
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5"><DiffText text={summary || tool.toolName} /></pre>
-          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作会修改主机，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes the host. It runs only after you approve, and the result is sent back to the assistant.")}</p>
+          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作会修改主机或面板设置，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes a host or the panel settings. It runs only after you approve, and the result is sent back to the assistant.")}</p>
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{tx("确认执行", "Approve and run")}</Button>
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{tx("拒绝", "Reject")}</Button>

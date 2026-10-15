@@ -163,6 +163,9 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		if d.Alerts != nil && d.Monitor != nil {
 			tools = append(tools, d.tuningTool())
 		}
+		if d.Alerts != nil && admin {
+			tools = append(tools, d.alertRuleTool())
+		}
 		readOnlyRole := strings.EqualFold(role, "readonly")
 		available := tools[:0]
 		for _, tool := range tools {

@@ -168,7 +168,7 @@ func (d *Deps) alertTuning(ctx context.Context, call ai.LocalCall) (any, error) 
 		out["noRules"] = true
 		out["baselines"] = baselines
 	}
-	out["note"] = "Suggestions are starting points: explain them, and remind the user that rules are changed on the 监控 → 告警规则 page."
+	out["note"] = "Suggestions are starting points: explain them; when the user agrees, apply them with alert_rule_save (several rules in one plan_submit)."
 	return out, nil
 }
 
