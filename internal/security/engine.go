@@ -25,10 +25,15 @@ type Settings struct {
 	ClamAVScope string           `json:"clamavScope"` // quick | full
 	WatchBans   bool             `json:"watchBans"`   // poll fail2ban every 5 minutes
 	Fail2ban    Fail2banSettings `json:"fail2ban"`
+	// WebAutoBlock bans the sources of serious web attacks (command
+	// execution, webshell access, mass injection) on hosts with the guard,
+	// for WebBlockHours (0 = until removed).
+	WebAutoBlock  bool `json:"webAutoBlock"`
+	WebBlockHours int  `json:"webBlockHours"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{AutoScan: true, ScanHour: 3, ClamAVScope: "quick", WatchBans: true, Fail2ban: Fail2banSettings{}.normalized()}
+	return Settings{AutoScan: true, ScanHour: 3, ClamAVScope: "quick", WatchBans: true, Fail2ban: Fail2banSettings{}.normalized(), WebBlockHours: 24}
 }
 
 func (s Settings) normalized() Settings {
@@ -39,6 +44,9 @@ func (s Settings) normalized() Settings {
 		s.ClamAVScope = "quick"
 	}
 	s.Fail2ban = s.Fail2ban.normalized()
+	if s.WebBlockHours < 0 || s.WebBlockHours > 24*365 {
+		s.WebBlockHours = 24
+	}
 	return s
 }
 
@@ -59,11 +67,14 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings) (Settings
 
 // Engine state lives on the Service so one value is wired everywhere.
 type engineState struct {
-	mu        sync.Mutex
-	tools     map[string]ToolStatus
-	lastBans  time.Time
-	lastDaily map[string]string // host -> date of last automatic run
-	polling   map[string]bool   // jobs whose result is being collected
+	mu       sync.Mutex
+	tools    map[string]ToolStatus
+	lastBans time.Time
+	// host guard
+	lastLogins   time.Time
+	lastWebBlock time.Time
+	lastDaily    map[string]string // host -> date of last automatic run
+	polling      map[string]bool   // jobs whose result is being collected
 }
 
 func (s *Service) state() *engineState {
@@ -120,6 +131,12 @@ func (s *Service) StartScan(ctx context.Context, hostID, tool, scope, by string)
 		body, scope = vulnJobBody, ""
 	case "patch":
 		body, scope = patchJobBody, ""
+	case "webshell":
+		body, scope = webshellJobBody(), ""
+	case "rkhunter":
+		body, scope = rkhunterJobBody, ""
+	case "container":
+		body, scope = containerJobBody, ""
 	default:
 		return Job{}, ErrInvalid
 	}
@@ -132,12 +149,12 @@ func (s *Service) StartScan(ctx context.Context, hostID, tool, scope, by string)
 			return Job{}, ErrBusy
 		}
 	}
-	if tool == "lynis" || tool == "clamav" {
+	if tool == "lynis" || tool == "clamav" || tool == "rkhunter" {
 		status, err := s.ToolStatus(ctx, hostID, true)
 		if err != nil {
 			return Job{}, err
 		}
-		if (tool == "lynis" && !status.Lynis) || (tool == "clamav" && !status.ClamAV) {
+		if (tool == "lynis" && !status.Lynis) || (tool == "clamav" && !status.ClamAV) || (tool == "rkhunter" && !status.Rkhunter) {
 			return Job{}, ErrToolAbsent
 		}
 	}
@@ -256,6 +273,33 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		_ = s.Store.SaveReport(ctx, job.HostID, "vuln", report, now)
 		s.recordAll(ctx, vulnEvents(job.HostID, report), "vuln|"+job.HostID+"|")
 		_ = s.Store.FinishJob(ctx, job.ID, "done", vulnSummary(report), "", now)
+	case "webshell":
+		report, ok := parseWebshell(result.Output)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan produced no result: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "webshell", report, now)
+		s.recordAll(ctx, webshellEvents(job.HostID, report), "webshell|"+job.HostID+"|")
+		_ = s.Store.FinishJob(ctx, job.ID, "done", map[string]int{"roots": len(report.Roots), "files": report.Files, "findings": len(report.Findings)}, "", now)
+	case "rkhunter":
+		report, ok := parseRkhunter(result.Output)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "Rootkit Hunter produced no result: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "rkhunter", report, now)
+		s.recordAll(ctx, rkhunterEvents(job.HostID, report), "rkhunter|"+job.HostID+"|")
+		_ = s.Store.FinishJob(ctx, job.ID, "done", map[string]int{"warnings": len(report.Warnings), "ignored": report.Ignored}, "", now)
+	case "container":
+		report, ok := parseContainers(result.Output)
+		if !ok {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the check produced no result: "+clip(result.Output, 300), now)
+			return
+		}
+		_ = s.Store.SaveReport(ctx, job.HostID, "container", report, now)
+		s.recordAll(ctx, containerEvents(job.HostID, report), "ctr|"+job.HostID+"|")
+		_ = s.Store.FinishJob(ctx, job.ID, "done", containerSummary(report), "", now)
 	case "patch":
 		if result.ExitCode != 0 {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "安装安全更新失败（退出码 "+strconv.Itoa(result.ExitCode)+"）："+clip(lastLines(result.Output, 6), 600), now)
@@ -387,7 +431,7 @@ func (s *Service) FileAction(ctx context.Context, eventID, action, by string) (E
 	if err != nil {
 		return Event{}, err
 	}
-	if event.Rule != "clamav.detection" || event.HostID == "" || event.Evidence["path"] == "" {
+	if (event.Rule != "clamav.detection" && event.Rule != "webshell.file") || event.HostID == "" || event.Evidence["path"] == "" {
 		return Event{}, ErrInvalid
 	}
 	var script, note string
@@ -459,6 +503,7 @@ func (s *Service) tick(ctx context.Context) {
 	s.PollJobs(ctx)
 	s.pollAllTamper(ctx)
 	settings := s.Settings(ctx)
+	s.pollAllGuard(ctx, settings)
 	state := s.state()
 	now := s.now()
 	state.mu.Lock()
@@ -506,6 +551,16 @@ func (s *Service) tick(ctx context.Context) {
 			}
 			if _, err := s.StartScan(ctx, host.ID, "vuln", "", "auto"); err != nil && !errors.Is(err, ErrBusy) {
 				log.Printf("security: daily vulnerability check on %s: %v", host.ID, err)
+			}
+			for _, extra := range []string{"webshell", "container"} {
+				if _, err := s.StartScan(ctx, host.ID, extra, "", "auto"); err != nil && !errors.Is(err, ErrBusy) {
+					log.Printf("security: daily %s check on %s: %v", extra, host.ID, err)
+				}
+			}
+			if tools.Rkhunter {
+				if _, err := s.StartScan(ctx, host.ID, "rkhunter", "", "auto"); err != nil && !errors.Is(err, ErrBusy) {
+					log.Printf("security: daily rkhunter on %s: %v", host.ID, err)
+				}
 			}
 			// The quick read-only checks run in the background, one host at a time.
 			go func(hostID string) {

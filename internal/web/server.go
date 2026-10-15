@@ -1319,6 +1319,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			len(parts) == 3 && parts[0] == "policies" && (parts[1] == "ssh" || parts[1] == "firewall" || parts[1] == "hardening") && parts[2] == "preview" && method == http.MethodGet,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "resources" && method == http.MethodGet,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "tamper" && (method == http.MethodGet || method == http.MethodPost),
+			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "guard" && (method == http.MethodGet || method == http.MethodPost),
 			(rest == "speedtest" || rest == "sites/optimize") && method == http.MethodPost,
 			rest == "agents" && method == http.MethodGet,
 			len(parts) == 3 && parts[0] == "hosts" && parts[1] != "" && parts[2] == "precheck" && method == http.MethodGet,

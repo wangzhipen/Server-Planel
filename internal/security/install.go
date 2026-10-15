@@ -14,6 +14,7 @@ var toolPackages = map[string]struct{ rpm, deb, apk, bin string }{
 	"lynis":    {"lynis", "lynis", "lynis", "lynis"},
 	"clamav":   {"clamav clamav-update", "clamav clamav-freshclam", "clamav", "clamscan"},
 	"fail2ban": {"fail2ban-server", "fail2ban", "fail2ban", "fail2ban-client"},
+	"rkhunter": {"rkhunter", "rkhunter", "rkhunter", "rkhunter"},
 }
 
 func installJobBody(tool string) (string, error) {

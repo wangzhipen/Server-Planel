@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -25,6 +26,8 @@ func NewSecurityHandler(service *security.Service, auditService *audit.Service) 
 
 func RegisterSecurityRoutes(group *gin.RouterGroup, handler *SecurityHandler) {
 	group.GET(generated.GinPath("security.overview"), handler.Overview)
+	group.GET(generated.GinPath("security.guard"), handler.Guard)
+	group.POST(generated.GinPath("security.guardAction"), handler.GuardAction)
 	group.GET(generated.GinPath("security.events"), handler.Events)
 	group.GET(generated.GinPath("security.event"), handler.Event)
 	group.POST(generated.GinPath("security.eventStatus"), handler.SetStatus)
@@ -86,13 +89,80 @@ func writeSecurityError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrBusy), errors.Is(err, security.ErrProtected), errors.Is(err, security.ErrAgentCurrent), errors.Is(err, security.ErrAgentOffline):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
-	case errors.Is(err, security.ErrToolAbsent):
+	case errors.Is(err, security.ErrToolAbsent), errors.Is(err, security.ErrGuardUnavailable):
 		c.JSON(http.StatusPreconditionFailed, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, security.ErrNoRunner):
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
 	default:
 		writeServiceError(c, err)
 	}
+}
+
+func (h *SecurityHandler) Guard(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	status, err := h.service.GuardStatus(c.Request.Context(), c.Param("hostId"))
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "guard": status})
+}
+
+// GuardAction blocks or unblocks an address, closes or opens a port, or
+// turns real-time monitoring on or off on one host.
+func (h *SecurityHandler) GuardAction(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Action string `json:"action"`
+		IP     string `json:"ip"`
+		Ports  string `json:"ports"`
+		Hours  int    `json:"hours"`
+		Note   string `json:"note"`
+		Port   int    `json:"port"`
+		Proto  string `json:"proto"`
+		On     bool   `json:"on"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	ctx, hostID := c.Request.Context(), c.Param("hostId")
+	var err error
+	target := input.IP
+	switch input.Action {
+	case "block":
+		_, err = h.service.BlockIP(ctx, hostID, input.IP, input.Ports, input.Hours, guardNoteOr(input.Note, "手动封禁 · "+operatorName(principal)))
+	case "unblock":
+		err = h.service.UnblockIP(ctx, hostID, input.IP)
+	case "close":
+		target = fmt.Sprintf("%d/%s", input.Port, input.Proto)
+		err = h.service.ClosePort(ctx, hostID, input.Port, input.Proto, input.Note)
+	case "open":
+		target = fmt.Sprintf("%d/%s", input.Port, input.Proto)
+		err = h.service.OpenPort(ctx, hostID, input.Port, input.Proto)
+	case "monitor":
+		target = fmt.Sprintf("%t", input.On)
+		_, err = h.service.SetGuardMonitoring(ctx, hostID, input.On)
+	default:
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "unknown action"})
+		return
+	}
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	h.record(c, principal, "security.guard."+input.Action, hostID, target, input.Ports)
+	status, err := h.service.GuardStatus(ctx, hostID)
+	if err != nil {
+		writeSecurityError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "guard": status})
 }
 
 func (h *SecurityHandler) Overview(c *gin.Context) {
@@ -210,4 +280,11 @@ func (h *SecurityHandler) DeleteWhitelist(c *gin.Context) {
 	}
 	h.record(c, principal, "security.whitelist.delete", "", c.Param("entryId"), "deleted")
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func guardNoteOr(note, fallback string) string {
+	if note != "" {
+		return note
+	}
+	return fallback
 }

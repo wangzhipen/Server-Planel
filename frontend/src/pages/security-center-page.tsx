@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { SecurityHostPanel, SecuritySettingsPanel } from "@/pages/security-host-panel";
 import { ComponentsPanel, FleetPanel, useStateLabels, type HostPosture } from "@/pages/security-fleet";
 import { PolicyPanel } from "@/pages/security-policy";
+import { guardAction } from "@/pages/security-guard";
 import { useMethodLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
@@ -307,11 +308,13 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
       setBusy("");
     }
   };
+  const webAttack = event.rule === "web.attack" || event.rule === "web.autoblock";
   const ban = async (doBan: boolean) => {
-    if (doBan && !window.confirm(tx("通过 fail2ban 封禁 {ip} 访问这台主机的 SSH 吗？", "Ban {ip} from this host's SSH through fail2ban?", { ip: event.sourceIp }))) return;
+    if (doBan && !window.confirm(webAttack ? tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip: event.sourceIp }) : tx("禁止 {ip} 访问这台主机的全部端口 24 小时？", "Block {ip} from every port on this host for 24 hours?", { ip: event.sourceIp }))) return;
     setBusy(doBan ? "ban" : "unban");
     try {
-      requireOk(await v8Api.setSecurityBan(event.hostId, { jail: event.evidence?.jail || "sshd", ip: event.sourceIp, ban: doBan }));
+      if (event.rule === "fail2ban.banned") requireOk(await v8Api.setSecurityBan(event.hostId, { jail: event.evidence?.jail || "sshd", ip: event.sourceIp, ban: doBan }));
+      else await guardAction(event.hostId, doBan ? { action: "block", ip: event.sourceIp, ports: webAttack ? "web" : "all", hours: 24, note: event.title.slice(0, 80) } : { action: "unblock", ip: event.sourceIp });
       toast(doBan ? tx("已封禁", "Banned") : tx("已解封", "Unbanned"), event.sourceIp);
       onChanged(null);
     } catch (error) {
@@ -351,7 +354,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
               <Button variant="outline" onClick={() => void setStatus("ignored")} disabled={!!busy}><EyeOff className="h-4 w-4" />{tx("忽略", "Ignore")}</Button>
             </div>
           </> : <Button variant="outline" onClick={() => void setStatus("open")} disabled={!!busy}><RotateCcw className="h-4 w-4" />{tx("重新打开", "Reopen")}</Button>}
-          {event.rule === "clamav.detection" ? <div className="rounded-xl border p-3">
+          {event.rule === "clamav.detection" || event.rule === "webshell.file" ? <div className="rounded-xl border p-3">
             <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("文件处置", "File action")}</p>
             <div className="flex flex-wrap gap-2">
               {event.evidence?.quarantine === "quarantine" ? <>
@@ -361,9 +364,9 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
             </div>
           </div> : null}
           {event.hostId && event.sourceIp ? <div className="rounded-xl border p-3">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("来源 IP 处置（fail2ban）", "Source IP (fail2ban)")}</p>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">{event.rule === "fail2ban.banned" ? tx("来源 IP 处置（fail2ban）", "Source IP (fail2ban)") : tx("来源 IP 处置（主机防护）", "Source IP (host guard)")}</p>
             <div className="flex flex-wrap gap-2">
-              {event.rule === "fail2ban.banned" ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(false)}>{tx("解封此 IP", "Unban this IP")}</Button> : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(true)}>{tx("在这台主机封禁此 IP", "Ban this IP on the host")}</Button>}
+              {event.rule === "fail2ban.banned" || event.rule === "web.autoblock" ? <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(false)}>{tx("解封此 IP", "Unban this IP")}</Button> : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void ban(true)}>{webAttack ? tx("封禁此 IP 的网站访问（24 小时）", "Block web access from this IP (24 h)") : tx("在这台主机封禁此 IP（24 小时）", "Block this IP on the host (24 h)")}</Button>}
             </div>
           </div> : null}
           <div className="rounded-xl border p-3">

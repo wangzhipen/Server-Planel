@@ -49,6 +49,10 @@ type ToolStatus struct {
 	Fail2ban       bool   `json:"fail2ban"`
 	Fail2banActive bool   `json:"fail2banActive"`
 	Fail2banPanel  bool   `json:"fail2banPanel"` // the panel's jail settings are installed
+	Rkhunter       bool   `json:"rkhunter"`
+	RkhunterVer    string `json:"rkhunterVersion,omitempty"`
+	Trivy          bool   `json:"trivy"`
+	Docker         bool   `json:"docker"`
 	CheckedAt      string `json:"checkedAt"`
 	Error          string `json:"error,omitempty"`
 }
@@ -61,6 +65,9 @@ if command -v fail2ban-client >/dev/null 2>&1; then
   p=0; [ -f /etc/fail2ban/jail.d/server-panel.local ] && p=1
   printf 'fail2ban\t1\t%s\t%s\n' "$a" "$p"
 else printf 'fail2ban\t0\t0\t0\n'; fi
+if command -v rkhunter >/dev/null 2>&1; then printf 'rkhunter\t1\t%s\n' "$(rkhunter --version 2>/dev/null | awk '/version/ {print $NF; exit}')"; else printf 'rkhunter\t0\t\n'; fi
+printf 'trivy\t%s\t\n' "$(command -v trivy >/dev/null 2>&1 && echo 1 || echo 0)"
+printf 'docker\t%s\t\n' "$(command -v docker >/dev/null 2>&1 && echo 1 || echo 0)"
 `
 
 func parseToolStatus(output string) ToolStatus {
@@ -75,6 +82,12 @@ func parseToolStatus(output string) ToolStatus {
 			status.Lynis, status.LynisVersion = fields[1] == "1", strings.TrimSpace(fields[2])
 		case "clamav":
 			status.ClamAV, status.ClamAVVersion = fields[1] == "1", strings.TrimSpace(fields[2])
+		case "rkhunter":
+			status.Rkhunter, status.RkhunterVer = fields[1] == "1", strings.TrimSpace(fields[2])
+		case "trivy":
+			status.Trivy = fields[1] == "1"
+		case "docker":
+			status.Docker = fields[1] == "1"
 		case "fail2ban":
 			status.Fail2ban = fields[1] == "1"
 			status.Fail2banActive = fields[2] == "1"

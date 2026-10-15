@@ -330,7 +330,7 @@ func firewallFindings(report FirewallReport) []FirewallFinding {
 	findings := []FirewallFinding{}
 	switch report.Backend {
 	case "none":
-		findings = append(findings, FirewallFinding{"fw.none", Medium, "主机防火墙未启用", "所有监听端口都直接依赖云安全组保护。建议启用 firewalld 或 ufw，并只放行需要的端口（启用前先放行 SSH 端口）。"})
+		findings = append(findings, FirewallFinding{"fw.none", Medium, "主机防火墙未启用", "所有监听端口都直接依赖云安全组保护。建议启用 firewalld 或 ufw，并只放行需要的端口（启用前先放行 SSH 端口）；也可以在「主机防护」里直接关闭不该对外的端口。"})
 	case "nftables":
 		findings = append(findings, FirewallFinding{"fw.nftables", Info, "主机使用 nftables 规则", "面板暂不解析或修改 nftables 规则，端口是否放行请在主机上核对。"})
 	}
@@ -563,7 +563,7 @@ func firewallPlan(policy FirewallPolicy, report FirewallReport, direct bool) (ch
 	changes, blockers, warnings = []PolicyChange{}, []string{}, []string{}
 	if !report.Managed {
 		state := map[string]string{"none": "未启用", "nftables": "nftables（面板暂不管理）"}[report.Backend]
-		blockers = append(blockers, fmt.Sprintf("主机防火墙%s，面板只能管理已启用的 firewalld、ufw 或 iptables；请先在主机上启用防火墙（启用前放行 SSH 端口）。", firstNonEmpty(state, "状态未知")))
+		blockers = append(blockers, fmt.Sprintf("主机防火墙%s，面板只能管理已启用的 firewalld、ufw 或 iptables；请先在主机上启用防火墙（启用前放行 SSH 端口），或在主机的「主机防护」里直接关闭端口（不需要启用防火墙）。", firstNonEmpty(state, "状态未知")))
 		return
 	}
 	sshPort := report.SSHPort

@@ -23,6 +23,7 @@ type Component struct {
 var Components = []Component{
 	{ID: "lynis", Name: "Lynis", License: "GPL-3.0", Site: "https://cisofy.com/lynis/", Purpose: "安全基线审计", DataScope: "读取系统配置、软件包与服务信息；报告保存在主机 /var/lib/server-panel/security 并回传面板。", Impact: "按需运行，单次约 1–3 分钟，低优先级。", Resident: false},
 	{ID: "clamav", Name: "ClamAV", License: "GPL-2.0", Site: "https://www.clamav.net/", Purpose: "恶意文件扫描", DataScope: "读取扫描范围内的文件内容；只回传命中文件的路径、病毒名、哈希。病毒库从 database.clamav.net 更新。", Impact: "按需运行，扫描时占用 CPU 与磁盘 IO（已降为最低优先级）；病毒库约 300 MB。", Resident: false},
+	{ID: "rkhunter", Name: "Rootkit Hunter", License: "GPL-2.0-or-later", Site: "https://rkhunter.sourceforge.net/", Purpose: "Rootkit 与后门检测", DataScope: "读取系统命令、内核模块与启动文件的属性；只回传告警文字。", Impact: "按需运行，单次约 1–3 分钟，低优先级。", Resident: false},
 	{ID: "fail2ban", Name: "fail2ban", License: "GPL-2.0-or-later", Site: "https://github.com/fail2ban/fail2ban", Purpose: "SSH 防暴力破解", DataScope: "读取 SSH 认证日志；封禁通过主机防火墙（firewalld / nftables / iptables）生效。", Impact: "常驻服务，内存约 20–50 MB；配置文件 /etc/fail2ban/jail.d/server-panel.local。", Resident: true},
 }
 

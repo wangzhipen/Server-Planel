@@ -63,11 +63,14 @@ var BatchActions = map[string]string{
 	"policy-hardening":   "下发系统加固",
 	"hardening-rollback": "回滚系统加固",
 	"weblog":             "网站访问日志入侵检测",
+	"webshell":           "网站目录 Webshell 扫描",
+	"rkhunter":           "Rootkit 检查（Rootkit Hunter）",
+	"container":          "容器安全检查",
 	"agent-upgrade":      "升级 Agent 到面板版本",
 }
 
 func init() {
-	names := map[string]string{"lynis": "Lynis", "clamav": "ClamAV", "fail2ban": "fail2ban"}
+	names := map[string]string{"lynis": "Lynis", "clamav": "ClamAV", "fail2ban": "fail2ban", "rkhunter": "Rootkit Hunter"}
 	for tool, name := range names {
 		BatchActions["upgrade-"+tool] = "升级 " + name
 		BatchActions["repair-"+tool] = "修复（重装）" + name
@@ -308,7 +311,13 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Lynis %s · ClamAV %s · fail2ban %s", presence(status.Lynis), presence(status.ClamAV), presence(status.Fail2ban)), nil
+		return fmt.Sprintf("Lynis %s · ClamAV %s · fail2ban %s · Rootkit Hunter %s", presence(status.Lynis), presence(status.ClamAV), presence(status.Fail2ban), presence(status.Rkhunter)), nil
+	case "webshell", "rkhunter", "container":
+		job, err := s.StartScan(ctx, hostID, action, "", by)
+		if err != nil {
+			return "", err
+		}
+		return s.waitJob(ctx, job, time.Hour)
 	case "lynis", "clamav-quick", "clamav-full":
 		tool, scope := action, ""
 		if strings.HasPrefix(action, "clamav") {
@@ -319,14 +328,14 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "", err
 		}
 		return s.waitJob(ctx, job, jobMaxRuntime)
-	case "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "repair-lynis", "repair-clamav", "repair-fail2ban", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban":
+	case "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "upgrade-rkhunter", "repair-lynis", "repair-clamav", "repair-fail2ban", "repair-rkhunter", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban", "uninstall-rkhunter":
 		verb, tool, _ := strings.Cut(action, "-")
 		job, err := s.ComponentAction(ctx, hostID, tool, verb, by)
 		if err != nil {
 			return "", err
 		}
 		return s.waitJob(ctx, job, 30*time.Minute)
-	case "install-lynis", "install-clamav", "install-fail2ban":
+	case "install-lynis", "install-clamav", "install-fail2ban", "install-rkhunter":
 		job, err := s.InstallTool(ctx, hostID, strings.TrimPrefix(action, "install-"), by)
 		if err != nil {
 			return "", err

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/errors";
 import { Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -6,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
+import { guardAction } from "@/pages/security-guard";
 import { useSeverityLabel } from "@/pages/security-vuln";
 
 type JsonRecord = Record<string, unknown>;
@@ -117,11 +121,33 @@ export function WebLogCard({ hostId, tick, onCheck }: { hostId: string; tick: nu
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs"><Badge variant="outline">{tx("日志 {n} 个", "{n} logs", { n: data.logs.length })}</Badge><Badge variant={data.requests ? "warning" : "outline"}>{tx("可疑请求 {n}", "{n} suspicious requests", { n: data.requests })}</Badge><Badge variant="outline">{tx("来源 {n} 个", "{n} sources", { n: data.attackers.length })}</Badge></div>
           {!data.logs.length ? <p className="text-xs text-muted-foreground">{tx("主机上没有找到 nginx / Apache 访问日志。", "No nginx or Apache access logs on this host.")}</p> : data.attackers.length ? (
-            <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><tbody>{data.attackers.slice(0, 50).map((item) => <tr key={item.log + item.ip} className="border-t align-top"><td className="py-1.5 pr-2 font-mono">{item.ip}</td><td className="py-1.5 pr-2">{Object.entries(item.categories).map(([key, count]) => `${(CATEGORY[key] || [key, key])[language === "en-US" ? 1 : 0]} ${count}`).join("、")}</td><td className="py-1.5 pr-2 text-muted-foreground">{Object.entries(item.statuses).map(([code, count]) => `${code} ${count}`).join(" ")}</td><td className="max-w-[16rem] truncate py-1.5 text-muted-foreground" title={item.samples.join("\n")}>{item.samples[0]}</td></tr>)}</tbody></table></div>
+            <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><tbody>{data.attackers.slice(0, 50).map((item) => <tr key={item.log + item.ip} className="border-t align-top"><td className="py-1.5 pr-2 font-mono">{item.ip}</td><td className="py-1.5 pr-2">{Object.entries(item.categories).map(([key, count]) => `${(CATEGORY[key] || [key, key])[language === "en-US" ? 1 : 0]} ${count}`).join("、")}</td><td className="py-1.5 pr-2 text-muted-foreground">{Object.entries(item.statuses).map(([code, count]) => `${code} ${count}`).join(" ")}</td><td className="max-w-[16rem] truncate py-1.5 text-muted-foreground" title={item.samples.join("\n")}>{item.samples[0]}</td><td className="py-1 pl-2 text-right"><BlockButton hostId={hostId} ip={item.ip} /></td></tr>)}</tbody></table></div>
           ) : <p className="text-xs text-success">{tx("最近的访问日志中没有发现攻击特征。", "No attack patterns in recent access logs.")}</p>}
         </> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
         <Button size="sm" variant="outline" onClick={onCheck}>{tx("分析访问日志", "Analyse access logs")}</Button>
       </CardContent>
     </Card>
+  );
+}
+
+/** Blocks a web attacker from ports 80/443 for 24 hours through the host guard. */
+function BlockButton({ hostId, ip }: { hostId: string; ip: string }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [state, setState] = useState<"" | "busy" | "done">("");
+  if (state === "done") return <span className="text-muted-foreground">{tx("已封禁", "Blocked")}</span>;
+  return (
+    <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={state === "busy"} onClick={async () => {
+      if (!window.confirm(tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip }))) return;
+      setState("busy");
+      try {
+        await guardAction(hostId, { action: "block", ip, ports: "web", hours: 24, note: tx("Web 攻击（访问日志）", "Web attack (access log)") });
+        setState("done");
+        toast(tx("已封禁", "Blocked"), ip);
+      } catch (error) {
+        setState("");
+        toast(tx("封禁失败", "Could not block"), errorMessage(error, t));
+      }
+    }}>{tx("封禁", "Block")}</Button>
   );
 }

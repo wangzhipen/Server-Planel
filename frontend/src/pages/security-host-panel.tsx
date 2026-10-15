@@ -18,10 +18,11 @@ import { VulnCard } from "@/pages/security-vuln";
 import { IntegrityCard } from "@/pages/security-integrity";
 import { HardeningCard, ScanCard, WebLogCard } from "@/pages/security-hardening";
 import { TamperOverviewCard } from "@/pages/security-site";
+import { DeepChecksCard, GuardCard } from "@/pages/security-guard";
 
 type JsonRecord = Record<string, unknown>;
 
-interface Tools { lynis: boolean; lynisVersion?: string; clamav: boolean; clamavVersion?: string; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; error?: string }
+interface Tools { lynis: boolean; lynisVersion?: string; clamav: boolean; clamavVersion?: string; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; rkhunterVersion?: string; trivy?: boolean; docker?: boolean; error?: string }
 interface Job { id: string; hostId: string; tool: string; scope: string; status: string; startedBy: string; startedAt: string; finishedAt?: string; summary?: Record<string, number>; error?: string }
 interface LynisItem { test: string; text: string; details?: string; solution?: string }
 interface LynisReport { hardeningIndex: number; version: string; os: string; tests: number; warnings: LynisItem[]; suggestions: LynisItem[] }
@@ -130,6 +131,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
       {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onReplace={setTaskId} /> : null}
       <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
+      <GuardCard hostId={hostId} tick={tick} onChanged={refresh} />
       <div className="grid gap-4 xl:grid-cols-3">
         <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
@@ -147,6 +149,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
         <HardeningCard hostId={hostId} tick={tick} onCheck={() => void batch("hardening")} onRollback={() => void rollbackHardening()} />
         <WebLogCard hostId={hostId} tick={tick} onCheck={() => void batch("weblog")} />
       </div>
+      <DeepChecksCard hostId={hostId} tick={tick} rkhunter={data?.rkhunter} running={running.map((job) => job.tool)} onRun={(action) => void batch(action)} onInstallRkhunter={() => void install("rkhunter", "Rootkit Hunter")} installing={installingTool === "rkhunter"} />
       <TamperOverviewCard hostId={hostId} tick={tick} />
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
@@ -155,10 +158,10 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
             <div className="divide-y text-sm">
               {jobs.data.map((job) => (
                 <div key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.tool === "vuln" ? tx("漏洞检查", "Vulnerabilities") : job.tool === "patch" ? tx("安全更新", "Security updates") : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
+                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.tool === "vuln" ? tx("漏洞检查", "Vulnerabilities") : job.tool === "patch" ? tx("安全更新", "Security updates") : job.tool === "webshell" ? tx("Webshell 扫描", "Webshell scan") : job.tool === "rkhunter" ? tx("Rootkit 检查", "Rootkit check") : job.tool === "container" ? tx("容器安全", "Containers") : job.tool === "agent-upgrade" ? tx("Agent 升级", "Agent upgrade") : job.tool !== "clamav" ? job.tool : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
                   <Badge variant={job.status === "done" ? "success" : job.status === "failed" ? "danger" : "secondary"}>{job.status === "running" ? <><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</> : job.status === "done" ? tx("完成", "Done") : tx("失败", "Failed")}</Badge>
                   <span className="text-xs text-muted-foreground">{job.startedBy === "auto" ? tx("自动", "Automatic") : job.startedBy} · {formatTimestamp(job.startedAt)}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : job.tool === "vuln" ? tx("安全公告 {a} · 可用更新 {u}", "{a} advisories · {u} updates", { a: job.summary.advisories ?? 0, u: job.summary.updates ?? 0 }) : job.tool === "clamav" ? tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : "" : "")}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : job.tool === "vuln" ? tx("安全公告 {a} · 可用更新 {u}", "{a} advisories · {u} updates", { a: job.summary.advisories ?? 0, u: job.summary.updates ?? 0 }) : job.tool === "clamav" ? tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : job.tool === "webshell" ? tx("{f} 个脚本 · 可疑 {n} 个", "{f} scripts · {n} suspicious", { f: job.summary.files ?? 0, n: job.summary.findings ?? 0 }) : job.tool === "rkhunter" ? tx("告警 {n} 条", "{n} warnings", { n: job.summary.warnings ?? 0 }) : job.tool === "container" ? tx("问题 {n} 个", "{n} problems", { n: job.summary.findings ?? 0 }) : "" : "")}</span>
                 </div>
               ))}
             </div>
@@ -332,7 +335,7 @@ function BanCard({ hostId, tick, tools, onInstall, installing, onChanged }: { ho
   );
 }
 
-export interface SecuritySettingsValue { autoScan: boolean; scanHour: number; clamavScope: string; watchBans: boolean; fail2ban: { maxRetry: number; findTime: number; banTime: number } }
+export interface SecuritySettingsValue { autoScan: boolean; scanHour: number; clamavScope: string; watchBans: boolean; fail2ban: { maxRetry: number; findTime: number; banTime: number }; webAutoBlock?: boolean; webBlockHours?: number }
 
 export function SecuritySettingsPanel() {
   const { tx, t } = useI18n();
@@ -366,6 +369,8 @@ export function SecuritySettingsPanel() {
         <div className={row}><span className="text-sm">{tx("失败几次封禁", "Failures before a ban")}</span><input type="number" min={2} max={50} className={input} value={form.fail2ban.maxRetry} onChange={(event) => setForm({ ...form, fail2ban: { ...form.fail2ban, maxRetry: Number(event.target.value) } })} aria-label={tx("失败几次封禁", "Failures before a ban")} /></div>
         <div className={row}><span className="text-sm">{tx("统计窗口（分钟）", "Window (minutes)")}</span><input type="number" min={1} max={1440} className={input} value={Math.round(form.fail2ban.findTime / 60)} onChange={(event) => setForm({ ...form, fail2ban: { ...form.fail2ban, findTime: Number(event.target.value) * 60 } })} aria-label={tx("统计窗口（分钟）", "Window (minutes)")} /></div>
         <div className={row}><span className="text-sm">{tx("封禁时长（分钟，-1 为永久）", "Ban length (minutes, -1 = forever)")}</span><input type="number" min={-1} max={43200} className={input} value={form.fail2ban.banTime === -1 ? -1 : Math.round(form.fail2ban.banTime / 60)} onChange={(event) => { const minutes = Number(event.target.value); setForm({ ...form, fail2ban: { ...form.fail2ban, banTime: minutes === -1 ? -1 : minutes * 60 } }); }} aria-label={tx("封禁时长", "Ban length")} /></div>
+        <label className={row}><span><span className="block text-sm font-medium">{tx("自动封禁 Web 攻击来源", "Block web attackers automatically")}</span><span className="text-xs text-muted-foreground">{tx("在开启了「主机防护」的主机上，每 10 分钟分析一次访问日志，命令执行、Webshell 访问或大量注入的来源会被禁止访问 80/443。白名单地址和面板自己的地址不会被封。", "On hosts with the host guard, access logs are analysed every 10 minutes and sources of command execution, webshell access or mass injection lose access to ports 80/443. Whitelisted addresses and the panel's own are never blocked.")}</span></span><input type="checkbox" checked={Boolean(form.webAutoBlock)} onChange={(event) => setForm({ ...form, webAutoBlock: event.target.checked })} /></label>
+        <label className={row}><span className="text-sm">{tx("自动封禁时长", "Automatic block length")}</span><select className={input} value={form.webBlockHours ?? 24} onChange={(event) => setForm({ ...form, webBlockHours: Number(event.target.value) })}><option value={1}>{tx("1 小时", "1 hour")}</option><option value={24}>{tx("24 小时", "24 hours")}</option><option value={168}>{tx("7 天", "7 days")}</option><option value={0}>{tx("永久", "Permanent")}</option></select></label>
         <div className="pt-4"><Button onClick={() => void save()} disabled={saving}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("保存", "Save")}</Button></div>
       </CardContent>
     </Card>

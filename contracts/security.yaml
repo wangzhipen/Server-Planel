@@ -156,6 +156,17 @@ routes:
     request: V8SecurityFileInput
     response: V8SecurityEventResult
     permission: admin
+  - name: security.guard
+    method: GET
+    path: /api/v8/security/hosts/{hostId}/guard
+    response: V8SecurityGuard
+    permission: admin
+  - name: security.guardAction
+    method: POST
+    path: /api/v8/security/hosts/{hostId}/guard
+    request: V8SecurityGuardInput
+    response: V8SecurityGuard
+    permission: admin
   - name: security.settings
     method: GET
     path: /api/v8/security/settings
@@ -168,6 +179,20 @@ routes:
     response: V8SecurityCenterSettings
     permission: admin
 schema:
+  V8SecurityGuard:
+    fields:
+      success: boolean
+      guard: object
+  V8SecurityGuardInput:
+    fields:
+      action: string
+      ip: string
+      ports: string
+      hours: integer
+      note: string
+      port: integer
+      proto: string
+      on: boolean
   V8SecurityOverview:
     fields:
       success: boolean
