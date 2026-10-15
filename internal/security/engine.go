@@ -77,6 +77,7 @@ type engineState struct {
 	lastLogins   time.Time
 	lastWebBlock time.Time
 	lastDaily    map[string]string // host -> date of last automatic run
+	lastRetry    time.Time         // last re-check of hosts whose status check failed
 	polling      map[string]bool   // jobs whose result is being collected
 }
 
@@ -556,6 +557,42 @@ func (s *Service) Start(ctx context.Context) {
 	}()
 }
 
+// retryUnreachable re-checks, once a minute, hosts whose last status check
+// failed (an agent still reconnecting after a restart, a network blip), so
+// "unreachable" clears by itself instead of waiting for the next scheduled
+// check or a visit to the host page.
+func (s *Service) retryUnreachable(ctx context.Context) {
+	state := s.state()
+	now := s.now()
+	state.mu.Lock()
+	if now.Sub(state.lastRetry) < time.Minute {
+		state.mu.Unlock()
+		return
+	}
+	state.lastRetry = now
+	failed := []string{}
+	for hostID, tools := range state.tools {
+		if tools.Error != "" {
+			failed = append(failed, hostID)
+		}
+	}
+	state.mu.Unlock()
+	if len(failed) == 0 || !retryPolling.TryLock() {
+		return
+	}
+	// In the background: a host that stays down must not hold up the loop.
+	go func() {
+		defer retryPolling.Unlock()
+		for _, hostID := range failed {
+			checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			_, _ = s.ToolStatus(checkCtx, hostID, true)
+			cancel()
+		}
+	}()
+}
+
+var retryPolling sync.Mutex
+
 func (s *Service) tick(ctx context.Context) {
 	if s.Runner == nil || s.Hosts == nil {
 		return
@@ -564,6 +601,7 @@ func (s *Service) tick(ctx context.Context) {
 	s.pollAllTamper(ctx)
 	settings := s.Settings(ctx)
 	s.pollAllGuard(ctx, settings)
+	s.retryUnreachable(ctx)
 	state := s.state()
 	now := s.now()
 	state.mu.Lock()

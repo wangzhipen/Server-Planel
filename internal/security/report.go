@@ -165,7 +165,8 @@ func reportRuleTitle(event Event) string {
 		return "安全公告待修复"
 	}
 	title := event.Title
-	if index := strings.Index(title, "："); index > 0 {
+	// "SSH：允许密码登录" keeps its detail; a short prefix names nothing.
+	if index := strings.Index(title, "："); index > 0 && len([]rune(title[:index])) >= 5 {
 		title = title[:index]
 	}
 	return clip(title, 60)
