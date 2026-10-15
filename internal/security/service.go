@@ -109,7 +109,7 @@ func (s *Service) Record(ctx context.Context, event Event) (Event, bool, error) 
 			return Event{}, false, err
 		}
 		if raised {
-			s.alert(existing)
+			s.alert(ctx, existing)
 		}
 		return existing, false, nil
 	}
@@ -122,12 +122,12 @@ func (s *Service) Record(ctx context.Context, event Event) (Event, bool, error) 
 	if err := s.Store.Insert(ctx, event); err != nil {
 		return Event{}, false, err
 	}
-	s.alert(event)
+	s.alert(ctx, event)
 	return event, true, nil
 }
 
 // alert pushes high and critical events to the notification channels.
-func (s *Service) alert(event Event) {
+func (s *Service) alert(ctx context.Context, event Event) {
 	if s.Notify == nil || event.Severity.rank() < High.rank() {
 		return
 	}
@@ -137,7 +137,7 @@ func (s *Service) alert(event Event) {
 	}
 	lines := []string{event.Detail}
 	if event.HostID != "" {
-		lines = append(lines, "主机 Host: "+event.HostID)
+		lines = append(lines, "主机 Host: "+s.hostName(ctx, event.HostID))
 	}
 	if event.SourceIP != "" {
 		lines = append(lines, "来源 IP Source: "+event.SourceIP)
@@ -491,18 +491,18 @@ type SourceCount struct {
 	Count int    `json:"count"`
 }
 
-func penalty(severity Severity) int {
-	switch severity {
-	case Critical:
-		return 30
-	case High:
-		return 15
-	case Medium:
-		return 5
-	case Low:
-		return 1
+// scoreOf turns open event counts per severity into a 0–100 score. Each
+// severity's deduction is capped, so a pile of similar findings (one event
+// per advisory) cannot outweigh a critical one or pin every host at 0.
+func scoreOf(severity map[string]int) int {
+	score := 100
+	for _, rule := range []struct {
+		severity  Severity
+		each, cap int
+	}{{Critical, 30, 60}, {High, 15, 40}, {Medium, 5, 20}, {Low, 1, 5}} {
+		score -= min(severity[string(rule.severity)]*rule.each, rule.cap)
 	}
-	return 0
+	return max(score, 0)
 }
 
 func (s *Service) Overview(ctx context.Context) (Overview, error) {
@@ -513,13 +513,11 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	overview := Overview{Severity: map[string]int{}, Categories: map[string]int{}, Hosts: []HostScore{}, TopSources: []SourceCount{}}
 	hosts := map[string]*HostScore{}
 	sources := map[string]int{}
-	total := 0
 	since := s.now().Add(-24 * time.Hour)
 	for _, event := range events {
 		overview.Open++
 		overview.Severity[string(event.Severity)]++
 		overview.Categories[event.Category]++
-		total += penalty(event.Severity)
 		if event.LastSeen.After(since) {
 			overview.Last24h++
 		}
@@ -534,12 +532,17 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		}
 		host.Open++
 		host.Severity[string(event.Severity)]++
-		host.Score = max(0, host.Score-penalty(event.Severity))
 		if event.SourceIP != "" {
 			sources[event.SourceIP] += event.Count
 		}
 	}
-	overview.Score = max(0, 100-total)
+	// The overall score is the weakest place's: one bad host is not hidden
+	// by healthy ones, and many hosts do not add up to 0.
+	overview.Score = 100
+	for _, host := range hosts {
+		host.Score = scoreOf(host.Severity)
+		overview.Score = min(overview.Score, host.Score)
+	}
 	overview.States = map[string]int{}
 	postures, err := s.Postures(ctx)
 	if err != nil {

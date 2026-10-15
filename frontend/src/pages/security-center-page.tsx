@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { formatTimestamp } from "@/lib/formatters";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -136,7 +137,7 @@ function OverviewCards({ overview, loading, error, hostLabel }: { overview?: Ove
   return (
     <div className="grid gap-4 lg:grid-cols-3">
       <Card>
-        <CardHeader className="pb-2"><CardDescription>{tx("安全评分", "Security score")}</CardDescription></CardHeader>
+        <CardHeader className="pb-2"><CardDescription title={tx("取风险最高的主机（或面板）的评分；同一级别的扣分有上限，单个严重问题比大量低危问题扣分更多。", "The score of the most at-risk host (or the panel); each severity's deduction is capped, so one critical problem weighs more than many low ones.")}>{tx("安全评分（取最弱的一台）", "Security score (weakest host)")}</CardDescription></CardHeader>
         <CardContent>
           <div className="flex items-end gap-3">
             <span className={cn("text-5xl font-semibold tabular-nums", scoreTone(overview.score))} data-testid="security-score">{overview.score}</span>
@@ -190,6 +191,10 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
   const [hostId, setHostId] = useState("");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<SecurityEvent | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState("");
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const search = new URLSearchParams();
   if (status) search.set("status", status);
   if (severity) search.set("severity", severity);
@@ -198,14 +203,39 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
   if (query.trim()) search.set("q", query.trim());
   search.set("limit", "200");
   const queryString = "?" + search.toString();
+  useEffect(() => { setChecked(new Set()); }, [queryString]);
   const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: queryString }).then((value) => {
     const record = requireOk(value);
     return { events: (Array.isArray(record.events) ? record.events : []) as SecurityEvent[], total: Number(record.total || 0) };
   }), [queryString, refreshKey], { passSignal: true, dedupKey: `security-events:${queryString}:${refreshKey}` });
   const select = "h-9 rounded-lg border bg-background px-2 text-sm";
+  const shown = events.data?.events || [];
+  const allChecked = shown.length > 0 && shown.every((event) => checked.has(event.id));
+  const toggle = (id: string) => setChecked((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  // Updates the checked events three at a time; a failure is counted and the
+  // rest continue.
+  const setMany = async (target: "resolved" | "ignored" | "open") => {
+    const ids = shown.filter((event) => checked.has(event.id)).map((event) => event.id);
+    if (!ids.length) return;
+    const label = labels.status(target);
+    if (!await confirm(tx("把选中的 {n} 个事件标记为「{s}」？", "Mark the {n} selected events as {s}?", { n: ids.length, s: label }), { title: tx("批量处理", "Bulk update"), confirmLabel: label })) return;
+    setBulk(target);
+    let failed = 0;
+    const queue = [...ids];
+    await Promise.all([0, 1, 2].map(async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        try { requireOk(await v8Api.setSecurityEventStatus(id, { status: target, note: tx("批量处理", "Bulk update") })); } catch { failed++; }
+      }
+    }));
+    setBulk("");
+    setChecked(new Set());
+    toast(failed ? tx("部分失败", "Partly failed") : tx("已更新", "Updated"), failed ? tx("{f} 个事件未能更新", "{f} events were not updated", { f: failed }) : tx("{n} 个事件已标记为「{s}」", "{n} events marked {s}", { n: ids.length, s: label }));
+    onChanged();
+  };
   return (
     <Card>
       <CardContent className="space-y-4 pt-5">
+        {confirmDialog}
         <div className="flex flex-wrap gap-2">
           <select className={select} value={status} onChange={(event) => setStatus(event.target.value)} aria-label={tx("状态", "Status")}>
             <option value="open">{labels.status("open")}</option><option value="resolved">{labels.status("resolved")}</option><option value="ignored">{labels.status("ignored")}</option><option value="">{tx("全部状态", "All statuses")}</option>
@@ -225,16 +255,29 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
         ) : (
           <div className="divide-y rounded-xl border">
-            {events.data?.events.map((event) => (
-              <button key={event.id} type="button" onClick={() => setSelected(event)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-muted/40" data-security-event={event.rule}>
-                <Badge variant={severityVariant(event.severity)} className="shrink-0">{labels.severity(event.severity)}</Badge>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{event.title}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{labels.category(event.category)} · {hostLabel(event.hostId)}{event.sourceIp ? ` · ${event.sourceIp}` : ""}{event.username ? ` · ${event.username}` : ""}</span>
-                </span>
-                <span className="text-xs text-muted-foreground">{event.count > 1 ? tx("{n} 次", "×{n}", { n: event.count }) : ""}</span>
-                <span className="w-36 text-right text-xs text-muted-foreground">{formatTimestamp(event.lastSeen)}</span>
-              </button>
+            <div className="flex min-h-11 flex-wrap items-center gap-2 bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+              <input type="checkbox" checked={allChecked} onChange={() => setChecked(allChecked ? new Set() : new Set(shown.map((event) => event.id)))} aria-label={tx("全选", "Select all")} />
+              <span>{checked.size ? tx("已选 {n} 个", "{n} selected", { n: checked.size }) : tx("全选当前列表", "Select all listed")}</span>
+              {checked.size ? <span className="ml-auto flex flex-wrap gap-2">
+                {status !== "resolved" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("resolved")}>{bulk === "resolved" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}{tx("标记已处理", "Mark resolved")}</Button> : null}
+                {status !== "ignored" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("ignored")}>{bulk === "ignored" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <EyeOff className="h-3.5 w-3.5" />}{tx("忽略", "Ignore")}</Button> : null}
+                {status !== "open" ? <Button size="sm" variant="outline" className="h-7" disabled={Boolean(bulk)} onClick={() => void setMany("open")}>{bulk === "open" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}{tx("重新打开", "Reopen")}</Button> : null}
+                <Button size="sm" variant="ghost" className="h-7" disabled={Boolean(bulk)} onClick={() => setChecked(new Set())}>{tx("取消选择", "Clear")}</Button>
+              </span> : null}
+            </div>
+            {shown.map((event) => (
+              <div key={event.id} className="flex items-center gap-3 px-4 hover:bg-muted/40">
+                <input type="checkbox" checked={checked.has(event.id)} onChange={() => toggle(event.id)} aria-label={event.title} />
+                <button type="button" onClick={() => setSelected(event)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 py-3 text-left" data-security-event={event.rule}>
+                  <Badge variant={severityVariant(event.severity)} className="shrink-0">{labels.severity(event.severity)}</Badge>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{event.title}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{labels.category(event.category)} · {hostLabel(event.hostId)}{event.sourceIp ? ` · ${event.sourceIp}` : ""}{event.username ? ` · ${event.username}` : ""}</span>
+                  </span>
+                  <span className="text-xs text-muted-foreground">{event.count > 1 ? tx("{n} 次", "×{n}", { n: event.count }) : ""}</span>
+                  <span className="w-36 text-right text-xs text-muted-foreground">{formatTimestamp(event.lastSeen)}</span>
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -247,7 +290,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
 
 function useEvidenceLabel() {
   const { tx } = useI18n();
-  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall") } as Record<string, string>)[key] || key;
+  return (key: string) => ({ reason: tx("失败原因", "Reason"), tool: tx("检测工具", "Tool"), test: tx("检查项", "Check"), reference: tx("参考", "Reference"), path: tx("文件路径", "Path"), signature: tx("病毒名", "Signature"), sha256: "SHA-256", size: tx("大小（字节）", "Size (bytes)"), modified: tx("修改时间", "Modified"), jail: tx("规则", "Jail"), quarantine: tx("文件处置", "File action"), method: tx("检测方式", "Detected by"), advisory: tx("安全公告", "Advisory"), severity: tx("公告等级", "Advisory severity"), packages: tx("涉及软件包数", "Packages"), packageManager: tx("包管理器", "Package manager"), os: tx("操作系统", "OS"), backend: tx("防火墙", "Firewall"), process: tx("进程名", "Process"), failures24h: tx("24 小时失败次数", "Failures in 24h"), baselineAt: tx("基线时间", "Baseline"), loginMethod: tx("登录方式", "Login method"), log: tx("日志文件", "Log file"), requests: tx("可疑请求数", "Suspicious requests"), ports: tx("端口范围", "Ports"), mode: tx("模式", "Mode"), setting: tx("配置项", "Setting"), value: tx("当前值", "Value"), current: tx("当前值", "Current"), want: tx("期望值", "Expected"), target: tx("检查对象", "Target"), changes: tx("变化", "Changes"), time: tx("时间", "Time") } as Record<string, string>)[key] || key;
 }
 
 function Field({ label, children, mono }: { label: string; children: React.ReactNode; mono?: boolean }) {
@@ -260,6 +303,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
   const evidenceLabel = useEvidenceLabel();
   const methodLabel = useMethodLabel();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   if (!event) return null;
@@ -276,7 +320,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
     }
   };
   const allow = async (kind: string, value: string, scopeHost: string) => {
-    if (!window.confirm(tx("加入白名单后，同类事件将不再上报。确定把「{value}」加入白名单吗？", "Matching events will no longer be reported. Whitelist \"{value}\"?", { value }))) return;
+    if (!await confirm(tx("加入白名单后，同类事件将不再上报。确定把「{value}」加入白名单吗？", "Matching events will no longer be reported. Whitelist \"{value}\"?", { value }), { title: tx("加入白名单", "Whitelist"), confirmLabel: tx("加入", "Add") })) return;
     setBusy("allow:" + kind);
     try {
       requireOk(await v8Api.addSecurityWhitelist({ kind, value, hostId: scopeHost, note: event.title }));
@@ -296,7 +340,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
       restore: tx("把文件放回原位置。只有确认是误报时才这样做。确定恢复吗？", "Put the file back. Only do this for a false positive. Continue?"),
       purge: tx("永久删除隔离区里的这个文件，无法恢复。确定删除吗？", "Permanently delete the quarantined file. This cannot be undone. Continue?"),
     };
-    if (!window.confirm(messages[action])) return;
+    if (!await confirm(messages[action], { title: tx("文件处置", "File action"), destructive: action === "purge" })) return;
     setBusy("file:" + action);
     try {
       const record = requireOk(await v8Api.securityFileAction(event.id, { action }));
@@ -310,7 +354,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
   };
   const webAttack = event.rule === "web.attack" || event.rule === "web.autoblock";
   const ban = async (doBan: boolean) => {
-    if (doBan && !window.confirm(webAttack ? tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip: event.sourceIp }) : tx("禁止 {ip} 访问这台主机的全部端口 24 小时？", "Block {ip} from every port on this host for 24 hours?", { ip: event.sourceIp }))) return;
+    if (doBan && !await confirm(webAttack ? tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip: event.sourceIp }) : tx("禁止 {ip} 访问这台主机的全部端口 24 小时？", "Block {ip} from every port on this host for 24 hours?", { ip: event.sourceIp }), { title: tx("封禁地址", "Block address"), confirmLabel: tx("封禁", "Block"), destructive: true })) return;
     setBusy(doBan ? "ban" : "unban");
     try {
       if (event.rule === "fail2ban.banned") requireOk(await v8Api.setSecurityBan(event.hostId, { jail: event.evidence?.jail || "sshd", ip: event.sourceIp, ban: doBan }));
@@ -326,6 +370,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
   return (
     <Drawer open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DrawerContent className="w-[min(34rem,calc(100%-1rem))] space-y-5" aria-describedby={undefined}>
+        {confirmDialog}
         <div>
           <div className="flex items-center gap-2"><Badge variant={severityVariant(event.severity)}>{labels.severity(event.severity)}</Badge><Badge variant="secondary">{labels.status(event.status)}</Badge></div>
           <h2 className="mt-3 text-lg font-semibold">{event.title}</h2>
@@ -344,7 +389,7 @@ function EventDrawer({ event, hostLabel, onClose, onChanged, onOpenHost }: { eve
           <Field label={tx("首次发现", "First seen")}>{formatTimestamp(event.firstSeen)}</Field>
           <Field label={tx("最近发生", "Last seen")}>{formatTimestamp(event.lastSeen)}</Field>
           {event.resolvedAt ? <Field label={tx("处理人", "Handled by")}>{event.resolvedBy} · {formatTimestamp(event.resolvedAt)}{event.note ? ` · ${event.note}` : ""}</Field> : null}
-          {evidence.filter(([key]) => key !== "browser" && key !== "device").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method"}>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : value}</Field>)}
+          {evidence.filter(([key, value]) => key !== "browser" && key !== "device" && value !== "").map(([key, value]) => <Field key={key} label={evidenceLabel(key)} mono={key !== "method" && key !== "baselineAt" && key !== "modified"}>{key === "reference" ? <a href={value} target="_blank" rel="noreferrer" className="text-primary hover:underline">{value}</a> : key === "method" ? methodLabel(value) : key === "baselineAt" ? formatTimestamp(value) : key === "modified" && /^\d{9,}$/.test(value) ? formatTimestamp(new Date(Number(value) * 1000).toISOString()) : value}</Field>)}
         </div>
         <div className="space-y-3">
           {event.status === "open" ? <>
@@ -387,6 +432,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
   const { tx, t } = useI18n();
   const labels = useLabels();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [form, setForm] = useState({ kind: "ip", value: "", hostId: "", note: "" });
   const [saving, setSaving] = useState(false);
   const list = useV8Query((signal) => v8Api.listSecurityWhitelist({ signal }).then((value) => (Array.isArray(requireOk(value).entries) ? requireOk(value).entries : []) as WhitelistEntry[]), [refreshKey], { passSignal: true, dedupKey: `security-whitelist:${refreshKey}` });
@@ -404,7 +450,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
     }
   };
   const remove = async (entry: WhitelistEntry) => {
-    if (!window.confirm(tx("确定删除白名单「{value}」吗？", "Remove \"{value}\" from the whitelist?", { value: entry.value }))) return;
+    if (!await confirm(tx("确定删除白名单「{value}」吗？删除后匹配的事件会重新上报。", "Remove \"{value}\" from the whitelist? Matching events will be reported again.", { value: entry.value }), { title: tx("删除白名单", "Remove from whitelist"), confirmLabel: tx("删除", "Remove"), destructive: true })) return;
     try {
       requireOk(await v8Api.deleteSecurityWhitelist(entry.id));
       onChanged();
@@ -416,6 +462,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
   const input = "h-9 rounded-lg border bg-background px-3 text-sm";
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <Card>
         <CardHeader><CardTitle className="text-base">{tx("添加白名单", "Add to whitelist")}</CardTitle><CardDescription>{tx("白名单内的 IP 不会被封禁，匹配的事件不再上报。", "Whitelisted IPs are never blocked and matching events are not reported.")}</CardDescription></CardHeader>
         <CardContent className="flex flex-wrap gap-2">

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { errorMessage } from "@/errors";
 import { Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -89,7 +90,7 @@ export function ScanCard({ hostId, tick, onScan }: { hostId: string; tick: numbe
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 pb-3">
-        <div><CardTitle className="text-base">{tx("服务器安全扫描", "Server security scan")}</CardTitle><CardDescription>{tx("一次运行全部检查：SSH、防火墙、系统加固、文件完整性、网站入侵、漏洞，以及已安装的 Lynis 与 ClamAV", "Runs every check at once: SSH, firewall, hardening, integrity, web intrusion, vulnerabilities, plus Lynis and ClamAV where installed")}</CardDescription></div>
+        <div><CardTitle className="text-base">{tx("服务器安全扫描", "Server security scan")}</CardTitle><CardDescription>{tx("一次运行全部检查：SSH、防火墙、系统加固、文件完整性与进程、网站入侵与后门、漏洞、容器，以及已安装的 Lynis、ClamAV 与 Rootkit Hunter", "Runs every check at once: SSH, firewall, hardening, integrity and processes, web intrusion and backdoors, vulnerabilities, containers, plus Lynis, ClamAV and Rootkit Hunter where installed")}</CardDescription></div>
         <Button size="sm" onClick={onScan}>{tx("开始扫描", "Scan now")}</Button>
       </CardHeader>
       <CardContent className="text-sm">
@@ -111,17 +112,19 @@ const CATEGORY: Record<string, [string, string]> = { rce: ["命令执行", "Comm
 /** Web intrusion attempts found in the host's access logs. */
 export function WebLogCard({ hostId, tick, onCheck }: { hostId: string; tick: number; onCheck: () => void }) {
   const { tx, language } = useI18n();
+  const [confirm, confirmDialog] = useConfirm();
   const report = useReport<WebLogReport>(hostId, "weblog", tick);
   const data = report.data?.report;
   return (
     <Card>
+      {confirmDialog}
       <CardHeader className="pb-3"><CardTitle className="text-base">{tx("网站入侵检测", "Web intrusion detection")}</CardTitle><CardDescription>{tx("从网站访问日志中识别注入、穿越、Webshell、扫描器等攻击尝试；可在安全事件中封禁来源", "Finds injection, traversal, webshell and scanner attempts in access logs; ban sources from Events")}</CardDescription></CardHeader>
       <CardContent className="space-y-3 text-sm">
         {report.loading && !data ? <Loader2 className="h-4 w-4 animate-spin" /> : data ? <>
           <p className="text-xs text-muted-foreground">{tx("检查时间", "Checked")} {formatTimestamp(report.data?.createdAt)} · {data.note}</p>
           <div className="flex flex-wrap gap-1.5 text-xs"><Badge variant="outline">{tx("日志 {n} 个", "{n} logs", { n: data.logs.length })}</Badge><Badge variant={data.requests ? "warning" : "outline"}>{tx("可疑请求 {n}", "{n} suspicious requests", { n: data.requests })}</Badge><Badge variant="outline">{tx("来源 {n} 个", "{n} sources", { n: data.attackers.length })}</Badge></div>
           {!data.logs.length ? <p className="text-xs text-muted-foreground">{tx("主机上没有找到 nginx / Apache 访问日志。", "No nginx or Apache access logs on this host.")}</p> : data.attackers.length ? (
-            <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><tbody>{data.attackers.slice(0, 50).map((item) => <tr key={item.log + item.ip} className="border-t align-top"><td className="py-1.5 pr-2 font-mono">{item.ip}</td><td className="py-1.5 pr-2">{Object.entries(item.categories).map(([key, count]) => `${(CATEGORY[key] || [key, key])[language === "en-US" ? 1 : 0]} ${count}`).join("、")}</td><td className="py-1.5 pr-2 text-muted-foreground">{Object.entries(item.statuses).map(([code, count]) => `${code} ${count}`).join(" ")}</td><td className="max-w-[16rem] truncate py-1.5 text-muted-foreground" title={item.samples.join("\n")}>{item.samples[0]}</td><td className="py-1 pl-2 text-right"><BlockButton hostId={hostId} ip={item.ip} /></td></tr>)}</tbody></table></div>
+            <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><tbody>{data.attackers.slice(0, 50).map((item) => <tr key={item.log + item.ip} className="border-t align-top"><td className="py-1.5 pr-2 font-mono">{item.ip}</td><td className="py-1.5 pr-2">{Object.entries(item.categories).map(([key, count]) => `${(CATEGORY[key] || [key, key])[language === "en-US" ? 1 : 0]} ${count}`).join("、")}</td><td className="py-1.5 pr-2 text-muted-foreground">{Object.entries(item.statuses).map(([code, count]) => `${code} ${count}`).join(" ")}</td><td className="max-w-[16rem] truncate py-1.5 text-muted-foreground" title={item.samples.join("\n")}>{item.samples[0]}</td><td className="py-1 pl-2 text-right"><BlockButton hostId={hostId} ip={item.ip} confirm={confirm} /></td></tr>)}</tbody></table></div>
           ) : <p className="text-xs text-success">{tx("最近的访问日志中没有发现攻击特征。", "No attack patterns in recent access logs.")}</p>}
         </> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
         <Button size="sm" variant="outline" onClick={onCheck}>{tx("分析访问日志", "Analyse access logs")}</Button>
@@ -131,14 +134,14 @@ export function WebLogCard({ hostId, tick, onCheck }: { hostId: string; tick: nu
 }
 
 /** Blocks a web attacker from ports 80/443 for 24 hours through the host guard. */
-function BlockButton({ hostId, ip }: { hostId: string; ip: string }) {
+function BlockButton({ hostId, ip, confirm }: { hostId: string; ip: string; confirm: (message: string, options?: { title?: string; confirmLabel?: string; destructive?: boolean }) => Promise<boolean> }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [state, setState] = useState<"" | "busy" | "done">("");
   if (state === "done") return <span className="text-muted-foreground">{tx("已封禁", "Blocked")}</span>;
   return (
     <Button size="sm" variant="outline" className="h-6 px-2 text-xs" disabled={state === "busy"} onClick={async () => {
-      if (!window.confirm(tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip }))) return;
+      if (!await confirm(tx("禁止 {ip} 访问这台主机的网站端口（80/443）24 小时？", "Block {ip} from this host's web ports (80/443) for 24 hours?", { ip }), { title: tx("封禁地址", "Block address"), confirmLabel: tx("封禁", "Block"), destructive: true })) return;
       setState("busy");
       try {
         await guardAction(hostId, { action: "block", ip, ports: "web", hours: 24, note: tx("Web 攻击（访问日志）", "Web attack (access log)") });

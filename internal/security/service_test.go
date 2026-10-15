@@ -133,7 +133,7 @@ func TestOverviewScoresHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if overview.Open != 3 || overview.Score != 64 || len(overview.Hosts) != 2 || overview.Hosts[0].HostID != "h1" || overview.Hosts[0].Score != 65 {
+	if overview.Open != 3 || overview.Score != 65 || len(overview.Hosts) != 2 || overview.Hosts[0].HostID != "h1" || overview.Hosts[0].Score != 65 {
 		t.Fatalf("overview=%+v", overview)
 	}
 	if len(overview.TopSources) != 1 || overview.TopSources[0].IP != "1.1.1.1" {
@@ -151,6 +151,24 @@ func TestBrowserName(t *testing.T) {
 	for ua, want := range cases {
 		if got := BrowserName(ua); got != want {
 			t.Fatalf("BrowserName(%q)=%q want %q", ua, got, want)
+		}
+	}
+}
+
+func TestScoreCapsEachSeverity(t *testing.T) {
+	cases := []struct {
+		counts map[string]int
+		want   int
+	}{
+		{map[string]int{}, 100},
+		{map[string]int{"critical": 1}, 70},
+		{map[string]int{"medium": 55}, 80},
+		{map[string]int{"high": 25, "medium": 45, "low": 26}, 35},
+		{map[string]int{"critical": 5, "high": 5, "medium": 5, "low": 9}, 0},
+	}
+	for _, item := range cases {
+		if got := scoreOf(item.counts); got != item.want {
+			t.Fatalf("scoreOf(%v)=%d want %d", item.counts, got, item.want)
 		}
 	}
 }

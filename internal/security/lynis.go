@@ -1,6 +1,7 @@
 package security
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -56,6 +57,24 @@ func parseLynisItem(value string) (LynisItem, bool) {
 	return item, true
 }
 
+var containerInterface = regexp.MustCompile(`^(veth|docker|br-|cni|flannel|cali|vxlan|virbr|tun|tap|kube)`)
+
+// containerPromiscuous reports NETW-3015 warnings raised only by container
+// and VM bridge interfaces, which run in promiscuous mode by design. A real
+// network card in promiscuous mode (possible sniffing) is still reported.
+func containerPromiscuous(item LynisItem) bool {
+	if item.Test != "NETW-3015" {
+		return false
+	}
+	names := strings.FieldsFunc(item.Details, func(r rune) bool { return r == ',' || r == ' ' })
+	for _, name := range names {
+		if !containerInterface.MatchString(name) {
+			return false
+		}
+	}
+	return len(names) > 0
+}
+
 func parseLynisReport(output string) (LynisReport, bool) {
 	report := LynisReport{Warnings: []LynisItem{}, Suggestions: []LynisItem{}}
 	index := strings.Index(output, "__REPORT__")
@@ -70,7 +89,7 @@ func parseLynisReport(output string) (LynisReport, bool) {
 		}
 		switch key {
 		case "warning[]":
-			if item, ok := parseLynisItem(value); ok && len(report.Warnings) < 200 {
+			if item, ok := parseLynisItem(value); ok && len(report.Warnings) < 200 && !containerPromiscuous(item) {
 				report.Warnings = append(report.Warnings, item)
 			}
 		case "suggestion[]":

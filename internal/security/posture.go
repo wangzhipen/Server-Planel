@@ -102,12 +102,10 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 			posture.Tools = &copy
 		}
 		state.mu.Unlock()
-		score := 100
 		worst := 0
 		for _, event := range byHost[host.ID] {
 			posture.Open++
 			posture.Severity[string(event.Severity)]++
-			score -= penalty(event.Severity)
 			worst = max(worst, event.Severity.rank())
 		}
 		checked := len(reports[host.ID]) > 0
@@ -132,7 +130,7 @@ func (s *Service) Postures(ctx context.Context) ([]HostPosture, error) {
 			posture.State, posture.StateReason = StateUnchecked, "尚未运行任何检测"
 		}
 		if checked || posture.Open > 0 {
-			value := max(0, score)
+			value := scoreOf(posture.Severity)
 			posture.Score = &value
 		}
 		result = append(result, posture)

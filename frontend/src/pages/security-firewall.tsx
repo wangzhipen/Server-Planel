@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
 import { errorMessage } from "@/errors";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -73,6 +74,10 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
   const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-firewall:${hostId}:${tick}` });
   const data = report.data?.report;
   const exposed = [...new Set((data?.listening || []).filter((item) => item.public && item.allowed).map((item) => `${item.port}/${item.proto}`))];
+  // Only ports the check flags as risky get a one-click close; web, DNS and
+  // the like stay out of reach of a stray click (they can still be closed
+  // by number under Host guard).
+  const risky = new Set((data?.findings || []).filter((item) => item.key.startsWith("fw.exposed.")).map((item) => item.key.slice("fw.exposed.".length)));
   const backend = data ? (BACKENDS[data.backend] || [data.backend, data.backend])[language === "en-US" ? 1 : 0] : "";
   return (
     <Card>
@@ -87,7 +92,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
             <Badge variant="outline">SSH {data.sshPort || "?"}</Badge>
             <Badge variant={exposed.length ? "secondary" : "outline"}>{tx("对外可达 {n} 个端口", "{n} reachable ports", { n: exposed.length })}</Badge>
           </div>
-          {!data.managed && exposed.length ? <GuardClosePorts hostId={hostId} ports={exposed} sshPort={data.sshPort} /> : null}
+          {!data.managed && exposed.some((item) => risky.has(item.split("/")[0])) ? <GuardClosePorts hostId={hostId} ports={exposed.filter((item) => risky.has(item.split("/")[0]))} sshPort={data.sshPort} /> : null}
           {data.findings.length ? <ul className="space-y-1 text-xs">{data.findings.map((item) => <li key={item.key} className="rounded-lg border p-2"><Badge variant={item.severity === "critical" || item.severity === "high" ? "danger" : item.severity === "medium" ? "warning" : "outline"}>{severityLabel(item.severity)}</Badge> <Badge variant="outline">{methodLabel("config")}</Badge> {item.title}<span className="block text-muted-foreground">{item.advice}</span></li>)}</ul> : <p className="text-xs text-success">{tx("没有发现高风险的对外端口。", "No risky exposed ports found.")}</p>}
           <details className="text-xs" open={data.listening.length <= 12}>
             <summary className="cursor-pointer text-primary">{tx("监听端口（{n}）", "Listening sockets ({n})", { n: data.listening.length })}</summary>
@@ -121,13 +126,14 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
 function GuardClosePorts({ hostId, ports, sshPort }: { hostId: string; ports: string[]; sshPort: number }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const [busy, setBusy] = useState("");
   const [closed, setClosed] = useState<string[]>([]);
   const candidates = ports.filter((item) => item !== `${sshPort || 22}/tcp` && !closed.includes(item));
   if (!candidates.length) return null;
   const close = async (item: string) => {
     const [port, proto] = item.split("/");
-    if (!window.confirm(tx("关闭 {p}：除本机外的所有来源都将无法访问（Docker 发布的端口不受影响）。可在「主机防护」里重新开放。", "Close {p}: every source except this host loses access (Docker-published ports are not affected). It can be reopened under Host guard.", { p: item }))) return;
+    if (!await confirm(tx("关闭 {p}：除本机外的所有来源都将无法访问（Docker 发布的端口不受影响）。可在「主机防护」里重新开放。", "Close {p}: every source except this host loses access (Docker-published ports are not affected). It can be reopened under Host guard.", { p: item }), { title: tx("关闭端口", "Close port"), confirmLabel: tx("关闭", "Close"), destructive: true })) return;
     setBusy(item);
     try {
       await guardAction(hostId, { action: "close", port: Number(port), proto, note: tx("从端口暴露检查关闭", "Closed from the exposure check") });
@@ -141,7 +147,8 @@ function GuardClosePorts({ hostId, ports, sshPort }: { hostId: string; ports: st
   };
   return (
     <div className="rounded-lg border border-dashed p-2 text-xs">
-      <p className="mb-1.5 text-muted-foreground">{tx("这台主机没有启用防火墙，可以用「主机防护」直接关闭不该对外的端口：", "No firewall here: close ports that should not be public through the host guard:")}</p>
+      {confirmDialog}
+      <p className="mb-1.5 text-muted-foreground">{tx("这台主机没有启用防火墙。以下是检查发现的高风险对外端口，可以用「主机防护」直接关闭（其他端口可在「主机防护」中按端口号关闭）：", "No firewall here. These exposed ports were flagged as risky and can be closed through the host guard (other ports can be closed by number under Host guard):")}</p>
       <div className="flex flex-wrap gap-1.5">
         {candidates.map((item) => <Button key={item} size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={Boolean(busy)} onClick={() => void close(item)}>{busy === item ? "…" : tx("关闭 {p}", "Close {p}", { p: item })}</Button>)}
       </div>

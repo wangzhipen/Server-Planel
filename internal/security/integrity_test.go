@@ -152,3 +152,72 @@ func TestIntegrityAccountChecksAndPanelFiles(t *testing.T) {
 		t.Fatal("login time")
 	}
 }
+
+func TestReverseShellFindings(t *testing.T) {
+	sample := integritySample[:len(integritySample)-len("__END__\n")] +
+		"RS\t4242\twww\t/usr/bin/bash\t[::ffff:203.0.113.9]:4444\tbash -i \n__END__\n"
+	snapshot, ok := parseIntegrity(sample)
+	if !ok {
+		t.Fatal("parse")
+	}
+	report := IntegrityReport{Snapshot: snapshot, BaselineCreated: true}
+	report.Findings = integrityFindings(report)
+	var found Event
+	for _, event := range integrityEvents("h1", report) {
+		if event.Rule == "int.revshell" {
+			found = event
+		}
+	}
+	if found.Severity != Critical || found.SourceIP != "203.0.113.9" || found.Fingerprint != "revshell|h1|203.0.113.9|/usr/bin/bash" {
+		t.Fatalf("event=%+v", found)
+	}
+	if found.Evidence["process"] != "bash" || found.Evidence["path"] != "/usr/bin/bash" || !strings.Contains(found.Detail, "4242") {
+		t.Fatalf("evidence=%v detail=%s", found.Evidence, found.Detail)
+	}
+	// Integrity snapshots resolve their own events; a reverse shell stays open.
+	if strings.HasPrefix(found.Fingerprint, "int|") {
+		t.Fatal("reverse shells must not be auto-resolved with the integrity prefix")
+	}
+	if peerHost("*:*") != "" || peerHost("10.0.0.2:22") != "10.0.0.2" {
+		t.Fatal("peerHost")
+	}
+}
+
+func TestReverseShellProbeOnlyReads(t *testing.T) {
+	path, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	command := exec.Command(path, "-n")
+	command.Stdin = strings.NewReader(revshellProbe)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("syntax: %v %s", err, output)
+	}
+	// Only TCP sockets count: SSH sessions and the agent hand commands a
+	// local socket pair, which must not look like a reverse shell.
+	if !strings.Contains(revshellProbe, "/proc/net/tcp /proc/net/tcp6") {
+		t.Fatal("the probe must require a TCP socket")
+	}
+}
+
+func TestIntegrityEventsCarrySubjects(t *testing.T) {
+	report := IntegrityReport{Findings: []VulnFinding{
+		{"int.tmpexe|/tmp/.x/kworker", High, "process", "t", "d"},
+		{"int.file|added|/etc/cron.d/evil", Medium, MethodBaseline, "t", "d"},
+		{"int.uid0|toor", Critical, MethodConfig, "t", "d"},
+	}}
+	events := integrityEvents("h1", report)
+	if events[0].Evidence["process"] != "kworker" || events[0].Evidence["path"] != "/tmp/.x/kworker" {
+		t.Fatalf("process evidence=%v", events[0].Evidence)
+	}
+	if events[1].Evidence["path"] != "/etc/cron.d/evil" || events[2].Username != "toor" {
+		t.Fatalf("events=%+v", events)
+	}
+	if _, ok := events[0].Evidence["baselineAt"]; ok {
+		t.Fatal("an empty baseline time must not be shown")
+	}
+	process := WhitelistEntry{Kind: WhitelistProcess, Value: "kworker"}
+	if !matchesWhitelist(process, events[0]) || !matchesWhitelist(WhitelistEntry{Kind: WhitelistUser, Value: "toor"}, events[2]) {
+		t.Fatal("process and account whitelist entries must match integrity events")
+	}
+}

@@ -77,7 +77,7 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
       {confirmDialog}
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><ShieldCheck className="h-4 w-4 text-primary" />{tx("主机防护", "Host guard")}</CardTitle>
-        <CardDescription>{tx("面板自己的拦截名单（不依赖 firewalld / ufw，没开防火墙也能用）、关键文件实时监控和 SSH 新地址登录提醒。规则每 2 分钟和开机时自动重新生效。", "The panel's own block list (works with or without firewalld / ufw), real-time watching of key files and alerts for SSH logins from new addresses. Rules are re-applied every 2 minutes and at boot.")}</CardDescription>
+        <CardDescription>{tx("面板自己的拦截名单（不依赖 firewalld / ufw，没开防火墙也能用）、关键文件实时监控、反弹 Shell 检测和 SSH 新地址登录提醒。规则每 2 分钟和开机时自动重新生效。", "The panel's own block list (works with or without firewalld / ufw), real-time watching of key files, reverse shell detection and alerts for SSH logins from new addresses. Rules are re-applied every 2 minutes and at boot.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {status.loading && !data ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : status.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(status.error, t)}</p> : data ? (
@@ -91,7 +91,7 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
                 {watching ? tx("关闭监控", "Stop watching") : tx("开启实时监控", "Start watching")}
               </Button>
             </div>
-            {!watching ? <p className="text-xs text-muted-foreground">{tx("开启后：passwd、shadow、sudoers、SSH 配置与登录密钥、计划任务、systemd 服务、ld.so.preload 等一被修改就产生安全事件（通过 systemd 路径监听，几乎不占资源）；同时每 2 分钟检查一次 SSH 登录，从没见过的地址登录成功会告警（第一次只学习已有地址）。", "When on: changes to passwd, shadow, sudoers, SSH config and keys, cron, systemd units, ld.so.preload and similar raise an event at once (a systemd path unit, nearly free); SSH logins are checked every 2 minutes and a login from a never-seen address raises an alert (the first run only learns existing addresses).")}</p> : null}
+            {!watching ? <p className="text-xs text-muted-foreground">{tx("开启后：passwd、shadow、sudoers、SSH 配置与登录密钥、计划任务、systemd 服务、ld.so.preload 等一被修改就产生安全事件（通过 systemd 路径监听，几乎不占资源）；每 2 分钟检查一次反弹 Shell（输入输出接在网络连接上的 shell 进程）和 SSH 登录，从没见过的地址登录成功会告警（第一次只学习已有地址）。", "When on: changes to passwd, shadow, sudoers, SSH config and keys, cron, systemd units, ld.so.preload and similar raise an event at once (a systemd path unit, nearly free); every 2 minutes the host is checked for reverse shells (shells wired to a network connection) and SSH logins, and a login from a never-seen address raises an alert (the first run only learns existing addresses).")}</p> : null}
 
             <div className="space-y-2">
               <p className="text-sm font-medium">{tx("封禁的地址", "Blocked addresses")}</p>
@@ -109,12 +109,12 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
                 </div>
               ) : <p className="text-xs text-muted-foreground">{tx("没有封禁的地址。Web 攻击事件和 SSH 新地址登录事件里也可以一键封禁。", "Nothing blocked. Web attack and new-address login events also offer a one-click block.")}</p>}
               <div className="flex flex-wrap gap-2">
-                <input value={ip} onChange={(event) => setIp(event.target.value)} placeholder={tx("IP 或网段，如 203.0.113.7", "IP or range, e.g. 203.0.113.7")} className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 font-mono text-sm" aria-label={tx("要封禁的地址", "Address to block")} />
-                <select value={ports} onChange={(event) => setPorts(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={tx("范围", "Scope")}>
+                <input value={ip} onChange={(event) => setIp(event.target.value)} placeholder={tx("IP 或网段，如 203.0.113.7", "IP or range, e.g. 203.0.113.7")} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("要封禁的地址", "Address to block")} />
+                <select value={ports} onChange={(event) => setPorts(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("范围", "Scope")}>
                   <option value="all">{tx("全部端口", "All ports")}</option>
                   <option value="web">{tx("仅网站 80/443", "Web 80/443 only")}</option>
                 </select>
-                <select value={hours} onChange={(event) => setHours(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={tx("时长", "Duration")}>
+                <select value={hours} onChange={(event) => setHours(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("时长", "Duration")}>
                   <option value="1">{tx("1 小时", "1 hour")}</option>
                   <option value="24">{tx("24 小时", "24 hours")}</option>
                   <option value="168">{tx("7 天", "7 days")}</option>
@@ -138,8 +138,8 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
                 </div>
               ) : <p className="text-xs text-muted-foreground">{tx("没有被面板关闭的端口。没开防火墙的主机也可以在这里关闭不该对外的端口（如 Redis、Memcached、MySQL）。", "No ports closed by the panel. Hosts without a firewall can close ports that should not be public here (Redis, Memcached, MySQL …).")}</p>}
               <div className="flex flex-wrap gap-2">
-                <input value={port} onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))} placeholder={tx("端口", "Port")} inputMode="numeric" className="h-9 w-28 rounded-md border bg-background px-3 font-mono text-sm" aria-label={tx("端口", "Port")} />
-                <select value={proto} onChange={(event) => setProto(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={tx("协议", "Protocol")}>
+                <input value={port} onChange={(event) => setPort(event.target.value.replace(/\D/g, "").slice(0, 5))} placeholder={tx("端口", "Port")} inputMode="numeric" className="h-9 w-28 rounded-lg border bg-background px-3 font-mono text-sm" aria-label={tx("端口", "Port")} />
+                <select value={proto} onChange={(event) => setProto(event.target.value)} className="h-9 rounded-lg border bg-background px-2 text-sm" aria-label={tx("协议", "Protocol")}>
                   <option value="tcp">TCP</option>
                   <option value="udp">UDP</option>
                 </select>

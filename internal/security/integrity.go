@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -44,7 +46,26 @@ for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -lf "$f" 2>/dev/null | awk -v u="$u" '{c=""; for (i=3;i<=NF;i++) c=c (i>3?" ":"") $i; print "AK\t" u "\t" $2 "\t" substr(c,1,120)}'
 done
 ps -eo pid=,comm= 2>/dev/null | awk 'tolower($2) ~ /^(xmrig|kdevtmpfsi|kinsing|minerd|cpuminer|ccminer|nbminer|t-rex|lolminer|phoenixminer|xmr-stak|sysupdate|networkservice)$/ {print "M\t"$1"\t"$2}'
-echo __END__
+` + revshellProbe + `echo __END__
+`
+
+// revshellProbe lists shells whose standard input and output are both a TCP
+// connection: how a reverse shell looks (bash -i >& /dev/tcp/..., nc -e
+// /bin/sh). Interactive logins use a terminal, and commands run over SSH or
+// by the agent get a local socket pair or pipes, which are not in
+// /proc/net/tcp. Lines: RS pid user exe peer command.
+const revshellProbe = `for p in /proc/[0-9]*; do
+  e=$(readlink "$p/exe" 2>/dev/null) || continue
+  case ${e##*/} in bash|sh|dash|zsh|ksh|ash|mksh|tcsh|csh|busybox) ;; *) continue;; esac
+  i=$(readlink "$p/fd/0" 2>/dev/null); o=$(readlink "$p/fd/1" 2>/dev/null)
+  case "$i" in socket:*) ;; *) continue;; esac
+  case "$o" in socket:*) ;; *) continue;; esac
+  n=${i#socket:[}; n=${n%]}
+  awk -v i="$n" '$10==i {f=1} END {exit !f}' /proc/net/tcp /proc/net/tcp6 2>/dev/null || continue
+  pid=${p#/proc/}
+  r=$(ss -tnp 2>/dev/null | grep "pid=$pid," | awk '{print $5}' | head -n 1)
+  printf 'RS\t%s\t%s\t%s\t%s\t%s\n' "$pid" "$(stat -c %U "$p" 2>/dev/null)" "$e" "$r" "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-200)"
+done
 `
 
 type ScheduledTask struct {
@@ -57,7 +78,8 @@ type SuspiciousProcess struct {
 	User    string `json:"user,omitempty"`
 	Exe     string `json:"exe"`
 	Command string `json:"command,omitempty"`
-	Reason  string `json:"reason"` // deleted | temp | miner
+	Reason  string `json:"reason"`         // deleted | temp | miner | revshell
+	Peer    string `json:"peer,omitempty"` // revshell: the remote end, host:port
 }
 
 // IntegritySnapshot is one collection from a host.
@@ -127,6 +149,8 @@ func parseIntegrity(output string) (IntegritySnapshot, bool) {
 				process.Reason = "deleted"
 			}
 			snapshot.Processes = append(snapshot.Processes, process)
+		case fields[0] == "RS" && len(fields) >= 5:
+			snapshot.Processes = append(snapshot.Processes, parseRevshell(fields))
 		case fields[0] == "M" && len(fields) >= 3:
 			snapshot.Processes = append(snapshot.Processes, SuspiciousProcess{PID: fields[1], Exe: fields[2], Reason: "miner"})
 		case fields[0] == "U0" && len(fields) >= 2:
@@ -287,6 +311,11 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 		case "temp":
 			findings = append(findings, VulnFinding{"int.tmpexe|" + process.Exe, High, "process", "进程从临时目录运行：" + process.Exe,
 				fmt.Sprintf("PID %s（用户 %s）运行的程序位于临时目录，恶意程序常这样落地。命令行：%s", process.PID, process.User, clip(process.Command, 200))})
+		case "revshell":
+			// The key carries the peer; integrityEvents turns it into the
+			// event's source address.
+			findings = append(findings, VulnFinding{"int.revshell|" + peerHost(process.Peer) + "|" + process.Exe, Critical, "process", "疑似反弹 Shell：" + path.Base(process.Exe) + " → " + firstNonEmpty(process.Peer, "未知地址"),
+				revshellDetail(process)})
 		case "deleted":
 			findings = append(findings, VulnFinding{"int.deleted|" + strings.TrimSuffix(process.Exe, " (deleted)"), Low, "process", "进程运行的程序已被替换或删除：" + strings.TrimSuffix(process.Exe, " (deleted)"),
 				fmt.Sprintf("PID %s。常见原因是软件更新后服务未重启；如果不是更新造成的，请排查。", process.PID)})
@@ -358,9 +387,32 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 func integrityEvents(hostID string, report IntegrityReport) []Event {
 	events := []Event{}
 	for _, finding := range report.Findings {
-		events = append(events, Event{Category: CategoryIntrusion, Rule: strings.SplitN(finding.Key, "|", 2)[0], Severity: finding.Severity, HostID: hostID,
+		event := Event{Category: CategoryIntrusion, Rule: strings.SplitN(finding.Key, "|", 2)[0], Severity: finding.Severity, HostID: hostID,
 			Fingerprint: "int|" + hostID + "|" + finding.Key, Title: finding.Title, Detail: finding.Detail + " " + integrityNote,
-			Evidence: map[string]string{"method": finding.Method, "baselineAt": report.BaselineAt}})
+			Evidence: map[string]string{"method": finding.Method}}
+		if report.BaselineAt != "" {
+			event.Evidence["baselineAt"] = report.BaselineAt
+		}
+		// The subject of the finding, so path, process and account whitelist
+		// entries can match it.
+		parts := strings.Split(finding.Key, "|")
+		subject := parts[len(parts)-1]
+		switch event.Rule {
+		case "int.revshell":
+			// A reverse shell stays open until someone handles it, even after
+			// the process is gone, so it is kept out of the int| prefix that
+			// the next snapshot resolves.
+			event.Fingerprint = "revshell|" + hostID + "|" + parts[1] + "|" + subject
+			event.SourceIP = parts[1]
+			event.Evidence["path"], event.Evidence["process"] = subject, path.Base(subject)
+		case "int.miner", "int.tmpexe", "int.deleted":
+			event.Evidence["path"], event.Evidence["process"] = subject, path.Base(subject)
+		case "int.pkg", "int.file":
+			event.Evidence["path"] = subject
+		case "int.uid0", "int.emptypw":
+			event.Username = subject
+		}
+		events = append(events, event)
 	}
 	return events
 }
@@ -431,4 +483,31 @@ func integritySummary(report IntegrityReport) string {
 		return fmt.Sprintf("已建立基线（%d 个文件、%d 个自启服务、%d 条计划任务）· 风险 %d 项", len(report.Snapshot.Files), len(report.Snapshot.Services), len(report.Snapshot.Cron), len(report.Findings))
 	}
 	return fmt.Sprintf("与基线相比变化 %d 项 · 软件包更新 %d 个 · 风险 %d 项", len(report.Changes), len(report.PackageUpdated), len(report.Findings))
+}
+
+func parseRevshell(fields []string) SuspiciousProcess {
+	process := SuspiciousProcess{PID: fields[1], User: fields[2], Exe: fields[3], Peer: strings.TrimSpace(fields[4]), Reason: "revshell"}
+	if len(fields) > 5 {
+		process.Command = strings.TrimSpace(fields[5])
+	}
+	return process
+}
+
+// peerHost is the address part of an ss peer column ("1.2.3.4:4444",
+// "[::ffff:1.2.3.4]:4444"), or "" when it is not an address.
+func peerHost(peer string) string {
+	host, _, err := net.SplitHostPort(peer)
+	if err != nil {
+		return ""
+	}
+	host = strings.TrimPrefix(host, "::ffff:")
+	if net.ParseIP(host) == nil {
+		return ""
+	}
+	return host
+}
+
+func revshellDetail(process SuspiciousProcess) string {
+	return fmt.Sprintf("进程 %s（PID %s，用户 %s）的输入和输出直接接在一条 TCP 连接上（对端 %s），这是反弹 Shell 的典型特征：对端可以远程执行任意命令。请立即结束该进程（kill -9 %s），封禁对端地址，并排查入侵入口（网站漏洞、弱口令、被入侵的程序）。命令行：%s",
+		process.Exe, process.PID, firstNonEmpty(process.User, "?"), firstNonEmpty(process.Peer, "未知"), process.PID, firstNonEmpty(clip(process.Command, 200), "—"))
 }

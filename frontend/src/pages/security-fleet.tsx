@@ -26,7 +26,7 @@ export interface HostPosture {
   severity: Record<string, number>;
   lastChecks: Record<string, string>;
   lastJob?: { tool: string; status: string; startedAt: string; error?: string };
-  tools?: { lynis: boolean; clamav: boolean; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; error?: string; checkedAt?: string };
+  tools?: { lynis: boolean; clamav: boolean; fail2ban: boolean; fail2banActive: boolean; fail2banPanel: boolean; rkhunter?: boolean; error?: string; checkedAt?: string };
   stateReason?: string;
 }
 
@@ -46,10 +46,10 @@ export function useStateLabels() {
 
 // Action groups shown in the batch menu; labels come from the server.
 const ACTION_GROUPS: Array<{ zh: string; en: string; actions: string[]; risky?: string[] }> = [
-  { zh: "检测", en: "Checks", actions: ["fullscan", "tools", "ssh", "firewall", "hardening", "vuln", "integrity", "weblog", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
+  { zh: "检测", en: "Checks", actions: ["fullscan", "tools", "ssh", "firewall", "hardening", "vuln", "integrity", "weblog", "webshell", "rkhunter", "container", "lynis", "clamav-quick", "clamav-full", "fail2ban-refresh"] },
   { zh: "修复", en: "Remediation", actions: ["patch", "integrity-accept", "hardening-rollback"], risky: ["patch", "integrity-accept", "hardening-rollback"] },
   { zh: "防护策略", en: "Protection", actions: ["fail2ban-setup", "start-fail2ban", "restart-fail2ban", "stop-fail2ban", "fw-rollback"], risky: ["stop-fail2ban", "fw-rollback"] },
-  { zh: "组件", en: "Components", actions: ["precheck", "install-lynis", "install-clamav", "install-fail2ban", "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "repair-lynis", "repair-clamav", "repair-fail2ban", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"], risky: ["uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban"] },
+  { zh: "组件", en: "Components", actions: ["precheck", "install-lynis", "install-clamav", "install-fail2ban", "install-rkhunter", "upgrade-lynis", "upgrade-clamav", "upgrade-fail2ban", "upgrade-rkhunter", "repair-lynis", "repair-clamav", "repair-fail2ban", "repair-rkhunter", "uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban", "uninstall-rkhunter"], risky: ["uninstall-lynis", "uninstall-clamav", "uninstall-fail2ban", "uninstall-rkhunter"] },
 ];
 
 export function useActionCatalog() {
@@ -61,7 +61,7 @@ export function impactOf(action: string, tx: (zh: string, en: string) => string)
   if (action.startsWith("uninstall-")) return tx("卸载该组件；对应的检测与防护会停止。卸载 fail2ban 会同时移除面板写入的规则，已封禁的 IP 会被解封。", "Removes the component and stops its checks or protection. Removing fail2ban also removes the panel's rules and lifts current bans.");
   if (action === "fail2ban-setup") return tx("写入 /etc/fail2ban/jail.d/server-panel.local 并重载 fail2ban。白名单 IP 与面板连接地址不会被封；若 fail2ban 拒绝新配置会自动恢复旧配置。", "Writes the panel's jail file and reloads fail2ban. Whitelisted addresses and the panel's own address are never banned; a rejected configuration is rolled back automatically.");
   if (action === "patch") return tx("通过包管理器只安装发行版标记为安全更新的软件包（dnf/yum --security；apt 仅 -security 仓库），完成后自动复测。会替换软件包，相关服务可能被重启；内核更新需重启主机后生效，面板不会自动重启。如需回退，RPM 系统可在主机上执行 dnf history undo。", "Installs only the packages the distribution marks as security updates (dnf/yum --security; apt -security pockets only), then re-tests. Packages are replaced and related services may restart; kernel updates need a host reboot, which the panel does not do. On RPM systems, dnf history undo can revert it.");
-  if (action === "fullscan") return tx("依次运行全部检查（只读）：SSH、防火墙、系统加固、文件完整性、网站访问日志、漏洞，以及已安装的 Lynis 与 ClamAV 快速扫描。需要几分钟到几十分钟，扫描期间会占用一定 CPU 与磁盘 IO。", "Runs every read-only check in turn: SSH, firewall, hardening, integrity, web logs, vulnerabilities, plus Lynis and a ClamAV quick scan where installed. Takes minutes and uses some CPU and disk IO.");
+  if (action === "fullscan") return tx("依次运行全部检查（只读）：SSH、防火墙、系统加固、文件完整性与进程（含反弹 Shell）、网站访问日志、漏洞、网站后门（Webshell）、容器安全，以及已安装的 Lynis、ClamAV 快速扫描和 Rootkit 检查。需要几分钟到几十分钟，扫描期间会占用一定 CPU 与磁盘 IO。", "Runs every read-only check in turn: SSH, firewall, hardening, integrity and processes (including reverse shells), web logs, vulnerabilities, webshells and containers, plus Lynis, a ClamAV quick scan and the rootkit check where installed. Takes minutes and uses some CPU and disk IO.");
   if (action === "webshell") return tx("只读：扫描网站目录中的脚本文件内容，大站点可能需要几分钟。", "Read-only: reads script files in the website directories; large sites take a few minutes.");
   if (action === "rkhunter") return tx("只读：运行 Rootkit Hunter 检查，约 1–3 分钟，低优先级。首次运行会记录当前文件属性作为基准。", "Read-only: runs Rootkit Hunter, 1–3 minutes at low priority. The first run records the current file properties.");
   if (action === "container") return tx("只读：读取正在运行的容器配置；装有 Trivy 时扫描镜像漏洞（会下载漏洞库）。", "Read-only: reads running containers' settings; with Trivy installed, scans images (downloads its vulnerability database).");
@@ -225,7 +225,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
                       <td className="px-3 py-2"><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</td>
                       <td className="px-3 py-2">{item.open ? <span className="text-destructive">{item.open}</span> : 0}</td>
-                      <td className="px-3 py-2 text-xs">{item.tools ? <span className="flex flex-wrap gap-1">{(["lynis", "clamav", "fail2ban"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</td>
+                      <td className="px-3 py-2 text-xs">{item.tools ? <span className="flex flex-wrap gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</td>
                       <td className="px-3 py-2 text-xs text-muted-foreground">{last ? formatTimestamp(last) : tx("从未", "Never")}</td>
                     </tr>
                   );
@@ -265,15 +265,16 @@ export function ComponentsPanel({ postures }: { postures: HostPosture[] }) {
         <CardContent>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">{tx("主机", "Host")}</th><th>Lynis</th><th>ClamAV</th><th>fail2ban</th><th>{tx("检测时间", "Checked")}</th></tr></thead>
+              <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-2">{tx("主机", "Host")}</th><th>Lynis</th><th>ClamAV</th><th>fail2ban</th><th>Rootkit Hunter</th><th>{tx("检测时间", "Checked")}</th></tr></thead>
               <tbody className="divide-y">
                 {postures.map((item) => (
                   <tr key={item.hostId}>
                     <td className="py-2 font-medium">{item.name || item.hostId}</td>
-                    {item.tools?.error ? <td colSpan={3} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</td> : !item.tools ? <td colSpan={3} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</td> : <>
+                    {item.tools?.error ? <td colSpan={4} className="text-xs text-destructive">{tx("无法连接：{e}", "Unreachable: {e}", { e: item.tools.error })}</td> : !item.tools ? <td colSpan={4} className="text-xs text-muted-foreground">{tx("未检测", "Unknown")}</td> : <>
                       <td>{item.tools.lynis ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
                       <td>{item.tools.clamav ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
                       <td>{!item.tools.fail2ban ? <Badge variant="outline">{tx("未安装", "Missing")}</Badge> : item.tools.fail2banActive ? <Badge variant="success">{item.tools.fail2banPanel ? tx("运行中 · 已应用策略", "Running · policy applied") : tx("运行中 · 未应用策略", "Running · no policy")}</Badge> : <Badge variant="warning">{tx("已安装 · 未运行", "Installed · stopped")}</Badge>}</td>
+                      <td>{item.tools.rkhunter ? <Badge variant="success">{tx("已安装", "Installed")}</Badge> : <Badge variant="outline">{tx("未安装", "Missing")}</Badge>}</td>
                     </>}
                     <td className="text-xs text-muted-foreground">{item.tools?.checkedAt ? formatTimestamp(item.tools.checkedAt) : "—"}</td>
                   </tr>

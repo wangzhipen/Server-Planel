@@ -125,7 +125,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     <div className="space-y-4">
       {confirmDialog}
       <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">{data?.error ? <span className="text-destructive">{tx("无法连接主机：{e}", "Cannot reach the host: {e}", { e: data.error })}</span> : tx("面板自带的只读检查（SSH、防火墙与端口、漏洞与更新、文件完整性与进程）加上可选安装的开源组件 Lynis、ClamAV、fail2ban。每项结果都标明检测方式与采集时间。", "The panel's own read-only checks (SSH, firewall and ports, vulnerabilities, file integrity and processes) plus the optional open-source components Lynis, ClamAV and fail2ban. Every result states how and when it was collected.")}</p>
+        <p className="text-sm text-muted-foreground">{data?.error ? <span className="text-destructive">{tx("无法连接主机：{e}", "Cannot reach the host: {e}", { e: data.error })}</span> : tx("面板自带的检查（SSH、防火墙与端口、漏洞与更新、文件完整性与进程、网站入侵与后门、容器）和主机防护，加上可选安装的开源组件 Lynis、ClamAV、fail2ban、Rootkit Hunter。每项结果都标明检测方式与采集时间。", "The panel's own checks (SSH, firewall and ports, vulnerabilities, file integrity and processes, web intrusion and backdoors, containers) and the host guard, plus the optional open-source components Lynis, ClamAV, fail2ban and Rootkit Hunter. Every result states how and when it was collected.")}</p>
         <Button variant="outline" size="sm" onClick={refresh}>{tools.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{tx("刷新", "Refresh")}</Button>
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
@@ -158,7 +158,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
             <div className="divide-y text-sm">
               {jobs.data.map((job) => (
                 <div key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-                  <span className="w-28 font-medium">{job.tool.startsWith("install-") ? tx("安装 {name}", "Install {name}", { name: job.tool.slice(8) }) : job.tool === "lynis" ? tx("加固检查", "Hardening") : job.tool === "vuln" ? tx("漏洞检查", "Vulnerabilities") : job.tool === "patch" ? tx("安全更新", "Security updates") : job.tool === "webshell" ? tx("Webshell 扫描", "Webshell scan") : job.tool === "rkhunter" ? tx("Rootkit 检查", "Rootkit check") : job.tool === "container" ? tx("容器安全", "Containers") : job.tool === "agent-upgrade" ? tx("Agent 升级", "Agent upgrade") : job.tool !== "clamav" ? job.tool : job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan")}</span>
+                  <span className="w-28 font-medium">{jobLabel(job, tx)}</span>
                   <Badge variant={job.status === "done" ? "success" : job.status === "failed" ? "danger" : "secondary"}>{job.status === "running" ? <><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</> : job.status === "done" ? tx("完成", "Done") : tx("失败", "Failed")}</Badge>
                   <span className="text-xs text-muted-foreground">{job.startedBy === "auto" ? tx("自动", "Automatic") : job.startedBy} · {formatTimestamp(job.startedAt)}</span>
                   <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={job.error}>{job.error || (job.summary && !job.tool.startsWith("install-") ? job.tool === "lynis" ? tx("加固指数 {i}，警告 {w}，建议 {s}", "Index {i}, {w} warnings, {s} suggestions", { i: job.summary.hardeningIndex ?? "-", w: job.summary.warnings ?? 0, s: job.summary.suggestions ?? 0 }) : job.tool === "vuln" ? tx("安全公告 {a} · 可用更新 {u}", "{a} advisories · {u} updates", { a: job.summary.advisories ?? 0, u: job.summary.updates ?? 0 }) : job.tool === "clamav" ? tx("发现 {n} 个威胁", "{n} threats found", { n: job.summary.detections ?? 0 }) : job.tool === "webshell" ? tx("{f} 个脚本 · 可疑 {n} 个", "{f} scripts · {n} suspicious", { f: job.summary.files ?? 0, n: job.summary.findings ?? 0 }) : job.tool === "rkhunter" ? tx("告警 {n} 条", "{n} warnings", { n: job.summary.warnings ?? 0 }) : job.tool === "container" ? tx("问题 {n} 个", "{n} problems", { n: job.summary.findings ?? 0 }) : "" : "")}</span>
@@ -170,6 +170,17 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </Card>
     </div>
   );
+}
+
+const TOOL_NAMES: Record<string, string> = { lynis: "Lynis", clamav: "ClamAV", fail2ban: "fail2ban", rkhunter: "Rootkit Hunter" };
+
+function jobLabel(job: Job, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  if (job.tool.startsWith("install-")) {
+    const name = TOOL_NAMES[job.tool.slice(8)] || job.tool.slice(8);
+    return job.scope === "upgrade" ? tx("升级 {name}", "Upgrade {name}", { name }) : job.scope === "repair" ? tx("修复 {name}", "Repair {name}", { name }) : job.scope === "uninstall" ? tx("卸载 {name}", "Remove {name}", { name }) : tx("安装 {name}", "Install {name}", { name });
+  }
+  if (job.tool === "clamav") return job.scope === "full" ? tx("全盘查杀", "Full scan") : tx("快速查杀", "Quick scan");
+  return ({ lynis: tx("加固检查", "Hardening"), vuln: tx("漏洞检查", "Vulnerabilities"), patch: tx("安全更新", "Security updates"), webshell: tx("Webshell 扫描", "Webshell scan"), rkhunter: tx("Rootkit 检查", "Rootkit check"), container: tx("容器安全", "Containers"), "agent-upgrade": tx("Agent 升级", "Agent upgrade") } as Record<string, string>)[job.tool] || job.tool;
 }
 
 function ToolHeader({ title, description, installed, version, onInstall, installing }: { title: string; description: string; installed?: boolean; version?: string; onInstall: () => void; installing: boolean }) {
@@ -362,7 +373,7 @@ export function SecuritySettingsPanel() {
     <Card>
       <CardHeader><CardTitle className="text-base">{tx("自动防护", "Automatic protection")}</CardTitle><CardDescription>{tx("面板按计划在已安装工具的主机上自动检查。", "The panel checks hosts that have the tools on a schedule.")}</CardDescription></CardHeader>
       <CardContent className="divide-y">
-        <label className={row}><span><span className="block text-sm font-medium">{tx("每日自动检查与查杀", "Daily check and scan")}</span><span className="text-xs text-muted-foreground">{tx("每天在设定时间对所有启用的主机运行一次：SSH、防火墙与端口、漏洞与安全更新、文件完整性与进程检查（只读），以及已安装的 Lynis 与 ClamAV。", "Once a day at the set hour, on every enabled host: SSH, firewall and ports, vulnerabilities, file integrity and processes (read-only), plus Lynis and ClamAV where installed.")}</span></span><input type="checkbox" checked={form.autoScan} onChange={(event) => setForm({ ...form, autoScan: event.target.checked })} /></label>
+        <label className={row}><span><span className="block text-sm font-medium">{tx("每日自动检查与查杀", "Daily check and scan")}</span><span className="text-xs text-muted-foreground">{tx("每天在设定时间对所有启用的主机运行一次（只读）：SSH、防火墙与端口、漏洞与安全更新、文件完整性与进程、网站后门（Webshell）、容器安全，以及已安装的 Lynis、ClamAV 与 Rootkit Hunter。", "Once a day at the set hour, on every enabled host (read-only): SSH, firewall and ports, vulnerabilities, file integrity and processes, webshells and containers, plus Lynis, ClamAV and Rootkit Hunter where installed.")}</span></span><input type="checkbox" checked={form.autoScan} onChange={(event) => setForm({ ...form, autoScan: event.target.checked })} /></label>
         <label className={row}><span className="text-sm">{tx("运行时间（服务器时间，整点）", "Hour (server time)")}</span><select className={input} value={form.scanHour} onChange={(event) => setForm({ ...form, scanHour: Number(event.target.value) })}>{Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour}>{`${hour}:00`}</option>)}</select></label>
         <label className={row}><span className="text-sm">{tx("每日查杀范围", "Daily scan scope")}</span><select className={input} value={form.clamavScope} onChange={(event) => setForm({ ...form, clamavScope: event.target.value })}><option value="quick">{tx("快速", "Quick")}</option><option value="full">{tx("全盘", "Full")}</option></select></label>
         <label className={row}><span><span className="block text-sm font-medium">{tx("监控封禁情况", "Watch bans")}</span><span className="text-xs text-muted-foreground">{tx("每 5 分钟读取 fail2ban，被封禁的 IP 记为安全事件", "Reads fail2ban every 5 minutes and records banned IPs")}</span></span><input type="checkbox" checked={form.watchBans} onChange={(event) => setForm({ ...form, watchBans: event.target.checked })} /></label>

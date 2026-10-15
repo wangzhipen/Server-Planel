@@ -535,6 +535,12 @@ func jobSummaryText(job Job) string {
 		return fmt.Sprintf("发现 %d 个恶意文件", summary["detections"])
 	case job.Tool == "vuln":
 		return fmt.Sprintf("安全公告 %d 条 · 安全更新 %d 个 · 可用更新 %d 个 · 其他风险 %d 项", summary["advisories"], summary["securityUpdates"], summary["updates"], summary["findings"])
+	case job.Tool == "webshell":
+		return fmt.Sprintf("脚本 %d 个 · 可疑文件 %d 个", summary["files"], summary["findings"])
+	case job.Tool == "rkhunter":
+		return fmt.Sprintf("告警 %d 条", summary["warnings"])
+	case job.Tool == "container":
+		return fmt.Sprintf("问题 %d 个", summary["findings"])
 	case job.Tool == "patch":
 		return "完成"
 	case job.Tool == agentUpgradeTool:

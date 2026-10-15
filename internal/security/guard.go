@@ -337,8 +337,39 @@ func (s *Service) PollGuard(ctx context.Context, hostID string, logins bool) err
 		}
 	}
 	s.updateGuardHost(ctx, hostID, func(stored *GuardHost) { stored.Offset = offset + consumed })
-	if logins && host.Logins {
+	if !logins {
+		return nil
+	}
+	if err := s.checkRevshells(ctx, hostID); err != nil {
+		log.Printf("security: reverse shell check %s: %v", hostID, err)
+	}
+	if host.Logins {
 		return s.checkLogins(ctx, hostID, host)
+	}
+	return nil
+}
+
+// checkRevshells looks for reverse shells every couple of minutes on watched
+// hosts; they are often short-lived, so the daily integrity check alone would
+// miss most of them. Events stay open until handled.
+func (s *Service) checkRevshells(ctx context.Context, hostID string) error {
+	output, _, err := s.run(ctx, hostID, asRoot(revshellProbe+"echo __END__\n"), time.Minute)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(output, "__END__") {
+		return fmt.Errorf("unexpected output: %s", clip(output, 200))
+	}
+	snapshot := IntegritySnapshot{}
+	for _, line := range strings.Split(output, "\n") {
+		if fields := strings.Split(strings.TrimRight(line, "\r"), "\t"); fields[0] == "RS" && len(fields) >= 5 {
+			snapshot.Processes = append(snapshot.Processes, parseRevshell(fields))
+		}
+	}
+	for _, event := range integrityEvents(hostID, IntegrityReport{Snapshot: snapshot, Findings: integrityFindings(IntegrityReport{Snapshot: snapshot, BaselineCreated: true})}) {
+		if _, _, err := s.Record(ctx, event); err != nil {
+			log.Printf("security: record %s: %v", event.Rule, err)
+		}
 	}
 	return nil
 }

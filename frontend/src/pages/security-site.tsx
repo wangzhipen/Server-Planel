@@ -4,6 +4,7 @@ import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -209,10 +210,11 @@ export function TamperOverviewCard({ hostId, tick }: { hostId: string; tick: num
   const sites = (status.data?.sites || []) as TamperSite[];
   const modeLabel = (mode: string) => ({ watch: tx("监测", "Watch"), restore: tx("自动还原", "Auto-restore"), lock: tx("锁定", "Lock") } as Record<string, string>)[mode] || mode;
   return (
-    <div className="rounded-xl border bg-card p-4 text-sm">
-      <p className="font-medium">{tx("网页防篡改", "Web tamper protection")}</p>
-      <p className="mb-2 text-xs text-muted-foreground">{tx("在「网站」页面为每个站点开启；主机端每分钟检查一次。", "Turn it on per site on the Websites page; the host checks every minute.")}</p>
+    <Card>
+      <CardHeader className="pb-3"><CardTitle className="text-base">{tx("网页防篡改", "Web tamper protection")}</CardTitle><CardDescription>{tx("在「网站」页面为每个站点开启；主机端每分钟检查一次。", "Turn it on per site on the Websites page; the host checks every minute.")}</CardDescription></CardHeader>
+      <CardContent className="text-sm">
       {status.loading && !status.data ? <Loader2 className="h-4 w-4 animate-spin" /> : sites.length ? <div className="divide-y">{sites.map((site) => <div key={site.slug} className="flex flex-wrap items-center gap-2 py-1.5 text-xs"><Badge variant={site.status === "active" ? "success" : "danger"}>{modeLabel(site.mode)}</Badge><span className="font-medium">{site.domain}</span><span className="font-mono text-muted-foreground">{site.root}</span><span className="ml-auto text-muted-foreground">{tx("{n} 个文件", "{n} files", { n: site.files })} · {site.lastCheck ? formatTimestamp(site.lastCheck) : "—"}</span>{site.message ? <span className="w-full text-destructive">{site.message}</span> : null}</div>)}</div> : <p className="text-xs text-muted-foreground">{tx("这台主机还没有受保护的网站。", "No protected sites on this host.")}</p>}
-    </div>
+      </CardContent>
+    </Card>
   );
 }

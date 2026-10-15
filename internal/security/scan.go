@@ -103,9 +103,21 @@ func (s *Service) FullScan(ctx context.Context, hostID, by string) (ScanReport, 
 		}
 		return waitScan("clamav", "quick", 2*time.Hour)
 	})
+	step("网站后门（Webshell）", func() (string, error) { return waitScan("webshell", "", time.Hour) })
+	step("Rootkit 检查", func() (string, error) {
+		if !tools.Rkhunter {
+			return "skip:未安装 Rootkit Hunter", nil
+		}
+		return waitScan("rkhunter", "", time.Hour)
+	})
+	step("容器安全", func() (string, error) {
+		if !tools.Docker {
+			return "skip:没有运行 Docker", nil
+		}
+		return waitScan("container", "", time.Hour)
+	})
 	events, err := s.Store.OpenEvents(ctx)
 	if err == nil {
-		score := 100
 		for _, event := range events {
 			if event.HostID != hostID {
 				continue
@@ -113,9 +125,8 @@ func (s *Service) FullScan(ctx context.Context, hostID, by string) (ScanReport, 
 			report.Open++
 			report.Severity[string(event.Severity)]++
 			report.Categories[event.Category]++
-			score -= penalty(event.Severity)
 		}
-		report.Score = max(score, 0)
+		report.Score = scoreOf(report.Severity)
 	}
 	report.FinishedAt = s.now().Format(time.RFC3339)
 	_ = s.Store.SaveReport(ctx, hostID, "scan", report, s.now())

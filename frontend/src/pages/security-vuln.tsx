@@ -29,6 +29,7 @@ export function useMethodLabel() {
   return (method: string) => ({
     advisory: tx("安全公告匹配", "Advisory match"), repo: tx("安全仓库匹配", "Security repository"), version: tx("版本匹配", "Version match"),
     config: tx("配置检查", "Configuration check"), signature: tx("特征码匹配", "Signature match"), log: tx("日志分析", "Log analysis"),
+    process: tx("进程检查", "Process check"), baseline: tx("基线比对", "Baseline comparison"), package: tx("软件包校验", "Package verification"), watch: tx("实时监控", "Real-time watch"),
   } as Record<string, string>)[method] || method;
 }
 
