@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, CalendarClock, FileText, Gauge, ListChecks, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpen, Bot, CalendarClock, Sparkles, FileText, Gauge, ListChecks, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { providerID, providerModel, v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -63,7 +63,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 
 const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
 
-function AutomationTab({ providers }: { providers: Array<Record<string, unknown>> }) {
+function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, unknown>>; onAsk: () => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -105,7 +105,10 @@ function AutomationTab({ providers }: { providers: Array<Record<string, unknown>
   return (
     <div className="space-y-5">
       <section className="space-y-3 rounded-xl border p-4">
-        <p className="font-medium">{tx("告警触发 AI 分析", "Analyse alerts with AI")}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="flex-1 font-medium">{tx("告警触发 AI 分析", "Analyse alerts with AI")}</p>
+          <Button size="sm" variant="outline" title={tx("对照一周的指标与触发次数，给出阈值和持续时间的调整建议", "Compares a week of metrics and firings and suggests thresholds and durations")} onClick={() => { askAI({ prompt: tx("用 alert_tuning 评估现有告警规则：哪些太吵、哪些太松，给出具体的阈值和持续时间建议；没有规则时根据各主机基线建议一组初始规则。", "Use alert_tuning to review the alert rules: which are noisy or too loose, with concrete thresholds and durations; without rules, suggest a first set from each host's baseline.") }); onAsk(); }}><Sparkles className="h-3.5 w-3.5" />{tx("让 AI 评估告警阈值", "Ask AI to tune thresholds")}</Button>
+        </div>
         <Toggle checked={settings.alertAnalysis} onChange={(value) => patch({ alertAnalysis: value })} label={tx("告警触发时自动做一次只读故障分析", "Run a read-only analysis when an alert fires")} hint={tx("分析在后台进行，不延迟告警本身；同一告警在冷却时间内只分析一次，最多同时进行两次。", "Runs in the background without delaying the alert; one analysis per alert per cooldown, at most two at a time.")} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {Object.entries(sourceLabels).map(([key, label]) => (
@@ -732,7 +735,7 @@ export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; 
               <TabsTrigger value="tasks"><CalendarClock className="h-3.5 w-3.5" />{tx("定时任务", "Scheduled")}</TabsTrigger>
               <TabsTrigger value="runbooks"><ListChecks className="h-3.5 w-3.5" />{tx("预案", "Runbooks")}</TabsTrigger>
             </TabsList>
-            <TabsContent value="automation"><AutomationTab providers={providers} /></TabsContent>
+            <TabsContent value="automation"><AutomationTab providers={providers} onAsk={() => onOpenChange(false)} /></TabsContent>
             <TabsContent value="reports"><ReportsTab /></TabsContent>
             <TabsContent value="usage"><UsageTab /></TabsContent>
             <TabsContent value="knowledge"><KnowledgeTab /></TabsContent>

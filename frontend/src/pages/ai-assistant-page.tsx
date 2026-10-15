@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileDown,
   Globe2,
   ImagePlus,
   Loader2,
@@ -157,6 +158,7 @@ export function toolLabel(name: string, tx: Tx) {
     config_restore: ["撤销修改", "Undo change"],
     schedule_task: ["新建定时任务", "Schedule task"],
     scheduled_tasks: ["定时任务", "Scheduled tasks"],
+    alert_tuning: ["告警阈值评估", "Alert tuning"],
     backup_status: ["备份状态", "Backup status"],
     backup_run_policy: ["执行备份", "Run backup"],
     security_overview: ["安全概览", "Security overview"],
@@ -505,6 +507,32 @@ export function tokenLabel(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
   return String(value);
+}
+
+/** The conversation as Markdown, for keeping a record of how a problem was
+ * handled: questions, answers, and each tool call with its outcome. */
+export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hostName: (id?: string) => string, exportedAt = new Date()) {
+  const lines: string[] = [`# ${title || tx("AI 对话", "AI conversation")}`, "", `> ${tx("导出时间", "Exported")}: ${exportedAt.toLocaleString()}`, ""];
+  for (const item of items) {
+    if (item.role === "user") {
+      lines.push(`## ${tx("提问", "Question")}`, "", item.content, "");
+    } else if (item.role === "assistant") {
+      const text = displayText(item.content);
+      if (text) lines.push(text, "");
+    } else if (item.role === "note") {
+      lines.push(`> ${item.content}`, "");
+    } else if (item.role === "tool" && item.tool) {
+      const tool = item.tool;
+      const data = record(tool.result);
+      const host = hostName(String(data.hostId || tool.host || ""));
+      const state = tool.resolution === "confirmed" ? tx("已确认执行", "approved") : tool.resolution === "rejected" ? tx("已拒绝", "rejected") : tool.resolution === "expired" ? tx("已失效", "expired") : tool.status === "confirmation_required" ? tx("待确认", "awaiting approval") : tool.status === "failed" || tool.resolution === "failed" ? tx("失败", "failed") : tx("完成", "done");
+      lines.push(`> **${toolLabel(tool.toolName, tx)}**${host ? ` · ${host}` : ""} · ${state}`);
+      const summary = typeof data.summary === "string" ? data.summary : "";
+      if (summary) lines.push(">", ...summary.split("\n").map((line) => `>     ${line}`));
+      lines.push("");
+    }
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
 function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
@@ -1225,6 +1253,17 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
+  function exportConversation() {
+    const title = conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : "";
+    const markdown = transcriptMarkdown(title, itemsRef.current, tx, hostName);
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${(title || "ai-chat").replace(/[\\/:*?"<>|\s]+/g, "-").slice(0, 60)}-${new Date().toISOString().slice(0, 10)}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
   function undoChanges(targets: UndoTarget[]) {
     const list = targets.map((item) => item.created
       ? tx("{host} 上新建的 {path}（删除，remove=true）", "{path} created on {host} (delete it, remove=true)", { host: hostName(item.hostId) || item.hostId, path: item.path })
@@ -1255,6 +1294,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     : [
         tx("检查所有服务器的健康状况，列出需要关注的问题", "Check every server and list what needs attention"),
         tx("哪台服务器资源占用最高？", "Which server is under the most load?"),
+        tx("告警太多了，帮我评估告警阈值该怎么调", "Too many alerts: how should the thresholds change?"),
         tx("最近有哪些失败的任务，原因是什么？", "Which tasks failed recently and why?"),
         tx("这个面板有哪些功能，分别怎么用？", "What can this panel do and how do I use it?"),
       ];
@@ -1444,6 +1484,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
+          {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
           {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
