@@ -93,16 +93,24 @@ SCHEMA_VERSION=$(cd "$SOURCE_POSIX" && go run ./cmd/releasegate -print-schema-ve
 AGENT_FINGERPRINT=$(cd "$SOURCE_POSIX" && go run ./cmd/agentfp)
 [ -n "$AGENT_FINGERPRINT" ] || { echo "agent fingerprint failed" >&2; exit 1; }
 
-LDFLAGS="-X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
+# -s -w drops the symbol table and DWARF data (about 60% smaller compressed);
+# panics and pprof keep function names and lines, which come from pclntab.
+LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildVersion=$VERSION -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildCommit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.BuildTime=$BUILD_TIME -X github.com/dapenginfo/server-panel-v4/internal/componentidentity.Commit=$COMMIT -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract.AgentFingerprint=$AGENT_FINGERPRINT"
 (
   cd "$SOURCE_POSIX"
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel" ./cmd/panel
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-docker-broker" ./cmd/docker-broker
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-vm-executor" ./cmd/vm-executor
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panel-admin" ./cmd/panel-admin
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
+  # The binaries link in parallel; every build is waited for before failing.
+  pids=""
+  build() { CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath "$@" & pids="$pids $!"; }
+  build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel" ./cmd/panel
+  build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
+  build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-docker-broker" ./cmd/docker-broker
+  build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-vm-executor" ./cmd/vm-executor
+  build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
+  build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-admin" ./cmd/panel-admin
+  build -ldflags "-s -w" -o "$OUT_NATIVE/server-panelctl" ./cmd/panelctl
+  failed=0
+  for pid in $pids; do wait "$pid" || failed=1; done
+  exit "$failed"
 )
 
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
