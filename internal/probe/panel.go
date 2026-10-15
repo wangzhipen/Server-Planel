@@ -167,6 +167,9 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 func friendlyNetError(err error) string {
 	text := err.Error()
 	switch {
+	case strings.Contains(text, ErrBlocked.Error()):
+		_, reason, _ := strings.Cut(text, ErrBlocked.Error()+": ")
+		return "目标地址不允许从面板访问（跳转或解析到了内网 / 元数据地址）：" + clip(reason, 120)
 	case strings.Contains(text, "no such host"):
 		return "域名无法解析"
 	case strings.Contains(text, "connection refused"), strings.Contains(text, "actively refused"):

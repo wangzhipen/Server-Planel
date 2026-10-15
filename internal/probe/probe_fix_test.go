@@ -25,7 +25,7 @@ func TestPanelNodeGuardsRedirectsAndDialTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := service.runPanel(ctx, spec)
-	if result.OK || !strings.Contains(result.Error, "link-local") {
+	if result.OK || !strings.Contains(result.Error, "元数据") || !strings.Contains(result.Error, "169.254.169.254") {
 		t.Fatalf("redirect to metadata must be refused: %+v", result)
 	}
 	// Without "allow private" a dial to loopback is refused when it happens,
