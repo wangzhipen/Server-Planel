@@ -47,7 +47,7 @@ type ListenSocket struct {
 	Allowed bool   `json:"allowed"` // let through by the host firewall (from any source)
 	// GuardClosed: the panel's host guard drops this port for everyone but the host.
 	GuardClosed bool `json:"guardClosed,omitempty"`
-	Limited bool   `json:"limited"` // let through only from specific sources
+	Limited     bool `json:"limited"` // let through only from specific sources
 }
 
 type FirewallFinding struct {

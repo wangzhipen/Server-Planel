@@ -239,8 +239,19 @@ func (s *Service) ClosePort(ctx context.Context, hostID string, port int, proto,
 	_, err := s.guard(ctx, hostID, fmt.Sprintf("close %d %s '%s'", port, proto, guardNote(note)), 60*time.Second)
 	if err == nil {
 		s.updateGuardHost(ctx, hostID, func(*GuardHost) {})
+		s.refreshFirewallLater(ctx, hostID)
 	}
 	return err
+}
+
+// refreshFirewallLater re-reads the port exposure after a guard change, so
+// "port open" findings resolve (or appear) without waiting for the next check.
+func (s *Service) refreshFirewallLater(ctx context.Context, hostID string) {
+	go func() {
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+		defer cancel()
+		_, _ = s.CollectFirewall(checkCtx, hostID)
+	}()
 }
 
 func (s *Service) OpenPort(ctx context.Context, hostID string, port int, proto string) error {
@@ -248,6 +259,9 @@ func (s *Service) OpenPort(ctx context.Context, hostID string, port int, proto s
 		return fmt.Errorf("%w: port", ErrInvalid)
 	}
 	_, err := s.guard(ctx, hostID, fmt.Sprintf("open %d %s", port, proto), 60*time.Second)
+	if err == nil {
+		s.refreshFirewallLater(ctx, hostID)
+	}
 	return err
 }
 
