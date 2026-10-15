@@ -61,6 +61,18 @@ type SSHReport struct {
 	Available bool              `json:"available"` // sshd -T produced settings
 }
 
+// loginTime drops the host name that follows an ISO timestamp from journald
+// ("2026-10-15T02:59:02+0800 web01"); syslog times ("Oct 15 02:59:02") are kept.
+func loginTime(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) > 10 && raw[4] == '-' && raw[7] == '-' {
+		if index := strings.IndexByte(raw, ' '); index > 0 {
+			return raw[:index]
+		}
+	}
+	return raw
+}
+
 func parseSSHReport(output string) SSHReport {
 	report := SSHReport{Settings: map[string]string{}, Keys: map[string]int{}, Logins: []SSHLogin{}, Failures: []SSHFailure{}, Findings: []SSHFinding{}}
 	section := ""
@@ -86,7 +98,7 @@ func parseSSHReport(output string) SSHReport {
 			fields := strings.Split(line, "\t")
 			switch {
 			case len(fields) == 5 && fields[0] == "A" && net.ParseIP(fields[4]) != nil && len(report.Logins) < 50:
-				report.Logins = append(report.Logins, SSHLogin{Time: clip(strings.TrimSpace(fields[1]), 40), Method: clip(fields[2], 30), User: clip(fields[3], 64), From: fields[4]})
+				report.Logins = append(report.Logins, SSHLogin{Time: clip(loginTime(fields[1]), 40), Method: clip(fields[2], 30), User: clip(fields[3], 64), From: fields[4]})
 			case len(fields) == 3 && fields[0] == "F" && net.ParseIP(fields[1]) != nil:
 				n, _ := strconv.Atoi(strings.TrimSpace(fields[2]))
 				report.Failures = append(report.Failures, SSHFailure{IP: fields[1], Count: n})

@@ -2,6 +2,8 @@ package security
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os/exec"
 	"strings"
 	"testing"
@@ -22,6 +24,9 @@ func TestIntegrityBaselineAndChanges(t *testing.T) {
 	service, _ := newTestService(t)
 	output := integritySample
 	service.Runner = func(_ context.Context, _ string, script string, _ time.Duration) (string, int, error) {
+		if strings.Contains(script, "sha256sum "+workDir) {
+			return scriptDigest(integrityScript), 0, nil // already on the host
+		}
 		return output, 0, nil
 	}
 	first, err := service.CollectIntegrity(ctx, "h1")
@@ -105,5 +110,45 @@ func TestIntegrityScriptRuns(t *testing.T) {
 		if strings.Contains(integrityScript, forbidden) {
 			t.Fatalf("the integrity script must not change the host (%q)", forbidden)
 		}
+	}
+}
+
+func scriptDigest(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestIntegrityAccountChecksAndPanelFiles(t *testing.T) {
+	sample := integritySample[:len(integritySample)-len("__END__\n")] +
+		"U0\ttoor\t/bin/bash\nEP\tguest\nSU\t/etc/sudoers.d/deploy\tdeploy ALL=(ALL) NOPASSWD: ALL\n" +
+		"AK\troot\tSHA256:aaa\tadmin@laptop\n__END__\n"
+	snapshot, ok := parseIntegrity(sample)
+	if !ok || len(snapshot.RootAccounts) != 1 || len(snapshot.EmptyPasswd) != 1 || len(snapshot.SudoNoPass) != 1 || len(snapshot.LoginKeys) != 1 {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	findings := integrityFindings(IntegrityReport{Snapshot: snapshot, BaselineCreated: true})
+	rules := map[string]Severity{}
+	for _, finding := range findings {
+		rules[strings.SplitN(finding.Key, "|", 2)[0]] = finding.Severity
+	}
+	if rules["int.uid0"] != Critical || rules["int.emptypw"] != High || rules["int.sudonopw"] != Medium {
+		t.Fatalf("findings = %+v", findings)
+	}
+	// A new key is reported; the panel's own units are not.
+	current := snapshot
+	current.LoginKeys = append([]string{}, snapshot.LoginKeys...)
+	current.LoginKeys = append(current.LoginKeys, "root SHA256:bbb attacker")
+	current.Files = map[string]string{}
+	for path, sum := range snapshot.Files {
+		current.Files[path] = sum
+	}
+	current.Files["/etc/systemd/system/server-panel-tamper.service"] = "x"
+	current.Services = append(append([]string{}, snapshot.Services...), "server-panel-guard.service")
+	changes, _ := compareIntegrity(snapshot, current)
+	if len(changes) != 1 || changes[0].Kind != "key" || changes[0].Change != "added" || changes[0].Item != "root SHA256:bbb" {
+		t.Fatalf("changes = %+v", changes)
+	}
+	if loginTime("2026-10-15T02:59:02+0800 web01-64.125") != "2026-10-15T02:59:02+0800" || loginTime("Oct 15 02:59:02") != "Oct 15 02:59:02" {
+		t.Fatal("login time")
 	}
 }

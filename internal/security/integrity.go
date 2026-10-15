@@ -36,6 +36,13 @@ for p in /proc/[0-9]*; do
     printf 'X\t%s\t%s\t%s\t%s\n' "${p#/proc/}" "$(stat -c %U "$p" 2>/dev/null)" "$e" "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null | cut -c1-200)" ;;
   esac
 done
+awk -F: '$3==0 && $1!="root" {print "U0\t"$1"\t"$7}' /etc/passwd
+awk -F: 'NR==FNR {sh[$1]=$7; next} $2=="" && sh[$1] !~ /(nologin|false)$/ {print "EP\t"$1}' /etc/passwd /etc/shadow 2>/dev/null
+for f in /etc/sudoers /etc/sudoers.d/*; do [ -f "$f" ] && grep -hE '^[^#]*NOPASSWD' "$f" 2>/dev/null | grep -vE '^[[:space:]]*(root|%wheel|%sudo|%admin)[[:space:]]' | cut -c1-200 | sed "s#^#SU\t$f\t#"; done
+for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+  [ -f "$f" ] || continue; u=$(stat -c %U "$f" 2>/dev/null)
+  command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -lf "$f" 2>/dev/null | awk -v u="$u" '{c=""; for (i=3;i<=NF;i++) c=c (i>3?" ":"") $i; print "AK\t" u "\t" $2 "\t" substr(c,1,120)}'
+done
 ps -eo pid=,comm= 2>/dev/null | awk 'tolower($2) ~ /^(xmrig|kdevtmpfsi|kinsing|minerd|cpuminer|ccminer|nbminer|t-rex|lolminer|phoenixminer|xmr-stak|sysupdate|networkservice)$/ {print "M\t"$1"\t"$2}'
 echo __END__
 `
@@ -62,6 +69,12 @@ type IntegritySnapshot struct {
 	RCLocal   []ScheduledTask     `json:"rcLocal"`
 	Preload   []string            `json:"preload"`
 	Processes []SuspiciousProcess `json:"processes"`
+	// Accounts: extra UID 0 accounts, login accounts without a password,
+	// passwordless sudo for ordinary users, and every SSH login key.
+	RootAccounts []string `json:"rootAccounts,omitempty"`
+	EmptyPasswd  []string `json:"emptyPassword,omitempty"`
+	SudoNoPass   []string `json:"sudoNoPassword,omitempty"`
+	LoginKeys    []string `json:"loginKeys,omitempty"` // "user fingerprint comment"
 }
 
 type IntegrityChange struct {
@@ -116,10 +129,40 @@ func parseIntegrity(output string) (IntegritySnapshot, bool) {
 			snapshot.Processes = append(snapshot.Processes, process)
 		case fields[0] == "M" && len(fields) >= 3:
 			snapshot.Processes = append(snapshot.Processes, SuspiciousProcess{PID: fields[1], Exe: fields[2], Reason: "miner"})
+		case fields[0] == "U0" && len(fields) >= 2:
+			snapshot.RootAccounts = append(snapshot.RootAccounts, fields[1])
+		case fields[0] == "EP" && len(fields) >= 2:
+			snapshot.EmptyPasswd = append(snapshot.EmptyPasswd, fields[1])
+		case fields[0] == "SU" && len(fields) >= 3:
+			snapshot.SudoNoPass = append(snapshot.SudoNoPass, fields[1]+": "+strings.TrimSpace(strings.Join(fields[2:], " ")))
+		case fields[0] == "AK" && len(fields) >= 3:
+			key := fields[1] + " " + fields[2]
+			if len(fields) > 3 && strings.TrimSpace(fields[3]) != "" {
+				key += " " + strings.TrimSpace(fields[3])
+			}
+			snapshot.LoginKeys = append(snapshot.LoginKeys, key)
 		}
 	}
 	sort.Strings(snapshot.Services)
 	return snapshot, true
+}
+
+// panelOwned is true for the panel's own units, timers and cron files: the
+// panel creates and updates them, so they are not a sign of tampering.
+func panelOwned(item string) bool {
+	return strings.Contains(item, "/server-panel-") || strings.HasPrefix(item, "server-panel-") || strings.Contains(item, "/server-panel/")
+}
+
+// keyIDs keeps "user fingerprint" so a changed comment is not a new key.
+func keyIDs(keys []string) []string {
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		fields := strings.Fields(key)
+		if len(fields) >= 2 {
+			out = append(out, fields[0]+" "+fields[1])
+		}
+	}
+	return out
 }
 
 func inTemp(path string) bool {
@@ -144,6 +187,9 @@ func compareIntegrity(baseline, current IntegritySnapshot) (changes []IntegrityC
 		modified[path] = true
 	}
 	for path, sum := range current.Files {
+		if panelOwned(path) {
+			continue
+		}
 		old, ok := baseline.Files[path]
 		switch {
 		case !ok:
@@ -155,7 +201,7 @@ func compareIntegrity(baseline, current IntegritySnapshot) (changes []IntegrityC
 		}
 	}
 	for path := range baseline.Files {
-		if _, ok := current.Files[path]; !ok {
+		if _, ok := current.Files[path]; !ok && !panelOwned(path) {
 			changes = append(changes, IntegrityChange{"file", "removed", path})
 		}
 	}
@@ -166,12 +212,12 @@ func compareIntegrity(baseline, current IntegritySnapshot) (changes []IntegrityC
 		}
 		for _, item := range after {
 			has[item] = true
-			if !had[item] {
+			if !had[item] && !panelOwned(item) {
 				changes = append(changes, IntegrityChange{kind, "added", item})
 			}
 		}
 		for _, item := range before {
-			if !has[item] {
+			if !has[item] && !panelOwned(item) {
 				changes = append(changes, IntegrityChange{kind, "removed", item})
 			}
 		}
@@ -186,6 +232,11 @@ func compareIntegrity(baseline, current IntegritySnapshot) (changes []IntegrityC
 	diff("service", baseline.Services, current.Services)
 	diff("cron", tasks(baseline.Cron), tasks(current.Cron))
 	diff("rc", tasks(baseline.RCLocal), tasks(current.RCLocal))
+	// A baseline from before login keys were collected has none; do not
+	// report every existing key as new.
+	if len(baseline.LoginKeys) > 0 || len(baseline.Files) == 0 {
+		diff("key", keyIDs(baseline.LoginKeys), keyIDs(current.LoginKeys))
+	}
 	sort.Slice(changes, func(i, j int) bool {
 		if changes[i].Kind != changes[j].Kind {
 			return changes[i].Kind < changes[j].Kind
@@ -241,6 +292,18 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 				fmt.Sprintf("PID %s。常见原因是软件更新后服务未重启；如果不是更新造成的，请排查。", process.PID)})
 		}
 	}
+	for _, account := range snapshot.RootAccounts {
+		findings = append(findings, VulnFinding{"int.uid0|" + account, Critical, MethodConfig, "存在 root 以外的超级用户：" + account,
+			"账号 " + account + " 的 UID 为 0，拥有和 root 完全相同的权限。正常系统只有 root 一个 UID 0 账号，这常是入侵者留下的后门账号；如果不是你创建的，请立即锁定（usermod -L）并排查。"})
+	}
+	for _, account := range snapshot.EmptyPasswd {
+		findings = append(findings, VulnFinding{"int.emptypw|" + account, High, MethodConfig, "可登录账号没有密码：" + account,
+			"账号 " + account + " 的密码为空且可以登录 shell，任何人都可能直接登录。请设置密码（passwd " + account + "）或锁定该账号。"})
+	}
+	for _, line := range snapshot.SudoNoPass {
+		findings = append(findings, VulnFinding{"int.sudonopw|" + clip(line, 200), Medium, MethodConfig, "普通用户可免密码使用 sudo",
+			"以下 sudo 规则允许不输入密码就获得 root 权限，账号一旦被盗就等于 root 被盗。若非必要，请去掉 NOPASSWD：" + clip(line, 200)})
+	}
 	if report.BaselineCreated {
 		return findings
 	}
@@ -276,6 +339,16 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 			}
 		case "rc":
 			title, detail = map[string]string{"added": "rc.local 新增开机命令", "removed": "rc.local 开机命令被移除"}[change.Change], change.Item
+		case "key":
+			fields := strings.Fields(change.Item)
+			user, fingerprint := fields[0], strings.Join(fields[1:], " ")
+			if change.Change == "added" {
+				severity, title = High, "新增 SSH 登录密钥："+user
+				detail = fmt.Sprintf("账号 %s 新增了一把登录密钥（指纹 %s）。持有这把私钥的人可以免密码登录；如果不是你添加的，请立即从 authorized_keys 中删除并排查入侵。", user, fingerprint)
+			} else {
+				severity, title = Low, "SSH 登录密钥被移除："+user
+				detail = fmt.Sprintf("账号 %s 的一把登录密钥（指纹 %s）已被移除。", user, fingerprint)
+			}
 		}
 		findings = append(findings, VulnFinding{"int." + change.Kind + "|" + change.Change + "|" + clip(change.Item, 200), severity, MethodBaseline, title, detail})
 	}
