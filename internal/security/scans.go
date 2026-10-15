@@ -177,6 +177,8 @@ var rkhunterNoise = []string{
 	"/etc/.updated", "/etc/.java", "/dev/.udev", "/etc/.pwd.lock", "/dev/.initramfs", "/dev/shm/PostgreSQL",
 	"Checking if SSH root access is allowed", "Checking for a running system logging daemon", "Checking for preloaded libraries",
 	"SSH configuration option 'PermitRootLogin'", "The SSH and rkhunter configuration options should be the same",
+	// First run: rkhunter has no saved copy yet to compare against.
+	"no copy of the passwd file exists", "no copy of the group file exists",
 }
 
 type RkhunterWarning struct {

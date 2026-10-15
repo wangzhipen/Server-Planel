@@ -65,7 +65,7 @@ if command -v fail2ban-client >/dev/null 2>&1; then
   p=0; [ -f /etc/fail2ban/jail.d/server-panel.local ] && p=1
   printf 'fail2ban\t1\t%s\t%s\n' "$a" "$p"
 else printf 'fail2ban\t0\t0\t0\n'; fi
-if command -v rkhunter >/dev/null 2>&1; then printf 'rkhunter\t1\t%s\n' "$(rkhunter --version 2>/dev/null | awk '/version/ {print $NF; exit}')"; else printf 'rkhunter\t0\t\n'; fi
+if command -v rkhunter >/dev/null 2>&1; then printf 'rkhunter\t1\t%s\n' "$(rkhunter --version 2>/dev/null | awk 'NF {print $NF; exit}')"; else printf 'rkhunter\t0\t\n'; fi
 printf 'trivy\t%s\t\n' "$(command -v trivy >/dev/null 2>&1 && echo 1 || echo 0)"
 printf 'docker\t%s\t\n' "$(command -v docker >/dev/null 2>&1 && echo 1 || echo 0)"
 `
@@ -107,7 +107,7 @@ func startJobScript(job, body string) (string, error) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("D=" + workDir + "\nJ=" + job + "\n" + body))
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
 mkdir -p "$D" && chmod 700 "$D" || exit 1
-find "$D" -maxdepth 1 -type f -mtime +7 ! -name "fw*" ! -name "tamper*" -delete 2>/dev/null
+find "$D" -maxdepth 1 -type f -mtime +7 ! -name "fw*" ! -name "tamper*" ! -name "guard*" -delete 2>/dev/null
 printf '%%s' '%s' | base64 -d > "$D/$J.sh"
 nohup setsid sh -c 'echo $$ > "$0/$1.pid"; sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
 echo __STARTED__`, workDir, job, encoded)), nil
