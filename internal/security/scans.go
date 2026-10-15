@@ -164,10 +164,18 @@ func webshellEvents(hostID string, report WebshellReport) []Event {
 // --- rkhunter ---------------------------------------------------------------
 
 const rkhunterJobBody = `command -v rkhunter >/dev/null 2>&1 || { echo "__MISSING__ rkhunter"; exit 3; }
-# The first run records the current file properties to compare against.
-[ -s /var/lib/rkhunter/db/rkhunter.dat ] || nice -n 10 rkhunter --propupd --nocolors >/dev/null 2>&1
+# Judge file properties against the package database where there is one, so
+# files replaced by yum/apt updates are not reported as tampered.
+PM=NONE
+if command -v rpm >/dev/null 2>&1 && rpm -qf /bin/sh >/dev/null 2>&1; then PM=RPM
+elif command -v dpkg >/dev/null 2>&1 && dpkg -S /bin/sh >/dev/null 2>&1; then PM=DPKG; fi
+M=/var/lib/rkhunter/db/.server-panel-pkgmgr
+# The first run (or a change of mode) records the current file properties to compare against.
+if [ ! -s /var/lib/rkhunter/db/rkhunter.dat ] || [ "$(cat "$M" 2>/dev/null)" != "$PM" ]; then
+  nice -n 10 rkhunter --propupd --nocolors --pkgmgr "$PM" >/dev/null 2>&1 && echo "$PM" > "$M"
+fi
 echo __REPORT__
-nice -n 10 rkhunter --check --sk --nocolors --rwo --noappend-log 2>&1 | head -n 400
+nice -n 10 rkhunter --check --sk --nocolors --rwo --noappend-log --pkgmgr "$PM" 2>&1 | head -n 400
 echo __END__
 `
 
