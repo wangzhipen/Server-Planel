@@ -57,6 +57,10 @@ func (d *Deps) jobTools(admin bool) []ai.LocalTool {
 		Summary: func(arguments map[string]any) string {
 			return strings.Replace(execSummary(arguments), "执行命令：", "后台执行：", 1)
 		},
+		Prepare: func(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+			summary, _, err := d.previewCommand(ctx, call)
+			return strings.Replace(summary, "执行命令：", "后台执行：", 1), nil, err
+		},
 		Run: d.jobStart,
 	}
 	status := ai.LocalTool{
