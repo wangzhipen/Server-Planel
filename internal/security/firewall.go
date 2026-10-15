@@ -45,6 +45,8 @@ type ListenSocket struct {
 	Process string `json:"process"`
 	Public  bool   `json:"public"`  // bound beyond loopback
 	Allowed bool   `json:"allowed"` // let through by the host firewall (from any source)
+	// GuardClosed: the panel's host guard drops this port for everyone but the host.
+	GuardClosed bool `json:"guardClosed,omitempty"`
 	Limited bool   `json:"limited"` // let through only from specific sources
 }
 
@@ -73,6 +75,7 @@ func parseFirewallReport(output string) FirewallReport {
 	report := FirewallReport{Backend: "none", Rules: []FirewallRule{}, Listening: []ListenSocket{}, Note: firewallNote}
 	iptablesPolicy := ""
 	rejectAll := false
+	guardClosed := map[string]bool{}
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(fields) < 2 {
@@ -119,6 +122,10 @@ func parseFirewallReport(output string) FirewallReport {
 			} else if !strings.Contains(rule, " -p ") && !strings.Contains(rule, " -s ") && !strings.Contains(rule, " -i ") && (strings.HasSuffix(rule, "-j REJECT") || strings.HasSuffix(rule, "-j DROP") || strings.Contains(rule, "-j REJECT --reject-with")) {
 				rejectAll = true
 			}
+		case "GC":
+			if len(fields) >= 3 {
+				guardClosed[strings.TrimSpace(fields[1])+"/"+strings.TrimSpace(fields[2])] = true
+			}
 		case "L":
 			if len(fields) >= 3 {
 				if socket, ok := parseListen(fields); ok {
@@ -138,6 +145,9 @@ func parseFirewallReport(output string) FirewallReport {
 	for index := range report.Listening {
 		socket := &report.Listening[index]
 		socket.Allowed, socket.Limited = report.allows(socket.Proto, socket.Port)
+		if guardClosed[strconv.Itoa(socket.Port)+"/"+socket.Proto] {
+			socket.Allowed, socket.GuardClosed = false, true
+		}
 	}
 	report.Findings = firewallFindings(report)
 	return report

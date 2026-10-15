@@ -62,7 +62,7 @@ while IFS="$(printf '\t')" read -r id pat; do
     printf 'W\t%s\t%s\t%s\t%s\n' "$id" "$(stat -c '%s' "$f" 2>/dev/null)" "$(stat -c '%Y' "$f" 2>/dev/null)" "$f"
   done
 done < "$R"
-grep -iE '/(uploads?|upfile|attachments?|images?|img|static|files)/' "$R.files" | grep -iE '\.(php[0-9]?|phtml|jspx?|aspx?|ashx)$' | head -n 100 | while read -r f; do
+grep -E '/(uploads?|upfiles?|upload_files|attachments?|attachment_files)/' "$R.files" | grep -iE '\.(php[0-9]?|phtml|jspx?|aspx?|ashx)$' | head -n 100 | while read -r f; do
   printf 'W\tupload-script\t%s\t%s\t%s\n' "$(stat -c '%s' "$f" 2>/dev/null)" "$(stat -c '%Y' "$f" 2>/dev/null)" "$f"
 done
 rm -f "$R" "$R.roots" "$R.files"

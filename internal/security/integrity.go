@@ -38,7 +38,7 @@ for p in /proc/[0-9]*; do
 done
 awk -F: '$3==0 && $1!="root" {print "U0\t"$1"\t"$7}' /etc/passwd
 awk -F: 'NR==FNR {sh[$1]=$7; next} $2=="" && sh[$1] !~ /(nologin|false)$/ {print "EP\t"$1}' /etc/passwd /etc/shadow 2>/dev/null
-for f in /etc/sudoers /etc/sudoers.d/*; do [ -f "$f" ] && grep -hE '^[^#]*NOPASSWD' "$f" 2>/dev/null | grep -vE '^[[:space:]]*(root|%wheel|%sudo|%admin)[[:space:]]' | cut -c1-200 | sed "s#^#SU\t$f\t#"; done
+for f in /etc/sudoers /etc/sudoers.d/*; do case $f in *server-panel*) continue;; esac; [ -f "$f" ] && grep -hE '^[^#]*NOPASSWD:[[:space:]]*ALL[[:space:]]*(,|$)' "$f" 2>/dev/null | grep -vE '^[[:space:]]*(root|%wheel|%sudo|%admin)[[:space:]]' | cut -c1-200 | sed "s#^#SU\t$f\t#"; done
 for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   [ -f "$f" ] || continue; u=$(stat -c %U "$f" 2>/dev/null)
   command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -lf "$f" 2>/dev/null | awk -v u="$u" '{c=""; for (i=3;i<=NF;i++) c=c (i>3?" ":"") $i; print "AK\t" u "\t" $2 "\t" substr(c,1,120)}'
@@ -301,8 +301,8 @@ func integrityFindings(report IntegrityReport) []VulnFinding {
 			"账号 " + account + " 的密码为空且可以登录 shell，任何人都可能直接登录。请设置密码（passwd " + account + "）或锁定该账号。"})
 	}
 	for _, line := range snapshot.SudoNoPass {
-		findings = append(findings, VulnFinding{"int.sudonopw|" + clip(line, 200), Medium, MethodConfig, "普通用户可免密码使用 sudo",
-			"以下 sudo 规则允许不输入密码就获得 root 权限，账号一旦被盗就等于 root 被盗。若非必要，请去掉 NOPASSWD：" + clip(line, 200)})
+		findings = append(findings, VulnFinding{"int.sudonopw|" + clip(line, 200), Medium, MethodConfig, "普通用户可免密码获得完整 root 权限",
+			"以下 sudo 规则允许不输入密码就执行任意命令（NOPASSWD: ALL），账号一旦被盗就等于 root 被盗。若非必要，请去掉 NOPASSWD 或只放行具体命令：" + clip(line, 200)})
 	}
 	if report.BaselineCreated {
 		return findings

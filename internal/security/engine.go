@@ -345,7 +345,7 @@ func (s *Service) Job(ctx context.Context, id string) (Job, error) { return s.St
 
 func (s *Service) Report(ctx context.Context, hostID, tool string) (any, time.Time, error) {
 	siteTool := (strings.HasPrefix(tool, "speed:") || strings.HasPrefix(tool, "optimize:")) && siteSlugPattern.MatchString(tool[strings.Index(tool, ":")+1:])
-	if !siteTool && tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" && tool != "integrity" && tool != "hardening" && tool != "scan" && tool != "weblog" {
+	if !siteTool && tool != "lynis" && tool != "clamav" && tool != "fail2ban" && tool != "ssh" && tool != "firewall" && tool != "vuln" && tool != "integrity" && tool != "hardening" && tool != "scan" && tool != "weblog" && tool != "webshell" && tool != "rkhunter" && tool != "container" {
 		return nil, time.Time{}, ErrInvalid
 	}
 	return s.Store.Report(ctx, hostID, tool)

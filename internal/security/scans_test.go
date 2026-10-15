@@ -22,6 +22,9 @@ func TestWebshellScanFindsBackdoorsNotNormalCode(t *testing.T) {
 		"cmd.jsp":             "<% Runtime.getRuntime().exec(request.getParameter(\"c\")); %>",
 		"admin/settings.php":  "<?php $f = $_GET['fn']($_GET['arg']); ?>",
 		"uploads/avatar.png":  "png",
+		"uploads/evil.php":    "<?php echo 1; ?>",
+		"lib/Files/Mime.php":  "<?php class Mime {} ?>",
+		"js/image/view.php":   "<?php return []; ?>",
 		"vendor/notshell.inc": "<?php // eval is mentioned in a comment only ?>",
 	}
 	for name, body := range files {
@@ -53,8 +56,8 @@ func TestWebshellScanFindsBackdoorsNotNormalCode(t *testing.T) {
 	for _, item := range report.Findings {
 		found[filepath.Base(item.Path)] = item.Severity
 	}
-	want := map[string]Severity{"shell.php": Critical, "cache.php": High, "cmd.jsp": Critical, "settings.php": High, "logo.php": Medium}
-	wantPath := map[string]string{"shell.php": "shell.php", "cache.php": "wp/cache.php", "cmd.jsp": "cmd.jsp", "settings.php": "admin/settings.php", "logo.php": "img/logo.php"}
+	want := map[string]Severity{"shell.php": Critical, "cache.php": High, "cmd.jsp": Critical, "settings.php": High, "evil.php": Medium}
+	wantPath := map[string]string{"shell.php": "shell.php", "cache.php": "wp/cache.php", "cmd.jsp": "cmd.jsp", "settings.php": "admin/settings.php", "evil.php": "uploads/evil.php"}
 	for name, severity := range want {
 		if _, err := os.Stat(filepath.Join(site, wantPath[name])); err != nil {
 			t.Logf("%s was removed by the local antivirus; skipped", name)
@@ -64,7 +67,7 @@ func TestWebshellScanFindsBackdoorsNotNormalCode(t *testing.T) {
 			t.Fatalf("%s: got %q want %q (all: %v)\n%s", name, found[name], severity, found, out)
 		}
 	}
-	for _, clean := range []string{"index.php", "lib.php", "notshell.inc"} {
+	for _, clean := range []string{"index.php", "lib.php", "notshell.inc", "logo.php", "Mime.php", "view.php"} {
 		if _, ok := found[clean]; ok {
 			t.Fatalf("false positive on %s: %v", clean, found)
 		}

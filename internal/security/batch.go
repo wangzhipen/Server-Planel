@@ -46,6 +46,7 @@ var BatchActions = map[string]string{
 	"install-lynis":      "安装 Lynis",
 	"install-clamav":     "安装 ClamAV",
 	"install-fail2ban":   "安装 fail2ban",
+	"install-rkhunter":   "安装 Rootkit Hunter",
 	"fail2ban-setup":     "应用防爆破策略（fail2ban）",
 	"fail2ban-refresh":   "读取封禁状态（fail2ban）",
 	"precheck":           "安装前预检",

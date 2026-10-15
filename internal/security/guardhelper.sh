@@ -160,8 +160,11 @@ case $1 in
 status)
   printf 'IPT\t%s\n' "$(has_ipt && echo yes || echo no)"
   printf 'SSHPORT\t%s\n' "$(sshport)"
-  printf 'TIMER\t%s\n' "$(systemctl is-active server-panel-guard.timer 2>/dev/null || ([ -f /etc/cron.d/server-panel-guard ] && echo cron) || echo none)"
-  printf 'WATCH\t%s\n' "$([ -f "$D/guard.watching" ] && systemctl is-active server-panel-guard-watch.path 2>/dev/null || echo off)"
+  # Exit codes, not the printed state: older systemd prints "unknown" for a missing unit.
+  if systemctl is-active --quiet server-panel-guard.timer 2>/dev/null; then t=active; elif [ -f /etc/cron.d/server-panel-guard ]; then t=cron; else t=none; fi
+  printf 'TIMER\t%s\n' "$t"
+  if [ -f "$D/guard.watching" ] && systemctl is-active --quiet server-panel-guard-watch.path 2>/dev/null; then w=active; elif [ -f "$D/guard.watching" ]; then w=stopped; else w=off; fi
+  printf 'WATCH\t%s\n' "$w"
   printf 'ACTIVE\t%s\n' "$(iptables -C INPUT -j $CHAIN 2>/dev/null && echo yes || echo no)"
   [ -f "$LIST" ] && sed 's/^/R\t/' "$LIST"
   printf 'LOGSIZE\t%s\n' "$(wc -c < "$LOG" 2>/dev/null || echo 0)" ;;

@@ -32,6 +32,8 @@ status() {
   iptables) iptables -S INPUT | sed 's/^/I\t/' ;;
   esac
   ss -tlnup 2>/dev/null | awk 'NR>1{p=$7; sub(/^users:\(\("/,"",p); sub(/".*/,"",p); print "L\t"$1"\t"$5"\t"p}'
+  # Ports the host guard closes (its own iptables chain, active with or without a firewall).
+  iptables -C INPUT -j SP_GUARD 2>/dev/null && [ -f "$D/guard.list" ] && awk -F'\t' '$1=="C" {print "GC\t"$2"\t"$3}' "$D/guard.list"
 }
 # op ACTION PORT PROTO SOURCE: change one rule, runtime and persistent.
 op() {

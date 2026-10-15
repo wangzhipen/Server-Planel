@@ -154,7 +154,7 @@ func (s *Service) GuardStatus(ctx context.Context, hostID string) (GuardStatus, 
 			}
 		}
 	}
-	status.Installed = status.Timer != "" && status.Timer != "none" && status.Timer != "inactive"
+	status.Installed = status.Timer == "active" || status.Timer == "cron"
 	status.Logins = s.guardHosts(ctx)[hostID].Logins
 	return status, nil
 }
