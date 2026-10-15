@@ -232,6 +232,12 @@ func (s *Store) ResolveIncidents(ctx context.Context, checkID, kind string, at t
 	return result.RowsAffected()
 }
 
+// ResolveOpen closes every open incident of a check.
+func (s *Store) ResolveOpen(ctx context.Context, checkID string, at time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE probe_incidents SET resolved_at=? WHERE check_id=? AND resolved_at=''`, formatTime(at), checkID)
+	return err
+}
+
 func (s *Store) Incidents(ctx context.Context, checkID string, limit int) ([]Incident, error) {
 	query, args := `SELECT id,check_id,kind,started_at,resolved_at,reason FROM probe_incidents ORDER BY started_at DESC LIMIT ?`, []any{limit}
 	if checkID != "" {

@@ -281,7 +281,8 @@ func checkICP(ctx context.Context, spec Spec, result *Result) {
 
 // fetchPage downloads a page (2 MB at most) and decodes it to UTF-8.
 func fetchPage(ctx context.Context, spec Spec) (string, string, error) {
-	client := &http.Client{Timeout: time.Duration(spec.Timeout) * time.Second}
+	dialer := newDialer(ctx, time.Duration(spec.Timeout)*time.Second)
+	client := &http.Client{Timeout: time.Duration(spec.Timeout) * time.Second, Transport: &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: time.Duration(spec.Timeout) * time.Second}}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.Target, nil)
 	if err != nil {
 		return "", "", err

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -418,14 +419,51 @@ func checkAddress(ctx context.Context, host string, allowPrivate bool) error {
 		ips = resolved
 	}
 	for _, ip := range ips {
-		switch {
-		case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsUnspecified(), ip.IsMulticast(), ip.Equal(net.ParseIP("100.100.100.200")):
-			return fmt.Errorf("%w: %s (link-local / metadata)", ErrBlocked, ip)
-		case !allowPrivate && (ip.IsLoopback() || ip.IsPrivate() || inCGNAT(ip)):
-			return fmt.Errorf("%w: %s is a private or loopback address; tick \"allow private\" to probe it from the panel", ErrBlocked, ip)
+		if err := blockedIP(ip, allowPrivate); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func blockedIP(ip net.IP, allowPrivate bool) error {
+	switch {
+	case ip.IsLinkLocalUnicast(), ip.IsLinkLocalMulticast(), ip.IsUnspecified(), ip.IsMulticast(), ip.Equal(net.ParseIP("100.100.100.200")):
+		return fmt.Errorf("%w: %s (link-local / metadata)", ErrBlocked, ip)
+	case !allowPrivate && (ip.IsLoopback() || ip.IsPrivate() || inCGNAT(ip)):
+		return fmt.Errorf("%w: %s is a private or loopback address; tick \"allow private\" to probe it from the panel", ErrBlocked, ip)
+	}
+	return nil
+}
+
+type guardKey struct{}
+
+// withAddressGuard marks a panel-node probe: every connection it opens is
+// checked again at dial time, so a redirect, or a DNS answer that changed
+// after checkAddress, cannot reach metadata or (unless allowed) private
+// ranges. Host nodes probe their own networks on purpose and are not marked.
+func withAddressGuard(ctx context.Context, allowPrivate bool) context.Context {
+	return context.WithValue(ctx, guardKey{}, allowPrivate)
+}
+
+// newDialer returns a dialer that enforces the context's address guard on
+// the resolved address, before the connection is made.
+func newDialer(ctx context.Context, timeout time.Duration) *net.Dialer {
+	dialer := &net.Dialer{Timeout: timeout}
+	if allowPrivate, guarded := ctx.Value(guardKey{}).(bool); guarded {
+		dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			ip := net.ParseIP(host)
+			if ip == nil {
+				return fmt.Errorf("%w: %s", ErrBlocked, host)
+			}
+			return blockedIP(ip, allowPrivate)
+		}
+	}
+	return dialer
 }
 
 func inCGNAT(ip net.IP) bool {

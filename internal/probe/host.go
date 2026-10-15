@@ -35,9 +35,28 @@ func legacyScript(spec Spec) string {
 	target := shellQuote(spec.Target)
 	switch spec.Kind {
 	case KindHTTP:
-		head := ""
-		if spec.Method == "HEAD" {
-			head = " -I"
+		// The same request the panel node sends: method, headers, body and
+		// redirect handling all come from the spec.
+		options, prepare := "", ""
+		switch spec.Method {
+		case "HEAD":
+			options += " -I"
+		case "POST":
+			prepare = `printf '%s' ` + shellQuote(base64.StdEncoding.EncodeToString([]byte(spec.Body))) + ` | base64 -d > "$B.body"
+`
+			options += ` -X POST --data-binary @"$B.body"`
+		}
+		if !spec.NoRedirect {
+			options += " -L --max-redirs 5"
+		}
+		contentType := false
+		for _, line := range spec.Headers {
+			options += " -H " + shellQuote(line)
+			name, _, _ := strings.Cut(line, ":")
+			contentType = contentType || strings.EqualFold(strings.TrimSpace(name), "Content-Type")
+		}
+		if spec.Method == "POST" && !contentType {
+			options += " -H 'Content-Type: application/json'"
 		}
 		keyword := ""
 		if spec.Keyword != "" {
@@ -45,9 +64,9 @@ func legacyScript(spec Spec) string {
 		}
 		return `command -v curl >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有安装 curl"; exit 0; }
 B=$(mktemp)
-curl -sS -k -L --max-redirs 5 --compressed -A 'ServerPanel-Probe/1.0'` + head + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
+` + prepare + `curl -sS -k --compressed -A 'ServerPanel-Probe/1.0'` + options + ` -m ` + t + ` -o "$B" -w '__HTTP__ %{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total} %{size_download} %{num_redirects} %{remote_ip}\n' ` + target + ` 2>"$B.err" || echo "__ERR__ $(head -c 200 "$B.err" | tr '\n' ' ')"
 ` + keyword + `
-rm -f "$B" "$B.err"`
+rm -f "$B" "$B.err" "$B.body"`
 	case KindPing:
 		return `command -v ping >/dev/null 2>&1 || { echo "__SKIP__ 该主机没有 ping"; exit 0; }
 I=""; [ "$(id -u)" = 0 ] && I="-i 0.2"

@@ -365,9 +365,22 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
 		}
+		if previous.Enabled && !check.Enabled {
+			if err := s.pause(ctx, &check, now); err != nil {
+				return Check{}, err
+			}
+		}
 	}
 	check.UpdatedAt = now
 	return check, s.Store.SaveCheck(ctx, check)
+}
+
+// pause stops watching: open incidents end now and the state starts over
+// when the check is resumed, so a paused check never shows as an ongoing
+// outage.
+func (s *Service) pause(ctx context.Context, check *Check, now time.Time) error {
+	check.State, check.StateSince, check.FailRuns, check.SlowRuns, check.SkipRuns, check.CertNotice, check.AvailNotice = "unknown", nil, 0, 0, 0, "", ""
+	return s.Store.ResolveOpen(ctx, check.ID, now)
 }
 
 func (s *Service) Delete(ctx context.Context, id string) error {
@@ -781,6 +794,9 @@ func (s *Service) Start(ctx context.Context) {
 			for _, check := range checks {
 				if check.Enabled && check.EndAt != nil && now.After(*check.EndAt) {
 					check.Enabled = false
+					if err := s.pause(ctx, &check, now); err != nil {
+						log.Printf("probe: %s: %v", check.ID, err)
+					}
 					check.LastSummary = "已到结束时间，自动停用"
 					check.UpdatedAt = now
 					_ = s.Store.SaveCheck(ctx, check)

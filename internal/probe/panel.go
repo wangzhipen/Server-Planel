@@ -29,7 +29,7 @@ func (s *Service) runPanel(ctx context.Context, spec Spec) Result {
 		result.Error = err.Error()
 		return result
 	}
-	local := RunLocal(ctx, spec)
+	local := RunLocal(withAddressGuard(ctx, spec.AllowPrivate), spec)
 	local.Node, local.NodeName, local.At = result.Node, result.NodeName, result.At
 	return local
 }
@@ -77,7 +77,7 @@ func panelHTTP(ctx context.Context, spec Spec, result *Result) {
 		GotFirstResponseByte: func() { firstByte = time.Now() },
 	}
 	var remote string
-	dialer := &net.Dialer{Timeout: time.Duration(spec.Timeout) * time.Second}
+	dialer := newDialer(ctx, time.Duration(spec.Timeout)*time.Second)
 	transport := &http.Transport{
 		TLSClientConfig:   &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // the certificate is judged separately below
 		DisableKeepAlives: true,
@@ -191,7 +191,7 @@ func clip(text string, limit int) string {
 }
 
 func panelTCP(ctx context.Context, spec Spec, result *Result) {
-	dialer := &net.Dialer{Timeout: time.Duration(spec.Timeout) * time.Second}
+	dialer := newDialer(ctx, time.Duration(spec.Timeout)*time.Second)
 	start := time.Now()
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(spec.Target, strconv.Itoa(spec.Port)))
 	result.Latency = ms(time.Since(start))
@@ -289,7 +289,7 @@ func judgeDNS(spec Spec, result *Result, answers []string) {
 }
 
 func panelSSL(ctx context.Context, spec Spec, result *Result) {
-	dialer := &net.Dialer{Timeout: time.Duration(spec.Timeout) * time.Second}
+	dialer := newDialer(ctx, time.Duration(spec.Timeout)*time.Second)
 	start := time.Now()
 	conn, err := tls.DialWithDialer(dialer, "tcp", net.JoinHostPort(spec.Target, strconv.Itoa(spec.Port)), &tls.Config{ServerName: spec.Target, InsecureSkipVerify: true}) //nolint:gosec // verified below so the reason can be shown
 	result.Latency = ms(time.Since(start))
