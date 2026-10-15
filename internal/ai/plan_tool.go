@@ -30,6 +30,9 @@ type planStep struct {
 	tool      LocalTool
 	arguments map[string]any
 	why       string
+	// check marks a read-only step: a verification that runs after the
+	// changes before it, inside the same approval.
+	check bool
 }
 
 // planTool lets the model propose a multi-step change (edit a config, then
@@ -50,6 +53,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			return nil, fmt.Errorf("a plan has at most %d steps", planMaxSteps)
 		}
 		steps := make([]planStep, 0, len(raw))
+		changes := 0
 		for index, value := range raw {
 			entry, _ := value.(map[string]any)
 			name := stringArgument(entry, "tool")
@@ -65,10 +69,13 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			if tool.NeedsConfirm != nil {
 				needsConfirm = tool.NeedsConfirm(stepArguments)
 			}
-			if !needsConfirm {
-				return nil, fmt.Errorf("step %d: %s does not change anything; call it directly before submitting the plan", index+1, name)
+			if !needsConfirm && changes == 0 {
+				return nil, fmt.Errorf("step %d: %s does not change anything; read-only steps are only for checking the result after a change, so call it directly instead", index+1, name)
 			}
-			steps = append(steps, planStep{tool: tool, arguments: stepArguments, why: stringArgument(entry, "why")})
+			if needsConfirm {
+				changes++
+			}
+			steps = append(steps, planStep{tool: tool, arguments: stepArguments, why: stringArgument(entry, "why"), check: !needsConfirm})
 		}
 		return steps, nil
 	}
@@ -79,6 +86,9 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 		return fallback
 	}
 	stepRisk := func(step planStep) string {
+		if step.check {
+			return "L1"
+		}
 		risk := step.tool.Risk
 		if risk == "" {
 			risk = "L2"
@@ -90,7 +100,7 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 	}
 	return LocalTool{
 		Name:        planToolName,
-		Description: "把同一任务需要确认的多个变更步骤合成一个计划，用户只确认一次，系统按顺序执行，任一步失败即停止后续步骤。适合「修改配置 → 重启服务」或在多台主机上做同样的变更。每一步填写要调用的工具名和它的参数；只读查询不要放进计划，先直接调用。最多 8 步。",
+		Description: "把同一任务需要确认的多个变更步骤合成一个计划，用户只确认一次，系统按顺序执行，任一步失败即停止后续步骤。适合「修改配置 → 重启服务 → 验证」或在多台主机上做同样的变更。每一步填写要调用的工具名和它的参数。变更之后应追加只读的验证步骤（如 host_exec 执行 systemctl is-active、curl -I、ss -lntp），它们在同一次确认里于变更后自动运行；变更之前的只读查询不要放进计划，先直接调用。最多 8 步。",
 		Parameters: map[string]any{"type": "object", "properties": map[string]any{
 			"title": map[string]any{"type": "string", "description": "计划要达成的目标，一句话"},
 			"steps": map[string]any{"type": "array", "maxItems": planMaxSteps, "items": map[string]any{"type": "object", "properties": map[string]any{
@@ -127,14 +137,14 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			prepared := make([]any, 0, len(steps))
 			for index, step := range steps {
 				hostID := stepHost(step, call.HostID)
-				if err := s.CheckHostAccess(ctx, []string{hostID}, true); err != nil {
+				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
 					return "", nil, fmt.Errorf("step %d: %w", index+1, err)
 				}
 				stepSummary := step.tool.Name
 				if step.tool.Summary != nil {
 					stepSummary = step.tool.Summary(step.arguments)
 				}
-				if step.tool.Prepare != nil {
+				if step.tool.Prepare != nil && !step.check {
 					text, arguments, err := step.tool.Prepare(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments})
 					if err != nil {
 						return "", nil, fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
@@ -146,7 +156,11 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 						step.arguments = arguments
 					}
 				}
-				fmt.Fprintf(&summary, "\n\n第 %d 步 · %s · %s", index+1, step.tool.Name, stepRisk(step))
+				if step.check {
+					fmt.Fprintf(&summary, "\n\n第 %d 步 · 验证 · %s", index+1, step.tool.Name)
+				} else {
+					fmt.Fprintf(&summary, "\n\n第 %d 步 · %s · %s", index+1, step.tool.Name, stepRisk(step))
+				}
 				if step.why != "" {
 					fmt.Fprintf(&summary, "\n目的：%s", step.why)
 				}
@@ -171,13 +185,16 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 				}
 				hostID := stepHost(step, call.HostID)
 				entry["hostId"] = hostID
-				if err := s.CheckHostAccess(ctx, []string{hostID}, true); err != nil {
+				if step.check {
+					entry["check"] = true
+				}
+				if err := s.CheckHostAccess(ctx, []string{hostID}, !step.check); err != nil {
 					failed = fmt.Errorf("step %d: %w", index+1, err)
 				} else if value, err := step.tool.Run(ctx, LocalCall{UserID: call.UserID, Role: call.Role, HostID: hostID, Arguments: step.arguments}); err != nil {
 					failed = fmt.Errorf("step %d (%s): %w", index+1, step.tool.Name, err)
 				} else {
 					entry["status"] = "success"
-					entry["result"] = boundedToolResult(value, 3000)
+					entry["result"] = boundedToolResult(compactStepResult(value), 3000)
 				}
 				if failed != nil {
 					entry["status"] = "failed"
@@ -188,4 +205,21 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 			return map[string]any{"steps": results}, failed
 		},
 	}
+}
+
+// compactStepResult drops the diff (already shown on the confirmation card)
+// so the fields that matter afterwards, such as a backup path, survive the
+// size limit.
+func compactStepResult(value any) any {
+	result, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	out := make(map[string]any, len(result))
+	for key, item := range result {
+		if key != "diff" {
+			out[key] = item
+		}
+	}
+	return out
 }

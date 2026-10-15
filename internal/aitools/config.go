@@ -354,6 +354,7 @@ func (d *Deps) configTools(admin bool) []ai.LocalTool {
 			Prepare: d.prepareEdit,
 			Run:     d.configEdit,
 		})
+		tools = append(tools, d.restoreTool())
 	}
 	return tools
 }

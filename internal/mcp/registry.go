@@ -587,6 +587,10 @@ type Gateway struct {
 	now           func() time.Time
 	confirmMu     sync.Mutex
 	confirmations map[string]*confirmationRecord
+	// PlanGuard re-checks a plan's host when it is confirmed. Plans are made
+	// for the AI, so the per-host AI access setting applies: a host switched
+	// to read-only or off after the plan was made refuses it.
+	PlanGuard func(ctx context.Context, hostID string) error
 }
 
 func NewGateway(registry *Registry, resolver HostAuthorizer, recorder audit.Recorder) *Gateway {
@@ -681,6 +685,12 @@ func (g *Gateway) Confirm(ctx context.Context, user User, token string) (any, er
 	if record.Digest == "" || record.Digest != argumentsDigest(record.Plan.Tool, record.Plan.HostID, record.Arguments) {
 		g.confirmMu.Unlock()
 		return nil, ErrConfirmation
+	}
+	if !record.Consumed && g.PlanGuard != nil && record.Plan.HostID != "" {
+		if err := g.PlanGuard(ctx, record.Plan.HostID); err != nil {
+			g.confirmMu.Unlock()
+			return nil, err
+		}
 	}
 	if record.Consumed {
 		done := record.Done

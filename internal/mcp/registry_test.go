@@ -387,3 +387,38 @@ func TestSoftwarePlanResolvesCatalogDependencies(t *testing.T) {
 		t.Fatalf("empty plan error = %v, want ErrInvalidArguments", err)
 	}
 }
+
+func TestPlanGuardRefusesAHostLimitedAfterPlanning(t *testing.T) {
+	var calls int
+	runner := MutationFunc(func(_ context.Context, request Request) (any, error) {
+		calls++
+		return map[string]any{"verified": true}, nil
+	})
+	registry := NewRegistry(nil)
+	if err := registry.Register(NewMutatingConnector(runner)); err != nil {
+		t.Fatal(err)
+	}
+	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-a", Enabled: true}), nil)
+	gateway := NewGateway(registry, resolver, &testAudit{})
+	limited := errors.New("read-only")
+	blocked := false
+	gateway.PlanGuard = func(_ context.Context, hostID string) error {
+		if blocked && hostID == "host-a" {
+			return limited
+		}
+		return nil
+	}
+	admin := User{ID: "admin", Role: "admin"}
+	plan, err := gateway.Plan(context.Background(), admin, "host-a", "service.restart", map[string]any{"service": "nginx"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked = true
+	if _, err := gateway.Confirm(context.Background(), admin, plan.Token); !errors.Is(err, limited) || calls != 0 {
+		t.Fatalf("guard must stop the plan: err=%v calls=%d", err, calls)
+	}
+	blocked = false
+	if _, err := gateway.Confirm(context.Background(), admin, plan.Token); err != nil || calls != 1 {
+		t.Fatalf("plan runs once the host is allowed again: err=%v calls=%d", err, calls)
+	}
+}

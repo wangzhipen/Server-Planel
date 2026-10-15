@@ -26,6 +26,7 @@ import {
   Square,
   Trash2,
   Wrench,
+  Undo2,
   X,
   Zap,
 } from "lucide-react";
@@ -343,7 +344,32 @@ function useNow(active: boolean, interval = 100) {
 
 /* ---------- message parts ---------- */
 
-function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; busy: boolean }) {
+/** Files a confirmed config_edit (alone or inside a plan) changed, with what
+ * is needed to put each one back. */
+export interface UndoTarget { hostId: string; path: string; backup?: string; created?: boolean }
+
+export function undoTargets(tool: ToolCall): UndoTarget[] {
+  if (tool.resolution !== "confirmed") return [];
+  const outcome = record(tool.result);
+  const inner = record(outcome.result);
+  const fromEdit = (value: Record<string, unknown>): UndoTarget | null => {
+    if (value.verified !== true || typeof value.path !== "string") return null;
+    if (typeof value.backup === "string" && value.backup) return { hostId: String(value.hostId || outcome.hostId || ""), path: value.path, backup: value.backup };
+    if (value.created === true) return { hostId: String(value.hostId || outcome.hostId || ""), path: value.path, created: true };
+    return null;
+  };
+  if (tool.toolName === "config_edit") {
+    const target = fromEdit(inner);
+    return target ? [target] : [];
+  }
+  if (tool.toolName === "plan_submit" && Array.isArray(inner.steps)) {
+    return (inner.steps as unknown[]).map(record).filter((step) => step.tool === "config_edit" && step.status === "success").map((step) => fromEdit(record(step.result))).filter((item): item is UndoTarget => item !== null);
+  }
+  return [];
+}
+
+function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (targets: UndoTarget[]) => void; busy: boolean }) {
+  const undo = onUndo ? undoTargets(tool) : [];
   const [open, setOpen] = useState(false);
   const data = record(tool.result);
   const pending = tool.status === "confirmation_required" && !tool.resolution;
@@ -379,6 +405,12 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, busy }: { tool: Too
         </div>
       )}
       {open && !pending && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
+      {undo.length > 0 && onUndo && (
+        <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5">
+          <span className="min-w-0 flex-1 truncate text-muted-foreground" title={undo.map((item) => item.path).join("\n")}>{undo.length === 1 ? tx("已备份，可撤销：{path}", "Backed up; can be undone: {path}", { path: undo[0].path }) : tx("已备份 {count} 个文件，可撤销", "{count} files backed up; can be undone", { count: undo.length })}</span>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onUndo(undo)}><Undo2 className="h-3.5 w-3.5" />{tx("撤销", "Undo")}</Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -451,7 +483,17 @@ function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number })
   );
 }
 
+// The server ends a turn that produced a confirmation card with this line
+// (the model reads it too). The card itself shows whether the action waits,
+// ran or was rejected, so the line is not shown, also in older chats.
+const PENDING_LINE = "已生成待确认的操作，请在上方卡片中核对后点击「确认执行」；执行结果会自动发回给我继续分析。";
+
+export function displayText(content: string) {
+  return content.includes(PENDING_LINE) ? content.split(PENDING_LINE).join("").trim() : content;
+}
+
 function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
+  const shown = displayText(item.content);
   const waiting = item.pending && !item.content && !item.reasoning;
   const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
   const total = item.finishedAt && item.startedAt ? item.finishedAt - item.startedAt : undefined;
@@ -462,9 +504,9 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
         <ThinkingBlock item={item} tx={tx} now={now} />
         {waiting ? (
           <WaitingLine item={item} tx={tx} now={now} />
-        ) : item.content ? (
+        ) : shown ? (
           <div className={cn("text-[15px] leading-7", item.pending ? "ai-streaming" : "")}>
-            <AIMessageContent content={item.content} bare />
+            <AIMessageContent content={shown} bare />
           </div>
         ) : item.pending ? (
           <p className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />{statusLabel(item.status || "reasoning", tx)}</p>
@@ -474,7 +516,7 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
         )}
         {!item.pending && item.content && turnEnd && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
-            <button type="button" onClick={() => onCopy(turnText)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>
+            {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
             {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
             {(firstToken !== undefined || total !== undefined || item.model) && (
               <span className="ml-1 truncate">
@@ -1151,6 +1193,13 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
+  function undoChanges(targets: UndoTarget[]) {
+    const list = targets.map((item) => item.created
+      ? tx("{host} 上新建的 {path}（删除，remove=true）", "{path} created on {host} (delete it, remove=true)", { host: hostName(item.hostId) || item.hostId, path: item.path })
+      : tx("{host} 上的 {path}（备份 {backup}）", "{path} on {host} (backup {backup})", { host: hostName(item.hostId) || item.hostId, path: item.path, backup: item.backup || "" })).join("；");
+    void send(tx("撤销刚才的修改：{list}。请用 config_restore 恢复，多个文件用 plan_submit 合成一次确认；恢复后检查相关服务是否正常。", "Undo the change just made: {list}. Use config_restore (several files in one plan_submit), then check the related service.", { list }));
+  }
+
   async function rejectTool(tool: ToolCall) {
     const data = record(tool.result);
     if (data.source === "ai" && data.confirmationToken) await v8Api.rejectAIAction(String(data.confirmationToken)).catch(() => undefined);
@@ -1308,7 +1357,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const previous = items[index - 1];
         const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
         const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
-        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} busy={actionBusy || sending} /></div>;
+        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={undoChanges} busy={actionBusy || sending} /></div>;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="flex justify-end">

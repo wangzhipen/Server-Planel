@@ -64,6 +64,19 @@ func TestPlanRunsStepsInOrderAfterOneConfirmation(t *testing.T) {
 		t.Fatalf("result=%v err=%v order=%v", result, err, order)
 	}
 
+	// A read-only step after a change is a verification inside the plan.
+	order = nil
+	_, err, confirmation = service.invokeTool(ctx, "u1", input, planToolName, plan(
+		map[string]any{"tool": "edit", "arguments": map[string]any{}},
+		map[string]any{"tool": "read", "arguments": map[string]any{}, "why": "check"},
+	), tools)
+	if err != nil || !strings.Contains(confirmation.Summary, "验证") {
+		t.Fatalf("verification step: %v %q", err, confirmation.Summary)
+	}
+	if result, err := service.ConfirmAction(ctx, "u1", "admin", confirmation.Token); err != nil || result["status"] != "success" || strings.Join(order, ",") != "edit@web01,restart@web01" {
+		t.Fatalf("check runs after the change: %v %v %v", result, err, order)
+	}
+
 	order = nil
 	_, _, confirmation = service.invokeTool(ctx, "u1", input, planToolName, plan(
 		map[string]any{"tool": "restart", "arguments": map[string]any{"hostId": "bad"}},

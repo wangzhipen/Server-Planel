@@ -685,6 +685,12 @@ func NewServer(services Services) *Server {
 		}
 		services.AIOps = opsService
 	}
+	if services.AI != nil && services.MCP != nil {
+		aiService := services.AI
+		services.MCP.PlanGuard = func(ctx context.Context, hostID string) error {
+			return aiService.CheckHostAccess(ctx, []string{hostID}, true)
+		}
+	}
 	if services.AI != nil && services.MCPRegistry != nil && services.MCP != nil {
 		gateway := services.MCP
 		bridge := ai.MCPBridge{

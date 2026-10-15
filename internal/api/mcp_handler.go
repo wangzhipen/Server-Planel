@@ -7,6 +7,7 @@ import (
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	core "github.com/dapenginfo/server-panel-v4/internal/mcp"
+	aicore "github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	mcpservice "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	"github.com/gin-gonic/gin"
@@ -177,6 +178,10 @@ func writeMCPServiceError(c *gin.Context, err error) {
 	message := "MCP request failed"
 	errorCode := "MCP_REQUEST_FAILED"
 	switch {
+	case errors.Is(err, aicore.ErrHostAIOff), errors.Is(err, aicore.ErrHostAIReadOnly):
+		status = http.StatusForbidden
+		message = "AI access to this host is limited"
+		errorCode = "AI_HOST_LIMITED"
 	case errors.Is(err, core.ErrDenied):
 		status = http.StatusForbidden
 		message = "MCP tool access denied"

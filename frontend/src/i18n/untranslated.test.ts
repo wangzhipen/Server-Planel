@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const ALLOWED: Record<string, RegExp> = {
   "components/header.tsx": /^中文$/,
   "lib/ai-retry.ts": /./,
-  "pages/ai-assistant-page.tsx": /^\[操作结果\]$|^错误：|^执行\$\{ok|^执行失败。错误：/,
+  "pages/ai-assistant-page.tsx": /^\[操作结果\]$|^错误：|^执行\$\{ok|^执行失败。错误：|^已生成待确认的操作/,
   "pages/deployments-page.tsx": /^恢复失败$/,
   "pages/diagnostic-page.tsx": /./,
   "pages/operations-pages.tsx": /^每天 |^每分钟$|^无法解析，仍可编辑$/,
