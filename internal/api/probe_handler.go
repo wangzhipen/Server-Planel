@@ -37,6 +37,10 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.GET(generated.GinPath("probe.quota"), handler.Quota)
 	group.GET(generated.GinPath("probe.alerts"), handler.Alerts)
 	group.POST(generated.GinPath("probe.block"), handler.Block)
+	group.GET(generated.GinPath("probe.statusPages"), handler.StatusPages)
+	group.POST(generated.GinPath("probe.statusPageCreate"), handler.SaveStatusPage)
+	group.PUT(generated.GinPath("probe.statusPageUpdate"), handler.SaveStatusPage)
+	group.DELETE(generated.GinPath("probe.statusPageDelete"), handler.DeleteStatusPage)
 }
 
 func (h *ProbeHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -133,21 +137,22 @@ func (h *ProbeHandler) Save(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Name       string      `json:"name"`
-		Spec       probe.Spec  `json:"spec"`
-		Nodes      []string    `json:"nodes"`
-		Interval   int         `json:"interval"`
-		Rules      probe.Rules `json:"rules"`
-		Enabled    *bool       `json:"enabled"`
-		MutedUntil string      `json:"mutedUntil"`
-		EndAt      string      `json:"endAt"`
-		Site       string      `json:"site"`
+		Name        string         `json:"name"`
+		Spec        probe.Spec     `json:"spec"`
+		Nodes       []string       `json:"nodes"`
+		Interval    int            `json:"interval"`
+		Rules       probe.Rules    `json:"rules"`
+		Enabled     *bool          `json:"enabled"`
+		MutedUntil  string         `json:"mutedUntil"`
+		EndAt       string         `json:"endAt"`
+		Site        string         `json:"site"`
+		Maintenance []probe.Window `json:"maintenance"`
 	}
 	if c.ShouldBindJSON(&input) != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	check := probe.Check{ID: c.Param("checkId"), Name: input.Name, Spec: input.Spec, Nodes: input.Nodes, Interval: input.Interval, Rules: input.Rules, Enabled: input.Enabled == nil || *input.Enabled, Site: input.Site}
+	check := probe.Check{ID: c.Param("checkId"), Name: input.Name, Spec: input.Spec, Nodes: input.Nodes, Interval: input.Interval, Rules: input.Rules, Enabled: input.Enabled == nil || *input.Enabled, Site: input.Site, Maintenance: input.Maintenance}
 	if input.MutedUntil != "" {
 		muted, err := time.Parse(time.RFC3339, input.MutedUntil)
 		if err != nil {
@@ -273,4 +278,63 @@ func (h *ProbeHandler) Block(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+}
+
+func (h *ProbeHandler) StatusPages(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	pages, err := h.service.StatusPages(c.Request.Context())
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "pages": pages})
+}
+
+func (h *ProbeHandler) SaveStatusPage(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Checks      []string `json:"checks"`
+		ShowTargets bool     `json:"showTargets"`
+		Enabled     *bool    `json:"enabled"`
+		Rotate      bool     `json:"rotate"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	page := probe.StatusPage{ID: c.Param("pageId"), Title: input.Title, Description: input.Description, Checks: input.Checks, ShowTargets: input.ShowTargets, Enabled: input.Enabled == nil || *input.Enabled}
+	saved, err := h.service.SaveStatusPage(c.Request.Context(), page, input.Rotate)
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	action := "probe.status_page.update"
+	switch {
+	case page.ID == "":
+		action = "probe.status_page.create"
+	case input.Rotate:
+		action = "probe.status_page.rotate"
+	}
+	h.record(c, principal, action, saved.Title)
+	c.JSON(http.StatusOK, gin.H{"success": true, "page": saved})
+}
+
+func (h *ProbeHandler) DeleteStatusPage(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	if err := h.service.DeleteStatusPage(c.Request.Context(), c.Param("pageId")); err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	h.record(c, principal, "probe.status_page.delete", c.Param("pageId"))
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

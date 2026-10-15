@@ -1305,7 +1305,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			rest == "block" && method == http.MethodPost,
 			rest == "checks" && (method == http.MethodGet || method == http.MethodPost),
 			len(parts) == 2 && parts[0] == "checks" && parts[1] != "" && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete),
-			len(parts) == 3 && parts[0] == "checks" && parts[1] != "" && parts[2] == "run" && method == http.MethodPost:
+			len(parts) == 3 && parts[0] == "checks" && parts[1] != "" && parts[2] == "run" && method == http.MethodPost,
+			rest == "status-pages" && (method == http.MethodGet || method == http.MethodPost),
+			len(parts) == 2 && parts[0] == "status-pages" && parts[1] != "" && (method == http.MethodPut || method == http.MethodDelete):
 			return "admin", true
 		}
 	}
@@ -2145,6 +2147,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/app/", s.reactApp)
 	s.mux.HandleFunc("/", s.home)
 	s.mux.HandleFunc("/health", s.health)
+	// Probe status pages are public by design: an unguessable token in the
+	// path, read-only, nothing but the checks the page was given.
+	s.mux.HandleFunc("/status/", s.probeStatusPage)
 	s.mux.HandleFunc("/ready", s.ready)
 	// Prometheus scrapes this bounded, secret-free endpoint directly. It is
 	// intentionally outside the browser API gateway because a Prometheus
@@ -3025,4 +3030,34 @@ func (s *Server) BackupCenter() *backupcenter.Service {
 		return nil
 	}
 	return s.services.BackupCenter
+}
+
+// probeStatusPage serves a public probe status page (/status/<token>).
+func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.services.Probe == nil {
+		http.NotFound(writer, request)
+		return
+	}
+	token := strings.TrimSuffix(strings.TrimPrefix(request.URL.Path, "/status/"), "/")
+	page, err := s.services.Probe.RenderStatus(request.Context(), token)
+	if err != nil {
+		if errors.Is(err, probe.ErrNotFound) {
+			http.NotFound(writer, request)
+			return
+		}
+		log.Printf("probe status page: %v", err)
+		http.Error(writer, "status page unavailable", http.StatusInternalServerError)
+		return
+	}
+	header := writer.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Cache-Control", "no-store")
+	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	header.Set("X-Content-Type-Options", "nosniff")
+	header.Set("Referrer-Policy", "no-referrer")
+	_, _ = writer.Write(page)
 }

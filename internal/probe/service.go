@@ -302,11 +302,12 @@ type CheckView struct {
 	Availability30d float64   `json:"availability30d"`
 	AvgMs24h        float64   `json:"avgMs24h"`
 	Recent          []float64 `json:"recent"` // run latency, -1 = failed, -2 = no node could run; oldest first
+	InMaintenance   bool      `json:"inMaintenance,omitempty"`
 }
 
 func (s *Service) view(ctx context.Context, check Check) CheckView {
 	now := s.now()
-	view := CheckView{Check: check, Availability24h: -1, Availability7d: -1, Availability30d: -1}
+	view := CheckView{Check: check, Availability24h: -1, Availability7d: -1, Availability30d: -1, InMaintenance: inMaintenance(check.Maintenance, now)}
 	view.Availability24h, view.AvgMs24h, _ = s.Store.Availability(ctx, check.ID, now.Add(-24*time.Hour))
 	view.Availability7d, _, _ = s.Store.Availability(ctx, check.ID, now.Add(-7*24*time.Hour))
 	view.Availability30d, _, _ = s.Store.Availability(ctx, check.ID, now.Add(-30*24*time.Hour))
@@ -398,6 +399,7 @@ type Detail struct {
 	Hourly    []Hourly   `json:"hourly,omitempty"`  // 7d / 30d
 	Latest    []Result   `json:"latest"`            // last answer of each node
 	Incidents []Incident `json:"incidents"`
+	NodeStats []NodeStat `json:"nodeStats"` // last 24 hours, per node and overall
 }
 
 func (s *Service) Detail(ctx context.Context, id, span string) (Detail, error) {
@@ -430,6 +432,7 @@ func (s *Service) Detail(ctx context.Context, id, span string) (Detail, error) {
 			detail.Latest = append(detail.Latest, result)
 		}
 	}
+	detail.NodeStats = nodeStats(recent, names)
 	switch span {
 	case "7d", "30d":
 		days := map[string]int{"7d": 7, "30d": 30}[span]
@@ -700,6 +703,8 @@ func (s *Service) alert(check Check, kind, level, title, text string) {
 	switch {
 	case check.MutedUntil != nil && check.MutedUntil.After(s.now()):
 		record.Status = "muted"
+	case inMaintenance(check.Maintenance, s.now()):
+		record.Status = "maintenance"
 	case s.Notify == nil:
 		record.Status = "no-channel"
 	}
@@ -803,7 +808,9 @@ func (s *Service) Start(ctx context.Context) {
 					continue
 				}
 				due := check.LastRunAt == nil || now.Sub(*check.LastRunAt) >= time.Duration(check.Interval)*time.Second-5*time.Second
-				if !check.Enabled || !due || !s.acquire(check.ID) {
+				// Inside a maintenance window nothing is probed: no data, no
+				// alerts, and availability is not affected.
+				if !check.Enabled || !due || inMaintenance(check.Maintenance, now) || !s.acquire(check.ID) {
 					continue
 				}
 				select {

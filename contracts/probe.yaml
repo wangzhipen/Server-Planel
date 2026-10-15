@@ -34,6 +34,28 @@ routes:
     request: V8ProbeCheckInput
     response: V8ProbeCheckResult
     permission: admin
+  - name: probe.statusPages
+    method: GET
+    path: /api/v8/probe/status-pages
+    response: V8ProbeStatusPages
+    permission: admin
+  - name: probe.statusPageCreate
+    method: POST
+    path: /api/v8/probe/status-pages
+    request: V8ProbeStatusPageInput
+    response: V8ProbeStatusPageResult
+    permission: admin
+  - name: probe.statusPageUpdate
+    method: PUT
+    path: /api/v8/probe/status-pages/{pageId}
+    request: V8ProbeStatusPageInput
+    response: V8ProbeStatusPageResult
+    permission: admin
+  - name: probe.statusPageDelete
+    method: DELETE
+    path: /api/v8/probe/status-pages/{pageId}
+    response: V8Result
+    permission: admin
   - name: probe.checkDelete
     method: DELETE
     path: /api/v8/probe/checks/{checkId}
@@ -101,6 +123,23 @@ schema:
       mutedUntil: string?
       endAt: string?
       site: string?
+      maintenance: object[]?
+  V8ProbeStatusPages:
+    fields:
+      success: boolean
+      pages: object[]
+  V8ProbeStatusPageInput:
+    fields:
+      title: string
+      description: string?
+      checks: string[]
+      showTargets: boolean?
+      enabled: boolean?
+      rotate: boolean?
+  V8ProbeStatusPageResult:
+    fields:
+      success: boolean
+      page: object
   V8ProbeCheckResult:
     fields:
       success: boolean

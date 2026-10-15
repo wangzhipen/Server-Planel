@@ -338,7 +338,7 @@ export function alertKindLabel(kind: string, tx: Tx) {
 
 export function AlertList({ alerts }: { alerts: AlertRecord[] }) {
   const { tx } = useI18n();
-  const status: Record<string, [string, "success" | "warning" | "danger" | "secondary"]> = { sent: [tx("已送达", "Delivered"), "success"], partial: [tx("部分失败", "Partly failed"), "warning"], failed: [tx("发送失败", "Failed"), "danger"], sending: [tx("发送中", "Sending"), "secondary"], muted: [tx("已静默", "Muted"), "secondary"], "no-channel": [tx("没有可用渠道", "No channel"), "warning"] };
+  const status: Record<string, [string, "success" | "warning" | "danger" | "secondary"]> = { sent: [tx("已送达", "Delivered"), "success"], partial: [tx("部分失败", "Partly failed"), "warning"], failed: [tx("发送失败", "Failed"), "danger"], sending: [tx("发送中", "Sending"), "secondary"], muted: [tx("已静默", "Muted"), "secondary"], maintenance: [tx("维护窗口内未发送", "Not sent (maintenance)"), "secondary"], "no-channel": [tx("没有可用渠道", "No channel"), "warning"] };
   if (!alerts.length) return <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有告警记录", "No alerts yet")}</p>;
   return (
     <div className="divide-y rounded-xl border bg-card text-sm">

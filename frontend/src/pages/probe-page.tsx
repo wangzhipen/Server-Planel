@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bell, BellOff, Copy, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2 } from "lucide-react";
+import { Bell, BellOff, Copy, ListPlus, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -13,20 +13,22 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
+import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
 type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; notify?: string[]; channels?: string[] };
-export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[] };
+export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[] };
 type Incident = { id: string; checkId: string; kind: string; startedAt: string; resolvedAt?: string; reason: string };
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
-type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[] };
+type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[]; nodeStats?: NodeStat[] };
 type Channel = { id: string; name: string; type: string; enabled: boolean; events?: string[] };
 
 const SERIES = ["var(--chart-1, #3b82f6)", "var(--chart-2, #10b981)", "var(--chart-3, #f59e0b)", "var(--chart-4, #8b5cf6)", "var(--chart-5, #ef4444)", "#0ea5e9", "#84cc16", "#ec4899"];
 
 function stateBadge(check: ProbeCheck, tx: Tx) {
   if (!check.enabled) return <Badge variant="secondary">{tx("已停用", "Paused")}</Badge>;
+  if (check.inMaintenance) return <Badge variant="outline"><Wrench className="h-3 w-3" />{tx("维护中", "Maintenance")}</Badge>;
   if ((check.skipRuns || 0) > 0 && check.state !== "down") return <Badge variant="warning">{tx("调度异常", "Not running")}</Badge>;
   switch (check.state) {
     case "up": return <Badge variant="success">{tx("正常", "Up")}</Badge>;
@@ -39,11 +41,12 @@ function stateBadge(check: ProbeCheck, tx: Tx) {
 /** One word for where a check stands, used for counting, filtering and sorting. */
 function standing(check: ProbeCheck) {
   if (!check.enabled) return "paused";
+  if (check.inMaintenance) return "maintenance";
   if ((check.skipRuns || 0) > 0 && check.state !== "down") return "schedule";
   return check.state === "up" || check.state === "down" || check.state === "slow" ? check.state : "pending";
 }
 
-const STANDING_ORDER: Record<string, number> = { down: 0, schedule: 1, slow: 2, pending: 3, up: 4, paused: 5 };
+const STANDING_ORDER: Record<string, number> = { down: 0, schedule: 1, slow: 2, pending: 3, up: 4, maintenance: 5, paused: 6 };
 
 const INTERVALS = [30, 60, 300, 600, 900, 1800, 3600];
 
@@ -54,7 +57,7 @@ function intervalLabel(seconds: number, tx: Tx) {
 const ALERT_TYPES = ["down", "recover", "slow", "cert", "availability", "schedule"] as const;
 const DEFAULT_ALERTS = ["down", "recover", "slow", "cert", "availability"];
 
-type Draft = { id?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string };
+type Draft = { id?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string; maintenance?: Window[] };
 
 /** datetime-local value in the browser's zone. */
 function localInput(iso?: string) {
@@ -78,7 +81,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
   const save = async () => {
     setBusy(true);
     try {
-      const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "" };
+      const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "", maintenance: draft.maintenance || [] };
       const response = draft.id ? await v8Api.updateProbeCheck(draft.id, payload) : await v8Api.createProbeCheck(payload);
       if (!response.success) throw new Error(t("core.operationFailed"));
       toast(draft.id ? tx("已保存", "Saved") : tx("已创建，马上开始第一次检测", "Created; the first probe runs shortly"));
@@ -145,6 +148,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
               </div>
             </label>
           </div>
+          <MaintenanceEditor value={draft.maintenance || []} onChange={(maintenance) => setDraft({ ...draft, maintenance })} />
           <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">{tx("告警通知", "Alerts")}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5">{ALERT_TYPES.map((kind) => <label key={kind} className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={alertTypes.includes(kind)} onChange={() => toggleAlert(kind)} />{typeLabels[kind]}</label>)}</div>
@@ -266,6 +270,8 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
               <LatencyChart series={series} names={names} />
               {range !== "24h" && <p className="text-xs text-muted-foreground">{tx("7 天和 30 天按小时汇总，显示每小时平均值。", "7 and 30 days show hourly averages.")}</p>}
             </div>
+            {(data.maintenance || []).length > 0 && <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground"><Wrench className="mr-1 inline h-3.5 w-3.5" />{tx("维护窗口：", "Maintenance: ")}{(data.maintenance || []).map((window) => windowText(window, tx)).join(tx("；", "; "))}{data.inMaintenance ? tx("（现在处于维护中）", " (in maintenance now)") : ""}</p>}
+            <div className="space-y-2"><p className="text-sm font-medium">{tx("各节点响应时间分布（近 24 小时）", "Response times per node (last 24 hours)")}</p><NodeStatsTable stats={data.nodeStats || []} /><p className="text-xs text-muted-foreground">{tx("P95 表示 95% 的检测都快于这个时间，比平均值更能反映偶发的慢；对比各节点可以看出是哪个地区或线路慢。", "P95 means 95% of probes were faster; it shows occasional slowness better than the average. Compare nodes to see which region or network is slow.")}</p></div>
             <div className="space-y-2"><p className="text-sm font-medium">{tx("各节点最近一次结果", "Latest result per node")}</p>{data.latest.length ? <ResultTable kind={data.spec.kind} results={data.latest} /> : <p className="text-sm text-muted-foreground">{tx("还没有运行", "Not run yet")}</p>}</div>
             <div className="space-y-2">
               <p className="text-sm font-medium">{tx("故障记录", "Incidents")}</p>
@@ -302,7 +308,7 @@ function newDraft(spec?: ProbeSpec, nodeIds?: string[], site?: string): Draft {
   return { name: site || "", spec: spec || { kind: "http", target: "" }, nodes: nodeIds?.length ? nodeIds : ["panel"], interval: 60, rules: { failCount: 2, quorum: "majority", certDays: 14 }, enabled: true, site };
 }
 
-type View = "checks" | "test" | "domain" | "incidents" | "alerts";
+type View = "checks" | "test" | "domain" | "incidents" | "alerts" | "status";
 
 export function ProbePage() {
   const { t, tx } = useI18n();
@@ -320,6 +326,7 @@ export function ProbePage() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
   const [muting, setMuting] = useState("");
+  const [batchOpen, setBatchOpen] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   useEffect(() => { const timer = window.setInterval(() => setTick((value) => value + 1), 30000); return () => window.clearInterval(timer); }, []);
   // The website page links here with ?add=<url>&site=<domain>.
@@ -345,7 +352,7 @@ export function ProbePage() {
   const shown = list
     .filter((check) => (!filter || standing(check) === filter) && (!needle || `${check.name} ${check.spec.target}`.toLowerCase().includes(needle)))
     .sort((a, b) => STANDING_ORDER[standing(a)] - STANDING_ORDER[standing(b)] || a.name.localeCompare(b.name));
-  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt });
+  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt, maintenance: check.maintenance });
   const runNow = async (check: ProbeCheck) => {
     setBusy(check.id);
     try {
@@ -373,10 +380,10 @@ export function ProbePage() {
       setBusy("");
     }
   };
-  const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, endAt: check.endAt || "", ...patch });
+  const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, endAt: check.endAt || "", maintenance: check.maintenance || [], ...patch });
   const names = Object.fromEntries(list.map((check) => [check.id, check.name]));
-  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")]];
-  const standingLabel: Record<string, string> = { down: tx("故障", "Down"), schedule: tx("调度异常", "Not running"), slow: tx("变慢", "Slow"), pending: tx("等待首次检测", "Pending"), up: tx("正常", "Up"), paused: tx("已停用", "Paused") };
+  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
+  const standingLabel: Record<string, string> = { down: tx("故障", "Down"), schedule: tx("调度异常", "Not running"), slow: tx("变慢", "Slow"), pending: tx("等待首次检测", "Pending"), up: tx("正常", "Up"), maintenance: tx("维护中", "Maintenance"), paused: tx("已停用", "Paused") };
   return (
     <div className="space-y-5">
       {confirmDialog}
@@ -388,6 +395,7 @@ export function ProbePage() {
         <div className="ml-auto flex gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
+          <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}><ListPlus className="h-4 w-4" />{tx("批量添加", "Add in bulk")}</Button>
           <Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>
         </div>
       </div>
@@ -400,6 +408,8 @@ export function ProbePage() {
       {view === "test" && <QuickTest nodes={nodeList} onSave={(spec, nodeIds) => setDraft(newDraft(spec, nodeIds))} />}
 
       {view === "domain" && <DomainCheck />}
+
+      {view === "status" && <StatusPages checks={list} />}
 
       {view === "incidents" && (incidents.length ? <IncidentList incidents={[...incidents].sort((a, b) => Number(Boolean(a.resolvedAt)) - Number(Boolean(b.resolvedAt)))} names={names} /> : <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有故障记录", "No incidents yet")}</p>)}
 
@@ -476,6 +486,7 @@ export function ProbePage() {
 
       {draft && <CheckEditor draft={draft} setDraft={setDraft} nodes={nodeList} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); setView("checks"); setTick((value) => value + 1); }} />}
       {detailId && <CheckDetail checkId={detailId} nodes={nodeList} onClose={() => setDetailId("")} onRun={runNow} onEdit={(check) => { setDetailId(""); setDraft(editDraft(check)); }} />}
+      {batchOpen && <BatchAdd nodes={nodeList} onClose={() => setBatchOpen(false)} onDone={() => { setView("checks"); setTick((value) => value + 1); }} />}
       {settingsOpen && <ProbeSettings onClose={() => setSettingsOpen(false)} onSaved={() => setNodesTick((value) => value + 1)} />}
     </div>
   );

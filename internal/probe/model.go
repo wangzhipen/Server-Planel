@@ -110,6 +110,7 @@ type Check struct {
 	MutedUntil  *time.Time `json:"mutedUntil,omitempty"`
 	Site        string     `json:"site,omitempty"`  // website domain it was created from
 	EndAt       *time.Time `json:"endAt,omitempty"` // stop watching after this time
+	Maintenance []Window   `json:"maintenance,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	State       string     `json:"state"` // unknown | up | down | slow
@@ -401,6 +402,11 @@ func (c Check) normalize() (Check, error) {
 	if len(c.Rules.Channels) > 20 {
 		return c, ErrInvalid
 	}
+	windows, err := normalizeWindows(c.Maintenance)
+	if err != nil {
+		return c, err
+	}
+	c.Maintenance = windows
 	return c, nil
 }
 
