@@ -221,7 +221,22 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 	result := parsePoll(output)
 	switch {
 	case result.Unknown:
-		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan was lost on the host (restarted or cleaned up)", now)
+		// An install whose record vanished is judged by what the host has now.
+		if tool, ok := strings.CutPrefix(job.Tool, "install-"); ok {
+			if status, err := s.ToolStatus(ctx, job.HostID, true); err == nil {
+				present := map[string]bool{"lynis": status.Lynis, "clamav": status.ClamAV, "fail2ban": status.Fail2ban, "rkhunter": status.Rkhunter}[tool]
+				if present == (job.Scope != "uninstall") {
+					_ = s.Store.FinishJob(ctx, job.ID, "done", nil, "", now)
+					return
+				}
+			}
+		}
+		message := "the scan was lost on the host (restarted or cleaned up)"
+		if result.Output != "" {
+			message += "; work directory: " + clip(strings.ReplaceAll(result.Output, "\n", " | "), 500)
+		}
+		log.Printf("security: job %s (%s) on %s lost: %s", job.ID, job.Tool, job.HostID, clip(result.Output, 800))
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, message, now)
 		return
 	case !result.Done:
 		if now.Sub(job.StartedAt) > jobMaxRuntime {

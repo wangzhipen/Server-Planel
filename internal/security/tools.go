@@ -120,7 +120,7 @@ func pollJobScript(job string) (string, error) {
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
 if [ -f "$D/$J.done" ]; then echo "__DONE__ $(cat "$D/$J.done")"; tail -c 400000 "$D/$J.out"
 elif [ -f "$D/$J.sh" ]; then echo __RUNNING__
-else echo __UNKNOWN__; fi`, workDir, job)), nil
+else echo __UNKNOWN__; ls -la "$D" 2>&1 | tail -n 15; fi`, workDir, job)), nil
 }
 
 // jobResult is a parsed poll answer.
@@ -137,11 +137,15 @@ func parsePoll(output string) jobResult {
 	case strings.HasPrefix(strings.TrimSpace(output), "__RUNNING__"):
 		return jobResult{}
 	case strings.HasPrefix(strings.TrimSpace(output), "__UNKNOWN__"):
-		return jobResult{Unknown: true}
+		// The host answered and the job's files are gone; keep what the
+		// directory held for diagnosis.
+		return jobResult{Unknown: true, Output: strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(output), "__UNKNOWN__"))}
 	}
 	index := strings.Index(output, "__DONE__ ")
 	if index < 0 {
-		return jobResult{Unknown: true}
+		// An empty or unreadable answer (a dropped connection, a busy
+		// terminal) says nothing about the job: ask again next round.
+		return jobResult{}
 	}
 	rest := output[index+len("__DONE__ "):]
 	line, body, _ := strings.Cut(rest, "\n")
