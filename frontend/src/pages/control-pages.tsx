@@ -661,7 +661,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       toast(t("core.operationFailed"), errorMessage(error, t));
     }
   }
-  const statuses: [string, string, string][] = [["", "全部", "All"], ["running", "进行中", "Running"], ["success", "成功", "Succeeded"], ["failed", "失败", "Failed"], ["interrupted", "已中断", "Interrupted"], ["cancelled", "已取消", "Cancelled"]];
+  const statuses: [string, [string, string]][] = [["", ["全部", "All"]], ["running", ["进行中", "Running"]], ["success", ["成功", "Succeeded"]], ["failed", ["失败", "Failed"]], ["interrupted", ["已中断", "Interrupted"]], ["cancelled", ["已取消", "Cancelled"]]];
   return (
     <div className={compact ? "space-y-3" : "space-y-6"}>
       {!compact && <div className="flex items-end justify-between gap-4">
@@ -684,7 +684,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
             <div className="flex flex-wrap items-center gap-2">
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("搜索任务名、主机、结果…", "Search name, host, result…")} aria-label={t("core.search")} className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm" />
               <div className="flex flex-wrap gap-1">
-                {statuses.map(([key, zh, en]) => <button key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</button>)}
+                {statuses.map(([key, [zh, en]]) => <button key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</button>)}
               </div>
             </div>
           </CardHeader>
