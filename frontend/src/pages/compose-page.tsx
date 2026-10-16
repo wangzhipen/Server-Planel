@@ -15,6 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
+import { ExistingComposeProjects } from "./compose-existing";
+import { formatTimestamp } from "@/lib/formatters";
 import { useI18n, localize } from "@/i18n";
 import { errorMessage, responseError } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
@@ -330,9 +332,10 @@ export function ComposePage({
         <Summary
           icon={RefreshCw}
           label={t("compose.lastUpdated")}
-          value={typeof updatedAt === "string" ? updatedAt : "—"}
+          value={typeof updatedAt === "string" ? formatTimestamp(updatedAt) : "—"}
         />
       </section>
+      {activeHostId && <ExistingComposeProjects hostId={activeHostId} ready={hostReady} />}
       <Card>
         <CardHeader>
           <CardTitle>{t("compose.workspace")}</CardTitle>

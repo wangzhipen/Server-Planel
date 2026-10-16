@@ -40,6 +40,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DockerRegistryPanel } from "./docker-registry";
+import { CustomContainerForm, type CustomContainerSpec } from "./docker-custom-create";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
@@ -133,6 +134,7 @@ export function DockerPage({
   const [acceptanceMemory, setAcceptanceMemory] = useState(64);
   const [containerCommand, setContainerCommand] = useState("[]");
   const [containerPorts, setContainerPorts] = useState("");
+  const [createMode, setCreateMode] = useState<"custom" | "managed">("custom");
   const [dataTarget, setDataTarget] = useState("");
   const [createError, setCreateError] = useState("");
   const actionLock = useRef(false);
@@ -282,8 +284,19 @@ export function DockerPage({
   const canManagePanelContainers = connectionMode === "direct"
     ? Boolean(host?.running)
     : Boolean(host?.writeReady);
-  const canManageContainer = (container: { managed?: boolean }) =>
-    canMutateAny || (Boolean(container.managed) && canManagePanelContainers);
+  // Every container can be managed except the panel's own infrastructure
+  // (server-panel-* containers it did not create).
+  const panelInfrastructure = (container: { managed?: boolean; name?: string }) => !container.managed && String(container.name || "").replace(/^\//, "").startsWith("server-panel");
+  const canManageContainer = (container: { managed?: boolean; name?: string }) =>
+    (canMutateAny || canManagePanelContainers) && !panelInfrastructure(container);
+  const localImages = (snapshot.data?.images || []).flatMap((image) => String(image.tag || "").split(/,\s*/).filter((tag) => tag && tag !== "<none>").map((tag) => tag.includes(":") ? tag : `${image.repository}:${tag}`));
+  async function createCustom(spec: CustomContainerSpec) {
+    setCreateError("");
+    const wanted = spec.imageRef.includes(":") || spec.imageRef.includes("@") ? spec.imageRef : `${spec.imageRef}:latest`;
+    const present = localImages.some((image) => image === wanted || image.endsWith("/" + wanted) || image.replace(/^docker\.io\/(library\/)?/, "") === wanted);
+    if (!present && !(await runDockerAction("image_pull", { imageRef: wanted }, true))) return false;
+    return runDockerAction("create", { ...spec, imageRef: wanted, commandProfile: "custom" }, true);
+  }
   const containerPolicy = useV8Query(async signal => {
     const response = requireSuccess(await v8Api.dockerAction(activeHostId, {
       action: "project_policy_get", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
@@ -360,14 +373,17 @@ export function DockerPage({
       command?: string[];
       ports?: string[];
       dataTarget?: string;
+      env?: string[];
+      binds?: string[];
+      restartPolicy?: string;
       imageId?: string;
       networkId?: string;
       networkName?: string;
       networkDriver?: string;
     } = {},
     confirm = false,
-  ) {
-    if (!activeHostId || !effectiveHostReady || actionLock.current || taskUnresolved && activeTaskHostId === activeHostId) return;
+  ): Promise<boolean> {
+    if (!activeHostId || !effectiveHostReady || actionLock.current || taskUnresolved && activeTaskHostId === activeHostId) return false;
     actionLock.current = true;
     const operationHostId = activeHostId;
     setActing(true);
@@ -384,6 +400,9 @@ export function DockerPage({
         command: identifiers.command,
         ports: identifiers.ports,
         dataTarget: identifiers.dataTarget,
+        env: identifiers.env,
+        binds: identifiers.binds,
+        restartPolicy: identifiers.restartPolicy,
         imageId: identifiers.imageId || "",
         networkId: identifiers.networkId || "",
         networkName: identifiers.networkName || "",
@@ -417,11 +436,11 @@ export function DockerPage({
           completed = await waitForDockerTask(taskID, operationHostId);
         } catch (error) {
           toast(t("docker.taskStatusUnknown"), errorMessage(error, t));
-          return;
+          return false;
         }
         if (completed.status === "pending") {
           toast(t("docker.taskStillRunning"), taskID);
-          return;
+          return false;
         }
         setTaskUnresolved(false);
         if (completed.status !== "success")
@@ -436,9 +455,11 @@ export function DockerPage({
         await Promise.resolve(snapshot.reload());
       if (action === "network_create" || action === "network_remove")
         await Promise.resolve(networks.reload());
+      return true;
     } catch (error) {
       if (action === "create" && activeHostIdRef.current === operationHostId) setCreateError(error instanceof Error ? error.message : errorMessage(error, t));
       toast(t("core.operationFailed"), errorMessage(error, t));
+      return false;
     } finally {
       actionLock.current = false;
       setActing(false);
@@ -559,10 +580,23 @@ export function DockerPage({
       {activeHostId ? <DockerRegistryPanel hostId={activeHostId} enabled={effectiveHostReady && Boolean(host?.running)} onChanged={() => snapshot.reload()} /> : null}
 		<Card>
 		  <CardHeader>
-			<CardTitle>{localize("创建受管容器", "Create managed container")}</CardTitle>
-			<CardDescription>{localize("选择管理员批准的镜像与资源。容器使用非特权用户、只读系统盘和受控数据目录；不提供宿主路径、设备或特权模式。", "Pick an admin-approved image and resources. Containers run as an unprivileged user with a read-only root filesystem and a managed data directory; host paths, devices and privileged mode are not offered.")}</CardDescription>
+			<div className="flex flex-wrap items-start justify-between gap-2">
+			  <div>
+				<CardTitle>{localize("新建容器", "New container")}</CardTitle>
+				<CardDescription>{createMode === "custom" ? localize("像 docker run 一样用任意镜像创建容器：端口、环境变量、目录挂载和自动重启。", "Create a container from any image like docker run: ports, environment, mounts and restart policy.") : localize("沙箱模式：只用管理员批准的镜像，非特权用户、只读系统盘、受控数据目录，适合运行不完全信任的镜像。", "Sandbox: admin-approved images only, unprivileged user, read-only root filesystem and a managed data directory, for images you do not fully trust.")}</CardDescription>
+			  </div>
+			  <div role="group" className="flex gap-0.5 rounded-lg bg-muted p-0.5 text-xs">
+				<button type="button" aria-pressed={createMode === "custom"} onClick={() => setCreateMode("custom")} className={`h-8 rounded-md px-3 ${createMode === "custom" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{localize("常规", "Standard")}</button>
+				<button type="button" aria-pressed={createMode === "managed"} onClick={() => setCreateMode("managed")} className={`h-8 rounded-md px-3 ${createMode === "managed" ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{localize("沙箱", "Sandbox")}</button>
+			  </div>
+			</div>
 		  </CardHeader>
-		  <CardContent className="space-y-3">
+		  {createMode === "custom" ? <CardContent className="space-y-3">
+			<CustomContainerForm disabled={!effectiveHostReady || !canManagePanelContainers && !canMutateAny || taskUnresolved && activeTaskHostId === activeHostId} busy={acting} localImages={localImages} onSubmit={createCustom} />
+			{createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
+			{taskUnresolved && activeTaskHostId === activeHostId && <Button variant="outline" disabled={acting} onClick={() => void resumeTask()}>{localize("查询原任务", "Check original task")}</Button>}
+			{connectionMode === "agent" && !host?.writeReady && <span className="text-xs text-amber-700">{t("docker.agentWriteUnavailable")}</span>}
+		  </CardContent> : <CardContent className="space-y-3">
 			<div className="grid gap-2 md:grid-cols-4">
 			  <input aria-label={localize("容器名称", "Container name")} value={acceptanceName} onChange={(event) => setAcceptanceName(event.target.value)} placeholder="my-site" className="h-10 rounded-md border bg-background px-3 text-sm" />
 			  <select aria-label={localize("批准的镜像", "Approved image")} value={acceptanceImage} onChange={(event) => setAcceptanceImage(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
@@ -585,7 +619,7 @@ export function DockerPage({
               {taskUnresolved && activeTaskHostId === activeHostId && <Button variant="outline" disabled={acting} onClick={() => void resumeTask()}>{localize("查询原任务", "Check original task")}</Button>}
 			  {connectionMode === "agent" && !host?.writeReady && <span className="text-xs text-amber-700">{t("docker.agentWriteUnavailable")}</span>}
 			</div>
-		  </CardContent>
+		  </CardContent>}
 		</Card>
       <Card>
         <CardHeader>
