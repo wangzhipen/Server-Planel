@@ -122,7 +122,7 @@ func panelLocation(ctx context.Context) (IPInfo, bool) {
 		return IPInfo{}, false
 	}
 	info := IPInfo{}
-	response, err := (&http.Client{Timeout: 8 * time.Second}).Do(request)
+	response, err := (&http.Client{Timeout: 12 * time.Second}).Do(request)
 	if err != nil {
 		log.Printf("probe map: locating the panel failed: %v", err)
 	}
@@ -256,7 +256,7 @@ func (s *Service) Map(ctx context.Context, locate string) (MapView, error) {
 		switch node.Kind {
 		case "panel":
 			if !panelKnown {
-				panelInfo, panelKnown = panelLocation(ctx)
+				panelInfo, panelKnown = s.panelPlace(ctx)
 			}
 			mapNode.Address = panelInfo.IP
 		case "host":
@@ -272,7 +272,7 @@ func (s *Service) Map(ctx context.Context, locate string) (MapView, error) {
 				if parsed := net.ParseIP(address); parsed != nil && parsed.IsLoopback() {
 					// The panel's own server.
 					if !panelKnown {
-						panelInfo, panelKnown = panelLocation(ctx)
+						panelInfo, panelKnown = s.panelPlace(ctx)
 					}
 					ip = panelInfo.IP
 				}
@@ -345,4 +345,22 @@ func (s *Service) Map(ctx context.Context, locate string) (MapView, error) {
 		view.Checks = append(view.Checks, mapCheck)
 	}
 	return view, nil
+}
+
+const settingPanelPlace = "map_panel_place"
+
+// panelPlace locates the panel and remembers the last answer, because the
+// free lookup service is sometimes slow from some networks.
+func (s *Service) panelPlace(ctx context.Context) (IPInfo, bool) {
+	if info, ok := panelLocation(ctx); ok {
+		if encoded, err := json.Marshal(info); err == nil {
+			_ = s.Store.SetSetting(ctx, settingPanelPlace, string(encoded))
+		}
+		return info, true
+	}
+	var info IPInfo
+	if raw, err := s.Store.Setting(ctx, settingPanelPlace); err == nil && raw != "" && json.Unmarshal([]byte(raw), &info) == nil && info.IP != "" {
+		return info, true
+	}
+	return IPInfo{}, false
 }

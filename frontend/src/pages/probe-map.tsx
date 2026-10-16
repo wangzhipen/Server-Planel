@@ -155,10 +155,20 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     const rect = svgRef.current!.getBoundingClientRect();
     return [((event.clientX - rect.left) / rect.width) * WIDTH, ((event.clientY - rect.top) / rect.height) * HEIGHT] as const;
   };
-  const onWheel = (event: React.WheelEvent) => {
-    const [x, y] = svgPoint(event);
-    zoomBy(event.deltaY < 0 ? 1.25 : 0.8, x, y);
-  };
+  // The wheel scrolls the page; Ctrl / Cmd + wheel (and trackpad pinch,
+  // which browsers report as Ctrl + wheel) zooms the map.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const [x, y] = svgPoint(event);
+      zoomBy(event.deltaY < 0 ? 1.25 : 0.8, x, y);
+    };
+    svg.addEventListener("wheel", wheel, { passive: false });
+    return () => svg.removeEventListener("wheel", wheel);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const onPointerDown = (event: React.PointerEvent) => {
     drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, moved: false };
   };
@@ -254,7 +264,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
             </div>
             <Button variant="outline" size="sm" onClick={() => { void load(adhoc?.target || ""); onRefresh(); }}><RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />{t("common.refresh")}</Button>
           </div>
-          <CardDescription>{tx("方块是拨测节点，圆点是拨测目标；连线表示该节点对该目标最近一次的结果：绿色成功、红色虚线失败、灰色无法执行。滚轮缩放、拖动平移。", "Squares are probe nodes, dots are targets; each line is a node's latest result for a target: green succeeded, dashed red failed, grey could not run. Scroll to zoom, drag to pan.")}</CardDescription>
+          <CardDescription>{tx("方块是拨测节点，圆点是拨测目标；连线表示该节点对该目标最近一次的结果：绿色成功、红色虚线失败、灰色无法执行。Ctrl / ⌘ + 滚轮或双指缩放，放大后可拖动平移。", "Squares are probe nodes, dots are targets; each line is a node's latest result for a target: green succeeded, dashed red failed, grey could not run. Ctrl / Cmd + scroll or pinch to zoom; drag to pan when zoomed.")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -277,7 +287,6 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
               ref={svgRef}
               viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
               className={cn("block h-auto w-full touch-none select-none", placing ? "cursor-crosshair" : view.k > 1 ? "cursor-grab" : "")}
-              onWheel={onWheel}
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={(event) => void onPointerUp(event)}
