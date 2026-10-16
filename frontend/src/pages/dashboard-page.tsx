@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { DashboardAttention } from "./dashboard-attention";
-import { FolderOpen, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
+import { FolderOpen, Plus, RefreshCw, Server, ShieldAlert, TerminalSquare } from "lucide-react";
+import { accountApi } from "@/api/account";
+import { taskTitle } from "@/pages/task-format";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
@@ -134,6 +136,24 @@ const DOT: Record<Activity["tone"], string> = {
 
 /** A personal overview: servers first (with one-click terminal and files),
  * then one trend chart and a short feed of alerts and recent tasks. */
+const mfaDismissKey = "server-panel-mfa-reminder-dismissed";
+
+/** Reminds an administrator without two-step verification to turn it on. */
+function MFAReminder({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [dismissed, setDismissed] = useState(() => { try { return window.localStorage.getItem(mfaDismissKey) === "1"; } catch { return false; } });
+  const profile = useV8Query((signal) => accountApi.profile({ signal }), [], { passSignal: true, dedupKey: "account-profile" });
+  const data = profile.data?.profile;
+  if (dismissed || !data || data.mfaEnabled || data.role !== "admin") return null;
+  return (
+    <div role="note" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+      <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
+      <span className="min-w-0 flex-1">{localize("管理员账号还没有开启两步验证。密码一旦泄露，别人就能直接登录面板并控制所有服务器。", "Your admin account has no two-step verification. A leaked password would give full control of every server.")}</span>
+      <Button size="sm" onClick={() => onNavigate("/settings/account")}>{localize("去开启", "Turn it on")}</Button>
+      <Button size="sm" variant="ghost" onClick={() => { setDismissed(true); try { window.localStorage.setItem(mfaDismissKey, "1"); } catch { /* preference only */ } }}>{localize("暂不", "Not now")}</Button>
+    </div>
+  );
+}
+
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
   const [range, setRange] = useState<string>("24h");
@@ -185,7 +205,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         return {
           key: `task-${String(task.id || index)}`,
           tone: status === "failed" ? "danger" : status === "running" || status === "queued" ? "warning" : status === "cancelled" ? "muted" : "success",
-          title: String(task.name || task.id),
+          title: taskTitle(String(task.name || task.id)),
           detail: `${statusLabel(status, t)}${task.message ? ` · ${String(task.message)}` : ""}`,
           time: clock(task.createdAt),
         };
@@ -210,6 +230,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
 
+      <MFAReminder onNavigate={onNavigate} />
       <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
