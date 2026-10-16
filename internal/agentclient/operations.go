@@ -1367,7 +1367,9 @@ func fixedShell(purpose string) (string, []string) {
 		return powershellExecutable(), []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit", "-Command", "-"}
 	}
 	if runtime.GOOS == "windows" {
-		return "cmd.exe", []string{"/Q"}
+		// Windows terminals open PowerShell (interactive over ConPTY, UTF-8);
+		// cmd stays one command away.
+		return powershellExecutable(), nil
 	}
 	return "/bin/sh", []string{"-i"}
 }

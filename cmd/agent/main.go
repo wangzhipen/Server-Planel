@@ -323,6 +323,9 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: allowedRoots})
 	// Windows scheduled tasks (the panel's crontab format) run in the Agent.
 	agentclient.StartWindowsCron(ctx)
+	if runtime.GOOS == "windows" {
+		ensureWindowsSystemPath()
+	}
 	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
 		operations.UseFileBroker(func(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
 			return softwarebroker.RelayFile(ctx, softwarebroker.SocketPath, roots, frame, send)
@@ -467,4 +470,25 @@ func defaultConfigPath() string {
 		return `C:\ProgramData\ServerPanel\Agent\config.json`
 	}
 	return "/etc/server-panel-agent/config.json"
+}
+
+// ensureWindowsSystemPath puts the standard system directories on PATH: a
+// service may start with a trimmed PATH, and terminals, scheduled tasks and
+// scripts started by the Agent expect powershell, wmic and friends.
+func ensureWindowsSystemPath() {
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	path := os.Getenv("PATH")
+	lower := strings.ToLower(path)
+	var missing []string
+	for _, dir := range []string{filepath.Join(root, "System32"), root, filepath.Join(root, "System32", "Wbem"), filepath.Join(root, "System32", "WindowsPowerShell", "v1.0")} {
+		if !strings.Contains(lower, strings.ToLower(dir)) {
+			missing = append(missing, dir)
+		}
+	}
+	if len(missing) > 0 {
+		_ = os.Setenv("PATH", strings.Join(missing, ";")+";"+path)
+	}
 }

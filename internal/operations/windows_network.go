@@ -77,9 +77,10 @@ func WindowsFirewallCommand(request protocol.OperationRequest) (string, error) {
 	}
 	action := strings.ToLower(strings.TrimSpace(request.Action))
 	if action == "status" {
+		// Kept to the profiles and the panel's own rules: walking every
+		// rule's port filter takes longer than an operation may run.
 		return "Write-Output 'backend=windows-firewall'; Get-NetFirewallProfile | Format-Table Name,Enabled,DefaultInboundAction -AutoSize | Out-String -Width 160; " +
-			"'[panel rules]'; Get-NetFirewallRule -DisplayName 'ServerPanel *' -ErrorAction SilentlyContinue | ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; $_.DisplayName + '  ' + $p.Protocol + ' ' + $p.LocalPort + '  ' + $_.Action + '  enabled=' + $_.Enabled }; " +
-			"'[allowed inbound ports]'; Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue | Get-NetFirewallPortFilter | Where-Object { $_.LocalPort -and $_.LocalPort -ne 'Any' } | ForEach-Object { $_.Protocol + ' ' + $_.LocalPort } | Sort-Object -Unique | Select-Object -First 200", nil
+			"'[panel rules]'; Get-NetFirewallRule -DisplayName 'ServerPanel *' -ErrorAction SilentlyContinue | ForEach-Object { $p = $_ | Get-NetFirewallPortFilter; $_.DisplayName + '  ' + $p.Protocol + ' ' + $p.LocalPort + '  ' + $_.Action + '  enabled=' + $_.Enabled }", nil
 	}
 	low, high, proto, _ := ParsePortSpec(request.Name)
 	spec := strconv.Itoa(low)
