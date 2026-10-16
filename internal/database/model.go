@@ -103,7 +103,14 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 		switch action {
 		case "status", "size", "list_databases", "backup", "restore":
 		default:
-			return ErrInvalid
+			if !postgresManagementActions[action] {
+				return ErrInvalid
+			}
+			// Database privileges in PostgreSQL are not MySQL's table-level
+			// set; the panel offers "all privileges" (ownership) only.
+			if (action == "grant" || action == "revoke") && request.Permission != "" && strings.ToUpper(strings.TrimSpace(request.Permission)) != "ALL PRIVILEGES" {
+				return ErrInvalid
+			}
 		}
 	}
 	if request.Database != "" && !SafeIdentifier(request.Database) || request.User != "" && !SafeIdentifier(request.User) {

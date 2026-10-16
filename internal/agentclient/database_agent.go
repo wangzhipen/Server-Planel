@@ -100,6 +100,11 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 		case "list_databases":
 			return append(base, "--command=SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname")
 		default:
+			if sql := databaseservice.PostgresSQL(request); sql != "" {
+				// Management statements run against the maintenance database.
+				base[len(base)-3] = "--dbname=postgres"
+				return append(base, "--command="+sql)
+			}
 			return nil
 		}
 	}

@@ -214,6 +214,9 @@ func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
 	case "restore":
 		return locate + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 	default:
+		if sql := PostgresSQL(request); sql != "" {
+			return locate + client + " --dbname=" + shellQuote("postgres") + " --tuples-only --no-align --command=" + shellQuote(sql), nil
+		}
 		return "", ErrInvalid
 	}
 }

@@ -19,7 +19,12 @@ type Row = Record<string, unknown>;
 type EngineState = { state: "running" | "stopped" | "missing"; version: string };
 export type DatabaseEngines = { mysql: EngineState; postgresql: EngineState; redis: EngineState };
 
-const systemDatabases = new Set(["information_schema", "mysql", "performance_schema", "sys"]);
+const systemDatabases = new Set(["information_schema", "mysql", "performance_schema", "sys", "postgres", "template0", "template1"]);
+type Engine = "mysql" | "postgresql";
+const engineDefaults: Record<Engine, { username: string; port: string; label: string }> = {
+  mysql: { username: "root", port: "3306", label: "MySQL / MariaDB" },
+  postgresql: { username: "postgres", port: "5432", label: "PostgreSQL" },
+};
 const inputClass = "h-10 w-full rounded-lg border bg-background px-3 text-sm";
 
 function requireSuccess<T extends { success: boolean }>(response: T, message: string) {
@@ -59,20 +64,20 @@ export function parseDatabaseEngines(output: string): DatabaseEngines {
 
 function databaseErrorMessage(error: unknown, t: ReturnType<typeof useI18n>["t"], tx: ReturnType<typeof useI18n>["tx"]) {
   const raw = error instanceof Error ? error.message : String(error || "");
-  if (/not installed|client is unavailable/i.test(raw)) return tx("这台主机没有安装 MySQL 客户端或服务。", "MySQL is not installed on this host.");
-  if (/access denied|1045/i.test(raw)) return tx("用户名或密码不正确（Access denied）。", "Wrong username or password (access denied).");
+  if (/not installed|client is unavailable/i.test(raw)) return tx("这台主机没有安装对应的数据库客户端或服务。", "The database client or server is not installed on this host.");
+  if (/access denied|1045|password authentication failed|no password supplied/i.test(raw)) return tx("用户名或密码不正确（Access denied）。", "Wrong username or password (access denied).");
   if (/can't connect|2002|2003|connection refused/i.test(raw)) return tx("连接不到数据库，请确认服务正在运行、端口正确。", "Cannot reach the database; check that it runs and the port is right.");
   return errorMessage(error, t);
 }
 
-function credentialKey(hostId: string) {
-  return `server-panel-db-credential:${hostId}`;
+function credentialKey(hostId: string, engine: Engine = "mysql") {
+  return engine === "mysql" ? `server-panel-db-credential:${hostId}` : `server-panel-db-credential:${engine}:${hostId}`;
 }
 
-function readSaved(hostId: string): { credentialId: string; port: number; username: string } | undefined {
+function readSaved(hostId: string, engine: Engine = "mysql"): { credentialId: string; port: number; username: string } | undefined {
   try {
-    const value = JSON.parse(window.localStorage.getItem(credentialKey(hostId)) || "null") as { credentialId?: string; port?: number; username?: string } | null;
-    return value?.credentialId ? { credentialId: value.credentialId, port: Number(value.port) || 3306, username: value.username || "" } : undefined;
+    const value = JSON.parse(window.localStorage.getItem(credentialKey(hostId, engine)) || "null") as { credentialId?: string; port?: number; username?: string } | null;
+    return value?.credentialId ? { credentialId: value.credentialId, port: Number(value.port) || Number(engineDefaults[engine].port), username: value.username || "" } : undefined;
   } catch {
     return undefined;
   }
@@ -146,13 +151,14 @@ export function DatabaseManagementPage({
     return status.data ? parseDatabaseEngines(String(result?.output || "")) : undefined;
   }, [status.data]);
 
+  const [engine, setEngine] = useState<Engine>("mysql");
   const [saved, setSaved] = useState(() => (hostId ? readSaved(hostId) : undefined));
-  useEffect(() => { setSaved(hostId ? readSaved(hostId) : undefined); }, [hostId]);
+  useEffect(() => { setSaved(hostId ? readSaved(hostId, engine) : undefined); setSwitchingAccount(false); setLogin({ username: engineDefaults[engine].username, password: "", port: engineDefaults[engine].port }); setTab("databases"); }, [hostId, engine]);
   // The admin credential is stored on the panel server; the browser only
   // remembers which one it used. A new browser (or cleared site data) picks
   // up the server-side credential instead of asking for the password again.
   const [switchingAccount, setSwitchingAccount] = useState(false);
-  const serverCredentialId = hostId ? `db-mysql-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120) : "";
+  const serverCredentialId = hostId ? `db-${engine}-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120) : "";
   const storedCredentials = useV8Query(
     (signal) => (hostId && !saved ? v8Api.listCredentials({ signal }) : Promise.resolve(undefined)),
     [hostId, Boolean(saved)],
@@ -162,8 +168,8 @@ export function DatabaseManagementPage({
     if (saved || switchingAccount || !hostId) return;
     const items = ((storedCredentials.data as { credentials?: Array<{ id?: string; displayName?: string }> } | undefined)?.credentials) || [];
     const match = items.find((item) => item.id === serverCredentialId);
-    if (match) setSaved({ credentialId: serverCredentialId, port: 3306, username: match.displayName || "" });
-  }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId]);
+    if (match) setSaved({ credentialId: serverCredentialId, port: Number(engineDefaults[engine].port), username: match.displayName || "" });
+  }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId, engine]);
   const [login, setLogin] = useState({ username: "root", password: "", port: "3306" });
   const [connecting, setConnecting] = useState(false);
   const [tab, setTab] = useState<"databases" | "users" | "ops">("databases");
@@ -176,8 +182,8 @@ export function DatabaseManagementPage({
   const [backupBeforeDrop, setBackupBeforeDrop] = useState(true);
 
   const credentialId = saved?.credentialId || "";
-  const port = saved?.port || 3306;
-  const query = `?engine=mysql&credentialId=${encodeURIComponent(credentialId)}&port=${port}`;
+  const port = saved?.port || Number(engineDefaults[engine].port);
+  const query = `?engine=${engine}&credentialId=${encodeURIComponent(credentialId)}&port=${port}`;
   const connected = Boolean(hostId && ready && credentialId);
   const databases = useV8Query(
     (signal) => connected ? v8Api.listDatabaseDatabases(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
@@ -207,18 +213,18 @@ export function DatabaseManagementPage({
     }
     setConnecting(true);
     try {
-      const id = `db-mysql-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120);
+      const id = `db-${engine}-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120);
       const payload = { id, username: login.username.trim(), password: login.password };
       let stored = await v8Api.updateCredential(id, payload).catch(() => undefined);
       if (!stored?.success) stored = await v8Api.createCredential(payload);
       const savedId = String(stored?.credential?.id || id);
       // Probe before keeping it, so a typo is reported here.
-      await v8Api.listDatabaseDatabases(hostId, { query: `?engine=mysql&credentialId=${encodeURIComponent(savedId)}&port=${portValue}` }).then((response) => requireSuccess(response, t("core.operationFailed")));
+      await v8Api.listDatabaseDatabases(hostId, { query: `?engine=${engine}&credentialId=${encodeURIComponent(savedId)}&port=${portValue}` }).then((response) => requireSuccess(response, t("core.operationFailed")));
       const next = { credentialId: savedId, port: portValue, username: login.username.trim() };
-      try { window.localStorage.setItem(credentialKey(hostId), JSON.stringify(next)); } catch { /* preference only */ }
+      try { window.localStorage.setItem(credentialKey(hostId, engine), JSON.stringify(next)); } catch { /* preference only */ }
       setSaved(next);
       setLogin((value) => ({ ...value, password: "" }));
-      toast(tx("已连接 MySQL", "Connected to MySQL"), `${next.username}@127.0.0.1:${next.port}`);
+      toast(tx("已连接 {engine}", "Connected to {engine}", { engine: engineDefaults[engine].label }), `${next.username}@127.0.0.1:${next.port}`);
     } catch (error) {
       toast(tx("连接失败", "Connection failed"), databaseErrorMessage(error, t, tx));
     } finally {
@@ -227,7 +233,7 @@ export function DatabaseManagementPage({
   }
 
   function disconnect() {
-    try { window.localStorage.removeItem(credentialKey(hostId)); } catch { /* preference only */ }
+    try { window.localStorage.removeItem(credentialKey(hostId, engine)); } catch { /* preference only */ }
     setSwitchingAccount(true);
     setSaved(undefined);
   }
@@ -248,7 +254,7 @@ export function DatabaseManagementPage({
     }
   }
 
-  const base = { engine: "mysql", port, credentialId, confirm: true };
+  const base = { engine, port, credentialId, confirm: true };
   async function createDatabase() {
     const name = newDatabase.trim();
     if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) { toast(tx("库名不合法", "Invalid name"), tx("只能用字母、数字和下划线", "Use letters, digits and underscores")); return; }
@@ -271,7 +277,7 @@ export function DatabaseManagementPage({
     else if (pending.kind === "dropUser") { if (await run(() => v8Api.deleteDatabaseUser(hostId, pending.name, { confirm: true }, { query }), tx("用户已删除", "User deleted"))) setPending(null); }
     else if (pending.kind === "password") {
       if (newPassword.length < 6) { toast(tx("密码至少 6 位", "Use at least 6 characters")); return; }
-      if (await run(() => v8Api.updateDatabaseUserPassword(hostId, pending.name, { password: newPassword, confirm: true, engine: "mysql", port, credentialId }), tx("密码已修改", "Password changed"))) { setNewPassword(""); setPending(null); }
+      if (await run(() => v8Api.updateDatabaseUserPassword(hostId, pending.name, { password: newPassword, confirm: true, engine, port, credentialId }), tx("密码已修改", "Password changed"))) { setNewPassword(""); setPending(null); }
     }
   }
   async function changeGrant(action: "grant" | "revoke") {
@@ -279,13 +285,14 @@ export function DatabaseManagementPage({
     if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database: grantDraft.database, user: pending.name, permission: grantDraft.permission, action }), action === "grant" ? tx("已授权", "Granted") : tx("已撤销", "Revoked"))) permissions.reload();
   }
 
-  const mysql = engines?.mysql;
+  const current = engines?.[engine];
+  const postgresAvailable = engines?.postgresql && engines.postgresql.state !== "missing";
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold tracking-tight">{t("nav.database.label")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{tx("查看数据库服务状态，管理 MySQL / MariaDB 的库和用户。", "Database service status and MySQL / MariaDB databases and users.")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tx("查看数据库服务状态，管理 MySQL / MariaDB 和 PostgreSQL 的库和用户。", "Database service status, and databases and users of MySQL / MariaDB and PostgreSQL.")}</p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
           {!preferredHostId && (
@@ -309,7 +316,13 @@ export function DatabaseManagementPage({
         <CardHeader>
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-0">
-              <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4 text-primary" />MySQL / MariaDB</CardTitle>
+              <CardTitle className="flex flex-wrap items-center gap-2"><KeyRound className="h-4 w-4 text-primary" />
+                {postgresAvailable || engine === "postgresql" ? (
+                  <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm font-normal">
+                    {(["mysql", "postgresql"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={engine === value} onClick={() => setEngine(value)} className={`h-7 rounded-md px-3 ${engine === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{engineDefaults[value].label}</button>)}
+                  </span>
+                ) : engineDefaults[engine].label}
+              </CardTitle>
               <CardDescription>
                 {connected ? tx("已连接：{user}@127.0.0.1:{port}", "Connected as {user}@127.0.0.1:{port}", { user: saved?.username || "—", port }) : tx("填写数据库管理员账号后即可管理库和用户；密码加密保存在面板服务端。", "Sign in with a database admin account; the password is stored encrypted on the panel server.")}
               </CardDescription>
@@ -319,8 +332,8 @@ export function DatabaseManagementPage({
         </CardHeader>
         <CardContent>
           {!connected ? (
-            mysql?.state === "missing" ? (
-              <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{tx("这台主机没有检测到 MySQL / MariaDB。可在「软件清单」或「应用」中安装后再来管理。", "No MySQL / MariaDB found on this host. Install it from Software or Apps first.")}</p>
+            current?.state === "missing" ? (
+              <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{tx("这台主机没有检测到 {engine}。可在「应用与软件」中安装后再来管理。", "No {engine} found on this host. Install it from Apps & software first.", { engine: engineDefaults[engine].label })}</p>
             ) : (
               <form className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_120px_auto]" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
@@ -332,13 +345,13 @@ export function DatabaseManagementPage({
           ) : (
             <div className="space-y-4">
               <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
-                {(["databases", "users", "ops"] as const).map((value) => (
+                {(engine === "mysql" ? ["databases", "users", "ops"] as const : ["databases", "users"] as const).map((value) => (
                   <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 rounded-md px-4 text-sm ${tab === value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>
                     {value === "databases" ? tx("数据库 ({n})", "Databases ({n})", { n: userDatabases.length }) : value === "users" ? tx("用户 ({n})", "Users ({n})", { n: userRows.length }) : tx("运维与性能", "Operations")}
                   </button>
                 ))}
               </div>
-              {tab === "ops" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
+              {tab === "ops" && engine === "mysql" ? <DatabaseOps hostId={hostId} query={query} base={{ engine: "mysql", port, credentialId }} /> : tab === "databases" ? (
                 <>
                   <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { event.preventDefault(); void createDatabase(); }}>
                     <input className={`${inputClass} max-w-xs`} value={newDatabase} onChange={(event) => setNewDatabase(event.target.value)} placeholder={tx("新数据库名，例如 blog", "New database, e.g. blog")} />
@@ -364,17 +377,17 @@ export function DatabaseManagementPage({
                   <Button onClick={() => setPending({ kind: "createUser" })} disabled={acting}><Plus className="h-4 w-4" />{tx("创建用户", "Create user")}</Button>
                   {users.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : users.error ? <p className="text-sm text-destructive">{databaseErrorMessage(users.error, t, tx)}</p> : (
                     <Table>
-                      <TableHeader><TableRow><TableHead>{tx("用户", "User")}</TableHead><TableHead>{tx("允许来源", "Host")}</TableHead><TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
+                      <TableHeader><TableRow><TableHead>{tx("用户", "User")}</TableHead><TableHead>{engine === "postgresql" ? tx("类型", "Kind") : tx("允许来源", "Host")}</TableHead><TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
                       <TableBody>
                         {userRows.map((item) => (
                           <TableRow key={`${item.name}@${item.host}`}>
                             <TableCell className="font-mono text-[13px] font-medium">{item.name}</TableCell>
-                            <TableCell className="font-mono text-xs text-muted-foreground">{item.host}</TableCell>
+                            <TableCell className="font-mono text-xs text-muted-foreground">{engine === "postgresql" ? (item.host === "superuser" ? tx("超级用户", "Superuser") : tx("普通用户", "Login role")) : item.host}</TableCell>
                             <TableCell>
                               <div className="flex justify-end gap-1">
-                                {item.host === "%" && <Button size="sm" variant="ghost" onClick={() => { setGrantDraft({ database: userDatabases[0] || "", permission: "ALL PRIVILEGES" }); setPending({ kind: "grants", name: item.name }); }}>{tx("权限", "Grants")}</Button>}
-                                {item.host === "%" && <Button size="sm" variant="ghost" onClick={() => { setNewPassword(""); setPending({ kind: "password", name: item.name }); }}>{tx("改密码", "Password")}</Button>}
-                                {item.host === "%" && item.name !== saved?.username && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "dropUser", name: item.name })}>{tx("删除", "Delete")}</Button>}
+                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setGrantDraft({ database: userDatabases[0] || "", permission: "ALL PRIVILEGES" }); setPending({ kind: "grants", name: item.name }); }}>{tx("权限", "Grants")}</Button>}
+                                {(item.host === "%" || engine === "postgresql") && <Button size="sm" variant="ghost" onClick={() => { setNewPassword(""); setPending({ kind: "password", name: item.name }); }}>{tx("改密码", "Password")}</Button>}
+                                {(item.host === "%" || engine === "postgresql" && item.host !== "superuser") && item.name !== saved?.username && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ kind: "dropUser", name: item.name })}>{tx("删除", "Delete")}</Button>}
                               </div>
                             </TableCell>
                           </TableRow>
@@ -382,7 +395,7 @@ export function DatabaseManagementPage({
                       </TableBody>
                     </Table>
                   )}
-                  <p className="text-xs text-muted-foreground">{tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
+                  <p className="text-xs text-muted-foreground">{engine === "postgresql" ? tx("授权某个库时，该用户会成为这个库的所有者，可以在里面建表和读写数据。远程登录还取决于 pg_hba.conf。", "Granting a database makes the user its owner, able to create tables and read/write data. Remote logins also depend on pg_hba.conf.") : tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
                 </>
               )}
             </div>
@@ -400,7 +413,7 @@ export function DatabaseManagementPage({
                 <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select></label>
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option><option value="SELECT">{tx("只读 (SELECT)", "Read (SELECT)")}</option></select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && <option value="SELECT">{tx("只读 (SELECT)", "Read (SELECT)")}</option>}</select></label>
                 </div>
                 <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button></div>
               </div>
@@ -415,7 +428,7 @@ export function DatabaseManagementPage({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <select className={inputClass} value={grantDraft.database} onChange={(event) => setGrantDraft({ ...grantDraft, database: event.target.value })}>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select>
-                  <select className={inputClass} value={grantDraft.permission} onChange={(event) => setGrantDraft({ ...grantDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option><option value="SELECT">SELECT</option><option value="INSERT">INSERT</option><option value="UPDATE">UPDATE</option><option value="DELETE">DELETE</option></select>
+                  <select className={inputClass} value={grantDraft.permission} onChange={(event) => setGrantDraft({ ...grantDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && <><option value="SELECT">SELECT</option><option value="INSERT">INSERT</option><option value="UPDATE">UPDATE</option><option value="DELETE">DELETE</option></>}</select>
                 </div>
                 <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => void changeGrant("revoke")} disabled={acting || !grantDraft.database}>{tx("撤销", "Revoke")}</Button><Button onClick={() => void changeGrant("grant")} disabled={acting || !grantDraft.database}>{tx("授予", "Grant")}</Button></div>
               </div>
