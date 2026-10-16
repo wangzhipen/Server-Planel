@@ -221,6 +221,7 @@ export function DockerPage({
             isAdmin: true,
             capability: "docker",
             connectionMode,
+            os: String((hostCapabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""),
           }));
 
   // Snapshot loading is capability-gated as well as action-gated. In

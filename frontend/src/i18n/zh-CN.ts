@@ -432,6 +432,7 @@ export const zhCN = {
     hostOfflineAgent: "主机当前离线，请检查主机连接或服务器网络状态。",
     agentOffline: "主机连接已断开，请检查连接状态。",
     directSSHUnavailable: "直连 SSH 不可用，请检查地址、端口和凭据。",
+    dockerMissingWindows: "这台 Windows 主机未检测到 Docker。家庭版 / 专业版请安装 Docker Desktop（需启用 WSL 2），Windows Server 请安装 Docker Engine（Mirantis Container Runtime 或 dockerd 官方压缩包）；安装完成后 Agent 会自动识别，刷新本页即可管理容器与 Compose。",
     capabilityUnavailable: "当前主机未提供“{capability}”能力。",
     permissionDenied: "当前主机不可访问，已清除主机上下文。",
     hostNotFound: "该主机不存在或已被删除。",

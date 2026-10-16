@@ -113,8 +113,8 @@ export function ComposePage({
     (capabilities.loading
       ? t("core.loading")
       : capabilities.error
-        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }) || errorMessage(capabilities.error, t)
-        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode }));
+        ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode, os: String((capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? "") }) || errorMessage(capabilities.error, t)
+        : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "docker", connectionMode, os: String((capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? "") }));
   const snapshot = useV8Query(
     (signal) =>
       activeHostId && hostReady

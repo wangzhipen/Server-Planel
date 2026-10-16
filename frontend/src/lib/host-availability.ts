@@ -113,8 +113,11 @@ export function deriveHostConnection(
 export function hostAvailabilityMessage(
   state: HostAvailabilityState,
   t: Translator,
-  options: { isAdmin?: boolean; capability?: string; connectionMode?: string } = {},
+  options: { isAdmin?: boolean; capability?: string; connectionMode?: string; os?: string } = {},
 ) {
+  if (state === "CAPABILITY_UNAVAILABLE" && options.capability === "docker" && /windows/i.test(options.os || "")) {
+    return t("hostAvailability.dockerMissingWindows");
+  }
   switch (state) {
     case "NO_HOSTS":
       return options.isAdmin
