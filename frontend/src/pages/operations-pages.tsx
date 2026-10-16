@@ -753,6 +753,16 @@ function portStateLabel(state: string, tx: (zh: string, en: string) => string) {
   return label ? tx(label[0], label[1]) : state || "—";
 }
 
+// Services that should normally only be reached locally or through a
+// firewall rule; listening on every interface is worth a look.
+const sensitivePorts: Record<string, string> = {
+  "21": "FTP", "23": "Telnet", "111": "rpcbind", "445": "SMB", "1433": "SQL Server", "2375": "Docker API", "2379": "etcd", "3306": "MySQL", "3389": "RDP", "5432": "PostgreSQL", "5601": "Kibana", "5900": "VNC", "5984": "CouchDB", "6379": "Redis", "8086": "InfluxDB", "9000": "MinIO/PHP-FPM", "9090": "Prometheus", "9200": "Elasticsearch", "11211": "Memcached", "15672": "RabbitMQ", "27017": "MongoDB", "50070": "HDFS",
+};
+
+export function exposedSensitive(row: { address: string; port: string | number }) {
+  return listenScope(row.address) === "all" ? sensitivePorts[String(row.port)] || "" : "";
+}
+
 function ScopeBadge({ address }: { address: string }) {
   const { tx } = useI18n();
   const scope = listenScope(address);
@@ -785,6 +795,7 @@ export function PortsPage({
         const all = structuredRows(state.result.ports ?? state.result.Ports).map(normalizePortRow);
         const scoped = connections ? all.filter((row) => !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) : all.filter((row) => ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
         const rows = sortPorts(scoped).filter((row) => !needle || `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`.toLowerCase().includes(needle));
+        const risky = connections ? [] : [...new Set(scoped.map((row) => exposedSensitive(row) ? `${exposedSensitive(row)} (${row.port})` : "").filter(Boolean))];
         return (
           <Card>
             <CardHeader>
@@ -811,7 +822,8 @@ export function PortsPage({
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-3">
+              {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问，建议改为只监听 127.0.0.1 或限制来源 IP。", "These listen on every interface: {list}. Unless a firewall or cloud security group limits who can connect, they are reachable from the Internet; bind them to 127.0.0.1 or restrict the source.", { list: risky.join("、") })}</p>}
               {state.error ? (
                 <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
               ) : state.busy && !all.length ? (
@@ -835,7 +847,7 @@ export function PortsPage({
                         <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
                         <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
                         <TableCell className="font-mono text-[13px] font-semibold">{row.port || "—"}</TableCell>
-                        {!connections && <TableCell><ScopeBadge address={row.address} /></TableCell>}
+                        {!connections && <TableCell><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</TableCell>}
                         {connections && <TableCell className="font-mono text-[13px]">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
                         <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
                         <TableCell className="text-[13px]">{row.process ? <span>{row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
