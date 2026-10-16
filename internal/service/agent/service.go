@@ -624,7 +624,12 @@ func parseServiceOutput(raw string) []ServiceCapability {
 	services := []ServiceCapability{}
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 || !strings.HasSuffix(fields[0], ".service") {
+		if len(fields) > 0 && (fields[0] == "●" || fields[0] == "*") {
+			fields = fields[1:]
+		}
+		// A "not-found" unit's file is gone; systemd only remembers that it
+		// once failed. It cannot be started, so it is not listed.
+		if len(fields) < 3 || !strings.HasSuffix(fields[0], ".service") || fields[1] == "not-found" {
 			continue
 		}
 		name := strings.TrimSuffix(fields[0], ".service")
