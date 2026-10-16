@@ -138,6 +138,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const { t, tx } = useI18n();
   const [range, setRange] = useState<string>("24h");
   const [trendHost, setTrendHost] = useState("");
+  const [attention, setAttention] = useState(0);
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const operations = useV8Query((signal) => v8Api.getDashboardOperations({ signal }).then((response) => {
     if (response.success !== true) throw new Error(t("dashboard.dataUnavailable"));
@@ -201,13 +202,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
-            {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : localize("一切正常", "All clear")}
+            {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : attention ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention })}</span> : localize("一切正常", "All clear")}
           </p>
         </div>
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
 
-      <DashboardAttention onNavigate={onNavigate} />
+      <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 

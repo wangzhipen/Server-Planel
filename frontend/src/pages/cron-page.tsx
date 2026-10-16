@@ -186,7 +186,7 @@ function CronBody({ state }: { state: OperationState }) {
 
   async function runNow(task: CronTask) {
     const { logged } = unwrapCommand(task.command);
-    if (!await confirm(tx("立即执行「{n}」？命令会以计划任务相同的账号运行。", "Run \"{n}\" now? It runs as the same account as the schedule.", { n: task.name }), { title: tx("立即执行", "Run now"), confirmLabel: tx("执行", "Run") })) return;
+    if (!await confirm(tx("立即执行「{n}」？命令会以定时任务相同的账号运行。", "Run \"{n}\" now? It runs as the same account as the schedule.", { n: task.name }), { title: tx("立即执行", "Run now"), confirmLabel: tx("执行", "Run") })) return;
     setBusyTask(task.name);
     try {
       const output = await operate("run", task, scope);
@@ -218,7 +218,7 @@ function CronBody({ state }: { state: OperationState }) {
   }
 
   async function remove(task: CronTask) {
-    if (!await confirm(tx("删除计划任务「{n}」？已有的执行日志会保留在主机上。", "Delete the task \"{n}\"? Its run log stays on the host.", { n: task.name }), { title: tx("删除计划任务", "Delete task"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
+    if (!await confirm(tx("删除定时任务「{n}」？已有的执行日志会保留在主机上。", "Delete the task \"{n}\"? Its run log stays on the host.", { n: task.name }), { title: tx("删除定时任务", "Delete task"), confirmLabel: tx("删除", "Delete"), destructive: true })) return;
     setBusyTask(task.name);
     try {
       await mutate("delete", task, scope);
@@ -244,7 +244,7 @@ function CronBody({ state }: { state: OperationState }) {
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle>{tx("计划任务", "Scheduled tasks")}</CardTitle>
+              <CardTitle>{tx("任务列表", "Tasks")}</CardTitle>
               <CardDescription>{scope === "user" ? tx("以面板连接这台主机的账号运行（crontab）。", "Run as the account the panel uses on this host (crontab).") : tx("以 root 运行（/etc/cron.d），适合备份、重启服务等需要权限的任务。", "Run as root (/etc/cron.d), for backups, service restarts and other privileged work.")}</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -293,13 +293,13 @@ function CronBody({ state }: { state: OperationState }) {
             </ul>
           ) : (
             <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
-              <p>{tx("还没有由面板创建的计划任务", "No tasks created by the panel yet")}</p>
+              <p>{tx("还没有由面板创建的定时任务", "No tasks created by the panel yet")}</p>
               <Button size="sm" variant="outline" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{tx("新建第一个任务", "Create the first task")}</Button>
             </div>
           )}
           {other.length > 0 && (
             <details className="mt-4 text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{tx("其他计划任务（非面板创建，只读）{n} 行", "Other cron lines (not created by the panel, read-only): {n}", { n: other.length })}</summary>
+              <summary className="cursor-pointer text-muted-foreground">{tx("其他定时任务（非面板创建，只读）{n} 行", "Other cron lines (not created by the panel, read-only): {n}", { n: other.length })}</summary>
               <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs">{other.join("\n")}</pre>
             </details>
           )}
@@ -354,7 +354,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{draft.existing ? tx("编辑计划任务", "Edit task") : tx("新建计划任务", "New task")}</DialogTitle>
+          <DialogTitle>{draft.existing ? tx("编辑定时任务", "Edit task") : tx("新建定时任务", "New task")}</DialogTitle>
           <DialogDescription>{tx("保存后写入主机的 crontab；勾选执行日志后，可以在列表里看到每次执行的结果。", "Saved to the host's crontab; with a run log you can see every run's result in the list.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">

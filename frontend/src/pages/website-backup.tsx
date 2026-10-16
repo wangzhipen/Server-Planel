@@ -16,7 +16,8 @@ function siteSource(hostId: string, domain: string, root: string, label: string)
   return { id: `site-${domain}`, kind: "files", name: label, path: root, engine: "", port: 0, database: "", credentialId: "", hostId, applicationInstanceId: "", includes: [], excludes: [] };
 }
 
-const sameSource = (source: { hostId?: string; path?: string; kind?: string } | undefined, hostId: string, root: string) => source?.kind === "files" && source.hostId === hostId && (source.path || "").replace(/\/+$/, "") === root.replace(/\/+$/, "");
+// Archive listings omit the source path, so the stable source id counts too.
+const sameSource = (source: { id?: string; hostId?: string; path?: string; kind?: string } | undefined, hostId: string, root: string, domain: string) => source?.kind === "files" && source.hostId === hostId && (source.id === `site-${domain}` || (source.path || "").replace(/\/+$/, "") === root.replace(/\/+$/, ""));
 
 /** Backs up a site's folder through the backup center: now, on a schedule,
  * and lists its archives for download. Restores stay in the backup center. */
@@ -33,8 +34,8 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
   const load = useCallback(async () => {
     try {
       const [list, policies] = await Promise.all([v8Api.listBackupArtifacts({ query: `?hostId=${encodeURIComponent(hostId)}` }), v8Api.listBackupPolicies()]);
-      setArtifacts((list.artifacts || []).filter((item) => sameSource(item.source, hostId, root)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
-      const found = (policies.policies || []).find((item) => sameSource(item.source as V8BackupSource, hostId, root)) as unknown as V8BackupPolicy | undefined;
+      setArtifacts((list.artifacts || []).filter((item) => sameSource(item.source, hostId, root, domain)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))));
+      const found = (policies.policies || []).find((item) => sameSource(item.source as V8BackupSource, hostId, root, domain)) as unknown as V8BackupPolicy | undefined;
       setPolicy(found || null);
       if (found) {
         setSchedule(found.schedule === "weekly" ? "weekly" : "daily");
@@ -44,7 +45,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
       setArtifacts([]);
       toast(tx("读取备份失败", "Loading backups failed"), errorMessage(error, t));
     }
-  }, [hostId, root, t, toast, tx]);
+  }, [hostId, root, domain, t, toast, tx]);
 
   useEffect(() => { if (open) { setArtifacts(null); void load(); } }, [open, load]);
   const running = (artifacts || []).some((item) => !["succeeded", "failed", "cancelled", "expired", "interrupted"].includes(item.state));

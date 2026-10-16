@@ -250,8 +250,11 @@ export function DockerPage({
   useEffect(() => {
     if (!activeHostId || !effectiveHostReady || !snapshot.data?.host?.running) return;
     let stopped = false;
+    let inFlight = false;
     const sample = async () => {
-      if (document.hidden) return;
+      // One sample at a time: a slow host must not pile up requests.
+      if (document.hidden || inFlight) return;
+      inFlight = true;
       try {
         const response = await v8Api.call<{ stats: ContainerStat[] }>("POST", "/api/v8/docker/stats", { hostId: activeHostId });
         if (stopped) return;
@@ -264,6 +267,8 @@ export function DockerPage({
         setStatsError("");
       } catch (error) {
         if (!stopped) setStatsError(errorMessage(error, t));
+      } finally {
+        inFlight = false;
       }
     };
     void sample();
@@ -625,13 +630,13 @@ export function DockerPage({
               <TableBody>
                 {snapshot.data?.containers.map((container) => (
                   <TableRow key={container.containerId}>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <div className="flex items-center gap-2 font-medium">
-                        <Container className="h-4 w-4 text-primary" />
+                        <Container className="h-4 w-4 shrink-0 text-primary" />
                         {container.name || container.containerId}
                       </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
+                    <TableCell className="max-w-[16rem] truncate text-muted-foreground" title={container.image}>
                       {container.image}
                     </TableCell>
                     <TableCell>

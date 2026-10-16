@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Archive, CheckCircle2, ChevronRight, Lock, Radar, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
@@ -12,7 +12,7 @@ const quiet = <T,>(promise: Promise<T>) => promise.catch(() => undefined);
 /** Things that need a look today, gathered from probes, certificates,
  * backups and the security center. Modules the user cannot read are simply
  * left out. */
-export function DashboardAttention({ onNavigate }: { onNavigate: (path: string) => void }) {
+export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path: string) => void; onCount?: (count: number) => void }) {
   const { tx } = useI18n();
   const probes = useV8Query((signal) => quiet(v8Api.listProbeChecks({ signal })), [], { passSignal: true, dedupKey: "dashboard-probes" });
   const certs = useV8Query((signal) => quiet(v8Api.call<{ certs: Array<Record<string, unknown>> }>("GET", "/api/v8/site-ssl/certs", undefined, { signal })), [], { passSignal: true, dedupKey: "dashboard-certs" });
@@ -44,6 +44,7 @@ export function DashboardAttention({ onNavigate }: { onNavigate: (path: string) 
     return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
   }, [probes.data, certs.data, backups.data, security.data, tx]);
 
+  useEffect(() => { onCount?.(rows.length); }, [rows.length, onCount]);
   const loading = probes.loading || certs.loading || backups.loading || security.loading;
   if (loading && !rows.length) return null;
   if (!rows.length) {

@@ -16,7 +16,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
-  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", enabled: open });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -44,7 +44,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     });
     const actions: Item[] = [
       { id: "new:site", group: tx("快捷操作", "Actions"), label: tx("创建网站", "New website"), keywords: "site website nginx new", icon: <Plus />, path: "/websites" },
-      { id: "new:cron", group: tx("快捷操作", "Actions"), label: tx("新建计划任务", "New scheduled task"), keywords: "cron task schedule", icon: <Plus />, path: "/cron" },
+      { id: "new:cron", group: tx("快捷操作", "Actions"), label: tx("新建定时任务", "New scheduled task"), keywords: "cron task schedule", icon: <Plus />, path: "/cron" },
       { id: "new:probe", group: tx("快捷操作", "Actions"), label: tx("新建拨测", "New probe"), keywords: "probe monitor uptime", icon: <Plus />, path: "/probe" },
       { id: "new:backup", group: tx("快捷操作", "Actions"), label: tx("立即备份", "Back up now"), keywords: "backup", icon: <Plus />, path: "/backups" },
       { id: "new:host", group: tx("快捷操作", "Actions"), label: tx("添加服务器", "Add server"), keywords: "host server agent add", icon: <Plus />, path: "/hosts" },
@@ -99,7 +99,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
               else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index]); }
             }}
             placeholder={tx("搜索页面、服务器或操作…", "Search pages, servers or actions…")}
-            className="h-12 w-full bg-transparent text-sm outline-none"
+            className="field-bare h-12 w-full border-0 bg-transparent text-sm"
           />
         </div>
         <ul ref={listRef} className="max-h-[60vh] overflow-y-auto p-1.5" role="listbox">

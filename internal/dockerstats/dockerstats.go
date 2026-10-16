@@ -30,11 +30,13 @@ type Stat struct {
 }
 
 // The fields are spelled out because "{{json .}}" prints {} on Docker before
-// 17.x and .Name does not exist there; names come from docker ps.
+// 17.x and .Name does not exist there; names come from docker ps. Docker
+// expands the "\t" escapes itself: a literal tab would reach the Agent's
+// interactive shell and trigger completion.
 const script = "command -v docker >/dev/null 2>&1 || { echo __NODOCKER__; exit 0; }\n" +
 	"S=\"\"; [ \"$(id -u)\" = 0 ] || { sudo -n true 2>/dev/null && S=\"sudo -n\"; }\n" +
-	"$S docker ps --no-trunc --format 'N\t{{.ID}}\t{{.Names}}' 2>&1\n" +
-	"$S docker stats --no-stream --format 'S\t{{.Container}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.NetIO}}\t{{.BlockIO}}\t{{.PIDs}}' 2>&1\n"
+	"$S docker ps --no-trunc --format 'N\\t{{.ID}}\\t{{.Names}}' 2>&1\n" +
+	"$S docker stats --no-stream --format 'S\\t{{.Container}}\\t{{.CPUPerc}}\\t{{.MemUsage}}\\t{{.MemPerc}}\\t{{.NetIO}}\\t{{.BlockIO}}\\t{{.PIDs}}' 2>&1\n"
 
 // Sample returns one docker stats sample of the running containers.
 func (s *Service) Sample(ctx context.Context, hostID string) ([]Stat, error) {
