@@ -12,7 +12,10 @@ import {
 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { useI18n } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
+import { statusLabel } from "@/i18n/status";
+import { formatTimestamp } from "@/lib/formatters";
+import { taskTitle } from "@/pages/task-format";
 import { errorMessage } from "@/errors";
 import { withNotificationReadState } from "@/lib/notification-read-state";
 import { Badge } from "@/components/ui/badge";
@@ -110,8 +113,8 @@ export function NotificationsPage({
           if (isFailure(status) && id)
             alerts.push({
               id: `task:${id}`,
-              title: t("notifications.taskFailed"),
-              detail: `${text(data.name ?? data.title ?? data.id)} · ${text(status)}`,
+              title: /interrupt/i.test(String(status)) ? localize("任务中断", "Task interrupted") : t("notifications.taskFailed"),
+              detail: [taskTitle(text(data.name ?? data.title ?? data.id)), data.message ? text(data.message) : "", formatTimestamp(data.createdAt)].filter((part) => part && part !== "—").join(" · "),
               severity: "danger",
               path: "/tasks",
             });
@@ -125,7 +128,7 @@ export function NotificationsPage({
             alerts.push({
               id: `deployment:${id}`,
               title: t("notifications.deploymentFailed"),
-              detail: `${text(data.name ?? data.project ?? data.id)} · ${text(status)}`,
+              detail: `${text(data.name ?? data.project ?? data.id)} · ${statusLabel(text(status), t)}`,
               severity: "danger",
               path: "/deployments",
             });
@@ -139,7 +142,7 @@ export function NotificationsPage({
             alerts.push({
               id: `backup:${id}`,
               title: t("notifications.backupFailed"),
-              detail: `${text(data.name ?? data.id)} · ${text(status)}`,
+              detail: `${text(data.name ?? data.id)} · ${statusLabel(text(status), t)}`,
               severity: "danger",
               path: "/backups",
             });
@@ -151,7 +154,7 @@ export function NotificationsPage({
             alerts.push({
               id: `application:${id}`,
               title: t("notifications.applicationUnhealthy"),
-              detail: `${application.name} · ${text(application.status)}`,
+              detail: `${application.name} · ${statusLabel(text(application.status), t)}`,
               severity: "danger",
               path: `/apps/instances/${encodeURIComponent(id)}`,
             });

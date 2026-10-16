@@ -653,8 +653,7 @@ export const enUS: TranslationTree = {
     description:
       "Aggregate task, deployment, host and backup status within your permissions.",
     currentTitle: "Current alerts",
-    currentDescription:
-      "Alerts are derived from real lists and task states; no history is fabricated when there is no persistent notification record.",
+    currentDescription: "Failed or interrupted tasks, deployments, backups and unhealthy apps show up here; mark them read once handled.",
     empty: "There are no alerts requiring attention.",
     view: "View",
     partialData:
