@@ -28,6 +28,7 @@ func RegisterDesktopAccountRoutes(group *gin.RouterGroup, handler *DesktopAccoun
 	group.POST(generated.GinPath("desktop.accountDelete"), handler.Delete)
 	group.POST(generated.GinPath("desktop.accountTest"), handler.Test)
 	group.POST(generated.GinPath("desktop.rdpEnable"), handler.EnableRDP)
+	group.POST(generated.GinPath("desktop.install"), handler.InstallDesktop)
 }
 
 type desktopAccountInput struct {
@@ -137,6 +138,19 @@ func (h *DesktopAccountsHandler) Test(c *gin.Context) {
 	}
 	h.record(c, principal, "desktop.account.test", input)
 	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+func (h *DesktopAccountsHandler) InstallDesktop(c *gin.Context) {
+	principal, input, ok := h.input(c)
+	if !ok {
+		return
+	}
+	if err := h.service.InstallDesktop(c.Request.Context(), input.HostID); err != nil {
+		writeDesktopAccountError(c, err)
+		return
+	}
+	h.record(c, principal, "desktop.environment.install", input)
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *DesktopAccountsHandler) EnableRDP(c *gin.Context) {

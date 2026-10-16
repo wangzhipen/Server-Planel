@@ -68,6 +68,12 @@ routes:
     request: V8DesktopAccountInput
     response: V8DesktopAccountTest
     permission: admin
+  - name: desktop.install
+    method: POST
+    path: /api/v8/desktop/desktop-install
+    request: V8DesktopAccountHost
+    response: V8Result
+    permission: admin
   - name: desktop.rdpEnable
     method: POST
     path: /api/v8/desktop/rdp-enable

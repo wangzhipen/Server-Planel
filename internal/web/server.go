@@ -1331,7 +1331,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", true
 		}
 	}
-	if (path == "/api/v8/desktop/rdp-enable" || path == "/api/v8/desktop/accounts" || strings.HasPrefix(path, "/api/v8/desktop/accounts/") && strings.Count(path, "/") == 5) && method == http.MethodPost {
+	if (path == "/api/v8/desktop/rdp-enable" || path == "/api/v8/desktop/desktop-install" || path == "/api/v8/desktop/accounts" || strings.HasPrefix(path, "/api/v8/desktop/accounts/") && strings.Count(path, "/") == 5) && method == http.MethodPost {
 		return "admin", true
 	}
 	if (path == "/api/v8/docker/stats" || path == "/api/v8/cron/status" || path == "/api/v8/cron/log" || path == "/api/v8/cron/log/clear") && method == http.MethodPost {

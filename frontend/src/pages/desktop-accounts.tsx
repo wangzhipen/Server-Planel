@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type Account = { name: string; enabled: boolean; managed: boolean; remoteGroup?: boolean };
-type Overview = { platform: "windows" | "linux"; edition?: string; rdpOff?: boolean; accounts: Account[] };
+type Desktop = { session: string; xrdp: boolean; install?: "running" | "done" | "failed" | ""; installTail?: string; fullDesktop: boolean; installAvailable: boolean };
+type Overview = { platform: "windows" | "linux"; edition?: string; rdpOff?: boolean; accounts: Account[]; desktop?: Desktop };
 type Test = { name: string; password: string; result?: { valid: boolean; message: string }; busy?: boolean };
 
 const field = "h-9 w-full rounded-lg border bg-background px-2.5 text-sm";
@@ -40,6 +41,12 @@ export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; p
     }
   }, [hostId, t]);
   useEffect(() => { setOverview(null); setTest(null); setDraft(null); void load(); }, [load]);
+  const installing = overview?.desktop?.install === "running";
+  useEffect(() => {
+    if (!installing) return;
+    const timer = window.setInterval(() => void load(), 8000);
+    return () => window.clearInterval(timer);
+  }, [installing, load]);
 
   const windows = overview?.platform === "windows";
   const home = windows && /home|家庭/i.test(overview?.edition || "");
@@ -101,6 +108,22 @@ export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; p
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
           <span>{tx("这台 Windows 的远程桌面（RDP）当前是关闭的。", "Remote Desktop (RDP) is turned off on this Windows host.")}</span>
           <Button size="sm" onClick={() => void run("rdp", () => v8Api.call("POST", "/api/v8/desktop/rdp-enable", { hostId }), tx("已开启远程桌面", "Remote Desktop turned on"))} disabled={Boolean(busy)}>{busy === "rdp" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("开启 RDP", "Turn on RDP")}</Button>
+        </div>
+      )}
+
+      {overview?.desktop && (overview.desktop.installAvailable || installing || overview.desktop.install === "failed") && (
+        <div className={cn("space-y-2 rounded-lg border p-2.5 text-xs", installing ? "border-primary/40 bg-primary/5" : "border-warning/40 bg-warning/10")}>
+          {installing ? (
+            <p className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在安装 Xfce 桌面和 xrdp，通常需要 3–10 分钟…", "Installing the Xfce desktop and xrdp; usually 3–10 minutes…")}<span className="truncate font-mono text-muted-foreground">{overview.desktop.installTail}</span></p>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {!overview.desktop.xrdp ? tx("这台主机还没有安装 xrdp，无法用账号密码登录远程桌面。", "xrdp is not installed, so accounts cannot sign in to a remote desktop.") : overview.desktop.session === "xterm" ? tx("这台主机没有图形桌面环境，登录后只有一个终端窗口。", "There is no desktop environment; a session shows only a terminal window.") : tx("这台主机没有图形桌面环境，登录后会是黑屏。", "There is no desktop environment; a session would stay black.")}
+                {overview.desktop.install === "failed" && <span className="mt-1 block text-destructive">{tx("上次安装失败：{l}", "The last install failed: {l}", { l: overview.desktop.installTail || "—" })}</span>}
+              </span>
+              <Button size="sm" disabled={Boolean(busy)} onClick={async () => { if (await confirm(tx("将在主机上安装 Xfce 桌面、中文字体和 xrdp（约 200–500 MB），并让面板创建的账号登录后进入该桌面。继续吗？", "Installs Xfce, CJK fonts and xrdp on the host (about 200–500 MB) and points panel accounts at the new desktop. Continue?"), { title: tx("安装桌面环境", "Install a desktop"), confirmLabel: tx("安装", "Install") })) void run("install", () => v8Api.call("POST", "/api/v8/desktop/desktop-install", { hostId }), tx("已开始安装桌面环境", "Desktop installation started")); }}>{busy === "install" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("一键安装桌面环境", "Install a desktop")}</Button>
+            </div>
+          )}
         </div>
       )}
 

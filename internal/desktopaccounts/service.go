@@ -62,6 +62,8 @@ type Overview struct {
 	Edition  string    `json:"edition,omitempty"`
 	RDPOff   bool      `json:"rdpOff,omitempty"`
 	Accounts []Account `json:"accounts"`
+	// Desktop describes the Linux desktop session environment.
+	Desktop *Desktop `json:"desktop,omitempty"`
 }
 
 type TestResult struct {
@@ -157,11 +159,12 @@ func (s *Service) List(ctx context.Context, hostID string) (Overview, error) {
   case "$h" in '!'*|'*'*) e=0 ;; *) e=1 ;; esac
   m=0; [ "$c" = "`+tag+`" ] && m=1
   printf 'user|%s|%s|%s\n' "$n" "$e" "$m"
-done`)
+done
+`+desktopProbe)
 	if err != nil {
 		return Overview{}, err
 	}
-	overview := Overview{Platform: "linux", Accounts: []Account{}}
+	overview := Overview{Platform: "linux", Accounts: []Account{}, Desktop: parseDesktop(output)}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
 		fields := strings.Split(strings.TrimSpace(line), "|")
 		if len(fields) == 4 && fields[0] == "user" && linuxUserPattern.MatchString(fields[1]) {
@@ -253,10 +256,8 @@ getent passwd "$N" >/dev/null && { echo "__FAILED__ exists"; exit 1; }
 useradd -m -s /bin/bash -c '`+tag+`' "$N" || { echo "__FAILED__ useradd"; exit 1; }
 usermod -p '`+HashPassword(password)+`' "$N" || { userdel -r "$N" 2>/dev/null; echo "__FAILED__ usermod"; exit 1; }
 H=$(getent passwd "$N" | cut -d: -f6)
-# xrdp starts the desktop the account's .xsession names.
-if [ ! -e "$H/.xsession" ]; then
-  for s in xfce4-session startxfce4 mate-session gnome-session; do command -v "$s" >/dev/null 2>&1 && { echo "$s" > "$H/.xsession"; chown "$N": "$H/.xsession"; break; }; done
-fi
+# xrdp starts what the account's .xsession runs.
+`+sessionFunction+`[ -e "$H/.xsession" ] || write_session "$N" "$H"
 echo __OK__`)
 	return err
 }
