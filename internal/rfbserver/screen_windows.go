@@ -4,6 +4,7 @@ package rfbserver
 
 import (
 	"errors"
+	"unicode/utf16"
 	"sync"
 	"unsafe"
 
@@ -23,7 +24,6 @@ var (
 	procDrawIconEx         = user32.NewProc("DrawIconEx")
 	procSetCursorPos       = user32.NewProc("SetCursorPos")
 	procMouseEvent         = user32.NewProc("mouse_event")
-	procKeybdEvent         = user32.NewProc("keybd_event")
 	procVkKeyScanW         = user32.NewProc("VkKeyScanW")
 	procMapVirtualKeyW     = user32.NewProc("MapVirtualKeyW")
 	procSendInput          = user32.NewProc("SendInput")
@@ -117,6 +117,7 @@ type gdiScreen struct {
 	buttons uint8
 	ctrl    [2]bool
 	alt     [2]bool
+	win     bool
 	// Two pixel buffers used in turn: the server keeps only the previous
 	// frame, so the one before it can be overwritten.
 	frames [2][]byte
@@ -398,9 +399,11 @@ func (s *gdiScreen) Key(keysym uint32, down bool) {
 		s.ctrl[keysym-0xFFE3] = down
 	case 0xFFE9, 0xFFEA:
 		s.alt[keysym-0xFFE9] = down
+	case 0xFFEB, 0xFFEC, 0xFFE7, 0xFFE8:
+		s.win = down
 	case 0xFFFF, 0xFF9F:
 		// Ctrl+Alt+Del cannot be injected as keys; ask Winlogon instead.
-		if (s.ctrl[0] || s.ctrl[1]) && (s.alt[0] || s.alt[1]) {
+		if s.ctrlDown() && (s.alt[0] || s.alt[1]) {
 			if down {
 				sendSecureAttention()
 			}
@@ -415,31 +418,53 @@ func (s *gdiScreen) Key(keysym uint32, down bool) {
 	if r == 0 {
 		return
 	}
-	if scan, _, _ := procVkKeyScanW.Call(uintptr(r)); int16(scan) != -1 && byte(scan) != 0xFF {
-		sendVK(uint16(byte(scan)), false, down)
+	shortcut := s.ctrlDown() || s.alt[0] || s.alt[1] || s.win
+	// Text goes in as Unicode characters: independent of the keyboard
+	// layout and the input method (a Chinese IME swallowed spaces and the
+	// layout lookup dropped the Shift of capitals). Shortcuts and the space
+	// bar keep virtual keys so Ctrl+C, Alt+F4 or a focused button still work.
+	if (shortcut || r == ' ') && r <= 0xFFFF {
+		if scan, _, _ := procVkKeyScanW.Call(uintptr(r)); int16(scan) != -1 && byte(scan) != 0xFF {
+			sendVK(uint16(byte(scan)), false, down)
+			return
+		}
+	}
+	sendUnicode(r, down)
+}
+
+func (s *gdiScreen) ctrlDown() bool { return s.ctrl[0] || s.ctrl[1] }
+
+func sendInput(inputs []keyboardInput) {
+	if len(inputs) == 0 || unsafe.Sizeof(uintptr(0)) != 8 {
 		return
 	}
-	if r > 0xFFFF || unsafe.Sizeof(uintptr(0)) != 8 {
-		return
-	}
+	procSendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+}
+
+// sendUnicode types one character; code points above the BMP go as a
+// UTF-16 surrogate pair.
+func sendUnicode(r rune, down bool) {
 	flags := uint32(keyUnicode)
 	if !down {
 		flags |= keyUp
 	}
-	input := keyboardInput{Type: inputKeyboard, Scan: uint16(r), Flags: flags}
-	procSendInput.Call(1, uintptr(unsafe.Pointer(&input)), unsafe.Sizeof(input))
+	var inputs []keyboardInput
+	for _, unit := range utf16.Encode([]rune{r}) {
+		inputs = append(inputs, keyboardInput{Type: inputKeyboard, Scan: unit, Flags: flags})
+	}
+	sendInput(inputs)
 }
 
 func sendVK(vk uint16, extended, down bool) {
 	scan, _, _ := procMapVirtualKeyW.Call(uintptr(vk), 0)
-	flags := uintptr(0)
+	flags := uint32(0)
 	if extended {
 		flags |= keyExtended
 	}
 	if !down {
 		flags |= keyUp
 	}
-	procKeybdEvent.Call(uintptr(vk), scan, flags, 0)
+	sendInput([]keyboardInput{{Type: inputKeyboard, Vk: vk, Scan: uint16(scan), Flags: flags}})
 }
 
 // keysymRune maps Latin-1 and Unicode keysyms (0x01000000 | code point).

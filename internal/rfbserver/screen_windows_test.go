@@ -11,9 +11,16 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // TestCaptureInteractiveScreen runs only when the test process owns an
@@ -208,4 +215,60 @@ func TestLiveFollowingSession(t *testing.T) {
 	}
 	client.Close()
 	<-done
+}
+
+// TestLiveTyping types mixed text into a PowerShell prompt it opens and
+// reads back what arrived. It takes the keyboard focus, so it only runs with
+// RFB_TYPE_TEST=1.
+func TestLiveTyping(t *testing.T) {
+	if os.Getenv("RFB_TYPE_TEST") != "1" {
+		t.Skip("set RFB_TYPE_TEST=1")
+	}
+	out := filepath.Join(t.TempDir(), "typed.txt")
+	title := "SP-TYPE-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	script := "$host.UI.RawUI.WindowTitle='" + title + "'; $l = Read-Host 'typing test'; Set-Content -LiteralPath '" + out + "' -Value $l -Encoding UTF8"
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000010} // CREATE_NEW_CONSOLE
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	findWindow := user32.NewProc("FindWindowW")
+	setForeground := user32.NewProc("SetForegroundWindow")
+	var hwnd uintptr
+	for i := 0; i < 50 && hwnd == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+		hwnd, _, _ = findWindow.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(title))))
+	}
+	if hwnd == 0 {
+		t.Skip("test window not found")
+	}
+	screen := &gdiScreen{}
+	// A synthetic Alt press lets this process move the foreground window.
+	sendVK(0x12, false, true)
+	sendVK(0x12, false, false)
+	setForeground.Call(hwnd)
+	time.Sleep(500 * time.Millisecond)
+	want := "Remote-Type 测试 OK é 123 ABC xyz"
+	for _, r := range want {
+		keysym := uint32(r)
+		if r > 0xFF {
+			keysym = 0x01000000 + uint32(r)
+		}
+		screen.Key(keysym, true)
+		screen.Key(keysym, false)
+	}
+	screen.Key(0xFF0D, true)
+	screen.Key(0xFF0D, false)
+	for i := 0; i < 50; i++ {
+		if data, err := os.ReadFile(out); err == nil {
+			got := strings.TrimSpace(strings.TrimPrefix(string(data), string(rune(0xFEFF))))
+			if got != want {
+				t.Fatalf("typed %q, want %q", got, want)
+			}
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("nothing arrived")
 }

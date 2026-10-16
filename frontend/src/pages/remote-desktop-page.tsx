@@ -177,7 +177,11 @@ export function RemoteDesktopPage() {
       if (attemptRef.current !== attempt) return;
       const canvas = displayRef.current?.querySelector("canvas");
       if (!canvas || canvas.width <= 0 || canvas.height <= 0) return;
-      setCanvasSize((previous) => previous?.width === canvas.width && previous.height === canvas.height ? previous : { width: canvas.width, height: canvas.height });
+      // The remote screen size: noVNC's framebuffer when known (in 1:1 mode
+      // its canvas is only the visible part), else the canvas.
+      const framebuffer = rfbRef.current as unknown as { _fbWidth?: number; _fbHeight?: number } | null;
+      const width = framebuffer?._fbWidth || canvas.width, height = framebuffer?._fbHeight || canvas.height;
+      setCanvasSize((previous) => previous?.width === width && previous.height === height ? previous : { width, height });
       setPhase((value) => value === "connected" ? value : "receiving");
       try {
         const pixels = canvas.getContext("2d")?.getImageData(0, 0, Math.min(48, canvas.width), Math.min(48, canvas.height)).data;
