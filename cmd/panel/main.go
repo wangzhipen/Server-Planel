@@ -57,6 +57,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
+	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
@@ -647,6 +648,32 @@ func main() {
 	} else {
 		log.Printf("probe storage is unavailable: %v", err)
 	}
+	// Website HTTPS: Let's Encrypt issuance and renewal for panel-managed
+	// nginx sites, driven over the same execution channel.
+	var siteSSLService *sitessl.Service
+	if sslStore, err := sitessl.NewStore(context.Background(), database); err == nil {
+		siteSSLService = sitessl.NewService(sslStore)
+		sslUser := hosts.User{ID: "ssl-engine", Role: "admin"}
+		siteSSLService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
+			result, err := hostExecutor.Run(ctx, sslUser, hostID, script, timeout)
+			return result.Output, result.ExitCode, err
+		}
+		siteSSLService.HostName = func(hostID string) string {
+			list, err := hostResolver.AccessibleHosts(sslUser)
+			if err != nil {
+				return ""
+			}
+			for _, host := range list {
+				if host.ID == hostID {
+					return host.Name
+				}
+			}
+			return ""
+		}
+		siteSSLService.Start(context.Background())
+	} else {
+		log.Printf("site certificate storage is unavailable: %v", err)
+	}
 	// The real-time monitoring view samples Linux Agents on demand through the
 	// Agent shell; heartbeat samples remain the fallback.
 	agentMonitorCollector.Live = func(ctx context.Context, user hosts.User, hostID, command string) (string, error) {
@@ -741,7 +768,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: directFileRoots, Audit: auditService}
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()

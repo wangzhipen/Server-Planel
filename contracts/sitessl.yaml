@@ -1,0 +1,86 @@
+version: v8
+name: sitessl
+routes:
+  - name: siteSsl.certs
+    method: GET
+    path: /api/v8/site-ssl/certs
+    response: V8SiteSslCerts
+    permission: admin
+  - name: siteSsl.inspect
+    method: POST
+    path: /api/v8/site-ssl/inspect
+    request: V8SiteSslTarget
+    response: V8SiteSslInspect
+    permission: admin
+  - name: siteSsl.request
+    method: POST
+    path: /api/v8/site-ssl/request
+    request: V8SiteSslRequest
+    response: V8SiteSslCertResult
+    permission: admin
+  - name: siteSsl.upload
+    method: POST
+    path: /api/v8/site-ssl/upload
+    request: V8SiteSslUpload
+    response: V8SiteSslCertResult
+    permission: admin
+  - name: siteSsl.options
+    method: POST
+    path: /api/v8/site-ssl/options
+    request: V8SiteSslOptions
+    response: V8SiteSslCertResult
+    permission: admin
+  - name: siteSsl.renew
+    method: POST
+    path: /api/v8/site-ssl/renew
+    request: V8SiteSslId
+    response: V8SiteSslCertResult
+    permission: admin
+  - name: siteSsl.remove
+    method: POST
+    path: /api/v8/site-ssl/remove
+    request: V8SiteSslId
+    response: V8Result
+    permission: admin
+schema:
+  V8SiteSslCerts:
+    fields:
+      success: boolean
+      certs: object[]
+  V8SiteSslTarget:
+    fields:
+      hostId: string
+      domain: string
+  V8SiteSslInspect:
+    fields:
+      success: boolean
+      site: object
+      cert: object?
+  V8SiteSslRequest:
+    fields:
+      hostId: string
+      domain: string
+      forceHttps: boolean?
+      hsts: boolean?
+      autoRenew: boolean?
+  V8SiteSslUpload:
+    fields:
+      hostId: string
+      domain: string
+      cert: string
+      key: string
+      forceHttps: boolean?
+      hsts: boolean?
+  V8SiteSslOptions:
+    fields:
+      id: string
+      forceHttps: boolean?
+      hsts: boolean?
+      autoRenew: boolean?
+  V8SiteSslId:
+    fields:
+      id: string
+  V8SiteSslCertResult:
+    fields:
+      success: boolean
+      cert: object

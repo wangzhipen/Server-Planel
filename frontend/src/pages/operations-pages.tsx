@@ -56,6 +56,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
 import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
+import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
@@ -1949,13 +1950,16 @@ export function ProductWebsitePage({
   const [viewer, setViewer] = useState<{ title: string; output: string; loading: boolean } | null>(null);
   const [pending, setPending] = useState<{ site: ManagedSite; action: "enable" | "disable" | "delete" } | null>(null);
   const [care, setCare] = useState<{ site: ManagedSite; kind: "speed" | "tamper" } | null>(null);
+  const [sslSite, setSslSite] = useState<ManagedSite | null>(null);
+  const [certs, setCerts] = useState<SiteCert[]>([]);
+  const [certTick, setCertTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState("");
   return (
     <Shell
       area="website"
       title={t("nav.websites.label")}
-      description={tx("用 Nginx 托管静态网站或反向代理到本机服务；SSL 证书稍后单独配置。", "Host static sites or reverse-proxy local services with Nginx; SSL comes later.")}
+      description={tx("用 Nginx 托管静态网站或反向代理到本机服务，一键申请免费 HTTPS 证书并自动续期。", "Host static sites or reverse-proxy local services with Nginx, with free HTTPS certificates renewed automatically.")}
       preferredHostId={hostId}
       capability="website"
       requestedReady={hostReady}
@@ -2022,11 +2026,13 @@ export function ProductWebsitePage({
             setSaving(false);
           }
         }
+        const certFor = (site: ManagedSite) => certs.find((cert) => cert.domain === site.domain);
         const nginxForeign = listed.nginx?.foreign;
         const nginxMissing = listed.nginx && !listed.nginx.installed;
         const nginxStopped = listed.nginx?.installed && listed.nginx.state !== "active";
         return (
           <>
+            <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />
             {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
               : nginxMissing && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>}
             {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{tx("Nginx 当前未运行，创建或更新网站时会自动启动。", "Nginx is not running; creating or updating a site starts it.")}</div>}
@@ -2059,18 +2065,20 @@ export function ProductWebsitePage({
                             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>
                             <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</Badge>
                             <span className="num text-xs text-muted-foreground">:{site.port}</span>
+                            <SiteCertBadge cert={certFor(site)} />
                           </div>
                           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</p>
                         </div>
                         <div className="flex flex-wrap justify-end gap-1">
                           <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
                           {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
+                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "speed" })}>{tx("测速优化", "Speed")}</Button> : null}
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "tamper" })}>{tx("防篡改", "Tamper")}</Button> : null}
-                          <Button size="sm" variant="ghost" onClick={() => { const port = Number(site.port); const url = port === 443 ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("拨测", "Probe")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => { const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("拨测", "Probe")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
                           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
                         </div>
@@ -2146,6 +2154,7 @@ export function ProductWebsitePage({
               </DialogContent>
             </Dialog>
 
+            {sslSite && state.hostId ? <SiteSslDialog hostId={state.hostId} domain={sslSite.domain} open onOpenChange={(open) => { if (!open) { setSslSite(null); setCertTick((value) => value + 1); } }} onChanged={() => setCertTick((value) => value + 1)} /> : null}
             {care && state.hostId && care.kind === "speed" ? <SiteSpeedDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}
             {care && state.hostId && care.kind === "tamper" ? <SiteTamperDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}
             <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !saving && setPending(null)}>
@@ -2169,6 +2178,14 @@ export function ProductWebsitePage({
       }}
     </Shell>
   );
+}
+
+/** Keeps the page's certificate list in step with the selected host. */
+function SiteCertsSync({ hostId, tick, listed, onCerts }: { hostId?: string; tick: number; listed: string; onCerts: (certs: SiteCert[]) => void }) {
+  const { certs, reload } = useSiteCerts(hostId);
+  useEffect(() => { onCerts(certs); }, [certs, onCerts]);
+  useEffect(() => { void reload(); }, [tick, listed, reload]);
+  return null;
 }
 
 function websiteFailure(message: string, tx: (zh: string, en: string) => string) {

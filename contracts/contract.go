@@ -8,7 +8,7 @@ import (
 	"sort"
 )
 
-//go:embed account.yaml host.yaml docker.yaml mcp.yaml ai.yaml dashboard.yaml plugin.yaml deployment.yaml session.yaml credential.yaml appcenter.yaml backup.yaml workflows.yaml software.yaml system.yaml database.yaml remote_desktop.yaml monitoring.yaml runtime.yaml vmlab.yaml market.yaml portmap.yaml security.yaml probe.yaml
+//go:embed account.yaml host.yaml docker.yaml mcp.yaml ai.yaml dashboard.yaml plugin.yaml deployment.yaml session.yaml credential.yaml appcenter.yaml backup.yaml workflows.yaml software.yaml system.yaml database.yaml remote_desktop.yaml monitoring.yaml runtime.yaml vmlab.yaml market.yaml portmap.yaml security.yaml probe.yaml sitessl.yaml
 var files embed.FS
 
 func HostYAML() []byte {
@@ -20,7 +20,7 @@ func HostYAML() []byte {
 // callers cannot mutate the embedded contract data used by the hash.
 func Sources() map[string][]byte {
 	result := make(map[string][]byte, 18)
-	for _, name := range []string{"account.yaml", "ai.yaml", "appcenter.yaml", "backup.yaml", "credential.yaml", "dashboard.yaml", "database.yaml", "deployment.yaml", "docker.yaml", "host.yaml", "market.yaml", "mcp.yaml", "monitoring.yaml", "plugin.yaml", "portmap.yaml", "probe.yaml", "remote_desktop.yaml", "security.yaml", "runtime.yaml", "session.yaml", "software.yaml", "system.yaml", "vmlab.yaml", "workflows.yaml"} {
+	for _, name := range []string{"account.yaml", "ai.yaml", "appcenter.yaml", "backup.yaml", "credential.yaml", "dashboard.yaml", "database.yaml", "deployment.yaml", "docker.yaml", "host.yaml", "market.yaml", "mcp.yaml", "monitoring.yaml", "plugin.yaml", "portmap.yaml", "probe.yaml", "remote_desktop.yaml", "security.yaml", "sitessl.yaml", "runtime.yaml", "session.yaml", "software.yaml", "system.yaml", "vmlab.yaml", "workflows.yaml"} {
 		data, _ := files.ReadFile(name)
 		result[name] = append([]byte(nil), data...)
 	}
