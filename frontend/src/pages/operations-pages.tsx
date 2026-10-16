@@ -1657,6 +1657,56 @@ export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?
   return { sites, nginx, iis };
 }
 
+/** A server block the panel did not create, read from `nginx -T`. */
+export type ExistingSite = { names: string[]; listen: string[]; root: string; proxy: string; file: string };
+
+/** Reads the server blocks out of the "T<TAB>"-tagged `nginx -T` lines of
+ * the website list, skipping the panel's own server-panel-* files. */
+export function parseExistingSites(output: string): ExistingSite[] {
+  const sites: ExistingSite[] = [];
+  let file = "";
+  let depth = 0;
+  let current: (ExistingSite & { depth: number }) | null = null;
+  for (const raw of output.replace(/\r/g, "").split("\n")) {
+    if (!raw.startsWith("T\t")) continue;
+    const line = raw.slice(2);
+    const marker = /^# configuration file (.+):$/.exec(line.trim());
+    if (marker) { file = marker[1]; depth = 0; current = null; continue; }
+    const text = line.replace(/#.*$/, "").trim();
+    if (!text) continue;
+    if (!current && /^server\s*\{/.test(text) && !/\/server-panel-[^/]*$/.test(file)) {
+      current = { names: [], listen: [], root: "", proxy: "", file, depth };
+    }
+    if (current && depth === current.depth + 1) {
+      const directive = /^(listen|server_name|root)\s+([^;]+);/.exec(text);
+      if (directive?.[1] === "listen") current.listen.push(directive[2].trim().split(/\s+/)[0]);
+      if (directive?.[1] === "server_name") current.names.push(...directive[2].trim().split(/\s+/).filter((name) => name !== "_" && name !== '""'));
+      if (directive?.[1] === "root" && !current.root) current.root = directive[2].trim();
+    }
+    if (current && !current.proxy) {
+      const proxy = /proxy_pass\s+([^;]+);/.exec(text);
+      if (proxy) current.proxy = proxy[1].trim();
+    }
+    if (current && !current.root && depth > current.depth + 1) {
+      const root = /^root\s+([^;]+);/.exec(text);
+      if (root) current.root = root[1].trim();
+    }
+    for (const char of text) {
+      if (char === "{") depth += 1;
+      if (char === "}") {
+        depth -= 1;
+        if (current && depth === current.depth) {
+          const { depth: _depth, ...site } = current;
+          if (!site.listen.length) site.listen.push("80");
+          sites.push(site);
+          current = null;
+        }
+      }
+    }
+  }
+  return sites;
+}
+
 const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
 type SiteDraft = { domain: string; mode: "static" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
@@ -1857,6 +1907,34 @@ export function ProductWebsitePage({
                     {!listed.sites.length && !nginxMissing && <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button>}
                   </div>
                 )}
+                {state.lastAction === "list" && (() => {
+                  const existing = parseExistingSites(state.output);
+                  if (!existing.length) return null;
+                  return (
+                    <div className="mt-5 space-y-2">
+                      <div>
+                        <p className="text-sm font-medium">{tx("服务器上已有的站点（{n}）", "Sites already on this server ({n})", { n: existing.length })}</p>
+                        <p className="text-xs text-muted-foreground">{tx("这些站点不是面板创建的，从 Nginx 当前生效的配置中读取。可以在文件管理中打开配置文件修改，改完在服务页重新加载 Nginx。", "Not created by the panel; read from Nginx's live configuration. Open the config file in Files to change it, then reload Nginx on the Services page.")}</p>
+                      </div>
+                      <ul className="divide-y rounded-lg border">
+                        {existing.map((site, index) => (
+                          <li key={`${site.file}:${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-3 text-sm">
+                            <div className="min-w-0 flex-1 basis-72">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-medium">{site.names[0] || tx("（默认站点）", "(default site)")}</span>
+                                {site.names.slice(1).map((name) => <Badge key={name} variant="secondary">{name}</Badge>)}
+                                <span className="text-xs text-muted-foreground">:{site.listen.join(", :")}</span>
+                              </div>
+                              <p className="mt-1 break-all text-xs text-muted-foreground">{site.proxy ? tx("反向代理 → {p}", "Proxy → {p}", { p: site.proxy }) : site.root ? tx("目录 {r}", "Root {r}", { r: site.root }) : tx("无根目录或代理", "No root or proxy")}</p>
+                              <p className="break-all font-mono text-[11px] text-muted-foreground">{site.file}</p>
+                            </div>
+                            <Button size="sm" variant="ghost" onClick={() => { window.location.href = `/app/files?hostId=${encodeURIComponent(state.hostId)}&path=${encodeURIComponent(site.file.replace(/\/[^/]*$/, "") || "/")}`; }}>{tx("打开配置目录", "Open config folder")}</Button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })()}
               </CardContent>
             </Card>
 

@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { Shell, operationResponseSucceeded, parseCronList, type OperationState, type ReadyProps } from "./operations-pages";
 import type { V8HostOperationRequest } from "@/api/v8";
-import { DEFAULT_PLAN, describeExpr, exprToPlan, nextRuns, parseExpr, parseSystemCron, planToExpr, unwrapCommand, weekdayName, wrapCommand, type CronTask, type Freq, type Plan, type Scope } from "./cron-schedule";
+import { DEFAULT_PLAN, adoptName, describeExpr, exprToPlan, nextRuns, parseExpr, parseExternalCron, parseSystemCron, parseSystemExternalCron, planToExpr, unwrapCommand, weekdayName, wrapCommand, type CronTask, type ExternalCron, type Freq, type Plan, type Scope } from "./cron-schedule";
 
 type Run = { name: string; scope: Scope; started?: string; finished?: string; exitCode?: number; running: boolean; size: number };
 
@@ -112,7 +112,7 @@ function CronBody({ state }: { state: OperationState }) {
     if (state.lastAction !== "list" || state.busy) return;
     if (scope === "system") {
       setTasks(parseSystemCron(state.output));
-      setOther([]);
+      setOther(state.output.split("\n"));
     } else {
       const parsed = parseCronList(state.output);
       setTasks(parsed.tasks);
@@ -155,7 +155,25 @@ function CronBody({ state }: { state: OperationState }) {
     }
     return String(result.output ?? "");
   }
-  const mutate = (action: "create" | "update" | "delete" | "enable" | "disable", task: { name: string; schedule?: string; command?: string }, taskScope: Scope) => operate(action, task, taskScope);
+  const mutate = (action: "create" | "update" | "delete" | "enable" | "disable" | "adopt", task: { name: string; schedule?: string; command?: string }, taskScope: Scope) => operate(action, task, taskScope);
+
+  // Jobs that were on the server before the panel (or added by hand).
+  const external = useMemo(() => (scope === "system" ? parseSystemExternalCron(other.join("\n")) : parseExternalCron(other)), [other, scope]);
+
+  async function adopt(entry: ExternalCron) {
+    const name = adoptName(entry.command, (tasks || []).map((task) => task.name));
+    if (!await confirm(tx("接管这条定时任务？它会改由面板管理，名称为「{n}」，执行时间和命令保持不变，之后可以编辑、立即执行、停用和删除。\n\n{c}", "Take over this job? The panel manages it from now on as \"{n}\"; schedule and command stay the same, and you can then edit, run, disable or delete it.\n\n{c}", { n: name, c: `${entry.schedule} ${entry.command}` }), { title: tx("接管定时任务", "Take over job"), confirmLabel: tx("接管", "Take over") })) return;
+    setBusyTask(entry.raw);
+    try {
+      await mutate("adopt", { name, schedule: entry.schedule, command: entry.command }, "user");
+      toast(tx("已接管", "Taken over"), name);
+      await list("user");
+    } catch (error) {
+      toast(tx("接管失败", "Take-over failed"), /unknown|invalid/i.test(String((error as Error)?.message)) ? tx("这台主机的 Agent 版本太旧，请先在主机页升级 Agent", "This host's Agent is too old; upgrade it on the Hosts page first") : errorMessage(error, t));
+    } finally {
+      setBusyTask("");
+    }
+  }
 
   async function save() {
     if (!draft) return;
@@ -311,11 +329,35 @@ function CronBody({ state }: { state: OperationState }) {
               <Button size="sm" variant="outline" onClick={() => setDraft(newDraft(scope))} disabled={!ready}><Plus className="h-4 w-4" />{tx("新建第一个任务", "Create the first task")}</Button>
             </div>
           )}
-          {other.length > 0 && (
-            <details className="mt-4 text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{tx("其他定时任务（非面板创建，只读）{n} 行", "Other cron lines (not created by the panel, read-only): {n}", { n: other.length })}</summary>
-              <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs">{other.join("\n")}</pre>
-            </details>
+          {external.length > 0 && (
+            <div className="mt-5 space-y-2">
+              <div>
+                <p className="text-sm font-medium">{scope === "system" ? tx("系统中已有的定时任务（{n}）", "Jobs already on this system ({n})", { n: external.length }) : tx("这个账号已有的定时任务（{n}）", "Jobs already in this account ({n})", { n: external.length })}</p>
+                <p className="text-xs text-muted-foreground">{scope === "system" ? tx("来自 /etc/crontab 和 /etc/cron.d，通常由系统或软件包维护，这里只读显示；需要修改可在文件管理中编辑对应文件。", "From /etc/crontab and /etc/cron.d, usually maintained by the system or packages; shown read-only — edit the file in Files if needed.") : tx("不是面板创建的任务。点「接管」后改由面板管理，执行时间和命令不变。", "Not created by the panel. Take one over to manage it here; schedule and command stay the same.")}</p>
+              </div>
+              <ul className="divide-y rounded-lg border">
+                {external.map((entry, index) => {
+                  const parsed = parseExpr(entry.schedule);
+                  const next = parsed ? nextRuns(entry.schedule, 1)[0] : undefined;
+                  return (
+                    <li key={`${entry.file || ""}:${index}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3">
+                      <div className="min-w-0 flex-1 basis-72">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span>{parsed ? describeExpr(entry.schedule, tx) : entry.schedule}</span>
+                          {entry.user && <Badge variant="secondary">{entry.user}</Badge>}
+                          {entry.file && <span className="font-mono">{entry.file}</span>}
+                          {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
+                        </div>
+                        <p className="mt-1 break-all font-mono text-xs" title={entry.raw}>{entry.command}</p>
+                      </div>
+                      {scope === "user" && !windows && (entry.adoptable
+                        ? <Button size="sm" variant="outline" onClick={() => void adopt(entry)} disabled={!ready || state.busy || busyTask !== ""}>{busyTask === entry.raw ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("接管", "Take over")}</Button>
+                        : <span className="text-xs text-muted-foreground">{tx("时间写法不支持接管", "Schedule format not supported")}</span>)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           )}
         </CardContent>
       </Card>

@@ -184,3 +184,50 @@ export function parseSystemCron(output: string): CronTask[] {
   }
   return tasks;
 }
+
+/** A cron line the panel did not create. */
+export type ExternalCron = { schedule: string; command: string; raw: string; user?: string; file?: string; adoptable: boolean };
+
+const numericSchedule = (schedule: string) => schedule.split(/\s+/).length === 5 && schedule.split(/\s+/).every((field) => /^[0-9*/,-]+$/.test(field));
+
+function splitCronLine(line: string, withUser: boolean): { schedule: string; user?: string; command: string } | undefined {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("#") || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(trimmed)) return undefined;
+  const parts = trimmed.split(/\s+/);
+  const scheduleLength = parts[0].startsWith("@") ? 1 : 5;
+  const minimum = scheduleLength + (withUser ? 2 : 1);
+  if (parts.length < minimum) return undefined;
+  const schedule = parts.slice(0, scheduleLength).join(" ");
+  const user = withUser ? parts[scheduleLength] : undefined;
+  // Keep the command's own spacing: cut the leading fields off the line.
+  let rest = trimmed;
+  for (let index = 0; index < scheduleLength + (withUser ? 1 : 0); index += 1) rest = rest.replace(/^\S+\s+/, "");
+  return { schedule, user, command: rest.replace(/\%/g, "%") };
+}
+
+/** Active lines of the account's crontab that carry no panel tag. */
+export function parseExternalCron(lines: string[]): ExternalCron[] {
+  return lines.flatMap((raw) => {
+    const parsed = splitCronLine(raw, false);
+    return parsed ? [{ ...parsed, raw, adoptable: numericSchedule(parsed.schedule) && !/[\r\n]/.test(parsed.command) }] : [];
+  });
+}
+
+/** Entries of /etc/crontab and /etc/cron.d files the panel does not manage (read-only). */
+export function parseSystemExternalCron(output: string): ExternalCron[] {
+  return output.split("\n").flatMap((raw) => {
+    const match = /^(\/etc\/(?:crontab|cron\.d\/[^:]+)):(.*)$/.exec(raw.trimEnd());
+    if (!match || /\/etc\/cron\.d\/server-panel-/.test(match[1])) return [];
+    const parsed = splitCronLine(match[2], true);
+    return parsed ? [{ ...parsed, raw: match[2], file: match[1], adoptable: false }] : [];
+  });
+}
+
+/** A free panel task name derived from the command, e.g. "backup-sh". */
+export function adoptName(command: string, taken: string[]): string {
+  const first = command.trim().split(/\s+/)[0] || "task";
+  const base = (first.split("/").pop() || "task").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "task";
+  let name = base;
+  for (let index = 2; taken.includes(name); index += 1) name = `${base}-${index}`;
+  return name;
+}

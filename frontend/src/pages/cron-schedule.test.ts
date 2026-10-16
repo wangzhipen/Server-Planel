@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeExpr, exprToPlan, nextRuns, parseSystemCron, planToExpr, unwrapCommand, wrapCommand, DEFAULT_PLAN } from "./cron-schedule";
+import { adoptName, parseExternalCron, parseSystemExternalCron, describeExpr, exprToPlan, nextRuns, parseSystemCron, planToExpr, unwrapCommand, wrapCommand, DEFAULT_PLAN } from "./cron-schedule";
 
 const tx = (zh: string, _en: string, values?: Record<string, string | number>) => zh.replace(/\{(\w+)\}/g, (_, key) => String(values?.[key] ?? ""));
 
@@ -49,5 +49,25 @@ describe("cron schedule", () => {
       { name: "sync", schedule: "0 3 * * *", command: "/usr/bin/sync-it --at 50%", enabled: true },
       { name: "old", schedule: "*/5 * * * *", command: "echo hi", enabled: false },
     ]);
+  });
+});
+
+describe("existing cron jobs", () => {
+  it("reads unmanaged crontab lines and keeps the command's spacing", () => {
+    const list = parseExternalCron(["SHELL=/bin/bash", "# a comment", "0 3 * * *   /usr/bin/backup.sh  --full", "@reboot /opt/start.sh", "*/5 * * * * date +\%F"]);
+    expect(list.map((entry) => [entry.schedule, entry.command, entry.adoptable])).toEqual([
+      ["0 3 * * *", "/usr/bin/backup.sh  --full", true],
+      ["@reboot", "/opt/start.sh", false],
+      ["*/5 * * * *", "date +%F", true],
+    ]);
+  });
+  it("lists /etc/crontab and cron.d entries but not the panel's own files", () => {
+    const output = "/etc/crontab:SHELL=/bin/bash\n/etc/cron.d/0hourly:01 * * * * root run-parts /etc/cron.hourly\n/etc/cron.d/server-panel-x:* * * * * root echo # panel:x";
+    const list = parseSystemExternalCron(output);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ user: "root", command: "run-parts /etc/cron.hourly", file: "/etc/cron.d/0hourly", adoptable: false });
+  });
+  it("derives a free task name", () => {
+    expect(adoptName("/usr/bin/backup.sh --full", ["backup-sh"])).toBe("backup-sh-2");
   });
 });

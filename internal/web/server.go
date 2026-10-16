@@ -3085,7 +3085,8 @@ func (s *Server) secureCookie(request *http.Request) bool {
 // every request (Cache-Control: no-cache) so a redeploy never leaves clients on
 // stale JS/CSS. ETag/Last-Modified still make revalidation cheap.
 func revalidatingFileServer(dir string) http.Handler {
-	fs := http.FileServer(http.Dir(dir))
+	files := http.Dir(dir)
+	fs := withGzip(files, http.FileServer(files))
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-cache")
 		fs.ServeHTTP(writer, request)
@@ -3093,7 +3094,8 @@ func revalidatingFileServer(dir string) http.Handler {
 }
 
 func revalidatingFSFileServer(filesystem fs.FS) http.Handler {
-	fsHandler := http.FileServer(http.FS(filesystem))
+	files := http.FS(filesystem)
+	fsHandler := withGzip(files, http.FileServer(files))
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Cache-Control", "no-cache")
 		fsHandler.ServeHTTP(writer, request)

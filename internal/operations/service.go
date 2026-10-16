@@ -114,7 +114,7 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "terminate"
 	}
 	if area == "cron" {
-		return action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
+		return action == "create" || action == "update" || action == "adopt" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
 		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install"
@@ -238,7 +238,10 @@ func validateCronRequest(request protocol.OperationRequest) error {
 	switch action {
 	case "list", "logs":
 		return nil
-	case "create", "update":
+	case "create", "update", "adopt":
+		if action == "adopt" && scope == "system" {
+			return ErrInvalidRequest
+		}
 		if !safeCronName(request.Name) || !safeCronSchedule(request.Schedule) || !safeCronCommand(request.Command) {
 			return ErrInvalidRequest
 		}
@@ -630,7 +633,10 @@ if [ "$installed" = missing ]; then
   [ -n "$foreign" ] || ! pgrep -x nginx >/dev/null 2>&1 || foreign=nginx
   [ -z "$foreign" ] || installed=foreign
 fi
-printf 'nginx\t%s\t%s\t%s\n' "$installed" "$state" "$foreign"`
+printf 'nginx\t%s\t%s\t%s\n' "$installed" "$state" "$foreign"
+# The whole effective configuration, so sites that existed before the panel
+# (or were written by hand) are visible too; each line is tagged "T<TAB>".
+if [ "$installed" = installed ]; then nginx -T 2>/dev/null | head -n 5000 | sed 's/^/T\t/'; fi`
 
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {
@@ -722,7 +728,7 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 		path := "/etc/cron.d/server-panel-" + request.Name
 		switch action {
 		case "list":
-			return "ls -l /etc/cron.d; grep -H '' /etc/cron.d/server-panel-* 2>/dev/null || true", nil
+			return "grep -H '' /etc/crontab /etc/cron.d/* 2>/dev/null || true", nil
 		case "logs":
 			return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
 		case "create", "update":
@@ -746,6 +752,14 @@ func cronCommand(request protocol.OperationRequest) (string, error) {
 		return "(journalctl -u cron -n 100 --no-pager 2>/dev/null || journalctl -u crond -n 100 --no-pager 2>/dev/null || true)", nil
 	case "create", "update":
 		return "{ crontab -l 2>/dev/null | " + withoutCronEntry(request.Name) + " || true; printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(crontabCommand(request.Command)) + " " + name + "; } | crontab -", nil
+	case "adopt":
+		// Take over a line the panel did not create: the first active line
+		// equal (up to spacing) to "schedule command" is replaced by the same
+		// job tagged as a panel task. Nothing changes when it is not found.
+		target := strings.Join(strings.Fields(request.Schedule+" "+crontabCommand(request.Command)), " ")
+		return "set -e; tmp=$(mktemp); trap 'rm -f \"$tmp\"' EXIT; " +
+			"if ! crontab -l 2>/dev/null | T=" + shellQuote(target) + " awk 'BEGIN { done = 0; t = ENVIRON[\"T\"] } { s = $0; gsub(/[ \\t]+/, \" \", s); sub(/^ /, \"\", s); sub(/ $/, \"\", s); if (!done && s == t) { done = 1; next } print } END { if (!done) exit 3 }' > \"$tmp\"; then echo 'the original cron line was not found; nothing changed' >&2; exit 3; fi; " +
+			"printf '%s %s # panel:%s\\n' " + shellQuote(request.Schedule) + " " + shellQuote(crontabCommand(request.Command)) + " " + name + " >> \"$tmp\"; crontab \"$tmp\"", nil
 	case "delete":
 		return "{ crontab -l 2>/dev/null | " + withoutCronEntry(request.Name) + " || true; } | crontab -", nil
 	case "disable":

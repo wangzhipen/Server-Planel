@@ -522,7 +522,14 @@ export function FileManagerPage({
         const values = frame.payload as string[]; setRoots(values);
         // Open the first root that exists: a fresh server often has no
         // /var/www, and older Agents list roots in their configured order.
-        if (path) void loadPath(path);
+        // A link from another page (e.g. a site's config folder) opens there once.
+        const linked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("path") : null;
+        if (linked && !path) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("path");
+          window.history.replaceState(window.history.state, "", url.pathname + url.search);
+          void loadPath(linked);
+        } else if (path) void loadPath(path);
         else if (values.length) void (async () => {
           for (const root of values) {
             try {

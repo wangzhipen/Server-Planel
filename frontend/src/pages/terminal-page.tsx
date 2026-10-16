@@ -345,13 +345,24 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;
       const key = event.key.toLowerCase();
-      if (event.ctrlKey && event.shiftKey && key === "c") {
-        const selection = terminal.getSelection();
-        if (selection) void copyText(selection).then(() => toast(tx("已复制", "Copied")));
+      const modifier = event.ctrlKey || event.metaKey;
+      // Paste: let the browser fire its native paste event, which xterm turns
+      // into input. It works on plain HTTP, where the clipboard API does not
+      // exist; returning false only stops xterm from sending ^V itself.
+      if (modifier && key === "v") return false;
+      // Copy with a selection: Ctrl+C copies (like Windows Terminal) and
+      // Ctrl+C without one still interrupts. The native copy event carries
+      // xterm's selection, again without the clipboard API.
+      if (modifier && !event.shiftKey && key === "c" && terminal.hasSelection()) {
+        window.setTimeout(() => terminal.clearSelection(), 0);
+        toast(tx("已复制", "Copied"));
         return false;
       }
-      if (event.ctrlKey && event.shiftKey && key === "v") {
-        void readClipboard().then((text) => (text ? sendInput(text) : onNeedPaste()));
+      if (event.ctrlKey && event.shiftKey && key === "c") {
+        // Ctrl+Shift+C would open the browser's inspector; copy explicitly.
+        event.preventDefault();
+        const selection = terminal.getSelection();
+        if (selection) void copyText(selection).then(() => toast(tx("已复制", "Copied")), () => toast(tx("复制失败，请用 Ctrl+C 或右键复制", "Copy failed; use Ctrl+C or right-click")));
         return false;
       }
       return true;
@@ -767,7 +778,7 @@ export function TerminalPage({
             <label className="space-y-1"><span className="text-muted-foreground">{tx("字号", "Font size")}</span><input type="range" min={9} max={28} value={prefs.fontSize} onChange={(event) => setPrefs((value) => ({ ...value, fontSize: Number(event.target.value) }))} className="w-full" /></label>
             <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.copyOnSelect} onChange={(event) => setPrefs((value) => ({ ...value, copyOnSelect: event.target.checked }))} />{tx("选中即复制", "Copy on select")}</label>
             <label className="flex items-center gap-2 pt-4"><input type="checkbox" checked={prefs.autoReconnect} onChange={(event) => setPrefs((value) => ({ ...value, autoReconnect: event.target.checked }))} />{tx("断线自动重连", "Auto-reconnect")}</label>
-            <p className="text-[11px] text-muted-foreground sm:col-span-4">{tx("快捷键：Ctrl+Shift+C 复制、Ctrl+V 或 Ctrl+Shift+V 粘贴、右键（有选中则复制，否则粘贴）。通过 HTTP 访问时浏览器不允许读取剪贴板，会弹出粘贴框。", "Shortcuts: Ctrl+Shift+C copy, Ctrl+V or Ctrl+Shift+V paste, right-click copies a selection or pastes. Over plain HTTP the browser blocks clipboard reads, so a paste box opens instead.")}</p>
+            <p className="text-[11px] text-muted-foreground sm:col-span-4">{tx("快捷键：选中文字后 Ctrl+C（或 Ctrl+Shift+C）复制，没有选中时 Ctrl+C 仍是中断；Ctrl+V 粘贴；右键有选中则复制。通过 HTTP 访问时右键无法读取剪贴板，会弹出粘贴框，直接用 Ctrl+V 即可。", "Shortcuts: with a selection Ctrl+C (or Ctrl+Shift+C) copies, without one Ctrl+C still interrupts; Ctrl+V pastes; right-click copies a selection. Over plain HTTP right-click cannot read the clipboard and opens a paste box; just use Ctrl+V.")}</p>
           </div>
         )}
         {pasteOpen && (
@@ -823,7 +834,7 @@ export function TerminalPage({
           <span>{host?.name || host?.address || "—"}</span>
           <span>{mode === "direct" ? "SSH" : "Agent"}{activeState?.channel ? ` · ${activeState.channel}` : ""}</span>
           {activeState?.size && <span className="tabular-nums">{activeState.size}</span>}
-          <span className="ml-auto hidden sm:inline">Ctrl+Shift+C {tx("复制", "copy")} · Ctrl+V {tx("粘贴", "paste")} · {tx("右键 复制/粘贴", "right-click copy/paste")}</span>
+          <span className="ml-auto hidden sm:inline">{tx("选中后 Ctrl+C 复制", "select + Ctrl+C copy")} · Ctrl+V {tx("粘贴", "paste")} · {tx("右键 复制/粘贴", "right-click copy/paste")}</span>
         </div>
       </div>
     </div>
