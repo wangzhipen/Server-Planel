@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { taskDuration, taskTitle } from "./task-format";
+
+describe("taskTitle", () => {
+  it("rewrites internal producer names", () => {
+    expect(taskTitle("install market:redis")).toBe("安装 redis");
+    expect(taskTitle("uninstall market:htop")).toBe("卸载 htop");
+    expect(taskTitle("Docker image_pull nginx:1.27")).toBe("拉取镜像 nginx:1.27");
+    expect(taskTitle("Docker create acc-web")).toBe("创建容器 acc-web");
+  });
+  it("keeps human names", () => {
+    expect(taskTitle("备份 网站 a.com")).toBe("备份 网站 a.com");
+    expect(taskTitle("Docker something odd")).toBe("Docker something odd");
+  });
+  it("formats durations", () => {
+    expect(taskDuration("2026-01-01T00:00:00Z", "2026-01-01T00:01:05Z")).toBe("1 分 5 秒");
+    expect(taskDuration("", "x")).toBe("");
+  });
+});

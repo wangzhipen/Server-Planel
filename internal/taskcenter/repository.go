@@ -247,7 +247,7 @@ func (s *SQLiteStore) List(ctx context.Context, filter Filter) ([]Task, int, err
 	if offset < 0 {
 		offset = 0
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM tasks WHERE "+clause+" ORDER BY updated_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
+	rows, err := s.DB.QueryContext(ctx, "SELECT id FROM tasks WHERE "+clause+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?", append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

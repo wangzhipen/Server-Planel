@@ -1,0 +1,58 @@
+import { localize } from "@/i18n";
+
+const dockerVerbs: Record<string, [string, string]> = {
+  create: ["创建容器", "Create container"],
+  start: ["启动容器", "Start container"],
+  stop: ["停止容器", "Stop container"],
+  restart: ["重启容器", "Restart container"],
+  remove: ["删除容器", "Remove container"],
+  image_pull: ["拉取镜像", "Pull image"],
+  image_remove: ["删除镜像", "Remove image"],
+};
+
+// taskTitle turns the internal names some producers store ("install
+// market:redis", "Docker image_pull nginx:1.27") into a readable title.
+// Names that are already written for people pass through unchanged.
+export function taskTitle(name: string) {
+  const text = String(name || "").trim();
+  let match = /^(install|uninstall|upgrade) market:(\S+)(.*)$/.exec(text);
+  if (match) {
+    const [, verb, app, rest] = match;
+    const label = verb === "install" ? localize("安装", "Install") : verb === "uninstall" ? localize("卸载", "Uninstall") : localize("升级", "Upgrade");
+    return `${label} ${app}${rest}`;
+  }
+  match = /^Docker (\w+)\s*(.*)$/.exec(text);
+  if (match && dockerVerbs[match[1]]) {
+    const [zh, en] = dockerVerbs[match[1]];
+    return `${localize(zh, en)} ${match[2]}`.trim();
+  }
+  return text;
+}
+
+export function taskSourceLabel(source: string) {
+  const labels: Record<string, [string, string]> = {
+    software: ["软件", "Software"],
+    docker: ["容器", "Containers"],
+    backup: ["备份", "Backups"],
+    deployment: ["部署", "Deployments"],
+    security: ["安全", "Security"],
+    transfer: ["文件传输", "Transfers"],
+    operations: ["主机操作", "Host operations"],
+    batch: ["批量操作", "Batch"],
+    database: ["数据库", "Databases"],
+    vmlab: ["虚拟机", "VM lab"],
+  };
+  const label = labels[String(source || "").toLowerCase()];
+  return label ? localize(label[0], label[1]) : source;
+}
+
+export function taskDuration(startedAt?: string, finishedAt?: string) {
+  const start = Date.parse(String(startedAt || ""));
+  const end = Date.parse(String(finishedAt || ""));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
+  const seconds = Math.round((end - start) / 1000);
+  if (seconds < 60) return localize(`${seconds} 秒`, `${seconds}s`);
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return localize(`${minutes} 分 ${seconds % 60} 秒`, `${minutes}m ${seconds % 60}s`);
+  return localize(`${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`, `${Math.floor(minutes / 60)}h ${minutes % 60}m`);
+}

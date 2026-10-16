@@ -20,6 +20,7 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
+import { taskDuration, taskSourceLabel, taskTitle } from "./task-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -569,16 +570,29 @@ function Detail({ label, value: content }: { label: string; value: string }) {
 export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const [status, setStatus] = useState("");
+  const [limit, setLimit] = useState(50);
+  const [query, setQuery] = useState("");
   const tasks = useV8Query(
     (signal) =>
       v8Api
-        .listTasks({ signal })
+        .listTasks({ signal, query: { limit, status: status || undefined } })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
-    [],
-    { passSignal: true, dedupKey: "tasks-list" },
+    [limit, status],
+    { passSignal: true, dedupKey: `tasks-list:${limit}:${status}` },
   );
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
+  const hostNames = useMemo(() => new Map(rows(hosts.data, "hosts").map((host) => [String(host.id), value(host, "name", "hostname", "id")])), [hosts.data]);
+  const total = Number((tasks.data as Row | undefined)?.total || 0);
+  const list = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows(tasks.data, "tasks")
+      .slice()
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+      .filter((item) => !needle || `${taskTitle(value(item, "name", "id"))} ${value(item, "name")} ${value(item, "message")} ${hostNames.get(String(item.hostId)) || ""}`.toLowerCase().includes(needle));
+  }, [tasks.data, query, hostNames]);
   const [selectedId, setSelectedId] = useState("");
   const detail = useV8Query(
     (signal) =>
@@ -613,6 +627,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
   const detailView = taskDetailView(selectedId, detail.error, logs.error);
   const task = detail.data?.task as Row | undefined;
   const taskStatus = value(task || {}, "status").toLowerCase();
+  const logLines = rows(logs.data, "logs");
   useTaskPolling({
     enabled: Boolean(selectedId && taskIsActive(taskStatus)),
     intervalMs: 3000,
@@ -645,6 +660,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       toast(t("core.operationFailed"), errorMessage(error, t));
     }
   }
+  const statuses: [string, string, string][] = [["", "全部", "All"], ["running", "进行中", "Running"], ["success", "成功", "Succeeded"], ["failed", "失败", "Failed"], ["interrupted", "已中断", "Interrupted"], ["cancelled", "已取消", "Cancelled"]];
   return (
     <div className={compact ? "space-y-3" : "space-y-6"}>
       {!compact && <div className="flex items-end justify-between gap-4">
@@ -663,67 +679,68 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       </div>}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>
-          <CardHeader>
-            <CardTitle>{t("core.list")}</CardTitle>
+          <CardHeader className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("搜索任务名、主机、结果…", "Search name, host, result…")} aria-label={t("core.search")} className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm" />
+              <div className="flex flex-wrap gap-1">
+                {statuses.map(([key, zh, en]) => <button key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</button>)}
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
-            {tasks.loading ? (
+            {tasks.loading && !list.length ? (
               <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
             ) : tasks.error ? (
               <p className="text-sm text-red-600">
                 {errorMessage(tasks.error, t)}
               </p>
+            ) : !list.length ? (
+              <p className="py-10 text-center text-sm text-muted-foreground">{t("core.noData")}</p>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("core.task")}</TableHead>
-                    <TableHead>{t("common.status")}</TableHead>
-                    <TableHead>{t("core.time")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows(tasks.data, "tasks").map((item, index) => {
-                    const id = value(item, "id");
-                    const status = value(item, "status");
-                    return (
-                      <TableRow
-                        key={id === "—" ? index : id}
-                        className="cursor-pointer"
-                        data-state={id === selectedId ? "selected" : undefined}
-                        onClick={() => id !== "—" && setSelectedId(id)}
-                      >
-                        <TableCell className="font-medium">
-                          {value(item, "name", "type", "source", "id")}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={variant(status)}>
-                            {statusLabel(status, t)}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {value(item, "createdAt", "updatedAt", "time")}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
+              <div className="divide-y">
+                {list.map((item, index) => {
+                  const id = value(item, "id");
+                  const itemStatus = value(item, "status");
+                  const host = hostNames.get(String(item.hostId));
+                  return (
+                    <button
+                      key={id === "—" ? index : id}
+                      type="button"
+                      className={`flex w-full items-start gap-3 px-2 py-2.5 text-left text-sm hover:bg-muted/50 ${id === selectedId ? "bg-muted/60" : ""}`}
+                      onClick={() => id !== "—" && setSelectedId(id)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium" title={value(item, "name")}>{taskTitle(value(item, "name", "id"))}</p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[host, taskSourceLabel(value(item, "source")), formatTimestamp(item.createdAt)].filter((part) => part && part !== "—").join(" · ")}
+                        </p>
+                      </div>
+                      <Badge variant={variant(itemStatus)}>{statusLabel(itemStatus, t)}</Badge>
+                    </button>
+                  );
+                })}
+                {total > rows(tasks.data, "tasks").length && (
+                  <div className="pt-3 text-center">
+                    <Button size="sm" variant="outline" disabled={tasks.loading} onClick={() => setLimit((current) => current + 50)}>
+                      {tasks.loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {localize("加载更多（共 {n} 条）", "Load more ({n} total)", { n: total })}
+                    </Button>
+                  </div>
+                )}
+              </div>
             )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>{t("core.serverResponse")}</CardTitle>
-                <CardDescription>
-                  {value(task || {}, "phase", "type")}
-                </CardDescription>
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <CardTitle className="truncate">{task ? taskTitle(value(task, "name", "id")) : localize("任务详情", "Task details")}</CardTitle>
+                {task && <CardDescription>{statusLabel(taskStatus, t)}{value(task, "progress") !== "—" && taskIsActive(taskStatus) ? ` · ${value(task, "progress")}%` : ""}</CardDescription>}
               </div>
-              <div className="flex gap-2">
+              <div className="flex shrink-0 gap-2">
                 {task &&
-                  !["completed", "success", "failed", "cancelled"].some(
+                  !["completed", "success", "failed", "cancelled", "interrupted"].some(
                     (item) => taskStatus.includes(item),
                   ) && (
                     <Button
@@ -735,7 +752,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                     </Button>
                   )}
                 {task &&
-                  ["failed", "error", "cancelled"].some((item) =>
+                  ["failed", "error", "cancelled", "interrupted"].some((item) =>
                     taskStatus.includes(item),
                   ) && (
                     <Button size="sm" onClick={() => void taskAction("retry")}>
@@ -752,23 +769,37 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
             </div>
           </CardHeader>
           <CardContent>
-            {detail.loading || logs.loading ? (
+            {(detail.loading || logs.loading) && !task ? (
               <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
             ) : detail.error ? (
               <p className="text-sm text-red-600">
                 {errorMessage(detail.error, t)}
               </p>
-            ) : selectedId ? (
-              <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-4 text-xs">
-                {JSON.stringify(
-                  { task: detail.data?.task, logs: logs.data?.logs },
-                  null,
-                  2,
-                )}
-              </pre>
+            ) : selectedId && task ? (
+              <div className="space-y-4">
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                  <div><dt className="text-xs text-muted-foreground">{localize("主机", "Host")}</dt><dd>{hostNames.get(String(task.hostId)) || (task.hostId ? String(task.hostId) : localize("面板", "Panel"))}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">{localize("类别", "Category")}</dt><dd>{taskSourceLabel(value(task, "source"))}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">{localize("创建时间", "Created")}</dt><dd>{formatTimestamp(task.createdAt)}</dd></div>
+                  <div><dt className="text-xs text-muted-foreground">{localize("用时", "Duration")}</dt><dd>{taskDuration(task.startedAt, task.finishedAt) || "—"}</dd></div>
+                  {value(task, "message") !== "—" && <div className="col-span-2"><dt className="text-xs text-muted-foreground">{localize("结果", "Result")}</dt><dd className="break-words">{value(task, "message")}</dd></div>}
+                </dl>
+                <div>
+                  <p className="mb-1 text-xs text-muted-foreground">{localize("执行日志", "Log")}</p>
+                  {logLines.length ? (
+                    <pre className="max-h-[26rem] overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3 font-mono text-xs leading-relaxed">
+                      {logLines.filter((line) => line.stream !== "result" && String(line.message || "").trim()).map((line) => `${clockTime(line.createdAt)}  ${line.stream === "stderr" ? "! " : ""}${line.message}`).join("\n")}
+                    </pre>
+                  ) : <p className="text-sm text-muted-foreground">{localize("没有日志", "No log")}</p>}
+                </div>
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-muted-foreground">{localize("原始数据（排错用）", "Raw data (for troubleshooting)")}</summary>
+                  <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/40 p-3">{JSON.stringify({ task: detail.data?.task, logs: logs.data?.logs }, null, 2)}</pre>
+                </details>
+              </div>
             ) : (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                {t("core.select")}
+                {localize("从左侧选择一个任务查看详情与日志", "Pick a task on the left to see details and log")}
               </p>
             )}
           </CardContent>
@@ -776,6 +807,11 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
       </div>
     </div>
   );
+}
+
+function clockTime(value: unknown) {
+  const date = new Date(String(value || ""));
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour12: false });
 }
 
 export function ProductAuditPage() {
