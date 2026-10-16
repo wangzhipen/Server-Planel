@@ -70,6 +70,18 @@ $previousBinary = $null
 $previousConfig = $null
 $previousServicePath = ''
 
+# Older Agent generations ran as their own services and share the config
+# path; two Agents must not manage one machine. They are stopped and disabled,
+# not removed.
+foreach ($legacyName in @('ServerPanelV4Agent', 'ServerPanelV8Agent')) {
+    $legacy = Get-Service -Name $legacyName -ErrorAction SilentlyContinue
+    if ($legacy) {
+        if ($legacy.Status -ne 'Stopped') { Stop-Service -Name $legacyName -Force -ErrorAction SilentlyContinue }
+        Set-Service -Name $legacyName -StartupType Disabled -ErrorAction SilentlyContinue
+        Write-Output ('Stopped and disabled the older Agent service ' + $legacyName + '.')
+    }
+}
+
 try {
     if ($restartExistingService) {
         Stop-Service -Name ServerPanelAgent -Force
@@ -141,7 +153,9 @@ function Set-TightVncLoopback {
         Set-TightVncLoopback
     }
 
-    if (-not (Test-Path -LiteralPath $config)) {
+    # A token means the administrator issued a fresh enrollment, so register
+    # even when a config exists (it may belong to an older Agent generation).
+    if ($RegistrationToken -or -not (Test-Path -LiteralPath $config)) {
 	    if (-not $RegistrationToken) { throw 'RegistrationToken is required for first enrollment.' }
         $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
         $RegistrationToken | & $binary @register 2>$null
