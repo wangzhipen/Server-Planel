@@ -42,6 +42,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
+	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
@@ -69,7 +70,6 @@ import (
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
-	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	agentv8service "github.com/dapenginfo/server-panel-v4/internal/service/agent"
 	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
@@ -81,6 +81,7 @@ import (
 	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
 	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
+	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
@@ -135,6 +136,7 @@ type Services struct {
 	Security             *security.Service
 	Probe                *probe.Service
 	SiteSSL              *sitessl.Service
+	CronLogs             *cronlog.Service
 	AIAutomation         *aiauto.Service
 	MCPClient            *mcpserver.Client
 	MCPServer            *mcpserver.Server
@@ -1116,6 +1118,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
+	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit))
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
@@ -1322,6 +1325,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			len(parts) == 2 && parts[0] == "status-pages" && parts[1] != "" && (method == http.MethodPut || method == http.MethodDelete):
 			return "admin", true
 		}
+	}
+	if (path == "/api/v8/cron/status" || path == "/api/v8/cron/log" || path == "/api/v8/cron/log/clear") && method == http.MethodPost {
+		return "admin", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/v8/site-ssl/"); ok {
 		switch {

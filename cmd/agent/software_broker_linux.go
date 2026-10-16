@@ -23,7 +23,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/softwarebroker"
 )
 
-type softwareBrokerExecutor struct{}
+// softwareBrokerExecutor runs privileged work for the Agent. agentUID owns
+// what the broker creates in shared sticky directories such as /tmp, where the
+// Agent could otherwise never remove it again.
+type softwareBrokerExecutor struct{ agentUID int }
 
 func (softwareBrokerExecutor) Validate(request protocol.SoftwareRequest) error {
 	if request.Operation != "preflight" && request.Operation != "install" && request.Operation != "upgrade" && request.Operation != "uninstall" {
@@ -103,7 +106,7 @@ func runSoftwareBroker(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	return softwarebroker.ListenAndServe(ctx, uint32(uid), softwareBrokerExecutor{})
+	return softwarebroker.ListenAndServe(ctx, uint32(uid), softwareBrokerExecutor{agentUID: int(uid)})
 }
 
 // ValidateOperation accepts only the shared closed operation vocabulary.
@@ -155,13 +158,16 @@ var brokerFiles = struct {
 
 // HandleFile serves a file frame forwarded by the non-root Agent as root,
 // bounded by the Agent's own allowed roots.
-func (softwareBrokerExecutor) HandleFile(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+func (e softwareBrokerExecutor) HandleFile(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	key := strings.Join(roots, "\x00")
 	brokerFiles.Lock()
 	operations := brokerFiles.byRoots[key]
 	if operations == nil {
 		operations = agentclient.NewOperations(fileaccess.Policy{AllowedRoots: roots})
 		operations.AdoptParentOwnership()
+		if e.agentUID > 0 {
+			operations.OwnSharedEntries(e.agentUID)
+		}
 		brokerFiles.byRoots[key] = operations
 	}
 	brokerFiles.Unlock()

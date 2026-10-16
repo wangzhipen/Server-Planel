@@ -203,7 +203,7 @@ const ProcessesPage = lazyPage(() =>
   })),
 );
 const ProductCronPage = lazyPage(() =>
-  import("@/pages/operations-pages").then((module) => ({
+  import("@/pages/cron-page").then((module) => ({
     default: module.ProductCronPage,
   })),
 );

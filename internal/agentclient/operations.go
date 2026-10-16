@@ -56,11 +56,27 @@ type Operations struct {
 	// adoptParent makes new files and directories take their parent's owner
 	// and conventional modes; set only in the root broker.
 	adoptParent bool
+	// sharedOwner (root broker only, 0 when unset) owns entries created in
+	// sticky shared directories such as /tmp, so the Agent can manage them.
+	sharedOwner int
 }
 
 // AdoptParentOwnership is for the root broker: entries it creates belong to
 // the directory's owner with 0644/0755 modes rather than root-only modes.
 func (o *Operations) AdoptParentOwnership() { o.adoptParent = true }
+
+// OwnSharedEntries hands entries the broker creates in sticky directories
+// (e.g. /tmp) to uid; otherwise the sticky bit stops the Agent removing them.
+func (o *Operations) OwnSharedEntries(uid int) { o.sharedOwner = uid }
+
+func (o *Operations) ownShared(path string) {
+	if o.sharedOwner <= 0 {
+		return
+	}
+	if parent, err := os.Stat(filepath.Dir(path)); err == nil && parent.Mode()&os.ModeSticky != 0 {
+		_ = os.Lchown(path, o.sharedOwner, -1)
+	}
+}
 
 // UseFileBroker routes file requests through a privileged helper so a
 // non-root Agent can manage the root-owned directories it is allowed to.
@@ -876,6 +892,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		if o.adoptParent && request.ExpectedRevision == "" {
 			_ = adoptParent(path, false)
+			o.ownShared(path)
 		}
 		result = map[string]any{"success": true, "size": len(data)}
 	case "mkdir":
@@ -886,6 +903,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		if o.adoptParent && errors.Is(statErr, fs.ErrNotExist) {
 			_ = adoptParent(path, true)
+			o.ownShared(path)
 		}
 		result = map[string]bool{"success": true}
 	case "copy":
@@ -922,6 +940,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file copy failed"})
 			return
 		}
+		o.ownShared(target)
 		result = map[string]any{"success": true, "path": target, "size": info.Size()}
 	case "delete":
 		if err := os.Remove(path); err != nil {
@@ -959,6 +978,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "move failed"})
 			return
 		}
+		o.ownShared(target)
 		result = map[string]string{"path": target}
 	case "upload.begin":
 		result = o.uploadBegin(frame.SessionID, path, request)
@@ -1129,6 +1149,7 @@ func (o *Operations) uploadFinalize(id string, request protocol.FileRequest) any
 	}
 	if o.adoptParent && u.created {
 		_ = adoptParent(u.path, false)
+		o.ownShared(u.path)
 	}
 	return map[string]any{"success": true, "action": "upload.finalize", "path": u.path, "size": info.Size(), "checksum": checksum}
 }

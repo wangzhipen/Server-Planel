@@ -1,0 +1,39 @@
+version: v8
+name: cron
+routes:
+  - name: cron.status
+    method: POST
+    path: /api/v8/cron/status
+    request: V8CronHost
+    response: V8CronStatus
+    permission: admin
+  - name: cron.log
+    method: POST
+    path: /api/v8/cron/log
+    request: V8CronLogInput
+    response: V8CronLog
+    permission: admin
+  - name: cron.logClear
+    method: POST
+    path: /api/v8/cron/log/clear
+    request: V8CronLogInput
+    response: V8Result
+    permission: admin
+schema:
+  V8CronHost:
+    fields:
+      hostId: string
+  V8CronStatus:
+    fields:
+      success: boolean
+      runs: object[]
+  V8CronLogInput:
+    fields:
+      hostId: string
+      scope: string
+      name: string
+      lines: integer?
+  V8CronLog:
+    fields:
+      success: boolean
+      log: string
