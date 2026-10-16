@@ -50,7 +50,9 @@ func main() {
 	case "inventory":
 		printInventory()
 	case "desktop-helper":
+		openAgentLog("desktop-helper")
 		if err := agentclient.RunDesktopHelper(os.Args[2:]); err != nil {
+			log.Printf("desktop helper: %v", err)
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

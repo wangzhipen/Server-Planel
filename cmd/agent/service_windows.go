@@ -14,6 +14,7 @@ func runWindowsService(run func(context.Context) error) (bool, error) {
 	if err != nil || interactive {
 		return false, err
 	}
+	openAgentLog("agent")
 	return true, svc.Run("ServerPanelAgent", &agentService{run: run})
 }
 

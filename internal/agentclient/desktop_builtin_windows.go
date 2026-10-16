@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"strings"
@@ -202,23 +203,27 @@ func RunDesktopHelper(args []string) error {
 	screen, err := rfbserver.NewFollowingScreen()
 	if err != nil {
 		_ = conn.Close()
-		return err
+		return fmt.Errorf("open screen: %w", err)
 	}
+	own := currentSessionID()
+	log.Printf("desktop helper started: session %d, system %v", own, runningAsSystem())
 	// When another session takes the console (fast user switching, a user
 	// signing in on a new session) this helper sees a stale screen; ending
 	// the stream lets the viewer reconnect to the new console session.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		own := currentSessionID()
 		for ctx.Err() == nil {
 			time.Sleep(2 * time.Second)
 			if active := windows.WTSGetActiveConsoleSessionId(); active != noConsoleSession && active != own {
+				log.Printf("console moved to session %d; ending the stream", active)
 				cancel()
 				return
 			}
 		}
 	}()
 	name, _ := os.Hostname()
-	return rfbserver.Serve(ctx, conn, screen, name)
+	err = rfbserver.Serve(ctx, conn, screen, name)
+	log.Printf("desktop helper finished: %v", err)
+	return err
 }

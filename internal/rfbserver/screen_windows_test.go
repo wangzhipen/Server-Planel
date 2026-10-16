@@ -3,10 +3,17 @@
 package rfbserver
 
 import (
+	"bufio"
+	"context"
+	"encoding/binary"
 	"image"
 	"image/png"
+	"io"
+	"net"
 	"os"
 	"testing"
+	"time"
+	"unsafe"
 )
 
 // TestCaptureInteractiveScreen runs only when the test process owns an
@@ -89,4 +96,83 @@ func TestFollowingScreen(t *testing.T) {
 		t.Fatal("capture after close succeeded")
 	}
 	screen.Key(0x61, true)
+}
+
+// TestLiveFollowingSession drives a real session on this desktop: full
+// frame, a 3-pixel pointer move that must reach the system cursor, and an
+// incremental update afterwards. It moves the mouse, so it only runs with
+// RFB_LIVE_TEST=1.
+func TestLiveFollowingSession(t *testing.T) {
+	if os.Getenv("RFB_LIVE_TEST") != "1" {
+		t.Skip("set RFB_LIVE_TEST=1")
+	}
+	screen, err := NewFollowingScreen()
+	if err != nil {
+		t.Skip(err)
+	}
+	server, client := net.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- Serve(context.Background(), server, screen, "live") }()
+	r := bufio.NewReaderSize(client, 1<<20)
+	_ = client.SetDeadline(time.Now().Add(20 * time.Second))
+	version := make([]byte, 12)
+	io.ReadFull(r, version)
+	client.Write([]byte("RFB 003.008\n"))
+	io.ReadFull(r, make([]byte, 2))
+	client.Write([]byte{1})
+	io.ReadFull(r, make([]byte, 4))
+	client.Write([]byte{1})
+	init := make([]byte, 24)
+	io.ReadFull(r, init)
+	w, h := binary.BigEndian.Uint16(init), binary.BigEndian.Uint16(init[2:])
+	io.ReadFull(r, make([]byte, binary.BigEndian.Uint32(init[20:])))
+	client.Write([]byte{2, 0, 0, 1, 0, 0, 0, 0}) // Raw only
+	request := func(incremental byte) {
+		msg := []byte{3, incremental, 0, 0, 0, 0}
+		msg = binary.BigEndian.AppendUint16(msg, w)
+		msg = binary.BigEndian.AppendUint16(msg, h)
+		client.Write(msg)
+	}
+	readUpdate := func() int {
+		head := make([]byte, 4)
+		if _, err := io.ReadFull(r, head); err != nil {
+			t.Fatal(err)
+		}
+		n := int(binary.BigEndian.Uint16(head[2:]))
+		for i := 0; i < n; i++ {
+			rect := make([]byte, 12)
+			io.ReadFull(r, rect)
+			rw, rh := binary.BigEndian.Uint16(rect[4:]), binary.BigEndian.Uint16(rect[6:])
+			if int32(binary.BigEndian.Uint32(rect[8:])) == encRaw {
+				io.ReadFull(r, make([]byte, int(rw)*int(rh)*4))
+			}
+		}
+		return n
+	}
+	start := time.Now()
+	request(0)
+	t.Logf("full frame %dx%d, %d rects in %v", w, h, readUpdate(), time.Since(start))
+
+	var before, after struct{ X, Y int32 }
+	getCursor := user32.NewProc("GetCursorPos")
+	getCursor.Call(uintptr(unsafe.Pointer(&before)))
+	move := func(x, y int32) {
+		msg := []byte{5, 0}
+		msg = binary.BigEndian.AppendUint16(msg, uint16(x))
+		msg = binary.BigEndian.AppendUint16(msg, uint16(y))
+		client.Write(msg)
+	}
+	move(before.X+3, before.Y)
+	time.Sleep(200 * time.Millisecond)
+	getCursor.Call(uintptr(unsafe.Pointer(&after)))
+	start = time.Now()
+	request(1)
+	rects := readUpdate()
+	t.Logf("cursor %v -> %v; incremental update with %d rects after %v", before, after, rects, time.Since(start))
+	move(before.X, before.Y)
+	if after.X != before.X+3 {
+		t.Errorf("pointer input did not reach the cursor")
+	}
+	client.Close()
+	<-done
 }

@@ -69,7 +69,10 @@ func WindowsDesktopScript(request protocol.OperationRequest) (string, error) {
 	case "account_create":
 		return "$ErrorActionPreference = 'Stop'; if (Get-LocalUser -Name " + name + " -ErrorAction SilentlyContinue) { throw 'the account already exists' }; " + secret +
 			"New-LocalUser -Name " + name + " -Password $p -Description " + tag + " -PasswordNeverExpires -AccountNeverExpires | Out-Null; " +
-			"Add-LocalGroupMember -SID S-1-5-32-545 -Member " + name + " -ErrorAction SilentlyContinue; Add-LocalGroupMember -SID S-1-5-32-555 -Member " + name + "; Write-Output __OK__", nil
+			"Add-LocalGroupMember -SID S-1-5-32-545 -Member " + name + " -ErrorAction SilentlyContinue; " +
+			// Windows Home has no Remote Desktop Users group (and no RDP
+			// server); its accounts sign in on the console screen.
+			"if (Get-LocalGroup -SID S-1-5-32-555 -ErrorAction SilentlyContinue) { Add-LocalGroupMember -SID S-1-5-32-555 -Member " + name + " }; Write-Output __OK__", nil
 	case "account_password":
 		return "$ErrorActionPreference = 'Stop'; " + owned + secret + "Set-LocalUser -Name " + name + " -Password $p; Enable-LocalUser -Name " + name + "; Write-Output __OK__", nil
 	case "account_delete":
@@ -77,6 +80,7 @@ func WindowsDesktopScript(request protocol.OperationRequest) (string, error) {
 	case "account_test":
 		return "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.DirectoryServices.AccountManagement; $c = New-Object System.DirectoryServices.AccountManagement.PrincipalContext('Machine'); " +
 			"if ($c.ValidateCredentials(" + name + ", $env:SP_SECRET)) { Write-Output __VALID__ } else { Write-Output __INVALID__ }; " +
+			"if (-not (Get-LocalGroup -SID S-1-5-32-555 -ErrorAction SilentlyContinue)) { Write-Output __NORDPGROUP__ }; " +
 			"$rdp = @(Get-LocalGroupMember -SID S-1-5-32-555 -ErrorAction SilentlyContinue | ForEach-Object { ($_.Name -split '\\\\')[-1] }); if ($rdp -contains " + name + ") { Write-Output __RDPGROUP__ }", nil
 	case "rdp_enable":
 		return "$ErrorActionPreference = 'Stop'; Set-ItemProperty 'HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections -Value 0; " +

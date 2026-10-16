@@ -152,7 +152,14 @@ func (s *Service) List(ctx context.Context, hostID string) (Overview, error) {
 		if err != nil {
 			return Overview{}, err
 		}
-		return parseWindowsAccounts(output), nil
+		overview := parseWindowsAccounts(output)
+		// The registry product name the Agent reports ("Windows 10 Home
+		// China") is never garbled by the console code page, unlike the
+		// localized caption an older Agent's PowerShell prints.
+		if platform, err := s.Platform(ctx, hostID); err == nil && strings.Contains(strings.ToLower(platform), "windows ") {
+			overview.Edition = platform
+		}
+		return overview, nil
 	}
 	output, err := s.linux(ctx, hostID, `getent passwd | awk -F: -v t=`+tag+` '($3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/) || $5 == t { print $1 ":" $5 }' | while IFS=: read -r n c; do
   h=$(getent shadow "$n" 2>/dev/null | cut -d: -f2); [ -n "$h" ] || [ "$(id -u)" = 0 ] || { echo "__FAILED__ root"; exit 1; }
@@ -336,6 +343,8 @@ func (s *Service) Test(ctx context.Context, hostID, name, password string) (Test
 		switch {
 		case strings.Contains(output, "__VALID__") && strings.Contains(output, "__RDPGROUP__"):
 			return TestResult{Valid: true, Message: "账号和密码正确，可以用它登录远程桌面"}, nil
+		case strings.Contains(output, "__VALID__") && strings.Contains(output, "__NORDPGROUP__"):
+			return TestResult{Valid: true, Message: "账号和密码正确，可以在 Windows 登录界面用它登录"}, nil
 		case strings.Contains(output, "__VALID__"):
 			return TestResult{Valid: true, Message: "账号和密码正确；该账号不在“远程桌面用户”组，RDP 登录可能被拒绝（管理员账号除外）"}, nil
 		}

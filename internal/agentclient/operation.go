@@ -335,6 +335,9 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	default:
 		return "", nil, errOperationInvalid
 	}
+	// Without this PowerShell prints in the console code page (GBK on a
+	// Chinese system) and names arrive garbled.
+	command = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + command
 	return powershellExecutable(), []string{"-NoProfile", "-NonInteractive", "-Command", command}, nil
 }
 
