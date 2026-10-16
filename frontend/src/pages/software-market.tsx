@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 type Reason = { level: "block" | "warn" | "info"; code: string; zh: string; en: string };
 type LineCheck = { line: string; status: "ok" | "warn" | "blocked"; reasons: Reason[]; recommended?: boolean };
-type AppCheck = { id: string; status: "ok" | "warn" | "blocked"; lines: LineCheck[]; installed?: string[] };
+type AppCheck = { id: string; status: "ok" | "warn" | "blocked"; lines: LineCheck[]; installed?: string[]; system?: string[] };
 type MarketLine = { id: string; label?: string; lts?: boolean; eol?: boolean; versions: string[] };
 export type MarketApp = { id: string; name: string; category: string; summary: string; summaryEn: string; website?: string; kind: "binary" | "source" | "package" | "installer"; lines: MarketLine[]; ports?: number[]; sources?: string[]; checksum: string };
 type Category = { id: string; zh: string; en: string };
@@ -88,6 +88,10 @@ export function SoftwareMarket({ hostId, ready, isAdmin }: { hostId?: string; re
   const checkData = (check.data?.check || undefined) as unknown as Check | undefined;
   const checks = useMemo(() => new Map((checkData?.apps || []).map((item) => [item.id, item])), [checkData]);
   const installedItems = (installed.data?.installed || []) as unknown as Installed[];
+  const detected = useMemo(() => {
+    const managed = new Set(installedItems.map((item) => item.app));
+    return (checkData?.apps || []).filter((item) => item.system?.length && !managed.has(item.id)).map((item) => ({ app: apps.find((entry) => entry.id === item.id), id: item.id, versions: item.system || [] }));
+  }, [checkData, installedItems, apps]);
   const marketTasks = ((tasks.data?.tasks || []) as TaskRow[]).filter((item) => String(item.softwareId || "").startsWith("market:"));
 
   const visible = apps.filter((app) => {
@@ -115,7 +119,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin }: { hostId?: string; re
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             <TabsTrigger value="market"><Package className="h-4 w-4" />{tx("软件市场", "Market")} <span className="text-xs text-muted-foreground">{apps.length}</span></TabsTrigger>
-            <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{tx("已安装", "Installed")} <span className="text-xs text-muted-foreground">{installedItems.length}</span></TabsTrigger>
+            <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{tx("已安装", "Installed")} <span className="text-xs text-muted-foreground">{installedItems.length + detected.length}</span></TabsTrigger>
             <TabsTrigger value="tasks"><Terminal className="h-4 w-4" />{tx("安装任务", "Jobs")} <span className="text-xs text-muted-foreground">{marketTasks.length}</span></TabsTrigger>
           </TabsList>
           <p className="text-xs text-muted-foreground">
@@ -147,7 +151,11 @@ export function SoftwareMarket({ hostId, ready, isAdmin }: { hostId?: string; re
           {!visible.length && !catalog.loading && <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("没有匹配的软件", "No matching apps")}</p>}
         </TabsContent>
 
-        <TabsContent value="installed">
+        <TabsContent value="installed" className="space-y-4">
+          {detected.length > 0 && <Card><CardContent className="space-y-2 p-4">
+            <div><p className="text-sm font-medium">{tx("服务器上已有的软件（{n}）", "Already on the server ({n})", { n: detected.length })}</p><p className="text-xs text-muted-foreground">{tx("这些软件不是通过面板安装的，面板只做识别，不会改动它们。", "Installed outside the panel; detected only, never changed.")}</p></div>
+            <div className="flex flex-wrap gap-2">{detected.map((item) => <span key={item.id} className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-sm"><AppAvatar id={item.id} name={item.app?.name || item.id} small />{item.app?.name || item.id}<span className="font-mono text-xs text-muted-foreground">{item.versions.join(", ")}</span></span>)}</div>
+          </CardContent></Card>}
           <InstalledList items={installedItems} loading={installed.loading} error={installed.error} hostId={hostId} isAdmin={isAdmin} onTask={openTask} onReload={installed.reload} />
         </TabsContent>
 
@@ -327,6 +335,7 @@ function AppDialog({ app, check, hostId, isAdmin, ready, onClose, onStarted }: {
           <dl className="grid gap-2 text-xs sm:grid-cols-2">
             <div><dt className="text-muted-foreground">{tx("安装位置", "Install location")}</dt><dd className="break-all font-mono">{target}</dd></div>
             {check?.installed?.length ? <div><dt className="text-muted-foreground">{tx("已安装版本", "Installed")}</dt><dd className="font-mono">{check.installed.join(", ")}</dd></div> : null}
+            {check?.system?.length ? <div><dt className="text-muted-foreground">{tx("服务器已有（非面板安装）", "On the server (not via panel)")}</dt><dd className="font-mono">{check.system.join(", ")}</dd></div> : null}
           </dl>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex flex-wrap justify-end gap-2">
@@ -365,7 +374,7 @@ function InstalledList({ items, loading, error, hostId, isAdmin, onTask, onReloa
   }
   if (error) return <p role="alert" className="text-sm text-destructive">{errorMessage(error, t)}</p>;
   if (loading && !items.length) return <p className="text-sm text-muted-foreground">{tx("正在读取…", "Loading…")}</p>;
-  if (!items.length) return <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("还没有通过软件市场安装的软件", "Nothing installed from the market yet")}</p>;
+  if (!items.length) return <p className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">{tx("还没有通过面板安装的软件", "Nothing installed through the panel yet")}</p>;
   return (
     <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(320px,1fr))]">
       {confirmDialog}

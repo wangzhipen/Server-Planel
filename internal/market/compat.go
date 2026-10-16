@@ -37,6 +37,7 @@ type Facts struct {
 	DockerDist  string            `json:"dockerDistro,omitempty"`
 	SELinux     string            `json:"selinux,omitempty"`
 	Installed   []string          `json:"installed"`
+	System      []string          `json:"system,omitempty"`
 	Network     map[string]bool   `json:"network"`
 	Raw         map[string]string `json:"-"`
 }
@@ -54,6 +55,8 @@ func ParseFacts(output string) Facts {
 		switch {
 		case key == "installed":
 			f.Installed = append(f.Installed, value)
+		case key == "system":
+			f.System = append(f.System, value)
 		case key == "java.market":
 			if m := javaMajorOf(value); m > 0 {
 				f.MarketJava = append(f.MarketJava, m)
@@ -162,6 +165,7 @@ type AppCheck struct {
 	Status    string      `json:"status"` // best line status
 	Lines     []LineCheck `json:"lines"`
 	Installed []string    `json:"installed,omitempty"`
+	System    []string    `json:"system,omitempty"`
 }
 
 // Mode describes how installs will run: "direct" needs root or sudo on the
@@ -171,6 +175,11 @@ func Evaluate(e Entry, facts Facts, mode string) AppCheck {
 	for _, inst := range facts.Installed {
 		if app, version, ok := strings.Cut(inst, "@"); ok && app == e.ID {
 			result.Installed = append(result.Installed, version)
+		}
+	}
+	for _, inst := range facts.System {
+		if app, version, ok := strings.Cut(inst, "@"); ok && app == e.ID {
+			result.System = append(result.System, version)
 		}
 	}
 	rank := map[string]int{"ok": 0, "warn": 1, "blocked": 2}

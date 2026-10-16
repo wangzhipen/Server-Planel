@@ -504,6 +504,11 @@ echo "tools=$(for t in curl wget tar xz bzip2 unzip make perl git systemctl; do 
 command -v rpm >/dev/null 2>&1 && { v=$(rpm -q docker 2>/dev/null) && echo "docker.distro=$v"; }
 command -v getenforce >/dev/null 2>&1 && echo "selinux=$(getenforce 2>/dev/null)"
 for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] && echo "installed=$(basename "$f")"; done 2>/dev/null
+sv() { v=$("$@" 2>&1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1); [ -n "$v" ] && echo "$v"; }
+for e in nodejs:node:-v python:python3:-V go:go:version php:php:-v ruby:ruby:-v rust:rustc:-V dotnet:dotnet:--version nginx:nginx:-v openresty:openresty:-v haproxy:haproxy:-v caddy:caddy:version mysql:mysqld:--version mariadb:mariadbd:--version postgresql:postgres:--version mongodb:mongod:--version redis:redis-server:-v memcached:memcached:-V jdk:java:-version; do
+  a=${e%%:*}; r=${e#*:}; c=${r%%:*}; f=${r#*:}; P=$(command -v "$c" 2>/dev/null) || continue
+  case "$P" in ` + AppsRoot + `/*) continue;; esac; v=$(sv "$P" "$f") && echo "system=$a@$v"
+done
 for h in ` + hosts + `; do ( c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "https://$h/" 2>/dev/null); echo "net.$h=${c:-000}" ) & done; wait
 `
 }
