@@ -834,9 +834,8 @@ export const zhCN = {
     notSelected: "未选择",
     composeVersion: "Compose 版本",
     lastUpdated: "最近采集时间",
-    pathHint: "仅接受服务端校验过的 Compose 根目录；状态变更操作需要确认。",
-    contractBoundary:
-      "支持受管项目配置、文件、校验、状态、日志和生命周期操作；已有路径方式仍保留。项目枚举和版本回滚尚未提供。",
+    pathHint: "启动、停止等会改变容器状态的操作需要确认。",
+    contractBoundary: "在这里编辑项目配置、上传文件、查看日志，并启动或停止项目。",
     validate: "校验",
     status: "查看状态",
     services: "查看服务",

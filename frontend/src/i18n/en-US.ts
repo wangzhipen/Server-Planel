@@ -881,10 +881,8 @@ export const enUS: TranslationTree = {
     notSelected: "Not selected",
     composeVersion: "Compose version",
     lastUpdated: "Last snapshot",
-    pathHint:
-      "Only server-validated Compose roots are accepted; state-changing actions require confirmation.",
-    contractBoundary:
-      "Managed project configuration, files, validation, status, logs and lifecycle actions are supported; the existing path workflow is retained. Project enumeration and rollback are not yet available.",
+    pathHint: "Starting, stopping and other state changes ask for confirmation.",
+    contractBoundary: "Edit project configuration, upload files, read logs, and start or stop the project here.",
     validate: "Validate",
     status: "View status",
     services: "List services",
