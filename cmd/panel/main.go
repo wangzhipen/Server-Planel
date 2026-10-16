@@ -619,6 +619,8 @@ func main() {
 			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker"), WindowsSHA: web.WindowsAgentArtifactSHA256()}
 		}
 		securityService.WindowsUpgrade = func(ctx context.Context, hostID, sha string) error {
+			ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+			defer cancel()
 			result, err := operationService.Run(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, protocol.OperationRequest{Area: "agent", Action: "upgrade", Name: sha, Confirm: true})
 			if err != nil {
 				return err

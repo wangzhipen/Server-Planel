@@ -27,16 +27,13 @@ func validateAgentRequest(request protocol.OperationRequest) error {
 	return nil
 }
 
-// WindowsAgentUpgradeScript is the PowerShell that writes and starts the
-// upgrade worker; it returns at once with __STARTED__.
-func WindowsAgentUpgradeScript(request protocol.OperationRequest) (string, error) {
+// WindowsAgentUpgradeWorker returns the worker script for a validated
+// upgrade request; the Agent writes it to disk and starts it detached.
+func WindowsAgentUpgradeWorker(request protocol.OperationRequest) (string, error) {
 	if err := validateAgentRequest(request); err != nil {
 		return "", err
 	}
-	worker := strings.ReplaceAll(windowsAgentUpgradeWorker, "__SHA__", strings.ToUpper(request.Name))
-	return "$ErrorActionPreference = 'Stop'; $data = Join-Path $env:ProgramData 'ServerPanel\\Agent'; " +
-		"$worker = Join-Path $data 'agent-upgrade.ps1'; Set-Content -LiteralPath $worker -Encoding UTF8 -Value @'\n" + worker + "\n'@\n" +
-		"Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',$worker -WindowStyle Hidden; Write-Output __STARTED__", nil
+	return strings.ReplaceAll(windowsAgentUpgradeWorker, "__SHA__", strings.ToUpper(request.Name)), nil
 }
 
 const windowsAgentUpgradeWorker = `$ErrorActionPreference = 'Continue'

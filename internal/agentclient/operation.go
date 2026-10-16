@@ -96,6 +96,18 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		operationError(frame, send, "operation request is invalid")
 		return
 	}
+	if strings.EqualFold(strings.TrimSpace(request.Area), "agent") {
+		if runtime.GOOS != "windows" || validateOperationRequest(request) != nil {
+			operationError(frame, send, errOperationInvalid.Error())
+			return
+		}
+		response := protocol.OperationResponse{Success: true, Area: request.Area, Action: request.Action, Output: "__STARTED__"}
+		if err := startAgentUpgradeWorker(request); err != nil {
+			response = protocol.OperationResponse{Area: request.Area, Action: request.Action, Error: err.Error()}
+		}
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+		return
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Area), "exec") {
 		if runtime.GOOS != "windows" || validateOperationRequest(request) != nil {
 			operationError(frame, send, errOperationInvalid.Error())
@@ -130,6 +142,9 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
+	// A child that keeps the output pipe open must not hold the operation
+	// past its deadline.
+	cmd.WaitDelay = 5 * time.Second
 	if request.Secret != "" {
 		// Passwords reach the command through its environment only.
 		cmd.Env = append(os.Environ(), "SP_SECRET="+request.Secret)
@@ -309,12 +324,6 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 			return "", nil, errOperationInvalid
 		}
 		command = script
-	case "agent":
-		script, err := hostoperations.WindowsAgentUpgradeScript(request)
-		if err != nil {
-			return "", nil, errOperationInvalid
-		}
-		command = script
 	case "desktop":
 		script, err := hostoperations.WindowsDesktopScript(request)
 		if err != nil {
@@ -394,6 +403,7 @@ func runPowerShellScript(script string, timeoutSeconds int) (string, int, error)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, powershellExecutable(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	cmd.WaitDelay = 5 * time.Second
 	var output limitedOperationBuffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err = cmd.Run()
