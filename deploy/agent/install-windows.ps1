@@ -9,6 +9,9 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^https?://')][string]$AgentUri,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
     [string]$RegistrationToken = '',
+    # Given with a host-bound (re-registration) token.
+    [string]$HostId = '',
+    [string]$AgentId = '',
     [switch]$SkipVncInstall,
     # The Agent streams the screen itself (sign-in screen included), so a
     # third-party VNC server is only installed on request.
@@ -22,6 +25,8 @@ function Test-Administrator {
 if (-not (Test-Administrator)) {
     $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256)
     if ($RegistrationToken) { $forward += @('-RegistrationToken', $RegistrationToken) }
+    if ($HostId) { $forward += @('-HostId', $HostId) }
+    if ($AgentId) { $forward += @('-AgentId', $AgentId) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     if ($InstallVnc) { $forward += '-InstallVnc' }
     $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait -PassThru
@@ -158,8 +163,28 @@ function Set-TightVncLoopback {
     if ($RegistrationToken -or -not (Test-Path -LiteralPath $config)) {
 	    if (-not $RegistrationToken) { throw 'RegistrationToken is required for first enrollment.' }
         $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
-        $RegistrationToken | & $binary @register 2>$null
-        if ($LASTEXITCODE -ne 0) { throw 'Agent enrollment failed.' }
+        if ($HostId) { $register += @('--host-id', $HostId) }
+        if ($AgentId) { $register += @('--agent-id', $AgentId) }
+        # The Agent logs to stderr even on success; under ErrorActionPreference
+        # Stop, PowerShell 5.1 would turn that into a terminating error. Run it
+        # as a plain process with the token on standard input.
+        $startInfo = New-Object Diagnostics.ProcessStartInfo
+        $startInfo.FileName = $binary
+        $startInfo.Arguments = (($register | ForEach-Object { '"' + $_ + '"' }) -join ' ')
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($startInfo)
+        $process.StandardInput.WriteLine($RegistrationToken)
+        $process.StandardInput.Close()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $null = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        $registerOutput = $stderrTask.Result
+        $registerExit = $process.ExitCode
+        if ($registerExit -ne 0) { throw ('Agent enrollment failed: ' + $registerOutput) }
         $RegistrationToken = $null
     } else {
         if (-not (Invoke-AgentUpdatePanelURL)) { throw 'Agent transport migration failed.' }

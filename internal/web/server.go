@@ -2409,7 +2409,7 @@ func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *htt
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	network := s.runtimeMetadataForRequest(request)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token), "linuxInstallCommand": s.linuxInstallCommand(request, token, host.ID, id), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token, host.ID, id), "linuxInstallCommand": s.linuxInstallCommand(request, token, host.ID, id), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
 // agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
@@ -2440,10 +2440,13 @@ func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.
 	writer.Header().Set("Cache-Control", "no-store")
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 	network := s.runtimeMetadataForRequest(request)
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token), "linuxInstallCommand": s.linuxInstallCommand(request, token, "", ""), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token, "", ""), "linuxInstallCommand": s.linuxInstallCommand(request, token, "", ""), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
 }
 
-func (s *Server) windowsInstallCommand(request *http.Request, token string) string {
+// windowsInstallCommand is the PowerShell one-liner shown with a token. A
+// host-bound token (re-registration) must be presented with its Host and
+// Agent IDs; without them the panel treats it as a generic enrollment.
+func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, agentID string) string {
 	network := s.runtimeMetadataForRequest(request)
 	panelURL := network.PanelBaseURL
 	if panelURL == "" {
@@ -2458,9 +2461,16 @@ func (s *Server) windowsInstallCommand(request *http.Request, token string) stri
 		return ""
 	}
 	bootstrapURL := panelURL + "/agent/windows/bootstrap.ps1"
+	ids := ""
+	if hostID != "" {
+		ids += " -HostId " + powerShellSingleQuote(hostID)
+	}
+	if agentID != "" {
+		ids += " -AgentId " + powerShellSingleQuote(agentID)
+	}
 	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
 	// machines whose policy blocks downloaded scripts.
-	return "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + "; Remove-Item $p"
+	return "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; Remove-Item $p"
 }
 
 // windowsAgentArtifact serves the release's Windows Agent executable.
