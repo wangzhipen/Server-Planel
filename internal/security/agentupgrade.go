@@ -202,7 +202,11 @@ cat > "$W" <<'SPAU_WORKER'
 chmod 700 "$W"
 rm -f "$D/$J.rc" "$D/$J.msg" "$D/$J.log"
 if command -v systemd-run >/dev/null 2>&1; then
-  systemd-run --unit="server-panel-agent-upgrade-$J" --description="Server Panel Agent upgrade" /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 || { echo "systemd-run failed"; exit 97; }
+  # A failed earlier worker stays listed as a failed unit; clear it, and let
+  # systemd collect this one when it ends (--collect needs systemd 236+).
+  systemctl reset-failed 'server-panel-agent-upgrade-*' >/dev/null 2>&1
+  C=""; systemd-run --help 2>&1 | grep -q -- --collect && C=--collect
+  systemd-run $C --unit="server-panel-agent-upgrade-$J" --description="Server Panel Agent upgrade" /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 || { echo "systemd-run failed"; exit 97; }
 else
   nohup setsid /bin/sh "$W" "$D" "$J" ` + shellQuote(agentID) + ` ` + shellQuote(release.Version) + ` ` + shellQuote(release.AgentSHA) + ` ` + shellQuote(release.BrokerSHA) + ` >/dev/null 2>&1 &
 fi

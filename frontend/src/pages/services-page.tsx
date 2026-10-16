@@ -249,17 +249,19 @@ export function ServicesPage({
     }
   }
 
-  const serviceList = services.data?.services || [];
+  // Panel job units (Agent upgrades, market installs) are transient
+  // plumbing, not services the operator manages.
+  const serviceList = useMemo(() => (services.data?.services || []).filter((service) => !/^(server-panel-agent-upgrade-|sp-market-)/.test(service.name)), [services.data]);
   const runningCount = serviceList.filter((service) => isRunning(service.status)).length;
   const failedCount = serviceList.filter((service) => isFailed(service.status)).length;
   const visibleServices = useMemo(() => {
     const query = serviceQuery.trim().toLowerCase();
-    return (services.data?.services || [])
+    return serviceList
       .filter((service) => !query || service.name.toLowerCase().includes(query))
       .filter((service) => serviceFilter === "all" || (serviceFilter === "running" ? isRunning(service.status) : serviceFilter === "failed" ? isFailed(service.status) : !isRunning(service.status) && !isFailed(service.status)))
       // Failed first, then running, then the rest; alphabetical inside each group.
       .sort((left, right) => serviceRank(left.status) - serviceRank(right.status) || left.name.localeCompare(right.name));
-  }, [services.data, serviceQuery, serviceFilter]);
+  }, [serviceList, serviceQuery, serviceFilter]);
   const busy = !effectiveHostReady || acting;
 
   return (

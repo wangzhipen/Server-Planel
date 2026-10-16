@@ -41,6 +41,11 @@ func ParseProcessOutput(raw string) []protocol.ProcessEntry {
 			}
 			// ps lstart is five tokens: weekday month day time year.
 			entry.StartTime = strings.Join(fields[6:11], " ")
+			// args (the full command line) follows; kernel threads show as
+			// "[kworker/0:1]".
+			if len(fields) > 11 {
+				entry.Command = strings.Join(fields[11:], " ")
+			}
 		}
 		entries = append(entries, entry)
 	}

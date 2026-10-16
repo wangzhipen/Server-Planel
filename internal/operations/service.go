@@ -527,7 +527,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 	case "processes":
 		switch request.Action {
 		case "list":
-			command = "ps -eo pid=,user:32=,comm=,%cpu=,%mem=,etimes=,lstart= --sort=-%cpu | head -1000"
+			command = "ps -eo pid=,user:32=,comm=,%cpu=,%mem=,etimes=,lstart=,args= --sort=-%cpu | head -1000 | cut -c1-600"
 		case "terminate":
 			command = "sudo -n kill -TERM -- " + pid
 		default:

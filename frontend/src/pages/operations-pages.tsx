@@ -467,6 +467,7 @@ export function Shell({
 type ProcessRow = {
   pid: number;
   user: string;
+  name?: string;
   command: string;
   cpu: string;
   memory: string;
@@ -487,6 +488,7 @@ function processRows(value: JsonRecord, query: string): ProcessRow[] {
     (item) => ({
       pid: Number(item.pid ?? item.PID ?? 0),
       user: text(item.user ?? item.User),
+      name: text(item.name ?? item.Name ?? item.command ?? item.Command),
       command: text(item.command ?? item.Command ?? item.name ?? item.Name),
       cpu: String(item.cpuPercent ?? item.CPUPercent ?? 0),
       memory: String(item.memoryPercent ?? item.MemoryPercent ?? 0),
@@ -500,15 +502,35 @@ function processRows(value: JsonRecord, query: string): ProcessRow[] {
   );
 }
 
+const kernelThreadName = /^(kworker|ksoftirqd|migration|watchdog|rcu_|kthreadd|bioset|kblockd|kswapd|khugepaged|kintegrityd|kdevtmpfs|netns|khungtaskd|writeback|md$|edac-poller|watchdogd|kauditd|kthrotld|ata_sff|scsi_|jbd2|ext4-|xfs|kcompactd|ksmd|crypto|kaluad|irq\/|cpuhp|idle_inject|oom_reaper|lru-add-drain|deferwq|devfreq|ipv6_addrconf|kstrp|charger|zswap|ttm|nvme|blkcg|tpm_|mm_percpu|slub_flush|inet_frag|rpciod|xprtiod|nfsiod)/;
+
+/** Kernel threads have no command line ("[kworker/0:1]") and no memory. */
+export function isKernelThread(row: { name?: string; command: string; user: string; memory: string }) {
+  if (row.command.startsWith("[") && row.command.endsWith("]")) return true;
+  return row.user === "root" && Number(row.memory) === 0 && (row.command === row.name || !row.name) && kernelThreadName.test(row.command);
+}
+
+export function formatUptime(seconds: number, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  if (!seconds) return "—";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days) return tx("{d} 天 {h} 小时", "{d}d {h}h", { d: days, h: hours });
+  if (hours) return tx("{h} 小时 {m} 分", "{h}h {m}m", { h: hours, m: minutes });
+  return tx("{m} 分钟", "{m} min", { m: Math.max(1, minutes) });
+}
+
 export function ProcessesPage({
   hostId,
   hostReady,
   hostReadyMessage,
 }: ReadyProps = {}) {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<ProcessRow | null>(null);
   const [sort, setSort] = useState<"cpu" | "memory">("cpu");
+  const [showKernel, setShowKernel] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const { toast } = useToast();
   return (
     <Shell
@@ -522,9 +544,12 @@ export function ProcessesPage({
       initialAction="list"
     >
       {(state) => {
-        const rows = processRows(state.result, query).sort(
+        const allRows = processRows(state.result, query).sort(
           (left, right) => Number(right[sort]) - Number(left[sort]),
         );
+        const kernelCount = allRows.filter(isKernelThread).length;
+        const filtered = showKernel ? allRows : allRows.filter((row) => !isKernelThread(row));
+        const rows = showAll || query ? filtered : filtered.slice(0, 150);
         async function terminate() {
           if (!selected || !state.hostId) return;
           const ok = await state.run("terminate", {
@@ -553,10 +578,12 @@ export function ProcessesPage({
                       <input
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
-                        placeholder={t("core.search")}
-                        className="h-9 w-44 rounded-md border bg-background pl-8 pr-3 text-sm"
+                        placeholder={tx("搜索进程名、命令、用户、PID", "Search name, command, user, PID")}
+                        aria-label={t("core.search")}
+                        className="h-9 w-56 rounded-md border bg-background pl-8 pr-3 text-sm"
                       />
                     </div>
+                    {kernelCount > 0 && <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm text-muted-foreground"><input type="checkbox" checked={showKernel} onChange={(event) => setShowKernel(event.target.checked)} />{tx("显示内核线程（{n}）", "Kernel threads ({n})", { n: kernelCount })}</label>}
                     <Button
                       size="sm"
                       variant={sort === "cpu" ? "default" : "outline"}
@@ -608,8 +635,7 @@ export function ProcessesPage({
                         <TableHead>{t("core.processName")}</TableHead>
                         <TableHead>{t("core.cpu")}</TableHead>
                         <TableHead>{t("core.memory")}</TableHead>
-                        <TableHead>{t("core.startTime")}</TableHead>
-                        <TableHead>{t("core.duration")}</TableHead>
+                        <TableHead>{tx("已运行", "Uptime")}</TableHead>
                         <TableHead className="text-right">
                           {t("core.actions")}
                         </TableHead>
@@ -620,25 +646,24 @@ export function ProcessesPage({
                         <TableRow key={`${row.pid}-${row.command}`}>
                           <TableCell className="font-mono">{row.pid}</TableCell>
                           <TableCell>{row.user}</TableCell>
-                          <TableCell className="font-medium">
-                            {row.command}
+                          <TableCell className="max-w-[28rem]">
+                            <p className="truncate font-medium" title={row.command}>{row.name || row.command}</p>
+                            {row.name && row.command !== row.name && <p className="truncate font-mono text-xs text-muted-foreground" title={row.command}>{row.command}</p>}
                           </TableCell>
                           <TableCell>{row.cpu}%</TableCell>
                           <TableCell>{row.memory}%</TableCell>
-                          <TableCell>{row.startTime}</TableCell>
-                          <TableCell>
-                            {row.elapsedSeconds
-                              ? `${Math.floor(row.elapsedSeconds / 3600)}h ${Math.floor(row.elapsedSeconds / 60) % 60}m`
-                              : "-"}
+                          <TableCell className="whitespace-nowrap" title={row.startTime && row.startTime !== "-" ? tx("启动于 {time}", "Started {time}", { time: formatTimestamp(row.startTime) === "—" ? row.startTime : formatTimestamp(row.startTime) }) : undefined}>
+                            {formatUptime(row.elapsedSeconds, tx)}
                           </TableCell>
                           <TableCell className="text-right">
                             <Button
                               size="sm"
-                              variant="destructive"
+                              variant="ghost"
+                              className="text-destructive hover:text-destructive"
                               onClick={() => setSelected(row)}
                               disabled={!state.ready}
                             >
-                              {t("core.danger")}
+                              {tx("结束", "End")}
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -652,6 +677,7 @@ export function ProcessesPage({
                     placeholder={t("core.noData")}
                   />
                 )}
+                {rows.length < filtered.length && <div className="pt-3 text-center"><Button size="sm" variant="outline" onClick={() => setShowAll(true)}>{tx("显示全部 {n} 个进程", "Show all {n} processes", { n: filtered.length })}</Button></div>}
               </CardContent>
             </Card>
             <Dialog
@@ -662,9 +688,7 @@ export function ProcessesPage({
                 <DialogHeader>
                   <DialogTitle>{t("core.confirmAction")}</DialogTitle>
                   <DialogDescription>
-                    {t("core.terminateDescription", {
-                      pid: selected?.pid || "—",
-                    })}
+                    {tx("向进程 {name}（PID {pid}）发送结束信号（SIGTERM）。如果它是系统或面板依赖的服务，结束后相关功能会中断。", "Send SIGTERM to {name} (PID {pid}). If it is a system service or something the panel relies on, those features stop.", { name: selected?.name || selected?.command || "", pid: selected?.pid || "—" })}
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex justify-end gap-2">
