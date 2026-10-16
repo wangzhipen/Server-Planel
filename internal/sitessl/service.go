@@ -260,6 +260,11 @@ func parseInspect(output string) Site {
 
 // issuerName keeps the readable part of an openssl issuer line.
 func issuerName(value string) string {
+	value = strings.TrimSpace(value)
+	if strings.HasPrefix(value, "/") {
+		// Older openssl prints "/C=US/O=Let's Encrypt/CN=R3".
+		value = strings.Join(strings.Split(strings.TrimPrefix(value, "/"), "/"), ",")
+	}
 	for _, part := range strings.Split(value, ",") {
 		key, data, ok := strings.Cut(strings.TrimSpace(part), "=")
 		if ok && strings.TrimSpace(key) == "O" {
