@@ -138,16 +138,17 @@ func Heartbeat(ctx context.Context, client *http.Client, c Config, identity prot
 	return response.HeartbeatAdvice, nil
 }
 
-// MergePEM appends the certificates of extra that base does not hold yet.
+// MergePEM appends the certificates of extra that base does not hold yet;
+// base is returned unchanged when there is nothing to add.
 func MergePEM(base, extra string) string {
-	base, extra = strings.TrimSpace(base), strings.TrimSpace(extra)
-	if extra == "" || strings.Contains(base, extra) {
+	trimmed, extra := strings.TrimSpace(base), strings.TrimSpace(extra)
+	if extra == "" || strings.Contains(trimmed, extra) {
 		return base
 	}
-	if base == "" {
+	if trimmed == "" {
 		return extra
 	}
-	return base + "\n" + extra
+	return trimmed + "\n" + extra
 }
 
 // HTTPSMigration returns the configuration that reaches the panel over HTTPS
