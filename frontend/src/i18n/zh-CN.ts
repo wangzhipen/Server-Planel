@@ -561,6 +561,7 @@ export const zhCN = {
   errors: {
     api: "接口请求失败，请稍后重试。",
     network: "网络连接失败，请检查面板服务。",
+    networkHttps: "请求被拒绝：面板已启用 HTTPS。请刷新页面，浏览器会自动跳转到加密地址。",
     unauthorized: "登录状态已失效，请重新登录。",
     forbidden: "权限不足，无法执行该操作。",
     notFound: "请求的数据不存在。",

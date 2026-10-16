@@ -3,7 +3,7 @@ import { Bell, BellOff, Copy, ListPlus, Pause, Pencil, Play, Plus, Radar, Refres
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
@@ -84,7 +84,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
     try {
       const payload = { name: draft.name, spec: { ...draft.spec, headers: (draft.spec.headers || []).filter((line) => line.trim()) }, nodes: draft.nodes, interval: Math.max(draft.interval, minimum), rules: draft.rules, enabled: draft.enabled, site: draft.site, endAt: draft.endAt || "", maintenance: draft.maintenance || [] };
       const response = draft.id ? await v8Api.updateProbeCheck(draft.id, payload) : await v8Api.createProbeCheck(payload);
-      if (!response.success) throw new Error(t("core.operationFailed"));
+      if (!response.success) throw responseError(response, t);
       toast(draft.id ? tx("已保存", "Saved") : tx("已创建，马上开始第一次检测", "Created; the first probe runs shortly"));
       onSaved();
     } catch (error) {
@@ -234,7 +234,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
   const [range, setRange] = useState<"24h" | "7d" | "30d">("24h");
   const [reload, setReload] = useState(0);
   const [running, setRunning] = useState(false);
-  const detail = useV8Query((signal) => v8Api.getProbeCheck(checkId, { query: `?range=${range}`, signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response.detail as Detail; }), [checkId, range, reload], { passSignal: true, dedupKey: `probe-detail-${checkId}-${range}-${reload}` });
+  const detail = useV8Query((signal) => v8Api.getProbeCheck(checkId, { query: `?range=${range}`, signal }).then((response) => { if (!response.success) throw responseError(response, t); return response.detail as Detail; }), [checkId, range, reload], { passSignal: true, dedupKey: `probe-detail-${checkId}-${range}-${reload}` });
   const alerts = useV8Query((signal) => v8Api.listProbeAlerts({ query: `?checkId=${encodeURIComponent(checkId)}&limit=20`, signal }).then((response) => (response.alerts || []) as AlertRecord[]), [checkId], { passSignal: true, dedupKey: `probe-alerts-${checkId}` });
   const names = useMemo(() => Object.fromEntries(nodes.map((node) => [node.id, node.name])), [nodes]);
   const series = useMemo(() => {
@@ -318,7 +318,7 @@ export function ProbePage() {
   const [nodesTick, setNodesTick] = useState(0);
   const nodes = useV8Query((signal) => v8Api.getProbeNodes({ signal }).then((response) => (response.nodes || []) as ProbeNode[]), [nodesTick], { passSignal: true, dedupKey: `probe-nodes-${nodesTick}` });
   const [tick, setTick] = useState(0);
-  const checks = useV8Query((signal) => v8Api.listProbeChecks({ signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response; }), [tick], { passSignal: true, dedupKey: `probe-checks-${tick}` });
+  const checks = useV8Query((signal) => v8Api.listProbeChecks({ signal }).then((response) => { if (!response.success) throw responseError(response, t); return response; }), [tick], { passSignal: true, dedupKey: `probe-checks-${tick}` });
   const alerts = useV8Query((signal) => (view === "alerts" ? v8Api.listProbeAlerts({ query: "?limit=100", signal }).then((response) => (response.alerts || []) as AlertRecord[]) : Promise.resolve([] as AlertRecord[])), [view, tick], { passSignal: true, dedupKey: `probe-alerts-${view}-${tick}` });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detailId, setDetailId] = useState("");
@@ -358,7 +358,7 @@ export function ProbePage() {
     setBusy(check.id);
     try {
       const response = await v8Api.runProbeCheck(check.id);
-      if (!response.success) throw new Error(t("core.operationFailed"));
+      if (!response.success) throw responseError(response, t);
       const after = response.check as ProbeCheck | undefined;
       const failed = after?.state === "down" || /\u5931\u8d25|fail/i.test(after?.lastSummary || "");
       toast(failed ? tx("检测完成：有节点失败", "Probed: some nodes failed") : tx("检测完成：正常", "Probed: OK"), after?.lastSummary || "");

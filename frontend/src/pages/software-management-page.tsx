@@ -19,7 +19,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SoftwareMarket } from "@/pages/software-market";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
@@ -322,7 +322,7 @@ export function SoftwareManagementPage({
         version,
         targetDir: "/opt/server-panel/software",
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       const taskId = String((response as { task?: { id?: unknown } }).task?.id || "");
       if (!taskId) throw new Error(t("core.operationFailed"));
       acceptedTask = taskId;

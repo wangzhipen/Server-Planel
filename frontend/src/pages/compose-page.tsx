@@ -16,7 +16,7 @@ import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n, localize } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useToast } from "@/components/ui/toast";
@@ -220,7 +220,7 @@ export function ComposePage({
       const result = acceptedTask.current
         ? { success: true, task: {id: acceptedTask.current.id} }
         : await v8Api.dockerAction(hostId, makePayload());
-      if (result.success !== true) throw new Error(t("core.operationFailed"));
+      if (result.success !== true) throw responseError(result, t);
       if ("response" in result) {
         const response = result.response as {docker?: {success?: boolean; error?: string}} | undefined;
         if (response?.docker && response.docker.success !== true) throw new Error(response.docker.error || t("core.operationFailed"));

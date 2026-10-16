@@ -33,6 +33,34 @@ install() {
   return "$rc"
 }
 
+# An upgrade must finish (or roll back) even when the operator's SSH session
+# drops half way. Re-run inside a transient systemd unit, which a closed
+# session cannot stop, forwarding the caller's environment; output still
+# streams back while the session lasts and always goes to the upgrade log.
+if [ -z "${SERVER_PANEL_UPGRADE_DETACHED:-}" ] && [ "$(id -u)" -eq 0 ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null 2>&1 \
+  && [ "$(systemctl --version 2>/dev/null | awk 'NR==1 {print $2}' | tr -cd '0-9')" -ge 236 ] 2>/dev/null; then
+  forward=()
+  while IFS= read -r name; do
+    case "$name" in _|SHLVL|PWD|OLDPWD|BASH_*|SSH_*|TERM|TERMCAP|LS_COLORS|MAIL|DISPLAY) continue ;; esac
+    forward+=("--setenv=$name")
+  done < <(compgen -e)
+  exec systemd-run --quiet --wait --pipe --collect --unit="server-panel-upgrade-$(date +%s)" -p WorkingDirectory="$PWD" \
+    --setenv=SERVER_PANEL_UPGRADE_DETACHED=1 "${forward[@]}" /bin/bash "$(readlink -f "$0")" "$@"
+fi
+# Losing the terminal must not kill the upgrade either way.
+trap '' HUP PIPE
+install -d -m 750 /var/log/server-panel
+UPGRADE_LOG=/var/log/server-panel/upgrade-$(date +%Y%m%d-%H%M%S).log
+exec > >(tee -a "$UPGRADE_LOG") 2>&1
+ls -1t /var/log/server-panel/upgrade-*.log 2>/dev/null | tail -n +21 | xargs -r rm -f
+exec 9>/run/server-panel-upgrade.lock
+flock -n 9 || { echo "another panel upgrade is running; try again when it has finished" >&2; exit 1; }
+# A previous upgrade that was killed half way is rolled back before anything else.
+if [ -f /var/lib/server-panel/upgrade-in-progress ]; then
+  echo "a previous upgrade did not finish; restoring the release it replaced first" >&2
+  [ -x /usr/local/sbin/server-panel-upgrade-recover ] && /usr/local/sbin/server-panel-upgrade-recover || { echo "could not recover the interrupted upgrade; see /var/lib/server-panel/upgrade-in-progress" >&2; exit 1; }
+fi
+
 RELEASE=${RELEASE:-development}
 RUNTIME_VERSION=${RUNTIME_VERSION:-$RELEASE}
 BASE=/opt/server-panel
@@ -224,6 +252,12 @@ STAGE_DIR="$RELEASES_DIR/.${RELEASE}.staging-${STAMP}"
 
 echo "== upgrade to ${RELEASE} (prev: ${PREV_LINK:-none}) =="
 
+# A full disaster-recovery bundle (database plus keys and certificates) of
+# the state being replaced; the dump below is what an automatic rollback uses.
+if [ -x "$BASE/current/deploy/panel-backup.sh" ]; then
+  "$BASE/current/deploy/panel-backup.sh" --reason pre-upgrade || echo "warning: pre-upgrade panel backup failed; continuing with the upgrade's own database dump" >&2
+fi
+
 # --- 1. backup previous release pointer + database -------------------------
 install -d -m 750 "$BACKUP_DIR"
 [ -n "$PREV_LINK" ] && echo "$PREV_LINK" > "$BACKUP_DIR/previous-release"
@@ -316,7 +350,37 @@ if [ "$VM_EXECUTOR_UNIT_WAS_PRESENT" = 1 ]; then
 fi
 echo "backup written to $BACKUP_DIR"
 
+# From here on an interrupted upgrade must not leave a half-switched panel.
+# The marker tells deploy/upgrade-recover.sh (run at boot before the panel,
+# and by the next upgrade) how to put the previous release back; an
+# unexpected exit of this script rolls back right away.
+UPGRADE_MARKER="$DATA/upgrade-in-progress"
+write_marker() {
+  printf 'BACKUP_DIR=%s\nPREV_LINK=%s\nREL_DIR=%s\nDB_MIGRATION_ATTEMPTED=%s\nAGENT_SERVICE=%s\nAGENT_HELPER=%s\nBROKER_BIN_PATH=%s\nSTARTED=%s\n' \
+    "$BACKUP_DIR" "$PREV_LINK" "$REL_DIR" "$DB_MIGRATION_ATTEMPTED" "$AGENT_SERVICE" "$AGENT_HELPER" "$BROKER_BIN_PATH" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$UPGRADE_MARKER.tmp"
+  chmod 600 "$UPGRADE_MARKER.tmp"
+  mv -f "$UPGRADE_MARKER.tmp" "$UPGRADE_MARKER"
+}
+ROLLBACK_TRIED=0
+upgrade_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ -f "$UPGRADE_MARKER" ] && [ "$ROLLBACK_TRIED" = 0 ]; then
+    echo "upgrade stopped unexpectedly (exit $rc) - rolling back" >&2
+    rollback_release || echo "rollback incomplete; inspect $BACKUP_DIR (the panel retries at boot)" >&2
+  fi
+}
+trap upgrade_exit EXIT
+trap 'exit 143' TERM INT
+if [ -f ./deploy/upgrade-recover.sh ] && [ -f ./deploy/systemd/server-panel-upgrade-recover.service ]; then
+  install -o root -g root -m 755 ./deploy/upgrade-recover.sh /usr/local/sbin/server-panel-upgrade-recover
+  install -m 644 ./deploy/systemd/server-panel-upgrade-recover.service /etc/systemd/system/server-panel-upgrade-recover.service
+  systemctl daemon-reload
+  systemctl enable server-panel-upgrade-recover.service >/dev/null 2>&1 || echo "warning: could not enable upgrade recovery at boot" >&2
+fi
+write_marker
+
 rollback_release() {
+  ROLLBACK_TRIED=1
   systemctl stop server-panel.service || true
   if [ "$DB_MIGRATION_ATTEMPTED" = 1 ]; then
     echo "restoring the verified pre-upgrade PostgreSQL snapshot" >&2
@@ -368,6 +432,7 @@ rollback_release() {
   if [ "$AGENT_WAS_ACTIVE" = 1 ]; then
     systemctl restart "$AGENT_SERVICE" || true
   fi
+  rm -f -- "${UPGRADE_MARKER:-/nonexistent}"
 }
 
 # --- 2. stage and verify a complete release before switching ---------------
@@ -522,6 +587,7 @@ if [ "$systemd_version" -lt 232 ]; then
 fi
 systemctl daemon-reload
 DB_MIGRATION_ATTEMPTED=1
+write_marker
 if ! PANEL_DATABASE_URL="$DATABASE_URL" "$REL_DIR/server-panel-migrate" --timeout=10m --schema "$REL_DIR/internal/migration/postgres_schema.sql"; then
   echo "PostgreSQL schema migration failed - rolling back" >&2
   if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
@@ -618,6 +684,36 @@ if [ "$running_static_dir" != "$BASE/current/web/static" ] || [ "$(readlink -f "
   exit 1
 fi
 
+# --- 4b. post-upgrade gate --------------------------------------------------
+# Health only proves the process is up. The new panel now checks the real
+# hosts: every Agent that was online before the restart must reconnect and
+# answer read-only operations (Linux and Windows). A systematic failure rolls
+# the upgrade back. PANEL_UPGRADE_SMOKE=off skips it (not recommended).
+SMOKE_TOKEN_FILE="$DATA/smoke.token"
+if [ "${PANEL_UPGRADE_SMOKE:-on}" != off ]; then
+  smoke_token=""
+  for _ in $(seq 1 10); do
+    if [ -s "$SMOKE_TOKEN_FILE" ] && [ "$SMOKE_TOKEN_FILE" -nt "$BACKUP_DIR" ]; then smoke_token=$(tr -d '\r\n' < "$SMOKE_TOKEN_FILE"); break; fi
+    sleep 1
+  done
+  if [ -z "$smoke_token" ]; then
+    echo "warning: the new panel did not provide the post-upgrade check; skipping it" >&2
+  else
+    echo "== post-upgrade check: waiting for Agents to reconnect and answer =="
+    smoke_report=$(curl -sS -m 360 -X POST -H "X-Smoke-Token: $smoke_token" http://127.0.0.1:3000/internal/smoke 2>&1 || true)
+    printf '%s\n' "$smoke_report" | sed -n 's/.*"summary":"\([^"]*\)".*/post-upgrade check: \1/p'
+    printf '%s\n' "$smoke_report" | grep -o '"name":"[^"]*","os":"[^"]*","ok":[a-z]*' | sed 's/"name":"\([^"]*\)","os":"\([^"]*\)","ok":\(.*\)/  host \1 (\2): \3/' || true
+    case "$smoke_report" in
+      *'"ok":true,"version"'*) ;;
+      *)
+        echo "post-upgrade check failed - rolling back. Report: $DATA/smoke-last.json" >&2
+        if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi
+        exit 1
+        ;;
+    esac
+  fi
+fi
+
 # Publish the fixed sudo helper only after Panel health is good. Restarting the
 # Agent is part of the commit point; a failed restart restores both pointer and
 # helper so the previous release remains executable.
@@ -672,6 +768,9 @@ if [ "$AGENT_WAS_ACTIVE" = 1 ] && ! systemctl restart "$AGENT_SERVICE"; then
 fi
 
 DB_MIGRATION_ATTEMPTED=0
+# Commit point: the new release is healthy. Later steps are best effort and
+# never roll it back.
+rm -f -- "$UPGRADE_MARKER"
 
 # The dedicated V8 Agent lives outside the release tree. Refresh it when its
 # bytes differ; the installer preserves enrollment and keeps its own backup.
@@ -749,4 +848,5 @@ if [ -x "$BASE/current/deploy/panel-backup.sh" ] && [ -f ./deploy/systemd/server
   fi
 fi
 
+rm -f -- "$UPGRADE_MARKER"
 echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="

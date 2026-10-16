@@ -3,7 +3,7 @@ import { Activity, Gauge, HardDrive, Loader2, RefreshCw, Wrench, XCircle } from 
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { formatBytes } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -96,7 +96,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
   const [backupFirst, setBackupFirst] = useState(true);
   const [acting, setActing] = useState(false);
   const [showSleep, setShowSleep] = useState(false);
-  const load = (op: string) => (signal: AbortSignal) => v8Api.getDatabaseOps(hostId, op, { query, signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response; });
+  const load = (op: string) => (signal: AbortSignal) => v8Api.getDatabaseOps(hostId, op, { query, signal }).then((response) => { if (!response.success) throw responseError(response, t); return response; });
   const overview = useV8Query(load("overview"), [hostId, query], { passSignal: true, dedupKey: `db-ops-overview-${hostId}-${query}` });
   const tables = useV8Query(load("tables"), [hostId, query], { passSignal: true, dedupKey: `db-ops-tables-${hostId}-${query}` });
   const processes = useV8Query(load("processes"), [hostId, query], { enabled: view === "processes", passSignal: true, dedupKey: `db-ops-processes-${hostId}-${query}` });
@@ -114,7 +114,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
     try {
       if (pending.kind === "kill") {
         const response = await v8Api.runDatabaseOps(hostId, "kill", { ...base, target: pending.id, confirm: true });
-        if (!response.success) throw new Error(t("core.operationFailed"));
+        if (!response.success) throw responseError(response, t);
         toast(tx("已终止连接 {id}", "Killed connection {id}", { id: pending.id }));
         processes.reload();
       } else {
@@ -124,7 +124,7 @@ export function DatabaseOps({ hostId, query, base }: { hostId: string; query: st
           if (!backup.success) throw new Error(tx("变更前备份失败，已取消优化", "The pre-change backup failed; optimize cancelled"));
         }
         const response = await v8Api.runDatabaseOps(hostId, pending.kind, { ...base, database: table.schema, target: table.name, confirm: true });
-        if (!response.success) throw new Error(t("core.operationFailed"));
+        if (!response.success) throw responseError(response, t);
         const result = rowsOf(response).map((row) => row.slice(2).join(" ")).filter(Boolean).join("；");
         toast(pending.kind === "check" ? tx("检查完成", "Check finished") : pending.kind === "optimize" ? tx("优化完成", "Optimized") : tx("统计信息已更新", "Statistics updated"), `${table.schema}.${table.name} ${result}`);
         tables.reload();

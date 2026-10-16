@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { v8Api, type V8AppInstance, type V8AppTemplate } from "@/api/v8";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, localize } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
@@ -325,7 +325,7 @@ function TemplateView({
         hostId,
         ports: portPayload,
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       if (currentInputs.current !== identity) return;
       setPreflight(record(response.preflight));
       setPreflightInputs(identity);
@@ -355,7 +355,7 @@ function TemplateView({
         volumes: volumePayload,
         confirm: true,
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       setConfirmOpen(false);
       toast(t("common.actionSubmitted"), t("apps.install"));
       onNavigate(`/apps/instances/${encodeURIComponent(response.instance.id)}`);
@@ -893,7 +893,7 @@ function InstanceView({
         action: value,
         confirm: true,
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       toast(t("common.actionSubmitted"), t("apps.actions"));
       await instance.reload();
       await history.reload();
@@ -920,7 +920,7 @@ function InstanceView({
         deleteData,
         deleteDataConfirm: deleteData,
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       setUninstallOpen(false);
       setDeleteData(false);
       toast(t("common.actionSubmitted"), t("apps.uninstall"));
@@ -943,7 +943,7 @@ function InstanceView({
     setActionBusy("rollback");
     try {
       const response = await v8Api.rollbackApp(id, { confirm: true });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       toast(t("common.actionSubmitted"), t("apps.rollback"));
       await instance.reload();
     } catch (error) {
@@ -964,7 +964,7 @@ function InstanceView({
     setActionBusy("upgrade");
     try {
       const response = await v8Api.upgradeApp(id, { confirm: true });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       toast(t("common.actionSubmitted"), t("apps.upgrade"));
       await instance.reload();
     } catch (error) {
@@ -1394,7 +1394,7 @@ function ConfigurationCard({
         volumes,
         confirm: true,
       });
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       toast(t("common.actionSubmitted"), t("apps.configuration"));
       onUpdated();
     } catch (error) {

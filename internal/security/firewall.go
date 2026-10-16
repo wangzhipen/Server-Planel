@@ -438,7 +438,7 @@ func (s *Service) putFile(ctx context.Context, hostID, path, content string) err
 		}
 		command := prefix + `printf '%s' '` + encoded[start:end] + `' | $S sh -c 'mkdir -p ` + workDir + ` && cat ` + redirect + ` ` + part + `' && echo __OK__`
 		if output, _, err := s.run(ctx, hostID, command, 30*time.Second); err != nil || !strings.Contains(output, "__OK__") {
-			return fmt.Errorf("upload: %v %s", err, clip(output, 200))
+			return fmt.Errorf("无法把辅助脚本写到主机的 %s：%s。请确认 Agent 在线、以 root 运行（或有免密 sudo），且磁盘未满", workDir, hostReason(err, output))
 		}
 		if end == len(encoded) {
 			break
@@ -446,9 +446,21 @@ func (s *Service) putFile(ctx context.Context, hostID, path, content string) err
 	}
 	output, _, err := s.run(ctx, hostID, prefix+`$S sh -c 'base64 -d `+part+` > `+path+` && rm -f `+part+` && chmod 700 `+path+` && sha256sum `+path+`' | cut -c1-64`, 30*time.Second)
 	if err != nil || !strings.Contains(output, want) {
-		return fmt.Errorf("%s did not verify on the host: %v", path, err)
+		return fmt.Errorf("写到主机的 %s 校验不一致（%s）。常见原因：磁盘已满、主机缺少 base64/sha256sum，或这不是 Linux 主机", path, hostReason(err, output))
 	}
 	return nil
+}
+
+// hostReason turns a remote command failure into something a person can act
+// on: the error when there is one, otherwise what the host printed.
+func hostReason(err error, output string) string {
+	if err != nil {
+		return err.Error()
+	}
+	if text := strings.TrimSpace(output); text != "" {
+		return "主机输出：" + clip(text, 200)
+	}
+	return "主机没有输出"
 }
 
 func (s *Service) fw(ctx context.Context, hostID string, args string, timeout time.Duration) (string, error) {

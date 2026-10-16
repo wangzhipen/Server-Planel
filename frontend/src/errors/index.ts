@@ -186,6 +186,11 @@ export function errorMessage(error: unknown, t: Translator) {
     SERVER_ERROR: t("errors.server"),
     UNKNOWN_ERROR: t("errors.unknown"),
   };
+  // A page still open on plain HTTP after the panel moved to HTTPS has its
+  // requests redirected cross-origin, which the browser reports as a failed
+  // fetch; say what actually helps.
+  if (appError.code === "NETWORK_ERROR" && typeof window !== "undefined" && window.location?.protocol === "http:" && !/^(localhost|127\.|\[::1\]$)/.test(window.location.hostname))
+    return t("errors.networkHttps");
   const generic = messages[appError.code];
   const reason =
     appError.code === "NETWORK_ERROR" || appError.code === "RATE_LIMITED"
@@ -202,4 +207,15 @@ export function errorDetails(error: unknown, t: Translator): SafeErrorDetails {
     requestId: requestId(error),
     suggestion: t("errors.retrySuggestion"),
   };
+}
+
+/**
+ * The error for an answer that came back `{ success: false }`: the server's
+ * own explanation when it gave one, the generic wording only otherwise.
+ */
+export function responseError(response: unknown, t: Translator) {
+  const body = response && typeof response === "object" ? (response as Record<string, unknown>) : {};
+  const nested = body.error && typeof body.error === "object" ? (body.error as Record<string, unknown>).message : undefined;
+  const text = [body.message, body.error, nested].find((value): value is string => typeof value === "string" && value.trim() !== "");
+  return new Error(text || t("core.operationFailed"));
 }

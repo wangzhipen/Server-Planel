@@ -3,7 +3,7 @@ import { ArrowUpCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,7 +21,7 @@ export function readAgentVersions(value: unknown): { rows: AgentRow[]; release?:
 
 function useAgentVersions(enabled: boolean) {
   const { t } = useI18n();
-  return useV8Query((signal) => v8Api.getSecurityAgents({ signal }).then((response) => { if (!response.success) throw new Error(t("core.operationFailed")); return response; }), [enabled], { enabled, passSignal: true, dedupKey: "agent-versions" });
+  return useV8Query((signal) => v8Api.getSecurityAgents({ signal }).then((response) => { if (!response.success) throw responseError(response, t); return response; }), [enabled], { enabled, passSignal: true, dedupKey: "agent-versions" });
 }
 
 function ConfirmUpgrade({ open, names, version, busy, onCancel, onConfirm }: { open: boolean; names: string[]; version: string; busy: boolean; onCancel: () => void; onConfirm: () => void }) {
@@ -53,7 +53,7 @@ function useStartUpgrade(onStarted: (taskId: string) => void) {
     try {
       const response = await v8Api.startSecurityBatch({ action: "agent-upgrade", hostIds });
       const task = (response as { task?: { id?: string } }).task;
-      if (!response.success || !task?.id) throw new Error(t("core.operationFailed"));
+      if (!response.success || !task?.id) throw responseError(response, t);
       onStarted(String(task.id));
       return true;
     } catch (error) {

@@ -97,8 +97,16 @@ printf '{"version":"%s","reason":"%s","sha256":"%s","createdAt":"%s"}\n' "$(json
 chown root:server-panel "$OUT/$NAME.json"
 chmod 640 "$OUT/$NAME.json"
 
-# Keep the newest $KEEP bundles.
-ls -1 "$OUT"/panel-backup-*.tar.gz 2>/dev/null | sort -r | tail -n +$((KEEP + 1)) | while read -r old; do
+# Keep the newest $KEEP daily bundles and the newest 3 others (manual,
+# pre-upgrade, pre-restore), so frequent upgrades never push out the dailies.
+daily=0
+other=0
+ls -1 "$OUT"/panel-backup-*.tar.gz 2>/dev/null | sort -r | while read -r old; do
+  if grep -q '"reason":"scheduled"' "$old.json" 2>/dev/null; then
+    daily=$((daily + 1)); [ "$daily" -le "$KEEP" ] && continue
+  else
+    other=$((other + 1)); [ "$other" -le 3 ] && continue
+  fi
   rm -f "$old" "$old.json"
 done
 

@@ -255,6 +255,7 @@ export function SystemSection() {
       </Card>
       <PanelHTTPSCard />
       <PanelBackupCard />
+      <UpgradeCheckCard />
       <Card>
         <CardHeader>
           <CardTitle>{tx("系统设置", "System settings")}</CardTitle>
@@ -311,6 +312,38 @@ export function SystemSection() {
   );
 }
 
+/* ---------------- Post-upgrade check ---------------- */
+
+interface SmokeCheck { name: string; ok: boolean; ms: number; error?: string }
+interface SmokeReport { ok: boolean; version: string; finishedAt: string; summary: string; failedHosts: number; panel: SmokeCheck[]; hosts: { id: string; name: string; os: string; ok: boolean; checks: SmokeCheck[] }[] }
+
+export function UpgradeCheckCard() {
+  const { tx } = useI18n();
+  const [report, setReport] = useState<SmokeReport | null | undefined>(undefined);
+  useEffect(() => { v8Api.call<{ success: boolean; report?: SmokeReport }>("GET", "/api/v8/settings/upgrade-check").then((r) => setReport(r.report || null)).catch(() => setReport(null)); }, []);
+  if (report === undefined) return null;
+  const checkLabel = (name: string) => ({ reconnect: tx("重新连接", "reconnect"), "overview.get": tx("系统概览", "overview"), "processes.list": tx("进程列表", "processes"), "services.list": tx("服务列表", "services"), database: tx("数据库", "database"), hosts: tx("主机清单", "host list") } as Record<string, string>)[name] || name;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4" />{tx("升级自检", "Post-upgrade check")}</CardTitle>
+        <CardDescription>{tx("每次升级后，新版本会让升级前在线的每台主机重新连上，并执行只读操作（系统概览、进程、服务）。大面积失败时自动回滚到上一版本。", "After every upgrade the new release has each host that was online reconnect and answer read-only operations (overview, processes, services). A widespread failure rolls the upgrade back automatically.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {!report ? <p className="text-muted-foreground">{tx("还没有升级自检记录，下次升级后显示。", "No check yet; it appears after the next upgrade.")}</p> : <>
+          <p className={report.ok ? "" : "text-destructive"}>{report.ok ? tx("通过", "Passed") : tx("未通过，升级已回滚", "Failed; the upgrade was rolled back")} · {report.version} · {formatTimestamp(report.finishedAt)} · {tx("{ok}/{all} 台主机正常", "{ok}/{all} hosts fine", { ok: report.hosts.length - report.failedHosts, all: report.hosts.length })}</p>
+          <div className="space-y-1">{report.hosts.map((host) => <div key={host.id} className="flex flex-wrap items-center gap-2">
+            <Badge variant={host.ok ? "success" : "danger"}>{host.ok ? "OK" : tx("失败", "Failed")}</Badge>
+            <span className="font-medium">{host.name}</span><span className="text-xs text-muted-foreground">{host.os}</span>
+            <span className="text-xs text-muted-foreground">{host.checks.map((check) => `${checkLabel(check.name)} ${check.ok ? `${check.ms}ms` : "✗"}`).join(" · ")}</span>
+            {host.checks.filter((check) => !check.ok).map((check) => <span key={check.name} className="w-full text-xs text-destructive">{checkLabel(check.name)}：{check.error}</span>)}
+          </div>)}</div>
+        </>}
+      </CardContent>
+    </Card>
+  );
+}
+
 /* ---------------- Panel data backup ---------------- */
 
 interface PanelBundle { name: string; size: number; createdAt: string; version?: string; reason?: string }
@@ -350,14 +383,14 @@ export function PanelBackupCard() {
     const timer = window.setInterval(() => void load(), 3000);
     return () => window.clearInterval(timer);
   }, [state?.pending]);
-  const reasonLabel = (reason?: string) => reason === "manual" ? tx("手动", "manual") : reason === "pre-restore" ? tx("恢复前", "before restore") : tx("每日自动", "daily");
+  const reasonLabel = (reason?: string) => reason === "manual" ? tx("手动", "manual") : reason === "pre-restore" ? tx("恢复前", "before restore") : reason === "pre-upgrade" ? tx("升级前", "before upgrade") : tx("每日自动", "daily");
   const weak = passphrase.length > 0 && passphrase.length < 8;
   const mismatch = again.length > 0 && again !== passphrase;
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4" />{tx("面板数据备份", "Panel data backup")}</CardTitle>
-        <CardDescription>{tx("每天凌晨自动备份面板数据库、凭据加密密钥、Relay 设置和证书，保留最近 7 份。服务器损坏时，用备份即可在新服务器上恢复整个面板。", "Every night the panel database, the credential encryption key, Relay settings and certificates are backed up; the newest 7 are kept. If the server is lost, a backup rebuilds the whole panel on a new one.")}</CardDescription>
+        <CardDescription>{tx("每天凌晨自动备份面板数据库、凭据加密密钥、Relay 设置和证书，保留最近 7 份每日备份，另保留最近 3 份手动、升级前和恢复前的备份。服务器损坏时，用备份即可在新服务器上恢复整个面板。", "Every night the panel database, the credential encryption key, Relay settings and certificates are backed up; the newest 7 dailies and the newest 3 manual, pre-upgrade or pre-restore backups are kept. If the server is lost, a backup rebuilds the whole panel on a new one.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {failed && <p className="text-sm text-destructive">{failed}</p>}

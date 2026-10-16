@@ -67,6 +67,7 @@ import (
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
+	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
@@ -855,6 +856,14 @@ func main() {
 		}
 	}
 	services.PanelTLS, services.AgentTransports = panelTLS, &paneltls.Transports{}
+	// The post-upgrade gate (see deploy/upgrade.sh) checks real hosts through
+	// this release before the upgrade is committed.
+	smokeRunner := &smoke.Runner{DB: database, Operations: operationService, Dir: dataDir, Version: runtimecontract.AgentVersion(), Started: time.Now(), Exclude: strings.Split(os.Getenv("PANEL_UPGRADE_SMOKE_EXCLUDE"), ",")}
+	if err := smokeRunner.Init(); err != nil {
+		log.Printf("post-upgrade check is unavailable: %v", err)
+	} else {
+		services.Smoke = smokeRunner
+	}
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())

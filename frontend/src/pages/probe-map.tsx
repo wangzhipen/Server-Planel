@@ -5,7 +5,7 @@ import type { Topology } from "topojson-specification";
 import { CheckCircle2, Crosshair, Locate, MapPin, Minus, Plus, Radar, RefreshCw, Server, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -213,7 +213,7 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
     try {
       const chosen = PANEL_ONLY.includes(spec.kind) ? ["panel"] : sources;
       const response = await v8Api.runProbeTest({ spec: { ...spec, headers: (spec.headers || []).filter((line) => line.trim()) }, nodes: chosen });
-      if (!response.success) throw new Error(t("core.operationFailed"));
+      if (!response.success) throw responseError(response, t);
       const results = (response.results || []) as ProbeResult[];
       setAdhocResults(results);
       const map = await load(spec.target.trim());

@@ -1,0 +1,14 @@
+[Unit]
+Description=Roll back a Server Panel upgrade that was interrupted
+ConditionPathExists=/var/lib/server-panel/upgrade-in-progress
+After=docker.service network-online.target
+Wants=network-online.target
+Before=server-panel.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/server-panel-upgrade-recover
+TimeoutStartSec=20min
+
+[Install]
+WantedBy=multi-user.target

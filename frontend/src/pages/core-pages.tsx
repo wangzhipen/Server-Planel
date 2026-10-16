@@ -72,7 +72,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import {
   normalizeTerminalInput,
   terminalOutputFromFrame,
@@ -2211,7 +2211,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     setWebhookBusy(true);
     try {
       const response = await v8Api.saveNotificationWebhook({ enabled: webhookEnabled, endpoint: webhookEndpoint.trim() });
-      if (!response?.success) throw new Error(t("core.operationFailed"));
+      if (!response?.success) throw responseError(response, t);
       setWebhookStatus(response.settings?.lastDeliveryStatus || "");
       setWebhookError(response.settings?.lastDeliveryError || "");
       toast(t("settings.webhookSaved"));
@@ -2225,7 +2225,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     setWebhookBusy(true);
     try {
       const response = await v8Api.testNotificationWebhook();
-      if (!response?.success) throw new Error(t("core.operationFailed"));
+      if (!response?.success) throw responseError(response, t);
       setWebhookStatus(response.settings?.lastDeliveryStatus || "success");
       setWebhookError(response.settings?.lastDeliveryError || "");
       toast(t("settings.webhookTestSuccess"));

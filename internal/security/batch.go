@@ -220,6 +220,7 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 	_, _ = s.Tasks.Transition(background, actor.ID, "admin", task.ID, taskcenter.Running, "开始执行")
 	var mu sync.Mutex
 	succeeded, failed, cancelled := 0, 0, 0
+	firstFailure := ""
 	total := len(batch.HostIDs)
 	report := func() {
 		mu.Lock()
@@ -273,6 +274,9 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 				cancelled++
 			case err != nil:
 				status, message = "failed", err.Error()
+				if firstFailure == "" {
+					firstFailure = name + "：" + clip(message, 300)
+				}
 				failed++
 				if serial {
 					stopped = true
@@ -298,7 +302,18 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 	case failed > 0:
 		final = taskcenter.Failed
 	}
-	_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, 100, summary, map[bool]string{true: summary, false: ""}[failed > 0])
+	failure := ""
+	if failed > 0 {
+		// Say why, not only how many: the first failure and where the rest is.
+		failure = summary + "。" + firstFailure
+		if failed > 1 {
+			failure += fmt.Sprintf("（另有 %d 台失败，见任务日志）", failed-1)
+		}
+	}
+	_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, 100, summary, failure)
+	if failure != "" {
+		summary = failure
+	}
 	if _, err := s.Tasks.Transition(background, actor.ID, "admin", task.ID, final, summary); err != nil {
 		log.Printf("security: finish batch %s: %v", task.ID, err)
 	}

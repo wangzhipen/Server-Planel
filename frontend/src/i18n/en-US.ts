@@ -600,6 +600,7 @@ export const enUS: TranslationTree = {
   errors: {
     api: "The request failed. Please try again.",
     network: "Network connection failed. Check the Panel service.",
+    networkHttps: "Request refused: the panel now uses HTTPS. Reload the page and the browser moves to the encrypted address.",
     unauthorized: "Your session expired. Please sign in again.",
     forbidden: "You do not have permission to perform this action.",
     notFound: "The requested data does not exist.",

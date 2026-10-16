@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/gin-gonic/gin"
 )
 
@@ -16,6 +17,8 @@ import (
 // a passphrase the administrator chooses (a bundle holds every key).
 type PanelBackupHandler struct {
 	Store panelbackup.Store
+	// Smoke holds the latest post-upgrade check, shown beside the backups.
+	Smoke *smoke.Runner
 	Audit *audit.Service
 }
 
@@ -23,6 +26,7 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.GET("/settings/panel-backups", handler.List)
 	group.POST("/settings/panel-backups", handler.Run)
 	group.POST("/settings/panel-backups/download", handler.Download)
+	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
 }
 
 func (h *PanelBackupHandler) admin(c *gin.Context) (server.Principal, bool) {
@@ -107,4 +111,18 @@ func (h *PanelBackupHandler) Download(c *gin.Context) {
 	if err := panelbackup.Encrypt(c.Writer, file, input.Passphrase); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
 		_ = c.Error(err)
 	}
+}
+
+// UpgradeCheck returns the latest post-upgrade gate report.
+func (h *PanelBackupHandler) UpgradeCheck(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	if h.Smoke != nil {
+		if report, ok := h.Smoke.Last(); ok {
+			c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+			return
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

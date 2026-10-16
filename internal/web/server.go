@@ -2,15 +2,15 @@
 package web
 
 import (
-	"encoding/hex"
-	"encoding/base64"
-	"encoding/pem"
-	"crypto/sha1"
 	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"html/template"
@@ -69,10 +69,10 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
-	"github.com/dapenginfo/server-panel-v4/internal/plugin"
-	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
+	"github.com/dapenginfo/server-panel-v4/internal/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
@@ -90,6 +90,7 @@ import (
 	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/sitessl"
+	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
@@ -137,16 +138,18 @@ type Services struct {
 	TransferCoordinator *transfer.Coordinator
 	RemoteDesktop       *remote.RemoteDesktopService
 	// BrowserRDP renders RDP sessions in the browser through guacd.
-	BrowserRDP           *agenttunnel.RDPBridge
-	Software             *software.Service
-	Market               *marketrun.Service
-	PortMap              *portmap.Service
-	Security             *security.Service
-	Probe                *probe.Service
+	BrowserRDP *agenttunnel.RDPBridge
+	Software   *software.Service
+	Market     *marketrun.Service
+	PortMap    *portmap.Service
+	Security   *security.Service
+	Probe      *probe.Service
 	// PanelTLS serves the panel over HTTPS; AgentTransports records which
 	// Agents still report over plain HTTP.
 	PanelTLS        *paneltls.Manager
 	AgentTransports *paneltls.Transports
+	// Smoke is the post-upgrade gate upgrade.sh calls on loopback.
+	Smoke                *smoke.Runner
 	SiteSSL              *sitessl.Service
 	CronLogs             *cronlog.Service
 	DockerStats          *dockerstats.Service
@@ -1140,7 +1143,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	v8api.RegisterPanelHTTPSRoutes(gateway.API(), &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit})
-	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Audit: s.services.Audit})
+	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Smoke: s.services.Smoke, Audit: s.services.Audit})
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
@@ -1334,7 +1337,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", true
 		}
 	}
-	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost {
+	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost || path == "/api/v8/settings/upgrade-check" && method == http.MethodGet {
 		return "admin", true
 	}
 	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {
@@ -2212,6 +2215,9 @@ func (s *Server) routes() {
 	// path, read-only, nothing but the checks the page was given.
 	s.mux.HandleFunc("/status/", s.probeStatusPage)
 	s.mux.HandleFunc("/ready", s.ready)
+	if s.services.Smoke != nil {
+		s.mux.Handle("/internal/smoke", s.services.Smoke.Handler())
+	}
 	// Prometheus scrapes this bounded, secret-free endpoint directly. It is
 	// intentionally outside the browser API gateway because a Prometheus
 	// server cannot present a panel session cookie.

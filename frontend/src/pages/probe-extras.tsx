@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Copy, ExternalLink, Globe2, Import, Link2, ListPlus, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -168,7 +168,7 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
       const job = jobs[index];
       try {
         const response = await v8Api.createProbeCheck({ name: job.name, spec: job.spec, nodes: selected, interval, rules: { failCount: 2, quorum: "majority", certDays: 14 }, enabled: true, endAt: "" });
-        if (!response.success) throw new Error(t("core.operationFailed"));
+        if (!response.success) throw responseError(response, t);
         state[index] = { ...state[index], status: "ok" };
       } catch (error) {
         state[index] = { ...state[index], status: "failed", message: errorMessage(error, t) };

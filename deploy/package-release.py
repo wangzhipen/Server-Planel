@@ -22,6 +22,7 @@ EXECUTABLES = {
     "deploy/upgrade.sh",
     "deploy/panel-backup.sh",
     "deploy/panel-restore.sh",
+    "deploy/upgrade-recover.sh",
     "deploy/agent/install-docker-broker.sh",
     "deploy/agent/install-linux.sh",
     "deploy/agent/install-v8-linux.sh",

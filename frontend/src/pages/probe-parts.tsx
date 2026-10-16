@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, Globe2, Radar, RefreshCw, Settings2, ShieldAlert, Zap } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
@@ -232,7 +232,7 @@ export function QuickTest({ nodes, onSave }: { nodes: ProbeNode[]; onSave: (spec
     setBusy(true);
     try {
       const response = await v8Api.runProbeTest({ spec: { ...spec, headers: (spec.headers || []).filter((line) => line.trim()) }, nodes: PANEL_ONLY.includes(spec.kind) ? ["panel"] : selected });
-      if (!response.success) throw new Error(t("core.operationFailed"));
+      if (!response.success) throw responseError(response, t);
       setOutcome({ kind: spec.kind, results: response.results as ProbeResult[], summary: response.summary as Summary });
     } catch (error) {
       toast(tx("检测失败", "Probe failed"), errorMessage(error, t));

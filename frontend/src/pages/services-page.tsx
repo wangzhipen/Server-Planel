@@ -34,7 +34,7 @@ import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { useI18n, localize } from "@/i18n";
 import { actionLabel, statusLabel } from "@/i18n/status";
-import { errorMessage } from "@/errors";
+import { errorMessage, responseError } from "@/errors";
 import { hasCapability } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
@@ -232,7 +232,7 @@ export function ServicesPage({
         pending.service,
         { hostId: activeHostId, serviceName: pending.service, action: pending.action, confirm: true },
       );
-      if (response.success !== true) throw new Error(t("core.operationFailed"));
+      if (response.success !== true) throw responseError(response, t);
       toast(
         t("services.operationSubmitted"),
         t("services.operationSubmittedDescription", {
