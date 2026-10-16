@@ -12,3 +12,5 @@ func preserveFileOwner(file *os.File, original os.FileInfo) error {
 }
 
 func adoptParent(string, bool) error { return nil }
+
+func adoptTree(string) {}

@@ -773,7 +773,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	var result any
 	switch request.Action {
 	case "capabilities":
-		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows"}
+		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true}
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err == nil && runtime.GOOS == "windows" {
@@ -948,6 +948,52 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = map[string]bool{"success": true}
+	case "archive.create":
+		// Path is the folder the sources live in; it decides brokering.
+		if len(request.Paths) == 0 || len(request.Paths) > 1000 {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "archive sources are invalid"})
+			return
+		}
+		sources := make([]string, 0, len(request.Paths))
+		for _, candidate := range request.Paths {
+			source, err := o.files.Resolve(candidate)
+			if err != nil || o.isFileRoot(source) {
+				_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "archive source path is denied"})
+				return
+			}
+			sources = append(sources, source)
+		}
+		target, targetErr := o.files.Resolve(request.Target)
+		if targetErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
+			return
+		}
+		summary, err := fileaccess.CreateArchive(fileaccess.OSArchiveFS{}, sources, target)
+		if err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "archive failed: " + err.Error()})
+			return
+		}
+		if o.adoptParent {
+			_ = adoptParent(target, false)
+		}
+		o.ownShared(target)
+		result = map[string]any{"success": true, "path": target, "files": summary.Files, "dirs": summary.Dirs, "bytes": summary.Bytes, "skipped": summary.Skipped}
+	case "archive.extract":
+		target, targetErr := o.files.Resolve(request.Target)
+		if targetErr != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
+			return
+		}
+		summary, err := fileaccess.ExtractArchive(fileaccess.OSArchiveFS{}, path, target)
+		if err != nil {
+			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "extract failed: " + err.Error()})
+			return
+		}
+		if o.adoptParent {
+			adoptTree(target)
+		}
+		o.ownShared(target)
+		result = map[string]any{"success": true, "path": target, "files": summary.Files, "dirs": summary.Dirs, "bytes": summary.Bytes, "skipped": summary.Skipped}
 	case "delete_tree":
 		if o.isFileRoot(path) {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "root deletion is denied"})

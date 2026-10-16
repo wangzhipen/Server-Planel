@@ -74,6 +74,8 @@ type FileRequest struct {
 	Data             json.RawMessage `json:"data,omitempty"`
 	ExpectedRevision string          `json:"expectedRevision,omitempty"`
 	Mode             string          `json:"mode,omitempty"`
+	// Paths lists the sources of "archive.create".
+	Paths []string `json:"paths,omitempty"`
 }
 
 type FileEntry struct {

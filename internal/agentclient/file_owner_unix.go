@@ -4,6 +4,7 @@ package agentclient
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -51,4 +52,23 @@ func adoptParent(path string, directory bool) error {
 		return err
 	}
 	return os.Lchown(path, int(owner.Uid), int(owner.Gid))
+}
+
+// adoptTree gives a tree the root broker just extracted to the owner of the
+// folder it was extracted into, keeping the modes from the archive.
+func adoptTree(root string) {
+	parent, err := os.Stat(filepath.Dir(root))
+	if err != nil {
+		return
+	}
+	owner, ok := parent.Sys().(*syscall.Stat_t)
+	if !ok {
+		return
+	}
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.Type()&fs.ModeSymlink == 0 {
+			_ = os.Lchown(path, int(owner.Uid), int(owner.Gid))
+		}
+		return nil
+	})
 }

@@ -281,7 +281,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 	}
 	switch request.Action {
 	case "capabilities":
-		return write(map[string]any{"type": "data", "payload": map[string]any{"revision": true, "chmod": true, "writeConcurrency": "panel-process", "externalWriterCAS": false, "noReplaceMove": s.supportsNoReplaceMove(), "directoryMove": false}})
+		return write(map[string]any{"type": "data", "payload": map[string]any{"revision": true, "chmod": true, "writeConcurrency": "panel-process", "externalWriterCAS": false, "noReplaceMove": s.supportsNoReplaceMove(), "directoryMove": false, "archive": true, "deleteTree": true}})
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err != nil {
@@ -517,6 +517,53 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 			return closeErr
 		}
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": to, "size": info.Size()}})
+	case "archive.create":
+		if len(request.Paths) == 0 || len(request.Paths) > 1000 {
+			return fileaccess.ErrArchiveSources
+		}
+		sources := make([]string, 0, len(request.Paths))
+		for _, candidate := range request.Paths {
+			source, err := s.resolve(candidate, false)
+			if err != nil || s.isRoot(source) {
+				return errPathDenied
+			}
+			sources = append(sources, source)
+		}
+		target, err := s.resolve(request.Target, true)
+		if err != nil {
+			return err
+		}
+		summary, err := fileaccess.CreateArchive(sftpArchiveFS{s.client}, sources, target)
+		if err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": target, "files": summary.Files, "dirs": summary.Dirs, "bytes": summary.Bytes, "skipped": summary.Skipped}})
+	case "archive.extract":
+		source, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		target, err := s.resolve(request.Target, true)
+		if err != nil {
+			return err
+		}
+		summary, err := fileaccess.ExtractArchive(sftpArchiveFS{s.client}, source, target)
+		if err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": target, "files": summary.Files, "dirs": summary.Dirs, "bytes": summary.Bytes, "skipped": summary.Skipped}})
+	case "delete_tree":
+		value, err := s.resolve(request.Path, false)
+		if err != nil || s.isRoot(value) {
+			return errPathDenied
+		}
+		if _, err := s.client.Lstat(value); err != nil {
+			return err
+		}
+		if err := removeTree(s.client, value); err != nil {
+			return err
+		}
+		return write(map[string]any{"type": "data", "payload": map[string]bool{"success": true}})
 	case "delete", "rmdir":
 		value, err := s.resolve(request.Path, false)
 		if err != nil || s.isRoot(value) {

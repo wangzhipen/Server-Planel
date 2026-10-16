@@ -14,6 +14,8 @@ import {
   Archive,
   ClipboardPaste,
   Copy,
+  FileArchive,
+  FolderInput,
   CornerLeftUp,
   Download,
   File,
@@ -272,6 +274,8 @@ export function FileManagerPage({
   const [search, setSearch] = useState<{ query: string; results: Entry[]; base: string } | null>(null);
   const [searchDraft, setSearchDraft] = useState("");
   const [pathDraft, setPathDraft] = useState<string | null>(null);
+  const [archiveDraft, setArchiveDraft] = useState<{ mode: "create"; items: Entry[]; name: string; format: "zip" | "tar.gz" } | { mode: "extract"; item: Entry; name: string } | null>(null);
+  const [archiveError, setArchiveError] = useState("");
   const [downloadProgress, setDownloadProgress] = useState<{ bytes: number; total?: number; stage: string; name: string; native?: boolean } | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState("");
@@ -679,7 +683,7 @@ export function FileManagerPage({
     try {
       const results = await runFileBatch(pendingDelete, async (entry) => {
         if (!entry.path) throw new Error(localize("文件路径缺失", "File path missing"));
-        await request({ action: entry.directory ? "rmdir" : "delete", path: entry.path });
+        await request({ action: entry.directory ? (fileCapabilities.deleteTree === true ? "delete_tree" : "rmdir") : "delete", path: entry.path }, entry.directory ? 300_000 : undefined);
       });
       if (operationRef.current !== operation) return;
       setResultVerb("delete"); setDeleteResults(results); setPendingDelete(null); setSelected([]);
@@ -1017,6 +1021,44 @@ export function FileManagerPage({
       finishOperation(operation);
     }
   }
+  function beginArchive() {
+    const items = visibleEntries.filter((entry) => entry.path && selected.includes(entry.path));
+    if (!items.length) return;
+    const folder = path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "archive";
+    const base = items.length === 1 ? String(items[0].name || "archive").replace(/\.(zip|tar\.gz|tgz|tar)$/i, "") : folder;
+    setArchiveError("");
+    setArchiveDraft({ mode: "create", items, name: `${base}.zip`, format: "zip" });
+  }
+  function beginExtract(entry: Entry) {
+    setArchiveError("");
+    setArchiveDraft({ mode: "extract", item: entry, name: String(entry.name || "archive").replace(/\.(zip|tar\.gz|tgz|tar)$/i, "") });
+  }
+  async function runArchive() {
+    if (!archiveDraft || !path) return;
+    const name = archiveDraft.name.trim();
+    const invalid = fileNameError(name);
+    if (invalid) { setArchiveError(invalid); return; }
+    if (archiveDraft.mode === "create" && !/\.(zip|tar\.gz|tgz)$/i.test(name)) { setArchiveError(localize("文件名需以 .zip 或 .tar.gz 结尾", "The name must end with .zip or .tar.gz")); return; }
+    if (entries.some((entry) => entry.name === name)) { setArchiveError(localize("当前目录已有同名项，请换一个名称", "An item with this name exists here; choose another")); return; }
+    const operation = beginOperation(); if (!operation) return;
+    const target = `${path.replace(/[\\/]$/, "")}/${name}`;
+    setArchiveError("");
+    try {
+      const frame = archiveDraft.mode === "create"
+        ? await requestFile({ action: "archive.create", path, paths: archiveDraft.items.map((entry) => entry.path), target }, 600_000, operation)
+        : await requestFile({ action: "archive.extract", path: archiveDraft.item.path, target }, 600_000, operation);
+      const result = object(frame.payload);
+      const skipped = Number(result.skipped || 0);
+      toast(archiveDraft.mode === "create" ? localize("压缩完成", "Archive created") : localize("解压完成", "Extracted"), localize("{files} 个文件，{dirs} 个目录，共 {size}{skipped}", "{files} files, {dirs} folders, {size}{skipped}", { files: Number(result.files || 0), dirs: Number(result.dirs || 0), size: formatBytes(Number(result.bytes || 0)), skipped: skipped ? localize("；跳过 {n} 个链接或特殊文件", "; skipped {n} links or special files", { n: skipped }) : "" }));
+      setArchiveDraft(null);
+      setSelected([]);
+      void loadPath(path);
+    } catch (value) {
+      setArchiveError(archiveErrorText(value instanceof Error ? value.message : String(value)));
+    } finally {
+      finishOperation(operation);
+    }
+  }
   function goToPath(value: string) {
     const next = value.trim();
     if (!next) return;
@@ -1295,6 +1337,7 @@ export function FileManagerPage({
               <Pencil className="h-4 w-4" />
               {t("core.rename")}
             </Button>
+            <Button size="sm" variant="outline" onClick={beginArchive} disabled={!selected.length || !socket || busy || fileCapabilities.archive !== true} disabledReason={fileCapabilities.archive !== true ? localize("当前执行器版本不支持压缩，请升级 Agent", "This executor cannot create archives; upgrade the Agent") : undefined}><FileArchive className="h-4 w-4" />{localize("压缩", "Compress")}</Button>
             <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
             <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" />{localize("剪切", "Cut")}</Button>
             <Button
@@ -1388,6 +1431,7 @@ export function FileManagerPage({
                           </Button>
                           <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : entry.directory && fileCapabilities.directoryMove === false ? localize("当前 SFTP 不支持安全目录移动", "This SFTP server does not support safe directory moves") : undefined} onClick={() => beginRename(entry, true)}>{localize("移动", "Move")}</Button>
                           <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? localize("当前执行器未声明权限修改能力；请检查版本或平台支持", "This executor does not declare permission changes; check its version or platform") : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>{localize("权限", "Permissions")}</Button>
+                          {!entry.directory && /\.(zip|tar\.gz|tgz|tar)$/i.test(entry.name || "") && fileCapabilities.archive === true && <Button size="sm" variant="ghost" disabled={busy || listing || Boolean(search)} onClick={() => beginExtract(entry)}><FolderInput className="h-4 w-4" />{localize("解压", "Extract")}</Button>}
                           <Button
                             size="sm"
                             variant="ghost"
@@ -1506,6 +1550,34 @@ export function FileManagerPage({
           </div>
         </DialogContent>
       </Dialog>
+      <Dialog open={Boolean(archiveDraft)} onOpenChange={(open) => { if (!open && !busy) setArchiveDraft(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{archiveDraft?.mode === "extract" ? localize("解压到新文件夹", "Extract to a new folder") : localize("压缩所选项目", "Compress the selection")}</DialogTitle>
+            <DialogDescription>{archiveDraft?.mode === "extract" ? localize("解压到当前目录下的新文件夹，不会覆盖已有文件；压缩包内的绝对路径、../ 路径和链接会被拒绝或跳过。", "Extracts into a new folder here and never overwrites; absolute paths, ../ entries and links in the archive are refused or skipped.") : localize("{n} 项将打包到当前目录；符号链接和特殊文件会被跳过。单次上限 4 GiB / 5 万个文件。", "{n} items are packed into this folder; links and special files are skipped. Up to 4 GiB / 50,000 files.", { n: archiveDraft?.mode === "create" ? archiveDraft.items.length : 0 })}</DialogDescription>
+          </DialogHeader>
+          {archiveDraft && (
+            <div className="space-y-3 text-sm">
+              {archiveDraft.mode === "create" && (
+                <div className="flex gap-2">
+                  {(["zip", "tar.gz"] as const).map((format) => <button key={format} type="button" onClick={() => setArchiveDraft({ ...archiveDraft, format, name: archiveDraft.name.replace(/\.(zip|tar\.gz|tgz)$/i, "") + "." + format })} className={`rounded-lg border px-3 py-1.5 ${archiveDraft.format === format ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground"}`}>{format === "zip" ? localize("ZIP（Windows 通用）", "ZIP (works everywhere)") : localize("tar.gz（Linux 常用，保留权限）", "tar.gz (Linux, keeps modes)")}</button>)}
+                </div>
+              )}
+              <label className="block space-y-1.5">
+                <span className="text-muted-foreground">{archiveDraft.mode === "extract" ? localize("文件夹名称", "Folder name") : localize("压缩包名称", "Archive name")}</span>
+                <input autoFocus value={archiveDraft.name} onChange={(event) => { setArchiveDraft({ ...archiveDraft, name: event.target.value }); setArchiveError(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void runArchive(); } }} className="h-10 w-full rounded-md border bg-background px-3 font-mono" />
+              </label>
+              <p className="break-all text-xs text-muted-foreground">{localize("位置：", "Location: ")}{path.replace(/[\\/]$/, "")}/{archiveDraft.name.trim()}</p>
+              {archiveError && <p role="alert" className="text-sm text-destructive">{archiveError}</p>}
+              {busy && <p className="text-xs text-muted-foreground">{localize("正在处理，大目录可能需要几分钟…", "Working; large folders can take a few minutes…")}</p>}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setArchiveDraft(null)}>{localize("取消", "Cancel")}</Button>
+            <Button loading={busy} loadingLabel={localize("正在处理", "Working")} onClick={() => void runArchive()}>{archiveDraft?.mode === "extract" ? localize("解压", "Extract") : localize("压缩", "Compress")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={Boolean(pendingDelete)}
         onOpenChange={(open) => !open && setPendingDelete(null)}
@@ -1517,6 +1589,7 @@ export function FileManagerPage({
               {t("core.deleteFilesDescription", {
                 count: pendingDelete?.length || 0,
               })}
+              {pendingDelete?.some((entry) => entry.directory) && (fileCapabilities.deleteTree === true ? localize(" 所选目录会连同其中的全部内容一起删除，无法恢复。", " Selected folders are deleted with everything inside; this cannot be undone.") : localize(" 当前执行器只能删除空目录。", " This executor can only delete empty folders."))}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">
@@ -1563,6 +1636,16 @@ export function FileManagerPage({
       </Dialog>
     </div>
   );
+}
+
+function archiveErrorText(message: string) {
+  const value = message.toLowerCase();
+  if (value.includes("unsafe path")) return localize("压缩包里有指向目录外的路径（如 ../ 或绝对路径），已拒绝解压。", "The archive has paths that leave the folder (../ or absolute); nothing was extracted.");
+  if (value.includes("limit")) return localize("超过单次上限（4 GiB 或 5 万个文件），请分批处理。", "Over the limit (4 GiB or 50,000 files); split the work.");
+  if (value.includes("already exists")) return localize("目标已存在，未覆盖。", "The target exists; nothing was overwritten.");
+  if (value.includes("unsupported archive format")) return localize("只支持 .zip、.tar.gz、.tgz 和 .tar。", "Only .zip, .tar.gz, .tgz and .tar are supported.");
+  if (value.includes("not a valid")) return localize("文件不是有效的压缩包或已损坏。", "The file is not a valid archive or is damaged.");
+  return message;
 }
 
 export function FileManagerHostSummary({ host }: { host?: V8Host }) {
