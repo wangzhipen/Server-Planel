@@ -88,7 +88,7 @@ func TestFixedWindowsOperationReloadMapsToRestartService(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := command + " " + strings.Join(args, " ")
-	if !strings.Contains(joined, "restart-Service -Name 'Spooler'") {
+	if !strings.Contains(joined, "Restart-Service -Name 'Spooler' -Force") {
 		t.Fatalf("windows reload command = %q", joined)
 	}
 }
