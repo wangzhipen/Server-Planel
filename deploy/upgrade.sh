@@ -51,7 +51,13 @@ fi
 trap '' HUP PIPE
 install -d -m 750 /var/log/server-panel
 UPGRADE_LOG=/var/log/server-panel/upgrade-$(date +%Y%m%d-%H%M%S).log
-exec > >(tee -a "$UPGRADE_LOG") 2>&1
+# -p keeps the log complete after the caller's pipe closes (a dropped SSH
+# session); older tee without it still logs until then.
+if tee --help 2>/dev/null | grep -q -- '--output-error'; then
+  exec > >(tee -p -a "$UPGRADE_LOG") 2>&1
+else
+  exec > >(tee -a "$UPGRADE_LOG") 2>&1
+fi
 ls -1t /var/log/server-panel/upgrade-*.log 2>/dev/null | tail -n +21 | xargs -r rm -f
 exec 9>/run/server-panel-upgrade.lock
 flock -n 9 || { echo "another panel upgrade is running; try again when it has finished" >&2; exit 1; }
