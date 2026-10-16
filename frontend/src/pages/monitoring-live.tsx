@@ -277,7 +277,10 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
     { id: "disk", label: tx("磁盘 IO", "Disk IO"), format: formatRate, series: [{ key: "read", label: tx("读取", "Read"), color: "#c08a4a" }, { key: "write", label: tx("写入", "Write"), color: "#c46a5a" }] },
     { id: "load", label: tx("负载", "Load"), format: (value) => value === undefined ? "—" : value.toFixed(2), series: [{ key: "load", label: tx("1 分钟负载", "1-min load"), color: "#b8708f" }] },
   ], [tx]);
-  const activeView = views.find((item) => item.id === view) ?? views[0];
+  // Windows has no load average or iowait; it reports a page file instead of swap.
+  const windowsHost = /windows/i.test(String(sample?.os ?? "") + String(sample?.kernel ?? ""));
+  const shownViews = windowsHost ? views.filter((item) => item.id !== "load") : views;
+  const activeView = shownViews.find((item) => item.id === view) ?? shownViews[0];
 
   const cpu = record(sample?.cpu);
   const memory = record(sample?.memory);
@@ -352,14 +355,14 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                 <Gauge label="CPU" value={num(cpu.usage)} state={cpuTone} detail={tx("{n} 核", "{n} cores", { n: cores ?? "—" })} />
                 <Gauge label={tx("内存", "Memory")} value={num(memory.usage)} state={memoryTone} detail={`${formatBytes(memory.usedBytes)} / ${formatBytes(memory.totalBytes)}`} />
                 <Gauge label={tx("磁盘", "Disk")} value={num(fullest?.usage)} state={diskTone} detail={fullest ? `${String(fullest.mount)} · ${formatBytes(fullest.freeBytes)} ${tx("可用", "free")}` : undefined} />
-                <Gauge label="Swap" value={swapUsage} state={swapTone} detail={num(swap.totalBytes) ? `${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}` : tx("未启用", "Disabled")} />
+                <Gauge label={windowsHost ? tx("页面文件", "Page file") : "Swap"} value={swapUsage} state={swapTone} detail={num(swap.totalBytes) ? `${formatBytes(swap.usedBytes)} / ${formatBytes(swap.totalBytes)}` : tx("未启用", "Disabled")} />
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
                 <CardTitle className="text-base">{tx("实时趋势", "Live trend")}</CardTitle>
                 <div className="inline-flex rounded-lg border bg-muted/40 p-0.5">
-                  {views.map((item) => (
+                  {shownViews.map((item) => (
                     <button key={item.id} type="button" onClick={() => setView(item.id)} className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${item.id === activeView.id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item.label}</button>
                   ))}
                 </div>
@@ -373,13 +376,18 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
               <CardHeader className="pb-1"><CardTitle className="flex items-center gap-2 text-sm"><Cpu className="h-4 w-4 text-primary" />{tx("计算", "Compute")}</CardTitle><CardDescription>{tx("负载、进程与运行时间", "Load, processes and uptime")}</CardDescription></CardHeader>
               <CardContent className="space-y-3">
                 <div className="divide-y">
-                  <Row label={tx("负载 1 / 5 / 15", "Load 1 / 5 / 15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />
-                  <Row label={tx("每核负载", "Load per core")} value={loadPerCore !== undefined ? loadPerCore.toFixed(2) : "—"} hint={loadTone === "danger" ? tx("过载", "overloaded") : loadTone === "warn" ? tx("偏高", "high") : undefined} />
-                  <Row label="IOWait" value={formatPercent(cpu.iowait)} />
+                  {windowsHost ? <>
+                    <Row label={tx("CPU 用户 / 系统", "CPU user / system")} value={`${formatPercent(cpu.user)} / ${formatPercent(cpu.system)}`} />
+                    <Row label={tx("TCP 连接", "TCP connections")} value={String(sample.tcpConnections ?? "—")} />
+                  </> : <>
+                    <Row label={tx("负载 1 / 5 / 15", "Load 1 / 5 / 15")} value={`${num(load.one)?.toFixed(2) ?? "—"} / ${num(load.five)?.toFixed(2) ?? "—"} / ${num(load.fifteen)?.toFixed(2) ?? "—"}`} />
+                    <Row label={tx("每核负载", "Load per core")} value={loadPerCore !== undefined ? loadPerCore.toFixed(2) : "—"} hint={loadTone === "danger" ? tx("过载", "overloaded") : loadTone === "warn" ? tx("偏高", "high") : undefined} />
+                    <Row label="IOWait" value={formatPercent(cpu.iowait)} />
+                  </>}
                   <Row label={tx("运行时间", "Uptime")} value={formatDuration(sample.uptimeSeconds)} />
                   <Row label={tx("进程数", "Processes")} value={String(sample.processCount ?? "—")} />
                 </div>
-                <Trend points={points} keyName="load" color="#b8708f" />
+                {!windowsHost && <Trend points={points} keyName="load" color="#b8708f" />}
                 <div>
                   <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("CPU 占用最高的进程", "Top processes by CPU")}</p>
                   <div className="space-y-2">

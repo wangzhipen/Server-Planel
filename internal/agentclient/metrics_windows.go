@@ -5,7 +5,6 @@ package agentclient
 
 import (
 	"context"
-	"encoding/json"
 	"net"
 	"os"
 	"os/exec"
@@ -173,54 +172,8 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	if err != nil {
 		return monitoring.Sample{}, err
 	}
-	// A single CIM query keeps Windows metrics internally consistent at one sample time.
-	script := "$o=Get-CimInstance Win32_OperatingSystem;$c=Get-CimInstance Win32_Processor;$d=Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3';$p=Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 10 Id,ProcessName,WorkingSet64;[pscustomobject]@{Total=$o.TotalVisibleMemorySize;Free=$o.FreePhysicalMemory;Boot=$o.LastBootUpTime;Processes=(Get-Process).Count;Tcp=(Get-NetTCPConnection -ErrorAction SilentlyContinue).Count;Cores=($c | Measure-Object NumberOfLogicalProcessors -Sum).Sum;Cpu=($c | Measure-Object LoadPercentage -Average).Average;Disks=$d;Top=$p}|ConvertTo-Json -Depth 4 -Compress"
-	body, err := powershell(script)
-	if err != nil {
-		return monitoring.Sample{}, err
-	}
-	var raw struct {
-		Total, Free           int64
-		Boot                  string
-		Processes, Tcp, Cores int
-		Cpu                   float64
-		Disks                 []struct {
-			DeviceID        string
-			Size, FreeSpace int64
-		}
-		Top []struct {
-			Id           int
-			ProcessName  string
-			WorkingSet64 int64
-		}
-	}
-	if err = json.Unmarshal(body, &raw); err != nil {
-		return monitoring.Sample{}, err
-	}
-	total, available := raw.Total*1024, raw.Free*1024
-	used := total - available
-	sample := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, OSVersion: identity.OSVersion, Kernel: identity.Kernel, Architecture: identity.Architecture, ProcessCount: raw.Processes, TCPConnections: raw.Tcp, CPU: monitoring.CPUSample{Usage: raw.Cpu, Cores: raw.Cores}, Memory: monitoring.MemorySample{TotalBytes: total, AvailableBytes: available, UsedBytes: used}, Disk: []monitoring.DiskSample{}, ProcessTop: []monitoring.ProcessSample{}, Network: []monitoring.NetworkSample{}}
-	if total > 0 {
-		sample.Memory.Usage = float64(used) * 100 / float64(total)
-	}
-	if boot, parseErr := time.Parse(time.RFC3339, raw.Boot); parseErr == nil {
-		sample.BootTime = boot.UTC()
-		sample.UptimeSeconds = now.Sub(sample.BootTime).Seconds()
-	}
-	for _, disk := range raw.Disks {
-		used := disk.Size - disk.FreeSpace
-		usage := 0.0
-		if disk.Size > 0 {
-			usage = float64(used) * 100 / float64(disk.Size)
-		}
-		sample.Disk = append(sample.Disk, monitoring.DiskSample{Filesystem: disk.DeviceID, Mount: disk.DeviceID, TotalBytes: disk.Size, FreeBytes: disk.FreeSpace, UsedBytes: used, Usage: usage})
-	}
-	for _, item := range raw.Top {
-		sample.ProcessTop = append(sample.ProcessTop, monitoring.ProcessSample{PID: item.Id, Name: item.ProcessName, Memory: memoryPercent(item.WorkingSet64, total)})
-	}
-	for _, address := range identity.IPs {
-		sample.Network = append(sample.Network, monitoring.NetworkSample{Interface: address.Interface, Addresses: []string{address.Address}})
-	}
+	sample := monitoring.Sample{Source: "agent", ConnectionStatus: "online", CapturedAt: now.UTC(), Hostname: identity.Hostname, OS: identity.OS, OSVersion: identity.OSVersion, Kernel: identity.Kernel, Architecture: identity.Architecture}
+	collectNative(now, &sample)
 	return sample, nil
 }
 
