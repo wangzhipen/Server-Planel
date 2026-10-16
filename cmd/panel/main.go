@@ -5,14 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
-	"runtime"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -45,7 +46,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
-	"github.com/dapenginfo/server-panel-v4/internal/panelhost"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
@@ -55,6 +55,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
+	"github.com/dapenginfo/server-panel-v4/internal/panelhost"
+	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
@@ -840,6 +842,19 @@ func main() {
 	databaseService.SetBackupStore(databaseBackups)
 	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, DockerStats: dockerStatsService, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
+	// HTTPS: the panel serves TLS itself on PANEL_HTTPS_PORT (8443) unless
+	// PANEL_HTTPS=off (TLS terminated by an upstream proxy).
+	var panelTLS *paneltls.Manager
+	httpsPort, _ := strconv.Atoi(env("PANEL_HTTPS_PORT", "8443"))
+	if os.Getenv("PANEL_HTTPS") != "off" && httpsPort > 0 && httpsPort < 65536 {
+		manager, err := paneltls.New(filepath.Join(dataDir, "tls"), httpsPort)
+		if err != nil {
+			log.Printf("panel HTTPS is unavailable: %v", err)
+		} else {
+			panelTLS = manager
+		}
+	}
+	services.PanelTLS, services.AgentTransports = panelTLS, &paneltls.Transports{}
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
@@ -862,7 +877,19 @@ func main() {
 	startAuditRetentionWorker(schedulerContext, settingsService, auditService)
 	hostConnections.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
-	server := &http.Server{Addr: address, Handler: panelHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
+	var plainHandler http.Handler = panelHandler
+	var httpsServer *http.Server
+	if panelTLS != nil {
+		plainHandler = panelTLS.Gate(panelHandler, proxyPolicy.ClientAddress, proxyPolicy.IsHTTPS)
+		httpsServer = &http.Server{Addr: ":" + strconv.Itoa(httpsPort), Handler: panelTLS.Strict(panelHandler), TLSConfig: panelTLS.TLSConfig(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second, ErrorLog: log.New(io.Discard, "", 0)}
+		go func() {
+			log.Printf("V8 panel HTTPS listening on :%d (certificate %s)", httpsPort, panelTLS.Info().Fingerprint)
+			if err := httpsServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("panel HTTPS listener stopped: %v", err)
+			}
+		}()
+	}
+	server := &http.Server{Addr: address, Handler: plainHandler, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 0, IdleTimeout: 60 * time.Second}
 	log.Printf("V8 panel HTTP listening on %s", address)
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
@@ -884,6 +911,9 @@ func main() {
 		defer cancel()
 		if err := server.Shutdown(ctx); err != nil {
 			log.Printf("V8 panel graceful shutdown failed: %v", err)
+		}
+		if httpsServer != nil {
+			_ = httpsServer.Shutdown(ctx)
 		}
 	}
 }

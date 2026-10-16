@@ -49,6 +49,10 @@ try {
     $panel = (Get-Content -LiteralPath (Join-Path $data 'config.json') -Raw | ConvertFrom-Json).panelUrl
     if (-not $panel) { throw 'panelUrl missing from config.json' }
     Log ('downloading from ' + $panel)
+    # The file is verified by SHA-256 below, so the panel's own (possibly
+    # self-signed) HTTPS certificate is accepted for this download.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }
     Invoke-WebRequest -UseBasicParsing -Uri ($panel.TrimEnd('/') + '/agent/windows/server-panel-agent.exe') -OutFile $new
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash -ne '__SHA__') { Remove-Item -LiteralPath $new -Force; throw 'SHA-256 verification failed' }
 } catch { Log ('failed: ' + $_.Exception.Message); exit 1 }

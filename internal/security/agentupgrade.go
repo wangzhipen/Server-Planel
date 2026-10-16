@@ -246,9 +246,11 @@ URL=${URL%/}
 log "运行该 Agent 的服务：$UNITS（连接本面板：$OUR_UNIT）"
 avail=$(df -Pk "$D" | awk 'NR==2 {print $4}')
 [ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB）"
+# Downloads are checked against the panel's SHA-256 below, so the panel's own
+# (possibly self-signed) HTTPS certificate is accepted here.
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsS --retry 2 --connect-timeout 15 -m 600 "$URL/agent/linux/$1" -o "$2"
-  else wget -q -T 600 -O "$2" "$URL/agent/linux/$1"; fi
+  if command -v curl >/dev/null 2>&1; then curl -fsSk --retry 2 --connect-timeout 15 -m 600 "$URL/agent/linux/$1" -o "$2"
+  else wget -q --no-check-certificate -T 600 -O "$2" "$URL/agent/linux/$1"; fi
 }
 log "从 $URL 下载 $TARGET"
 fetch server-panel-agent "$R.bin" || finish 20 "无法从面板（$URL）下载新版本，未做任何改动"

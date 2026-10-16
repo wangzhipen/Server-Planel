@@ -2,6 +2,10 @@
 package web
 
 import (
+	"encoding/hex"
+	"encoding/base64"
+	"encoding/pem"
+	"crypto/sha1"
 	"bytes"
 	"context"
 	"crypto/subtle"
@@ -67,6 +71,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
@@ -137,6 +142,10 @@ type Services struct {
 	PortMap              *portmap.Service
 	Security             *security.Service
 	Probe                *probe.Service
+	// PanelTLS serves the panel over HTTPS; AgentTransports records which
+	// Agents still report over plain HTTP.
+	PanelTLS        *paneltls.Manager
+	AgentTransports *paneltls.Transports
 	SiteSSL              *sitessl.Service
 	CronLogs             *cronlog.Service
 	DockerStats          *dockerstats.Service
@@ -1129,6 +1138,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
+	v8api.RegisterPanelHTTPSRoutes(gateway.API(), &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit})
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
@@ -1321,6 +1331,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		if id != "" && !strings.Contains(action, "/") && ((action == "" && (method == http.MethodPatch || method == http.MethodDelete)) || (action == "test" && method == http.MethodPost)) {
 			return "admin", true
 		}
+	}
+	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {
+		return "admin", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/v8/probe/"); ok {
 		parts := strings.Split(rest, "/")
@@ -2478,9 +2491,18 @@ func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, age
 	if agentID != "" {
 		ids += " -AgentId " + powerShellSingleQuote(agentID)
 	}
+	// A self-signed HTTPS panel: pin its certificate for the downloads and
+	// hand it to the Agent.
+	pin := ""
+	if pem := s.selfSignedPanelPEM(panelURL); pem != "" {
+		if thumbprint := certificateSHA1(pem); thumbprint != "" {
+			pin = "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; [Net.ServicePointManager]::ServerCertificateValidationCallback={param($a,$c) $c.GetCertHashString() -eq '" + thumbprint + "'}; "
+			ids += " -PanelCaPem " + powerShellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem)))
+		}
+	}
 	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
 	// machines whose policy blocks downloaded scripts.
-	return "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; Remove-Item $p"
+	return pin + "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; Remove-Item $p"
 }
 
 // windowsAgentArtifact serves the release's Windows Agent executable.
@@ -2749,7 +2771,15 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	// The probe map places hosts behind NAT where their heartbeats come from.
-	probe.ObserveNodeAddress(payload.HostID, s.services.ProxyPolicy.ClientAddress(request))
+	clientAddress := s.services.ProxyPolicy.ClientAddress(request)
+	probe.ObserveNodeAddress(payload.HostID, clientAddress)
+	secure := s.services.ProxyPolicy.IsHTTPS(request)
+	if ip := net.ParseIP(clientAddress); ip != nil && ip.IsLoopback() {
+		secure = true // the panel's own server
+	}
+	if s.services.AgentTransports != nil {
+		s.services.AgentTransports.Observe(payload.HostID, secure)
+	}
 	if s.services.HostConnections != nil {
 		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
 	}
@@ -2765,7 +2795,13 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	if previousStatus != "online" {
 		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
 	}
-	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
+	answer := map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)}
+	// An Agent on plain HTTP is told where the HTTPS panel is and which
+	// certificate it presents; current Agents verify it and switch.
+	if !secure && s.services.PanelTLS != nil {
+		answer["httpsPort"], answer["httpsCaPem"] = s.services.PanelTLS.Port, s.services.PanelTLS.Info().PEM
+	}
+	_ = json.NewEncoder(writer).Encode(answer)
 }
 
 // agentRelayCredential lets an already authenticated Agent recover a volatile
@@ -3144,4 +3180,14 @@ func (s *Server) probeStatusPage(writer http.ResponseWriter, request *http.Reque
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Referrer-Policy", "no-referrer")
 	_, _ = writer.Write(page)
+}
+
+// certificateSHA1 is the Windows thumbprint of the first certificate in pem.
+func certificateSHA1(pemText string) string {
+	block, _ := pem.Decode([]byte(pemText))
+	if block == nil {
+		return ""
+	}
+	sum := sha1.Sum(block.Bytes) //nolint:gosec // Windows certificate thumbprints are SHA-1 by definition
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }

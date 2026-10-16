@@ -124,9 +124,18 @@ func register(args []string) {
 	configPath := flags.String("config", defaultConfigPath(), "config path")
 	tokenStdin := flags.Bool("token-stdin", false, "read one-time token from stdin")
 	roots := flags.String("allowed-roots", "", "colon or comma separated absolute directories the file manager may use")
+	caFile := flags.String("ca-file", "", "PEM certificate(s) to trust for an HTTPS Panel URL (self-signed panels)")
 	flags.Parse(args)
 	if *panel == "" {
 		log.Fatal("panel-url is required")
+	}
+	trusted := ""
+	if *caFile != "" {
+		raw, err := os.ReadFile(*caFile)
+		if err != nil {
+			log.Fatal("read ca-file: ", err)
+		}
+		trusted = strings.TrimSpace(string(raw))
 	}
 	var allowedRoots []string
 	for _, root := range strings.FieldsFunc(*roots, func(r rune) bool { return r == ':' || r == ',' }) {
@@ -147,7 +156,7 @@ func register(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
-	config := agentclient.Config{PanelURL: *panel, HostID: *host, AgentID: *agentID, AgentVersion: version}
+	config := agentclient.Config{PanelURL: *panel, HostID: *host, AgentID: *agentID, AgentVersion: version, TrustedCAPEM: trusted}
 	registered, err := agentclient.Register(context.Background(), config, string(tokenBytes), identity)
 	if err != nil {
 		log.Fatal("registration failed: ", err)
@@ -339,6 +348,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	// bootstrap paths must never install software or change a host firewall.
 	provision := agentclient.ProvisionResult{State: "requires_confirmation"}
 	lastTunnelStatus := tunnel.Status()
+	var lastHTTPSAttempt time.Time
 	report := func() {
 		// Keep the report deadline above the combined identity and metrics
 		// collection time while still bounding a stuck collector.
@@ -356,7 +366,18 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		identity.RemoteDesktop.ProvisionState = provision.State
 		identity.RemoteDesktop.ManagedByPanel = provision.ManagedByPanel
 		if err == nil {
-			err = agentclient.Heartbeat(reportCtx, client, config, identity)
+			var advice agentclient.HeartbeatAdvice
+			advice, err = agentclient.Heartbeat(reportCtx, client, config, identity)
+			// An Agent on plain HTTP moves to the panel's HTTPS address once
+			// that address answers with the advertised certificate; it then
+			// restarts so the tunnel uses it too.
+			if next, ok := agentclient.HTTPSMigration(config, advice); err == nil && ok && time.Since(lastHTTPSAttempt) > 30*time.Minute {
+				lastHTTPSAttempt = time.Now()
+				if migrateToHTTPS(reportCtx, configPath, next, identity) {
+					log.Printf("switched to HTTPS (%s); restarting", next.PanelURL)
+					os.Exit(3)
+				}
+			}
 		}
 		if err == nil {
 			var sample interface{}
@@ -395,6 +416,24 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			report()
 		}
 	}
+}
+
+// migrateToHTTPS verifies the HTTPS address with a heartbeat that trusts only
+// the advertised certificate bundle, then saves it.
+func migrateToHTTPS(ctx context.Context, configPath string, next agentclient.Config, identity protocol.Identity) bool {
+	client, err := agentclient.NewHTTPClient(next)
+	if err == nil {
+		_, err = agentclient.Heartbeat(ctx, client, next, identity)
+	}
+	if err != nil {
+		log.Printf("HTTPS panel address not usable yet (%s): %v", next.PanelURL, err)
+		return false
+	}
+	if err := saveConfig(configPath, next); err != nil {
+		log.Printf("save HTTPS panel address: %v", err)
+		return false
+	}
+	return true
 }
 
 func hasCapability(capabilities []string, wanted string) bool {

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/base64"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -132,8 +133,11 @@ case "$(uname -m)" in x86_64|amd64) ;; *) echo "Only x86_64 Linux is packaged by
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/agent" "$work/systemd"
+CA=${PANEL_CA_FILE:-}
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 "$PANEL_URL/agent/linux/$1" -o "$2"
+  if command -v curl >/dev/null 2>&1; then
+    if [ -n "$CA" ]; then curl -fsSL --retry 3 --cacert "$CA" "$PANEL_URL/agent/linux/$1" -o "$2"; else curl -fsSL --retry 3 "$PANEL_URL/agent/linux/$1" -o "$2"; fi
+  elif [ -n "$CA" ]; then wget -q --ca-certificate="$CA" -O "$2" "$PANEL_URL/agent/linux/$1"
   else wget -q -O "$2" "$PANEL_URL/agent/linux/$1"; fi
 }
 echo "Downloading the Agent from $PANEL_URL ..."
@@ -143,7 +147,7 @@ chmod 0755 "$work/server-panel-agent"
 fetch install-v8-linux.sh "$work/agent/install-v8-linux.sh"
 fetch server-panel-software-broker.service "$work/systemd/server-panel-software-broker.service"
 ROOTS=${ALLOWED_ROOTS:-/var/www:/tmp:/var/log:/opt/server-panel/apps}
-printf '%s' "$TOKEN" | PANEL_URL="$PANEL_URL" HOST_ID="${HOST_ID:-}" AGENT_ID="${AGENT_ID:-}" ALLOWED_ROOTS="$ROOTS" sh "$work/agent/install-v8-linux.sh" "$work/server-panel-agent"
+printf '%s' "$TOKEN" | PANEL_URL="$PANEL_URL" PANEL_CA_FILE="$CA" HOST_ID="${HOST_ID:-}" AGENT_ID="${AGENT_ID:-}" ALLOWED_ROOTS="$ROOTS" sh "$work/agent/install-v8-linux.sh" "$work/server-panel-agent"
 if [ "${WITH_DOCKER:-auto}" != "no" ] && systemctl is-active --quiet docker.service 2>/dev/null && [ -n "` + brokerSHA + `" ]; then
   echo "Docker detected; installing the restricted Docker broker ..."
   fetch server-panel-docker-broker "$work/server-panel-docker-broker"
@@ -170,15 +174,36 @@ func (s *Server) linuxInstallCommand(request *http.Request, token, hostID, agent
 		return ""
 	}
 	environment := "TOKEN=" + shellSingleQuote(token) + " PANEL_URL=" + shellSingleQuote(panelURL)
+	prefix, curlCA := "", ""
+	// A self-signed HTTPS panel: the command carries its certificate so the
+	// download and the Agent verify the panel instead of skipping checks.
+	if pem := s.selfSignedPanelPEM(panelURL); pem != "" {
+		prefix = "printf '%s' " + shellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem))) + " | base64 -d > /tmp/server-panel-ca.pem && "
+		curlCA = "--cacert /tmp/server-panel-ca.pem "
+		environment += " PANEL_CA_FILE=/tmp/server-panel-ca.pem"
+	}
 	if hostID != "" {
 		environment += " HOST_ID=" + shellSingleQuote(hostID)
 	}
 	if agentID != "" {
 		environment += " AGENT_ID=" + shellSingleQuote(agentID)
 	}
-	return "curl -fsSL " + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | sudo " + environment + " sh"
+	return prefix + "curl -fsSL " + curlCA + shellSingleQuote(panelURL+"/agent/linux/install.sh") + " | sudo " + environment + " sh"
 }
 
 func shellSingleQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
+}
+
+// selfSignedPanelPEM returns the panel certificate when panelURL is this
+// panel's HTTPS address and the certificate is not publicly trusted.
+func (s *Server) selfSignedPanelPEM(panelURL string) string {
+	if s.services.PanelTLS == nil || !strings.HasPrefix(panelURL, "https://") {
+		return ""
+	}
+	info := s.services.PanelTLS.Info()
+	if !s.services.PanelTLS.NeedsPinning(panelURL) {
+		return ""
+	}
+	return info.PEM
 }

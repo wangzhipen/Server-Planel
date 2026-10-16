@@ -69,6 +69,8 @@ if [ ! -f "$CONFIG" ]; then
   if [ -n "${HOST_ID:-}" ]; then set -- "$@" --host-id "$HOST_ID"; fi
   if [ -n "${AGENT_ID:-}" ]; then set -- "$@" --agent-id "$AGENT_ID"; fi
   if [ -n "${ALLOWED_ROOTS:-}" ]; then set -- "$@" --allowed-roots "$ALLOWED_ROOTS"; fi
+  # A self-signed HTTPS panel: trust the certificate the install command carried.
+  if [ -n "${PANEL_CA_FILE:-}" ] && [ -s "$PANEL_CA_FILE" ]; then set -- "$@" --ca-file "$PANEL_CA_FILE"; fi
   "$BIN_DIR/server-panel-agent" "$@"
   chown "$ACCOUNT:$ACCOUNT" "$CONFIG"
   chmod 0600 "$CONFIG"

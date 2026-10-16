@@ -559,6 +559,20 @@ if [ "$VM_EXECUTOR_WAS_ACTIVE" = 1 ]; then
   fi
 fi
 
+# Panel HTTPS: reuse the installation certificate the Relay already serves so
+# Agents that trust it keep working, and open the HTTPS port when firewalld runs.
+PANEL_TLS_DIR="$DATA/tls"
+if [ -f /etc/server-panel/tls-cert.pem ] && [ -f /etc/server-panel/tls-key.pem ] && [ ! -f "$PANEL_TLS_DIR/panel.crt" ]; then
+  install -d -o server-panel -g server-panel -m 700 "$PANEL_TLS_DIR"
+  install -o server-panel -g server-panel -m 644 /etc/server-panel/tls-cert.pem "$PANEL_TLS_DIR/panel.crt"
+  install -o server-panel -g server-panel -m 600 /etc/server-panel/tls-key.pem "$PANEL_TLS_DIR/panel.key"
+fi
+PANEL_HTTPS_PORT_VALUE=$(sed -n 's/^PANEL_HTTPS_PORT=//p' "$ENV_FILE" 2>/dev/null | tail -n 1)
+PANEL_HTTPS_PORT_VALUE=${PANEL_HTTPS_PORT_VALUE:-8443}
+if systemctl is-active firewalld >/dev/null 2>&1; then
+  firewall-cmd --permanent --add-port="${PANEL_HTTPS_PORT_VALUE}/tcp" >/dev/null 2>&1 && firewall-cmd --reload >/dev/null 2>&1 || echo "warning: open TCP ${PANEL_HTTPS_PORT_VALUE} in the firewall for panel HTTPS" >&2
+fi
+
 if ! systemctl start server-panel.service; then
   echo "candidate Panel failed to start - rolling back" >&2
   if ! rollback_release; then echo "rollback incomplete; inspect $BACKUP_DIR" >&2; exit 1; fi

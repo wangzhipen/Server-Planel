@@ -10,8 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -110,24 +112,66 @@ func Register(ctx context.Context, c Config, token string, identity protocol.Ide
 		if len(c.RelayEndpoints) == 0 {
 			c.RelayEndpoints = response.RelayEndpoints
 		}
-		if strings.TrimSpace(c.TrustedCAPEM) == "" {
-			c.TrustedCAPEM = response.TrustedCAPEM
-		}
+		c.TrustedCAPEM = MergePEM(c.TrustedCAPEM, response.TrustedCAPEM)
 	}
 	return c, nil
 }
 
-func Heartbeat(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) error {
+// HeartbeatAdvice is what the panel suggests in a heartbeat answer: an Agent
+// still on plain HTTP is told the panel's HTTPS port and certificate.
+type HeartbeatAdvice struct {
+	HTTPSPort    int    `json:"httpsPort"`
+	TrustedCAPEM string `json:"httpsCaPem"`
+}
+
+func Heartbeat(ctx context.Context, client *http.Client, c Config, identity protocol.Identity) (HeartbeatAdvice, error) {
 	var response struct {
 		Success bool `json:"success"`
+		HeartbeatAdvice
 	}
 	if err := request(ctx, client, c.PanelURL, "/agent/v8/heartbeat", c.Credential, protocol.HeartbeatRequest{Envelope: envelope(c), Identity: identity}, &response); err != nil {
-		return err
+		return HeartbeatAdvice{}, err
 	}
 	if !response.Success {
-		return errors.New("heartbeat rejected")
+		return HeartbeatAdvice{}, errors.New("heartbeat rejected")
 	}
-	return nil
+	return response.HeartbeatAdvice, nil
+}
+
+// MergePEM appends the certificates of extra that base does not hold yet.
+func MergePEM(base, extra string) string {
+	base, extra = strings.TrimSpace(base), strings.TrimSpace(extra)
+	if extra == "" || strings.Contains(base, extra) {
+		return base
+	}
+	if base == "" {
+		return extra
+	}
+	return base + "\n" + extra
+}
+
+// HTTPSMigration returns the configuration that reaches the panel over HTTPS
+// on the advised port, or false when the Agent should stay as it is: already
+// on HTTPS, talking to its own machine, or not advised.
+func HTTPSMigration(c Config, advice HeartbeatAdvice) (Config, bool) {
+	if advice.HTTPSPort <= 0 || advice.HTTPSPort > 65535 || strings.TrimSpace(advice.TrustedCAPEM) == "" {
+		return c, false
+	}
+	current, err := url.Parse(c.PanelURL)
+	if err != nil || current.Scheme != "http" || current.Hostname() == "" {
+		return c, false
+	}
+	if ip := net.ParseIP(current.Hostname()); (ip != nil && ip.IsLoopback()) || current.Hostname() == "localhost" {
+		return c, false
+	}
+	next := c
+	host := current.Hostname()
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	next.PanelURL = "https://" + host + ":" + strconv.Itoa(advice.HTTPSPort) + strings.TrimRight(current.Path, "/")
+	next.TrustedCAPEM = MergePEM(c.TrustedCAPEM, advice.TrustedCAPEM)
+	return next, true
 }
 
 // RefreshRelayCredential asks the Panel to re-register this Agent with the

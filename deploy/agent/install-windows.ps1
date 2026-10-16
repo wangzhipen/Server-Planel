@@ -12,6 +12,9 @@ param(
     # Given with a host-bound (re-registration) token.
     [string]$HostId = '',
     [string]$AgentId = '',
+    # Base64 PEM of a self-signed HTTPS panel certificate: downloads pin it
+    # and the Agent trusts it.
+    [string]$PanelCaPem = '',
     [switch]$SkipVncInstall,
     # The Agent streams the screen itself (sign-in screen included), so a
     # third-party VNC server is only installed on request.
@@ -27,6 +30,7 @@ if (-not (Test-Administrator)) {
     if ($RegistrationToken) { $forward += @('-RegistrationToken', $RegistrationToken) }
     if ($HostId) { $forward += @('-HostId', $HostId) }
     if ($AgentId) { $forward += @('-AgentId', $AgentId) }
+    if ($PanelCaPem) { $forward += @('-PanelCaPem', $PanelCaPem) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
     if ($InstallVnc) { $forward += '-InstallVnc' }
     $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait -PassThru
@@ -34,6 +38,17 @@ if (-not (Test-Administrator)) {
 }
 
 $installDir = Join-Path $env:ProgramFiles 'ServerPanel\Agent'
+$caFile = ''
+if ($PanelCaPem) {
+    $pemText = [Text.Encoding]::ASCII.GetString([Convert]::FromBase64String($PanelCaPem))
+    $caFile = Join-Path $env:TEMP ('server-panel-ca-' + [guid]::NewGuid().ToString('N') + '.pem')
+    [IO.File]::WriteAllText($caFile, $pemText)
+    $body = ($pemText -split '-----')[2] -replace '\s', ''
+    $script:panelThumbprint = ([Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($body))).Thumbprint
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    # Only the panel's own certificate is accepted for these downloads.
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($sender, $certificate) $certificate.GetCertHashString() -eq $script:panelThumbprint }
+}
 $dataDir = Join-Path $env:ProgramData 'ServerPanel\Agent'
 $binary = Join-Path $installDir 'server-panel-agent.exe'
 $config = Join-Path $dataDir 'config.json'
@@ -165,6 +180,7 @@ function Set-TightVncLoopback {
         $register = @('register','--panel-url',$PanelUrl,'--config',$config,'--token-stdin')
         if ($HostId) { $register += @('--host-id', $HostId) }
         if ($AgentId) { $register += @('--agent-id', $AgentId) }
+        if ($caFile) { $register += @('--ca-file', $caFile) }
         # The Agent logs to stderr even on success; under ErrorActionPreference
         # Stop, PowerShell 5.1 would turn that into a terminating error. Run it
         # as a plain process with the token on standard input.
