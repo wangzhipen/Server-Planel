@@ -63,6 +63,8 @@ if [ -f "$BACKUP_DIR/server-panel.service" ]; then
 fi
 systemctl daemon-reload
 rm -f "$MARKER"
-systemctl start server-panel.service || true
-[ -n "$AGENT_SERVICE" ] && systemctl try-restart "$AGENT_SERVICE" 2>/dev/null || true
+# --no-block: this unit is ordered before the panel, so waiting for the
+# panel to start from inside it would deadlock.
+systemctl start --no-block server-panel.service || true
+[ -n "$AGENT_SERVICE" ] && systemctl try-restart --no-block "$AGENT_SERVICE" 2>/dev/null || true
 log "restored $PREV_LINK"
