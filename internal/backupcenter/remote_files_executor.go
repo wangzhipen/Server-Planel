@@ -75,6 +75,8 @@ type RemoteFilesExecutor struct {
 	Roots      map[string][]string
 	Shell      HostShell
 	AgentFiles AgentFileTransfer
+	// PowerShell runs a script on a Windows Agent host (exit code kept).
+	PowerShell HostShell
 }
 
 // remoteFilesSource reports whether a files source targets a managed host
@@ -111,6 +113,9 @@ func lexicalPath(raw string) (string, error) {
 }
 
 func (e *RemoteFilesExecutor) checkPath(hostID, mode, raw string) (string, error) {
+	if mode == "windows" {
+		return windowsPath(raw)
+	}
 	clean, err := lexicalPath(raw)
 	if err != nil {
 		return "", err
@@ -251,6 +256,12 @@ func (e *RemoteFilesExecutor) hostMode(ctx context.Context, actor hosts.User, ho
 	}
 	switch host.ConnectionMode {
 	case "agent":
+		if strings.Contains(strings.ToLower(host.OS), "windows") {
+			if e.PowerShell == nil || e.AgentFiles == nil {
+				return "", ErrRemoteFilesUnsupported
+			}
+			return "windows", nil
+		}
 		if e.Shell == nil || e.AgentFiles == nil {
 			return "", ErrRemoteFilesUnsupported
 		}
@@ -307,6 +318,9 @@ func (e *RemoteFilesExecutor) Preflight(ctx context.Context, actor hosts.User, s
 	if _, err = validPatterns(source.Excludes, false); err != nil {
 		return nil, err
 	}
+	if mode == "windows" {
+		return e.windowsPreflight(ctx, actor, source.HostID, target)
+	}
 	// Report size and how many entries the backup identity cannot read, so
 	// an incomplete backup is visible before it runs.
 	output, err := e.run(ctx, actor, source.HostID, mode, "LC_ALL=C; if [ -e "+shellQuote(target)+" ]; then du -sk -- "+shellQuote(target)+" 2>/dev/null | tail -n 1 | cut -f1; echo \"unreadable=$(find "+shellQuote(target)+" ! -readable 2>/dev/null | head -n 1000 | wc -l)\"; else echo missing; fi", 2*time.Minute)
@@ -354,7 +368,9 @@ func (e *RemoteFilesExecutor) Backup(ctx context.Context, actor hosts.User, sour
 	if err != nil {
 		return result, err
 	}
-	if mode == "agent" {
+	if mode == "windows" {
+		err = e.windowsBackup(ctx, actor, source.HostID, target, includes, excludes, destination)
+	} else if mode == "agent" {
 		err = e.agentBackup(ctx, actor, source.HostID, target, includes, excludes, destination)
 	} else {
 		err = e.directBackup(ctx, actor, source.HostID, target, includes, excludes, destination)
@@ -437,12 +453,19 @@ func (e *RemoteFilesExecutor) RestoreTarget(ctx context.Context, actor hosts.Use
 		return "", false, err
 	}
 	targetDir := path.Dir(original)
+	if mode == "windows" {
+		targetDir = windowsDir(original)
+	}
 	if strings.TrimSpace(requested) != "" {
 		if targetDir, err = e.checkPath(source.HostID, mode, requested); err != nil {
 			return "", false, err
 		}
 	}
 	entry := path.Join(targetDir, path.Base(original))
+	if mode == "windows" {
+		exists, err := e.windowsRestoreTarget(ctx, actor, source.HostID, targetDir, entry)
+		return targetDir, exists, err
+	}
 	// Check that the restoring identity (root over SSH, or the unprivileged
 	// Agent account) can create the tree and overwrite what already exists,
 	// so a restore is blocked up front instead of failing half-way.
@@ -482,6 +505,9 @@ func (e *RemoteFilesExecutor) Restore(ctx context.Context, actor hosts.User, sou
 	}
 	if _, err = inspectArchive(archivePath); err != nil {
 		return fmt.Errorf("%w: archive is not readable: %v", ErrInvalid, err)
+	}
+	if mode == "windows" {
+		return e.windowsRestore(ctx, actor, source.HostID, archivePath, targetDir)
 	}
 	if mode == "agent" {
 		staging := agentStagingDir + "/.restore-" + randomToken() + ".tar.gz"
@@ -525,6 +551,9 @@ func (e *RemoteFilesExecutor) VerifyRestore(ctx context.Context, actor hosts.Use
 	}
 	if targetDir, err = e.checkPath(source.HostID, mode, targetDir); err != nil {
 		return err
+	}
+	if mode == "windows" {
+		return e.windowsVerifyRestore(ctx, actor, source.HostID, archivePath, targetDir)
 	}
 	summary, err := inspectArchive(archivePath)
 	if err != nil {

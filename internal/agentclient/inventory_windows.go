@@ -175,9 +175,15 @@ func installedPrograms() []protocol.InventoryItem {
 
 // InventoryCapabilities lists the modules this Windows Agent serves.
 func InventoryCapabilities() []string {
-	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "ports", "network", "services", "software", "cron"}
-	if _, err := exec.LookPath("docker"); err == nil {
+	capabilities := []string{"inventory", "monitoring", "files", "terminal", "processes", "ports", "network", "services", "software", "cron", "website"}
+	if docker := locateDocker(); docker != "" {
 		capabilities = append(capabilities, "docker")
+		if composeAvailable(docker) {
+			capabilities = append(capabilities, "docker_compose")
+		}
+	}
+	if windowsDatabaseManageable() {
+		capabilities = append(capabilities, "database_management")
 	}
 	return capabilities
 }

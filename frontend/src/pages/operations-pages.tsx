@@ -1637,9 +1637,10 @@ export type ManagedSite = {
 
 /** Parses the website "list" operation: tab-separated "site" rows plus one
  * "nginx" row (installed|missing, systemd state). */
-export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string; foreign?: string } } {
+export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?: { installed: boolean; state: string; foreign?: string }; iis: boolean } {
   const sites: ManagedSite[] = [];
   let nginx: { installed: boolean; state: string; foreign?: string } | undefined;
+  let iis = false;
   for (const line of output.replace(/\r/g, "").split("\n")) {
     const fields = line.split("\t");
     if (fields[0] === "site" && fields.length >= 7) {
@@ -1648,26 +1649,30 @@ export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?
     } else if (fields[0] === "nginx" && fields.length >= 3) {
       // "foreign": an nginx another tool (e.g. BaoTa) runs and manages.
       nginx = fields[1] === "foreign" ? { installed: false, state: fields[2].trim(), foreign: (fields[3] || "").trim() || "nginx" } : { installed: fields[1] === "installed", state: fields[2].trim() };
+    } else if (fields[0] === "iis") {
+      iis = true; // Windows: IIS runs and usually holds port 80
     }
   }
   sites.sort((a, b) => a.domain.localeCompare(b.domain));
-  return { sites, nginx };
+  return { sites, nginx, iis };
 }
 
 const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
 type SiteDraft = { domain: string; mode: "static" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
 
-function draftFor(site?: ManagedSite): SiteDraft {
-  if (!site) return { domain: "", mode: "static", root: "/var/www/", rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80" };
-  return { domain: site.domain, mode: site.proxy ? "proxy" : "static", root: site.root || `/var/www/${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
+/** base is where new sites go: /var/www/ on Linux, C:/www/ on Windows. */
+function draftFor(site?: ManagedSite, base = "/var/www/"): SiteDraft {
+  if (!site) return { domain: "", mode: "static", root: base, rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80" };
+  return { domain: site.domain, mode: site.proxy ? "proxy" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
 }
 
-function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string) {
+function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string, windows = false) {
   if (!domainPattern.test(draft.domain.trim())) return tx("请输入有效域名，例如 example.com", "Enter a valid domain, e.g. example.com");
   const port = Number(draft.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return tx("端口需在 1-65535 之间", "Port must be 1-65535");
-  if (draft.mode === "static" && !/^\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为绝对路径，只能包含字母、数字和 . _ - /", "Root must be an absolute path of letters, digits and . _ - /");
+  if (windows && draft.mode === "static" && !/^[A-Za-z]:\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为盘符路径，例如 C:/www/example.com，只能包含字母、数字和 . _ - /", "Root must be a drive path such as C:/www/example.com, of letters, digits and . _ - /");
+  if (!windows && draft.mode === "static" && !/^\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为绝对路径，只能包含字母、数字和 . _ - /", "Root must be an absolute path of letters, digits and . _ - /");
   if (draft.mode === "proxy" && !/^https?:\/\/[A-Za-z0-9._\-:/?=&]+$/.test(draft.proxy.trim())) return tx("代理地址需以 http:// 或 https:// 开头", "Proxy target must start with http:// or https://");
   return "";
 }
@@ -1703,7 +1708,10 @@ export function ProductWebsitePage({
       initialAction="list"
     >
       {(state) => {
-        const listed = state.lastAction === "list" ? parseWebsiteList(state.output) : { sites: [] as ManagedSite[], nginx: undefined };
+        const listed = state.lastAction === "list" ? parseWebsiteList(state.output) : { sites: [] as ManagedSite[], nginx: undefined, iis: false };
+        // Windows hosts run sites on the Agent-managed nginx for Windows.
+        const windowsHost = /windows/i.test(String((state.capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
+        const rootBase = windowsHost ? "C:/www/" : "/var/www/";
         const needle = query.trim().toLowerCase();
         const sites = listed.sites.filter((site) => !needle || `${site.domain} ${site.root} ${site.proxy}`.toLowerCase().includes(needle));
         async function call(action: string, extra: JsonRecord) {
@@ -1717,14 +1725,14 @@ export function ProductWebsitePage({
         }
         async function save() {
           if (!editing) return;
-          const error = draftError(editing.draft, tx);
+          const error = draftError(editing.draft, tx, windowsHost);
           if (error) { toast(tx("请检查输入", "Check the form"), error); return; }
           setSaving(true);
           try {
             const draft = editing.draft;
             await call(editing.site ? "update" : "create", {
               domain: draft.domain.trim().toLowerCase(),
-              root: draft.mode === "static" ? draft.root.trim() : "/var/www/" + draft.domain.trim().toLowerCase(),
+              root: draft.mode === "static" ? draft.root.trim() : rootBase + draft.domain.trim().toLowerCase(),
               proxy: draft.mode === "proxy" ? draft.proxy.trim() : "",
               port: Number(draft.port),
               confirm: true,
@@ -1762,15 +1770,31 @@ export function ProductWebsitePage({
             setSaving(false);
           }
         }
+        async function installNginx() {
+          setSaving(true);
+          try {
+            const output = await call("install", { confirm: true });
+            toast(tx("Nginx 已安装并启动", "nginx installed and started"), output.trim());
+            void state.run("list");
+          } catch (error) {
+            toast(tx("安装失败", "Install failed"), errorMessage(error, t));
+          } finally {
+            setSaving(false);
+          }
+        }
         const certFor = (site: ManagedSite) => certs.find((cert) => cert.domain === site.domain);
         const nginxForeign = listed.nginx?.foreign;
         const nginxMissing = listed.nginx && !listed.nginx.installed;
         const nginxStopped = listed.nginx?.installed && listed.nginx.state !== "active";
         return (
           <>
-            <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />
+            {!windowsHost && <SiteCertsSync hostId={state.hostId} tick={certTick} listed={state.output} onCerts={setCerts} />}
             {nginxForeign ? <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机已有另一套 Nginx 在运行（{path}），通常由宝塔等其他面板管理。为避免端口冲突和改坏现有网站，本面板不会接管它，也请不要再安装第二个 Nginx；请继续在原管理工具中维护这些网站。", "Another nginx is already running on this host ({path}), usually managed by another panel such as BaoTa. To avoid port conflicts and breaking existing sites, this panel will not take it over; don't install a second nginx, and keep managing these sites in the original tool.", { path: nginxForeign })}</div>
-              : nginxMissing && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>}
+              : nginxMissing && (windowsHost
+                ? <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm"><span className="min-w-0 flex-1">{tx("Windows 主机的网站运行在面板托管的 Nginx for Windows 上（安装到 ProgramData\ServerPanel\nginx，开机由 Agent 自动拉起，并自动放行防火墙）。安装后即可创建静态网站和反向代理。", "Sites on Windows run on a panel-managed nginx for Windows (installed in ProgramData\ServerPanel\nginx, started by the Agent at boot, allowed through the firewall). Install it to create static sites and reverse proxies.")}</span><Button size="sm" onClick={() => void installNginx()} disabled={saving || !state.ready}>{saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}{tx("安装 Nginx", "Install nginx")}</Button></div>
+                : <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机还没有安装 Nginx。请先到「软件清单」安装 Nginx，再创建网站。", "Nginx is not installed on this host. Install it from Software first.")}</div>)}
+            {listed.iis && <div role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{tx("这台主机的 IIS（W3SVC）正在运行，通常占用 80/443 端口。请给面板网站使用其他端口，或在「服务管理」中停止 IIS 后再使用 80 端口。", "IIS (W3SVC) is running on this host and usually holds ports 80/443. Use other ports for panel sites, or stop IIS in Services before using port 80.")}</div>}
+            {windowsHost && !nginxMissing && <p className="text-xs text-muted-foreground">{tx("Windows 主机支持网站创建、编辑、启停、配置与日志；一键 HTTPS、站点设置、测速和防篡改目前仅支持 Linux 主机。", "On Windows, sites can be created, edited, enabled, disabled and inspected; one-click HTTPS, site settings, speed tuning and tamper protection are Linux-only for now.")}</p>}
             {nginxStopped && <div role="status" className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">{tx("Nginx 当前未运行，创建或更新网站时会自动启动。", "Nginx is not running; creating or updating a site starts it.")}</div>}
             <Card>
               <CardHeader>
@@ -1782,7 +1806,7 @@ export function ProductWebsitePage({
                   <div className="flex flex-wrap gap-2">
                     <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索域名或目录", "Search domain or path")} className="h-9 w-48 rounded-lg border bg-background px-3 text-sm" />
                     <Button variant="outline" size="sm" onClick={() => void state.run("list")} disabled={!state.ready || state.busy}><RefreshCw className={`h-4 w-4 ${state.busy ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
-                    <Button size="sm" onClick={() => setEditing({ draft: draftFor() })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>
+                    <Button size="sm" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready || Boolean(nginxMissing)}><Plus className="h-4 w-4" />{tx("创建网站", "New site")}</Button>
                   </div>
                 </div>
               </CardHeader>
@@ -1806,9 +1830,9 @@ export function ProductWebsitePage({
                           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</p>
                         </div>
                         <div className="flex flex-wrap justify-end gap-1">
-                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
-                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
-                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
+                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
+                          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
+                          {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
                           {state.hostId && !site.proxy && site.root ? <Button size="sm" variant="ghost" onClick={() => setBackupSite(site)}>{tx("备份", "Backup")}</Button> : null}
                           <Popover open={menuSite === site.file} onOpenChange={(open) => setMenuSite(open ? site.file : "")} trigger={<Button size="sm" variant="ghost" aria-label={tx("更多操作", "More actions")} onClick={() => setMenuSite(menuSite === site.file ? "" : site.file)}><MoreHorizontal className="h-4 w-4" /></Button>}>
                             {!site.proxy && state.hostId && <MenuItem icon={<FolderOpen />} onSelect={() => { setMenuSite(""); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); }}>{tx("打开网站目录", "Open site folder")}</MenuItem>}
@@ -1816,8 +1840,8 @@ export function ProductWebsitePage({
                             <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "access_logs"); }}>{tx("访问日志", "Access log")}</MenuItem>
                             <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "error_logs"); }}>{tx("错误日志", "Error log")}</MenuItem>
                             <MenuSeparator />
-                            {state.hostId && <MenuItem icon={<Gauge />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "speed" }); }}>{tx("测速与优化", "Speed and tuning")}</MenuItem>}
-                            {state.hostId && <MenuItem icon={<ShieldCheck />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "tamper" }); }}>{tx("防篡改", "Tamper protection")}</MenuItem>}
+                            {state.hostId && !windowsHost && <MenuItem icon={<Gauge />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "speed" }); }}>{tx("测速与优化", "Speed and tuning")}</MenuItem>}
+                            {state.hostId && !windowsHost && <MenuItem icon={<ShieldCheck />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "tamper" }); }}>{tx("防篡改", "Tamper protection")}</MenuItem>}
                             <MenuItem icon={<Radar />} onSelect={() => { setMenuSite(""); const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("添加拨测", "Add a probe")}</MenuItem>
                             <MenuSeparator />
                             <MenuItem icon={<Power />} onSelect={() => { setMenuSite(""); setPending({ site, action: site.enabled ? "disable" : "enable" }); }}>{site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site")}</MenuItem>
@@ -1830,7 +1854,7 @@ export function ProductWebsitePage({
                 ) : (
                   <div className="grid place-items-center gap-2 py-10 text-center text-sm text-muted-foreground">
                     <p>{listed.sites.length ? tx("没有匹配的网站", "No matching sites") : tx("还没有网站", "No sites yet")}</p>
-                    {!listed.sites.length && !nginxMissing && <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor() })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button>}
+                    {!listed.sites.length && !nginxMissing && <Button size="sm" variant="outline" onClick={() => setEditing({ draft: draftFor(undefined, rootBase) })} disabled={!state.ready}><Plus className="h-4 w-4" />{tx("创建第一个网站", "Create your first site")}</Button>}
                   </div>
                 )}
               </CardContent>
@@ -1845,12 +1869,12 @@ export function ProductWebsitePage({
                 {editing && (() => {
                   const draft = editing.draft;
                   const update = (patch: Partial<SiteDraft>) => setEditing({ ...editing, draft: { ...draft, ...patch } });
-                  const error = draftError(draft, tx);
+                  const error = draftError(draft, tx, windowsHost);
                   return (
                     <div className="space-y-3">
                       <label className="block space-y-1.5 text-sm">
                         <span className="text-muted-foreground">{tx("域名", "Domain")}</span>
-                        <input autoFocus={!editing.site} disabled={Boolean(editing.site)} value={draft.domain} onChange={(event) => { const domain = event.target.value.trim(); update({ domain, root: draft.rootTouched ? draft.root : `/var/www/${domain}` }); }} placeholder="example.com" className="h-10 w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-60" />
+                        <input autoFocus={!editing.site} disabled={Boolean(editing.site)} value={draft.domain} onChange={(event) => { const domain = event.target.value.trim(); update({ domain, root: draft.rootTouched ? draft.root : `${rootBase}${domain}` }); }} placeholder="example.com" className="h-10 w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-60" />
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         {(["static", "proxy"] as const).map((mode) => (

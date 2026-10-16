@@ -96,12 +96,21 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		operationError(frame, send, "operation request is invalid")
 		return
 	}
-	if runtime.GOOS == "windows" && strings.EqualFold(strings.TrimSpace(request.Area), "cron") {
+	if area := strings.ToLower(strings.TrimSpace(request.Area)); runtime.GOOS == "windows" && (area == "cron" || area == "website" || area == "database") {
 		if err := validateOperationRequest(request); err != nil {
 			operationError(frame, send, err.Error())
 			return
 		}
-		output, err := windowsCronOperation(request)
+		var output string
+		var err error
+		switch area {
+		case "cron":
+			output, err = windowsCronOperation(request)
+		case "website":
+			output, err = windowsWebsiteOperation(request)
+		default:
+			output, err = windowsDatabaseOperation(request)
+		}
 		response := protocol.OperationResponse{Success: err == nil, Area: request.Area, Action: request.Action, Output: output}
 		if err != nil {
 			response.Error = err.Error()

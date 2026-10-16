@@ -117,7 +117,7 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "create" || action == "update" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
-		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable"
+		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install"
 	}
 	if area == "firewall" {
 		return action == "open" || action == "close"
@@ -389,7 +389,7 @@ func validateWebsiteRequest(request protocol.OperationRequest) error {
 	if request.Port < 0 || request.Port > 65535 {
 		return ErrInvalidRequest
 	}
-	if action == "list" || action == "status" || action == "access_logs" || action == "error_logs" {
+	if action == "list" || action == "status" || action == "access_logs" || action == "error_logs" || action == "install" {
 		if request.Port != 0 {
 			return ErrInvalidRequest
 		}
@@ -405,7 +405,7 @@ func validateWebsiteRequest(request protocol.OperationRequest) error {
 		return nil
 	}
 	if action == "create" || action == "update" {
-		if !safeWebsiteRoot(request.Root) || (request.Proxy != "" && !safeProxyTarget(request.Proxy)) {
+		if !safeWebsiteRoot(request.Root) && !safeWindowsWebsiteRoot(request.Root) || (request.Proxy != "" && !safeProxyTarget(request.Proxy)) {
 			return ErrInvalidRequest
 		}
 		return nil
@@ -441,6 +441,24 @@ func safeWebsiteRoot(value string) bool {
 		return len(parts) >= 5 && parts[2] != "" && parts[3] == "www"
 	}
 	return strings.HasPrefix(value, "/var/www/") || strings.HasPrefix(value, "/opt/server-panel/www/")
+}
+
+// safeWindowsWebsiteRoot accepts a drive path such as C:/www/example.com
+// (forward slashes, as nginx for Windows reads them).
+func safeWindowsWebsiteRoot(value string) bool {
+	value = strings.TrimSpace(value)
+	if len(value) < 4 || len(value) > 512 || value[1] != ':' || value[2] != '/' || strings.Contains(value, "..") || strings.Contains(value, "//") || strings.HasSuffix(value, "/") {
+		return false
+	}
+	if letter := value[0] | 0x20; letter < 'a' || letter > 'z' {
+		return false
+	}
+	for _, char := range value[3:] {
+		if !(char == '/' || char == '.' || char == '-' || char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+			return false
+		}
+	}
+	return true
 }
 
 func safeProxyTarget(value string) bool {

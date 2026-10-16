@@ -530,7 +530,7 @@ export function BackupCenterPage({
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={sourceHostId} onChange={(event) => { setSourceHostId(event.target.value); setSourcePath(""); resetPlan(); }}><option value="">{tx("面板服务器本机", "The panel server")}</option>{hostOptions.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}</select></label>
                 <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("要备份的目录", "Directory to back up")}</span>
                   <span className="flex gap-2">
-                    <input className={`${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
+                    <input className={`${inputClass} font-mono`} value={sourcePath} placeholder="/var/www/site · Windows: C:/www/site" onChange={(event) => { setSourcePath(event.target.value); resetPlan(); }} />
                     {sourceHostId && <Button type="button" variant="outline" className="h-10 shrink-0" onClick={() => setPickerOpen(true)}><FolderOpen className="h-4 w-4" />{tx("浏览", "Browse")}</Button>}
                   </span>
                 </label>
@@ -713,7 +713,7 @@ function Restore({ tx, selected, remoteDirectory, target, setTarget, targetDatab
   const application = selected?.source.kind === "application";
   const conflicts = Array.isArray(plan?.conflicts) ? plan.conflicts.map(String) : [];
   const warnings = Array.isArray(plan?.warnings) ? plan.warnings.map(String) : [];
-  const parent = selected?.source.path ? selected.source.path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/" : "";
+  const parent = selected?.source.path ? selected.source.path.replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/[^/]*$/, "").replace(/^([A-Za-z]:)$/, "$1/") || "/" : "";
   return <Card><CardHeader><CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4 text-primary" />{tx("恢复", "Restore")}</CardTitle><CardDescription>{tx("默认恢复到原位置；也可以填写其他目录。", "Restores to the original location by default, or to another directory.")}</CardDescription></CardHeader><CardContent className="space-y-4">{selected ? <>
     <div className="rounded-lg border p-3 text-sm"><p className="font-medium">{selected.name}</p><p className="mt-1 break-all text-xs text-muted-foreground">{sourceLabel(selected.source.kind, tx)}{selected.source.path ? ` · ${selected.source.path}` : ""} · {selected.checksum}</p></div>
     {database ? <input className={inputClass} value={targetDatabase} onChange={(event) => setTargetDatabase(event.target.value)} placeholder={tx("目标数据库名，例如 app_restore", "Target database, e.g. app_restore")} />

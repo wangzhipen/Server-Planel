@@ -323,6 +323,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: allowedRoots})
 	// Windows scheduled tasks (the panel's crontab format) run in the Agent.
 	agentclient.StartWindowsCron(ctx)
+	agentclient.StartWindowsNginx(ctx)
 	if runtime.GOOS == "windows" {
 		ensureWindowsSystemPath()
 	}

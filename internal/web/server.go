@@ -588,6 +588,14 @@ func NewServer(services Services) *Server {
 			result, err := shell.Run(ctx, actor, hostID, command, timeout)
 			return result.Output, result.ExitCode, err
 		}
+		// Windows Agents have no POSIX shell: archives use tar.exe through
+		// PowerShell.
+		if services.Operations != nil {
+			files.PowerShell = func(ctx context.Context, actor hosts.User, hostID, script string, timeout time.Duration) (string, int, error) {
+				result, err := services.Operations.PowerShell(ctx, actor, hostID, script, timeout)
+				return result.Output, result.ExitCode, err
+			}
+		}
 		services.BackupCenter.FilesExecutor = files
 	}
 	if services.BackupCenter.ApplicationExecutor == nil {
