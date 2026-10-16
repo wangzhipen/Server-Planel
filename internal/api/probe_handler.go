@@ -41,6 +41,50 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.POST(generated.GinPath("probe.statusPageCreate"), handler.SaveStatusPage)
 	group.PUT(generated.GinPath("probe.statusPageUpdate"), handler.SaveStatusPage)
 	group.DELETE(generated.GinPath("probe.statusPageDelete"), handler.DeleteStatusPage)
+	group.GET("/probe/map", handler.Map)
+	group.PUT("/probe/map/locations/:nodeId", handler.SetLocation)
+}
+
+// Map serves the global map: nodes, check targets and the latest results.
+func (h *ProbeHandler) Map(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	view, err := h.service.Map(c.Request.Context(), c.Query("locate"))
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "map": view})
+}
+
+// SetLocation pins a node on the map ({lat, lon, place}) or clears the pin
+// ({"clear": true}).
+func (h *ProbeHandler) SetLocation(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Lat   float64 `json:"lat"`
+		Lon   float64 `json:"lon"`
+		Place string  `json:"place"`
+		Clear bool    `json:"clear"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	var point *probe.GeoPoint
+	if !input.Clear {
+		point = &probe.GeoPoint{Lat: input.Lat, Lon: input.Lon, Place: input.Place}
+	}
+	if err := h.service.SetNodeLocation(c.Request.Context(), c.Param("nodeId"), point); err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	h.record(c, principal, "probe.map.location", c.Param("nodeId"))
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *ProbeHandler) ready(c *gin.Context) (server.Principal, bool) {

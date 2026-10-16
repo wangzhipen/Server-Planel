@@ -28,6 +28,11 @@ type Alert struct {
 type Service struct {
 	Store  *Store
 	Runner Runner
+	// SpecRunner probes from hosts that have no POSIX shell (Windows): it
+	// returns the node's output and true when it handled the host.
+	SpecRunner func(ctx context.Context, hostID string, spec Spec, timeout time.Duration) (string, bool, error)
+	// NodeAddress returns a managed host's configured address (map page).
+	NodeAddress NodeAddressFunc
 	// Hosts lists the managed hosts usable as probe nodes.
 	Hosts func(context.Context) []Node
 	// Notify sends an alert and returns how many channels it went to.

@@ -151,7 +151,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const hostCounts = record(dashboard.hosts);
   const risks = useMemo(() => operations.data?.risks || [], [operations.data]);
   const hostItems = (record(record(overview.data).overview).hosts as { items?: HostItem[] } | undefined)?.items || [];
-  const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1));
+  // The panel registers its own server (loopback address, "面板主机 (...)").
+  const isPanelHost = (host: HostItem) => host.address === "127.0.0.1" && (host.name || "").startsWith("面板主机");
+  const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1) || Number(isPanelHost(b)) - Number(isPanelHost(a)));
   const onlineHosts = hostItems.filter((item) => item.status === "online");
   const selectedTrendHost = trendHost || onlineHosts[0]?.hostId || "";
   const trend = useV8Query(
@@ -226,7 +228,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
                   <span className="status-dot" data-status={isOnline ? "online" : host.status === "offline" || host.status === "stale" ? "offline" : "unknown"} />
                   <button type="button" onClick={() => onNavigate(hostPath(host, "overview"))} className="min-w-0 flex-1 text-left">
                     <p className="truncate text-[15px] font-semibold hover:text-primary">{host.name || host.address}</p>
-                    <p className="num truncate text-xs text-muted-foreground">{host.address}</p>
+                    <p className="num truncate text-xs text-muted-foreground">{isPanelHost(host) ? localize("面板所在服务器 · 自动纳管", "The panel's own server · managed automatically") : host.address}</p>
                   </button>
                   <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs", isOnline ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive")}>{isOnline ? localize("在线", "Online") : host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</span>
                 </div>

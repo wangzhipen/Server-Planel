@@ -30,6 +30,14 @@ if [ -x "$A" ] && OUT=$("$A" probe-run ` + shellQuote(base64.StdEncoding.EncodeT
 	return native + legacyScript(spec)
 }
 
+// WindowsProbeScript runs the spec with the Windows Agent's own probe-run
+// and prints its JSON the way the shell script does.
+func WindowsProbeScript(spec Spec) string {
+	encoded, _ := json.Marshal(spec)
+	return "$a = Join-Path $env:ProgramFiles 'ServerPanel\\Agent\\server-panel-agent.exe'; $o = (& $a probe-run '" + base64.StdEncoding.EncodeToString(encoded) + "' 2>$null) -join ''; " +
+		"if ($o.StartsWith('{')) { '__AGENTJSON__ ' + $o } else { '__SKIP__ the Agent could not run the probe' }"
+}
+
 func legacyScript(spec Spec) string {
 	t := strconv.Itoa(spec.Timeout)
 	target := shellQuote(spec.Target)
@@ -334,7 +342,15 @@ func (s *Service) runHost(ctx context.Context, node Node, spec Spec) Result {
 	if spec.Kind == KindPollution {
 		timeout = 30 * time.Second
 	}
-	output, _, err := s.Runner(ctx, node.ID, hostScript(spec), timeout)
+	var output string
+	var err error
+	handled := false
+	if s.SpecRunner != nil {
+		output, handled, err = s.SpecRunner(ctx, node.ID, spec, timeout)
+	}
+	if !handled {
+		output, _, err = s.Runner(ctx, node.ID, hostScript(spec), timeout)
+	}
 	if err != nil {
 		result.Error, result.Skipped = "无法在该节点执行："+clip(err.Error(), 160), true
 		return result

@@ -13,6 +13,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
+import { ProbeMap } from "./probe-map";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
@@ -308,7 +309,7 @@ function newDraft(spec?: ProbeSpec, nodeIds?: string[], site?: string): Draft {
   return { name: site || "", spec: spec || { kind: "http", target: "" }, nodes: nodeIds?.length ? nodeIds : ["panel"], interval: 60, rules: { failCount: 2, quorum: "majority", certDays: 14 }, enabled: true, site };
 }
 
-type View = "checks" | "test" | "domain" | "incidents" | "alerts" | "status";
+type View = "checks" | "map" | "test" | "domain" | "incidents" | "alerts" | "status";
 
 export function ProbePage() {
   const { t, tx } = useI18n();
@@ -382,7 +383,7 @@ export function ProbePage() {
   };
   const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, endAt: check.endAt || "", maintenance: check.maintenance || [], ...patch });
   const names = Object.fromEntries(list.map((check) => [check.id, check.name]));
-  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
+  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["map", tx("全局地图", "Map")], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
   const standingLabel: Record<string, string> = { down: tx("故障", "Down"), schedule: tx("调度异常", "Not running"), slow: tx("变慢", "Slow"), pending: tx("等待首次检测", "Pending"), up: tx("正常", "Up"), maintenance: tx("维护中", "Maintenance"), paused: tx("已停用", "Paused") };
   return (
     <div className="space-y-5">
@@ -404,6 +405,8 @@ export function ProbePage() {
           {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("h-8 rounded-md px-4 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
         </div>
       </div>
+
+      {view === "map" && <ProbeMap nodes={nodeList} tick={tick} onRefresh={() => setTick((value) => value + 1)} />}
 
       {view === "test" && <QuickTest nodes={nodeList} onSave={(spec, nodeIds) => setDraft(newDraft(spec, nodeIds))} />}
 

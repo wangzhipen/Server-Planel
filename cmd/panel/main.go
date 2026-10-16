@@ -648,6 +648,23 @@ func main() {
 			result, err := hostExecutor.Run(ctx, probeUser, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		}
+		// Windows hosts have no POSIX shell: they probe with the Agent's own
+		// probe-run through PowerShell.
+		probeService.SpecRunner = func(ctx context.Context, hostID string, spec probe.Spec, timeout time.Duration) (string, bool, error) {
+			host, err := hostResolver.AuthorizeHost(probeUser, hostID)
+			if err != nil || !strings.Contains(strings.ToLower(host.OS), "windows") {
+				return "", false, nil
+			}
+			result, err := operationService.PowerShell(ctx, probeUser, hostID, probe.WindowsProbeScript(spec), timeout+15*time.Second)
+			return result.Output, true, err
+		}
+		probeService.NodeAddress = func(_ context.Context, hostID string) string {
+			host, err := hostResolver.AuthorizeHost(probeUser, hostID)
+			if err != nil {
+				return ""
+			}
+			return host.Address
+		}
 		probeService.Hosts = func(context.Context) []probe.Node {
 			list, err := hostResolver.AccessibleHosts(probeUser)
 			if err != nil {
@@ -655,7 +672,7 @@ func main() {
 			}
 			nodes := make([]probe.Node, 0, len(list))
 			for _, host := range list {
-				if host.Enabled && !strings.Contains(strings.ToLower(host.OS), "windows") {
+				if host.Enabled {
 					nodes = append(nodes, probe.Node{ID: host.ID, Name: host.Name, Kind: "host", Online: true, Group: host.Environment})
 				}
 			}

@@ -315,6 +315,8 @@ type IPInfo struct {
 	AS       string `json:"as,omitempty"`
 	Reserved bool   `json:"reserved,omitempty"`
 	Cloud    bool   `json:"cloud,omitempty"` // a borrowed range used inside cloud networks
+	Lat      float64 `json:"lat,omitempty"`
+	Lon      float64 `json:"lon,omitempty"`
 }
 
 // Location is a one-line place for the IP.
@@ -347,7 +349,7 @@ var geo = struct {
 	sync.Mutex
 	cache map[string]geoEntry
 	URL   string
-}{cache: map[string]geoEntry{}, URL: "http://ip-api.com/batch?lang=zh-CN&fields=status,country,regionName,city,isp,org,as,query"}
+}{cache: map[string]geoEntry{}, URL: "http://ip-api.com/batch?lang=zh-CN&fields=status,country,regionName,city,lat,lon,isp,org,as,query"}
 
 type geoEntry struct {
 	info IPInfo
@@ -421,6 +423,7 @@ func LookupIPs(ctx context.Context, addresses []string) map[string]IPInfo {
 		}
 		var rows []struct {
 			Status, Country, RegionName, City, ISP, Org, AS, Query string
+			Lat, Lon                                              float64
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&rows)
 		response.Body.Close()
@@ -430,7 +433,7 @@ func LookupIPs(ctx context.Context, addresses []string) map[string]IPInfo {
 				continue
 			}
 			country, region, city := cleanPlace(row.Country, row.RegionName, row.City)
-			info := IPInfo{IP: row.Query, Country: country, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS}
+			info := IPInfo{IP: row.Query, Country: country, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS, Lat: row.Lat, Lon: row.Lon}
 			geo.cache[row.Query] = geoEntry{info: info, at: time.Now()}
 			found[row.Query] = info
 		}

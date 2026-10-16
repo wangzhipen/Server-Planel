@@ -1327,7 +1327,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			len(parts) == 2 && parts[0] == "checks" && parts[1] != "" && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete),
 			len(parts) == 3 && parts[0] == "checks" && parts[1] != "" && parts[2] == "run" && method == http.MethodPost,
 			rest == "status-pages" && (method == http.MethodGet || method == http.MethodPost),
-			len(parts) == 2 && parts[0] == "status-pages" && parts[1] != "" && (method == http.MethodPut || method == http.MethodDelete):
+			len(parts) == 2 && parts[0] == "status-pages" && parts[1] != "" && (method == http.MethodPut || method == http.MethodDelete),
+			rest == "map" && method == http.MethodGet,
+			len(parts) == 3 && parts[0] == "map" && parts[1] == "locations" && parts[2] != "" && method == http.MethodPut:
 			return "admin", true
 		}
 	}
@@ -2738,6 +2740,8 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
 		return
 	}
+	// The probe map places hosts behind NAT where their heartbeats come from.
+	probe.ObserveNodeAddress(payload.HostID, s.services.ProxyPolicy.ClientAddress(request))
 	if s.services.HostConnections != nil {
 		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
 	}
