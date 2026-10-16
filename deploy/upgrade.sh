@@ -388,6 +388,7 @@ install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # Operator tools ship with the release so admin bootstrap/recovery and the
 # dedicated V8 Agent refresh never need files from a build machine.
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
+if [ -f ./deploy/agent/enroll-local-agent.sh ]; then install -m 755 ./deploy/agent/enroll-local-agent.sh "$STAGE_DIR/deploy/agent/enroll-local-agent.sh"; fi
 # The Windows Agent and its installer are served to Windows hosts by the panel.
 if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$STAGE_DIR/server-panel-agent.exe"; fi
 if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
@@ -705,6 +706,15 @@ EOF
   else
     systemctl reload prometheus.service 2>/dev/null || systemctl restart prometheus.service 2>/dev/null || echo "warning: reload Prometheus manually to start collecting history" >&2
   fi
+fi
+
+# The panel registers its own server as a host; this path unit installs that
+# host's Agent when the panel asks (see internal/panelhost).
+if [ -f ./deploy/systemd/server-panel-local-agent.path ] && [ -f ./deploy/systemd/server-panel-local-agent.service ]; then
+  install -m 644 ./deploy/systemd/server-panel-local-agent.path /etc/systemd/system/server-panel-local-agent.path
+  install -m 644 ./deploy/systemd/server-panel-local-agent.service /etc/systemd/system/server-panel-local-agent.service
+  systemctl daemon-reload
+  systemctl enable --now server-panel-local-agent.path >/dev/null 2>&1 || echo "warning: could not enable server-panel-local-agent.path" >&2
 fi
 
 echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="

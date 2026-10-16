@@ -1,0 +1,7 @@
+[Unit]
+Description=Server Panel: install the panel host Agent
+After=network-online.target server-panel.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/server-panel/current/deploy/agent/enroll-local-agent.sh

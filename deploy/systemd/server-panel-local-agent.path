@@ -1,0 +1,9 @@
+[Unit]
+Description=Server Panel: install the Agent for the panel's own server when requested
+
+[Path]
+PathExists=/var/lib/server-panel/local-agent/enroll.env
+Unit=server-panel-local-agent.service
+
+[Install]
+WantedBy=multi-user.target

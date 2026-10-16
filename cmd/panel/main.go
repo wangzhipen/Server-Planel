@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -44,6 +45,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/panelhost"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
@@ -822,6 +824,13 @@ func main() {
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)
+	// The panel's own server is always a managed, monitored host (see
+	// internal/panelhost); only on Linux, where the local Agent installer runs.
+	if runtime.GOOS == "linux" && os.Getenv("PANEL_LOCAL_AGENT") != "off" {
+		if _, port, err := net.SplitHostPort(address); err == nil {
+			panelhost.Start(schedulerContext, hostManager, agents, dataDir, "http://127.0.0.1:"+port)
+		}
+	}
 	defer monitorService.StopSampler()
 	defer connectionPool.Close()
 	// Durable tasks survive an HTTP disconnect but must stop with the owning
