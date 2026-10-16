@@ -817,8 +817,13 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		values := make([]protocol.FileEntry, 0, 200)
+		visited := 0
 		_ = filepath.Walk(path, func(candidate string, info os.FileInfo, walkErr error) error {
-			if walkErr != nil || len(values) >= 200 {
+			visited++
+			if len(values) >= 200 || visited > 50000 {
+				return filepath.SkipAll
+			}
+			if walkErr != nil {
 				return nil
 			}
 			if info != nil && strings.Contains(strings.ToLower(info.Name()), strings.ToLower(query)) {

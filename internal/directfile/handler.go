@@ -344,18 +344,24 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if query == "" || len(query) > 128 {
 			return errors.New("search query is invalid")
 		}
-		items, err := s.client.ReadDir(value)
-		if err != nil {
-			return err
-		}
-		entries := make([]protocol.FileEntry, 0, len(items))
-		for _, item := range items {
-			if !strings.Contains(strings.ToLower(item.Name()), strings.ToLower(query)) {
+		// Recursive like the Agent's search, bounded in matches and in the
+		// entries visited so a huge tree cannot hold the session.
+		needle := strings.ToLower(query)
+		entries := make([]protocol.FileEntry, 0, 32)
+		walker := s.client.Walk(value)
+		for visited := 0; walker.Step() && len(entries) < 200 && visited < 20000; visited++ {
+			if walker.Err() != nil {
+				if walker.Stat() != nil && walker.Stat().IsDir() {
+					walker.SkipDir()
+				}
 				continue
 			}
-			entries = append(entries, entry(path.Join(value, item.Name()), item))
-			if len(entries) >= 200 {
-				break
+			info := walker.Stat()
+			if walker.Path() == value || info == nil {
+				continue
+			}
+			if strings.Contains(strings.ToLower(info.Name()), needle) {
+				entries = append(entries, entry(walker.Path(), info))
 			}
 		}
 		return write(map[string]any{"type": "data", "payload": entries})

@@ -12,6 +12,9 @@ import {
 } from "react";
 import {
   Archive,
+  ClipboardPaste,
+  Copy,
+  CornerLeftUp,
   Download,
   File,
   Folder,
@@ -21,6 +24,8 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Scissors,
+  Search,
   Trash2,
   Upload,
   X,
@@ -262,6 +267,11 @@ export function FileManagerPage({
   const [overwriteNames, setOverwriteNames] = useState<string[]>([]);
   const [leaveAction, setLeaveAction] = useState<(() => void) | null>(null);
   const [deleteResults, setDeleteResults] = useState<{ item: Entry; success: boolean; error?: string }[]>([]);
+  const [resultVerb, setResultVerb] = useState<"delete" | "copy" | "move">("delete");
+  const [clipboard, setClipboard] = useState<{ mode: "copy" | "cut"; items: Entry[]; from: string } | null>(null);
+  const [search, setSearch] = useState<{ query: string; results: Entry[]; base: string } | null>(null);
+  const [searchDraft, setSearchDraft] = useState("");
+  const [pathDraft, setPathDraft] = useState<string | null>(null);
   const [downloadProgress, setDownloadProgress] = useState<{ bytes: number; total?: number; stage: string; name: string; native?: boolean } | null>(null);
   const [roots, setRoots] = useState<string[]>([]);
   const [path, setPath] = useState("");
@@ -469,7 +479,7 @@ export function FileManagerPage({
       const frame = await requestFile({ action: "list", path: nextPath });
       if (generation !== socketGenerationRef.current || version !== listGeneration.current) return;
       if (!Array.isArray(frame.payload)) throw new Error(t("core.serverResponse"));
-      setPath(nextPath); setEntries(frame.payload as Entry[]); if (clearError) setError("");
+      setPath(nextPath); setEntries(frame.payload as Entry[]); setSearch(null); setPathDraft(null); if (clearError) setError("");
     } catch (value) { if (generation === socketGenerationRef.current) recordError(value); }
     finally { if (generation === socketGenerationRef.current && version === listGeneration.current) setListing(false); }
   }
@@ -620,7 +630,7 @@ export function FileManagerPage({
     }
   }
   function removeSelected() {
-    const values = entries.filter(
+    const values = (search ? search.results : entries).filter(
       (entry) => entry.path && selected.includes(entry.path),
     );
     if (values.length) setPendingDelete(values);
@@ -672,7 +682,7 @@ export function FileManagerPage({
         await request({ action: entry.directory ? "rmdir" : "delete", path: entry.path });
       });
       if (operationRef.current !== operation) return;
-      setDeleteResults(results); setPendingDelete(null); setSelected([]);
+      setResultVerb("delete"); setDeleteResults(results); setPendingDelete(null); setSelected([]);
       void loadPath(path, false);
       const failed = results.filter((item) => !item.success).length;
       if (failed) setError(localize("删除完成：{ok} 项成功，{failed} 项失败，请查看逐项结果", "Delete finished: {ok} succeeded, {failed} failed; see the per-item results", { ok: results.length - failed, failed }));
@@ -952,6 +962,69 @@ export function FileManagerPage({
     socketGenerationRef.current++; socketRef.current?.close(); socketRef.current = null; setSocket(null);
     downloadRef.current = null; setDownloadProgress((v) => v ? { ...v, stage: localize("已取消；重新下载会从头开始", "Cancelled; a new download starts from the beginning") } : v);
   }
+  async function runSearch() {
+    const query = searchDraft.trim();
+    if (!query) { setSearch(null); return; }
+    if (!path || operationRef.current) return;
+    const operation = beginOperation(); if (!operation) return;
+    setError("");
+    try {
+      const frame = await requestFile({ action: "search", path, target: query }, 60_000, operation);
+      if (!Array.isArray(frame.payload)) throw new Error(t("core.serverResponse"));
+      setSearch({ query, results: frame.payload as Entry[], base: path });
+      setSelected([]);
+    } catch (value) { recordError(value); }
+    finally { finishOperation(operation); }
+  }
+  function pickClipboard(mode: "copy" | "cut") {
+    const items = visibleEntries.filter((entry) => entry.path && selected.includes(entry.path));
+    if (!items.length) return;
+    setClipboard({ mode, items, from: path });
+    toast(mode === "copy" ? localize("已复制 {n} 项，到目标目录点「粘贴」", "Copied {n} items; open the target folder and paste", { n: items.length }) : localize("已剪切 {n} 项，到目标目录点「粘贴」", "Cut {n} items; open the target folder and paste", { n: items.length }));
+  }
+  async function paste() {
+    if (!clipboard || !path) return;
+    const operation = beginOperation(); if (!operation) return;
+    const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
+    const directory = path.replace(/[\\/]$/, "");
+    const names = new Set(entries.map((entry) => entry.name));
+    setError("");
+    try {
+      const results = await runFileBatch(clipboard.items, async (entry) => {
+        if (!entry.path || !entry.name) throw new Error(localize("文件路径缺失", "File path missing"));
+        const target = `${directory}/${entry.name}`;
+        if (target === entry.path) throw new Error(localize("已在当前目录", "Already in this folder"));
+        if (names.has(entry.name)) throw new Error(localize("目标目录已有同名项，未覆盖", "An item with this name exists; nothing was overwritten"));
+        if (clipboard.mode === "copy") {
+          if (entry.directory) throw new Error(localize("目录暂不支持复制，可打包后复制", "Folders cannot be copied yet"));
+          await request({ action: "copy", path: entry.path, target }, 300_000);
+        } else {
+          if (entry.directory && fileCapabilities.directoryMove === false) throw new Error(localize("当前连接不支持移动目录", "This connection cannot move folders"));
+          await request({ action: "move", path: entry.path, target });
+        }
+      });
+      if (operationRef.current !== operation) return;
+      setResultVerb(clipboard.mode === "copy" ? "copy" : "move");
+      setDeleteResults(results);
+      const failed = results.filter((item) => !item.success).length;
+      if (clipboard.mode === "cut" && !failed) setClipboard(null);
+      void loadPath(path, false);
+      if (failed) setError(localize("粘贴完成：{ok} 项成功，{failed} 项失败，请查看逐项结果", "Paste finished: {ok} succeeded, {failed} failed; see the per-item results", { ok: results.length - failed, failed }));
+      else toast(clipboard.mode === "copy" ? localize("已复制到当前目录", "Copied here") : localize("已移动到当前目录", "Moved here"));
+    } catch (value) {
+      recordError(value);
+    } finally {
+      finishOperation(operation);
+    }
+  }
+  function goToPath(value: string) {
+    const next = value.trim();
+    if (!next) return;
+    if (!/^(\/|[A-Za-z]:[\\/])/.test(next)) { setError(localize("请输入完整路径，例如 /var/www", "Enter a full path, e.g. /var/www")); return; }
+    void loadPath(next.length > 1 ? next.replace(/[\\/]+$/, "") : next);
+  }
+  const visibleEntries = search ? search.results : entries;
+  const allSelected = visibleEntries.length > 0 && visibleEntries.every((entry) => entry.path && selected.includes(entry.path));
   const parent =
     path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "") ||
     roots[0] ||
@@ -1160,6 +1233,20 @@ export function FileManagerPage({
           </div>
         </CardHeader>
         <CardContent>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <form className="flex min-w-0 flex-1 basis-72 items-center gap-1" onSubmit={(event) => { event.preventDefault(); goToPath(pathDraft ?? path); }}>
+              <input aria-label={localize("当前路径", "Current path")} value={pathDraft ?? path} onChange={(event) => setPathDraft(event.target.value)} onBlur={() => { if (pathDraft === path) setPathDraft(null); }} disabled={!socket} placeholder="/var/www" spellCheck={false} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" />
+              <Button type="submit" size="sm" variant="outline" disabled={!socket || listing || pathDraft === null || pathDraft === path}>{localize("前往", "Go")}</Button>
+              <Button type="button" size="sm" variant="ghost" aria-label={localize("刷新", "Refresh")} onClick={() => path && void loadPath(path)} disabled={!socket || !path || listing}><RefreshCw className={`h-4 w-4 ${listing ? "animate-spin" : ""}`} /></Button>
+            </form>
+            <form className="flex items-center gap-1" onSubmit={(event) => { event.preventDefault(); void runSearch(); }}>
+              <input aria-label={localize("搜索文件名", "Search file names")} value={searchDraft} onChange={(event) => { setSearchDraft(event.target.value); if (!event.target.value) setSearch(null); }} disabled={!socket || !path} placeholder={localize("搜索文件名", "Search names")} className="h-9 w-40 rounded-lg border bg-background px-3 text-sm" />
+              <Button type="submit" size="sm" variant="outline" disabled={!socket || !path || busy || !searchDraft.trim()}><Search className="h-4 w-4" />{localize("搜索", "Search")}</Button>
+            </form>
+          </div>
+          {roots.length > 1 && <div className="mb-3 flex flex-wrap gap-1 text-xs">{roots.map((root) => <button key={root} type="button" disabled={!socket || listing} onClick={() => void loadPath(root)} className={`rounded-md border px-2 py-1 font-mono ${path === root ? "border-primary bg-primary/10" : "text-muted-foreground hover:bg-muted"}`}>{root}</button>)}</div>}
+          {search && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm"><span>{localize("在 {base} 中搜索「{q}」：找到 {n} 项{more}", "Search for \"{q}\" in {base}: {n} found{more}", { base: search.base, q: search.query, n: search.results.length, more: search.results.length >= 200 ? localize("（只显示前 200 项）", " (first 200 shown)") : "" })}</span><Button size="sm" variant="ghost" onClick={() => { setSearch(null); setSearchDraft(""); setSelected([]); }}><X className="h-4 w-4" />{localize("退出搜索", "Close search")}</Button></div>}
+          {clipboard && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm"><span>{clipboard.mode === "copy" ? localize("已复制 {n} 项（来自 {from}）", "{n} items copied (from {from})", { n: clipboard.items.length, from: clipboard.from }) : localize("已剪切 {n} 项（来自 {from}）", "{n} items cut (from {from})", { n: clipboard.items.length, from: clipboard.from })}</span><span className="flex gap-1"><Button size="sm" onClick={() => void paste()} disabled={!socket || busy || listing || Boolean(search) || path === clipboard.from}><ClipboardPaste className="h-4 w-4" />{localize("粘贴到当前目录", "Paste here")}</Button><Button size="sm" variant="ghost" onClick={() => setClipboard(null)}>{localize("清空", "Clear")}</Button></span></div>}
           <div className="mb-4 flex flex-wrap gap-2">
             <Button
               size="sm"
@@ -1167,6 +1254,7 @@ export function FileManagerPage({
               onClick={() => loadPath(parent)}
               disabled={!socket || !path || parent === path || busy || listing} disabledReason={fileUnavailable || (parent === path ? localize("已在允许访问的根目录", "Already at an allowed root") : undefined)}
             >
+              <CornerLeftUp className="h-4 w-4" />
               {t("core.up")}
             </Button>
             <Button
@@ -1207,6 +1295,8 @@ export function FileManagerPage({
               <Pencil className="h-4 w-4" />
               {t("core.rename")}
             </Button>
+            <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
+            <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" />{localize("剪切", "Cut")}</Button>
             <Button
               size="sm"
               variant="destructive"
@@ -1221,11 +1311,11 @@ export function FileManagerPage({
             <div className="flex justify-center py-12">
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
-          ) : entries.length ? (
+          ) : visibleEntries.length ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10">{t("core.selection")}</TableHead>
+                  <TableHead className="w-10"><input type="checkbox" aria-label={localize("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleEntries.map((entry) => entry.path || entry.name || "").filter(Boolean))} /></TableHead>
                   <TableHead>{t("core.name")}</TableHead>
                   <TableHead>{t("core.type")}</TableHead>
                   <TableHead>{t("core.size")}</TableHead>
@@ -1237,7 +1327,7 @@ export function FileManagerPage({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entries.map((entry) => {
+                {visibleEntries.map((entry) => {
                   const key = entry.path || entry.name || "";
                   const checked = selected.includes(key);
                   const kind = classify(entry);
@@ -1274,6 +1364,7 @@ export function FileManagerPage({
                           />
                           {entry.name}
                         </button>
+                        {search && <p className="mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground">{entry.path}</p>}
                       </TableCell>
                       <TableCell>{kind.label}</TableCell>
                       <TableCell>
@@ -1325,7 +1416,7 @@ export function FileManagerPage({
             </Table>
           ) : (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              {path ? t("core.emptyDirectory") : t("core.connect")}
+              {search ? localize("没有找到名称包含「{q}」的文件", "No names contain \"{q}\"", { q: search.query }) : path ? t("core.emptyDirectory") : t("core.connect")}
             </p>
           )}
         </CardContent>
@@ -1333,7 +1424,7 @@ export function FileManagerPage({
       <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB，超过 8 MiB 交由浏览器下载管理。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB; files over 8 MiB go through the browser's download manager.")}</p>
       {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{localize("正在执行并等待真实响应…", "Running and waiting for the actual response…")}</p>}
       {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : localize("（总大小未知）", " (total size unknown)")}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>{localize("取消下载", "Cancel download")}</Button>}</section>}
-      {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label={localize("逐项删除结果", "Per-item delete results")}>{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? localize("已删除", "Deleted") : localize("失败 · {error}", "Failed · {error}", { error: String(result.error) })}</p>)}</section>}
+      {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label={localize("逐项操作结果", "Per-item results")}><div className="mb-1 flex items-center justify-between text-xs text-muted-foreground"><span>{localize("逐项结果", "Per-item results")}</span><button type="button" className="hover:text-foreground" onClick={() => setDeleteResults([])}>{localize("关闭", "Close")}</button></div>{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? (resultVerb === "copy" ? localize("已复制", "Copied") : resultVerb === "move" ? localize("已移动", "Moved") : localize("已删除", "Deleted")) : localize("失败 · {error}", "Failed · {error}", { error: String(result.error) })}</p>)}</section>}
       <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? localize("新建目录", "New folder") : localize("新建文件", "New file")}</DialogTitle><DialogDescription>{localize("在当前目录创建，名称不能包含路径分隔符。", "Created in the current directory; the name cannot contain path separators.")}</DialogDescription></DialogHeader><input aria-label={localize("新建名称", "New name")} autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} loadingLabel={localize("正在创建", "Creating")} onClick={() => void createEntry()}>{localize("创建", "Create")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(overwriteAction)} onOpenChange={(open) => { if (!open) setOverwriteAction(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("确认覆盖已有文件", "Overwrite existing files?")}</DialogTitle><DialogDescription>{localize("以下文件内容将被替换，不能用此操作覆盖目录。", "These files will be replaced. Directories cannot be overwritten this way.")}</DialogDescription></DialogHeader><DialogBody>{overwriteNames.map((name) => <p className="break-all" key={name}>{name}</p>)}{conflictContent !== null && editor && <details><summary>{localize("比较远端内容与当前草稿", "Compare the remote content with your draft")}</summary><p>{localize("远端内容", "Remote content")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{conflictContent}</pre><p>{localize("当前草稿", "Your draft")}</p><pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all">{editor.content}</pre><p>{localize("版本检查仅协调本执行器内的操作，不能阻止外部程序并发写入。确认覆盖时仍会校验刚读取的版本。", "Version checks only coordinate operations through this executor and cannot stop other programs writing at the same time. Overwriting still checks the version just read.")}</p></details>}</DialogBody><DialogFooter><Button variant="outline" onClick={() => { setOverwriteAction(null); setConflictContent(null); }}>{localize("保留原文件", "Keep the original")}</Button><Button variant="destructive" onClick={() => { const action = overwriteAction; setOverwriteAction(null); action?.(); }}>{localize("确认覆盖", "Overwrite")}</Button></DialogFooter></DialogContent></Dialog>
       <Dialog open={Boolean(permissionEntry)} onOpenChange={(open) => { if (!busy && !open) setPermissionEntry(null); }}><DialogContent><DialogHeader><DialogTitle>{localize("修改所选对象权限", "Change permissions")}</DialogTitle><DialogDescription>{localize("仅此文件或目录，不递归。不修改所有者及 setuid、setgid、sticky 位；使用当前连接账号权限。", "Only this file or directory, not recursive. Owner and setuid/setgid/sticky bits are unchanged; runs as the connected account.")}</DialogDescription></DialogHeader><DialogBody><p className="break-all">{permissionEntry?.path}</p><p>{localize("当前权限：", "Current mode: ")}{permissionEntry?.mode || localize("未知", "unknown")}</p><label htmlFor="file-permission-mode">{localize("普通权限（000–777）", "Mode (000–777)")}</label><input className="w-full rounded-md border bg-background px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" id="file-permission-mode" value={permissionMode} onChange={event => setPermissionMode(event.target.value)} maxLength={3} inputMode="numeric" aria-invalid={Boolean(permissionError)} />{permissionError && <p role="alert" className="text-destructive">{permissionError}</p>}</DialogBody><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPermissionEntry(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} disabled={busy || fileCapabilities.chmod !== true} onClick={() => void changePermissions()}>{localize("修改并核验", "Change and verify")}</Button></DialogFooter></DialogContent></Dialog>
