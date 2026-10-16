@@ -151,8 +151,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const hostCounts = record(dashboard.hosts);
   const risks = useMemo(() => operations.data?.risks || [], [operations.data]);
   const hostItems = (record(record(overview.data).overview).hosts as { items?: HostItem[] } | undefined)?.items || [];
-  // The panel registers its own server (loopback address, "面板主机 (...)").
-  const isPanelHost = (host: HostItem) => host.address === "127.0.0.1" && (host.name || "").startsWith("面板主机"); // the panel's own host name prefix
+  // The panel registers its own server as a host at the loopback address.
+  const isPanelHost = (host: HostItem) => host.address === "127.0.0.1";
   const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1) || Number(isPanelHost(b)) - Number(isPanelHost(a)));
   const onlineHosts = hostItems.filter((item) => item.status === "online");
   const selectedTrendHost = trendHost || onlineHosts[0]?.hostId || "";
