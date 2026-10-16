@@ -150,6 +150,10 @@ func (c *clipSync) handleExtended(payload []byte) ([]byte, error) {
 	}
 	flags := binary.BigEndian.Uint32(payload)
 	switch {
+	case flags&clipCaps != 0:
+		// The client's capabilities (its supported actions, including
+		// provide, plus a size per format); nothing to apply.
+		return nil, nil
 	case flags&clipProvide != 0:
 		if flags&clipText == 0 {
 			return nil, nil

@@ -101,6 +101,18 @@ func TestExtendedClipboardBothWays(t *testing.T) {
 		t.Fatalf("caps flags %x", flags)
 	}
 
+	// noVNC answers with its own capabilities: caps plus every action it
+	// supports (provide included) and a 4-byte size per format, no zlib. A
+	// corrupt provide follows; neither may end the session.
+	capsPayload := binary.BigEndian.AppendUint32(nil, clipCaps|clipRequest|clipPeek|clipNotify|clipProvide|clipText)
+	capsPayload = binary.BigEndian.AppendUint32(capsPayload, 10*1024*1024)
+	bad := binary.BigEndian.AppendUint32(nil, clipProvide|clipText)
+	bad = append(bad, 1, 2, 3, 4, 5)
+	for _, payload := range [][]byte{capsPayload, bad} {
+		head := binary.BigEndian.AppendUint32([]byte{6, 0, 0, 0}, uint32(-int32(len(payload))))
+		client.Write(append(head, payload...))
+	}
+
 	client.Write(clientProvide("你好，剪贴板 ✓"))
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

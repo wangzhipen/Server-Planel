@@ -368,11 +368,10 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 				clip.setFromClient(string(runes))
 				continue
 			}
+			// The message has been read in full, so a clipboard payload the
+			// server cannot use is skipped; it must never end the session.
 			reply, err := clip.handleExtended(payload)
-			if err != nil {
-				return err
-			}
-			if reply != nil {
+			if err == nil && reply != nil {
 				outbox <- reply
 			}
 		default:
