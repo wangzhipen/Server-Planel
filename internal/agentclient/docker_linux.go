@@ -111,6 +111,9 @@ func agentComposePathValid(request protocol.DockerRequest) bool {
 	if err != nil {
 		return false
 	}
+	if dockerservice.GeneralComposePath(filepath.Clean(resolved)) {
+		return true
+	}
 	roots := agentComposeRoots()
 	if len(roots) == 0 {
 		roots = dockerservice.DefaultComposeRoots

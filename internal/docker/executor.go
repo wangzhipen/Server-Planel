@@ -387,6 +387,21 @@ func (e *SSHDockerExecutor) CreateContainer(ctx context.Context, request protoco
 	if request.CommandProfile == ManagedCommandProfile {
 		return protocol.DockerResponse{}, ErrBrokerUnavailable
 	}
+	if request.CommandProfile == CustomCommandProfile {
+		image := shellQuote(strings.TrimSpace(request.ImageRef))
+		if _, err := e.run(ctx, "docker image inspect --format '{{.Id}}' "+image); err != nil {
+			return protocol.DockerResponse{}, fmt.Errorf("image %s is not on this host yet; pull it first", strings.TrimSpace(request.ImageRef))
+		}
+		parts := []string{"docker"}
+		for _, arg := range CustomRunArgs(request) {
+			parts = append(parts, shellQuote(arg))
+		}
+		output, err := e.run(ctx, strings.Join(parts, " "))
+		if err != nil {
+			return protocol.DockerResponse{}, err
+		}
+		return protocol.DockerResponse{Success: true, Output: output}, nil
+	}
 	// Every element is either a server-owned constant, a bounded integer, or a
 	// validated identifier/image reference. There is no caller-provided shell
 	// fragment, mount, device, capability, network, or environment option.
@@ -589,7 +604,7 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	verb := map[string]string{
 		"compose_validate": "config",
 		"compose_services": "config --services",
-		"compose_ps":       "ps",
+		"compose_ps":       "ps --all --format json",
 		"compose_pull":     "pull",
 		"compose_up":       "up -d",
 		"compose_down":     "down",
@@ -602,6 +617,24 @@ func (e *SSHDockerExecutor) ComposeAction(ctx context.Context, action, composeFi
 	}
 	composeFileArg := shellQuote(resolved)
 	output, err := e.run(ctx, "if command -v docker-compose >/dev/null 2>&1; then docker-compose -f "+composeFileArg+" "+verb+"; else docker compose -f "+composeFileArg+" "+verb+"; fi")
+	if err != nil {
+		return protocol.DockerResponse{}, err
+	}
+	return protocol.DockerResponse{Success: true, Output: output}, nil
+}
+
+// ComposeList returns `docker compose ls` JSON for the host.
+func (e *SSHDockerExecutor) ComposeList(ctx context.Context) (protocol.DockerResponse, error) {
+	if e == nil {
+		return protocol.DockerResponse{}, ErrSSHUnavailable
+	}
+	request := protocol.DockerRequest{Action: "compose_ls"}
+	if response, handled, brokerErr := e.brokerRequest(ctx, request); handled {
+		return response, brokerErr
+	} else if brokerErr != nil {
+		return protocol.DockerResponse{}, brokerErr
+	}
+	output, err := e.run(ctx, "docker compose ls --all --format json")
 	if err != nil {
 		return protocol.DockerResponse{}, err
 	}
@@ -942,6 +975,15 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		return executor.RemoveNetwork(ctx, id)
 	case "logs":
 		return executor.ContainerLogs(ctx, request.ContainerID, request.Tail)
+	case "compose_ls":
+		switch e := executor.(type) {
+		case *AgentDockerExecutor:
+			return e.request(ctx, request)
+		case *SSHDockerExecutor:
+			return e.ComposeList(ctx)
+		default:
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
 	case "compose_install":
 		return executor.InstallCompose(ctx)
 	case "compose_uninstall":

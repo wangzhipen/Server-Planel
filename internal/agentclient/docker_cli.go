@@ -127,6 +127,9 @@ func dockerArgs(request protocol.DockerRequest) []string {
 	id := strings.TrimSpace(request.ContainerID)
 	switch action {
 	case "create":
+		if request.CommandProfile == dockerservice.CustomCommandProfile {
+			return dockerservice.CustomRunArgs(request)
+		}
 		cpu := strconv.FormatFloat(float64(request.CPUMilli)/1000, 'f', 3, 64)
 		memory := strconv.Itoa(request.MemoryMiB) + "m"
 		return []string{"create", "--name", request.ContainerName, "--cpus", cpu, "--memory", memory, "--pids-limit", "128", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=16m", "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--user", "65534:65534", "--entrypoint", "/bin/sh", request.ImageRef, "-c", "trap 'exit 0' TERM INT; while :; do sleep 3600; done"}
@@ -170,8 +173,10 @@ func dockerArgs(request protocol.DockerRequest) []string {
 		return []string{action, id}
 	case "remove":
 		return []string{"rm", id}
+	case "compose_ls":
+		return []string{"ls", "--all", "--format", "json"}
 	case "compose_ps":
-		return []string{"-f", request.ComposeFile, "ps"}
+		return []string{"-f", request.ComposeFile, "ps", "--all", "--format", "json"}
 	case "compose_up":
 		return []string{"-f", request.ComposeFile, "up", "-d"}
 	case "compose_down":
@@ -232,7 +237,7 @@ func composeCommand(ctx context.Context) (string, error) {
 
 func isComposeAction(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "compose_validate", "compose_ps", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "compose_ls", "compose_validate", "compose_ps", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false

@@ -205,6 +205,12 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 	if request.ContainerName != "" && !safeIdentifier(request.ContainerName) {
 		return ErrInvalid
 	}
+	if action == "create" && request.CommandProfile == CustomCommandProfile {
+		if request.ContainerID != "" || request.ComposeFile != "" {
+			return ErrInvalid
+		}
+		return ValidateCustomCreate(request)
+	}
 	imageValid := safeImageReference(request.ImageRef)
 	if action == "create" && request.CommandProfile == ManagedCommandProfile || action == "image_pull" {
 		imageValid = safeManagedImageReference(request.ImageRef)
@@ -257,6 +263,8 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 		if !request.Confirm {
 			return errors.New("docker compose removal confirmation is required")
 		}
+		return nil
+	case "compose_ls":
 		return nil
 	case "compose_validate", "compose_ps", "compose_services":
 		if request.ComposeFile == "" || !composePathAllowed(request.ComposeFile, composeRoots) {
@@ -410,7 +418,7 @@ func composePathAllowed(value string, roots []string) bool {
 			return true
 		}
 	}
-	return false
+	return GeneralComposePath(clean)
 }
 
 func requireContainer(request protocol.DockerRequest) error {

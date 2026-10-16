@@ -98,7 +98,7 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 		if snapshotErr != nil {
 			return protocol.DockerResponse{}, ErrAgentUnavailable
 		}
-		if !snapshotHasContainer(snapshot, request.ContainerID) {
+		if !snapshotHasContainer(snapshot, request.ContainerID) || mutatesPanelInfrastructure(request.Action, snapshotContainers(snapshot), request.ContainerID) {
 			return protocol.DockerResponse{}, ErrDenied
 		}
 	}
@@ -117,7 +117,7 @@ func (c *Controller) execute(ctx context.Context, user hosts.User, hostID, expec
 		if listErr != nil {
 			return protocol.DockerResponse{}, listErr
 		}
-		if !responseHasContainer(containers, request.ContainerID) {
+		if !responseHasContainer(containers, request.ContainerID) || mutatesPanelInfrastructure(request.Action, containers.Containers, request.ContainerID) {
 			// Do not disclose whether an arbitrary identifier exists on a host.
 			return protocol.DockerResponse{}, ErrDenied
 		}
@@ -318,6 +318,30 @@ func requiresContainer(action string) bool {
 	default:
 		return false
 	}
+}
+
+// mutatesPanelInfrastructure refuses lifecycle changes to the containers the
+// panel itself runs on (its database), whichever transport is used.
+func mutatesPanelInfrastructure(action string, containers []protocol.DockerContainer, containerID string) bool {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "start", "stop", "restart", "remove":
+	default:
+		return false
+	}
+	for _, item := range containers {
+		if item.ContainerID == containerID {
+			return PanelInfrastructureContainer(item.Name, item.Managed)
+		}
+	}
+	return false
+}
+
+func snapshotContainers(snapshot Snapshot) []protocol.DockerContainer {
+	items := make([]protocol.DockerContainer, 0, len(snapshot.Containers))
+	for _, item := range snapshot.Containers {
+		items = append(items, protocol.DockerContainer{ContainerID: item.ContainerID, Name: item.Name, Managed: item.Managed})
+	}
+	return items
 }
 
 func requiresImage(action string) bool {

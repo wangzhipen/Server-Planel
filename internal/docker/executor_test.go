@@ -17,7 +17,7 @@ func TestDockerExecutorUsesClosedStructuredActions(t *testing.T) {
 	if _, err := executor.StartContainer(context.Background(), protocol.DockerRequest{Action: "start", ContainerID: "web", Confirm: false}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unconfirmed SSH container action error = %v, want %v", err, ErrInvalid)
 	}
-	if _, err := executor.ComposeAction(context.Background(), "compose_up", "/srv/other/compose.yml"); !errors.Is(err, ErrInvalid) {
+	if _, err := executor.ComposeAction(context.Background(), "compose_up", "/etc/other/compose.yml"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("uncontrolled SSH compose path error = %v, want %v", err, ErrInvalid)
 	}
 	if _, err := executor.Status(context.Background()); !errors.Is(err, ErrSSHUnavailable) {

@@ -4,6 +4,7 @@ package taskcenter
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -132,6 +133,17 @@ func EncodeDockerSource(hostID string, request protocol.DockerRequest) string {
 }
 
 func EncodeDockerSourceWithMode(hostID, accessMode string, request protocol.DockerRequest) string {
+	// Container environment values often hold passwords. Only the names are
+	// kept; the NUL marker makes a retry fail validation instead of starting
+	// a container with placeholder values.
+	if len(request.Env) > 0 {
+		redacted := make([]string, 0, len(request.Env))
+		for _, item := range request.Env {
+			key, _, _ := strings.Cut(item, "=")
+			redacted = append(redacted, key+"=\x00redacted")
+		}
+		request.Env = redacted
+	}
 	payload, _ := json.Marshal(DockerSource{HostID: hostID, AccessMode: accessMode, Request: request})
 	return string(payload)
 }

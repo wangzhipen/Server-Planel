@@ -35,8 +35,15 @@ func TestValidateRequestRejectsShellAndUnsafeTargets(t *testing.T) {
 	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_ps", ComposeFile: "/opt/server-panel/compose/stack.yml"}); err != nil {
 		t.Fatalf("default compose root rejected: %v", err)
 	}
-	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_up", ComposeFile: "/srv/other/compose.yml", Confirm: true}); err == nil {
-		t.Fatal("compose path outside the default roots was accepted")
+	// Existing projects elsewhere are managed in place, but only standard
+	// compose file names outside system directories.
+	if err := ValidateRequest(protocol.DockerRequest{Action: "compose_up", ComposeFile: "/srv/other/compose.yml", Confirm: true}); err != nil {
+		t.Fatalf("existing compose project rejected: %v", err)
+	}
+	for _, path := range []string{"/srv/other/stack.yml", "/etc/app/compose.yml", "/compose.yml", "/root/app/docker-compose.yml", "/srv/../etc/compose.yml"} {
+		if err := ValidateRequest(protocol.DockerRequest{Action: "compose_up", ComposeFile: path, Confirm: true}); err == nil {
+			t.Fatalf("compose path %s was accepted", path)
+		}
 	}
 	if err := ValidateRequestWithRoots(protocol.DockerRequest{Action: "compose_down", ComposeFile: "/srv/panel/compose.yml", Confirm: true}, []string{"/srv/panel"}); err != nil {
 		t.Fatalf("configured compose root rejected: %v", err)

@@ -52,6 +52,11 @@ func ValidateRequest(request protocol.DockerRequest) error {
 	case "status", "containers", "images", "volumes", "networks", "network_inspect", "logs", "inspect":
 		return nil
 	case "create":
+		if request.CommandProfile == dockerpolicy.CustomCommandProfile {
+			// Fully checked by ValidateRequestWithRoots above; the host side of
+			// every bind mount is checked again after resolving symlinks.
+			return nil
+		}
 		if request.CommandProfile == dockerpolicy.ManagedCommandProfile {
 			return dockerpolicy.ValidateManagedCreate(request)
 		}
@@ -83,13 +88,15 @@ func ValidateRequest(request protocol.DockerRequest) error {
 			return ErrDenied
 		}
 		return nil
+	case "compose_ls":
+		return nil
 	case "compose_validate", "compose_services", "compose_ps":
-		if !safeAcceptanceComposePath(request.ComposeFile) {
+		if !safeAcceptanceComposePath(request.ComposeFile) && !dockerpolicy.GeneralComposePath(request.ComposeFile) {
 			return ErrDenied
 		}
 		return nil
 	case "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
-		if !request.Confirm || !safeAcceptanceComposePath(request.ComposeFile) {
+		if !request.Confirm || !safeAcceptanceComposePath(request.ComposeFile) && !dockerpolicy.GeneralComposePath(request.ComposeFile) {
 			return ErrDenied
 		}
 		return nil

@@ -81,6 +81,9 @@ schema:
       command: string[]?
       ports: string[]?
       dataTarget: string?
+      env: string[]?
+      binds: string[]?
+      restartPolicy: string?
       imageId: string
       volumeName: string
       networkId: string

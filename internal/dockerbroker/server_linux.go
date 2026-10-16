@@ -201,8 +201,21 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	if action == "create" && request.CommandProfile == dockerpolicy.ManagedCommandProfile {
 		return h.executeManagedCreate(ctx, request)
 	}
+	if action == "create" && request.CommandProfile == dockerpolicy.CustomCommandProfile {
+		return h.executeCustomCreate(ctx, request)
+	}
 	if action == "status" {
 		return h.status(ctx)
+	}
+	if action == "compose_ls" {
+		output, err := h.runner.Run(ctx, dockerpolicy.ComposeListArgs...)
+		if err != nil {
+			return protocol.DockerResponse{Error: safeDockerOperationFailure(action, output, err)}
+		}
+		return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+	}
+	if strings.HasPrefix(action, "compose_") && !safeAcceptanceComposePath(request.ComposeFile) {
+		return h.executeGeneralCompose(ctx, request)
 	}
 	if strings.HasPrefix(action, "compose_") {
 		return h.executeCompose(ctx, request)
@@ -216,9 +229,9 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		return h.setRegistryMirrors(ctx, request.Mirrors, request.Restart)
 	}
 	if IsMutation(action) && action != "create" {
-		containerID, err := h.requireManagedContainer(ctx, strings.TrimSpace(request.ContainerID))
+		containerID, err := h.requireOperableContainer(ctx, strings.TrimSpace(request.ContainerID))
 		if err != nil {
-			return protocol.DockerResponse{Error: "container is not Panel-managed or is unavailable"}
+			return protocol.DockerResponse{Error: "the panel's own containers cannot be changed here, or the container is unavailable"}
 		}
 		// Resolve names to an immutable full ID in the same authorization
 		// check. A concurrent remove/recreate of the supplied name must not
@@ -297,6 +310,30 @@ func (h *handler) executeCompose(ctx context.Context, request protocol.DockerReq
 		return protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"}
 	}
 	output, err := runner.RunInput(ctx, content, args...)
+	if err != nil {
+		return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, output, err)}
+	}
+	return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+}
+
+// executeGeneralCompose runs Compose for a project that already exists on
+// the server, in its own directory, after resolving symlinks and checking the
+// real file is still a standard compose file outside system directories.
+func (h *handler) executeGeneralCompose(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	resolved, err := filepath.EvalSymlinks(request.ComposeFile)
+	if err != nil {
+		return protocol.DockerResponse{Error: "compose file not found: " + request.ComposeFile}
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.Mode().IsRegular() || !dockerpolicy.GeneralComposePath(filepath.Clean(resolved)) {
+		return protocol.DockerResponse{Error: "compose file is not allowed: " + request.ComposeFile}
+	}
+	verb := dockerpolicy.ComposeVerb(request.Action)
+	if len(verb) == 0 {
+		return protocol.DockerResponse{Error: "Docker operation is not allowed by the restricted broker"}
+	}
+	args := append([]string{"compose", "--project-directory", filepath.Dir(resolved), "--file", resolved}, verb...)
+	output, err := h.runner.Run(ctx, args...)
 	if err != nil {
 		return protocol.DockerResponse{Error: safeDockerOperationFailure(request.Action, output, err)}
 	}
@@ -500,6 +537,65 @@ func (h *handler) status(ctx context.Context) protocol.DockerResponse {
 		status.ComposeVersion = strings.TrimSpace(compose)
 	}
 	return protocol.DockerResponse{Success: true, Status: status}
+}
+
+// requireOperableContainer resolves a reference to a full container ID for a
+// lifecycle action. Any container may be started, stopped, restarted or
+// removed except the panel's own infrastructure (server-panel-* containers
+// it did not create through this broker).
+func (h *handler) requireOperableContainer(ctx context.Context, reference string) (string, error) {
+	if !safeManagedRef(reference) {
+		return "", ErrDenied
+	}
+	output, err := h.runner.Run(ctx, "inspect", "--format", "{{.Id}}|{{.Name}}|{{json .Config.Labels}}", reference)
+	if err != nil {
+		return "", err
+	}
+	parts := strings.SplitN(strings.TrimSpace(output), "|", 3)
+	if len(parts) != 3 || !containerIDPattern.MatchString(parts[0]) {
+		return "", ErrDenied
+	}
+	var labels map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(parts[2])), &labels); err != nil {
+		return "", err
+	}
+	managed := labels[ManagedLabel] == ManagedValue && labels[OwnerLabel] == OwnerValue
+	if dockerpolicy.PanelInfrastructureContainer(parts[1], managed) {
+		return "", ErrDenied
+	}
+	return parts[0], nil
+}
+
+// executeCustomCreate runs a validated custom container. The image must
+// already be on the host (pull it first) so a slow registry cannot time the
+// request out half-way.
+func (h *handler) executeCustomCreate(ctx context.Context, request protocol.DockerRequest) protocol.DockerResponse {
+	for _, bind := range request.Binds {
+		source := strings.SplitN(bind, ":", 2)[0]
+		if !strings.HasPrefix(source, "/") {
+			continue
+		}
+		resolved := source
+		if real, err := filepath.EvalSymlinks(source); err == nil {
+			resolved = real
+		} else if !os.IsNotExist(err) {
+			return protocol.DockerResponse{Error: "host path " + source + " cannot be checked"}
+		}
+		if resolved == "/" || dockerpolicy.ProtectedHostPath(filepath.Clean(resolved)) {
+			return protocol.DockerResponse{Error: "host path " + source + " is a system directory and cannot be mounted"}
+		}
+	}
+	image := strings.TrimSpace(request.ImageRef)
+	if _, err := h.runner.Run(ctx, "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+		return protocol.DockerResponse{Error: "image " + image + " is not on this host yet; pull it first"}
+	}
+	output, err := h.runner.Run(ctx, dockerpolicy.CustomRunArgs(request)...)
+	if err != nil {
+		failure := safeDockerOperationFailure("create", output, err)
+		fmt.Fprintf(os.Stderr, "Docker broker custom create failed: %s\n", failure)
+		return protocol.DockerResponse{Error: failure}
+	}
+	return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
 }
 
 func (h *handler) requireManagedContainer(ctx context.Context, reference string) (string, error) {

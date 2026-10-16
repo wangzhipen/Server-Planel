@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	pathpkg "path"
 	"strings"
 	"time"
 
@@ -337,8 +336,8 @@ func isComposeStateMutation(action string) bool {
 // when every returned container belongs to the requested project and matches
 // the requested lifecycle state.
 func VerifyComposeMutation(request protocol.DockerRequest, output string) error {
-	project := pathpkg.Base(pathpkg.Dir(strings.TrimSpace(request.ComposeFile)))
-	if project == "." || project == "/" || project == "" {
+	project := core.ComposeProjectName(request.ComposeFile)
+	if project == "" {
 		return errors.New("Compose project identity is invalid")
 	}
 	entries, err := parseComposePS(output)

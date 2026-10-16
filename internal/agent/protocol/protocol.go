@@ -232,8 +232,8 @@ type InventoryCommand struct {
 type DockerRequest struct {
 	Action      string `json:"action"`
 	ContainerID string `json:"containerId,omitempty"`
-	// Create uses a closed managed profile, not a general Docker option bag.
-	// Host paths, devices, privilege and namespaces cannot cross this protocol.
+	// Create uses a closed profile (acceptance, managed or custom), never a
+	// general Docker option bag.
 	ContainerName  string            `json:"containerName,omitempty"`
 	ImageRef       string            `json:"imageRef,omitempty"`
 	CommandProfile string            `json:"commandProfile,omitempty"`
@@ -242,6 +242,12 @@ type DockerRequest struct {
 	Command        []string          `json:"command,omitempty"`
 	Ports          []string          `json:"ports,omitempty"`
 	DataTarget     string            `json:"dataTarget,omitempty"`
+	// Env, Binds and RestartPolicy belong to the "custom" create profile
+	// (docker.ValidateCustomCreate): system directories, the Docker socket,
+	// privilege, devices and host namespaces still cannot cross.
+	Env           []string `json:"env,omitempty"`
+	Binds         []string `json:"binds,omitempty"`
+	RestartPolicy string   `json:"restartPolicy,omitempty"`
 	ImageID        string            `json:"imageId,omitempty"`
 	VolumeName     string            `json:"volumeName,omitempty"`
 	NetworkID      string            `json:"networkId,omitempty"`
