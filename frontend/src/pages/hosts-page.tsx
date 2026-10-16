@@ -53,7 +53,8 @@ import { useToast } from "@/components/ui/toast";
 import { appPath } from "@/app/routes";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
-import { AgentUpgradePanel, AgentVersionDetail } from "@/pages/agent-upgrade";
+import { AgentUpgradePanel, AgentVersionDetail, friendlyVersion } from "@/pages/agent-upgrade";
+import { formatTimestamp } from "@/lib/formatters";
 
 function requireSuccess<T extends { success: boolean }>(
   response: T,
@@ -978,12 +979,12 @@ function SystemOverview({
         ) : (
           <Detail
             label={t("common.agent")}
-            value={capabilities?.agent.version || "—"}
+            value={friendlyVersion(capabilities?.agent.version)}
           />
         )}
         <Detail
           label={t("hosts.lastHeartbeat")}
-          value={capabilities?.agent.lastHeartbeat || "—"}
+          value={formatTimestamp(capabilities?.agent.lastHeartbeat)}
         />
       </div>
     </div>

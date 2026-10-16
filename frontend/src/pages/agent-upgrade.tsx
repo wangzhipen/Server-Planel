@@ -66,6 +66,13 @@ function useStartUpgrade(onStarted: (taskId: string) => void) {
   return { busy, start };
 }
 
+/** "v1.1.0-a4ce80a-r134+90a68811f3" → "1.1.0 · r134"; anything else as is. */
+export function friendlyVersion(version?: string) {
+  const text = String(version || "").trim();
+  const match = /^v?(\d+\.\d+\.\d+)-[0-9a-f]+-(r\d+)/.exec(text);
+  return match ? `${match[1]} · ${match[2]}` : text || "—";
+}
+
 /** Fleet view on the hosts page: Agent versions against the panel version. */
 export function AgentUpgradePanel() {
   const { tx } = useI18n();
@@ -80,13 +87,13 @@ export function AgentUpgradePanel() {
   const chosen = useMemo(() => upgradable.filter((row) => selected.includes(row.hostId)), [upgradable, selected]);
   if (!release || !agentRows.length) return null;
   if (!upgradable.length && !taskId) {
-    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: release.version })}</p>;
+    return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: friendlyVersion(release.version) })}</p>;
   }
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
-        <CardDescription>{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: release.version, n: upgradable.length })}</CardDescription>
+        <CardDescription>{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}
@@ -95,7 +102,7 @@ export function AgentUpgradePanel() {
             <label key={row.hostId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
               <input type="checkbox" disabled={!row.upgradable || Boolean(row.job)} checked={selected.includes(row.hostId)} onChange={(event) => setSelected((value) => event.target.checked ? [...value, row.hostId] : value.filter((id) => id !== row.hostId))} />
               <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
-              <span className="font-mono text-xs text-muted-foreground">{row.version || "—"}</span>
+              <span className="font-mono text-xs text-muted-foreground" title={row.version}>{friendlyVersion(row.version)}</span>
               <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{row.reason}</span>}</span>
             </label>
           ))}
@@ -123,8 +130,8 @@ export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: strin
     <div className="rounded-lg border p-3 sm:col-span-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t("common.agent")}</span>
-        <span className="font-mono text-sm">{row?.version || version || "—"}</span>
-        {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: release?.version || "" })}</Button>}
+        <span className="font-mono text-sm" title={row?.version || version}>{friendlyVersion(row?.version || version)}</span>
+        {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: friendlyVersion(release?.version) })}</Button>}
         {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{row.reason}</span>}
       </div>
       {taskId ? <div className="mt-3"><TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /></div> : null}
