@@ -42,8 +42,10 @@ func currentSessionID() uint32 {
 	return session
 }
 
-// builtinDesktopAvailable reports whether the Agent can stream a signed-in
-// user's screen right now, either directly or through a session helper.
+// builtinDesktopAvailable reports whether the Agent can stream the console
+// screen right now, either directly or through a session helper. Running as
+// SYSTEM the helper also shows the sign-in screen, so no one needs to be
+// signed in.
 func builtinDesktopAvailable() (bool, string) {
 	if builtinDesktopDisabled() {
 		return false, "disabled by SERVER_PANEL_BUILTIN_DESKTOP"
@@ -56,7 +58,10 @@ func builtinDesktopAvailable() (bool, string) {
 	}
 	session := windows.WTSGetActiveConsoleSessionId()
 	if session == noConsoleSession {
-		return false, "no user is signed in at the console"
+		return false, "no console session is attached"
+	}
+	if runningAsSystem() {
+		return true, ""
 	}
 	var token windows.Token
 	if err := windows.WTSQueryUserToken(session, &token); err != nil {
@@ -66,12 +71,42 @@ func builtinDesktopAvailable() (bool, string) {
 	return true, ""
 }
 
+func runningAsSystem() bool {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && user.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+}
+
+// helperToken returns a primary token for the helper in the console session:
+// a copy of the Agent's own SYSTEM token moved into that session (it can open
+// the sign-in and UAC desktops), else the signed-in user's token.
+func helperToken(session uint32) (windows.Token, error) {
+	if runningAsSystem() {
+		var own windows.Token
+		if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY|windows.TOKEN_ASSIGN_PRIMARY|windows.TOKEN_ADJUST_SESSIONID|windows.TOKEN_ADJUST_DEFAULT, &own); err == nil {
+			var token windows.Token
+			err = windows.DuplicateTokenEx(own, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &token)
+			own.Close()
+			if err == nil {
+				if err = windows.SetTokenInformation(token, windows.TokenSessionId, (*byte)(unsafe.Pointer(&session)), uint32(unsafe.Sizeof(session))); err == nil {
+					return token, nil
+				}
+				token.Close()
+			}
+		}
+	}
+	var token windows.Token
+	if err := windows.WTSQueryUserToken(session, &token); err != nil {
+		return 0, fmt.Errorf("query console user token: %w", err)
+	}
+	return token, nil
+}
+
 func dialBuiltinDesktop(ctx context.Context) (net.Conn, error) {
 	if builtinDesktopDisabled() {
 		return nil, errors.New("built-in desktop is disabled")
 	}
 	if currentSessionID() != 0 {
-		screen, err := rfbserver.NewScreen()
+		screen, err := rfbserver.NewFollowingScreen()
 		if err != nil {
 			return nil, err
 		}
@@ -89,11 +124,11 @@ func dialBuiltinDesktop(ctx context.Context) (net.Conn, error) {
 func spawnDesktopHelper(ctx context.Context) (net.Conn, error) {
 	session := windows.WTSGetActiveConsoleSessionId()
 	if session == noConsoleSession {
-		return nil, errors.New("no user is signed in at the console")
+		return nil, errors.New("no console session is attached")
 	}
-	var token windows.Token
-	if err := windows.WTSQueryUserToken(session, &token); err != nil {
-		return nil, fmt.Errorf("query console user token: %w", err)
+	token, err := helperToken(session)
+	if err != nil {
+		return nil, err
 	}
 	defer token.Close()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -164,11 +199,26 @@ func RunDesktopHelper(args []string) error {
 		_ = conn.Close()
 		return err
 	}
-	screen, err := rfbserver.NewScreen()
+	screen, err := rfbserver.NewFollowingScreen()
 	if err != nil {
 		_ = conn.Close()
 		return err
 	}
+	// When another session takes the console (fast user switching, a user
+	// signing in on a new session) this helper sees a stale screen; ending
+	// the stream lets the viewer reconnect to the new console session.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		own := currentSessionID()
+		for ctx.Err() == nil {
+			time.Sleep(2 * time.Second)
+			if active := windows.WTSGetActiveConsoleSessionId(); active != noConsoleSession && active != own {
+				cancel()
+				return
+			}
+		}
+	}()
 	name, _ := os.Hostname()
-	return rfbserver.Serve(context.Background(), conn, screen, name)
+	return rfbserver.Serve(ctx, conn, screen, name)
 }

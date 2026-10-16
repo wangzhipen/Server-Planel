@@ -114,6 +114,8 @@ type gdiScreen struct {
 	width   int
 	height  int
 	buttons uint8
+	ctrl    [2]bool
+	alt     [2]bool
 }
 
 // NewScreen captures the primary display of the interactive desktop that the
@@ -251,6 +253,20 @@ func (s *gdiScreen) Pointer(x, y int, buttons uint8) {
 }
 
 func (s *gdiScreen) Key(keysym uint32, down bool) {
+	switch keysym {
+	case 0xFFE3, 0xFFE4:
+		s.ctrl[keysym-0xFFE3] = down
+	case 0xFFE9, 0xFFEA:
+		s.alt[keysym-0xFFE9] = down
+	case 0xFFFF, 0xFF9F:
+		// Ctrl+Alt+Del cannot be injected as keys; ask Winlogon instead.
+		if (s.ctrl[0] || s.ctrl[1]) && (s.alt[0] || s.alt[1]) {
+			if down {
+				sendSecureAttention()
+			}
+			return
+		}
+	}
 	if vk, extended, ok := virtualKey(keysym); ok {
 		sendVK(vk, extended, down)
 		return

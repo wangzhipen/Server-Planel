@@ -66,3 +66,27 @@ func TestClipboardRoundTrip(t *testing.T) {
 		t.Fatalf("clipboard got %q seq %d→%d ok=%v", got, seq, next, ok)
 	}
 }
+
+// TestFollowingScreen captures through the desktop-following thread twice
+// and closes it; calls after Close must not block.
+func TestFollowingScreen(t *testing.T) {
+	screen, err := NewFollowingScreen()
+	if err != nil {
+		t.Skip(err)
+	}
+	for i := 0; i < 2; i++ {
+		frame, err := screen.Capture()
+		if err != nil {
+			t.Skip(err)
+		}
+		if frame.Width <= 0 || len(frame.Pix) != frame.Width*frame.Height*4 {
+			t.Fatalf("frame %dx%d with %d bytes", frame.Width, frame.Height, len(frame.Pix))
+		}
+		t.Logf("capture %d: %dx%d on %q", i, frame.Width, frame.Height, screen.(*followScreen).name)
+	}
+	screen.Close()
+	if _, err := screen.Capture(); err == nil {
+		t.Fatal("capture after close succeeded")
+	}
+	screen.Key(0x61, true)
+}

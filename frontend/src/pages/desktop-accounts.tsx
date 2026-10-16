@@ -19,7 +19,7 @@ const field = "h-9 w-full rounded-lg border bg-background px-2.5 text-sm";
 /** Sign-in accounts for the remote desktop: create one, test it, then use it
  * to connect. The panel can manage them because it already controls the host
  * through the Agent or SSH. */
-export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string) => void }) {
+export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; protocol: "rdp" | "vnc"; onUse: (name: string, password: string, windows: boolean) => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -162,7 +162,7 @@ export function DesktopAccounts({ hostId, protocol, onUse }: { hostId: string; p
                   <div className="flex flex-wrap items-center gap-2">
                     <input autoFocus className={cn(field, "max-w-xs")} type="password" autoComplete="current-password" placeholder={tx("输入 {n} 的密码", "Password of {n}", { n: account.name })} value={test.password} onChange={(event) => setTest({ name: test.name, password: event.target.value })} onKeyDown={(event) => { if (event.key === "Enter" && test.password) void runTest(); }} />
                     <Button size="sm" variant="outline" disabled={!test.password || test.busy} onClick={() => void runTest()}>{test.busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{tx("测试", "Test")}</Button>
-                    {test.result?.valid && <Button size="sm" onClick={() => { onUse(test.name, test.password); setTest(null); }}>{tx("用此账号连接", "Connect with it")}</Button>}
+                    {test.result?.valid && <Button size="sm" onClick={() => { onUse(test.name, test.password, windows); setTest(null); }}>{tx("用此账号连接", "Connect with it")}</Button>}
                     <Button size="sm" variant="ghost" onClick={() => setTest(null)}>{tx("取消", "Cancel")}</Button>
                   </div>
                   {test.result && <p className={cn("flex items-center gap-1.5 text-xs", test.result.valid ? "text-success" : "text-destructive")}>{test.result.valid ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}{test.result.message}</p>}
