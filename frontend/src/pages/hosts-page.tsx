@@ -65,7 +65,7 @@ function requireSuccess<T extends { success: boolean }>(
 
 type AgentEnrollmentDisplay = Pick<
   Awaited<ReturnType<typeof v8Api.issueHostAgentEnrollmentToken>>,
-  "agentId" | "hostId" | "registrationToken" | "expiresInSeconds" | "panelBaseURL" | "agentEndpoint" | "linuxInstallCommand"
+  "agentId" | "hostId" | "registrationToken" | "expiresInSeconds" | "panelBaseURL" | "agentEndpoint" | "linuxInstallCommand" | "installCommand"
 >;
 
 function statusVariant(status?: string) {
@@ -418,6 +418,7 @@ export function HostsPage({
       panelBaseURL: response.panelBaseURL,
       agentEndpoint: response.agentEndpoint,
       linuxInstallCommand: response.linuxInstallCommand,
+      installCommand: response.installCommand,
     });
     setShowAgentEnrollmentToken(false);
   }
@@ -885,6 +886,7 @@ export function HostsPage({
                 </div>
               </div>
               {agentEnrollment.linuxInstallCommand ? <LinuxInstallCommand command={agentEnrollment.linuxInstallCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
+              {agentEnrollment.installCommand ? <LinuxInstallCommand windows command={agentEnrollment.installCommand} token={agentEnrollment.registrationToken} reveal={showAgentEnrollmentToken} /> : null}
               <p className="text-xs text-muted-foreground">
                 {localize("不知道怎么操作或安装失败？", "Not sure what to do, or the install failed?")}{" "}
                 <a href={appPath("/agent-guide")} target="_blank" rel="noreferrer" className="text-primary underline-offset-2 hover:underline">{localize("在新标签页打开 Agent 接入指南", "Open the Agent setup guide in a new tab")}</a>
@@ -1089,21 +1091,21 @@ function EmptyState({ label }: { label: string }) {
   );
 }
 
-function LinuxInstallCommand({ command, token, reveal }: { command: string; token: string; reveal: boolean }) {
+function LinuxInstallCommand({ command, token, reveal, windows }: { command: string; token: string; reveal: boolean; windows?: boolean }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   const shown = reveal ? command : command.split(token).join("••••••••");
   return (
     <div className="space-y-1.5 rounded-md border border-primary/30 bg-primary/5 p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium">{tx("Linux 一键安装（在目标主机上以 root 执行）", "Linux one-line install (run as root on the target host)")}</p>
+        <p className="text-xs font-medium">{windows ? tx("Windows 一键安装（在目标主机上以管理员身份打开 PowerShell 执行）", "Windows one-line install (run in an administrator PowerShell on the target host)") : tx("Linux 一键安装（在目标主机上以 root 执行）", "Linux one-line install (run as root on the target host)")}</p>
         <Button type="button" size="sm" variant="outline" onClick={() => { void copyToClipboard(command).then(() => toast(tx("安装命令已复制", "Install command copied")), () => toast(tx("复制失败", "Copy failed"))); }}>
           <Copy className="h-4 w-4" />
           {tx("复制命令", "Copy command")}
         </Button>
       </div>
       <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded border bg-muted/40 p-2 font-mono text-[11px] leading-5 text-foreground">{shown}</pre>
-      <p className="text-[11px] text-muted-foreground">{tx("脚本会从本面板下载与当前版本一致的 Agent 并校验 SHA-256，安装为受限的系统服务；检测到 Docker 时会一并安装受限 Docker 代理。默认允许的文件目录：/var/www、/tmp、/var/log、/opt/server-panel/apps，可用 ALLOWED_ROOTS=目录1:目录2 覆盖。", "The script downloads the Agent matching this panel, verifies its SHA-256 and installs it as a restricted service; with Docker present it also installs the restricted Docker broker. Default file roots: /var/www, /tmp, /var/log, /opt/server-panel/apps; override with ALLOWED_ROOTS=dir1:dir2.")}</p>
+      <p className="text-[11px] text-muted-foreground">{windows ? tx("脚本会从本面板下载与当前版本一致的 Windows Agent 并校验 SHA-256，安装为 ServerPanelAgent 系统服务。远程桌面：专业版/Server 走原生 RDP（3389），家庭版由 Agent 直接共享屏幕（含登录界面），无需另装 VNC。", "The script downloads the Windows Agent matching this panel, verifies its SHA-256 and installs the ServerPanelAgent service. Remote desktop: Pro/Server use native RDP (3389); on Home the Agent shares the screen itself, sign-in screen included, with no VNC to install.") : tx("脚本会从本面板下载与当前版本一致的 Agent 并校验 SHA-256，安装为受限的系统服务；检测到 Docker 时会一并安装受限 Docker 代理。默认允许的文件目录：/var/www、/tmp、/var/log、/opt/server-panel/apps，可用 ALLOWED_ROOTS=目录1:目录2 覆盖。", "The script downloads the Agent matching this panel, verifies its SHA-256 and installs it as a restricted service; with Docker present it also installs the restricted Docker broker. Default file roots: /var/www, /tmp, /var/log, /opt/server-panel/apps; override with ALLOWED_ROOTS=dir1:dir2.")}</p>
     </div>
   );
 }

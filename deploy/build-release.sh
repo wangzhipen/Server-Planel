@@ -103,6 +103,7 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
   build() { CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath "$@" & pids="$pids $!"; }
   build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel" ./cmd/panel
   build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent" ./cmd/agent
+  CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-agent.exe" ./cmd/agent & pids="$pids $!"
   build -ldflags "$LDFLAGS" -o "$OUT_NATIVE/server-panel-docker-broker" ./cmd/docker-broker
   build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-vm-executor" ./cmd/vm-executor
   build -ldflags "-s -w" -o "$OUT_NATIVE/server-panel-migrate" ./cmd/panel-migrate
@@ -129,6 +130,7 @@ cp "$SOURCE_POSIX/deploy/upgrade.sh" "$OUT_POSIX/deploy/"
 cp "$SOURCE_POSIX/deploy/agent/install-docker-broker.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/agent/install-v8-linux.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/agent/install-linux.sh" "$OUT_POSIX/deploy/agent/"
+cp "$SOURCE_POSIX/deploy/agent/install-windows.ps1" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-software-broker.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-docker-broker.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel.service" "$OUT_POSIX/deploy/systemd/"

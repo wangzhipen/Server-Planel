@@ -388,6 +388,9 @@ install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # Operator tools ship with the release so admin bootstrap/recovery and the
 # dedicated V8 Agent refresh never need files from a build machine.
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
+# The Windows Agent and its installer are served to Windows hosts by the panel.
+if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$STAGE_DIR/server-panel-agent.exe"; fi
+if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
 if [ -f "$V8_AGENT_INSTALLER" ]; then
   install -m 755 "$V8_AGENT_INSTALLER" "$STAGE_DIR/deploy/agent/install-v8-linux.sh"
   for unit in server-panel-software-broker.service linux-agent.service; do

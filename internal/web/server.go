@@ -2197,6 +2197,7 @@ func (s *Server) routes() {
 	// Bootstrap scripts are fetched by a host's shell, which has no panel
 	// session, so they live outside the authenticated /api/v8 gateway.
 	s.mux.HandleFunc("/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
+	s.mux.HandleFunc("/agent/windows/server-panel-agent.exe", s.windowsAgentArtifact)
 	s.mux.HandleFunc("/agent/linux/", s.linuxAgentArtifact)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
@@ -2449,11 +2450,36 @@ func (s *Server) windowsInstallCommand(request *http.Request, token string) stri
 		return ""
 	}
 	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
+	if agentURI == "" && agentSHA == "" {
+		// The release carries a Windows Agent built from the same commit.
+		agentURI, agentSHA = panelURL+"/agent/windows/server-panel-agent.exe", artifactSHA256(filepath.Join(releaseRoot(), "server-panel-agent.exe"))
+	}
 	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
 		return ""
 	}
 	bootstrapURL := panelURL + "/agent/windows/bootstrap.ps1"
-	return "$p=Join-Path $env:TEMP ('server-panel-v4-bootstrap-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; & $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token)
+	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
+	// machines whose policy blocks downloaded scripts.
+	return "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + "; Remove-Item $p"
+}
+
+// windowsAgentArtifact serves the release's Windows Agent executable.
+func (s *Server) windowsAgentArtifact(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	path := filepath.Join(releaseRoot(), "server-panel-agent.exe")
+	if _, err := os.Stat(path); err != nil {
+		writeAPIError(writer, http.StatusNotFound, "the Windows Agent is not part of this release")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/octet-stream")
+	writer.Header().Set("Cache-Control", "no-store")
+	if digest := artifactSHA256(path); digest != "" {
+		writer.Header().Set("X-Checksum-Sha256", digest)
+	}
+	http.ServeFile(writer, request, path)
 }
 
 func powerShellSingleQuote(value string) string {
@@ -2482,7 +2508,10 @@ func (s *Server) windowsBootstrapScript(writer http.ResponseWriter, request *htt
 		writer.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	body, err := os.ReadFile(filepath.Join("deploy", "agent", "install-windows.ps1"))
+	body, err := os.ReadFile(filepath.Join(releaseRoot(), "deploy", "agent", "install-windows.ps1"))
+	if err != nil {
+		body, err = os.ReadFile(filepath.Join("deploy", "agent", "install-windows.ps1"))
+	}
 	if err != nil {
 		writeAPIError(writer, http.StatusNotFound, "Windows bootstrap is unavailable")
 		return

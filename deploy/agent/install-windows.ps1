@@ -9,7 +9,10 @@ param(
     [Parameter(Mandatory = $true)][ValidatePattern('^https?://')][string]$AgentUri,
     [Parameter(Mandatory = $true)][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$AgentSha256,
     [string]$RegistrationToken = '',
-    [switch]$SkipVncInstall
+    [switch]$SkipVncInstall,
+    # The Agent streams the screen itself (sign-in screen included), so a
+    # third-party VNC server is only installed on request.
+    [switch]$InstallVnc
 )
 $ErrorActionPreference = 'Stop'
 
@@ -20,6 +23,7 @@ if (-not (Test-Administrator)) {
     $forward = @('-NoProfile','-ExecutionPolicy','Bypass','-File', $PSCommandPath, '-PanelUrl', $PanelUrl, '-AgentUri', $AgentUri, '-AgentSha256', $AgentSha256)
     if ($RegistrationToken) { $forward += @('-RegistrationToken', $RegistrationToken) }
     if ($SkipVncInstall) { $forward += '-SkipVncInstall' }
+    if ($InstallVnc) { $forward += '-InstallVnc' }
     $elevated = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $forward -Wait -PassThru
     exit $elevated.ExitCode
 }
@@ -129,7 +133,7 @@ function Set-TightVncLoopback {
     $editionID = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).EditionID
     $isHome = $edition -match '(?i)home' -or ($operatingSystem.ProductType -eq 1 -and $editionID -match '(?i)^core')
     $vncListener = Get-NetTCPConnection -State Listen -LocalPort 5900 -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($isHome -and -not $vncListener -and -not $SkipVncInstall) {
+    if ($isHome -and -not $vncListener -and $InstallVnc -and -not $SkipVncInstall) {
         winget install --id GlavSoft.TightVNC --exact --source winget --silent --accept-source-agreements --accept-package-agreements
         if ($LASTEXITCODE -ne 0) { throw 'TightVNC silent installation failed.' }
     }
