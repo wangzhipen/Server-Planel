@@ -1,6 +1,7 @@
 package operations
 
 import (
+	"encoding/base64"
 	"regexp"
 	"strings"
 
@@ -69,3 +70,25 @@ if ((Get-Service -Name ServerPanelAgent).Status -ne 'Running') {
     exit 1
 }
 Log 'upgraded'`
+
+// WindowsAgentUpgradeLauncher returns a PowerShell script, run by the Agent
+// (SYSTEM) through the exec channel, that writes the worker and starts it as
+// a one-off SYSTEM scheduled task. A task survives the service stop that the
+// worker performs, unlike a child of the Agent (PowerShell started detached
+// from a service has no console and exits before it runs). It prints
+// __STARTED__ once the task runs.
+func WindowsAgentUpgradeLauncher(request protocol.OperationRequest) (string, error) {
+	worker, err := WindowsAgentUpgradeWorker(request)
+	if err != nil {
+		return "", err
+	}
+	encoded := base64.StdEncoding.EncodeToString(append([]byte{0xEF, 0xBB, 0xBF}, worker...))
+	return "$ErrorActionPreference = 'Stop'\n" +
+		"$file = Join-Path $env:ProgramData 'ServerPanel\\Agent\\agent-upgrade.ps1'\n" +
+		"[IO.File]::WriteAllBytes($file, [Convert]::FromBase64String('" + encoded + "'))\n" +
+		"$action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $file + '\"')\n" +
+		"$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15)\n" +
+		"Register-ScheduledTask -TaskName 'ServerPanelAgentUpgrade' -Action $action -Settings $settings -User 'SYSTEM' -RunLevel Highest -Force | Out-Null\n" +
+		"Start-ScheduledTask -TaskName 'ServerPanelAgentUpgrade'\n" +
+		"'__STARTED__'\n", nil
+}

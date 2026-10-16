@@ -623,7 +623,11 @@ func main() {
 		securityService.WindowsUpgrade = func(ctx context.Context, hostID, sha string) error {
 			ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 			defer cancel()
-			result, err := operationService.Run(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, protocol.OperationRequest{Area: "agent", Action: "upgrade", Name: sha, Confirm: true})
+			launcher, err := hostoperations.WindowsAgentUpgradeLauncher(protocol.OperationRequest{Area: "agent", Action: "upgrade", Name: sha, Confirm: true})
+			if err != nil {
+				return err
+			}
+			result, err := operationService.PowerShell(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, launcher, 60*time.Second)
 			if err != nil {
 				return err
 			}
