@@ -279,7 +279,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
   ], [tx]);
   // Windows has no load average or iowait; it reports a page file instead of swap.
   const windowsHost = /windows/i.test(String(sample?.os ?? "") + String(sample?.kernel ?? ""));
-  const shownViews = windowsHost ? views.filter((item) => item.id !== "load") : views;
+  const shownViews = windowsHost ? views.filter((item) => item.id !== "load").map((item) => item.id === "compute" ? { ...item, series: item.series.filter((series) => series.key !== "iowait") } : item) : views;
   const activeView = shownViews.find((item) => item.id === view) ?? shownViews[0];
 
   const cpu = record(sample?.cpu);
@@ -418,7 +418,7 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                     return (
                       <div key={`${String(item.mount)}-${index}`} className="space-y-1">
                         <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className="min-w-0 truncate"><span className="font-mono font-medium">{String(item.mount ?? "—")}</span><span className="ml-1.5 text-muted-foreground">{String(item.filesystem ?? "")}</span></span>
+                          <span className="min-w-0 truncate"><span className="font-mono font-medium">{String(item.mount ?? "—")}</span>{String(item.filesystem ?? "") !== String(item.mount ?? "") && <span className="ml-1.5 text-muted-foreground">{String(item.filesystem ?? "")}</span>}</span>
                           <span className="shrink-0 tabular-nums">{formatBytes(item.usedBytes)} / {formatBytes(item.totalBytes)} · {formatPercent(usage)}</span>
                         </div>
                         <Meter value={usage} state={tone(usage, 80, 90)} />

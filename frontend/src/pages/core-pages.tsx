@@ -374,7 +374,7 @@ function useV8Hosts(preferredHostId?: string) {
       const reason = capabilities.data?.capabilityMatrix?.find(
         (item) => item.name.toLowerCase() === name.toLowerCase(),
       )?.reason || "";
-      const capabilityMessage = capabilityUnavailableMessage(name, connectionMode, t, reason);
+      const capabilityMessage = capabilityUnavailableMessage(name, connectionMode, t, reason, String((capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
       return capabilityMessage || hostAvailabilityMessage("CAPABILITY_UNAVAILABLE", t, { capability: name });
     },
   };
@@ -606,7 +606,7 @@ export function HostWorkspacePage({
     const reason = capabilityMatrix.find(
       (item) => item.name.toLowerCase() === capability.toLowerCase(),
     )?.reason || "";
-    return capabilityUnavailableMessage(capability, connectionMode, t, reason);
+    return capabilityUnavailableMessage(capability, connectionMode, t, reason, String((capabilityQuery.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
   };
   // Short aliases (`/hosts/:id/desktop`, `/monitor`) share route keys with the
   // header; without them the page title and the selected tab disagree.

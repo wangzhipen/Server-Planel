@@ -5,8 +5,11 @@ export function capabilityUnavailableMessage(
   connectionMode: string,
   t: Translator,
   reason = "",
+  os = "",
 ) {
   const normalized = capability.toLowerCase();
+  if (/windows/i.test(os) && (normalized === "docker" || normalized === "compose"))
+    return t("hostAvailability.dockerMissingWindows");
   if (
     connectionMode.toLowerCase() === "direct" &&
     normalized === "files" &&
