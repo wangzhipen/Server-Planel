@@ -1,0 +1,237 @@
+package security
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Windows hosts have no Lynis, ClamAV or fail2ban; the panel checks the
+// Windows baseline itself with one read-only PowerShell script: firewall
+// profiles, Defender, Remote Desktop, accounts, password policy, updates,
+// SMBv1, UAC and ports listening on every interface.
+
+// WindowsReport is the stored result of a Windows security check.
+type WindowsReport struct {
+	OS        string            `json:"os"`
+	Facts     map[string]string `json:"facts"`
+	Findings  []WindowsFinding  `json:"findings"`
+	Passed    []string          `json:"passed"`
+	CheckedAt time.Time         `json:"checkedAt"`
+}
+
+// WindowsFinding is one problem with a plain-language fix.
+type WindowsFinding struct {
+	Code  string `json:"code"`
+	Level string `json:"level"` // high | medium | low
+	Title string `json:"title"`
+	Fix   string `json:"fix"`
+}
+
+var ErrNotWindows = errors.New("this check is for Windows hosts")
+
+// The script prints key=value lines; every probe is best-effort so one
+// missing cmdlet (Home editions, Server Core) never hides the others.
+const windowsCheckScript = `$ErrorActionPreference = 'SilentlyContinue'
+function o($k, $v) { Write-Output ("{0}={1}" -f $k, $v) }
+o 'os' (Get-CimInstance Win32_OperatingSystem).Caption
+Get-NetFirewallProfile | ForEach-Object { o ('fw.' + $_.Name) ([int][bool]$_.Enabled) }
+$m = Get-MpComputerStatus
+if ($m) { o 'av.realtime' ([int][bool]$m.RealTimeProtectionEnabled); o 'av.sigage' $m.AntivirusSignatureAge } else { o 'av.realtime' 'unknown' }
+$av = Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct
+if ($av) { o 'av.products' (($av | ForEach-Object { $_.displayName }) -join ';') }
+$ts = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server'
+o 'rdp.enabled' ([int]($ts.fDenyTSConnections -eq 0))
+$rdp = Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+o 'rdp.nla' $rdp.UserAuthentication
+o 'rdp.port' $rdp.PortNumber
+o 'uac' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
+$smb = Get-SmbServerConfiguration
+if ($smb) { o 'smb1' ([int][bool]$smb.EnableSMB1Protocol) }
+$users = Get-LocalUser
+o 'guest' ([int][bool](($users | Where-Object { $_.SID -like '*-501' }).Enabled))
+o 'builtin.admin' ([int][bool](($users | Where-Object { $_.SID -like '*-500' }).Enabled))
+o 'users.nopassword' (($users | Where-Object { $_.Enabled -and -not $_.PasswordRequired } | ForEach-Object { $_.Name }) -join ';')
+o 'autologon' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon').AutoAdminLogon
+$cfg = Join-Path $env:TEMP ('sp-secpol-' + [guid]::NewGuid().ToString('N') + '.inf')
+secedit /export /cfg $cfg /areas SECURITYPOLICY | Out-Null
+if (Test-Path $cfg) {
+  Get-Content $cfg | ForEach-Object { if ($_ -match '^(MinimumPasswordLength|LockoutBadCount|PasswordComplexity|MaximumPasswordAge)\s*=\s*(-?\d+)') { o ('policy.' + $matches[1]) $matches[2] } }
+  Remove-Item $cfg -Force
+}
+$hf = Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+if ($hf) { o 'update.last' $hf.InstalledOn.ToString('yyyy-MM-dd') }
+o 'reboot.pending' ([int](Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'))
+o 'listen' ((Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' } | ForEach-Object { $_.LocalPort } | Sort-Object -Unique) -join ',')
+`
+
+// windowsExposedPorts are services that should not answer on every
+// interface of an Internet-facing machine.
+var windowsExposedPorts = map[string]string{"135": "RPC", "139": "NetBIOS", "445": "SMB 文件共享", "1433": "SQL Server", "3306": "MySQL", "5432": "PostgreSQL", "5985": "WinRM", "5986": "WinRM", "6379": "Redis", "27017": "MongoDB"}
+
+func parseWindowsFacts(output string) map[string]string {
+	facts := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(output, "\r", ""), "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if ok && key != "" && !strings.ContainsAny(key, " \t") {
+			facts[strings.TrimSpace(key)] = strings.TrimSpace(value)
+		}
+	}
+	return facts
+}
+
+// evaluateWindows turns the collected facts into findings and passed checks.
+func evaluateWindows(facts map[string]string, now time.Time) ([]WindowsFinding, []string) {
+	findings, passed := []WindowsFinding{}, []string{}
+	add := func(code, level, title, fix string) {
+		findings = append(findings, WindowsFinding{Code: code, Level: level, Title: title, Fix: fix})
+	}
+	ok := func(title string) { passed = append(passed, title) }
+
+	fwOff := []string{}
+	fwSeen := false
+	for _, profile := range []string{"Domain", "Private", "Public"} {
+		if value, seen := facts["fw."+profile]; seen {
+			fwSeen = true
+			if value != "1" {
+				fwOff = append(fwOff, map[string]string{"Domain": "域", "Private": "专用", "Public": "公用"}[profile])
+			}
+		}
+	}
+	switch {
+	case len(fwOff) > 0:
+		add("firewall", "high", "Windows 防火墙已关闭："+strings.Join(fwOff, "、")+"网络", "在「Windows 安全中心 › 防火墙和网络保护」中打开所有网络的防火墙，需要开放的端口单独加入站规则。")
+	case fwSeen:
+		ok("防火墙已开启")
+	}
+
+	products := facts["av.products"]
+	thirdParty := products != "" && !strings.Contains(strings.ToLower(products), "defender")
+	switch {
+	case facts["av.realtime"] == "1":
+		ok("Defender 实时保护已开启")
+		if age, err := strconv.Atoi(facts["av.sigage"]); err == nil && age > 7 {
+			add("av-signatures", "medium", fmt.Sprintf("病毒库已有 %d 天没有更新", age), "运行 Windows 更新，或在 Defender 中点「检查更新」。")
+		}
+	case thirdParty:
+		ok("已安装杀毒软件：" + products)
+	default:
+		add("antivirus", "high", "没有开启实时防病毒保护", "在「Windows 安全中心 › 病毒和威胁防护」中打开实时保护，或安装其他杀毒软件。")
+	}
+
+	if facts["rdp.enabled"] == "1" {
+		if facts["rdp.nla"] != "1" {
+			add("rdp-nla", "high", "远程桌面没有要求网络级别身份验证（NLA）", "系统属性 › 远程 › 勾选「仅允许运行使用网络级别身份验证的远程桌面的计算机连接」。")
+		} else {
+			ok("远程桌面已要求网络级别身份验证")
+		}
+		if facts["rdp.port"] == "3389" {
+			add("rdp-port", "low", "远程桌面使用默认端口 3389，是自动化爆破的首要目标", "在云安全组 / 防火墙中只允许自己的 IP 访问 3389，或通过面板的远程桌面使用。")
+		}
+	} else if facts["rdp.enabled"] == "0" {
+		ok("远程桌面未开启")
+	}
+
+	if facts["uac"] == "0" {
+		add("uac", "medium", "用户账户控制（UAC）已关闭", "控制面板 › 用户账户 › 更改用户账户控制设置，调回默认级别后重启。")
+	} else if facts["uac"] == "1" {
+		ok("用户账户控制已开启")
+	}
+	if facts["smb1"] == "1" {
+		add("smb1", "high", "启用了已淘汰的 SMBv1 协议（永恒之蓝类漏洞）", "以管理员运行：Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force")
+	} else if facts["smb1"] == "0" {
+		ok("SMBv1 已关闭")
+	}
+	if facts["guest"] == "1" {
+		add("guest", "high", "来宾（Guest）账户已启用", "计算机管理 › 本地用户和组 › 用户 › 禁用 Guest。")
+	}
+	if names := facts["users.nopassword"]; names != "" {
+		add("no-password", "high", "这些账户可以不设密码："+strings.ReplaceAll(names, ";", "、"), "为这些账户设置密码，或在「本地用户和组」中取消「用户不能更改密码 / 密码永不过期」并要求密码。")
+	}
+	if facts["autologon"] == "1" {
+		add("autologon", "medium", "开机自动登录已开启，密码以明文保存在注册表", "运行 netplwiz，勾选「要使用本计算机，用户必须输入用户名和密码」。")
+	}
+	if value, seen := facts["policy.MinimumPasswordLength"]; seen {
+		if length, err := strconv.Atoi(value); err == nil && length < 8 {
+			add("password-length", "medium", fmt.Sprintf("密码最短长度只有 %d 位", length), "secpol.msc › 账户策略 › 密码策略 › 密码长度最小值设为 8 或以上。")
+		} else if err == nil {
+			ok("密码最短长度符合要求")
+		}
+	}
+	if value, seen := facts["policy.LockoutBadCount"]; seen {
+		if value == "0" {
+			add("lockout", "medium", "没有设置账户锁定，密码可被无限次尝试", "secpol.msc › 账户策略 › 账户锁定策略 › 账户锁定阈值设为 5～10 次。")
+		} else {
+			ok("已设置账户锁定阈值")
+		}
+	}
+	if last, err := time.Parse("2006-01-02", facts["update.last"]); err == nil {
+		days := int(now.Sub(last).Hours() / 24)
+		if days > 60 {
+			add("updates", "medium", fmt.Sprintf("已有 %d 天没有安装系统更新", days), "打开「设置 › Windows 更新」检查并安装更新。")
+		} else {
+			ok(fmt.Sprintf("最近 %d 天内安装过系统更新", days))
+		}
+	}
+	if facts["reboot.pending"] == "1" {
+		add("reboot", "low", "有更新等待重启才能生效", "在维护时间重启这台服务器。")
+	}
+	exposed := []string{}
+	for _, port := range strings.Split(facts["listen"], ",") {
+		if name := windowsExposedPorts[strings.TrimSpace(port)]; name != "" {
+			exposed = append(exposed, name+" ("+port+")")
+		}
+	}
+	if len(exposed) > 0 {
+		add("exposed-ports", "medium", "这些服务监听在所有网卡上："+strings.Join(exposed, "、"), "确认防火墙 / 云安全组只允许需要的来源访问，不需要的服务关闭或改为只监听本机。")
+	}
+	return findings, passed
+}
+
+// CollectWindows runs the Windows baseline check on a host and stores it.
+func (s *Service) CollectWindows(ctx context.Context, hostID string) (WindowsReport, error) {
+	if s.WindowsRunner == nil {
+		return WindowsReport{}, errors.New("Windows checks are unavailable")
+	}
+	output, err := s.WindowsRunner(ctx, hostID, windowsCheckScript, 120*time.Second)
+	if err != nil {
+		return WindowsReport{}, err
+	}
+	facts := parseWindowsFacts(output)
+	if facts["os"] == "" {
+		return WindowsReport{}, errors.New("the Windows check returned no data: " + clip(strings.TrimSpace(output), 300))
+	}
+	now := s.now()
+	findings, passed := evaluateWindows(facts, now)
+	report := WindowsReport{OS: facts["os"], Facts: facts, Findings: findings, Passed: passed, CheckedAt: now}
+	_ = s.Store.SaveReport(ctx, hostID, "windows", report, now)
+	return report, nil
+}
+
+func (s *Service) hostIsWindows(ctx context.Context, hostID string) bool {
+	if s.Hosts == nil {
+		return false
+	}
+	for _, host := range s.Hosts(ctx) {
+		if host.ID == hostID {
+			return strings.Contains(strings.ToLower(host.OS), "windows")
+		}
+	}
+	return false
+}
+
+func windowsSummary(report WindowsReport) string {
+	high := 0
+	for _, item := range report.Findings {
+		if item.Level == "high" {
+			high++
+		}
+	}
+	if len(report.Findings) == 0 {
+		return fmt.Sprintf("%s · %d 项检查全部通过", report.OS, len(report.Passed))
+	}
+	return fmt.Sprintf("%s · 发现 %d 个问题（高危 %d）· 通过 %d 项", report.OS, len(report.Findings), high, len(report.Passed))
+}

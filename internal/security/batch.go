@@ -68,6 +68,7 @@ var BatchActions = map[string]string{
 	"rkhunter":           "Rootkit 检查（Rootkit Hunter）",
 	"container":          "容器安全检查",
 	"agent-upgrade":      "升级 Agent 到面板版本",
+	"windows":            "Windows 安全检查",
 }
 
 func init() {
@@ -322,6 +323,15 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 // runHostAction performs one action on one host and waits for its result.
 func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by string) (string, error) {
 	switch action {
+	case "windows":
+		if !s.hostIsWindows(ctx, hostID) {
+			return "", ErrNotWindows
+		}
+		report, err := s.CollectWindows(ctx, hostID)
+		if err != nil {
+			return "", err
+		}
+		return windowsSummary(report), nil
 	case "tools":
 		status, err := s.ToolStatus(ctx, hostID, true)
 		if err != nil {

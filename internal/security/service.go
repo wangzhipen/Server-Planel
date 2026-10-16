@@ -35,6 +35,9 @@ type Service struct {
 	// WindowsUpgrade asks a Windows Agent to upgrade itself to the binary
 	// with this SHA-256 (an Agent "agent"/"upgrade" operation).
 	WindowsUpgrade func(ctx context.Context, hostID, sha string) error
+	// WindowsRunner runs a panel-built PowerShell script on a Windows Agent
+	// (the Windows security check).
+	WindowsRunner func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error)
 
 	mu         sync.Mutex
 	whitelist  []WhitelistEntry

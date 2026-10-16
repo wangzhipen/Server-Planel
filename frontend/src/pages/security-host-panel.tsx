@@ -19,6 +19,7 @@ import { IntegrityCard } from "@/pages/security-integrity";
 import { HardeningCard, ScanCard, WebLogCard } from "@/pages/security-hardening";
 import { TamperOverviewCard } from "@/pages/security-site";
 import { DeepChecksCard, GuardCard } from "@/pages/security-guard";
+import { WindowsSecurityCard } from "@/pages/security-windows";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -53,7 +54,38 @@ export function SecurityHostPanel({ hostIds, hostLabel, onChanged, initialHost =
           {hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
         </select>
       </div>
-      {hostId ? <HostProtection key={hostId} hostId={hostId} onChanged={onChanged} /> : null}
+      {hostId ? <HostView key={hostId} hostId={hostId} onChanged={onChanged} /> : null}
+    </div>
+  );
+}
+
+/** Windows hosts get the Windows baseline check; Linux hosts the full tool set. */
+function HostView({ hostId, onChanged }: { hostId: string; onChanged: () => void }) {
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
+  const host = hosts.data?.hosts.find((item) => item.id === hostId);
+  if (!hosts.data) return <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />;
+  return /windows/i.test(String(host?.os || "")) ? <WindowsProtection hostId={hostId} onChanged={onChanged} /> : <HostProtection hostId={hostId} onChanged={onChanged} />;
+}
+
+function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: () => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [tick, setTick] = useState(0);
+  const [taskId, setTaskId] = useState("");
+  const refresh = () => { setTick((value) => value + 1); onChanged(); };
+  const check = async () => {
+    try {
+      const task = record(await v8Api.startSecurityBatch({ action: "windows", hostIds: [hostId] })).task as JsonRecord;
+      setTaskId(String(task.id));
+    } catch (error) {
+      toast(tx("无法开始", "Could not start"), errorMessage(error, t));
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{tx("Windows 主机没有 Lynis、ClamAV、fail2ban 这类 Linux 组件，面板直接检查 Windows 自身的安全设置。", "Windows hosts have no Lynis, ClamAV or fail2ban; the panel checks Windows' own security settings.")}</p>
+      {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); refresh(); }} onReplace={setTaskId} /> : null}
+      <WindowsSecurityCard hostId={hostId} tick={tick} running={Boolean(taskId)} onCheck={() => void check()} />
     </div>
   );
 }

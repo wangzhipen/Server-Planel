@@ -639,6 +639,10 @@ func main() {
 			}
 			return nil
 		}
+		securityService.WindowsRunner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, error) {
+			result, err := operationService.PowerShell(ctx, securityUser, hostID, script, timeout)
+			return result.Output, err
+		}
 		taskCenterService.RegisterSourceAdapter(taskcenter.SourceSecurity, security.TaskAdapter{Service: securityService})
 		securityService.StartMaintenance(context.Background())
 		securityService.Start(context.Background())
