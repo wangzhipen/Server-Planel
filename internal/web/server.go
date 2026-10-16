@@ -46,6 +46,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/dashboard"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/desktopaccounts"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
@@ -139,6 +140,7 @@ type Services struct {
 	SiteSSL              *sitessl.Service
 	CronLogs             *cronlog.Service
 	DockerStats          *dockerstats.Service
+	DesktopAccounts      *desktopaccounts.Service
 	AIAutomation         *aiauto.Service
 	MCPClient            *mcpserver.Client
 	MCPServer            *mcpserver.Server
@@ -1119,6 +1121,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
+	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
@@ -1327,6 +1330,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			len(parts) == 2 && parts[0] == "status-pages" && parts[1] != "" && (method == http.MethodPut || method == http.MethodDelete):
 			return "admin", true
 		}
+	}
+	if (path == "/api/v8/desktop/rdp-enable" || path == "/api/v8/desktop/accounts" || strings.HasPrefix(path, "/api/v8/desktop/accounts/") && strings.Count(path, "/") == 5) && method == http.MethodPost {
+		return "admin", true
 	}
 	if (path == "/api/v8/docker/stats" || path == "/api/v8/cron/status" || path == "/api/v8/cron/log" || path == "/api/v8/cron/log/clear") && method == http.MethodPost {
 		return "admin", true

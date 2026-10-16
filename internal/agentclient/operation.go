@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -115,6 +116,10 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, command, args...)
+	if request.Secret != "" {
+		// Passwords reach the command through its environment only.
+		cmd.Env = append(os.Environ(), "SP_SECRET="+request.Secret)
+	}
 	var output limitedOperationBuffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	err = cmd.Run()
@@ -278,6 +283,12 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	pid := strconv.Itoa(request.PID)
 	var command string
 	switch area {
+	case "desktop":
+		script, err := hostoperations.WindowsDesktopScript(request)
+		if err != nil {
+			return "", nil, errOperationInvalid
+		}
+		command = script
 	case "overview":
 		if action != "get" {
 			return "", nil, errOperationInvalid

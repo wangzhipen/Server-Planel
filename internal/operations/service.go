@@ -87,6 +87,8 @@ func (s *Service) recordMutation(ctx context.Context, user hosts.User, hostID st
 		target = strconv.Itoa(request.PID)
 	case "market":
 		target = strings.TrimSpace(request.Name + " " + request.Version + " " + request.Job)
+	case "desktop":
+		target = strings.TrimSpace(request.Name)
 	}
 	outcome := "success"
 	message := area + " " + action + " completed"
@@ -121,6 +123,9 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 	}
 	if area == "market" {
 		return marketMutations[action]
+	}
+	if area == "desktop" {
+		return isDesktopMutation(action)
 	}
 	return false
 }
@@ -173,6 +178,13 @@ func validate(request protocol.OperationRequest) error {
 		}
 	}
 	if area == "logs" && action != "read" {
+		return ErrInvalidRequest
+	}
+	if area == "desktop" {
+		if err := validateDesktopRequest(request); err != nil {
+			return err
+		}
+	} else if request.Secret != "" {
 		return ErrInvalidRequest
 	}
 	if mutating && !request.Confirm {

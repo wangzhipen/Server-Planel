@@ -50,6 +50,24 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   let viewOnly = false;
   let scaled = true;
   let closed = false;
+  let connected = false;
+  let resizeTimer = 0;
+  let lastSize = "";
+  // In "fit" mode the remote desktop follows the viewer's size (window,
+  // fullscreen) through RDP display-update, so the whole screen is visible
+  // at 1:1 instead of being shrunk.
+  const follow = () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      if (!connected || !scaled || closed) return;
+      const width = Math.max(800, Math.min(3840, Math.floor(host.clientWidth / 2) * 2));
+      const height = Math.max(600, Math.min(2160, Math.floor(host.clientHeight / 2) * 2));
+      const size = `${width}x${height}`;
+      if (size === lastSize || !host.clientWidth || !host.clientHeight) return;
+      lastSize = size;
+      client.sendSize(width, height);
+    }, 500);
+  };
   const fit = () => {
     const width = display.getWidth();
     const height = display.getHeight();
@@ -58,7 +76,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     display.scale(scale > 0 ? scale : 1);
   };
   display.onresize = () => fit();
-  const observer = new ResizeObserver(() => fit());
+  const observer = new ResizeObserver(() => { fit(); follow(); });
   observer.observe(host);
 
   const mouse = new Guacamole.Mouse(element);
@@ -81,6 +99,8 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   const finish = () => {
     if (closed) return;
     closed = true;
+    connected = false;
+    window.clearTimeout(resizeTimer);
     observer.disconnect();
     keyboard.reset();
     options.onClosed();
@@ -89,6 +109,9 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   tunnel.onerror = (status) => options.onError(status.message || `RDP tunnel error ${status.code}`);
   client.onstatechange = (state) => {
     if (state === CONNECTED) {
+      connected = true;
+      lastSize = `${Math.round(options.width)}x${Math.round(options.height)}`;
+      follow();
       host.focus();
       options.onConnected(display.getWidth(), display.getHeight());
       fit();
@@ -116,7 +139,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
       writer.sendEnd();
     },
     setViewOnly: (value) => { viewOnly = value; },
-    setScaled: (value) => { scaled = value; fit(); },
+    setScaled: (value) => { scaled = value; fit(); follow(); },
     screenshot: () => { try { return display.flatten().toDataURL("image/png"); } catch { return null; } },
   };
 }

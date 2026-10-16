@@ -38,7 +38,59 @@ routes:
     path: /ws/v8/desktop/{sessionId}
     response: binary
     permission: authenticated
+  - name: desktop.accounts
+    method: POST
+    path: /api/v8/desktop/accounts
+    request: V8DesktopAccountHost
+    response: V8DesktopAccounts
+    permission: admin
+  - name: desktop.accountCreate
+    method: POST
+    path: /api/v8/desktop/accounts/create
+    request: V8DesktopAccountInput
+    response: V8Result
+    permission: admin
+  - name: desktop.accountPassword
+    method: POST
+    path: /api/v8/desktop/accounts/password
+    request: V8DesktopAccountInput
+    response: V8Result
+    permission: admin
+  - name: desktop.accountDelete
+    method: POST
+    path: /api/v8/desktop/accounts/delete
+    request: V8DesktopAccountInput
+    response: V8Result
+    permission: admin
+  - name: desktop.accountTest
+    method: POST
+    path: /api/v8/desktop/accounts/test
+    request: V8DesktopAccountInput
+    response: V8DesktopAccountTest
+    permission: admin
+  - name: desktop.rdpEnable
+    method: POST
+    path: /api/v8/desktop/rdp-enable
+    request: V8DesktopAccountHost
+    response: V8Result
+    permission: admin
 schema:
+  V8DesktopAccountHost:
+    fields:
+      hostId: string
+  V8DesktopAccountInput:
+    fields:
+      hostId: string
+      name: string
+      password: string?
+  V8DesktopAccounts:
+    fields:
+      success: boolean
+      overview: object
+  V8DesktopAccountTest:
+    fields:
+      success: boolean
+      result: object
   V8DesktopProtocolCapability:
     fields:
       supported: boolean

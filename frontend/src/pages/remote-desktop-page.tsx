@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { DesktopAccounts } from "./desktop-accounts";
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
@@ -92,6 +93,19 @@ export function RemoteDesktopPage() {
   const framebufferTimeoutRef = useRef<number | null>(null);
   const framebufferReadyRef = useRef(false);
   const lastCredentialRef = useRef({ username: "", password: "", domain: "" });
+  // Automatic reconnect after an unexpected drop (not after Disconnect).
+  const userClosedRef = useRef(false);
+  const connectedOnceRef = useRef(false);
+  const retriesRef = useRef(0);
+  const startRef = useRef<(reuse?: boolean) => Promise<void>>(async () => undefined);
+  const autoReconnect = useCallback(() => {
+    if (userClosedRef.current || !connectedOnceRef.current || retriesRef.current >= 3) return false;
+    retriesRef.current += 1;
+    const attempt = retriesRef.current;
+    setMessage(tx("连接中断，正在自动重连（第 {n}/3 次）…", "Connection dropped; reconnecting ({n}/3)…", { n: attempt }));
+    window.setTimeout(() => { if (!userClosedRef.current) void startRef.current(true); }, 1500 * attempt);
+    return true;
+  }, [tx]);
   const targetQuery = useMemo(() => ({ targetMode, targetHost: targetMode === "lan" ? targetHost.trim() : "", targetPort: targetPort ? Number(targetPort) : undefined }), [targetMode, targetHost, targetPort]);
   const status = useV8Query(`desktop-status:${hostId}:${targetMode}:${targetHost.trim()}:${targetPort}`, (signal) => hostId ? v8Api.getDesktopStatus(hostId, { signal, query: targetQuery }) : Promise.resolve(undefined as V8RemoteDesktopStatus | undefined), [hostId, targetMode, targetHost, targetPort], { enabled: Boolean(hostId), passSignal: true, retry: 0, staleWhileRevalidate: true, timeoutMs: 15000 });
   const statusData = status.data;
@@ -128,7 +142,8 @@ export function RemoteDesktopPage() {
     if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
     canvasWatchRef.current = null; connectTimeoutRef.current = null; framebufferTimeoutRef.current = null;
   }, []);
-  const closeSession = useCallback(async () => {
+  const closeSession = useCallback(async (byUser = true) => {
+    if (byUser) userClosedRef.current = true;
     const current = sessionRef.current;
     attemptRef.current += 1; stopTimers(); setPhase(current ? "stopping" : "idle");
     abortRef.current?.abort(); abortRef.current = null;
@@ -171,38 +186,43 @@ export function RemoteDesktopPage() {
     if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
     rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = true; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
-    rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
+    rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
     rfb.addEventListener("securityfailure", () => { if (attemptRef.current === attempt) { setMessage(t("remoteDesktop.vncAuthFailed")); setConnection("error"); setPhase("error"); void closeSession(); } });
     rfb.addEventListener("clipboard", (event: Event) => { const text = (event as CustomEvent<{ text?: string }>).detail?.text; if (typeof text === "string") setRemoteClipboard(text); });
-    rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); sessionRef.current = null; setSession(null); } });
+    rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); } });
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
-  }, [closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
+  }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
 
   const connectRDP = useCallback(async (created: { id: string; websocketPath?: string }, attempt: number, started: number) => {
     const target = displayRef.current; if (!target || attemptRef.current !== attempt) return;
-    const width = Math.max(1024, Math.min(1920, Math.round(target.clientWidth || 1280)));
+    // Start at the viewer's own size so the first frame already fits.
+    const width = Math.max(800, Math.min(3840, Math.round(target.clientWidth || 1280)));
+    const height = Math.max(600, Math.min(2160, Math.round(target.clientHeight || width * 9 / 16)));
     const url = created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id);
     const handle = await openRDP({
-      container: target, url, width, height: Math.round(width * 9 / 16),
+      container: target, url, width, height,
       onConnected: (displayWidth, displayHeight) => {
         if (attemptRef.current !== attempt) return;
         if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
+        connectedOnceRef.current = true; retriesRef.current = 0;
         setConnection("connected"); setPhase("connected");
         if (displayWidth && displayHeight) setCanvasSize({ width: displayWidth, height: displayHeight });
         setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
       },
-      onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); sessionRef.current = null; setSession(null); },
+      onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); },
       onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
       onClipboard: (text) => { if (attemptRef.current === attempt) setRemoteClipboard(text); },
     });
     if (attemptRef.current !== attempt) { handle.disconnect(); return; }
     rdpRef.current = handle; handle.setViewOnly(viewOnly); handle.setScaled(scaled);
     connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
-  }, [closeSession, scaled, stopTimers, t, tx, viewOnly]);
+  }, [autoReconnect, closeSession, scaled, stopTimers, t, tx, viewOnly]);
 
   async function start(reuseCredential = false) {
     if (!readyToConnect) return;
+    userClosedRef.current = false;
+    if (!reuseCredential) { retriesRef.current = 0; connectedOnceRef.current = false; }
     const credential = reuseCredential ? lastCredentialRef.current : { username, password, domain };
     lastCredentialRef.current = credential;
     const attempt = attemptRef.current + 1; attemptRef.current = attempt; const started = performance.now();
@@ -220,8 +240,11 @@ export function RemoteDesktopPage() {
     finally { if (attemptRef.current === attempt && abortRef.current === controller) abortRef.current = null; }
   }
 
+  startRef.current = start;
+
   async function reconnect() {
     await closeSession();
+    retriesRef.current = 0;
     window.setTimeout(() => void start(true), 300);
   }
 
@@ -341,6 +364,7 @@ export function RemoteDesktopPage() {
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
           <div className="flex flex-wrap items-center gap-2" data-ai-avoid-ai><Button type="button" size="sm" disabled={!readyToConnect} onClick={() => void start()}>{busy && <Loader2 className="h-3 w-3 animate-spin" />}{busy ? phaseLabel[phase] || t("remoteDesktop.connecting") : t("remoteDesktop.connect")}</Button><Button type="button" size="sm" variant="outline" onClick={() => status.reload()}><RefreshCw className="h-3 w-3" />{t("remoteDesktop.diagnose")}</Button><Button type="button" size="sm" variant="ghost" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)}><Settings2 className="h-3 w-3" />{t("remoteDesktop.settings")}</Button></div>
           {diagnostics}
+          {hostId && !direct && targetMode === "local" && statusData?.agentOnline && <DesktopAccounts hostId={hostId} protocol={effectiveProtocol === "rdp" ? "rdp" : "vnc"} onUse={(name, secret) => { setUsername(name); setPassword(secret); setDomain(""); setSettingsOpen(false); setMessage(""); toast(tx("已填入账号 {n}", "Signed in as {n} for the next connection", { n: name }), tx("点击“连接”开始远程桌面。", "Click Connect to start.")); }} />}
         </> : <>
           <div className="flex flex-wrap items-center justify-between gap-3" data-ai-avoid-ai>
             <div className="flex min-w-0 items-center gap-2"><Monitor className="h-4 w-4 text-primary" /><div className="min-w-0"><p className="truncate text-sm font-semibold">{hostLabel}</p><p className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{phaseLabel[phase] || t("remoteDesktop.phaseConnected")} · {(session?.protocol || recommended).toUpperCase()} · {transportLabel}{canvasSize ? ` · ${canvasSize.width}×${canvasSize.height}` : ""}{firstVisibleMs !== null ? ` · ${tx("首帧", "first frame")} ${(firstVisibleMs / 1000).toFixed(1)}s` : busy ? ` · ${(elapsedMs / 1000).toFixed(1)}s` : ""}</p></div></div>
@@ -365,7 +389,7 @@ export function RemoteDesktopPage() {
         </>}
       </CardContent>
     </Card>
-    {connected && <section className="overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm" data-ai-avoid-ai><div ref={displayRef} className={`${scaled ? "aspect-video max-h-[min(78vh,900px)]" : "h-[78vh] overflow-auto"} min-h-[260px] w-full bg-black`} aria-label={t("remoteDesktop.display")} /></section>}
+    {connected && <section className="overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen>div]:h-screen" data-ai-avoid-ai><div ref={displayRef} className={`${scaled ? "h-[max(360px,calc(100dvh-13rem))]" : "h-[calc(100dvh-13rem)] overflow-auto"} min-h-[260px] w-full bg-black`} aria-label={t("remoteDesktop.display")} /></section>}
     <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：点击画面后键盘输入会发送到远程；按 Ctrl+Alt+Del 请使用工具栏按钮。", "Tip: click the screen to send keyboard input; use the toolbar for Ctrl+Alt+Del.")}</p>
   </div>;
 }

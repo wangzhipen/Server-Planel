@@ -108,6 +108,9 @@ type OperationRequest struct {
 	Version string `json:"version,omitempty"`
 	Job     string `json:"job,omitempty"`
 	Offset  int64  `json:"offset,omitempty"`
+	// Secret carries a password for desktop-account actions only; the Agent
+	// hands it to the command through the environment, never its arguments.
+	Secret string `json:"secret,omitempty"`
 }
 
 type OperationResponse struct {
