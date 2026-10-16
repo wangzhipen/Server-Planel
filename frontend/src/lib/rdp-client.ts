@@ -2,10 +2,14 @@
 // connects to the host's RDP service through the Agent tunnel; credentials
 // were sent with the desktop session request and never appear in this URL.
 
+import { textKeysyms } from "./keysyms";
+
 export interface RDPHandle {
   disconnect(): void;
   sendCtrlAltDel(): void;
   sendText(text: string): void;
+  /** Types the text as key presses (works where pasting does not, such as a sign-in screen). */
+  typeText(text: string): void;
   setViewOnly(value: boolean): void;
   setScaled(value: boolean): void;
   screenshot(): string | null;
@@ -137,6 +141,9 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
       const writer = new Guacamole.StringWriter(client.createClipboardStream("text/plain"));
       writer.sendText(text);
       writer.sendEnd();
+    },
+    typeText: (text) => {
+      for (const key of textKeysyms(text)) { client.sendKeyEvent(1, key); client.sendKeyEvent(0, key); }
     },
     setViewOnly: (value) => { viewOnly = value; },
     setScaled: (value) => { scaled = value; fit(); follow(); },

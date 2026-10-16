@@ -283,6 +283,12 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	pid := strconv.Itoa(request.PID)
 	var command string
 	switch area {
+	case "agent":
+		script, err := hostoperations.WindowsAgentUpgradeScript(request)
+		if err != nil {
+			return "", nil, errOperationInvalid
+		}
+		command = script
 	case "desktop":
 		script, err := hostoperations.WindowsDesktopScript(request)
 		if err != nil {

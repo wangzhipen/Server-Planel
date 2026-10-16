@@ -34,6 +34,7 @@ var (
 	procGdiFlush           = gdi32.NewProc("GdiFlush")
 	procDeleteObject       = gdi32.NewProc("DeleteObject")
 	procDeleteDC           = gdi32.NewProc("DeleteDC")
+	procGetObjectW         = gdi32.NewProc("GetObjectW")
 
 	dpiOnce sync.Once
 )
@@ -116,6 +117,15 @@ type gdiScreen struct {
 	buttons uint8
 	ctrl    [2]bool
 	alt     [2]bool
+	// Two pixel buffers used in turn: the server keeps only the previous
+	// frame, so the one before it can be overwritten.
+	frames [2][]byte
+	turn   int
+	// The client draws the pointer itself once it supports the Cursor
+	// encoding; until then it is painted into the frame.
+	noCursorInFrame bool
+	lastCursor      windows.Handle
+	cursorSent      bool
 }
 
 // NewScreen captures the primary display of the interactive desktop that the
@@ -167,7 +177,7 @@ func (s *gdiScreen) Capture() (*Frame, error) {
 	}
 	old, _, _ := procSelectObject.Call(s.memDC, s.bitmap)
 	ok, _, _ := procBitBlt.Call(s.memDC, 0, 0, uintptr(width), uintptr(height), screenDC, uintptr(s.originX), uintptr(s.originY), srcCopy|captureBlt)
-	if ok != 0 {
+	if ok != 0 && !s.noCursorInFrame {
 		s.drawCursor()
 	}
 	procGdiFlush.Call()
@@ -175,7 +185,11 @@ func (s *gdiScreen) Capture() (*Frame, error) {
 	if ok == 0 {
 		return nil, errors.New("BitBlt failed (desktop locked or switching)")
 	}
-	pix := make([]byte, len(s.bits))
+	s.turn ^= 1
+	if len(s.frames[s.turn]) != len(s.bits) {
+		s.frames[s.turn] = make([]byte, len(s.bits))
+	}
+	pix := s.frames[s.turn]
 	copy(pix, s.bits)
 	return &Frame{Width: width, Height: height, Pix: pix}, nil
 }
@@ -198,6 +212,132 @@ func (s *gdiScreen) drawCursor() {
 		}
 	}
 	procDrawIconEx.Call(s.memDC, uintptr(x), uintptr(y), uintptr(info.Cursor), 0, 0, 0, 0, diNormal)
+}
+
+func (s *gdiScreen) SetCursorInFrame(on bool) {
+	s.mu.Lock()
+	s.noCursorInFrame = !on
+	s.cursorSent = false
+	s.mu.Unlock()
+}
+
+type bitmapObject struct {
+	Type       int32
+	Width      int32
+	Height     int32
+	WidthBytes int32
+	Planes     uint16
+	BitsPixel  uint16
+	Bits       uintptr
+}
+
+// Cursor renders the current pointer on black and on white: pixels that are
+// black on one and white on the other are transparent, the rest are visible
+// (inverting pixels, as in the text I-beam, become black).
+func (s *gdiScreen) Cursor() (*Cursor, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info := cursorInfo{Size: uint32(unsafe.Sizeof(cursorInfo{}))}
+	if ok, _, _ := procGetCursorInfo.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return nil, false
+	}
+	handle := info.Cursor
+	if info.Flags&cursorShowing == 0 {
+		handle = 0
+	}
+	if s.cursorSent && handle == s.lastCursor {
+		return nil, false
+	}
+	s.lastCursor, s.cursorSent = handle, true
+	if handle == 0 {
+		return &Cursor{Width: 1, Height: 1, Pix: make([]byte, 4), Mask: []byte{0}}, true
+	}
+	icon := iconInfo{}
+	if ok, _, _ := procGetIconInfo.Call(uintptr(handle), uintptr(unsafe.Pointer(&icon))); ok == 0 {
+		return nil, false
+	}
+	width, height := 32, 32
+	var bitmap bitmapObject
+	if icon.Color != 0 {
+		if n, _, _ := procGetObjectW.Call(uintptr(icon.Color), unsafe.Sizeof(bitmap), uintptr(unsafe.Pointer(&bitmap))); n != 0 {
+			width, height = int(bitmap.Width), int(bitmap.Height)
+		}
+	} else if icon.Mask != 0 {
+		// A monochrome cursor stacks the AND and XOR masks vertically.
+		if n, _, _ := procGetObjectW.Call(uintptr(icon.Mask), unsafe.Sizeof(bitmap), uintptr(unsafe.Pointer(&bitmap))); n != 0 {
+			width, height = int(bitmap.Width), int(bitmap.Height)/2
+		}
+	}
+	if icon.Mask != 0 {
+		procDeleteObject.Call(uintptr(icon.Mask))
+	}
+	if icon.Color != 0 {
+		procDeleteObject.Call(uintptr(icon.Color))
+	}
+	if width <= 0 || height <= 0 || width > 256 || height > 256 {
+		return nil, false
+	}
+	screenDC, _, _ := procGetDC.Call(0)
+	if screenDC == 0 {
+		return nil, false
+	}
+	defer procReleaseDC.Call(0, screenDC)
+	dc, _, _ := procCreateCompatibleDC.Call(screenDC)
+	if dc == 0 {
+		return nil, false
+	}
+	defer procDeleteDC.Call(dc)
+	header := bitmapInfoHeader{Size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), Width: int32(width), Height: -int32(height), Planes: 1, BitCount: 32}
+	headerBytes := make([]byte, unsafe.Sizeof(header)+16)
+	*(*bitmapInfoHeader)(unsafe.Pointer(&headerBytes[0])) = header
+	var bits unsafe.Pointer
+	dib, _, _ := procCreateDIBSection.Call(dc, uintptr(unsafe.Pointer(&headerBytes[0])), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if dib == 0 || bits == nil {
+		return nil, false
+	}
+	defer procDeleteObject.Call(dib)
+	old, _, _ := procSelectObject.Call(dc, dib)
+	defer procSelectObject.Call(dc, old)
+	pixels := unsafe.Slice((*byte)(bits), width*height*4)
+	render := func(fill byte) []byte {
+		for i := range pixels {
+			pixels[i] = fill
+		}
+		procDrawIconEx.Call(dc, 0, 0, uintptr(handle), uintptr(width), uintptr(height), 0, 0, diNormal)
+		procGdiFlush.Call()
+		return append([]byte(nil), pixels...)
+	}
+	onBlack, onWhite := render(0), render(0xFF)
+	shape := &Cursor{Width: width, Height: height, HotX: int(icon.XHotspot), HotY: int(icon.YHotspot), Pix: make([]byte, width*height*4)}
+	rowBytes := (width + 7) / 8
+	shape.Mask = make([]byte, rowBytes*height)
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			i := (y*width + x) * 4
+			b, w := onBlack[i:i+3], onWhite[i:i+3]
+			blackBackground := b[0] == 0 && b[1] == 0 && b[2] == 0
+			whiteBackground := w[0] == 0xFF && w[1] == 0xFF && w[2] == 0xFF
+			if blackBackground && whiteBackground {
+				continue // transparent
+			}
+			// Alpha from how much the background shows through.
+			alpha := 255 - (int(w[1]) - int(b[1]))
+			if alpha < 96 {
+				continue
+			}
+			if b[0] == 0xFF && b[1] == 0xFF && b[2] == 0xFF && w[0] == 0 && w[1] == 0 && w[2] == 0 {
+				// Inverting pixel: draw it black.
+			} else {
+				for c := 0; c < 3; c++ {
+					value := int(b[c]) * 255 / max(alpha, 1)
+					shape.Pix[i+c] = byte(min(value, 255))
+				}
+			}
+			shape.Pix[i+3] = 0xFF
+			shape.Mask[y*rowBytes+x/8] |= 0x80 >> (x % 8)
+		}
+	}
+	return shape, true
 }
 
 func (s *gdiScreen) release() {

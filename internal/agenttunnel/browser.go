@@ -311,6 +311,16 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 		}
 	}()
 	go func() {
+		// When the Agent side ends (its provider exited, the session closed
+		// or the channel failed) the browser must learn it: otherwise noVNC
+		// or a terminal keeps showing a live session that no longer exists
+		// and never reconnects. Closing the socket also ends the read loop.
+		defer func() {
+			writeMu.Lock()
+			_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "agent session ended"), time.Now().Add(2*time.Second))
+			writeMu.Unlock()
+			_ = ws.Close()
+		}()
 		for {
 			frame, readErr := channel.Receive(request.Context())
 			if readErr != nil {

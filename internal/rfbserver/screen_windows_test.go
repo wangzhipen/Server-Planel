@@ -126,7 +126,11 @@ func TestLiveFollowingSession(t *testing.T) {
 	io.ReadFull(r, init)
 	w, h := binary.BigEndian.Uint16(init), binary.BigEndian.Uint16(init[2:])
 	io.ReadFull(r, make([]byte, binary.BigEndian.Uint32(init[20:])))
-	client.Write([]byte{2, 0, 0, 1, 0, 0, 0, 0}) // Raw only
+	encodings := []byte{2, 0, 0, 2, 0, 0, 0, 0} // Raw and the Cursor pseudo-encoding
+	cursorEncoding := encCursor
+	encodings = binary.BigEndian.AppendUint32(encodings, uint32(cursorEncoding))
+	client.Write(encodings)
+	cursors := 0
 	request := func(incremental byte) {
 		msg := []byte{3, incremental, 0, 0, 0, 0}
 		msg = binary.BigEndian.AppendUint16(msg, w)
@@ -143,8 +147,34 @@ func TestLiveFollowingSession(t *testing.T) {
 			rect := make([]byte, 12)
 			io.ReadFull(r, rect)
 			rw, rh := binary.BigEndian.Uint16(rect[4:]), binary.BigEndian.Uint16(rect[6:])
-			if int32(binary.BigEndian.Uint32(rect[8:])) == encRaw {
+			switch int32(binary.BigEndian.Uint32(rect[8:])) {
+			case encRaw:
 				io.ReadFull(r, make([]byte, int(rw)*int(rh)*4))
+			case encCursor:
+				io.ReadFull(r, make([]byte, int(rw)*int(rh)*4))
+				mask := make([]byte, (int(rw)+7)/8*int(rh))
+				io.ReadFull(r, mask)
+				visible := 0
+				for _, b := range mask {
+					for ; b != 0; b &= b - 1 {
+						visible++
+					}
+				}
+				t.Logf("cursor %dx%d hotspot %d,%d, %d visible pixels", rw, rh, binary.BigEndian.Uint16(rect), binary.BigEndian.Uint16(rect[2:]), visible)
+				if os.Getenv("RFB_CURSOR_DUMP") == "1" {
+					rowBytes := (int(rw) + 7) / 8
+					for y := 0; y < int(rh); y++ {
+						line := make([]byte, rw)
+						for x := range line {
+							line[x] = '.'
+							if mask[y*rowBytes+x/8]&(0x80>>(x%8)) != 0 {
+								line[x] = '#'
+							}
+						}
+						t.Log(string(line))
+					}
+				}
+				cursors++
 			}
 		}
 		return n
@@ -170,6 +200,9 @@ func TestLiveFollowingSession(t *testing.T) {
 	rects := readUpdate()
 	t.Logf("cursor %v -> %v; incremental update with %d rects after %v", before, after, rects, time.Since(start))
 	move(before.X, before.Y)
+	if cursors == 0 {
+		t.Errorf("no cursor shape was sent")
+	}
 	if after.X != before.X+3 {
 		t.Errorf("pointer input did not reach the cursor")
 	}

@@ -30,6 +30,8 @@ type AgentRelease struct {
 	Version   string `json:"version"`
 	AgentSHA  string `json:"agentSha256"`
 	BrokerSHA string `json:"brokerSha256,omitempty"`
+	// WindowsSHA is the release's Windows Agent ("" when it carries none).
+	WindowsSHA string `json:"windowsAgentSha256,omitempty"`
 }
 
 // AgentVersionRow is one host in the upgrade overview.
@@ -112,8 +114,8 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 				row.Reason = "与面板版本的 Agent 代码相同，无需升级"
 			case info.Status != "online":
 				row.Reason = "Agent 离线"
-			case strings.Contains(strings.ToLower(host.OS), "windows"):
-				row.Reason = "暂不支持 Windows Agent"
+			case strings.Contains(strings.ToLower(host.OS), "windows") && (s.WindowsUpgrade == nil || !sha256Pattern.MatchString(release.WindowsSHA)):
+				row.Reason = "本版本面板未包含 Windows Agent"
 			default:
 				row.Upgradable = true
 			}
@@ -143,8 +145,9 @@ func (s *Service) StartAgentUpgrade(ctx context.Context, hostID, by string) (Job
 	if host.Mode != "agent" || s.Agent == nil {
 		return Job{}, fmt.Errorf("%w: only Agent hosts can be upgraded", ErrInvalid)
 	}
-	if strings.Contains(strings.ToLower(host.OS), "windows") {
-		return Job{}, fmt.Errorf("%w: Windows Agents are not upgraded from the panel yet", ErrInvalid)
+	windows := strings.Contains(strings.ToLower(host.OS), "windows")
+	if windows && (s.WindowsUpgrade == nil || !sha256Pattern.MatchString(release.WindowsSHA)) {
+		return Job{}, fmt.Errorf("%w: this panel release carries no Windows Agent", ErrInvalid)
 	}
 	info, err := s.Agent(ctx, hostID)
 	if err != nil {
@@ -169,10 +172,25 @@ func (s *Service) StartAgentUpgrade(ctx context.Context, hostID, by string) (Job
 		}
 	}
 	job := Job{ID: "sec-" + newID(), HostID: hostID, Tool: agentUpgradeTool, Scope: release.Version, Status: "running", StartedBy: by, StartedAt: s.now()}
-	if err := s.startJob(ctx, hostID, job.ID, agentUpgradeBody(info.AgentID, release)); err != nil {
+	if windows {
+		// The Agent starts a detached worker on the host; the job finishes
+		// when a heartbeat reports the new version.
+		if err := s.WindowsUpgrade(ctx, hostID, release.WindowsSHA); err != nil {
+			return Job{}, err
+		}
+	} else if err := s.startJob(ctx, hostID, job.ID, agentUpgradeBody(info.AgentID, release)); err != nil {
 		return Job{}, err
 	}
 	return job, s.Store.InsertJob(ctx, job)
+}
+
+func (s *Service) windowsHost(ctx context.Context, hostID string) bool {
+	for _, host := range s.hostsList(ctx) {
+		if host.ID == hostID {
+			return strings.Contains(strings.ToLower(host.OS), "windows")
+		}
+	}
+	return false
 }
 
 // agentUpgradeBody writes the worker and starts it in a transient unit. The
@@ -350,6 +368,18 @@ const (
 // restarts the host cannot be reached; that is expected and only the
 // overall deadline ends the job.
 func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) {
+	if s.windowsHost(ctx, job.HostID) {
+		if s.Agent != nil {
+			if info, err := s.Agent(ctx, job.HostID); err == nil && info.Version == job.Scope {
+				_ = s.Store.FinishJob(ctx, job.ID, "done", nil, "已升级到 "+job.Scope, now)
+				return
+			}
+		}
+		if now.Sub(job.StartedAt) > agentHeartbeatTimeout {
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "10 分钟内没有收到新版本 Agent 的心跳；主机上的记录见 %ProgramData%\\ServerPanel\\Agent\\agent-upgrade.log", now)
+		}
+		return
+	}
 	script, err := agentUpgradePollScript(job.ID)
 	if err != nil {
 		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, err.Error(), now)

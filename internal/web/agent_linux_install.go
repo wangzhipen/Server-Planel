@@ -75,6 +75,12 @@ func LinuxAgentArtifactSHA256(name string) string {
 	return artifactSHA256(filepath.Join(releaseRoot(), filepath.FromSlash(artifact.path)))
 }
 
+// WindowsAgentArtifactSHA256 is the digest of the release's Windows Agent
+// ("" when the release does not carry it).
+func WindowsAgentArtifactSHA256() string {
+	return artifactSHA256(filepath.Join(releaseRoot(), "server-panel-agent.exe"))
+}
+
 func (s *Server) linuxAgentArtifact(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		writer.WriteHeader(http.StatusMethodNotAllowed)

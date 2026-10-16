@@ -140,6 +140,15 @@ func (f *followScreen) Key(keysym uint32, down bool) {
 	f.run(func() { f.inner.Key(keysym, down) })
 }
 
+func (f *followScreen) SetCursorInFrame(on bool) {
+	f.run(func() { f.inner.SetCursorInFrame(on) })
+}
+
+func (f *followScreen) Cursor() (shape *Cursor, changed bool) {
+	f.run(func() { shape, changed = f.inner.Cursor() })
+	return shape, changed
+}
+
 func (f *followScreen) Clipboard() (text string, seq uint32, ok bool) {
 	f.run(func() { text, seq, ok = f.inner.Clipboard() })
 	return text, seq, ok

@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { DesktopAccounts } from "./desktop-accounts";
+import { textKeysyms } from "@/lib/keysyms";
 
 type DesktopProtocol = "auto" | "rdp" | "vnc";
 type DesktopQuality = "auto" | "balanced" | "low" | "high";
@@ -126,6 +127,10 @@ export function RemoteDesktopPage() {
   const vncReady = availableRenderers.has("vnc") && (targetMode === "lan" ? statusData?.desktopReady === true && recommendedProtocol === "vnc" : hostProtocolReady.vnc);
   const recommended = statusData?.recommendedProtocol === "rdp" ? "RDP" : "VNC";
   const effectiveProtocol = protocol === "auto" ? recommendedProtocol : protocol;
+  // A scaled VNC picture keeps the remote screen's proportions, so the
+  // viewer matches it instead of leaving wide black bands (RDP resizes the
+  // remote session to the viewer instead).
+  const fitAspect = scaled && effectiveProtocol !== "rdp" && canvasSize !== null;
   const rendererUnavailable = statusData?.desktopReady === true && effectiveProtocol === "rdp" && !availableRenderers.has("rdp");
   const readyToConnect = Boolean(hostId && canConnectDesktop({ selection: protocol, recommendedProtocol, desktopReady: statusData?.desktopReady === true, targetMode, availableRenderers, hostProtocolReady }) && !busy && !session);
   const canProvision = direct && !statusData?.desktopReady && ["VNC_NOT_INSTALLED", "VNC_SERVICE_STOPPED", "VNC_LISTENER_MISSING"].includes(statusData?.reasonCode || "");
@@ -185,7 +190,7 @@ export function RemoteDesktopPage() {
     target.replaceChildren(); const settings = qualitySettings(quality);
     if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
-    rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = true; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
+    rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
     rfb.addEventListener("securityfailure", () => { if (attemptRef.current === attempt) { setMessage(t("remoteDesktop.vncAuthFailed")); setConnection("error"); setPhase("error"); void closeSession(); } });
@@ -278,6 +283,19 @@ export function RemoteDesktopPage() {
     setPasteText("");
   }
 
+  // Types the text as key presses: usable on the Windows sign-in screen,
+  // where the clipboard is not available.
+  function typePaste() {
+    const rfb = rfbRef.current;
+    const rdpClient = rdpRef.current;
+    if ((!rfb && !rdpClient) || !pasteText) return;
+    if (rdpClient) rdpClient.typeText(pasteText);
+    else for (const key of textKeysyms(pasteText)) rfb?.sendKey(key, null);
+    toast(tx("已输入到远程桌面", "Typed on the remote desktop"));
+    setPasteOpen(false);
+    setPasteText("");
+  }
+
   async function pasteFromLocalClipboard() {
     try {
       const text = await navigator.clipboard.readText();
@@ -306,6 +324,12 @@ export function RemoteDesktopPage() {
   const toneStyles = { ready: "bg-emerald-500", offline: "bg-slate-400", error: "bg-red-500", degraded: "bg-amber-400" } as const;
   const selectedHost = hosts.data?.hosts.find((host) => host.id === hostId);
   const hostLabel = selectedHost?.name || selectedHost?.address || hostId || t("remoteDesktop.host");
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    const sync = () => setFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
   const toggleFullscreen = () => {
     const element = displayRef.current?.parentElement;
     if (!element) return;
@@ -380,16 +404,20 @@ export function RemoteDesktopPage() {
             </div>
           </div>
           {pasteOpen && <div className="space-y-2 rounded-lg border bg-muted/20 p-3" data-ai-avoid-ai>
-            <p className="text-xs text-muted-foreground">{tx("文本会写入远程剪贴板，然后在远程桌面中按 Ctrl+V 粘贴。", "The text is placed on the remote clipboard; press Ctrl+V on the remote desktop.")}</p>
+            <p className="text-xs text-muted-foreground">{tx("“直接输入”会把文字逐字键入到远程当前焦点处（登录界面输入密码也可用）；“发送到剪贴板”写入远程剪贴板，再在远程按 Ctrl+V 粘贴。", "Type enters the text key by key where the remote focus is (works for a password on the sign-in screen); Send to clipboard places it on the remote clipboard for Ctrl+V.")}</p>
             <textarea value={pasteText} onChange={(event) => setPasteText(event.target.value)} rows={3} className="w-full rounded-lg border bg-background p-2 font-mono text-xs" />
-            <div className="flex gap-2"><Button size="sm" onClick={sendPaste} disabled={!pasteText}>{tx("发送到远程", "Send")}</Button><Button size="sm" variant="outline" onClick={() => void pasteFromLocalClipboard()}>{tx("读取本地剪贴板", "Read local clipboard")}</Button></div>
+            <div className="flex flex-wrap gap-2"><Button size="sm" onClick={typePaste} disabled={!pasteText}>{tx("直接输入", "Type")}</Button><Button size="sm" variant="outline" onClick={sendPaste} disabled={!pasteText}>{tx("发送到剪贴板", "Send to clipboard")}</Button><Button size="sm" variant="outline" onClick={() => void pasteFromLocalClipboard()}>{tx("读取本地剪贴板", "Read local clipboard")}</Button></div>
           </div>}
           {remoteClipboard && <div className="flex items-center gap-2 rounded-lg border bg-muted/20 px-3 py-2 text-xs" data-ai-avoid-ai><span className="shrink-0 text-muted-foreground">{tx("远程剪贴板：", "Remote clipboard:")}</span><code className="min-w-0 flex-1 truncate">{remoteClipboard}</code><Button size="sm" variant="ghost" className="h-7" onClick={() => void copyToClipboard(remoteClipboard).then(() => toast(tx("已复制到本地", "Copied locally")))}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>}
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
         </>}
       </CardContent>
     </Card>
-    {connected && <section className="overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen>div]:h-screen" data-ai-avoid-ai><div ref={displayRef} className={`${scaled ? "h-[max(360px,calc(100dvh-13rem))] [&_canvas]:!mt-0 [&>div]:!items-start" : "h-[calc(100dvh-13rem)] overflow-auto"} min-h-[260px] w-full bg-black`} aria-label={t("remoteDesktop.display")} /></section>}
+    {connected && <section className="relative overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen>div]:h-screen [&:fullscreen>div]:!max-h-none" data-ai-avoid-ai><div ref={displayRef} style={fitAspect && canvasSize ? { aspectRatio: `${canvasSize.width} / ${canvasSize.height}` } : undefined} className={`${fitAspect ? "max-h-[calc(100dvh-13rem)] min-h-[200px] [&_canvas]:!mt-0" : scaled ? "h-[max(360px,calc(100dvh-13rem))] min-h-[260px] [&_canvas]:!mt-0" : "h-[calc(100dvh-13rem)] min-h-[260px] overflow-auto"} w-full bg-black`} aria-label={t("remoteDesktop.display")} />{fullscreen && <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 gap-1.5 rounded-lg bg-slate-900/80 p-1 opacity-30 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100" data-ai-avoid-ai>
+      <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly}><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
+      <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{tx("退出全屏", "Exit full screen")}</Button>
+      <Button size="sm" variant="ghost" className="h-7 text-xs text-red-300 hover:bg-white/15 hover:text-red-200" onClick={() => { void document.exitFullscreen?.(); void closeSession(); }}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
+    </div>}</section>}
     <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：点击画面后键盘输入会发送到远程；按 Ctrl+Alt+Del 请使用工具栏按钮。", "Tip: click the screen to send keyboard input; use the toolbar for Ctrl+Alt+Del.")}</p>
   </div>;
 }

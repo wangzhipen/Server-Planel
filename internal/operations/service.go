@@ -127,6 +127,9 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 	if area == "desktop" {
 		return isDesktopMutation(action)
 	}
+	if area == "agent" {
+		return action == "upgrade"
+	}
 	return false
 }
 
@@ -179,6 +182,11 @@ func validate(request protocol.OperationRequest) error {
 	}
 	if area == "logs" && action != "read" {
 		return ErrInvalidRequest
+	}
+	if area == "agent" {
+		if err := validateAgentRequest(request); err != nil {
+			return err
+		}
 	}
 	if area == "desktop" {
 		if err := validateDesktopRequest(request); err != nil {

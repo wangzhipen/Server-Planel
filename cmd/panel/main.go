@@ -616,7 +616,17 @@ func main() {
 			return security.AgentInfo{AgentID: record.AgentID, Version: record.Version, Status: record.Status, LastHeartbeat: record.LastHeartbeat}, nil
 		}
 		securityService.AgentRelease = func() security.AgentRelease {
-			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker")}
+			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker"), WindowsSHA: web.WindowsAgentArtifactSHA256()}
+		}
+		securityService.WindowsUpgrade = func(ctx context.Context, hostID, sha string) error {
+			result, err := operationService.Run(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, protocol.OperationRequest{Area: "agent", Action: "upgrade", Name: sha, Confirm: true})
+			if err != nil {
+				return err
+			}
+			if !strings.Contains(result.Output, "__STARTED__") {
+				return fmt.Errorf("the Agent did not start the upgrade: %s", strings.TrimSpace(result.Output))
+			}
+			return nil
 		}
 		taskCenterService.RegisterSourceAdapter(taskcenter.SourceSecurity, security.TaskAdapter{Service: securityService})
 		securityService.StartMaintenance(context.Background())

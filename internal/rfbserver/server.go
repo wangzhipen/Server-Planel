@@ -34,15 +34,37 @@ type Screen interface {
 	Close()
 }
 
+// Cursor is a pointer image: top-down BGRA pixels and a row-padded bit mask
+// (most significant bit first, 1 = visible) as the RFB Cursor encoding sends.
+type Cursor struct {
+	Width, Height, HotX, HotY int
+	Pix                       []byte
+	Mask                      []byte
+}
+
+// CursorSource is optionally implemented by a Screen that can hand the
+// pointer image to the client, which then draws it locally: the pointer
+// keeps its real shape and moves without waiting for a frame.
+type CursorSource interface {
+	// SetCursorInFrame turns drawing the pointer into captured frames on or off.
+	SetCursorInFrame(on bool)
+	// Cursor returns the current pointer image when it changed since the
+	// last call.
+	Cursor() (*Cursor, bool)
+}
+
 const (
 	encRaw         int32 = 0
 	encTight       int32 = 7
 	encDesktopSize int32 = -223
+	encCursor      int32 = -239
 	encQuality0    int32 = -32
 	encQuality9    int32 = -23
 
 	tile          = 64
-	frameInterval = 80 * time.Millisecond
+	// 25 frames a second at most; a frame is captured only while the client
+	// has an update request outstanding.
+	frameInterval = 40 * time.Millisecond
 )
 
 type pixelFormat struct {
@@ -86,6 +108,7 @@ type state struct {
 	format      pixelFormat
 	tight       bool
 	desktopSize bool
+	cursor      bool
 	quality     int
 	pending     bool
 	full        bool
@@ -156,7 +179,7 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 		case <-wake:
 		case <-ticker.C:
 			ticks++
-			if clip != nil && ticks%12 == 0 {
+			if clip != nil && ticks%25 == 0 {
 				if msg := clip.poll(); msg != nil {
 					if _, err := writer.Write(msg); err != nil {
 						return err
@@ -169,7 +192,7 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 		}
 		st.mu.Lock()
 		pending, full := st.pending, st.full
-		format, tight, resize, quality := st.format, st.tight, st.desktopSize, st.quality
+		format, tight, resize, quality, wantCursor := st.format, st.tight, st.desktopSize, st.quality, st.cursor
 		st.mu.Unlock()
 		if !pending {
 			continue
@@ -195,13 +218,22 @@ func Serve(ctx context.Context, conn net.Conn, screen Screen, name string) error
 		} else {
 			rects = dirtyRects(previous, current)
 		}
-		if len(rects) == 0 && len(header) == 0 {
+		var pointer *Cursor
+		if source, ok := screen.(CursorSource); ok && wantCursor {
+			if shape, changed := source.Cursor(); changed {
+				pointer = shape
+			}
+		}
+		if len(rects) == 0 && len(header) == 0 && pointer == nil {
+			// Unchanged, but this capture is the baseline now: the screen
+			// reuses the older of its two buffers for the next one.
+			previous = current
 			continue
 		}
 		st.mu.Lock()
 		st.pending, st.full = false, false
 		st.mu.Unlock()
-		if err := writeUpdate(writer, current, header, rects, format, tight, quality); err != nil {
+		if err := writeUpdate(writer, current, header, pointer, rects, format, tight, quality); err != nil {
 			return err
 		}
 		if err := writer.Flush(); err != nil {
@@ -294,7 +326,7 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 				return err
 			}
 			count := int(binary.BigEndian.Uint16(buffer[1:3]))
-			tight, resize, quality := false, false, 6
+			tight, resize, cursor, quality := false, false, false, 6
 			for i := 0; i < count; i++ {
 				if _, err := io.ReadFull(reader, buffer[:4]); err != nil {
 					return err
@@ -304,6 +336,8 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 					tight = true
 				case enc == encDesktopSize:
 					resize = true
+				case enc == encCursor:
+					cursor = true
 				case enc >= encQuality0 && enc <= encQuality9:
 					quality = int(enc - encQuality0)
 				case enc == encExtendedClipboard && clip != nil:
@@ -317,7 +351,10 @@ func readClient(reader *bufio.Reader, st *state, screen Screen, wake chan<- stru
 				}
 			}
 			st.mu.Lock()
-			st.tight, st.desktopSize, st.quality = tight, resize, quality
+			st.tight, st.desktopSize, st.cursor, st.quality = tight, resize, cursor, quality
+			if source, ok := screen.(CursorSource); ok {
+				source.SetCursorInFrame(!cursor)
+			}
 			st.mu.Unlock()
 		case 3: // FramebufferUpdateRequest
 			if _, err := io.ReadFull(reader, buffer[:9]); err != nil {
@@ -410,14 +447,23 @@ func dirtyRects(previous, current *Frame) []image.Rectangle {
 	return rects
 }
 
-func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, rects []image.Rectangle, format pixelFormat, tight bool, quality int) error {
+func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, pointer *Cursor, rects []image.Rectangle, format pixelFormat, tight bool, quality int) error {
+	count := len(headers) + len(rects)
+	if pointer != nil {
+		count++
+	}
 	head := []byte{0, 0, 0, 0}
-	binary.BigEndian.PutUint16(head[2:], uint16(len(headers)+len(rects)))
+	binary.BigEndian.PutUint16(head[2:], uint16(count))
 	if _, err := w.Write(head); err != nil {
 		return err
 	}
 	for _, h := range headers {
 		if err := writeRectHeader(w, h); err != nil {
+			return err
+		}
+	}
+	if pointer != nil {
+		if err := writeCursor(w, pointer, format); err != nil {
 			return err
 		}
 	}
@@ -433,6 +479,26 @@ func writeUpdate(w *bufio.Writer, frame *Frame, headers []rectHeader, rects []im
 		}
 	}
 	return nil
+}
+
+// writeCursor sends the pointer image (RFB Cursor pseudo-encoding): pixels
+// in the client's format, then the visibility bit mask.
+func writeCursor(w *bufio.Writer, c *Cursor, format pixelFormat) error {
+	if err := writeRectHeader(w, rectHeader{x: c.HotX, y: c.HotY, w: c.Width, h: c.Height, enc: encCursor}); err != nil {
+		return err
+	}
+	bpp := int(format.bpp) / 8
+	pixels := make([]byte, c.Width*c.Height*bpp)
+	for i := 0; i < c.Width*c.Height; i++ {
+		b, g, red := uint32(c.Pix[i*4]), uint32(c.Pix[i*4+1]), uint32(c.Pix[i*4+2])
+		value := (red*uint32(format.rmax)/255)<<format.rshift | (g*uint32(format.gmax)/255)<<format.gshift | (b*uint32(format.bmax)/255)<<format.bshift
+		putPixel(pixels[i*bpp:], value, bpp, format.bigEndian)
+	}
+	if _, err := w.Write(pixels); err != nil {
+		return err
+	}
+	_, err := w.Write(c.Mask)
+	return err
 }
 
 func writeRectHeader(w io.Writer, h rectHeader) error {

@@ -32,6 +32,9 @@ type Service struct {
 	// Agent registry and to the Agent binaries of the running release.
 	Agent        func(context.Context, string) (AgentInfo, error)
 	AgentRelease func() AgentRelease
+	// WindowsUpgrade asks a Windows Agent to upgrade itself to the binary
+	// with this SHA-256 (an Agent "agent"/"upgrade" operation).
+	WindowsUpgrade func(ctx context.Context, hostID, sha string) error
 
 	mu         sync.Mutex
 	whitelist  []WhitelistEntry
