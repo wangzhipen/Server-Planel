@@ -17,8 +17,9 @@ New-Item -ItemType Directory -Force -Path $serviceConfigDirectory | Out-Null
 Copy-Item -LiteralPath $ConfigPath -Destination $serviceConfigPath -Force
 & icacls $serviceConfigDirectory /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to restrict Agent config ACL.' }
-& sc.exe create ServerPanelAgent binPath= ('"' + $BinaryPath + '" run --config "' + $serviceConfigPath + '"') start= auto obj= LocalSystem | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelAgent.' }
+# New-Service keeps the quoted command line intact (sc.exe arguments are
+# split at spaces by PowerShell 5.1).
+New-Service -Name ServerPanelAgent -BinaryPathName ('"' + $BinaryPath + '" run --config "' + $serviceConfigPath + '"') -StartupType Automatic | Out-Null
 Start-Service ServerPanelAgent
 $service = Get-Service ServerPanelAgent
 @{ service = $service.Name; status = [string]$service.Status; startType = [string]$service.StartType; verifiedAt = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $AcceptancePath -Encoding utf8

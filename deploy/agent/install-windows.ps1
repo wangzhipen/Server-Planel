@@ -193,10 +193,13 @@ function Set-TightVncLoopback {
     if ($LASTEXITCODE -ne 0) { throw 'Could not restrict Agent config ACL.' }
 
     if (-not $service) {
-        & sc.exe create ServerPanelAgent binPath= $serviceCommand start= auto obj= LocalSystem | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'Failed to create ServerPanelAgent.' }
-        & sc.exe description ServerPanelAgent 'Server Panel V8 outbound management agent' | Out-Null
+        # New-Service takes the command line as one string. Passing it to
+        # sc.exe breaks on PowerShell 5.1, which splits the embedded quotes at
+        # the space in "Program Files".
+        New-Service -Name ServerPanelAgent -BinaryPathName $serviceCommand -DisplayName 'ServerPanelAgent' -Description 'Server Panel V8 outbound management agent' -StartupType Automatic | Out-Null
     }
+    # Restart the Agent if it ever exits, so remote sessions recover on their own.
+    & sc.exe failure ServerPanelAgent reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
     Set-AgentServiceConfiguration -PathName $serviceCommand
     Set-Service -Name ServerPanelAgent -StartupType Automatic
     Start-Service -Name ServerPanelAgent
