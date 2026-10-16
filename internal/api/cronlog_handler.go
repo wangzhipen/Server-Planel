@@ -7,6 +7,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/gin-gonic/gin"
 )
@@ -15,16 +16,19 @@ import (
 type CronLogHandler struct {
 	service *cronlog.Service
 	audit   *audit.Service
+	// docker samples live container resource use on the same channel.
+	docker *dockerstats.Service
 }
 
-func NewCronLogHandler(service *cronlog.Service, auditService *audit.Service) *CronLogHandler {
-	return &CronLogHandler{service: service, audit: auditService}
+func NewCronLogHandler(service *cronlog.Service, auditService *audit.Service, docker *dockerstats.Service) *CronLogHandler {
+	return &CronLogHandler{service: service, audit: auditService, docker: docker}
 }
 
 func RegisterCronLogRoutes(group *gin.RouterGroup, handler *CronLogHandler) {
 	group.POST(generated.GinPath("cron.status"), handler.Status)
 	group.POST(generated.GinPath("cron.log"), handler.Log)
 	group.POST(generated.GinPath("cron.logClear"), handler.Clear)
+	group.POST(generated.GinPath("docker.stats"), handler.DockerStats)
 }
 
 func (h *CronLogHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -109,4 +113,21 @@ func (h *CronLogHandler) Clear(c *gin.Context) {
 	}
 	audit.RecordBestEffort(c.Request.Context(), h.audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "cron.log.clear", HostID: input.HostID, Target: input.Scope + ":" + input.Name, Outcome: "success"})
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *CronLogHandler) DockerStats(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input cronLogInput
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	stats, err := h.docker.Sample(c.Request.Context(), input.HostID)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "stats": stats})
 }

@@ -7,8 +7,10 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  SquareTerminal,
   X,
 } from "lucide-react";
+import { openTerminalWith } from "@/lib/terminal-run";
 import { v8Api, type V8DockerAction } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -56,6 +58,15 @@ function requireSuccess<T extends { success: boolean }>(
 ) {
   if (response.success !== true) throw new Error(message);
   return response;
+}
+
+type ContainerStat = { id: string; name: string; cpuPercent: number; memUsage: string; memPercent: number; netIO: string; blockIO: string; pids: number };
+
+/** docker exec into a container with bash when it has one, sh otherwise;
+ * through sudo when the terminal account is not root. */
+export function containerShellCommand(containerId: string) {
+  const id = containerId.replace(/[^A-Za-z0-9_.-]/g, "");
+  return `S=""; [ "$(id -u)" = 0 ] || S="sudo"; $S docker exec -it ${id} sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`;
 }
 
 export function DockerPage({
@@ -232,6 +243,34 @@ export function DockerPage({
       dedupKey: activeHostId ? "docker-snapshot-" + activeHostId : undefined,
     },
   );
+  // Live CPU and memory per running container, sampled every 5 seconds
+  // while the page is visible.
+  const [stats, setStats] = useState<Record<string, ContainerStat>>({});
+  const [statsError, setStatsError] = useState("");
+  useEffect(() => {
+    if (!activeHostId || !effectiveHostReady || !snapshot.data?.host?.running) return;
+    let stopped = false;
+    const sample = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await v8Api.call<{ stats: ContainerStat[] }>("POST", "/api/v8/docker/stats", { hostId: activeHostId });
+        if (stopped) return;
+        const next: Record<string, ContainerStat> = {};
+        for (const item of response.stats || []) {
+          next[item.id] = item;
+          next[item.name] = item;
+        }
+        setStats(next);
+        setStatsError("");
+      } catch (error) {
+        if (!stopped) setStatsError(errorMessage(error, t));
+      }
+    };
+    void sample();
+    const timer = window.setInterval(() => void sample(), 5000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [activeHostId, effectiveHostReady, snapshot.data?.host?.running, t]);
+  const statFor = (container: { containerId: string; name?: string }) => stats[container.containerId.slice(0, 12)] || stats[container.containerId] || (container.name ? stats[container.name.replace(/^\//, "")] : undefined);
   const host = snapshot.data?.host;
   const canMutateAny = connectionMode === "direct" && Boolean(host?.running);
   const canManagePanelContainers = connectionMode === "direct"
@@ -577,6 +616,7 @@ export function DockerPage({
                   <TableHead>{t("docker.image")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
                   <TableHead>{t("docker.ports")}</TableHead>
+                  <TableHead title={statsError || undefined}>{localize("CPU / 内存", "CPU / Memory")}</TableHead>
                   <TableHead className="text-right">
                     {t("common.operation")}
                   </TableHead>
@@ -609,7 +649,25 @@ export function DockerPage({
                       {container.ports || "—"}
                     </TableCell>
                     <TableCell>
+                      {(() => {
+                        const stat = statFor(container);
+                        if (!stat) return <span className="text-xs text-muted-foreground">—</span>;
+                        return (
+                          <div className="min-w-32 space-y-1 text-xs">
+                            <div className="flex items-center gap-2"><span className="w-9 text-muted-foreground">CPU</span><div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${stat.cpuPercent > 80 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${Math.min(100, stat.cpuPercent)}%` }} /></div><span className="num">{stat.cpuPercent.toFixed(1)}%</span></div>
+                            <div className="flex items-center gap-2" title={stat.memUsage}><span className="w-9 text-muted-foreground">{localize("内存", "Mem")}</span><div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${stat.memPercent > 85 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${Math.min(100, stat.memPercent)}%` }} /></div><span className="num">{stat.memUsage.split("/")[0].trim()}</span></div>
+                          </div>
+                        );
+                      })()}
+                    </TableCell>
+                    <TableCell>
                       <div className="flex justify-end gap-1">
+                        {container.status.toLowerCase().includes("up") && activeHostId && (
+                          <Button variant="ghost" size="sm" title={localize("在终端中进入容器（docker exec）", "Open a shell in the container (docker exec)")} onClick={() => openTerminalWith(activeHostId, containerShellCommand(container.containerId), (container.name || container.containerId).replace(/^\//, "").slice(0, 20))}>
+                            <SquareTerminal className="h-4 w-4" />
+                            {localize("终端", "Shell")}
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"

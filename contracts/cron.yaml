@@ -19,7 +19,17 @@ routes:
     request: V8CronLogInput
     response: V8Result
     permission: admin
+  - name: docker.stats
+    method: POST
+    path: /api/v8/docker/stats
+    request: V8CronHost
+    response: V8DockerStats
+    permission: admin
 schema:
+  V8DockerStats:
+    fields:
+      success: boolean
+      stats: object[]
   V8CronHost:
     fields:
       hostId: string

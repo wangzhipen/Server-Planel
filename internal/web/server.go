@@ -48,6 +48,7 @@ import (
 	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/directfile"
 	dockerservice "github.com/dapenginfo/server-panel-v4/internal/docker"
+	"github.com/dapenginfo/server-panel-v4/internal/dockerstats"
 	"github.com/dapenginfo/server-panel-v4/internal/feature"
 	"github.com/dapenginfo/server-panel-v4/internal/healthcheck"
 	"github.com/dapenginfo/server-panel-v4/internal/hostconnection"
@@ -137,6 +138,7 @@ type Services struct {
 	Probe                *probe.Service
 	SiteSSL              *sitessl.Service
 	CronLogs             *cronlog.Service
+	DockerStats          *dockerstats.Service
 	AIAutomation         *aiauto.Service
 	MCPClient            *mcpserver.Client
 	MCPServer            *mcpserver.Server
@@ -1118,7 +1120,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
-	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit))
+	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
 	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
@@ -1326,7 +1328,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", true
 		}
 	}
-	if (path == "/api/v8/cron/status" || path == "/api/v8/cron/log" || path == "/api/v8/cron/log/clear") && method == http.MethodPost {
+	if (path == "/api/v8/docker/stats" || path == "/api/v8/cron/status" || path == "/api/v8/cron/log" || path == "/api/v8/cron/log/clear") && method == http.MethodPost {
 		return "admin", true
 	}
 	if rest, ok := strings.CutPrefix(path, "/api/v8/site-ssl/"); ok {

@@ -40,6 +40,7 @@ import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from
 import { useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-context";
 import { v8WebSocketURL } from "@/lib/network";
 import { copyText } from "@/lib/clipboard";
+import { peekTerminalRun, takeTerminalRun, terminalRunEvent } from "@/lib/terminal-run";
 export { copyText };
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -157,9 +158,10 @@ interface SessionProps {
   autoConnect: boolean;
   onState: (state: { connected: boolean; connecting: boolean; label: string; size?: string; channel?: string }) => void;
   onNeedPaste: () => void;
+  initialCommand?: string;
 }
 
-const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste }, ref) {
+const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand }, ref) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const visible = useWorkbenchVisible();
@@ -183,6 +185,8 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
   onStateRef.current = onState;
   const [channel, setChannel] = useState("");
   const startedRef = useRef(false);
+  const initialSentRef = useRef(false);
+  const initialRef = useRef(initialCommand);
 
   const report = useCallback((connected: boolean, connecting: boolean, label: string) => {
     const terminal = terminalRef.current;
@@ -260,6 +264,12 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         resize();
         report(true, false, tx("已连接", "Connected"));
         if (activeRef.current) terminalRef.current?.focus();
+        // Only the first connection types it; a reconnect gets a plain shell.
+        if (initialRef.current && !initialSentRef.current) {
+          initialSentRef.current = true;
+          const command = initialRef.current;
+          window.setTimeout(() => sendFrame({ type: "input", data: command + "\r" }), 400);
+        }
         return;
       }
       if (frame.type === "closed" || frame.type === "exit") {
@@ -296,7 +306,7 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       }
       if (!userClosedRef.current) report(false, false, tx("连接已中断", "Connection lost"));
     };
-  }, [hostId, mode, ready, report, resize, t, toast, tx]);
+  }, [hostId, mode, ready, report, resize, sendFrame, t, toast, tx]);
 
   // Create the xterm instance once per session.
   useEffect(() => {
@@ -514,6 +524,8 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
 interface TabState {
   id: string;
   title: string;
+  /** Typed once when the session opens, e.g. entering a container. */
+  initial?: string;
   connected: boolean;
   connecting: boolean;
   label: string;
@@ -602,6 +614,32 @@ export function TerminalPage({
     setTabs([{ id, title: "1", connected: false, connecting: false, label: "" }]);
     setActiveTab(id);
   }, [hostId]);
+
+  // Other pages (e.g. Docker "enter container") ask for a tab running a
+  // command: through sessionStorage when this page mounts, or an event when
+  // it is already open.
+  useEffect(() => {
+    const take = () => {
+      const request = peekTerminalRun();
+      if (!request) return;
+      // A different host first switches the page; this effect runs again
+      // for the new host and takes the request then.
+      if (request.hostId !== hostId) { setSelectedHostId(request.hostId, { syncUrl: false }); return; }
+      takeTerminalRun();
+      const id = `tab-${(tabSeed += 1)}`;
+      const title = (request.title || "cmd").slice(0, 24);
+      const command = request.command;
+      setTabs((items) => {
+        // Reuse an unconnected first tab instead of leaving it idle.
+        const rest = items.length === 1 && !items[0].connected && !items[0].connecting ? [] : items.slice(-7);
+        return [...rest, { id, title, connected: false, connecting: false, label: "", initial: command }];
+      });
+      setActiveTab(id);
+    };
+    take();
+    window.addEventListener(terminalRunEvent, take);
+    return () => window.removeEventListener(terminalRunEvent, take);
+  }, [hostId, setSelectedHostId]);
 
   const current = handles.current.get(activeTab) || null;
   const activeState = tabs.find((tab) => tab.id === activeTab);
@@ -754,6 +792,7 @@ export function TerminalPage({
                 autoConnect
                 onState={(state) => updateTab(tab.id, state)}
                 onNeedPaste={() => setPasteOpen(true)}
+                initialCommand={tab.initial}
               />
             )) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>

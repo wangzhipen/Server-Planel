@@ -10,6 +10,12 @@ import {
 } from "react";
 import {
   Activity,
+  FolderOpen,
+  Gauge,
+  MoreHorizontal,
+  Power,
+  Radar,
+  ScrollText,
   FileText,
   Loader2,
   Plus,
@@ -58,6 +64,8 @@ import { formatTimestamp } from "@/lib/formatters";
 import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
 import { SiteSettingsDialog } from "@/pages/website-settings";
+import { SiteBackupDialog } from "@/pages/website-backup";
+import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
@@ -1677,6 +1685,8 @@ export function ProductWebsitePage({
   const [care, setCare] = useState<{ site: ManagedSite; kind: "speed" | "tamper" } | null>(null);
   const [sslSite, setSslSite] = useState<ManagedSite | null>(null);
   const [settingsSite, setSettingsSite] = useState<ManagedSite | null>(null);
+  const [backupSite, setBackupSite] = useState<ManagedSite | null>(null);
+  const [menuSite, setMenuSite] = useState("");
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -1797,17 +1807,22 @@ export function ProductWebsitePage({
                         </div>
                         <div className="flex flex-wrap justify-end gap-1">
                           <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
-                          {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
-                          <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
-                          <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
-                          <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
-                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "speed" })}>{tx("测速优化", "Speed")}</Button> : null}
-                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setCare({ site, kind: "tamper" })}>{tx("防篡改", "Tamper")}</Button> : null}
-                          <Button size="sm" variant="ghost" onClick={() => { const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("拨测", "Probe")}</Button>
-                          <Button size="sm" variant="ghost" onClick={() => setPending({ site, action: site.enabled ? "disable" : "enable" })}>{site.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
-                          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => setPending({ site, action: "delete" })}>{tx("删除", "Delete")}</Button>
+                          {state.hostId && !site.proxy && site.root ? <Button size="sm" variant="ghost" onClick={() => setBackupSite(site)}>{tx("备份", "Backup")}</Button> : null}
+                          <Popover open={menuSite === site.file} onOpenChange={(open) => setMenuSite(open ? site.file : "")} trigger={<Button size="sm" variant="ghost" aria-label={tx("更多操作", "More actions")} onClick={() => setMenuSite(menuSite === site.file ? "" : site.file)}><MoreHorizontal className="h-4 w-4" /></Button>}>
+                            {!site.proxy && state.hostId && <MenuItem icon={<FolderOpen />} onSelect={() => { setMenuSite(""); window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } })); }}>{tx("打开网站目录", "Open site folder")}</MenuItem>}
+                            <MenuItem icon={<FileText />} onSelect={() => { setMenuSite(""); void show(site, "config"); }}>{tx("查看配置文件", "View config")}</MenuItem>
+                            <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "access_logs"); }}>{tx("访问日志", "Access log")}</MenuItem>
+                            <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "error_logs"); }}>{tx("错误日志", "Error log")}</MenuItem>
+                            <MenuSeparator />
+                            {state.hostId && <MenuItem icon={<Gauge />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "speed" }); }}>{tx("测速与优化", "Speed and tuning")}</MenuItem>}
+                            {state.hostId && <MenuItem icon={<ShieldCheck />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "tamper" }); }}>{tx("防篡改", "Tamper protection")}</MenuItem>}
+                            <MenuItem icon={<Radar />} onSelect={() => { setMenuSite(""); const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("添加拨测", "Add a probe")}</MenuItem>
+                            <MenuSeparator />
+                            <MenuItem icon={<Power />} onSelect={() => { setMenuSite(""); setPending({ site, action: site.enabled ? "disable" : "enable" }); }}>{site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site")}</MenuItem>
+                            <MenuItem icon={<Trash2 />} destructive onSelect={() => { setMenuSite(""); setPending({ site, action: "delete" }); }}>{tx("删除网站", "Delete site")}</MenuItem>
+                          </Popover>
                         </div>
                       </li>
                     ))}
@@ -1881,6 +1896,7 @@ export function ProductWebsitePage({
               </DialogContent>
             </Dialog>
 
+            {backupSite && state.hostId ? <SiteBackupDialog hostId={state.hostId} domain={backupSite.domain} root={backupSite.root} open onOpenChange={(open) => { if (!open) setBackupSite(null); }} /> : null}
             {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}
             {sslSite && state.hostId ? <SiteSslDialog hostId={state.hostId} domain={sslSite.domain} open onOpenChange={(open) => { if (!open) { setSslSite(null); setCertTick((value) => value + 1); } }} onChanged={() => setCertTick((value) => value + 1)} /> : null}
             {care && state.hostId && care.kind === "speed" ? <SiteSpeedDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}
