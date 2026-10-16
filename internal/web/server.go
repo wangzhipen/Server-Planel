@@ -71,6 +71,7 @@ import (
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
+	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
@@ -1139,6 +1140,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
 	v8api.RegisterPanelHTTPSRoutes(gateway.API(), &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit})
+	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Audit: s.services.Audit})
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
@@ -1331,6 +1333,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		if id != "" && !strings.Contains(action, "/") && ((action == "" && (method == http.MethodPatch || method == http.MethodDelete)) || (action == "test" && method == http.MethodPost)) {
 			return "admin", true
 		}
+	}
+	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost {
+		return "admin", true
 	}
 	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {
 		return "admin", true

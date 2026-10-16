@@ -1,0 +1,10 @@
+[Unit]
+Description=Server Panel data backup (database, keys, certificates)
+After=server-panel.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/server-panel/current/deploy/panel-backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

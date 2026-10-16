@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# panel-restore.sh - rebuild this panel from a panel-backup bundle.
+#
+#   panel-restore.sh [--verify-only] [--yes] BUNDLE
+#
+# BUNDLE is panel-backup-*.tar.gz from the server, or the encrypted file
+# downloaded from the settings page (asks for its passphrase, or reads
+# PANEL_BACKUP_PASSPHRASE). --verify-only checks the files and restores the
+# database into a throwaway database; nothing on this panel changes.
+#
+# A full restore keeps this server's PANEL_DATABASE_URL (the local PostgreSQL)
+# and takes everything else from the bundle: the database contents, the
+# credential encryption key and other settings, the Relay settings and the
+# TLS certificates Agents trust. The current state is backed up first.
+set -euo pipefail
+umask 077
+
+BASE=${BASE:-/opt/server-panel}
+ENV_FILE=/etc/server-panel.env
+VERIFY_ONLY=""
+ASSUME_YES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --verify-only) VERIFY_ONLY=1 ;;
+    --yes) ASSUME_YES=1 ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
+BUNDLE=${1:-}
+[ -n "$BUNDLE" ] && [ -f "$BUNDLE" ] || { echo "usage: $0 [--verify-only] [--yes] BUNDLE" >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+say() { printf '== %s\n' "$*"; }
+die() { printf 'restore stopped: %s\n' "$*" >&2; exit 1; }
+
+WORK=$(mktemp -d /var/tmp/server-panel-restore.XXXXXX)
+trap 'rm -rf "$WORK"' EXIT
+PLAIN="$BUNDLE"
+if [ "$(head -c 5 "$BUNDLE" | tr -d '\0')" = SPBK1 ]; then
+  say "encrypted bundle"
+  if [ -z "${PANEL_BACKUP_PASSPHRASE:-}" ]; then
+    [ -t 0 ] || die "set PANEL_BACKUP_PASSPHRASE or run in a terminal"
+    read -r -s -p "备份口令 / passphrase: " PANEL_BACKUP_PASSPHRASE; echo
+  fi
+  PANEL_BACKUP_PASSPHRASE="$PANEL_BACKUP_PASSPHRASE" "$BASE/current/server-panelctl" backup decrypt --in "$BUNDLE" --out "$WORK/plain.tar.gz" >/dev/null || die "无法解密：口令错误或文件已损坏"
+  PLAIN="$WORK/plain.tar.gz"
+fi
+
+mkdir "$WORK/b"
+tar -C "$WORK/b" -xzf "$PLAIN" || die "备份文件无法解压"
+B="$WORK/b"
+[ -f "$B/SHA256SUMS" ] && [ -f "$B/database.dump" ] && [ -f "$B/etc/server-panel.env" ] || die "不是面板数据备份（缺少 database.dump / server-panel.env）"
+(cd "$B" && sha256sum --quiet -c SHA256SUMS) || die "备份内文件校验失败"
+say "bundle: $(cat "$B/manifest.json" 2>/dev/null)"
+grep -q '^PANEL_CREDENTIAL_ENCRYPTION_KEY=.' "$B/etc/server-panel.env" || die "备份里没有凭据加密密钥，恢复后已保存的密码将无法解密"
+
+DATABASE_URL=$(sed -n 's/^PANEL_DATABASE_URL=//p' "$ENV_FILE" | tail -n 1 | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/")
+case "$DATABASE_URL" in postgres://*|postgresql://*) ;; *) die "$ENV_FILE 中没有 PANEL_DATABASE_URL；请先在本机完成面板安装" ;; esac
+PG_BIN=""
+for candidate in $(ls -d /opt/server-panel/deps/postgresql/*/bin /usr/pgsql-*/bin /usr/lib/postgresql/*/bin 2>/dev/null | sort -V -r); do
+  if [ -x "$candidate/pg_restore" ] && [ -x "$candidate/psql" ]; then PG_BIN=$candidate; break; fi
+done
+PG_RESTORE=${PG_BIN:+$PG_BIN/pg_restore}; PG_RESTORE=${PG_RESTORE:-$(command -v pg_restore || true)}
+PSQL=${PG_BIN:+$PG_BIN/psql}; PSQL=${PSQL:-$(command -v psql || true)}
+[ -n "$PG_RESTORE" ] && [ -n "$PSQL" ] || die "找不到 pg_restore/psql"
+
+say "trial restore into a throwaway database"
+PANEL_DATABASE_URL="$DATABASE_URL" "$BASE/current/server-panelctl" backup verify-db --dump "$B/database.dump" --pg-restore "$PG_RESTORE" --psql "$PSQL" || die "数据库备份无法恢复"
+if [ -n "$VERIFY_ONLY" ]; then
+  say "verify-only: the bundle is complete and restorable; nothing was changed"
+  exit 0
+fi
+
+if [ -z "$ASSUME_YES" ]; then
+  [ -t 0 ] || die "add --yes to restore without a terminal"
+  read -r -p "这会用备份覆盖本面板的数据库、密钥和证书（当前状态会先备份）。输入 RESTORE 继续: " answer
+  [ "$answer" = "RESTORE" ] || die "已取消"
+fi
+
+say "backing up the current state first"
+"$BASE/current/deploy/panel-backup.sh" --reason pre-restore || die "无法先备份当前状态，未做任何改动"
+
+say "stopping the panel"
+systemctl stop server-panel.service
+RELAY_ACTIVE=""
+systemctl is-active --quiet server-panel-relay.service && RELAY_ACTIVE=1 && systemctl stop server-panel-relay.service
+
+say "restoring the database"
+if ! PANEL_DATABASE_URL="$DATABASE_URL" "$BASE/current/server-panel-migrate" --timeout=20m --restore-input "$B/database.dump" --pg-restore "$PG_RESTORE" --psql "$PSQL"; then
+  systemctl start server-panel.service || true
+  die "数据库恢复失败；数据库未改动（恢复在单个事务中进行），面板已重新启动"
+fi
+
+say "restoring settings, keys and certificates"
+cp -p "$ENV_FILE" "$WORK/current.env"
+{
+  grep -v '^PANEL_DATABASE_URL=' "$B/etc/server-panel.env"
+  printf 'PANEL_DATABASE_URL=%s\n' "$DATABASE_URL"
+} > "$WORK/new.env"
+install -o root -g root -m 600 "$WORK/new.env" "$ENV_FILE"
+[ -f "$B/etc/server-panel-relay.env" ] && install -o root -g root -m 600 "$B/etc/server-panel-relay.env" /etc/server-panel-relay.env
+if [ -d "$B/etc/server-panel" ]; then
+  install -d -o root -g server-panel -m 750 /etc/server-panel
+  cp -a "$B/etc/server-panel/." /etc/server-panel/
+fi
+for dir in tls local-agent; do
+  if [ -d "$B/data/$dir" ]; then
+    rm -rf "/var/lib/server-panel/$dir"
+    cp -a "$B/data/$dir" "/var/lib/server-panel/$dir"
+    chown -R server-panel:server-panel "/var/lib/server-panel/$dir"
+  fi
+done
+
+say "starting the panel"
+[ -n "$RELAY_ACTIVE" ] && systemctl start server-panel-relay.service
+systemctl start server-panel.service
+ok=""
+for _ in $(seq 1 30); do
+  if curl -fsS http://127.0.0.1:3000/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:3000/ready >/dev/null 2>&1; then ok=1; break; fi
+  sleep 1
+done
+[ -n "$ok" ] || die "面板恢复后未通过健康检查；查看 journalctl -u server-panel。恢复前的备份在 /var/lib/server-panel/panel-backups"
+systemctl restart server-panel-agent-v8.service 2>/dev/null || true
+say "restore complete. Point the panel's domain or IP at this server; Agents reconnect on their own."

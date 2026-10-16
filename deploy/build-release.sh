@@ -139,6 +139,8 @@ cp "$SOURCE_POSIX/deploy/systemd/server-panel.service" "$OUT_POSIX/deploy/system
 cp "$SOURCE_POSIX/deploy/systemd/linux-agent.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/agent/install-vm-executor.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-vm-executor.service" "$OUT_POSIX/deploy/systemd/"
+cp "$SOURCE_POSIX/deploy/panel-backup.sh" "$SOURCE_POSIX/deploy/panel-restore.sh" "$OUT_POSIX/deploy/"
+cp "$SOURCE_POSIX/deploy/systemd/server-panel-backup.service" "$SOURCE_POSIX/deploy/systemd/server-panel-backup.timer" "$SOURCE_POSIX/deploy/systemd/server-panel-backup.path" "$OUT_POSIX/deploy/systemd/"
 # Git archive honors autocrlf on Windows-compatible builders. Keep executable
 # deployment scripts portable when the release is extracted on Linux.
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-docker-broker.sh"
@@ -147,6 +149,7 @@ sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-v8-linux.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-linux.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-vm-executor.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/upgrade.sh"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/panel-backup.sh" "$OUT_POSIX/deploy/panel-restore.sh" "$OUT_POSIX"/deploy/systemd/server-panel-backup.*
 
 (
   cd "$OUT_POSIX"

@@ -38,6 +38,9 @@ func run(args []string, input io.Reader, output io.Writer) error {
 		return err
 	}
 	args = flags.Args()
+	if len(args) > 0 && args[0] == "backup" {
+		return backupCommand(args[1:], input, output)
+	}
 	if strings.TrimSpace(*dbPath) == "" {
 		return errors.New("--db or PANEL_V4_DB_PATH is required for local administrative commands")
 	}

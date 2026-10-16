@@ -1,0 +1,110 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"os"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/gin-gonic/gin"
+)
+
+// PanelBackupHandler shows the panel's own disaster-recovery backups, asks
+// the root backup unit for a new one, and hands a bundle out encrypted with
+// a passphrase the administrator chooses (a bundle holds every key).
+type PanelBackupHandler struct {
+	Store panelbackup.Store
+	Audit *audit.Service
+}
+
+func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandler) {
+	group.GET("/settings/panel-backups", handler.List)
+	group.POST("/settings/panel-backups", handler.Run)
+	group.POST("/settings/panel-backups/download", handler.Download)
+}
+
+func (h *PanelBackupHandler) admin(c *gin.Context) (server.Principal, bool) {
+	principal, ok := server.CurrentPrincipal(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
+		return server.Principal{}, false
+	}
+	if principal.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return server.Principal{}, false
+	}
+	return principal, true
+}
+
+func (h *PanelBackupHandler) List(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	bundles, err := h.Store.List()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取备份目录：" + err.Error()})
+		return
+	}
+	answer := gin.H{"success": true, "scheduled": panelbackup.Scheduled(), "pending": h.Store.Pending(), "bundles": bundles}
+	if last, ok := h.Store.Last(); ok {
+		answer["last"] = last
+	}
+	c.JSON(http.StatusOK, answer)
+}
+
+func (h *PanelBackupHandler) Run(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	if !panelbackup.Scheduled() {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "本机还没有安装面板备份服务（升级到新版本时由 upgrade.sh 安装）。"})
+		return
+	}
+	if err := h.Store.Request(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法发起备份：" + err.Error()})
+		return
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.run", Target: "panel", Outcome: "success"})
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "pending": true})
+}
+
+func (h *PanelBackupHandler) Download(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Name       string `json:"name"`
+		Passphrase string `json:"passphrase"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	if len([]rune(input.Passphrase)) < 8 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": panelbackup.ErrWeak.Error()})
+		return
+	}
+	path, err := h.Store.Path(input.Name)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "无法读取备份：" + err.Error()})
+		return
+	}
+	defer file.Close()
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_backup.download", Target: input.Name, Outcome: "success"})
+	c.Header("Content-Type", "application/octet-stream")
+	c.Header("Content-Disposition", `attachment; filename="`+input.Name+`.enc"`)
+	c.Header("Cache-Control", "no-store")
+	c.Status(http.StatusOK)
+	if err := panelbackup.Encrypt(c.Writer, file, input.Passphrase); err != nil && !errors.Is(err, panelbackup.ErrWeak) {
+		_ = c.Error(err)
+	}
+}

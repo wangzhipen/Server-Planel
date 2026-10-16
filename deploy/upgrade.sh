@@ -389,6 +389,9 @@ install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # dedicated V8 Agent refresh never need files from a build machine.
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
 if [ -f ./deploy/agent/enroll-local-agent.sh ]; then install -m 755 ./deploy/agent/enroll-local-agent.sh "$STAGE_DIR/deploy/agent/enroll-local-agent.sh"; fi
+for script in panel-backup.sh panel-restore.sh; do
+  if [ -f "./deploy/$script" ]; then install -m 755 "./deploy/$script" "$STAGE_DIR/deploy/$script"; fi
+done
 # The Windows Agent and its installer are served to Windows hosts by the panel.
 if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$STAGE_DIR/server-panel-agent.exe"; fi
 if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
@@ -729,6 +732,21 @@ if [ -f ./deploy/systemd/server-panel-local-agent.path ] && [ -f ./deploy/system
   install -m 644 ./deploy/systemd/server-panel-local-agent.service /etc/systemd/system/server-panel-local-agent.service
   systemctl daemon-reload
   systemctl enable --now server-panel-local-agent.path >/dev/null 2>&1 || echo "warning: could not enable server-panel-local-agent.path" >&2
+fi
+
+# Daily panel data backup (database, keys, certificates) plus an on-demand
+# trigger the settings page uses; see deploy/panel-backup.sh.
+if [ -x "$BASE/current/deploy/panel-backup.sh" ] && [ -f ./deploy/systemd/server-panel-backup.timer ]; then
+  install -d -o server-panel -g server-panel -m 750 "$DATA/panel-backups"
+  for unit in server-panel-backup.service server-panel-backup.timer server-panel-backup.path; do
+    install -m 644 "./deploy/systemd/$unit" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable --now server-panel-backup.timer server-panel-backup.path >/dev/null 2>&1 || echo "warning: could not enable the panel backup timer" >&2
+  # The first install takes a backup right away instead of waiting a day.
+  if ! ls "$DATA/panel-backups"/panel-backup-*.tar.gz >/dev/null 2>&1; then
+    systemctl start --no-block server-panel-backup.service || true
+  fi
 fi
 
 echo "== upgrade complete: $RUNTIME_VERSION / $CANDIDATE_COMMIT / contract $contract_version =="
