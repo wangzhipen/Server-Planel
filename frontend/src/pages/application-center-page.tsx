@@ -25,6 +25,7 @@ import { useI18n, localize } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { normalizeTaskProgress } from "@/lib/task-progress";
 import { PageHeader } from "@/components/page-header";
+import { SoftwareManagementPage } from "@/pages/software-management-page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -109,6 +110,13 @@ export function ApplicationCenterPage({
     );
   if (relative.startsWith("/apps/installed"))
     return <InstalledView onNavigate={onNavigate} />;
+  if (relative.startsWith("/apps/software"))
+    return (
+      <main className="space-y-5">
+        <AppsSwitch active="software" onNavigate={onNavigate} />
+        <SoftwareManagementPage />
+      </main>
+    );
   const templateMatch = relative.match(/^\/apps\/([^/]+)\/?$/);
   if (templateMatch)
     return (
@@ -118,6 +126,22 @@ export function ApplicationCenterPage({
       />
     );
   return <CatalogView onNavigate={onNavigate} />;
+}
+
+/** One place to install things: Docker apps or software directly on a server. */
+function AppsSwitch({ active, onNavigate }: { active: "apps" | "software"; onNavigate: (path: string) => void }) {
+  const tab = (key: "apps" | "software", path: string, label: string) => (
+    <button type="button" role="tab" aria-selected={active === key} onClick={() => onNavigate(path)} className={`h-9 rounded-md px-4 text-sm ${active === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+        {tab("apps", "/apps", localize("Docker 应用", "Docker apps"))}
+        {tab("software", "/apps/software", localize("服务器软件", "Server software"))}
+      </div>
+      <p className="text-xs text-muted-foreground">{active === "apps" ? localize("以容器方式一键部署的应用，互不影响、删除干净。", "Apps deployed as containers: isolated and removed cleanly.") : localize("直接安装在服务器上的软件：语言环境、Nginx、MySQL、Redis 等。", "Software installed directly on a server: runtimes, Nginx, MySQL, Redis and more.")}</p>
+    </div>
+  );
 }
 
 function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
@@ -138,6 +162,7 @@ function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
   );
   return (
     <main className="space-y-5">
+      <AppsSwitch active="apps" onNavigate={onNavigate} />
       <PageHeader
         title={t("apps.title")}
         description={t("apps.description")}

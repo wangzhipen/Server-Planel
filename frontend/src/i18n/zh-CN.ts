@@ -25,7 +25,7 @@ export const zhCN = {
     extensions: { label: "AI 与扩展", description: "AI 能力、插件与 MCP 扩展" },
     plugins: { label: "插件中心", description: "插件运行时与扩展能力" },
     deployments: { label: "部署中心", description: "声明式应用部署与回滚" },
-    apps: { label: "应用中心", description: "官方应用模板与实例生命周期" },
+    apps: { label: "应用与软件", description: "部署 Docker 应用，或在服务器上安装软件" },
     vmlab: { label: "虚拟机实验室", description: "官方云镜像与单机虚拟机" },
     monitor: { label: "监控", description: "实时与历史主机指标" },
     terminal: { label: "终端", description: "安全 WebSSH 会话" },

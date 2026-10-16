@@ -45,7 +45,7 @@ export const enUS: TranslationTree = {
       label: "Deployment center",
       description: "Declarative deployment and rollback",
     },
-    apps: { label: "Application center", description: "Official templates and instance lifecycle" },
+    apps: { label: "Apps & software", description: "Deploy Docker apps or install software on a server" },
     vmlab: { label: "VM Lab", description: "Official cloud images and single-host VMs" },
     monitor: {
       label: "Monitoring",
