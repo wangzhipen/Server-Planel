@@ -331,7 +331,13 @@ export function FileManagerPage({
         .filter((task) => {
           const sourceHostId = String(task.sourceHostId || "");
           const destinationHostId = String(task.destinationHostId || "");
-          return (
+          // Only transfers that still need attention come back here:
+          // unfinished ones, and failures from the last day. Finished
+          // transfers live in the task center.
+          const status = String(task.status || "").toLowerCase();
+          const updated = Date.parse(String(task.updatedAt || task.createdAt || ""));
+          const open = ["pending", "queued", "running", "paused", "interrupted"].includes(status) || (status === "failed" && Number.isFinite(updated) && Date.now() - updated < 86_400_000);
+          return open && (
             !host.hostId ||
             sourceHostId === host.hostId ||
             destinationHostId === host.hostId
