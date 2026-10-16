@@ -12,8 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 /** The backup-center source for one site's root folder. */
-function siteSource(hostId: string, domain: string, root: string): V8BackupSource {
-  return { id: `site-${domain}`, kind: "files", name: `网站 ${domain}`, path: root, engine: "", port: 0, database: "", credentialId: "", hostId, applicationInstanceId: "", includes: [], excludes: [] };
+function siteSource(hostId: string, domain: string, root: string, label: string): V8BackupSource {
+  return { id: `site-${domain}`, kind: "files", name: label, path: root, engine: "", port: 0, database: "", credentialId: "", hostId, applicationInstanceId: "", includes: [], excludes: [] };
 }
 
 const sameSource = (source: { hostId?: string; path?: string; kind?: string } | undefined, hostId: string, root: string) => source?.kind === "files" && source.hostId === hostId && (source.path || "").replace(/\/+$/, "") === root.replace(/\/+$/, "");
@@ -57,7 +57,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
   async function backupNow() {
     setBusy("now");
     try {
-      const source = siteSource(hostId, domain, root);
+      const source = siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain }));
       const check = await v8Api.preflightBackup({ source, storageId: "local" });
       if (check.status === "BLOCKED") {
         const reasons = ((check.checks || []) as Array<Record<string, string>>).filter((item) => String(item.status).toUpperCase() === "BLOCKED").map((item) => item.detail || item.key).join("；");
@@ -87,7 +87,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
           await v8Api.createBackupPolicy({ ...policy, id: "", schedule, retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
         }
       } else if (enabled) {
-        await v8Api.createBackupPolicy({ id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root), storageId: "local", schedule, cron: "", retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
+        await v8Api.createBackupPolicy({ id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain })), storageId: "local", schedule, cron: "", retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
       }
       toast(enabled ? tx("定时备份已保存", "Schedule saved") : tx("已停止定时备份", "Scheduled backups stopped"), domain);
       await load();

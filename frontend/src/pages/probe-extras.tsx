@@ -193,7 +193,7 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
           <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
             {kinds.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={kind === value} onClick={() => { setKind(value); if (value === "ssl") setPort(443); }} className={cn("h-8 rounded-md px-3 text-sm", kind === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
           </div>
-          <textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? "官网 https://www.example.com/\nhttps://api.example.com/health" : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
+          <textarea className="min-h-[140px] w-full rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={text} disabled={busy} onChange={(event) => setText(event.target.value)} placeholder={kind === "http" ? tx("官网 https://www.example.com/\nhttps://api.example.com/health", "Site https://www.example.com/\nhttps://api.example.com/health") : kind === "dns" ? "example.com\nmail.example.com" : "db.example.com\n203.0.113.10"} />
           {hostNodes.length > 0 && kind === "http" && (
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-2 text-xs">
               <Globe2 className="h-4 w-4 text-muted-foreground" />

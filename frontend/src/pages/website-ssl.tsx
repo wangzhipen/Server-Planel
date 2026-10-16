@@ -34,7 +34,8 @@ type SiteState = { state: "enabled" | "disabled" | "missing"; nginxVersion?: str
 
 type Options = { forceHttps: boolean; hsts: boolean; autoRenew: boolean };
 
-const STEPS = ["准备", "生成密钥", "验证域名", "安装证书"];
+// The server reports the step by its Chinese name.
+const STEPS: [string, string][] = [["准备", "Prepare"], ["生成密钥", "Key"], ["验证域名", "Validate"], ["安装证书", "Install"]];
 
 export function daysLeft(value?: string) {
   if (!value) return undefined;
@@ -194,7 +195,7 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
   const days = daysLeft(cert?.notAfter);
   const blocked = !site ? "" : site.nginxMissing ? tx("这台主机没有安装 Nginx。", "Nginx is not installed on this host.") : site.state !== "enabled" ? tx("网站未启用，请先在列表中启用网站。", "The site is disabled; enable it first.") : site.port === 443 ? tx("网站当前直接监听 443 端口，请先把监听端口改回 80。", "The site listens on 443 directly; change its port back to 80 first.") : "";
   const acmeBlocked = blocked || (site && site.port !== 80 ? tx("Let's Encrypt 需要通过 80 端口验证域名，网站当前监听 {port}。请把端口改为 80，或改用上传证书。", "Let's Encrypt validates over port 80; this site listens on {port}. Change it to 80 or upload a certificate.", { port: site.port }) : "");
-  const stepIndex = cert?.step ? STEPS.indexOf(cert.step) : -1;
+  const stepIndex = cert?.step ? STEPS.findIndex(([zh]) => zh === cert.step) : -1;
 
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
@@ -209,7 +210,7 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
               <div className="rounded-xl border bg-muted/30 p-4">
                 <p className="flex items-center gap-2 text-sm font-medium"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在申请证书，通常需要 20–60 秒", "Requesting the certificate, usually 20–60 seconds")}</p>
                 <ol className="mt-3 grid grid-cols-4 gap-2 text-xs">
-                  {STEPS.map((step, index) => <li key={step} className={cn("rounded-md border px-2 py-1.5 text-center", index < stepIndex ? "border-success/40 bg-success/10 text-success" : index === stepIndex ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{tx(step, ["Prepare", "Key", "Validate", "Install"][index])}</li>)}
+                  {STEPS.map(([step, stepEn], index) => <li key={step} className={cn("rounded-md border px-2 py-1.5 text-center", index < stepIndex ? "border-success/40 bg-success/10 text-success" : index === stepIndex ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{tx(step, stepEn)}</li>)}
                 </ol>
               </div>
             ) : cert?.notAfter ? (

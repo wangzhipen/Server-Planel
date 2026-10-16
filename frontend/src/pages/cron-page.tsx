@@ -328,7 +328,7 @@ function CronBody({ state }: { state: OperationState }) {
   );
 }
 
-const FREQS: [Freq, string, string][] = [["minutes", "每隔几分钟", "Every N minutes"], ["hourly", "每小时", "Hourly"], ["daily", "每天", "Daily"], ["weekly", "每周", "Weekly"], ["monthly", "每月", "Monthly"], ["custom", "Cron 表达式", "Cron expression"]];
+const FREQS: [Freq, [string, string]][] = [["minutes", ["每隔几分钟", "Every N minutes"]], ["hourly", ["每小时", "Hourly"]], ["daily", ["每天", "Daily"]], ["weekly", ["每周", "Weekly"]], ["monthly", ["每月", "Monthly"]], ["custom", ["Cron 表达式", "Cron expression"]]];
 
 function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft: Draft; onChange: (draft: Draft) => void; onClose: () => void; onSave: () => void; saving: boolean; taken: boolean }) {
   const { tx } = useI18n();
@@ -343,12 +343,12 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
   const finalCommand = draft.logged && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner) : inner;
   const fieldError = built.error ? ({ path: tx("请填写完整路径（以 / 或 $HOME 开头，不能是根目录）", "Enter a full path (starting with / or $HOME, not the root)"), keep: tx("保留天数需为 1–3650", "Keep 1–3650 days"), pattern: tx("文件名规则只能包含字母、数字和 * ? . _ -", "The pattern may use letters, digits and * ? . _ -"), days: tx("天数需为 1–3650", "Days must be 1–3650"), url: tx("请输入以 http:// 或 https:// 开头、不含空格和引号的网址", "Enter an http(s) URL without spaces or quotes"), service: tx("服务名只能包含字母、数字和 @ . _ -", "Service names may use letters, digits and @ . _ -") } as Record<string, string>)[built.error] : "";
   const error = !NAME.test(draft.name) ? tx("名称只能包含字母、数字和 . _ -，最长 64 个字符", "Names may use letters, digits and . _ -, up to 64 characters") : taken ? tx("已有同名任务", "A task with this name exists") : !valid ? tx("执行周期无效", "The schedule is invalid") : fieldError || (!inner ? tx("请填写要执行的命令", "Enter the command to run") : /[\r\n]/.test(inner) ? tx("命令只能是一行；多条命令可以用 && 或 ; 连接", "The command must be one line; join several with && or ;") : finalCommand.length > 1024 ? tx("命令太长（含日志包装后超过 1024 个字符）", "The command is too long (over 1024 characters with logging)") : "");
-  const templates: [Template, string, string, string, string][] = [
-    ["custom", "自定义命令", "Custom command", "执行任意 Shell 命令", "Any shell command"],
-    ["backup", "备份目录", "Back up a folder", "打包成 tar.gz 并只保留最近几天", "tar.gz archives, keep recent days"],
-    ["cleanup", "清理旧文件", "Clean old files", "删除超过天数的日志等文件", "Delete files older than N days"],
-    ["url", "访问网址", "Call a URL", "定时请求接口或页面", "Request an endpoint on schedule"],
-    ["restart", "重启服务", "Restart a service", "systemctl restart（需系统级）", "systemctl restart (system scope)"],
+  const templates: [Template, [string, string], [string, string]][] = [
+    ["custom", ["自定义命令", "Custom command"], ["执行任意 Shell 命令", "Any shell command"]],
+    ["backup", ["备份目录", "Back up a folder"], ["打包成 tar.gz 并只保留最近几天", "tar.gz archives, keep recent days"]],
+    ["cleanup", ["清理旧文件", "Clean old files"], ["删除超过天数的日志等文件", "Delete files older than N days"]],
+    ["url", ["访问网址", "Call a URL"], ["定时请求接口或页面", "Request an endpoint on schedule"]],
+    ["restart", ["重启服务", "Restart a service"], ["systemctl restart（需系统级）", "systemctl restart (system scope)"]],
   ];
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -371,7 +371,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
           <div className="space-y-2 rounded-xl border p-3">
             <p className="font-medium">{tx("执行周期", "Schedule")}</p>
             <div className="flex flex-wrap gap-1">
-              {FREQS.map(([freq, zh, en]) => <button key={freq} type="button" onClick={() => setPlan(freq === "custom" ? { freq, expr } : { freq })} className={cn("rounded-md border px-2.5 py-1 text-xs", plan.freq === freq ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground hover:bg-muted")}>{tx(zh, en)}</button>)}
+              {FREQS.map(([freq, [zh, en]]) => <button key={freq} type="button" onClick={() => setPlan(freq === "custom" ? { freq, expr } : { freq })} className={cn("rounded-md border px-2.5 py-1 text-xs", plan.freq === freq ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground hover:bg-muted")}>{tx(zh, en)}</button>)}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {plan.freq === "minutes" && <>{tx("每", "Every")}<input type="number" min={1} max={59} value={plan.every} onChange={(event) => setPlan({ every: Number(event.target.value) })} className={cn(inputClass, "w-20")} />{tx("分钟", "minutes")}</>}
@@ -392,7 +392,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
             <p className="font-medium">{tx("要做什么", "What to do")}</p>
             {!draft.existing && (
               <div className="grid gap-2 sm:grid-cols-5">
-                {templates.map(([key, zh, en, hintZh, hintEn]) => <button key={key} type="button" onClick={() => onChange({ ...draft, template: key, scope: key === "restart" ? "system" : draft.scope })} className={cn("rounded-lg border p-2 text-left text-xs", draft.template === key ? "border-primary bg-primary/5" : "hover:bg-muted/50")}><p className="font-medium">{tx(zh, en)}</p><p className="mt-0.5 text-muted-foreground">{tx(hintZh, hintEn)}</p></button>)}
+                {templates.map(([key, [zh, en], [hintZh, hintEn]]) => <button key={key} type="button" onClick={() => onChange({ ...draft, template: key, scope: key === "restart" ? "system" : draft.scope })} className={cn("rounded-lg border p-2 text-left text-xs", draft.template === key ? "border-primary bg-primary/5" : "hover:bg-muted/50")}><p className="font-medium">{tx(zh, en)}</p><p className="mt-0.5 text-muted-foreground">{tx(hintZh, hintEn)}</p></button>)}
               </div>
             )}
             {draft.template === "custom" && <textarea value={draft.command} onChange={(event) => onChange({ ...draft, command: event.target.value })} rows={3} spellCheck={false} placeholder="/usr/local/bin/sync.sh && echo done" className="w-full rounded-lg border bg-background p-2 font-mono text-xs" />}

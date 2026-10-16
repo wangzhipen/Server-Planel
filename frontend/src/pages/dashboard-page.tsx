@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { DashboardAttention } from "./dashboard-attention";
 import { FolderOpen, Plus, RefreshCw, Server, TerminalSquare } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -205,6 +206,8 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         </div>
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
+
+      <DashboardAttention onNavigate={onNavigate} />
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 

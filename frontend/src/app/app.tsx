@@ -1,4 +1,5 @@
 import { lazyPage } from "@/lib/stale-bundle";
+import { CommandPalette } from "@/components/command-palette";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -517,6 +518,7 @@ function AppContent() {
             onSplitDirectionChange={setSplitDirection}
             onSplitPathChange={setSplitPath}
           />
+          <CommandPalette onNavigate={navigate} />
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

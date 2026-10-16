@@ -359,7 +359,7 @@ export function ProbePage() {
       const response = await v8Api.runProbeCheck(check.id);
       if (!response.success) throw new Error(t("core.operationFailed"));
       const after = response.check as ProbeCheck | undefined;
-      const failed = after?.state === "down" || (after?.lastSummary || "").includes("失败");
+      const failed = after?.state === "down" || /\u5931\u8d25|fail/i.test(after?.lastSummary || "");
       toast(failed ? tx("检测完成：有节点失败", "Probed: some nodes failed") : tx("检测完成：正常", "Probed: OK"), after?.lastSummary || "");
       setTick((value) => value + 1);
     } catch (error) {

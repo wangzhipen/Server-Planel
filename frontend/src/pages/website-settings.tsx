@@ -71,10 +71,10 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
   }
 
   const allowCount = lines(allow).length;
-  const tabs: [typeof tab, string, string, number][] = [
-    ["aliases", "域名别名", "Aliases", lines(aliases).length],
-    ["redirect", "重定向", "Redirect", redirectOn ? 1 : 0],
-    ["access", "访问控制", "Access", allowCount + lines(deny).length + auth.length],
+  const tabs: [typeof tab, [string, string], number][] = [
+    ["aliases", ["域名别名", "Aliases"], lines(aliases).length],
+    ["redirect", ["重定向", "Redirect"], redirectOn ? 1 : 0],
+    ["access", ["访问控制", "Access"], allowCount + lines(deny).length + auth.length],
   ];
   return (
     <Dialog open={open} onOpenChange={(value) => !saving && onOpenChange(value)}>
@@ -86,7 +86,7 @@ export function SiteSettingsDialog({ hostId, domain, open, onOpenChange, onSaved
         {loadError ? <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{loadError}</p> : !loaded ? <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在读取…", "Loading…")}</div> : (
           <div className="space-y-4 text-sm">
             <div className="inline-flex rounded-lg border p-0.5">
-              {tabs.map(([key, zh, en, count]) => <button key={key} type="button" onClick={() => setTab(key)} className={cn("rounded-md px-3 py-1", tab === key ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{tx(zh, en)}{count ? <span className="ml-1 text-xs text-muted-foreground">{count}</span> : null}</button>)}
+              {tabs.map(([key, [zh, en], count]) => <button key={key} type="button" onClick={() => setTab(key)} className={cn("rounded-md px-3 py-1", tab === key ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{tx(zh, en)}{count ? <span className="ml-1 text-xs text-muted-foreground">{count}</span> : null}</button>)}
             </div>
 
             {tab === "aliases" && (
