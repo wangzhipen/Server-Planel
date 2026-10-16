@@ -1332,7 +1332,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if rest, ok := strings.CutPrefix(path, "/api/v8/site-ssl/"); ok {
 		switch {
 		case rest == "certs" && method == http.MethodGet,
-			(rest == "inspect" || rest == "request" || rest == "upload" || rest == "options" || rest == "renew" || rest == "remove") && method == http.MethodPost:
+			(rest == "inspect" || rest == "request" || rest == "upload" || rest == "options" || rest == "renew" || rest == "remove" || rest == "settings" || rest == "settings/save") && method == http.MethodPost:
 			return "admin", true
 		}
 	}

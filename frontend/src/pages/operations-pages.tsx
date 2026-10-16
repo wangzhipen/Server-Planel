@@ -57,6 +57,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatTimestamp } from "@/lib/formatters";
 import { SiteSpeedDialog, SiteTamperDialog } from "@/pages/security-site";
 import { SiteCertBadge, SiteSslDialog, useSiteCerts, type SiteCert } from "@/pages/website-ssl";
+import { SiteSettingsDialog } from "@/pages/website-settings";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 
 type JsonRecord = Record<string, unknown>;
@@ -1675,6 +1676,7 @@ export function ProductWebsitePage({
   const [pending, setPending] = useState<{ site: ManagedSite; action: "enable" | "disable" | "delete" } | null>(null);
   const [care, setCare] = useState<{ site: ManagedSite; kind: "speed" | "tamper" } | null>(null);
   const [sslSite, setSslSite] = useState<ManagedSite | null>(null);
+  const [settingsSite, setSettingsSite] = useState<ManagedSite | null>(null);
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -1797,6 +1799,7 @@ export function ProductWebsitePage({
                           <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
                           {!site.proxy && state.hostId && <Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/hosts/${encodeURIComponent(state.hostId)}/files?path=${encodeURIComponent(site.root)}` } }))}>{tx("目录", "Files")}</Button>}
                           {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
+                          {state.hostId ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "config")}>{tx("配置", "Config")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "access_logs")}>{tx("访问日志", "Access")}</Button>
                           <Button size="sm" variant="ghost" onClick={() => void show(site, "error_logs")}>{tx("错误日志", "Errors")}</Button>
@@ -1878,6 +1881,7 @@ export function ProductWebsitePage({
               </DialogContent>
             </Dialog>
 
+            {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}
             {sslSite && state.hostId ? <SiteSslDialog hostId={state.hostId} domain={sslSite.domain} open onOpenChange={(open) => { if (!open) { setSslSite(null); setCertTick((value) => value + 1); } }} onChanged={() => setCertTick((value) => value + 1)} /> : null}
             {care && state.hostId && care.kind === "speed" ? <SiteSpeedDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}
             {care && state.hostId && care.kind === "tamper" ? <SiteTamperDialog hostId={state.hostId} site={care.site} open onOpenChange={(open) => !open && setCare(null)} /> : null}

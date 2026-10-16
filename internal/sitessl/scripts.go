@@ -69,6 +69,7 @@ if [ -f "$C" ]; then
   sed -n 's/^[[:space:]]*server_name[[:space:]][[:space:]]*\([^;]*\);.*/names \1/p' "$C" | head -n 1
   sed -n 's/^[[:space:]]*listen[[:space:]][[:space:]]*\([0-9][0-9]*\).*/port \1/p' "$C" | head -n 1
 fi
+[ -f %[4]s/%[3]s/aliases.conf ] && sed -n 's/^[[:space:]]*server_name[[:space:]][[:space:]]*\([^;]*\);.*/names \1/p' %[4]s/%[3]s/aliases.conf
 [ -f %[4]s/%[3]s/ssl.conf ] && echo "ssl on"
 if [ -f "$K/fullchain.pem" ]; then
   openssl x509 -in "$K/fullchain.pem" -noout -enddate -startdate -issuer 2>/dev/null | sed 's/^/cert /'
@@ -105,7 +106,8 @@ func challengeScript(slug string, names []string, answers map[string]string, pro
 		fmt.Fprintf(&checks, `got=$(fetch "http://%[1]s%[2]s%[3]s"); if [ "$got" = '%[4]s' ]; then echo "reach %[1]s ok"; else echo "reach %[1]s fail"; fi
 `, name, challengePath, probeToken, probeValue)
 	}
-	location := fmt.Sprintf("location ^~ %s {\n    root %s;\n    default_type text/plain;\n    try_files $uri =404;\n}\n", challengePath, acmeRoot)
+	// Challenges stay reachable whatever access rules the site has.
+	location := acmeLocation
 	return fmt.Sprintf(`C=%[1]s; D=%[2]s/%[3]s; A=%[4]s%[5]s
 [ -f "$C" ] || { echo "__FAILED__ site is not enabled"; exit 1; }
 command -v nginx >/dev/null 2>&1 || { echo "__FAILED__ nginx not found"; exit 1; }

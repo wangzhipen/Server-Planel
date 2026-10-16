@@ -42,7 +42,32 @@ routes:
     request: V8SiteSslId
     response: V8Result
     permission: admin
+  - name: siteSsl.settings
+    method: POST
+    path: /api/v8/site-ssl/settings
+    request: V8SiteSslTarget
+    response: V8SiteSettings
+    permission: admin
+  - name: siteSsl.settingsSave
+    method: POST
+    path: /api/v8/site-ssl/settings/save
+    request: V8SiteSettingsInput
+    response: V8SiteSettings
+    permission: admin
 schema:
+  V8SiteSettings:
+    fields:
+      success: boolean
+      settings: object
+  V8SiteSettingsInput:
+    fields:
+      hostId: string
+      domain: string
+      aliases: string[]?
+      redirect: object?
+      allow: string[]?
+      deny: string[]?
+      auth: object[]?
   V8SiteSslCerts:
     fields:
       success: boolean

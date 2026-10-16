@@ -29,6 +29,8 @@ func RegisterSiteSSLRoutes(group *gin.RouterGroup, handler *SiteSSLHandler) {
 	group.POST(generated.GinPath("siteSsl.options"), handler.Options)
 	group.POST(generated.GinPath("siteSsl.renew"), handler.Renew)
 	group.POST(generated.GinPath("siteSsl.remove"), handler.Remove)
+	group.POST(generated.GinPath("siteSsl.settings"), handler.Settings)
+	group.POST(generated.GinPath("siteSsl.settingsSave"), handler.SaveSettings)
 }
 
 func (h *SiteSSLHandler) ready(c *gin.Context) (server.Principal, bool) {
@@ -226,4 +228,51 @@ func (h *SiteSSLHandler) Remove(c *gin.Context) {
 	}
 	h.record(c, principal, "website.ssl.remove", "", input.ID)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *SiteSSLHandler) Settings(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	var input struct {
+		HostID string `json:"hostId"`
+		Domain string `json:"domain"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	settings, err := h.service.SiteSettings(c.Request.Context(), input.HostID, input.Domain)
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
+}
+
+func (h *SiteSSLHandler) SaveSettings(c *gin.Context) {
+	principal, ok := h.ready(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		HostID   string             `json:"hostId"`
+		Domain   string             `json:"domain"`
+		Aliases  []string           `json:"aliases"`
+		Redirect *sitessl.Redirect  `json:"redirect"`
+		Allow    []string           `json:"allow"`
+		Deny     []string           `json:"deny"`
+		Auth     []sitessl.AuthUser `json:"auth"`
+	}
+	if c.ShouldBindJSON(&input) != nil || input.HostID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	settings, err := h.service.SaveSiteSettings(c.Request.Context(), input.HostID, input.Domain, sitessl.Settings{Aliases: input.Aliases, Redirect: input.Redirect, Allow: input.Allow, Deny: input.Deny}, input.Auth)
+	if err != nil {
+		writeSiteSSLError(c, err)
+		return
+	}
+	h.record(c, principal, "website.settings.save", input.HostID, input.Domain)
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": settings})
 }
