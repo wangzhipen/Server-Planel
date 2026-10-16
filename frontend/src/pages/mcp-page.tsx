@@ -7,7 +7,7 @@ import {
   type V8MCPToolList,
 } from "@/api/v8";
 import { useAppStore, useHostContextReset } from "@/stores/app-store";
-import { useI18n } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -333,7 +333,9 @@ export function MCPPage() {
           </CardContent>
         </Card>
       )}
-      <section className="grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer text-sm text-muted-foreground">{localize("开发者信息：内置能力清单与接口契约（一般用不到）", "Developer info: built-in capability list and API contract")}</summary>
+      <section className="mt-4 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -486,6 +488,7 @@ export function MCPPage() {
           </Card>
         </div>
       </section>
+      </details>
       <Card>
         <CardHeader>
           <CardTitle>{t("mcp.invokeTitle")}</CardTitle>

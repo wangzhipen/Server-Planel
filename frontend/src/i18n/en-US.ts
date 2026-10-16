@@ -812,8 +812,7 @@ export const enUS: TranslationTree = {
     running: "Running",
     notRunning: "Not running",
     dataUnavailable: "Docker data unavailable: {message}",
-    imageDescription:
-      "Only non-sensitive image data returned by the API is shown.",
+    imageDescription: "Images on this host.",
     logsTitle: "Container logs",
     logsDescription: "{container} · read-only",
     noContainer: "No container selected",
@@ -837,29 +836,24 @@ export const enUS: TranslationTree = {
     activeTask: "Docker task",
     agentWriteUnavailable: "This host currently allows viewing container status only; container changes are unavailable.",
     imageMaintenance: "Image maintenance",
-    imageMaintenanceDescription:
-      "Image removal uses the existing Docker Controller, with existence, permission and audit checks repeated on the server.",
+    imageMaintenanceDescription: "Remove images you no longer need; images used by a container cannot be removed.",
     selectImage: "Select image",
     deleteImage: "Delete image",
     volumes: "Docker volumes",
-    volumesDescription:
-      "Live data is collected through the host connection; sensitive fields are filtered by the server.",
+    volumesDescription: "Docker volumes on this host.",
     noVolumes: "No volume information",
     composeWorkspace: "Compose workspace",
-    composeDescription:
-      "Only files under a controlled Compose root are accepted; all changes go through the host connection protocol.",
+    composeDescription: "Projects in the panel Compose folder: validate, check status, start and stop.",
     validateCompose: "Validate configuration",
     composeStatus: "View status",
     composeUp: "Start Compose",
     composeDown: "Stop Compose",
     networkDetails: "Network details",
-    networkDetailsDescription:
-      "A structured summary from Docker Network Inspect on the target host.",
+    networkDetailsDescription: "Subnet, gateway and attached containers.",
     confirmDescription:
       "This changes Docker state on the target host. The result is recorded in the task center and the audit log.",
     networks: "Docker networks",
-    networksDescription:
-      "Network name, driver, Scope, container count and status come from the structured Docker Network API.",
+    networksDescription: "Docker networks on this host.",
     networkName: "Network name",
     driver: "Driver",
     createNetwork: "Create network",

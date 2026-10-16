@@ -1127,7 +1127,7 @@ function NetworkCard({
               <TableRow>
                 <TableHead>{t("docker.networkName")}</TableHead>
                 <TableHead>{t("docker.driver")}</TableHead>
-                <TableHead>Scope</TableHead>
+                <TableHead>{localize("范围", "Scope")}</TableHead>
                 <TableHead>{t("docker.containers")}</TableHead>
                 <TableHead className="text-right">{t("core.actions")}</TableHead>
               </TableRow>

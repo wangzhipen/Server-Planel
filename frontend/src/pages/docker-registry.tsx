@@ -159,7 +159,7 @@ export function DockerRegistryPanel({ hostId, enabled, onChanged }: { hostId: st
             <Button variant="outline" onClick={() => void save(true)} disabled={!enabled || Boolean(busy) || (!dirty && !state?.restartRequired)} loading={busy === "restart"}><RotateCcw className="h-4 w-4" />{tx("保存并重启 Docker", "Save & restart Docker")}</Button>
             <Button variant="ghost" onClick={() => void load()} disabled={!enabled || loading}>{tx("重新读取", "Reload")}</Button>
           </div>
-          <p className="text-xs text-muted-foreground">{tx("镜像站可用性会变化，保存后可用下方“拉取镜像”验证。Agent 主机需要已安装受限 Docker Broker。", "Mirror availability changes over time; verify with a pull below. Agent hosts need the restricted Docker broker.")}</p>
+          <p className="text-xs text-muted-foreground">{tx("镜像站可用性会变化，保存后可用下方“拉取镜像”验证。", "Mirror availability changes over time; verify with a pull below.")}</p>
         </div>
         <div className="space-y-3">
           <label className="block space-y-1 text-sm"><span className="text-muted-foreground">{tx("镜像名称", "Image reference")}</span>
