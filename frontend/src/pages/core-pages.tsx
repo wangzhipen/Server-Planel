@@ -2371,7 +2371,6 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <CardDescription>{t("settings.sectionDescriptions.advanced")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
-          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/plugins")}>{t("settings.openPlugins")}</a>
           <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/mcp")}>{t("settings.openMcp")}</a>
           <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/runtime")}>{t("settings.openRuntime")}</a>
           <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm font-medium hover:bg-muted" href={appPath("/settings/agent")}>{t("settings.openConnectionDetails")}</a>

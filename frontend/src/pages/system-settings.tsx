@@ -1,3 +1,4 @@
+import { appPath } from "@/app/routes";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArchiveRestore, Bell, Bot, CheckCircle2, Download, Loader2, Lock, Plus, RefreshCw, Send, Server, ShieldAlert, Trash2, Upload } from "lucide-react";
 import { v8Api, selectAIProvider } from "@/api/v8";
@@ -390,7 +391,7 @@ export function PanelBackupCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4" />{tx("面板数据备份", "Panel data backup")}</CardTitle>
-        <CardDescription>{tx("每天凌晨自动备份面板数据库、凭据加密密钥、Relay 设置和证书，保留最近 7 份每日备份，另保留最近 3 份手动、升级前和恢复前的备份。服务器损坏时，用备份即可在新服务器上恢复整个面板。", "Every night the panel database, the credential encryption key, Relay settings and certificates are backed up; the newest 7 dailies and the newest 3 manual, pre-upgrade or pre-restore backups are kept. If the server is lost, a backup rebuilds the whole panel on a new one.")}</CardDescription>
+        <CardDescription>{tx("每天凌晨自动备份面板数据库、凭据加密密钥、Relay 设置和证书，保留最近 7 份每日备份，另保留最近 3 份手动、升级前和恢复前的备份。服务器损坏时，用备份即可在新服务器上恢复整个面板。", "Every night the panel database, the credential encryption key, Relay settings and certificates are backed up; the newest 7 dailies and the newest 3 manual, pre-upgrade or pre-restore backups are kept. If the server is lost, a backup rebuilds the whole panel on a new one.")} {tx("这些备份保存在本机；要异地保存一份，请在", "These stay on this server; for an off-site copy use ")}<a className="text-primary hover:underline" href={appPath("/backups")}>{tx("备份中心", "Backups")}</a>{tx("新建「面板数据」备份。", " and create a Panel data backup.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {failed && <p className="text-sm text-destructive">{failed}</p>}

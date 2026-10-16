@@ -1,3 +1,4 @@
+import { appPath } from "@/app/routes";
 import { DirectoryPicker } from "@/components/directory-picker";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -573,7 +574,7 @@ export function BackupCenterPage({
               <p className="text-xs text-muted-foreground md:col-span-2 xl:col-span-4">{tx("在「数据库」页面连接过的账号会出现在这里。", "Accounts connected on the Database page appear here.")}</p>
             </div>
           )}
-          {sourceKind === "panel" && <p className="text-sm text-muted-foreground">{tx("备份面板自身的数据库与配置，便于迁移或灾难恢复。", "Backs up the panel's own database and settings for migration or recovery.")}</p>}
+          {sourceKind === "panel" && <p className="text-sm text-muted-foreground">{tx("面板每天已在本机自动备份（见", "The panel already backs itself up locally every night (see ")}<a className="text-primary hover:underline" href={appPath("/settings/system")}>{tx("设置 › 系统 › 面板数据备份", "Settings › System › Panel data backup")}</a>{tx("）。这里用于把面板数据另存一份到其他服务器或存储，防止本机整体损坏。", "). Use this to keep another copy on a different server or storage in case this machine is lost.")}</p>}
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
             <label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><span className="shrink-0 text-muted-foreground">{tx("名称", "Name")}</span><input className={`${inputClass} max-w-sm`} value={sourceName} onChange={(event) => { setSourceName(event.target.value); setNameTouched(true); }} /></label>
             <Button onClick={() => void quickBackup()} disabled={acting}>{acting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArchiveRestore className="h-4 w-4" />}{tx("开始备份", "Start backup")}</Button>
