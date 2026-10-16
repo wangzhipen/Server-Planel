@@ -299,7 +299,16 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 	// operator-provided file roots. This keeps the declarative deployment path
 	// usable on newly enrolled Linux Agents without granting arbitrary access.
 	allowedRoots := append([]string(nil), config.AllowedRoots...)
-	for _, root := range []string{"/opt/server-panel/compose", "/etc/server-panel/compose", "/opt/server-panel/apps", "/var/lib/server-panel/data/backups"} {
+	panelWorkspaces := []string{"/opt/server-panel/compose", "/etc/server-panel/compose", "/opt/server-panel/apps", "/var/lib/server-panel/data/backups"}
+	if runtime.GOOS == "windows" {
+		// Windows has no fixed panel workspaces; without configured roots
+		// the file manager serves the fixed drives.
+		panelWorkspaces = nil
+		if len(allowedRoots) == 0 {
+			allowedRoots = agentclient.DefaultFileRoots()
+		}
+	}
+	for _, root := range panelWorkspaces {
 		found := false
 		for _, existing := range allowedRoots {
 			if filepath.Clean(existing) == root {

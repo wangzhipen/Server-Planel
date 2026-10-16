@@ -122,6 +122,11 @@ function stringValue(value: unknown, fallback = "—") {
     ? fallback
     : String(value);
 }
+// A bare Windows drive ("C:") means that drive's current directory; the root
+// keeps its backslash.
+function driveRoot(value: string) {
+  return /^[A-Za-z]:$/.test(value) ? `${value}\\` : value;
+}
 export function successfulFileResponse(frame: Frame) {
   const payload = object(frame.payload);
   return (
@@ -1063,12 +1068,12 @@ export function FileManagerPage({
     const next = value.trim();
     if (!next) return;
     if (!/^(\/|[A-Za-z]:[\\/])/.test(next)) { setError(localize("请输入完整路径，例如 /var/www", "Enter a full path, e.g. /var/www")); return; }
-    void loadPath(next.length > 1 ? next.replace(/[\\/]+$/, "") : next);
+    void loadPath(next.length > 1 ? driveRoot(next.replace(/[\\/]+$/, "")) : next);
   }
   const visibleEntries = search ? search.results : entries;
   const allSelected = visibleEntries.length > 0 && visibleEntries.every((entry) => entry.path && selected.includes(entry.path));
   const parent =
-    path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "") ||
+    driveRoot(path.replace(/[\\/]+$/, "").replace(/[\\/][^\\/]+$/, "")) ||
     roots[0] ||
     path;
   const classify = (entry: Entry) => {
