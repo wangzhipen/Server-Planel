@@ -44,6 +44,7 @@ type Result struct {
 	Source    string                  `json:"source"`
 	Processes []protocol.ProcessEntry `json:"processes,omitempty"`
 	Ports     []protocol.PortEntry    `json:"ports,omitempty"`
+	ExitCode  int                     `json:"exitCode,omitempty"`
 }
 
 func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, request protocol.OperationRequest) (Result, error) {
@@ -130,6 +131,9 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 	if area == "agent" {
 		return action == "upgrade"
 	}
+	if area == "exec" {
+		return true
+	}
 	return false
 }
 
@@ -187,6 +191,13 @@ func validate(request protocol.OperationRequest) error {
 		if err := validateAgentRequest(request); err != nil {
 			return err
 		}
+	}
+	if area == "exec" {
+		if err := validateExecRequest(request); err != nil {
+			return err
+		}
+	} else if request.TimeoutSeconds != 0 {
+		return ErrInvalidRequest
 	}
 	if area == "desktop" {
 		if err := validateDesktopRequest(request); err != nil {
@@ -367,9 +378,9 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 			if response.Error == "" {
 				return Result{}, ErrUnavailable
 			}
-			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, errors.New(response.Error)
+			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports, ExitCode: response.ExitCode}, errors.New(response.Error)
 		}
-		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports}, nil
+		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports, ExitCode: response.ExitCode}, nil
 	}
 }
 
@@ -450,7 +461,7 @@ func safeName(value string) bool {
 		return false
 	}
 	for _, char := range value {
-		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char == '$' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
 			return false
 		}
 	}

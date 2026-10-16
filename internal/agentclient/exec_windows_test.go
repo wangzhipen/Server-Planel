@@ -1,0 +1,18 @@
+//go:build windows
+
+package agentclient
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestRunPowerShellScript(t *testing.T) {
+	output, code, err := runPowerShellScript("Write-Output '中文输出 ok'; exit 3", 30)
+	if err != nil || code != 3 || !strings.Contains(output, "中文输出 ok") {
+		t.Fatalf("output %q code %d err %v", output, code, err)
+	}
+	if _, code, err := runPowerShellScript("Start-Sleep -Seconds 5", 1); err == nil || code != -1 {
+		t.Fatalf("timeout not reported: code %d err %v", code, err)
+	}
+}

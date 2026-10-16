@@ -640,7 +640,7 @@ func safeServiceName(value string) bool {
 		return false
 	}
 	for _, char := range value {
-		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
+		if !(char == '-' || char == '_' || char == '.' || char == '@' || char == ':' || char == '$' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9') {
 			return false
 		}
 	}
@@ -754,6 +754,10 @@ var defaultManagedServices = []string{
 var defaultProtectedServices = []string{
 	"sshd", "ssh", "systemd-*", "dbus*", "networkmanager", "network", "networking", "firewalld",
 	"iptables", "nftables", "auditd", "polkit", "getty*", "serial-getty*", "server-panel*", "rh-postgresql*",
+	// Windows: the Agent itself and services the system or remote access
+	// cannot run without.
+	"serverpanelagent", "rpcss", "rpceptmapper", "dcomlaunch", "lsm", "samss", "eventlog", "winmgmt",
+	"termservice", "brokerinfrastructure", "systemeventsbroker", "mpssvc", "bfe", "plugplay", "power", "profsvc",
 }
 
 func servicePatterns(defaults []string, env string) []string {

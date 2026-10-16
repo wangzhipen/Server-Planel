@@ -111,6 +111,8 @@ type OperationRequest struct {
 	// Secret carries a password for desktop-account actions only; the Agent
 	// hands it to the command through the environment, never its arguments.
 	Secret string `json:"secret,omitempty"`
+	// TimeoutSeconds bounds an "exec" script (default 60, at most 600).
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 }
 
 type OperationResponse struct {
@@ -121,6 +123,8 @@ type OperationResponse struct {
 	Processes []ProcessEntry `json:"processes,omitempty"`
 	Ports     []PortEntry    `json:"ports,omitempty"`
 	Error     string         `json:"error,omitempty"`
+	// ExitCode is the script's exit status for "exec" operations.
+	ExitCode int `json:"exitCode,omitempty"`
 }
 
 // ProcessEntry is the transport-neutral process shape shared by Direct SSH

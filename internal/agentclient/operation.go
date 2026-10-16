@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -93,6 +94,19 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	var request protocol.OperationRequest
 	if err := jsonUnmarshal(frame.Payload, &request); err != nil {
 		operationError(frame, send, "operation request is invalid")
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Area), "exec") {
+		if runtime.GOOS != "windows" || validateOperationRequest(request) != nil {
+			operationError(frame, send, errOperationInvalid.Error())
+			return
+		}
+		output, code, execErr := runPowerShellScript(request.Command, request.TimeoutSeconds)
+		response := protocol.OperationResponse{Success: execErr == nil, Area: request.Area, Action: request.Action, Output: output, ExitCode: code}
+		if execErr != nil {
+			response.Error = execErr.Error()
+		}
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
 		return
 	}
 	command, args, err := operationCommand(request)
@@ -283,6 +297,18 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	pid := strconv.Itoa(request.PID)
 	var command string
 	switch area {
+	case "network":
+		script, err := hostoperations.WindowsNetworkCommand(request)
+		if err != nil {
+			return "", nil, errOperationInvalid
+		}
+		command = script
+	case "firewall":
+		script, err := hostoperations.WindowsFirewallCommand(request)
+		if err != nil {
+			return "", nil, errOperationInvalid
+		}
+		command = script
 	case "agent":
 		script, err := hostoperations.WindowsAgentUpgradeScript(request)
 		if err != nil {
@@ -303,19 +329,13 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	case "services":
 		switch action {
 		case "list":
-			command = "Get-Service | Select Name,Status,DisplayName | Format-Table -AutoSize"
+			command = hostoperations.WindowsServicesListCommand()
 		case "status":
-			command = "Get-Service -Name " + name + " | Format-List Name,Status,DisplayName"
-		case "start", "stop", "restart", "reload":
-			serviceAction := action
-			// Windows has no separate service reload primitive; map the
-			// capability to the fixed restart operation.
-			if serviceAction == "reload" {
-				serviceAction = "restart"
-			}
-			command = serviceAction + "-Service -Name " + name
+			command = "Get-Service -Name " + name + " | Format-List Name,Status,StartType,DisplayName"
+		case "start", "stop", "restart", "reload", "enable", "disable":
+			command = hostoperations.WindowsServiceActionCommand(action, name)
 		case "logs":
-			command = "Get-WinEvent -LogName System -MaxEvents 100 | Format-List TimeCreated,Id,ProviderName,Message"
+			command = hostoperations.WindowsServiceLogsCommand(name)
 		default:
 			return "", nil, errOperationInvalid
 		}
@@ -345,6 +365,49 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 	// Chinese system) and names arrive garbled.
 	command = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); " + command
 	return powershellExecutable(), []string{"-NoProfile", "-NonInteractive", "-Command", command}, nil
+}
+
+// runPowerShellScript runs a panel-built script from a temporary UTF-8 file
+// (no command-line length limit, no code-page damage) and returns its
+// output and exit code. A non-zero exit code is a result, not an error.
+func runPowerShellScript(script string, timeoutSeconds int) (string, int, error) {
+	if timeoutSeconds <= 0 {
+		timeoutSeconds = 60
+	}
+	dir := filepath.Join(os.Getenv("ProgramData"), "ServerPanel", "Agent", "exec")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		dir = os.TempDir()
+	}
+	file, err := os.CreateTemp(dir, "exec-*.ps1")
+	if err != nil {
+		return "", -1, err
+	}
+	path := file.Name()
+	defer os.Remove(path)
+	// A UTF-8 BOM makes Windows PowerShell 5.1 read the file as UTF-8.
+	body := string(rune(0xFEFF)) + "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n$ProgressPreference='SilentlyContinue'\n" + script + "\n"
+	if _, err = file.WriteString(body); err != nil {
+		file.Close()
+		return "", -1, err
+	}
+	file.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, powershellExecutable(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	var output limitedOperationBuffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	err = cmd.Run()
+	if ctx.Err() != nil {
+		return output.String(), -1, errors.New("script timed out")
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return output.String(), exitErr.ExitCode(), nil
+	}
+	if err != nil {
+		return output.String(), -1, err
+	}
+	return output.String(), 0, nil
 }
 
 func shellQuote(value string) string      { return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'" }
