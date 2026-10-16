@@ -393,7 +393,7 @@ export function ProbePage() {
           <h2 className="text-xl font-semibold tracking-tight">{tx("拨测", "Probes")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{tx("从面板、你的主机和全国 / 全球公共节点检测网站、端口、解析、证书与域名状态；定时拨测出现故障、变慢、证书快到期或可用率下降时告警。", "Check sites, ports, DNS, certificates and domain status from the panel, your hosts and public nodes across China and the world; scheduled probes alert on outages, slowness, expiring certificates and low availability.")}</p>
         </div>
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
           <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}><ListPlus className="h-4 w-4" />{tx("批量添加", "Add in bulk")}</Button>

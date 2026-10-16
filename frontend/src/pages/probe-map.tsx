@@ -75,6 +75,16 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const [adhoc, setAdhoc] = useState<Target | null>(null);
   const [adhocResults, setAdhocResults] = useState<ProbeResult[]>([]);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  // Markers and labels keep a readable on-screen size when the map is drawn
+  // narrower than its 960-unit view box (phones, side panes).
+  const [screenRatio, setScreenRatio] = useState(1);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => { const width = svg.getBoundingClientRect().width; if (width > 0) setScreenRatio(Math.min(2.2, Math.max(1, WIDTH / width))); });
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
 
   useEffect(() => { if (!world) void loadWorld().then(setWorld).catch(() => setError(tx("世界地图数据加载失败", "Could not load the world map"))); }, [world, tx]);
@@ -210,7 +220,20 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
   const unplaced = nodes.filter((node) => !node.geo && node.kind !== "public");
   const unplacedTargets = targets.filter((target) => !target.geo);
   const totals = targets.reduce((sum, target) => { for (const link of target.links) sum[linkTone(link)] = (sum[linkTone(link)] || 0) + 1; return sum; }, {} as Record<string, number>);
-  const scale = 1 / view.k;
+  const scale = screenRatio / view.k;
+  // Nodes in the same place (one city, one NAT) fan out instead of covering
+  // each other.
+  const nodeOffset = useMemo(() => {
+    const seen: Record<string, number> = {};
+    const offsets: Record<string, number> = {};
+    for (const node of nodes) {
+      if (!node.geo) continue;
+      const key = `${node.geo.lat.toFixed(2)},${node.geo.lon.toFixed(2)}`;
+      offsets[node.id] = seen[key] || 0;
+      seen[key] = (seen[key] || 0) + 1;
+    }
+    return offsets;
+  }, [nodes]);
   const selectedNode = selected?.type === "node" ? nodeById[selected.id] : undefined;
   const selectedTarget = selected?.type === "target" ? targets.find((target) => target.id === selected.id) : undefined;
   const nodeHealth = (nodeId: string) => {
@@ -307,8 +330,9 @@ export function ProbeMap({ nodes: pickerNodes, tick, onRefresh }: { nodes: Probe
                   const health = nodeHealth(node.id);
                   const isSelected = selected?.type === "node" && selected.id === node.id;
                   const color = health.fail ? TONE.fail : health.ok ? TONE.ok : "hsl(var(--primary))";
+                  const offset = nodeOffset[node.id] || 0;
                   return (
-                    <g key={node.id} transform={`translate(${point[0]},${point[1]}) scale(${scale})`} className="cursor-pointer" onPointerUp={(event) => { if (!placing && !drag.current?.moved) { event.stopPropagation(); setSelected({ type: "node", id: node.id }); } }}>
+                    <g key={node.id} transform={`translate(${point[0]},${point[1]}) scale(${scale}) translate(${offset * 6},${offset * 16})`} className="cursor-pointer" onPointerUp={(event) => { if (!placing && !drag.current?.moved) { event.stopPropagation(); setSelected({ type: "node", id: node.id }); } }}>
                       <rect x={-7} y={-7} width={14} height={14} rx={3} fill="hsl(var(--card))" stroke={color} strokeWidth={isSelected ? 3 : 2} />
                       <rect x={-3.5} y={-3.5} width={7} height={7} rx={1.5} fill={color} />
                       <text x={10} y={4} fontSize={10.5} fontWeight={600} fill="hsl(var(--foreground))" stroke="hsl(var(--card))" strokeWidth={3} paintOrder="stroke">{node.name}</text>

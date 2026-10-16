@@ -393,7 +393,7 @@ func (e *RemoteFilesExecutor) Backup(ctx context.Context, actor hosts.User, sour
 		return result, err
 	}
 	metadata := map[string]string{
-		"remotePath": target, "transport": map[string]string{"agent": "agent", "direct": "direct-ssh"}[mode],
+		"remotePath": target, "transport": map[string]string{"agent": "agent", "windows": "agent-windows", "direct": "direct-ssh"}[mode],
 		"entries": strconv.Itoa(summary.entries), "files": strconv.Itoa(summary.files), "contentBytes": strconv.FormatInt(summary.bytes, 10),
 		"topLevel": summary.topLevel,
 	}
