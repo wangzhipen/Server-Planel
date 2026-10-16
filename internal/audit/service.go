@@ -202,9 +202,9 @@ func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) 
 		query += " AND outcome=?"
 		args = append(args, filter.Outcome)
 	}
-	if filter.ExcludeAction != "" {
+	for _, excluded := range excludedActions(filter.ExcludeAction) {
 		query += " AND action<>?"
-		args = append(args, filter.ExcludeAction)
+		args = append(args, excluded)
 	}
 	query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
 	args = append(args, filter.Limit, filter.Offset)
@@ -321,4 +321,15 @@ func nullableTime(value *time.Time) any {
 		return nil
 	}
 	return value.UTC().Format(time.RFC3339Nano)
+}
+
+// excludedActions splits a comma-separated ExcludeAction (at most 10 names).
+func excludedActions(value string) []string {
+	out := []string{}
+	for _, part := range strings.Split(value, ",") {
+		if part = strings.TrimSpace(part); part != "" && len(out) < 10 {
+			out = append(out, part)
+		}
+	}
+	return out
 }

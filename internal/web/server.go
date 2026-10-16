@@ -2323,12 +2323,13 @@ func (s *Server) persistInventory(ctx context.Context, hostID string, items []in
 	if err = s.services.Inventory.Replace(ctx, hostID, items); err != nil {
 		return err
 	}
+	// Agents refresh their inventory every few seconds; only the first
+	// discovery is an event worth keeping (refreshes were ~10k rows a day).
+	if len(previous) > 0 {
+		return nil
+	}
 	if s.services.Audit != nil {
-		action, message := "host.inventory.refresh", "inventory refreshed"
-		if len(previous) == 0 {
-			action, message = "host.inventory.discover", "inventory discovered"
-		}
-		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: action, HostID: hostID, Target: "source=agent", Outcome: "success", Message: message})
+		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: "host.inventory.discover", HostID: hostID, Target: "source=agent", Outcome: "success", Message: "inventory discovered"})
 	}
 	if s.services.LogCenter != nil {
 		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "agent", Level: "info", HostID: hostID, Message: "agent inventory received"})

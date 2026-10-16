@@ -47,8 +47,8 @@ func (s *postgresStore) List(ctx context.Context, filter Filter) ([]Event, error
 	addFilter("host_id", filter.HostID)
 	addFilter("action", filter.Action)
 	addFilter("outcome", filter.Outcome)
-	if filter.ExcludeAction != "" {
-		args = append(args, filter.ExcludeAction)
+	for _, excluded := range excludedActions(filter.ExcludeAction) {
+		args = append(args, excluded)
 		query += " AND action<>$" + strconv.Itoa(len(args))
 	}
 	args = append(args, filter.Limit, filter.Offset)

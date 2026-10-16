@@ -21,6 +21,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { taskDuration, taskSourceLabel, taskTitle } from "./task-format";
+import { auditActionLabel, systemAuditActions } from "./audit-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -816,13 +817,13 @@ function clockTime(value: unknown) {
 
 export function ProductAuditPage() {
   const { t } = useI18n();
-  // Every API call is audited as "api.v8.request"; hide that stream by default
-  // so operator actions (logins, file, service, host changes) stay visible.
+  // Every API call is audited as "api.v8.request" (plus live connections and
+  // inventory refreshes); hide those by default so operator actions stay visible.
   const [showRequests, setShowRequests] = useState(false);
   const audit = useV8Query(
     (signal) =>
       v8Api
-        .listAudit({ signal, query: showRequests ? "?limit=200" : "?limit=200&excludeAction=api.v8.request" })
+        .listAudit({ signal, query: showRequests ? "?limit=200" : `?limit=200&excludeAction=${encodeURIComponent(systemAuditActions.join(","))}` })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
@@ -835,7 +836,7 @@ export function ProductAuditPage() {
       rows(audit.data, "events").filter(
         (item) =>
           !query ||
-          JSON.stringify(item).toLowerCase().includes(query.toLowerCase()),
+          `${JSON.stringify(item)} ${auditActionLabel(String(item.action || ""))}`.toLowerCase().includes(query.toLowerCase()),
       ),
     [audit.data, query],
   );
@@ -860,7 +861,7 @@ export function ProductAuditPage() {
           />
           <label className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border bg-background px-3 text-sm text-muted-foreground">
             <input type="checkbox" checked={showRequests} onChange={(event) => setShowRequests(event.target.checked)} />
-            {localize("显示接口请求日志", "Show API request log")}
+            {localize("显示系统事件（接口请求、连接）", "Show system events (API requests, connections)")}
           </label>
           <Button variant="outline" onClick={audit.reload}>
             <RefreshCw className="h-4 w-4" />
@@ -900,7 +901,7 @@ export function ProductAuditPage() {
                     <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{formatTimestamp(item.createdAt || item.time)}</TableCell>
                     <TableCell>{value(item, "username", "userId")}</TableCell>
                     <TableCell>
-                      <code className="whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs">{value(item, "action", "event")}</code>
+                      <span className="whitespace-nowrap" title={value(item, "action", "event")}>{auditActionLabel(value(item, "action", "event"))}</span>
                     </TableCell>
                     <TableCell>
                       <Badge
