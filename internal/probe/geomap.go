@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net"
 	"net/http"
@@ -121,13 +122,20 @@ func panelLocation(ctx context.Context) (IPInfo, bool) {
 		return IPInfo{}, false
 	}
 	info := IPInfo{}
-	if response, err := (&http.Client{Timeout: 6 * time.Second}).Do(request); err == nil {
+	response, err := (&http.Client{Timeout: 8 * time.Second}).Do(request)
+	if err != nil {
+		log.Printf("probe map: locating the panel failed: %v", err)
+	}
+	if err == nil {
 		var row struct {
 			Status, Country, RegionName, City, ISP, Org, AS, Query string
 			Lat, Lon                                              float64
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&row)
 		response.Body.Close()
+		if row.Status != "success" {
+			log.Printf("probe map: locating the panel failed: HTTP %d status %q", response.StatusCode, row.Status)
+		}
 		if row.Status == "success" {
 			country, region, city := cleanPlace(row.Country, row.RegionName, row.City)
 			info = IPInfo{IP: row.Query, Country: country, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS, Lat: row.Lat, Lon: row.Lon}

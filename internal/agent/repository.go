@@ -329,6 +329,12 @@ func (r *Repository) Heartbeat(ctx context.Context, request protocol.HeartbeatRe
 	if err != nil {
 		return Record{}, err
 	}
+	// Hosts created before their Agent reported an OS stay "unknown";
+	// panel features that differ by OS (Windows upgrades, probes, backups)
+	// read the host record, so fill it from the Agent's identity.
+	if osName := strings.TrimSpace(request.Identity.OS); osName != "" {
+		_, _ = r.database.ExecContext(ctx, "UPDATE hosts SET os=?,updated_at=? WHERE id=? AND (os IS NULL OR os='' OR os='unknown')", osName, now.Format(time.RFC3339Nano), request.HostID)
+	}
 	return r.byAgent(ctx, request.AgentID)
 }
 func (r *Repository) SaveMetrics(ctx context.Context, request protocol.MetricsRequest) (Record, error) {
