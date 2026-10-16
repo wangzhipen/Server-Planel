@@ -103,6 +103,9 @@ function CronBody({ state }: { state: OperationState }) {
   const [viewer, setViewer] = useState<{ task: CronTask; text: string; loading: boolean; logged: boolean } | null>(null);
   const [busyTask, setBusyTask] = useState("");
   const hostId = state.hostId;
+  // Windows Agents keep the same crontab format but run every task as SYSTEM
+  // with cmd.exe and log each run themselves.
+  const windows = /windows/i.test(String((state.capabilities.data as { system?: { os?: string } } | undefined)?.system?.os ?? ""));
 
   // Keep the last parsed list; other actions replace the shared output.
   useEffect(() => {
@@ -119,13 +122,14 @@ function CronBody({ state }: { state: OperationState }) {
 
   const loadRuns = useCallback(async () => {
     if (!hostId || !state.ready) return;
+    if (windows) { setRuns({}); return; }
     try {
       const response = await v8Api.call<{ runs: Run[] }>("POST", "/api/v8/cron/status", { hostId });
       setRuns(Object.fromEntries((response.runs || []).map((run) => [`${run.scope}:${run.name}`, run])));
     } catch {
       setRuns({});
     }
-  }, [hostId, state.ready]);
+  }, [hostId, state.ready, windows]);
   useEffect(() => { void loadRuns(); }, [loadRuns]);
 
   const list = useCallback(async (next: Scope = scope) => {
@@ -157,7 +161,7 @@ function CronBody({ state }: { state: OperationState }) {
     if (!draft) return;
     const built = templateCommand(draft.template, draft.fields, draft.name);
     const inner = draft.template === "custom" ? draft.command.trim() : built.command;
-    const command = draft.logged ? wrapCommand(draft.name, draft.scope, inner) : inner;
+    const command = draft.logged && !windows ? wrapCommand(draft.name, draft.scope, inner) : inner;
     const schedule = planToExpr(draft.plan);
     setSaving(true);
     try {
@@ -174,6 +178,15 @@ function CronBody({ state }: { state: OperationState }) {
   }
 
   async function showLog(task: CronTask, logged: boolean) {
+    if (windows) {
+      setViewer({ task, text: "", loading: true, logged: true });
+      try {
+        setViewer({ task, text: await operate("logs", task, scope), loading: false, logged: true });
+      } catch (error) {
+        setViewer({ task, text: errorMessage(error, t), loading: false, logged: true });
+      }
+      return;
+    }
     setViewer({ task, text: "", loading: true, logged });
     if (!logged) { setViewer({ task, text: "", loading: false, logged }); return; }
     try {
@@ -185,11 +198,12 @@ function CronBody({ state }: { state: OperationState }) {
   }
 
   async function runNow(task: CronTask) {
-    const { logged } = unwrapCommand(task.command);
+    const logged = windows || unwrapCommand(task.command).logged;
     if (!await confirm(tx("立即执行「{n}」？命令会以定时任务相同的账号运行。", "Run \"{n}\" now? It runs as the same account as the schedule.", { n: task.name }), { title: tx("立即执行", "Run now"), confirmLabel: tx("执行", "Run") })) return;
     setBusyTask(task.name);
     try {
       const output = await operate("run", task, scope);
+      if (windows) await new Promise((resolve) => window.setTimeout(resolve, 1500));
       if (logged) {
         await loadRuns();
         await showLog(task, true);
@@ -245,10 +259,10 @@ function CronBody({ state }: { state: OperationState }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{tx("任务列表", "Tasks")}</CardTitle>
-              <CardDescription>{scope === "user" ? tx("以面板连接这台主机的账号运行（crontab）。", "Run as the account the panel uses on this host (crontab).") : tx("以 root 运行（/etc/cron.d），适合备份、重启服务等需要权限的任务。", "Run as root (/etc/cron.d), for backups, service restarts and other privileged work.")}</CardDescription>
+              <CardDescription>{windows ? tx("Windows：由 Agent 每分钟调度，以 SYSTEM 身份用 cmd.exe 运行，每次运行的输出都会记录。", "Windows: the Agent schedules tasks every minute and runs them as SYSTEM with cmd.exe, logging each run.") : scope === "user" ? tx("以面板连接这台主机的账号运行（crontab）。", "Run as the account the panel uses on this host (crontab).") : tx("以 root 运行（/etc/cron.d），适合备份、重启服务等需要权限的任务。", "Run as root (/etc/cron.d), for backups, service restarts and other privileged work.")}</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-lg border p-0.5 text-sm">
+              <div className={cn("inline-flex rounded-lg border p-0.5 text-sm", windows && "hidden")}>
                 {(["user", "system"] as const).map((item) => <button key={item} type="button" onClick={() => switchScope(item)} className={cn("rounded-md px-3 py-1", scope === item ? "bg-primary/15 font-medium" : "text-muted-foreground hover:text-foreground")}>{item === "user" ? tx("当前账号", "Account") : tx("系统（root）", "System (root)")}</button>)}
               </div>
               <Button variant="outline" size="sm" onClick={() => void list()} disabled={!ready || state.busy}><RefreshCw className={cn("h-4 w-4", state.busy && "animate-spin")} />{t("common.refresh")}</Button>
@@ -306,7 +320,7 @@ function CronBody({ state }: { state: OperationState }) {
         </CardContent>
       </Card>
 
-      {draft && <TaskDialog draft={draft} onChange={setDraft} onClose={() => !saving && setDraft(null)} onSave={() => void save()} saving={saving} taken={!draft.existing && Boolean(tasks?.some((task) => task.name === draft.name))} />}
+      {draft && <TaskDialog draft={draft} onChange={setDraft} onClose={() => !saving && setDraft(null)} onSave={() => void save()} saving={saving} windows={windows} taken={!draft.existing && Boolean(tasks?.some((task) => task.name === draft.name))} />}
 
       <Dialog open={Boolean(viewer)} onOpenChange={(open) => !open && setViewer(null)}>
         <DialogContent className="max-w-3xl">
@@ -330,7 +344,7 @@ function CronBody({ state }: { state: OperationState }) {
 
 const FREQS: [Freq, [string, string]][] = [["minutes", ["每隔几分钟", "Every N minutes"]], ["hourly", ["每小时", "Hourly"]], ["daily", ["每天", "Daily"]], ["weekly", ["每周", "Weekly"]], ["monthly", ["每月", "Monthly"]], ["custom", ["Cron 表达式", "Cron expression"]]];
 
-function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft: Draft; onChange: (draft: Draft) => void; onClose: () => void; onSave: () => void; saving: boolean; taken: boolean }) {
+function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows = false }: { draft: Draft; onChange: (draft: Draft) => void; onClose: () => void; onSave: () => void; saving: boolean; taken: boolean; windows?: boolean }) {
   const { tx } = useI18n();
   const plan = draft.plan;
   const setPlan = (patch: Partial<Plan>) => onChange({ ...draft, plan: { ...plan, ...patch } });
@@ -340,7 +354,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
   const upcoming = useMemo(() => (valid ? nextRuns(expr, 3) : []), [expr, valid]);
   const built = templateCommand(draft.template, draft.fields, draft.name);
   const inner = draft.template === "custom" ? draft.command.trim() : built.command;
-  const finalCommand = draft.logged && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner) : inner;
+  const finalCommand = draft.logged && !windows && NAME.test(draft.name) ? wrapCommand(draft.name, draft.scope, inner) : inner;
   const fieldError = built.error ? ({ path: tx("请填写完整路径（以 / 或 $HOME 开头，不能是根目录）", "Enter a full path (starting with / or $HOME, not the root)"), keep: tx("保留天数需为 1–3650", "Keep 1–3650 days"), pattern: tx("文件名规则只能包含字母、数字和 * ? . _ -", "The pattern may use letters, digits and * ? . _ -"), days: tx("天数需为 1–3650", "Days must be 1–3650"), url: tx("请输入以 http:// 或 https:// 开头、不含空格和引号的网址", "Enter an http(s) URL without spaces or quotes"), service: tx("服务名只能包含字母、数字和 @ . _ -", "Service names may use letters, digits and @ . _ -") } as Record<string, string>)[built.error] : "";
   const error = !NAME.test(draft.name) ? tx("名称只能包含字母、数字和 . _ -，最长 64 个字符", "Names may use letters, digits and . _ -, up to 64 characters") : taken ? tx("已有同名任务", "A task with this name exists") : !valid ? tx("执行周期无效", "The schedule is invalid") : fieldError || (!inner ? tx("请填写要执行的命令", "Enter the command to run") : /[\r\n]/.test(inner) ? tx("命令只能是一行；多条命令可以用 && 或 ; 连接", "The command must be one line; join several with && or ;") : finalCommand.length > 1024 ? tx("命令太长（含日志包装后超过 1024 个字符）", "The command is too long (over 1024 characters with logging)") : "");
   const templates: [Template, [string, string], [string, string]][] = [
@@ -360,12 +374,12 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
         <div className="space-y-4 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5"><span className="text-muted-foreground">{tx("任务名称", "Name")}</span><input autoFocus={!draft.existing} disabled={draft.existing} value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value.trim() })} placeholder="backup-www" className={cn(inputClass, "font-mono disabled:opacity-60")} /></label>
-            <label className="space-y-1.5"><span className="text-muted-foreground">{tx("运行身份", "Runs as")}</span>
+            {windows ? <label className="space-y-1.5"><span className="text-muted-foreground">{tx("运行身份", "Runs as")}</span><p className="flex h-9 items-center rounded-lg border bg-muted/30 px-2.5 text-muted-foreground">SYSTEM（cmd.exe）</p></label> : <label className="space-y-1.5"><span className="text-muted-foreground">{tx("运行身份", "Runs as")}</span>
               <select disabled={draft.existing} value={draft.scope} onChange={(event) => { const scope = event.target.value as Scope; onChange({ ...draft, scope, fields: { ...draft.fields, dest: draft.fields.dest === "$HOME/backups" || draft.fields.dest === "/var/backups/server-panel" ? (scope === "system" ? "/var/backups/server-panel" : "$HOME/backups") : draft.fields.dest } }); }} className={cn(inputClass, "disabled:opacity-60")}>
                 <option value="user">{tx("当前账号（crontab）", "Account (crontab)")}</option>
                 <option value="system">{tx("系统 root（/etc/cron.d）", "System root (/etc/cron.d)")}</option>
               </select>
-            </label>
+            </label>}
           </div>
 
           <div className="space-y-2 rounded-xl border p-3">
@@ -390,7 +404,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
 
           <div className="space-y-2 rounded-xl border p-3">
             <p className="font-medium">{tx("要做什么", "What to do")}</p>
-            {!draft.existing && (
+            {!draft.existing && !windows && (
               <div className="grid gap-2 sm:grid-cols-5">
                 {templates.map(([key, [zh, en], [hintZh, hintEn]]) => <button key={key} type="button" onClick={() => onChange({ ...draft, template: key, scope: key === "restart" ? "system" : draft.scope })} className={cn("rounded-lg border p-2 text-left text-xs", draft.template === key ? "border-primary bg-primary/5" : "hover:bg-muted/50")}><p className="font-medium">{tx(zh, en)}</p><p className="mt-0.5 text-muted-foreground">{tx(hintZh, hintEn)}</p></button>)}
               </div>
@@ -401,7 +415,8 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken }: { draft
             {draft.template === "url" && <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("网址（返回非 2xx/3xx 视为失败）", "URL (non-2xx/3xx counts as a failure)")}</span><input value={draft.fields.url} onChange={(event) => setField("url", event.target.value)} className={cn(inputClass, "font-mono")} /></label>}
             {draft.template === "restart" && <label className="block space-y-1"><span className="text-xs text-muted-foreground">{tx("服务名", "Service")}</span><input value={draft.fields.service} onChange={(event) => setField("service", event.target.value)} className={cn(inputClass, "font-mono")} /></label>}
             {draft.template !== "custom" && built.command && <p className="break-all rounded-md bg-muted/40 p-2 font-mono text-xs text-muted-foreground">{built.command}</p>}
-            <label className="flex items-start gap-2 pt-1"><input type="checkbox" className="mt-0.5" checked={draft.logged} onChange={(event) => onChange({ ...draft, logged: event.target.checked })} /><span>{tx("记录执行日志", "Keep a run log")}<span className="block text-xs text-muted-foreground">{draft.scope === "system" ? tx("保存在 /var/log/server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in /var/log/server-panel-cron/; the list shows the last result; the log is trimmed automatically.") : tx("保存在 ~/.server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in ~/.server-panel-cron/; the list shows the last result; the log is trimmed automatically.")}</span></span></label>
+            {windows ? <p className="pt-1 text-xs text-muted-foreground">{tx("命令用 cmd.exe /c 运行（可写 powershell -Command ...）；每次运行的输出和退出码都会记录在任务日志里。", "Commands run with cmd.exe /c (use powershell -Command ... for PowerShell); every run's output and exit code go to the task log.")}</p> : null}
+            <label className={cn("flex items-start gap-2 pt-1", windows && "hidden")}><input type="checkbox" className="mt-0.5" checked={draft.logged} onChange={(event) => onChange({ ...draft, logged: event.target.checked })} /><span>{tx("记录执行日志", "Keep a run log")}<span className="block text-xs text-muted-foreground">{draft.scope === "system" ? tx("保存在 /var/log/server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in /var/log/server-panel-cron/; the list shows the last result; the log is trimmed automatically.") : tx("保存在 ~/.server-panel-cron/，列表中显示上次结果，日志自动截断。", "Kept in ~/.server-panel-cron/; the list shows the last result; the log is trimmed automatically.")}</span></span></label>
           </div>
 
           {error && (draft.name || draft.existing) && <p className="text-xs text-destructive">{error}</p>}

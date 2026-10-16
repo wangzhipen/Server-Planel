@@ -321,6 +321,8 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 		}
 	}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: allowedRoots})
+	// Windows scheduled tasks (the panel's crontab format) run in the Agent.
+	agentclient.StartWindowsCron(ctx)
 	if runtime.GOOS == "linux" && os.Geteuid() != 0 {
 		operations.UseFileBroker(func(roots []string, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) bool {
 			return softwarebroker.RelayFile(ctx, softwarebroker.SocketPath, roots, frame, send)

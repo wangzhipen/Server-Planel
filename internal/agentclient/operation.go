@@ -96,6 +96,19 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		operationError(frame, send, "operation request is invalid")
 		return
 	}
+	if runtime.GOOS == "windows" && strings.EqualFold(strings.TrimSpace(request.Area), "cron") {
+		if err := validateOperationRequest(request); err != nil {
+			operationError(frame, send, err.Error())
+			return
+		}
+		output, err := windowsCronOperation(request)
+		response := protocol.OperationResponse{Success: err == nil, Area: request.Area, Action: request.Action, Output: output}
+		if err != nil {
+			response.Error = err.Error()
+		}
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+		return
+	}
 	if strings.EqualFold(strings.TrimSpace(request.Area), "agent") {
 		if runtime.GOOS != "windows" || validateOperationRequest(request) != nil {
 			operationError(frame, send, errOperationInvalid.Error())

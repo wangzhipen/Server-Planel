@@ -1,0 +1,48 @@
+//go:build windows
+
+package agentclient
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+)
+
+func TestWindowsCronOperations(t *testing.T) {
+	t.Setenv("ProgramData", t.TempDir())
+	op := func(action, name, schedule, command string) string {
+		out, err := windowsCronOperation(protocol.OperationRequest{Area: "cron", Action: action, Name: name, Schedule: schedule, Command: command})
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		return out
+	}
+	op("create", "backup_db", "*/5 * * * *", "echo hello 100%")
+	op("create", "report", "0 2 * * 1-5", "echo report")
+	list := op("list", "", "", "")
+	if !strings.Contains(list, `*/5 * * * * echo hello 100\% # panel:backup_db`) || !strings.Contains(list, "0 2 * * 1-5 echo report # panel:report") {
+		t.Fatalf("list:\n%s", list)
+	}
+	op("disable", "report", "", "")
+	if list = op("list", "", "", ""); !strings.Contains(list, "# 0 2 * * 1-5 echo report # panel:report disabled") {
+		t.Fatalf("disabled list:\n%s", list)
+	}
+	op("enable", "report", "", "")
+	op("update", "backup_db", "0 * * * *", "echo updated")
+	op("run", "backup_db", "", "echo ignored")
+	var log string
+	for i := 0; i < 50 && !strings.Contains(log, "exit 0"); i++ {
+		time.Sleep(100 * time.Millisecond)
+		log = op("logs", "backup_db", "", "")
+	}
+	if !strings.Contains(log, "updated") || !strings.Contains(log, "exit 0") {
+		t.Fatalf("log:\n%s", log)
+	}
+	op("delete", "report", "", "")
+	if list = op("list", "", "", ""); strings.Contains(list, "report") || !strings.Contains(list, "0 * * * * echo updated # panel:backup_db") {
+		t.Fatalf("after delete:\n%s", list)
+	}
+	t.Logf("final crontab:\n%s\nlog:\n%s", list, log)
+}
