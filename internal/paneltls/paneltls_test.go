@@ -1,13 +1,21 @@
 package paneltls
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestManagerGeneratesAndPrefersCustom(t *testing.T) {
@@ -93,4 +101,43 @@ func TestTransportsSnapshot(t *testing.T) {
 	if snapshot["a"] != "https" || snapshot["b"] != "http" || len(snapshot) != 2 {
 		t.Fatalf("snapshot = %v", snapshot)
 	}
+}
+
+func TestCustomCertificateOnlyForItsNames(t *testing.T) {
+	m, err := New(t.TempDir(), 8443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := m.Info()
+	certPEM, keyPEM := domainCertificate(t, "panel.example.com")
+	if _, err := m.SetCustom(certPEM, keyPEM); err != nil {
+		t.Fatal(err)
+	}
+	byName, _ := m.GetCertificate(&tls.ClientHelloInfo{ServerName: "panel.example.com"})
+	byIP, _ := m.GetCertificate(&tls.ClientHelloInfo{})
+	if byName == nil || byIP == nil || byName == byIP {
+		t.Fatal("the custom certificate must only answer for its own name")
+	}
+	pinned, _ := m.PinFor("https://203.0.113.9:8443")
+	if pinned != own.PEM {
+		t.Fatal("Agents reaching the panel by IP must keep pinning the panel's own certificate")
+	}
+	if domain, _ := m.PinFor("https://panel.example.com:8443"); domain == own.PEM {
+		t.Fatal("the domain must pin the custom certificate")
+	}
+}
+
+func domainCertificate(t *testing.T, name string) (string, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: name}, DNSNames: []string{name}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, _ := x509.MarshalECPrivateKey(key)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}))
 }

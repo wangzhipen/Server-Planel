@@ -201,9 +201,9 @@ func (s *Server) selfSignedPanelPEM(panelURL string) string {
 	if s.services.PanelTLS == nil || !strings.HasPrefix(panelURL, "https://") {
 		return ""
 	}
-	info := s.services.PanelTLS.Info()
-	if !s.services.PanelTLS.NeedsPinning(panelURL) {
+	pemText, needed := s.services.PanelTLS.PinFor(panelURL)
+	if !needed {
 		return ""
 	}
-	return info.PEM
+	return pemText
 }

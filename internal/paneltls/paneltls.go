@@ -61,9 +61,14 @@ type Manager struct {
 	Dir  string
 	Port int
 
-	mu        sync.Mutex
-	cert      *tls.Certificate
-	info      Info
+	mu   sync.Mutex
+	cert *tls.Certificate
+	info Info
+	// fallback is the panel's own certificate while a custom one is in use.
+	// Agents reach the panel by IP and trust (pin) the panel's own
+	// certificate, so a purchased domain certificate must not replace it for
+	// them: it is served only to clients that ask for one of its names.
+	fallback  *tls.Certificate
 	loadedAt  map[string]time.Time
 	checkedAt time.Time
 	settings  Settings
@@ -115,6 +120,8 @@ func (m *Manager) reload(force bool) error {
 	if !force && m.cert != nil && sameStamps(stamps, m.loadedAt) {
 		return nil
 	}
+	var primary *tls.Certificate
+	var primaryInfo Info
 	for _, candidate := range m.candidates() {
 		pair, err := tls.LoadX509KeyPair(candidate[1], candidate[2])
 		if err != nil {
@@ -124,7 +131,21 @@ func (m *Manager) reload(force bool) error {
 		if err != nil {
 			continue
 		}
-		m.cert, m.info, m.loadedAt = &pair, info, stamps
+		if primary == nil {
+			primary, primaryInfo = &pair, info
+			m.fallback = nil
+			if candidate[0] == "custom" {
+				// Keep looking: the panel's own certificate stays the answer
+				// for connections that do not name the custom one's host.
+				continue
+			}
+			break
+		}
+		m.fallback = &pair
+		break
+	}
+	if primary != nil {
+		m.cert, m.info, m.loadedAt = primary, primaryInfo, stamps
 		return nil
 	}
 	// Nothing usable: create a self-signed certificate for this host.
@@ -140,7 +161,7 @@ func (m *Manager) reload(force bool) error {
 		return err
 	}
 	stamps[m.path("generated.crt")], stamps[m.path("generated.key")] = modTime(m.path("generated.crt")), modTime(m.path("generated.key"))
-	m.cert, m.info, m.loadedAt = &pair, info, stamps
+	m.cert, m.info, m.loadedAt, m.fallback = &pair, info, stamps, nil
 	return nil
 }
 
@@ -251,10 +272,15 @@ func firstNonEmpty(values ...string) string {
 }
 
 // GetCertificate serves the current certificate, picking up file changes.
-func (m *Manager) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (m *Manager) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	_ = m.reload(false)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fallback != nil && m.cert != nil && m.cert.Leaf != nil {
+		if hello == nil || hello.ServerName == "" || m.cert.Leaf.VerifyHostname(hello.ServerName) != nil {
+			return m.fallback, nil
+		}
+	}
 	return m.cert, nil
 }
 
@@ -327,19 +353,40 @@ func (m *Manager) ClearCustom() (Info, error) {
 // certificate with the system trust store (self-signed or wrong name), so
 // install commands must carry it.
 func (m *Manager) NeedsPinning(panelURL string) bool {
+	_, needed := m.PinFor(panelURL)
+	return needed
+}
+
+// PinFor returns the certificate chain (PEM) a client reaching panelURL is
+// served — the custom certificate only for one of its names, the panel's own
+// otherwise — and whether that client must pin it because it does not
+// verify against the system roots.
+func (m *Manager) PinFor(panelURL string) (string, bool) {
 	host := panelURL
 	if parsed, err := url.Parse(panelURL); err == nil && parsed.Hostname() != "" {
 		host = parsed.Hostname()
 	}
+	_ = m.reload(false)
 	m.mu.Lock()
 	cert := m.cert
+	if m.fallback != nil && cert != nil && cert.Leaf != nil && (net.ParseIP(host) != nil || cert.Leaf.VerifyHostname(host) != nil) {
+		cert = m.fallback
+	}
 	m.mu.Unlock()
 	if cert == nil || len(cert.Certificate) == 0 {
-		return true
+		return "", true
 	}
+	var chain strings.Builder
+	for _, der := range cert.Certificate {
+		_ = pem.Encode(&chain, &pem.Block{Type: "CERTIFICATE", Bytes: der})
+	}
+	return chain.String(), verifiesFor(cert, host) != nil
+}
+
+func verifiesFor(cert *tls.Certificate, host string) error {
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
 	if err != nil {
-		return true
+		return err
 	}
 	intermediates := x509.NewCertPool()
 	for _, der := range cert.Certificate[1:] {
@@ -348,5 +395,5 @@ func (m *Manager) NeedsPinning(panelURL string) bool {
 		}
 	}
 	_, err = leaf.Verify(x509.VerifyOptions{DNSName: host, Intermediates: intermediates})
-	return err != nil
+	return err
 }

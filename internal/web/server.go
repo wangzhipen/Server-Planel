@@ -2810,7 +2810,9 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 	// An Agent on plain HTTP is told where the HTTPS panel is and which
 	// certificate it presents; current Agents verify it and switch.
 	if !secure && s.services.PanelTLS != nil {
-		answer["httpsPort"], answer["httpsCaPem"] = s.services.PanelTLS.Port, s.services.PanelTLS.Info().PEM
+		// The certificate served at the address this Agent already uses.
+		pemText, _ := s.services.PanelTLS.PinFor(s.services.PanelTLS.HTTPSURL(request.Host))
+		answer["httpsPort"], answer["httpsCaPem"] = s.services.PanelTLS.Port, pemText
 	}
 	_ = json.NewEncoder(writer).Encode(answer)
 }
