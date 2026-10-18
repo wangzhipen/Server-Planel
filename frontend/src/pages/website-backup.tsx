@@ -84,8 +84,9 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
           if (!await confirm(tx("停止定时备份？已有的备份文件会保留。", "Stop scheduled backups? Existing archives are kept."), { title: tx("停止定时备份", "Stop scheduled backups"), confirmLabel: tx("停止", "Stop"), destructive: true })) return;
           await v8Api.deleteBackupPolicy(policy.id, { confirm: true });
         } else {
-          await v8Api.deleteBackupPolicy(policy.id, { confirm: true });
-          await v8Api.createBackupPolicy({ ...policy, id: "", schedule, retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
+          // Preserve the policy ID and existing schedule if validation/storage
+          // fails; archives and scheduler state may still reference this ID.
+          await v8Api.updateBackupPolicy(policy.id, { ...policy, schedule, retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });
         }
       } else if (enabled) {
         await v8Api.createBackupPolicy({ id: "", name: tx("网站 {d} 定时备份", "Site {d} backup", { d: domain }), source: siteSource(hostId, domain, root, tx("网站 {d}", "Site {d}", { d: domain })), storageId: "local", schedule, cron: "", retentionCount: keep, maxAgeDays: Math.max(keep * (schedule === "weekly" ? 7 : 1), 7), enabled: true });

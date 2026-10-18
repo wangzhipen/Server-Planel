@@ -26,8 +26,16 @@ import (
 // DatabaseHandler is the V8 database transport. It invokes the database
 // domain service directly and never forwards a request through the legacy
 // HTTP mux.
+type databaseService interface {
+	Execute(context.Context, hosts.User, string, protocol.DatabaseRequest) (protocol.DatabaseResponse, string, error)
+	SaveBackup(context.Context, databaseservice.Backup) error
+	GetBackup(context.Context, hosts.User, string, string) (databaseservice.Backup, error)
+	ListBackups(context.Context, hosts.User, string) ([]databaseservice.Backup, error)
+	DeleteBackup(context.Context, hosts.User, string, string) error
+}
+
 type DatabaseHandler struct {
-	service     *databaseservice.Service
+	service     databaseService
 	credentials *credentials.Resolver
 	backups     databaseservice.BackupStore
 	tasks       *taskcenter.Service
@@ -37,10 +45,15 @@ func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.
 	if service != nil && service.Backups == nil {
 		service.SetBackupStore(backups)
 	}
-	return &DatabaseHandler{service: service, credentials: resolver, backups: backups, tasks: tasks}
+	handler := &DatabaseHandler{credentials: resolver, backups: backups, tasks: tasks}
+	if service != nil {
+		handler.service = service
+	}
+	return handler
 }
 
 func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
+	group.POST(generated.GinPath("database.connection.test"), handler.TestConnection)
 	group.GET(generated.GinPath("database.databases"), handler.ListDatabases)
 	group.GET(generated.GinPath("database.users"), handler.ListUsers)
 	group.GET(generated.GinPath("database.permissions"), handler.ListPermissions)
@@ -57,6 +70,47 @@ func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
 	group.DELETE(generated.GinPath("database.backup.delete"), handler.DeleteBackup)
 	group.GET(generated.GinPath("database.ops"), handler.OpsRead)
 	group.POST(generated.GinPath("database.ops.run"), handler.OpsRun)
+}
+
+// TestConnection checks request-scoped credentials through the same authorized
+// database executor as normal reads. Nothing is persisted and no task is
+// created; an unsuccessful probe cannot damage another module's credentials.
+func (h *DatabaseHandler) TestConnection(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" && actor.Role != "member" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "database connection test denied"})
+		return
+	}
+	var input generated.V8DatabaseConnectionTestRequest
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid database connection request"})
+		return
+	}
+	port := input.Port
+	if port == 0 {
+		port = databasePort(input.Engine)
+	}
+	request := protocol.DatabaseRequest{Action: "list_databases", Engine: databaseservice.NormalizeEngine(input.Engine), Port: port, AdminUsername: strings.TrimSpace(input.Username), AdminPassword: input.Password}
+	if !databaseservice.SafePassword(input.Password) || databaseservice.ValidateRequest(request, nil) != nil {
+		h.writeError(c, databaseservice.ErrInvalid)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	response, source, err := h.service.Execute(ctx, actor, c.Param("hostId"), request)
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	if !response.Success {
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "database connection test failed"})
+		return
+	}
+	// Do not return raw command output, connection secrets, or discovered data.
+	c.JSON(http.StatusOK, gin.H{"success": true, "response": gin.H{}, "source": source})
 }
 
 func (h *DatabaseHandler) actor(c *gin.Context) (hosts.User, bool) {

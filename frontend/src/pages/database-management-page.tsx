@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { hasCapabilityMatrix } from "@/api/capabilities";
@@ -172,6 +172,11 @@ export function DatabaseManagementPage({
   }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId, engine]);
   const [login, setLogin] = useState({ username: "root", password: "", port: "3306" });
   const [connecting, setConnecting] = useState(false);
+  const connectionAttempt = useRef<AbortController>();
+  useEffect(() => {
+    setConnecting(false);
+    return () => { connectionAttempt.current?.abort(); };
+  }, [hostId, engine]);
   const [tab, setTab] = useState<"databases" | "users" | "ops">("databases");
   const [newDatabase, setNewDatabase] = useState("");
   const [userDraft, setUserDraft] = useState({ name: "", password: "", database: "", permission: "ALL PRIVILEGES" });
@@ -211,24 +216,43 @@ export function DatabaseManagementPage({
       toast(tx("请填写完整", "Fill in the form"), tx("需要用户名、密码和有效端口", "Username, password and a valid port are required"));
       return;
     }
+    connectionAttempt.current?.abort();
+    const controller = new AbortController();
+    connectionAttempt.current = controller;
+    const current = () => connectionAttempt.current === controller && !controller.signal.aborted;
     setConnecting(true);
     try {
+      // Validate request-scoped credentials before touching the stable ID
+      // referenced by database operations and backup policies.
+      requireSuccess(await v8Api.call<{ success: boolean }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/test`, {
+        engine, port: portValue, username: login.username.trim(), password: login.password,
+      }, { signal: controller.signal }), t("core.operationFailed"));
+      if (!current()) return;
       const id = `db-${engine}-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120);
       const payload = { id, username: login.username.trim(), password: login.password };
-      let stored = await v8Api.updateCredential(id, payload).catch(() => undefined);
-      if (!stored?.success) stored = await v8Api.createCredential(payload);
+      let stored;
+      try {
+        stored = await v8Api.updateCredential(id, payload, { signal: controller.signal });
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        // Members create their own server-assigned credential; administrators
+        // create only when the stable ID is missing. Never retry a failed save
+        // as a second write after a timeout or server error.
+        if (!current() || status !== 404 && status !== 403) throw error;
+        stored = await v8Api.createCredential(payload, { signal: controller.signal });
+      }
+      requireSuccess(stored, t("core.operationFailed"));
+      if (!current()) return;
       const savedId = String(stored?.credential?.id || id);
-      // Probe before keeping it, so a typo is reported here.
-      await v8Api.listDatabaseDatabases(hostId, { query: `?engine=${engine}&credentialId=${encodeURIComponent(savedId)}&port=${portValue}` }).then((response) => requireSuccess(response, t("core.operationFailed")));
       const next = { credentialId: savedId, port: portValue, username: login.username.trim() };
       try { window.localStorage.setItem(credentialKey(hostId, engine), JSON.stringify(next)); } catch { /* preference only */ }
       setSaved(next);
       setLogin((value) => ({ ...value, password: "" }));
       toast(tx("已连接 {engine}", "Connected to {engine}", { engine: engineDefaults[engine].label }), `${next.username}@127.0.0.1:${next.port}`);
     } catch (error) {
-      toast(tx("连接失败", "Connection failed"), databaseErrorMessage(error, t, tx));
+      if (current()) toast(tx("连接失败", "Connection failed"), databaseErrorMessage(error, t, tx));
     } finally {
-      setConnecting(false);
+      if (current()) setConnecting(false);
     }
   }
 

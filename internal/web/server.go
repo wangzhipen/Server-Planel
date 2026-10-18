@@ -1852,6 +1852,8 @@ func v8DatabaseRoutePermission(path, method string) (string, bool) {
 	}
 	nonEmpty := func(value string) bool { return strings.TrimSpace(value) != "" }
 	switch {
+	case len(parts) == 3 && parts[2] == "test" && method == http.MethodPost:
+		return "host-access", true
 	case len(parts) == 3 && parts[2] == "databases" && (method == http.MethodGet || method == http.MethodPost):
 		return "host-access", true
 	case len(parts) == 4 && parts[2] == "databases" && method == http.MethodDelete && nonEmpty(parts[3]):

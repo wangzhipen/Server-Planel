@@ -9,6 +9,13 @@ The Go module path remains `github.com/dapenginfo/server-panel-v4` for import
 compatibility. It does not identify a V4 runtime and is intentionally unchanged
 in this cleanup.
 
+## Development standards
+
+Preserve the existing panel UI framework and visual style. Every feature or fix
+must also verify its effects on related modules, permissions, credentials,
+tasks, and backups. See the [2026-10-19 reliability update](docs/updates/2026-10-19-credential-backup-session-reliability.md)
+for these requirements, the first three audit fixes, and regression commands.
+
 ## Run locally
 
 PostgreSQL is the only business-data store; the panel refuses to start without it.

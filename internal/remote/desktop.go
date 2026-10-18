@@ -89,14 +89,14 @@ type Session struct {
 	Status        string          `json:"status"`
 	WebSocketPath string          `json:"websocketPath"`
 	// Transport is "direct" for an SSH-tunnelled session, else the Agent.
-	Transport string `json:"transport,omitempty"`
-	Target        string          `json:"-"`
-	TargetSpec    DesktopTarget   `json:"-"`
-	Width         int             `json:"width,omitempty"`
-	Height        int             `json:"height,omitempty"`
-	Credential    Credential      `json:"-"`
-	CreatedAt     time.Time       `json:"createdAt"`
-	ExpiresAt     time.Time       `json:"expiresAt"`
+	Transport  string        `json:"transport,omitempty"`
+	Target     string        `json:"-"`
+	TargetSpec DesktopTarget `json:"-"`
+	Width      int           `json:"width,omitempty"`
+	Height     int           `json:"height,omitempty"`
+	Credential Credential    `json:"-"`
+	CreatedAt  time.Time     `json:"createdAt"`
+	ExpiresAt  time.Time     `json:"expiresAt"`
 }
 
 type ProtocolCapability struct {
@@ -317,12 +317,9 @@ func (d *Desktop) Get(userID, id string) (Session, error) {
 	defer d.mu.Unlock()
 	d.cleanupExpiredLocked(d.now())
 	s, ok := d.sessions[id]
-	if !ok || s.UserID != userID || !d.now().Before(s.ExpiresAt) {
-		if ok {
-			s.Credential = Credential{}
-			s.Target = ""
-		}
-		delete(d.sessions, id)
+	// Ownership rejection must not mutate another user's live session.
+	// Expiry cleanup above owns removal and clears sensitive fields first.
+	if !ok || s.UserID != userID {
 		return Session{}, ErrSessionUnavailable
 	}
 	if s.Status == "connecting" {

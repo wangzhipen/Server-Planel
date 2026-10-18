@@ -29,6 +29,26 @@ type desktopHosts struct{}
 func (desktopHosts) AuthorizeHost(hosts.User, string) (hosts.Host, error) {
 	return hosts.Host{ID: "h"}, nil
 }
+
+func TestDesktopGetDeniedPreservesOwnerSession(t *testing.T) {
+	d := NewDesktop(desktopHosts{})
+	session, err := d.Open(context.Background(), hosts.User{ID: "owner"}, "h", ProtocolVNC,
+		Capability{Supported: true, PreferredProtocol: ProtocolVNC, AvailableProtocols: []DesktopProtocol{ProtocolVNC}},
+		Credential{Username: "desktop-user", Password: "session-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Get("another-user", session.ID); err != ErrSessionUnavailable {
+		t.Fatalf("non-owner lookup error = %v", err)
+	}
+	got, err := d.Get("owner", session.ID)
+	if err != nil {
+		t.Fatalf("non-owner lookup destroyed the owner's valid session: %v", err)
+	}
+	if got.ID != session.ID || got.Target != session.Target || got.Credential != session.Credential {
+		t.Fatal("non-owner lookup changed the owner's session")
+	}
+}
 func TestSelectCapability(t *testing.T) {
 	if c := SelectCapability("Microsoft Windows 10 Home", false, true); c.PreferredProtocol != ProtocolVNC {
 		t.Fatal(c)

@@ -277,6 +277,7 @@ func TestV8CrossEntryAuthorizationMatrix(t *testing.T) {
 	}
 	for _, item := range []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v8/ai/diagnostics", `{"hostId":"host-b"}`},
+		{http.MethodPost, "/api/v8/hosts/host-b/database/test", `{"engine":"mysql","username":"root","password":"fixture-secret"}`},
 		{http.MethodPost, "/api/v8/mcp/invoke", `{"hostId":"host-b","tool":"readonly"}`},
 	} {
 		if code := requestBody(item.method, item.path, memberSession, item.body); code != http.StatusForbidden {

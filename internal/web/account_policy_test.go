@@ -22,6 +22,7 @@ func TestReadOnlyAccountsOnlyReadAndUseTheirAccount(t *testing.T) {
 		{"/ws/v8/files", http.MethodGet},
 		{"/ws/v8/desktop/abc", http.MethodGet},
 		{"/api/v8/hosts/h1/services/nginx/restart", http.MethodPost},
+		{"/api/v8/hosts/h1/database/test", http.MethodPost},
 		{"/api/v8/ai/actions/confirm", http.MethodPost},
 		{"/api/v8/accountx", http.MethodPost},
 	}
@@ -55,6 +56,7 @@ func TestContractDrivenPermissionsFollowTheContract(t *testing.T) {
 		{"/api/v8/host-groups/g1", http.MethodDelete, "admin"},
 		{"/api/v8/hosts/h1/meta", http.MethodPut, "admin"},
 		{"/api/v8/settings/security", http.MethodPut, "admin"},
+		{"/api/v8/hosts/h1/database/test", http.MethodPost, "host-access"},
 	}
 	for _, item := range cases {
 		got, ok := v8RoutePermission(item.path, item.method)
