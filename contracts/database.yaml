@@ -1,6 +1,12 @@
 version: v8
 name: database
 routes:
+  - name: database.data
+    method: POST
+    path: /api/v8/hosts/{hostId}/database/data/{action}
+    request: V8DatabaseDataRequest
+    response: V8DatabaseResult
+    permission: host-access
   - name: database.connection.test
     method: POST
     path: /api/v8/hosts/{hostId}/database/test
@@ -98,6 +104,20 @@ routes:
     response: V8DatabaseResult
     permission: host-access
 schema:
+  V8DatabaseDataRequest:
+    fields:
+      engine: string
+      credentialId: string
+      port: integer?
+      database: string
+      table: string?
+      limit: integer?
+      offset: integer?
+      filters: object?
+      values: object?
+      key: object?
+      original: object?
+      confirm: boolean?
   V8DatabaseConnectionTestRequest:
     fields:
       engine: string

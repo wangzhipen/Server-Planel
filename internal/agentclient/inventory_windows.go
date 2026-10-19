@@ -184,6 +184,7 @@ func InventoryCapabilities() []string {
 	}
 	if windowsDatabaseManageable() {
 		capabilities = append(capabilities, "database_management")
+		capabilities = append(capabilities, "database.rows")
 	}
 	return capabilities
 }

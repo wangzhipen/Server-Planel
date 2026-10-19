@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +54,7 @@ func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.
 }
 
 func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
+	group.POST(generated.GinPath("database.data"), handler.Data)
 	group.POST(generated.GinPath("database.connection.test"), handler.TestConnection)
 	group.GET(generated.GinPath("database.databases"), handler.ListDatabases)
 	group.GET(generated.GinPath("database.users"), handler.ListUsers)
@@ -70,6 +72,65 @@ func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
 	group.DELETE(generated.GinPath("database.backup.delete"), handler.DeleteBackup)
 	group.GET(generated.GinPath("database.ops"), handler.OpsRead)
 	group.POST(generated.GinPath("database.ops.run"), handler.OpsRun)
+}
+
+// Data exposes closed table/row operations; values are not accepted as SQL.
+func (h *DatabaseHandler) Data(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	action := "data_" + c.Param("action")
+	if !databaseservice.RowAction(action) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "unknown table operation"})
+		return
+	}
+	if databaseservice.RowWrite(action) && actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	var input generated.V8DatabaseDataRequest
+	if c.ShouldBindJSON(&input) != nil {
+		h.writeError(c, databaseservice.ErrInvalid)
+		return
+	}
+	request, cleanup, err := h.requestFromInput(c.Request.Context(), generated.V8DatabaseRequest{Engine: input.Engine, Port: input.Port, CredentialId: input.CredentialId, Database: input.Database, Confirm: input.Confirm}, action, "")
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	defer cleanup()
+	request.Table, request.Limit, request.Offset = input.Table, input.Limit, input.Offset
+	for _, pair := range []struct {
+		source any
+		target *map[string]*string
+	}{{input.Filters, &request.Filters}, {input.Values, &request.Values}, {input.Key, &request.Key}, {input.Original, &request.Original}} {
+		encoded, e := json.Marshal(pair.source)
+		if e != nil || json.Unmarshal(encoded, pair.target) != nil {
+			h.writeError(c, databaseservice.ErrInvalid)
+			return
+		}
+	}
+	if err = databaseservice.ValidateRequest(request, nil); err != nil {
+		h.writeError(c, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
+	var response protocol.DatabaseResponse
+	var source string
+	if databaseservice.RowWrite(action) {
+		response, source, _, err = h.execute(c, actor, c.Param("hostId"), action, request)
+	} else {
+		response, source, err = h.service.Execute(ctx, actor, c.Param("hostId"), request)
+	}
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"success": true, "response": response, "source": source})
 }
 
 // TestConnection checks request-scoped credentials through the same authorized
@@ -448,6 +509,16 @@ func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, acti
 
 func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, databaseservice.ErrValueRejected):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, databaseservice.ErrAuthentication):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": "database authentication failed"})
+	case errors.Is(err, databaseservice.ErrConnection):
+		c.JSON(http.StatusFailedDependency, gin.H{"success": false, "message": "database connection refused; check the selected engine and port"})
+	case errors.Is(err, databaseservice.ErrRowsUnsupported), errors.Is(err, databaseservice.ErrRowConflict):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, databaseservice.ErrResultTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, hosts.ErrDenied), errors.Is(err, databaseservice.ErrDenied):
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 	case errors.Is(err, databaseservice.ErrInvalid):

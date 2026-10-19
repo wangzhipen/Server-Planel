@@ -71,6 +71,11 @@ func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRe
 			if response.Error == "" {
 				response.Error = "database operation failed"
 			}
+			for _, classified := range []error{ErrAuthentication, ErrConnection, ErrNotInstalled, ErrRowsUnsupported, ErrRowConflict, ErrResultTooLarge, ErrInvalid, ErrValueRejected} {
+				if response.Error == classified.Error() {
+					return response, classified
+				}
+			}
 			return response, errors.New(response.Error)
 		}
 		return response, nil
@@ -104,6 +109,19 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 		return protocol.DatabaseResponse{}, err
 	}
 	defer client.Close()
+	if RowAction(request.Action) {
+		return ExecuteRows(request, func(sql string) (string, error) {
+			command := locateClientShell("DBC", "mysql") + `; "$DBC" --protocol=tcp --host=127.0.0.1 --port=` + fmt.Sprint(request.Port) + " --user=" + shellQuote(request.AdminUsername) + " --default-character-set=utf8mb4 --batch --raw --skip-column-names --execute=" + shellQuote(sql)
+			out, err := client.RunWithEnv(ctx, command, map[string]string{"MYSQL_PWD": request.AdminPassword})
+			if err != nil && strings.Contains(strings.ToLower(err.Error()), "set environment") {
+				out, err = client.Run(ctx, "export MYSQL_PWD="+shellQuote(request.AdminPassword)+"; "+command)
+			}
+			if err != nil {
+				return "", ClassifyCommandError(out + " " + err.Error())
+			}
+			return out, nil
+		})
+	}
 	command, err := commandFor(request)
 	if err != nil {
 		return protocol.DatabaseResponse{}, err
@@ -127,7 +145,7 @@ func (e *SSHExecutor) Execute(ctx context.Context, request protocol.DatabaseRequ
 		if strings.Contains(failure, "command not found") || strings.Contains(failure, "not found") || strings.Contains(failure, "no such file or directory") {
 			return protocol.DatabaseResponse{}, fmt.Errorf("%w: selected database client is unavailable", ErrNotInstalled)
 		}
-		return protocol.DatabaseResponse{}, fmt.Errorf("database operation failed: %w", err)
+		return protocol.DatabaseResponse{}, ClassifyCommandError(output + " " + err.Error())
 	}
 	return ParseResponse(request, output), nil
 }

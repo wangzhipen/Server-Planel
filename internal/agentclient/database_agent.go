@@ -38,6 +38,23 @@ func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) p
 	if err := validateAgentDatabaseRequest(request); err != nil {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
 	}
+	if databaseservice.RowAction(request.Action) {
+		response, err := databaseservice.ExecuteRows(request, func(sql string) (string, error) {
+			client := "mysql"
+			if request.Engine == "mariadb" {
+				client = "mariadb"
+			}
+			out, e := runDatabaseCommandInput(ctx, request.AdminPassword, sql, locateDatabaseClient(client), "--protocol=tcp", "--host=127.0.0.1", "--port="+strconv.Itoa(request.Port), "--user="+request.AdminUsername, "--default-character-set=utf8mb4", "--batch", "--raw", "--skip-column-names")
+			if e != nil {
+				return "", databaseservice.ClassifyCommandError(out + " " + e.Error())
+			}
+			return out, nil
+		})
+		if err != nil {
+			return protocol.DatabaseResponse{Error: err.Error()}
+		}
+		return response
+	}
 	args := databaseArgs(request)
 	if len(args) == 0 {
 		return protocol.DatabaseResponse{Error: "database request is invalid"}
@@ -52,7 +69,7 @@ func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) p
 	}
 	output, err := runDatabaseCommand(ctx, request.AdminPassword, args...)
 	if err != nil {
-		return protocol.DatabaseResponse{Error: "database operation failed"}
+		return protocol.DatabaseResponse{Error: databaseservice.ClassifyCommandError(output + " " + err.Error()).Error()}
 	}
 	return databaseservice.ParseResponse(request, output)
 }
@@ -145,10 +162,17 @@ func databaseArgs(request protocol.DatabaseRequest) []string {
 }
 
 func runDatabaseCommand(parent context.Context, password string, args ...string) (string, error) {
+	return runDatabaseCommandInput(parent, password, "", args...)
+}
+
+func runDatabaseCommandInput(parent context.Context, password, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, password))
+	if input != "" {
+		command.Stdin = strings.NewReader(input + ";\n")
+	}
 	var stdout, stderr limitedDatabaseBuffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()

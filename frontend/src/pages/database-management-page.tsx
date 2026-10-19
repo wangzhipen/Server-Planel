@@ -10,13 +10,14 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
+import { DatabaseDataBrowser } from "@/pages/database-data-browser";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type Row = Record<string, unknown>;
-type EngineState = { state: "running" | "stopped" | "missing"; version: string };
+type EngineState = { state: "running" | "stopped" | "missing" | "unknown"; version: string };
 export type DatabaseEngines = { mysql: EngineState; postgresql: EngineState; redis: EngineState };
 
 const systemDatabases = new Set(["information_schema", "mysql", "performance_schema", "sys", "postgres", "template0", "template1"]);
@@ -52,7 +53,7 @@ export function parseDatabaseEngines(output: string): DatabaseEngines {
     const states = names.map((name) => units[name]).filter(Boolean);
     if (states.includes("active")) return { state: "running", version };
     if (states.some((value) => ["inactive", "failed", "activating", "deactivating"].includes(value))) return { state: "stopped", version };
-    return { state: version ? "stopped" : "missing", version };
+    return { state: version ? "unknown" : "missing", version };
   };
   const shortVersion = (value = "") => (/(\d+\.\d+(?:\.\d+)?)/.exec(value)?.[1] || "") + (/mariadb/i.test(value) ? " MariaDB" : "");
   return {
@@ -65,7 +66,7 @@ export function parseDatabaseEngines(output: string): DatabaseEngines {
 function databaseErrorMessage(error: unknown, t: ReturnType<typeof useI18n>["t"], tx: ReturnType<typeof useI18n>["tx"]) {
   const raw = error instanceof Error ? error.message : String(error || "");
   if (/not installed|client is unavailable/i.test(raw)) return tx("这台主机没有安装对应的数据库客户端或服务。", "The database client or server is not installed on this host.");
-  if (/access denied|1045|password authentication failed|no password supplied/i.test(raw)) return tx("用户名或密码不正确（Access denied）。", "Wrong username or password (access denied).");
+  if (/access denied|1045|password authentication failed|no password supplied|database authentication failed/i.test(raw)) return tx("用户名或密码不正确（Access denied）。", "Wrong username or password (access denied).");
   if (/can't connect|2002|2003|connection refused/i.test(raw)) return tx("连接不到数据库，请确认服务正在运行、端口正确。", "Cannot reach the database; check that it runs and the port is right.");
   return errorMessage(error, t);
 }
@@ -85,7 +86,7 @@ function readSaved(hostId: string, engine: Engine = "mysql"): { credentialId: st
 
 function EngineCard({ name, engine, loading }: { name: string; engine?: EngineState; loading: boolean }) {
   const { tx } = useI18n();
-  const label = !engine ? "—" : engine.state === "running" ? tx("运行中", "Running") : engine.state === "stopped" ? tx("已停止", "Stopped") : tx("未安装", "Not installed");
+  const label = !engine ? "—" : engine.state === "running" ? tx("运行中", "Running") : engine.state === "stopped" ? tx("已停止", "Stopped") : engine.state === "unknown" ? tx("未检测到运行服务", "No running service detected") : tx("未安装", "Not installed");
   const dot = engine?.state === "running" ? "bg-success" : engine?.state === "stopped" ? "bg-warning" : "bg-muted-foreground/40";
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-elev1">
@@ -122,6 +123,7 @@ export function DatabaseManagementPage({
     { enabled: Boolean(hostId && hosts.data && host), passSignal: true, dedupKey: hostId ? `host-capabilities:${hostId}` : undefined, cacheTtlMs: 5000 },
   );
   const mode = String(host?.connectionMode || "agent").toLowerCase();
+  const rowsSupported = mode !== "agent" || Boolean((capabilities.data?.agent as { capabilities?: string[] } | undefined)?.capabilities?.includes("database.rows"));
   const readyByCapability = Boolean(hostId && capabilities.data && !capabilities.error && hasCapabilityMatrix(capabilities.data.capabilityMatrix, "databases"));
   const ready = requestedReady ?? readyByCapability;
   const availabilityState = resolveHostAvailability({
@@ -189,12 +191,15 @@ export function DatabaseManagementPage({
   const credentialId = saved?.credentialId || "";
   const port = saved?.port || Number(engineDefaults[engine].port);
   const query = `?engine=${engine}&credentialId=${encodeURIComponent(credentialId)}&port=${port}`;
-  const connected = Boolean(hostId && ready && credentialId);
+  const configured = Boolean(hostId && ready && credentialId);
   const databases = useV8Query(
-    (signal) => connected ? v8Api.listDatabaseDatabases(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
-    [hostId, connected, query, t],
-    { enabled: connected, passSignal: true, dedupKey: hostId ? `databases-${hostId}-${credentialId}` : undefined },
+    (signal) => configured ? v8Api.listDatabaseDatabases(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
+    [hostId, configured, query, t],
+    { enabled: configured, passSignal: true, dedupKey: hostId ? `databases-${hostId}-${credentialId}` : undefined },
   );
+  const connected = configured && !databases.error && Boolean(databases.data?.success);
+  const [dataDatabase, setDataDatabase] = useState("");
+  useEffect(() => { setDataDatabase(""); }, [hostId, engine]);
   const users = useV8Query(
     (signal) => connected ? v8Api.listDatabaseUsers(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
     [hostId, connected, query, t],
@@ -348,13 +353,14 @@ export function DatabaseManagementPage({
                 ) : engineDefaults[engine].label}
               </CardTitle>
               <CardDescription>
-                {connected ? tx("已连接：{user}@127.0.0.1:{port}", "Connected as {user}@127.0.0.1:{port}", { user: saved?.username || "—", port }) : tx("填写数据库管理员账号后即可管理库和用户；密码加密保存在面板服务端。", "Sign in with a database admin account; the password is stored encrypted on the panel server.")}
+                {connected ? tx("已连接：{user}@127.0.0.1:{port}", "Connected as {user}@127.0.0.1:{port}", { user: saved?.username || "—", port }) : configured && databases.loading ? tx("正在验证已保存的数据库连接…", "Verifying the saved database connection…") : tx("填写数据库管理员账号后即可管理库和用户；密码加密保存在面板服务端。", "Sign in with a database admin account; the password is stored encrypted on the panel server.")}
               </CardDescription>
             </div>
             {connected && <Button variant="ghost" size="sm" className="ml-auto" onClick={disconnect}>{tx("更换账号", "Switch account")}</Button>}
           </div>
         </CardHeader>
         <CardContent>
+          {configured && databases.error && <p role="alert" className="mb-3 text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p>}
           {!connected ? (
             current?.state === "missing" ? (
               <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{tx("这台主机没有检测到 {engine}。可在「应用与软件」中安装后再来管理。", "No {engine} found on this host. Install it from Apps & software first.", { engine: engineDefaults[engine].label })}</p>
@@ -389,7 +395,7 @@ export function DatabaseManagementPage({
                           <TableRow key={name}>
                             <TableCell className="font-mono text-[13px] font-medium">{name}</TableCell>
                             <TableCell className="text-xs text-muted-foreground">{systemDatabases.has(name) ? tx("系统库", "System") : tx("业务库", "User")}</TableCell>
-                            <TableCell className="text-right">{!systemDatabases.has(name) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}</TableCell>
+                            <TableCell className="text-right">{engine === "mysql" && !systemDatabases.has(name) && <Button size="sm" variant="ghost" disabled={!rowsSupported} title={!rowsSupported ? tx("升级此主机的 Agent 后可管理表数据", "Upgrade this host's Agent to manage table data") : undefined} onClick={() => setDataDatabase(name)}>{tx("查看数据", "Browse data")}</Button>}{!systemDatabases.has(name) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -474,6 +480,7 @@ export function DatabaseManagementPage({
           )}
         </DialogContent>
       </Dialog>
+      {connected && dataDatabase && <DatabaseDataBrowser key={`${hostId}:${engine}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />}
     </div>
   );
 }

@@ -234,20 +234,20 @@ type DockerRequest struct {
 	ContainerID string `json:"containerId,omitempty"`
 	// Create uses a closed profile (acceptance, managed or custom), never a
 	// general Docker option bag.
-	ContainerName  string            `json:"containerName,omitempty"`
-	ImageRef       string            `json:"imageRef,omitempty"`
-	CommandProfile string            `json:"commandProfile,omitempty"`
-	CPUMilli       int               `json:"cpuMilli,omitempty"`
-	MemoryMiB      int               `json:"memoryMiB,omitempty"`
-	Command        []string          `json:"command,omitempty"`
-	Ports          []string          `json:"ports,omitempty"`
-	DataTarget     string            `json:"dataTarget,omitempty"`
+	ContainerName  string   `json:"containerName,omitempty"`
+	ImageRef       string   `json:"imageRef,omitempty"`
+	CommandProfile string   `json:"commandProfile,omitempty"`
+	CPUMilli       int      `json:"cpuMilli,omitempty"`
+	MemoryMiB      int      `json:"memoryMiB,omitempty"`
+	Command        []string `json:"command,omitempty"`
+	Ports          []string `json:"ports,omitempty"`
+	DataTarget     string   `json:"dataTarget,omitempty"`
 	// Env, Binds and RestartPolicy belong to the "custom" create profile
 	// (docker.ValidateCustomCreate): system directories, the Docker socket,
 	// privilege, devices and host namespaces still cannot cross.
-	Env           []string `json:"env,omitempty"`
-	Binds         []string `json:"binds,omitempty"`
-	RestartPolicy string   `json:"restartPolicy,omitempty"`
+	Env            []string          `json:"env,omitempty"`
+	Binds          []string          `json:"binds,omitempty"`
+	RestartPolicy  string            `json:"restartPolicy,omitempty"`
 	ImageID        string            `json:"imageId,omitempty"`
 	VolumeName     string            `json:"volumeName,omitempty"`
 	NetworkID      string            `json:"networkId,omitempty"`
@@ -348,8 +348,25 @@ type DatabaseRequest struct {
 	BackupPath      string `json:"backupPath,omitempty"`
 	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
 	// Target is the table name or thread id of an operations action.
-	Target  string `json:"target,omitempty"`
-	Confirm bool   `json:"confirm,omitempty"`
+	Target   string             `json:"target,omitempty"`
+	Confirm  bool               `json:"confirm,omitempty"`
+	Table    string             `json:"table,omitempty"`
+	Limit    int                `json:"limit,omitempty"`
+	Offset   int                `json:"offset,omitempty"`
+	Filters  map[string]*string `json:"filters,omitempty"`
+	Values   map[string]*string `json:"values,omitempty"`
+	Key      map[string]*string `json:"key,omitempty"`
+	Original map[string]*string `json:"original,omitempty"`
+}
+
+type DatabaseColumn struct {
+	Name          string `json:"name"`
+	Type          string `json:"type"`
+	Nullable      bool   `json:"nullable"`
+	Primary       bool   `json:"primary"`
+	Generated     bool   `json:"generated"`
+	AutoIncrement bool   `json:"autoIncrement"`
+	HasDefault    bool   `json:"hasDefault"`
 }
 
 type DatabaseEntry struct {
@@ -366,14 +383,20 @@ type DatabasePermission struct {
 }
 
 type DatabaseResponse struct {
-	Success     bool                 `json:"success"`
-	Version     string               `json:"version,omitempty"`
-	Databases   []DatabaseEntry      `json:"databases,omitempty"`
-	Users       []DatabaseUser       `json:"users,omitempty"`
-	Permissions []DatabasePermission `json:"permissions,omitempty"`
-	Output      string               `json:"output,omitempty"`
-	Rows        [][]string           `json:"rows,omitempty"`
-	Error       string               `json:"error,omitempty"`
+	Success      bool                 `json:"success"`
+	Version      string               `json:"version,omitempty"`
+	Databases    []DatabaseEntry      `json:"databases,omitempty"`
+	Users        []DatabaseUser       `json:"users,omitempty"`
+	Permissions  []DatabasePermission `json:"permissions,omitempty"`
+	Output       string               `json:"output,omitempty"`
+	Rows         [][]string           `json:"rows,omitempty"`
+	Tables       []string             `json:"tables,omitempty"`
+	Columns      []DatabaseColumn     `json:"columns,omitempty"`
+	Records      [][]*string          `json:"records,omitempty"`
+	HasMore      bool                 `json:"hasMore,omitempty"`
+	AffectedRows int                  `json:"affectedRows,omitempty"`
+	InsertID     string               `json:"insertId,omitempty"`
+	Error        string               `json:"error,omitempty"`
 }
 
 // TunnelFrame is the single authenticated transport envelope shared by Agent

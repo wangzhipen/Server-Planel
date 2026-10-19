@@ -21,6 +21,10 @@ before reporting it complete. Preserve a rollback release and backup first;
 local tests and a successful push alone do not establish production acceptance.
 Do not run deployment cleanup or deletion commands without the user's approval.
 
+The database page supports host-scoped MySQL table browsing and confirmed row
+changes. See [database data management](docs/updates/2026-10-19-database-data-browser.md)
+for exact filtering, primary-key safeguards, Agent requirements and acceptance status.
+
 ## Run locally
 
 PostgreSQL is the only business-data store; the panel refuses to start without it.

@@ -64,6 +64,9 @@ func (s *Service) Execute(ctx context.Context, user hosts.User, hostID string, r
 		if err != nil || !hasCapability(record.Identity.Capabilities, Capability) {
 			return protocol.DatabaseResponse{}, "agent", ErrUnavailable
 		}
+		if RowAction(request.Action) && !hasCapability(record.Identity.Capabilities, RowsCapability) {
+			return protocol.DatabaseResponse{}, "agent", ErrRowsUnsupported
+		}
 		executor := &AgentExecutor{Sessions: s.Sessions, Tunnel: s.Tunnel, User: user, HostID: hostID, BackupRoots: s.BackupRoots}
 		response, err := executor.Execute(ctx, request)
 		return response, "agent", err
