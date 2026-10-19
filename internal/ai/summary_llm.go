@@ -48,6 +48,13 @@ func (s *Service) refreshSummary(ctx context.Context, userID string, input ChatR
 		summary, err := s.summarizeTranscript(runCtx, providerID, model, transcript)
 		_ = s.recordTurnUsage(runCtx, usageRecord{UserID: userID, ConversationID: input.ConversationID, ProviderID: providerID, Model: model, Success: err == nil, ErrorCode: map[bool]string{true: "", false: "AI_SUMMARY_FAILED"}[err == nil]})
 		if err != nil || strings.TrimSpace(summary) == "" {
+			if s.cfg.Trace != nil {
+				detail := "empty summary"
+				if err != nil {
+					detail = truncate(redact(err.Error()), 240)
+				}
+				s.cfg.Trace(runCtx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_failed", Detail: detail})
+			}
 			return
 		}
 		if containsSensitiveMemory(summary) {
@@ -102,7 +109,14 @@ func (s *Service) summarizeTranscript(ctx context.Context, providerID, model, tr
 		{"role": "user", "content": transcript},
 	}}
 	applyModePayload(payload, model, ModeFast)
+	// Models that always think spend the fast-mode limit on reasoning and
+	// return nothing; a summary gets four times the room, and eight on retry.
+	scaleOutputLimit(payload, 4)
 	content, err := requestProviderContent(ctx, s.providerClientFor(baseURL), endpoint, apiKey, payload, nil)
+	if err != nil || strings.TrimSpace(reasoningFilter{}.Strip(content)) == "" {
+		scaleOutputLimit(payload, 2)
+		content, err = requestProviderContent(ctx, s.providerClientFor(baseURL), endpoint, apiKey, payload, nil)
+	}
 	if err != nil {
 		return "", err
 	}

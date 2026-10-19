@@ -1114,7 +1114,7 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 				// Until the model has written a summary, keep the bounded one.
 				if summary := BuildBoundedSummary(messages, input.HostID); summary != "" {
 					if _, summaryErr := s.summary.Upsert(persistCtx, ConversationSummary{UserID: userID, ConversationID: input.ConversationID, Summary: summary, Version: 1}); summaryErr != nil && s.cfg.Trace != nil {
-						s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds()})
+						s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "summary_degraded", ElapsedMS: time.Since(started).Milliseconds(), Detail: truncate(redact(summaryErr.Error()), 240)})
 					}
 				}
 			}
