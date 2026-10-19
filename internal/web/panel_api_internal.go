@@ -1,0 +1,92 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+)
+
+// aiCallerKey marks a request the panel makes to itself for the AI's
+// panel_api tools. Only in-process code can put a value in a request
+// context, so a remote client can never present one.
+type aiCallerKey struct{}
+
+func aiCaller(request *http.Request) (v8server.Principal, bool) {
+	principal, ok := request.Context().Value(aiCallerKey{}).(v8server.Principal)
+	return principal, ok && principal.ID != ""
+}
+
+// CallAPIAs runs one /api/v8 request for a user through the whole gateway:
+// route permissions, host authorization, read-only accounts, rate limits and
+// the audit log treat it exactly like the same request from the browser.
+func (s *Server) CallAPIAs(ctx context.Context, userID, method, path string, query url.Values, body []byte) (int, []byte, error) {
+	if s.services.Auth == nil {
+		return 0, nil, errors.New("authentication is unavailable")
+	}
+	if !strings.HasPrefix(path, "/api/v8/") {
+		return 0, nil, errors.New("only /api/v8 routes can be called")
+	}
+	// The account is read again on every call, so a disabled user or a
+	// demoted administrator loses the AI's access at once.
+	user, err := s.services.Auth.User(ctx, userID)
+	if err != nil {
+		return 0, nil, errors.New("this account can no longer use the panel")
+	}
+	principal := v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role}
+	if user.MustChangePassword {
+		principal.Restricted = "password"
+	} else if user.MFASetupRequired {
+		principal.Restricted = "mfa"
+	}
+	target := path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	request, err := http.NewRequestWithContext(context.WithValue(ctx, aiCallerKey{}, principal), method, target, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	request.RemoteAddr = "127.0.0.1:0"
+	request.Header.Set("Accept", "application/json")
+	if len(body) > 0 {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response := &bufferedResponse{header: http.Header{}, status: http.StatusOK}
+	s.ServeHTTP(response, request)
+	return response.status, response.body.Bytes(), nil
+}
+
+// bufferedResponse collects an in-process response, keeping at most 4 MB.
+type bufferedResponse struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+	wrote  bool
+}
+
+func (b *bufferedResponse) Header() http.Header { return b.header }
+
+func (b *bufferedResponse) WriteHeader(status int) {
+	if !b.wrote {
+		b.status, b.wrote = status, true
+	}
+}
+
+func (b *bufferedResponse) Write(data []byte) (int, error) {
+	b.wrote = true
+	if room := 4<<20 - b.body.Len(); room > 0 {
+		if len(data) > room {
+			b.body.Write(data[:room])
+		} else {
+			b.body.Write(data)
+		}
+	}
+	return len(data), nil
+}
+
+func (b *bufferedResponse) Flush() {}

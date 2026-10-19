@@ -63,6 +63,9 @@ type Deps struct {
 	// HostAccess reports the AI access level of a host ("full", "readonly"
 	// or "off"); fleet tools leave out what an "off" host would reveal.
 	HostAccess func(context.Context, string) string
+	// PanelAPI reaches every contract route as the calling user (see
+	// panelapi.go); the web server sets it once it exists.
+	PanelAPI PanelAPI
 }
 
 var (
@@ -167,6 +170,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			tools = append(tools, d.alertRuleTool())
 		}
 		readOnlyRole := strings.EqualFold(role, "readonly")
+		tools = append(tools, d.panelAPITools(readOnlyRole)...)
 		available := tools[:0]
 		for _, tool := range tools {
 			// Read-only accounts only get tools that cannot change a host.
@@ -203,6 +207,8 @@ func (d *Deps) supports(name string) bool {
 		return d.Market != nil
 	case "port_mappings_list", "port_mapping_test", "port_mapping_create":
 		return d.PortMap != nil
+	case "panel_api_catalog", "panel_api_read", "panel_api_call":
+		return d.PanelAPI != nil
 	}
 	return d.Hosts != nil
 }

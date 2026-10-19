@@ -870,6 +870,7 @@ func main() {
 	}
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()
+	aiTools.PanelAPI = panelHandler.CallAPIAs
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)

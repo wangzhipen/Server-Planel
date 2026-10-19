@@ -963,6 +963,12 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	var authenticate v8server.Authenticator
 	if s.services.Auth != nil {
 		authenticate = func(ctx context.Context, request *http.Request) (v8server.Principal, error) {
+			// The AI's panel_api tools call the gateway in-process as the
+			// user they act for (see CallAPIAs); remote clients cannot set
+			// a request context value.
+			if principal, ok := aiCaller(request); ok {
+				return principal, nil
+			}
 			cookie, err := request.Cookie(sessionCookie)
 			if err != nil {
 				return v8server.Principal{}, err
