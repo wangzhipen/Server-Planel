@@ -114,9 +114,10 @@ function MCPApprovals() {
     }
     approvals.reload();
   }
-  const statusLabel: Record<string, [string, string, "warning" | "secondary" | "success" | "danger"]> = {
-    pending: ["待批准", "Pending", "warning"], running: ["执行中", "Running", "secondary"], done: ["已执行", "Done", "success"], failed: ["执行失败", "Failed", "danger"], rejected: ["已拒绝", "Rejected", "secondary"], expired: ["已过期", "Expired", "secondary"],
+  const statusLabel: Record<string, [string, string]> = {
+    pending: ["待批准", "Pending"], running: ["执行中", "Running"], done: ["已执行", "Done"], failed: ["执行失败", "Failed"], rejected: ["已拒绝", "Rejected"], expired: ["已过期", "Expired"],
   };
+  const statusVariant: Record<string, "warning" | "secondary" | "success" | "danger"> = { pending: "warning", done: "success", failed: "danger" };
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
@@ -127,7 +128,8 @@ function MCPApprovals() {
       {!rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。令牌开启「修改需在面板批准」后，外部 AI 的修改会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. With \"Changes need approval\", changes from external AI wait here and expire after 30 minutes.")}</p> : (
         <div className="divide-y rounded-lg border">
           {rows.slice(0, 30).map((item) => {
-            const [zh, en, variant] = statusLabel[item.status] || [item.status, item.status, "secondary"];
+            const [zh, en] = statusLabel[item.status] || [item.status, item.status];
+            const variant = statusVariant[item.status] || "secondary";
             return (
               <div key={item.id} className="space-y-1 px-3 py-2 text-sm">
                 <div className="flex flex-wrap items-center gap-2">

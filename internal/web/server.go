@@ -1620,7 +1620,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 		switch path {
 		case "/api/v8/ai/diagnostics/stream":
 			return "host-access", method == http.MethodPost
-		case "/api/v8/ai/usage", "/api/v8/ai/reports":
+		case "/api/v8/ai/usage", "/api/v8/ai/reports", "/api/v8/ai/traces":
 			return "admin", method == http.MethodGet
 		case "/api/v8/ai/budget":
 			return "admin", method == http.MethodPut
@@ -1645,6 +1645,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/reports/"); ok && rest != "" && !strings.Contains(rest, "/") {
 			return "admin", method == http.MethodGet || method == http.MethodDelete
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/traces/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return "admin", method == http.MethodGet
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/tasks/"); ok && strings.HasSuffix(rest, "/run") && strings.Count(rest, "/") == 1 {
 			return "admin", method == http.MethodPost

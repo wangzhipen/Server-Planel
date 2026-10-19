@@ -293,7 +293,25 @@ routes:
     request: V8AICaseInput
     response: V8AICaseResult
     permission: admin
+  - name: ai.traces
+    method: GET
+    path: /api/v8/ai/traces
+    response: V8AITraces
+    permission: admin
+  - name: ai.trace.detail
+    method: GET
+    path: /api/v8/ai/traces/{requestId}
+    response: V8AITraceResult
+    permission: admin
 schema:
+  V8AITraces:
+    fields:
+      success: boolean
+      traces: object[]
+  V8AITraceResult:
+    fields:
+      success: boolean
+      trace: object
   V8AIModelRoster:
     fields:
       success: boolean

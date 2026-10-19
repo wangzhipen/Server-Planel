@@ -96,6 +96,7 @@ type Service struct {
 	extReady   bool
 	usageOpt   sync.Map // provider ID -> false when stream_options is rejected
 	thinkOff   sync.Map // provider|model -> *thinkSwitch learned for that model
+	traces     *traceStore
 	initErr    error
 	// schemaBootstrap is enabled only for the isolated SQLite/test
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;
@@ -229,7 +230,15 @@ func newService(db *sql.DB, cfg Config, initializeSchema bool) *Service {
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = NewProviderHTTPClient(providerStreamTimeout)
 	}
-	service := &Service{db: db, cfg: cfg, schemaBootstrap: initializeSchema}
+	service := &Service{db: db, cfg: cfg, schemaBootstrap: initializeSchema, traces: newTraceStore()}
+	// Every trace event is also kept per request for the request-trace view.
+	logTrace := cfg.Trace
+	service.cfg.Trace = func(ctx context.Context, event TraceEvent) {
+		service.recordTrace(event)
+		if logTrace != nil {
+			logTrace(ctx, event)
+		}
+	}
 	if db != nil && initializeSchema {
 		service.initErr = ensureSchema(context.Background(), db)
 		service.extReady = service.initErr == nil && EnsureExtensionSchema(context.Background(), db) == nil

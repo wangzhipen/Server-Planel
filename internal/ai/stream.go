@@ -150,6 +150,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if requestID(ctx) == "" && strings.TrimSpace(input.RequestID) != "" {
 		ctx = WithRequestID(ctx, input.RequestID)
 	}
+	s.annotateTrace(input.RequestID, input)
 	if !s.beginRequest(input.RequestID) {
 		return ErrDuplicateRequest
 	}

@@ -54,6 +54,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
 	group.GET(generated.GinPath("ai.models"), h.Models)
+	group.GET(generated.GinPath("ai.traces"), h.Traces)
+	group.GET(generated.GinPath("ai.trace.detail"), h.TraceDetail)
 	group.PUT(generated.GinPath("ai.models.update"), h.SaveModels)
 	group.POST(generated.GinPath("ai.conversation.case"), h.Case)
 	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
@@ -768,4 +770,25 @@ func (h *AIExtraHandler) SaveHostPolicy(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "policies": policies})
+}
+
+// Traces lists recent AI requests (or those whose ID starts with q).
+func (h *AIExtraHandler) Traces(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "traces": h.Core.Traces(c.Request.Context(), c.Query("q"), queryIntValue(c.Query("limit"), 50))})
+}
+
+// TraceDetail is one request's stages and timings.
+func (h *AIExtraHandler) TraceDetail(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	trace, err := h.Core.Trace(c.Request.Context(), c.Param("requestId"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "没有找到这个请求（只保留最近 300 个）"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "trace": trace})
 }

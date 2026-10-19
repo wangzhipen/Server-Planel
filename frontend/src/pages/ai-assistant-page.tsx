@@ -84,6 +84,8 @@ interface ChatItem {
   estimatedTokens?: boolean;
   /** Tokens this turn saved by sending a summary instead of older history. */
   savedContext?: number;
+  /** The request ID of a failed turn, for its trace. */
+  traceId?: string;
   model?: string;
   failed?: boolean;
   /** For a stored tool card: how much of the answer had been written when it ran. */
@@ -717,7 +719,7 @@ function CompressionControl({ conversationId, version, busy, tx, onCompressed }:
   );
 }
 
-function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, question, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; question: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
+function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, question, onCopy, onRegenerate, onTrace }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; question: string; onCopy: (text: string) => void; onRegenerate: () => void; onTrace?: (requestId: string) => void }) {
   const shown = displayText(item.content);
   const waiting = item.pending && !item.content && !item.reasoning;
   const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
@@ -738,6 +740,9 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
         ) : null}
         {item.pending && item.content && item.status && !["first_delta", "generating", "reasoning"].includes(item.status) && (
           <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
+        )}
+        {!item.pending && item.traceId && onTrace && (
+          <button type="button" onClick={() => onTrace(item.traceId as string)} className="mt-1 inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] text-primary hover:bg-muted">{tx("查看请求追踪（{id}）", "View request trace ({id})", { id: item.traceId.slice(0, 8) })}</button>
         )}
         {!item.pending && item.content && turnEnd && (
           <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100")}>
@@ -1025,6 +1030,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [opsOpen, setOpsOpen] = useState(false);
   const [opsTab, setOpsTab] = useState<string | undefined>(undefined);
+  const [traceQuery, setTraceQuery] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
@@ -1515,7 +1521,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       // The panel's own words (already readable) beat a generic mapping that
       // would call every failed turn a configuration problem.
       const reason = error instanceof ChatEventError && /\p{Script=Han}/u.test(error.message) ? error.message + (error.requestId ? tx("（请求编号 {id}）", " (request {id})", { id: error.requestId.slice(0, 8) }) : "") : errorMessage(error, t);
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${reason}`) } : item)));
+      const traceId = error instanceof ChatEventError ? error.requestId : undefined;
+      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, traceId: aborted ? undefined : traceId, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${reason}`) } : item)));
       if (!aborted) toast(tx("AI 请求失败", "AI request failed"), reason);
     } finally {
       abortRef.current = null;
@@ -1676,7 +1683,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         )}
         {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} /></div>}
         {isAdmin && (
-          <button type="button" onClick={() => { setOpsTab(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+          <button type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
             <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
           </button>
@@ -1770,7 +1777,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const turnEnd = !items.slice(index + 1, end + 1).some((other) => other.role === "assistant" && (other.content.trim() || other.pending));
         // The question this answer replies to, for "copy question and answer".
         const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
-        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} /></div>;
+        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} onTrace={isAdmin ? (id) => { setTraceQuery(id.slice(0, 8)); setOpsTab("traces"); setOpsOpen(true); } : undefined} /></div>;
       })}
       {caseState && caseState.conversationId === conversationId && !sending && <CaseCard state={caseState} tx={tx} onRun={(target) => void runCase(target)} onDismiss={closeCase} onOpen={() => { setOpsTab("reports"); setOpsOpen(true); }} />}
     </div>
@@ -1830,7 +1837,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {(!empty || docked) && composer}
       </section>
 
-      {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} />}
+      {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} traceQuery={traceQuery} />}
       {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
