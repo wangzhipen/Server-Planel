@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
+	"net"
 	"strings"
 	"time"
 )
@@ -24,17 +24,174 @@ type MCPToken struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+	MCPTokenPolicy
 }
+
+// MCPTokenPolicy narrows what a token may do beyond its scope. Empty lists
+// mean no restriction of that kind.
+type MCPTokenPolicy struct {
+	// Hosts the token may touch; with any set, tools that are not about one
+	// host (fleet-wide views) are hidden too.
+	Hosts []string `json:"hosts,omitempty"`
+	// Tools the token may list and call.
+	Tools []string `json:"tools,omitempty"`
+	// AllowedIPs are addresses or CIDR ranges the token may be used from.
+	AllowedIPs []string `json:"allowedIps,omitempty"`
+	// RatePerMinute caps calls; zero means the default.
+	RatePerMinute int `json:"ratePerMinute,omitempty"`
+	// Approval holds every change for an administrator to approve in the
+	// panel instead of running it when the client asks.
+	Approval bool `json:"approval,omitempty"`
+}
+
+// DefaultMCPRate is the per-token call limit when a token sets none.
+const DefaultMCPRate = 60
 
 var ErrTokenInvalid = errorText("MCP access token is invalid or expired")
 
-func (s *Service) CreateMCPToken(ctx context.Context, userID, username, name, scope string, ttl time.Duration) (MCPToken, string, error) {
+func cleanList(values []string, limit int) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" || seen[value] || len(value) > 200 {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// normalizePolicy validates a policy; an unparseable address is an error
+// rather than silently dropped, since dropping it would widen access.
+func normalizePolicy(policy MCPTokenPolicy) (MCPTokenPolicy, error) {
+	policy.Hosts = cleanList(policy.Hosts, 200)
+	policy.Tools = cleanList(policy.Tools, 200)
+	policy.AllowedIPs = cleanList(policy.AllowedIPs, 50)
+	for _, entry := range policy.AllowedIPs {
+		if _, _, err := net.ParseCIDR(entry); err != nil && net.ParseIP(entry) == nil {
+			return MCPTokenPolicy{}, ErrInvalid
+		}
+	}
+	if policy.RatePerMinute < 0 || policy.RatePerMinute > 1000 {
+		return MCPTokenPolicy{}, ErrInvalid
+	}
+	return policy, nil
+}
+
+// AllowsIP reports whether the token may be used from this address.
+func (p MCPTokenPolicy) AllowsIP(address string) bool {
+	if len(p.AllowedIPs) == 0 {
+		return true
+	}
+	ip := net.ParseIP(strings.TrimSpace(address))
+	if ip == nil {
+		return false
+	}
+	for _, entry := range p.AllowedIPs {
+		if _, network, err := net.ParseCIDR(entry); err == nil && network.Contains(ip) {
+			return true
+		}
+		if allowed := net.ParseIP(entry); allowed != nil && allowed.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// Rate is the token's calls per minute.
+func (p MCPTokenPolicy) Rate() int {
+	if p.RatePerMinute > 0 {
+		return p.RatePerMinute
+	}
+	return DefaultMCPRate
+}
+
+func (p MCPTokenPolicy) allowsTool(name string) bool {
+	if len(p.Tools) == 0 {
+		return true
+	}
+	for _, tool := range p.Tools {
+		if tool == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (p MCPTokenPolicy) allowsHosts(hostIDs []string) bool {
+	if len(p.Hosts) == 0 {
+		return true
+	}
+	if len(hostIDs) == 0 {
+		return false
+	}
+	for _, id := range hostIDs {
+		found := false
+		for _, allowed := range p.Hosts {
+			if allowed == id {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// hostParameter reports whether a tool takes a hostId argument.
+func hostParameter(parameters any) bool {
+	schema, _ := parameters.(map[string]any)
+	properties, _ := schema["properties"].(map[string]any)
+	_, ok := properties["hostId"]
+	return ok
+}
+
+// UpdateMCPTokenPolicy replaces a token's restrictions.
+func (s *Service) UpdateMCPTokenPolicy(ctx context.Context, id string, policy MCPTokenPolicy) (MCPToken, error) {
+	if !s.extensions() {
+		return MCPToken{}, ErrUnavailable
+	}
+	policy, err := normalizePolicy(policy)
+	if err != nil {
+		return MCPToken{}, err
+	}
+	var data string
+	if err := s.db.QueryRowContext(ctx, `SELECT data FROM ai_mcp_tokens WHERE id=?`, id).Scan(&data); err != nil {
+		return MCPToken{}, ErrNotFound
+	}
+	var token MCPToken
+	if json.Unmarshal([]byte(data), &token) != nil {
+		return MCPToken{}, ErrNotFound
+	}
+	token.MCPTokenPolicy = policy
+	updated, _ := json.Marshal(token)
+	if _, err := s.db.ExecContext(ctx, `UPDATE ai_mcp_tokens SET data=? WHERE id=?`, string(updated), id); err != nil {
+		return MCPToken{}, err
+	}
+	return token, nil
+}
+
+func (s *Service) CreateMCPToken(ctx context.Context, userID, username, name, scope string, ttl time.Duration, policies ...MCPTokenPolicy) (MCPToken, string, error) {
 	if !s.extensions() {
 		return MCPToken{}, "", ErrUnavailable
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || len([]rune(name)) > 60 || strings.TrimSpace(userID) == "" {
 		return MCPToken{}, "", ErrInvalid
+	}
+	var policy MCPTokenPolicy
+	if len(policies) > 0 {
+		var err error
+		if policy, err = normalizePolicy(policies[0]); err != nil {
+			return MCPToken{}, "", err
+		}
 	}
 	if scope != "operate" {
 		scope = "read"
@@ -44,7 +201,7 @@ func (s *Service) CreateMCPToken(ctx context.Context, userID, username, name, sc
 		return MCPToken{}, "", err
 	}
 	secret := "spm_" + hex.EncodeToString(buffer)
-	token := MCPToken{ID: uuidString(), Name: name, UserID: userID, Username: username, Scope: scope, Prefix: secret[:10], CreatedAt: s.cfg.Now().UTC()}
+	token := MCPToken{ID: uuidString(), Name: name, UserID: userID, Username: username, Scope: scope, Prefix: secret[:10], CreatedAt: s.cfg.Now().UTC(), MCPTokenPolicy: policy}
 	if ttl > 0 {
 		expires := token.CreatedAt.Add(ttl)
 		token.ExpiresAt = &expires
@@ -120,75 +277,6 @@ type ExposedTool struct {
 	Parameters  any
 	ReadOnly    bool
 	Risk        string
-}
-
-// ServerTools lists the tools an external MCP client may call for this user:
-// read-only tools always, changing tools only with an "operate" token.
-// External MCP tools are never re-exported.
-func (s *Service) ServerTools(ctx context.Context, userID, role string, operate bool) []ExposedTool {
-	if s == nil || s.local == nil {
-		return nil
-	}
-	out := []ExposedTool{}
-	for _, tool := range s.local(ctx, userID, role, "", "mcp-server") {
-		if strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" {
-			continue
-		}
-		readOnly := tool.ReadOnly
-		if !readOnly && !operate && tool.NeedsConfirm == nil {
-			continue
-		}
-		risk := tool.Risk
-		if risk == "" {
-			risk = map[bool]string{true: "L1", false: "L2"}[readOnly]
-		}
-		out = append(out, ExposedTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters, ReadOnly: readOnly, Risk: risk})
-	}
-	return out
-}
-
-var (
-	ErrToolNotExposed = errors.New("tool is not available to this token")
-	ErrToolNeedsScope = errors.New("this call changes the host; it needs a token with the operate scope")
-	ErrToolTooRisky   = errors.New("L3 destructive actions are never run through MCP; use the panel and confirm them there")
-)
-
-// CallServerTool runs a panel tool for an external MCP client. The client
-// is responsible for asking its own user; the panel still refuses changes
-// without the operate scope and never runs an L3 action this way.
-func (s *Service) CallServerTool(ctx context.Context, userID, role, name string, arguments map[string]any, operate bool) (any, error) {
-	if s == nil || s.local == nil {
-		return nil, ErrUnavailable
-	}
-	if arguments == nil {
-		arguments = map[string]any{}
-	}
-	for _, tool := range s.local(ctx, userID, role, "", "mcp-server") {
-		if tool.Name != name || strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" {
-			continue
-		}
-		needsConfirm := !tool.ReadOnly
-		if tool.NeedsConfirm != nil {
-			needsConfirm = tool.NeedsConfirm(arguments)
-		}
-		if err := s.CheckHostAccess(ctx, toolHosts(arguments, "", true), needsConfirm); err != nil {
-			return nil, err
-		}
-		if needsConfirm {
-			if !operate || !strings.EqualFold(role, "admin") {
-				return nil, ErrToolNeedsScope
-			}
-			risk := tool.Risk
-			if tool.RiskFor != nil {
-				risk = tool.RiskFor(arguments)
-			}
-			if risk == "L3" {
-				return nil, ErrToolTooRisky
-			}
-		}
-		return tool.Run(ctx, LocalCall{UserID: userID, Role: role, HostID: stringArgument(arguments, "hostId"), Arguments: arguments})
-	}
-	return nil, ErrToolNotExposed
 }
 
 // ExternalToolPrefix marks tools that come from an external MCP server.

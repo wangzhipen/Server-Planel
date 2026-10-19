@@ -361,6 +361,28 @@ routes:
     path: /api/v8/mcp/tokens/{tokenId}
     response: V8MCPResultOK
     permission: admin
+  - name: mcp.token.update
+    method: PATCH
+    path: /api/v8/mcp/tokens/{tokenId}
+    request: V8MCPTokenPolicy
+    response: V8MCPTokenResult
+    permission: admin
+  - name: mcp.calls
+    method: GET
+    path: /api/v8/mcp/calls
+    response: V8MCPCalls
+    permission: admin
+  - name: mcp.approvals
+    method: GET
+    path: /api/v8/mcp/approvals
+    response: V8MCPApprovals
+    permission: admin
+  - name: mcp.approval.decide
+    method: POST
+    path: /api/v8/mcp/approvals/{approvalId}
+    request: V8MCPApprovalDecision
+    response: V8MCPApprovals
+    permission: admin
   - name: mcp.servers
     method: GET
     path: /api/v8/mcp/servers
@@ -447,11 +469,34 @@ schema:
       name: string
       scope: string?
       days: integer?
+      hosts: string[]?
+      tools: string[]?
+      allowedIps: string[]?
+      ratePerMinute: integer?
+      approval: boolean?
   V8MCPTokenResult:
     fields:
       success: boolean
       token: object
       secret: string
+  V8MCPTokenPolicy:
+    fields:
+      hosts: string[]?
+      tools: string[]?
+      allowedIps: string[]?
+      ratePerMinute: integer?
+      approval: boolean?
+  V8MCPCalls:
+    fields:
+      success: boolean
+      calls: object[]
+  V8MCPApprovals:
+    fields:
+      success: boolean
+      approvals: object[]
+  V8MCPApprovalDecision:
+    fields:
+      approve: boolean
   V8MCPResultOK:
     fields:
       success: boolean

@@ -1,0 +1,296 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/mcp"
+)
+
+// The panel's tools as an external MCP client sees them, narrowed by the
+// token: its scope (read or operate), and its policy (hosts, tools, and
+// whether changes wait for an administrator's approval in the panel).
+
+var (
+	ErrToolNotExposed = errors.New("tool is not available to this token")
+	ErrToolNeedsScope = errors.New("this call changes the host; it needs a token with the operate scope")
+	ErrToolTooRisky   = errors.New("L3 destructive actions are never run through MCP; use the panel and confirm them there")
+	ErrHostNotAllowed = errors.New("this token is not allowed to use that host")
+)
+
+// ServerTools lists the tools for a token without a policy (kept for
+// callers that only know the scope).
+func (s *Service) ServerTools(ctx context.Context, userID, role string, operate bool) []ExposedTool {
+	scope := map[bool]string{true: "operate", false: "read"}[operate]
+	return s.ServerToolsFor(ctx, MCPToken{UserID: userID, Scope: scope}, role)
+}
+
+// ServerToolsFor lists the tools an external MCP client may call with this
+// token: read-only tools always, changing tools only with the operate scope,
+// and only those its policy admits. External MCP tools are never re-exported.
+func (s *Service) ServerToolsFor(ctx context.Context, token MCPToken, role string) []ExposedTool {
+	if s == nil || s.local == nil {
+		return nil
+	}
+	operate := token.Scope == "operate"
+	out := []ExposedTool{}
+	for _, tool := range s.local(ctx, token.UserID, role, "", "mcp-server") {
+		if strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" || !token.allowsTool(tool.Name) {
+			continue
+		}
+		// A host-bound token sees only tools about one host.
+		if len(token.Hosts) > 0 && !hostParameter(tool.Parameters) {
+			continue
+		}
+		readOnly := tool.ReadOnly
+		if !readOnly && !operate && tool.NeedsConfirm == nil {
+			continue
+		}
+		risk := tool.Risk
+		if risk == "" {
+			risk = map[bool]string{true: "L1", false: "L2"}[readOnly]
+		}
+		out = append(out, ExposedTool{Name: tool.Name, Description: tool.Description, Parameters: tool.Parameters, ReadOnly: readOnly, Risk: risk})
+	}
+	return out
+}
+
+// CallServerTool runs a tool for a token without a policy.
+func (s *Service) CallServerTool(ctx context.Context, userID, role, name string, arguments map[string]any, operate bool) (any, error) {
+	scope := map[bool]string{true: "operate", false: "read"}[operate]
+	return s.CallServerToolFor(ctx, MCPToken{UserID: userID, Scope: scope}, "", role, name, arguments)
+}
+
+// CallServerToolFor runs a panel tool for an external MCP client. The panel
+// refuses changes without the operate scope or outside the token's hosts,
+// never runs an L3 action this way, and with an approval policy holds a
+// change for an administrator instead of running it.
+func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, username, role, name string, arguments map[string]any) (any, error) {
+	if s == nil || s.local == nil {
+		return nil, ErrUnavailable
+	}
+	if arguments == nil {
+		arguments = map[string]any{}
+	}
+	if !token.allowsTool(name) {
+		return nil, ErrToolNotExposed
+	}
+	for _, tool := range s.local(ctx, token.UserID, role, "", "mcp-server") {
+		if tool.Name != name || strings.HasPrefix(tool.Name, ExternalToolPrefix) || tool.Name == "memory_save" {
+			continue
+		}
+		hosts := toolHosts(arguments, "", true)
+		if len(token.Hosts) > 0 && (!hostParameter(tool.Parameters) || !token.allowsHosts(hosts)) {
+			return nil, ErrHostNotAllowed
+		}
+		needsConfirm := !tool.ReadOnly
+		if tool.NeedsConfirm != nil {
+			needsConfirm = tool.NeedsConfirm(arguments)
+		}
+		if err := s.CheckHostAccess(ctx, hosts, needsConfirm); err != nil {
+			return nil, err
+		}
+		call := LocalCall{UserID: token.UserID, Role: role, HostID: stringArgument(arguments, "hostId"), Arguments: arguments}
+		if !needsConfirm {
+			return tool.Run(ctx, call)
+		}
+		if token.Scope != "operate" || !strings.EqualFold(role, "admin") {
+			return nil, ErrToolNeedsScope
+		}
+		risk := tool.Risk
+		if tool.RiskFor != nil {
+			risk = tool.RiskFor(arguments)
+		}
+		if risk == "L3" {
+			return nil, ErrToolTooRisky
+		}
+		if !token.Approval {
+			return tool.Run(ctx, call)
+		}
+		summary := ""
+		if tool.Prepare != nil {
+			prepared, normalized, err := tool.Prepare(ctx, call)
+			if err != nil {
+				return nil, err
+			}
+			summary = prepared
+			if normalized != nil {
+				arguments = normalized
+			}
+		}
+		approval, err := s.queueMCPApproval(ctx, MCPApproval{TokenID: token.ID, TokenName: token.Name, UserID: token.UserID, Username: username, Role: role, Tool: name, Arguments: arguments, Summary: summary, Risk: firstNonEmpty(risk, "L2"), HostIDs: hosts})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": "pending_approval", "approvalId": approval.ID, "expiresAt": approval.CreatedAt.Add(mcpApprovalTTL), "message": "这个修改已提交到面板，等管理员在「MCP 访问 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"}, nil
+	}
+	return nil, ErrToolNotExposed
+}
+
+// MCPApproval is a change an external MCP client asked for under a token
+// whose policy holds changes for approval.
+type MCPApproval struct {
+	ID         string         `json:"id"`
+	TokenID    string         `json:"tokenId"`
+	TokenName  string         `json:"tokenName"`
+	UserID     string         `json:"userId"`
+	Username   string         `json:"username,omitempty"`
+	Role       string         `json:"role"`
+	Tool       string         `json:"tool"`
+	Arguments  map[string]any `json:"arguments"`
+	Summary    string         `json:"summary,omitempty"`
+	Risk       string         `json:"risk"`
+	HostIDs    []string       `json:"hostIds,omitempty"`
+	Status     string         `json:"status"` // pending | running | done | failed | rejected | expired
+	Result     any            `json:"result,omitempty"`
+	Error      string         `json:"error,omitempty"`
+	CreatedAt  time.Time      `json:"createdAt"`
+	DecidedAt  *time.Time     `json:"decidedAt,omitempty"`
+	DecidedBy  string         `json:"decidedBy,omitempty"`
+	FinishedAt *time.Time     `json:"finishedAt,omitempty"`
+}
+
+const (
+	mcpApprovalTTL       = 30 * time.Minute
+	mcpApprovalRetention = 7 * 24 * time.Hour
+	mcpApprovalPrefix    = "mcp-approval:"
+)
+
+var ErrApprovalClosed = errorText("这个请求已经处理过或已过期")
+
+func (s *Service) saveMCPApproval(ctx context.Context, approval MCPApproval) error {
+	return s.SetSetting(ctx, mcpApprovalPrefix+approval.ID, approval)
+}
+
+func (s *Service) queueMCPApproval(ctx context.Context, approval MCPApproval) (MCPApproval, error) {
+	if !s.extensions() {
+		return MCPApproval{}, ErrUnavailable
+	}
+	approval.ID = uuidString()
+	approval.Status = "pending"
+	approval.CreatedAt = s.cfg.Now().UTC()
+	return approval, s.saveMCPApproval(ctx, approval)
+}
+
+// expire marks a pending approval past its window as expired.
+func (s *Service) expire(ctx context.Context, approval *MCPApproval) {
+	if approval.Status == "pending" && s.cfg.Now().Sub(approval.CreatedAt) > mcpApprovalTTL {
+		approval.Status = "expired"
+		_ = s.saveMCPApproval(ctx, *approval)
+	}
+}
+
+// MCPApprovals lists approvals, newest first, dropping week-old ones.
+func (s *Service) MCPApprovals(ctx context.Context) ([]MCPApproval, error) {
+	if !s.extensions() {
+		return []MCPApproval{}, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM ai_settings WHERE key LIKE ?`, mcpApprovalPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	var items []MCPApproval
+	var stale []string
+	for rows.Next() {
+		var key, value string
+		if rows.Scan(&key, &value) != nil {
+			continue
+		}
+		var item MCPApproval
+		if json.Unmarshal([]byte(value), &item) != nil {
+			continue
+		}
+		if s.cfg.Now().Sub(item.CreatedAt) > mcpApprovalRetention {
+			stale = append(stale, key)
+			continue
+		}
+		items = append(items, item)
+	}
+	rows.Close()
+	for _, key := range stale {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_settings WHERE key=?`, key)
+	}
+	for i := range items {
+		s.expire(ctx, &items[i])
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].CreatedAt.After(items[j].CreatedAt) })
+	if items == nil {
+		items = []MCPApproval{}
+	}
+	return items, nil
+}
+
+// MCPApprovalFor returns one approval to the token that asked for it.
+func (s *Service) MCPApprovalFor(ctx context.Context, tokenID, id string) (MCPApproval, error) {
+	var approval MCPApproval
+	if err := s.Setting(ctx, mcpApprovalPrefix+strings.TrimSpace(id), &approval); err != nil || approval.ID == "" || approval.TokenID != tokenID {
+		return MCPApproval{}, ErrNotFound
+	}
+	s.expire(ctx, &approval)
+	return approval, nil
+}
+
+// DecideMCPApproval approves (and runs, in the background) or rejects a
+// held change. The call runs as the token's owner, with host access and
+// risk checked again at that moment.
+func (s *Service) DecideMCPApproval(ctx context.Context, id string, approve bool, decidedBy string) (MCPApproval, error) {
+	var approval MCPApproval
+	if err := s.Setting(ctx, mcpApprovalPrefix+strings.TrimSpace(id), &approval); err != nil || approval.ID == "" {
+		return MCPApproval{}, ErrNotFound
+	}
+	s.expire(ctx, &approval)
+	if approval.Status != "pending" {
+		return approval, ErrApprovalClosed
+	}
+	now := s.cfg.Now().UTC()
+	approval.DecidedAt, approval.DecidedBy = &now, decidedBy
+	if !approve {
+		approval.Status = "rejected"
+		return approval, s.saveMCPApproval(ctx, approval)
+	}
+	approval.Status = "running"
+	if err := s.saveMCPApproval(ctx, approval); err != nil {
+		return MCPApproval{}, err
+	}
+	go s.runMCPApproval(approval)
+	return approval, nil
+}
+
+func (s *Service) runMCPApproval(approval MCPApproval) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	finish := func(result any, err error) {
+		finished := s.cfg.Now().UTC()
+		approval.FinishedAt = &finished
+		if err != nil {
+			approval.Status, approval.Error = "failed", truncate(redact(err.Error()), 500)
+		} else {
+			approval.Status, approval.Result = "done", boundedToolResult(mcp.FilterSensitive(result), 20000)
+		}
+		_ = s.saveMCPApproval(context.Background(), approval)
+	}
+	if s.local == nil {
+		finish(nil, ErrUnavailable)
+		return
+	}
+	for _, tool := range s.local(ctx, approval.UserID, approval.Role, "", "mcp-server") {
+		if tool.Name != approval.Tool {
+			continue
+		}
+		if err := s.CheckHostAccess(ctx, approval.HostIDs, true); err != nil {
+			finish(nil, err)
+			return
+		}
+		if tool.RiskFor != nil && tool.RiskFor(approval.Arguments) == "L3" {
+			finish(nil, ErrToolTooRisky)
+			return
+		}
+		finish(tool.Run(ctx, LocalCall{UserID: approval.UserID, Role: approval.Role, HostID: stringArgument(approval.Arguments, "hostId"), Arguments: approval.Arguments}))
+		return
+	}
+	finish(nil, ErrToolNotExposed)
+}

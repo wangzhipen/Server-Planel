@@ -1730,7 +1730,13 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", method == http.MethodGet || method == http.MethodPost
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/mcp/tokens/"); ok && rest != "" && !strings.Contains(rest, "/") {
-			return "admin", method == http.MethodDelete
+			return "admin", method == http.MethodDelete || method == http.MethodPatch
+		}
+		if path == "/api/v8/mcp/calls" || path == "/api/v8/mcp/approvals" {
+			return "admin", method == http.MethodGet
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/mcp/approvals/"); ok && rest != "" && !strings.Contains(rest, "/") {
+			return "admin", method == http.MethodPost
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/mcp/servers/"); ok && rest != "" {
 			parts := strings.Split(rest, "/")

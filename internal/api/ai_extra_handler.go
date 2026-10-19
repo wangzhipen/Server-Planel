@@ -59,6 +59,10 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
 	group.POST(generated.GinPath("mcp.token.create"), h.CreateToken)
 	group.DELETE(generated.GinPath("mcp.token.delete"), h.DeleteToken)
+	group.PATCH(generated.GinPath("mcp.token.update"), h.UpdateToken)
+	group.GET(generated.GinPath("mcp.calls"), h.Calls)
+	group.GET(generated.GinPath("mcp.approvals"), h.Approvals)
+	group.POST(generated.GinPath("mcp.approval.decide"), h.DecideApproval)
 	group.GET(generated.GinPath("mcp.servers"), h.Servers)
 	group.POST(generated.GinPath("mcp.server.create"), h.SaveServer)
 	group.PUT(generated.GinPath("mcp.server.update"), h.SaveServer)
@@ -421,7 +425,8 @@ func (h *AIExtraHandler) CreateToken(c *gin.Context) {
 	if input.Days > 0 {
 		ttl = time.Duration(input.Days) * 24 * time.Hour
 	}
-	token, secret, err := h.Core.CreateMCPToken(c.Request.Context(), principal.ID, principal.Username, input.Name, input.Scope, ttl)
+	policy := core.MCPTokenPolicy{Hosts: input.Hosts, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval}
+	token, secret, err := h.Core.CreateMCPToken(c.Request.Context(), principal.ID, principal.Username, input.Name, input.Scope, ttl, policy)
 	h.record(c, principal, "mcp.token.create", token.Name+" ("+token.Scope+")", err)
 	if err != nil {
 		writeAIServiceError(c, err)
@@ -442,6 +447,103 @@ func (h *AIExtraHandler) DeleteToken(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// UpdateToken replaces a token's restrictions (hosts, tools, addresses,
+// rate, approval); its secret and scope stay as they are.
+func (h *AIExtraHandler) UpdateToken(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8MCPTokenPolicy
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "令牌限制无效"})
+		return
+	}
+	token, err := h.Core.UpdateMCPTokenPolicy(c.Request.Context(), c.Param("tokenId"), core.MCPTokenPolicy{Hosts: input.Hosts, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval})
+	h.record(c, principal, "mcp.token.update", c.Param("tokenId"), err)
+	if errors.Is(err, core.ErrInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "地址格式不对（填 IP 或 CIDR，如 10.0.0.0/8），或频率超出 1～1000"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "token": token, "secret": ""})
+}
+
+// Calls lists recent MCP tool calls, optionally of one token.
+func (h *AIExtraHandler) Calls(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	if h.Audit == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "calls": []any{}})
+		return
+	}
+	events, err := h.Audit.List(c.Request.Context(), audit.Filter{Action: "mcp.server.call", Limit: 500})
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	denied, _ := h.Audit.List(c.Request.Context(), audit.Filter{Action: "mcp.server.denied", Limit: 100})
+	events = append(events, denied...)
+	tokenID := strings.TrimSpace(c.Query("tokenId"))
+	calls := make([]gin.H, 0, len(events))
+	for _, event := range events {
+		if tokenID != "" && !strings.Contains(event.Message, "["+tokenID+"]") {
+			continue
+		}
+		var elapsed int64
+		if event.StartedAt != nil && event.CompletedAt != nil {
+			elapsed = event.CompletedAt.Sub(*event.StartedAt).Milliseconds()
+		}
+		calls = append(calls, gin.H{"id": event.ID, "action": event.Action, "tool": event.Target, "hostId": event.HostID, "outcome": event.Outcome, "message": event.Message, "elapsedMs": elapsed, "createdAt": event.CreatedAt})
+		if len(calls) >= 200 {
+			break
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "calls": calls})
+}
+
+func (h *AIExtraHandler) Approvals(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	approvals, err := h.Core.MCPApprovals(c.Request.Context())
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "approvals": approvals})
+}
+
+// DecideApproval approves (and runs) or rejects a change an MCP client
+// asked for under a token that holds changes for approval.
+func (h *AIExtraHandler) DecideApproval(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8MCPApprovalDecision
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid decision"})
+		return
+	}
+	_, err := h.Core.DecideMCPApproval(c.Request.Context(), c.Param("approvalId"), input.Approve, principal.Username)
+	action := map[bool]string{true: "mcp.approval.approve", false: "mcp.approval.reject"}[input.Approve]
+	h.record(c, principal, action, c.Param("approvalId"), err)
+	if errors.Is(err, core.ErrApprovalClosed) {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	h.Approvals(c)
 }
 
 func (h *AIExtraHandler) mcpClient(c *gin.Context) (server.Principal, bool) {

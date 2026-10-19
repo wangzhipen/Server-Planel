@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Check, Copy, KeyRound, Loader2, Plug, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, ChevronDown, Copy, History, KeyRound, Loader2, Plug, Plus, RefreshCw, Save, ShieldCheck, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -13,11 +13,180 @@ import { formatTimestamp } from "@/lib/formatters";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
-type Token = { id: string; name: string; username?: string; scope: string; prefix: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
+type Policy = { hosts?: string[]; tools?: string[]; allowedIps?: string[]; ratePerMinute?: number; approval?: boolean };
+type Token = Policy & { id: string; name: string; username?: string; scope: string; prefix: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
 type Server = { id: string; name: string; url: string; enabled: boolean; allowChanges: boolean; headerNames: string[]; toolCount: number; lastError?: string; serverName?: string; toolNames?: string[]; checkedAt?: string };
 type Draft = { id?: string; name: string; url: string; enabled: boolean; allowChanges: boolean; headers: Array<{ name: string; value: string; stored: boolean }> };
+type HostRow = { id: string; name?: string; address?: string };
+type Call = { id: string; action: string; tool: string; hostId?: string; outcome: string; message?: string; elapsedMs?: number; createdAt: string };
+type Approval = { id: string; tokenName: string; username?: string; tool: string; arguments: Record<string, unknown>; summary?: string; risk: string; hostIds?: string[]; status: string; result?: unknown; error?: string; createdAt: string; decidedBy?: string };
 
 const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
+const DAY = 24 * 60 * 60 * 1000;
+
+function splitList(value: string) {
+  return value.split(/[\s,，;；]+/).map((item) => item.trim()).filter(Boolean);
+}
+
+/** Days until a token expires (negative once expired), or null. */
+function daysLeft(token: Token) {
+  return token.expiresAt ? Math.ceil((new Date(token.expiresAt).getTime() - Date.now()) / DAY) : null;
+}
+
+/** The restrictions of a token: hosts, tools, addresses, rate, approval. */
+function PolicyEditor({ value, onChange, hosts, operate }: { value: Policy; onChange: (value: Policy) => void; hosts: HostRow[]; operate: boolean }) {
+  const { tx } = useI18n();
+  const [tools, setTools] = useState((value.tools || []).join(", "));
+  const [ips, setIps] = useState((value.allowedIps || []).join(", "));
+  const chosen = new Set(value.hosts || []);
+  return (
+    <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
+      <div>
+        <p className="font-medium">{tx("可访问的主机", "Hosts")}</p>
+        <p className="text-xs text-muted-foreground">{tx("不选表示全部主机；选了之后，只列出针对单台主机的工具，全局查看类工具也会隐藏。", "None ticked means every host; with any ticked, only per-host tools are offered and fleet-wide views are hidden.")}</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {hosts.map((host) => (
+            <label key={host.id} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs", chosen.has(host.id) ? "border-primary/40 bg-primary/10" : "border-border/70 text-muted-foreground")}>
+              <input type="checkbox" className="h-3 w-3" checked={chosen.has(host.id)} onChange={() => { const next = new Set(chosen); if (next.has(host.id)) next.delete(host.id); else next.add(host.id); onChange({ ...value, hosts: [...next] }); }} />
+              {host.name || host.address || host.id}
+            </label>
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="font-medium">{tx("可用的工具", "Tools")}</span>
+        <span className="block text-xs text-muted-foreground">{tx("工具名，用逗号或空格分隔；留空表示全部（例如只给 host_metrics, host_service_logs）。", "Tool names separated by commas or spaces; empty means all (e.g. host_metrics, host_service_logs).")}</span>
+        <input className={cn(field, "mt-1 w-full font-mono text-xs")} value={tools} onChange={(event) => { setTools(event.target.value); onChange({ ...value, tools: splitList(event.target.value) }); }} placeholder="host_metrics, host_service_logs" />
+      </label>
+      <label className="block">
+        <span className="font-medium">{tx("允许的来源地址", "Allowed addresses")}</span>
+        <span className="block text-xs text-muted-foreground">{tx("IP 或网段（CIDR），留空表示不限制，例如 203.0.113.5, 10.0.0.0/8。", "IPs or CIDR ranges; empty means any, e.g. 203.0.113.5, 10.0.0.0/8.")}</span>
+        <input className={cn(field, "mt-1 w-full font-mono text-xs")} value={ips} onChange={(event) => { setIps(event.target.value); onChange({ ...value, allowedIps: splitList(event.target.value) }); }} placeholder="203.0.113.5, 10.0.0.0/8" />
+      </label>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2">
+          <span className="font-medium">{tx("频率上限", "Rate limit")}</span>
+          <input type="number" min={1} max={1000} className={cn(field, "h-8 w-20")} value={value.ratePerMinute || ""} placeholder="60" onChange={(event) => onChange({ ...value, ratePerMinute: Number(event.target.value) || 0 })} />
+          <span className="text-xs text-muted-foreground">{tx("次/分钟", "per minute")}</span>
+        </label>
+        {operate && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={Boolean(value.approval)} onChange={(event) => onChange({ ...value, approval: event.target.checked })} />
+            <span className="font-medium">{tx("修改需在面板批准", "Changes need approval in the panel")}</span>
+          </label>
+        )}
+      </div>
+      {operate && value.approval && <p className="text-xs text-muted-foreground">{tx("外部 AI 发起的修改会先进入下方「待批准」，管理员批准后才执行；客户端用 mcp_approval_status 查询结果。", "Changes from the external AI wait under Pending approval below and run only once an administrator approves; the client checks with mcp_approval_status.")}</p>}
+    </div>
+  );
+}
+
+function policyBadges(token: Token, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  const badges: string[] = [];
+  if (token.hosts?.length) badges.push(tx("{n} 台主机", "{n} hosts", { n: token.hosts.length }));
+  if (token.tools?.length) badges.push(tx("{n} 个工具", "{n} tools", { n: token.tools.length }));
+  if (token.allowedIps?.length) badges.push(tx("限来源地址", "Address-limited"));
+  badges.push(tx("{n} 次/分", "{n}/min", { n: token.ratePerMinute || 60 }));
+  if (token.approval) badges.push(tx("修改需批准", "Changes need approval"));
+  return badges;
+}
+
+/** Changes external clients asked for under tokens that need approval. */
+function MCPApprovals() {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const approvals = useV8Query("mcp-approvals", () => v8Api.call<{ approvals: Approval[] }>("GET", "/api/v8/mcp/approvals"), [], { retry: 0 });
+  const rows = approvals.data?.approvals || [];
+  const pending = rows.filter((item) => item.status === "pending" || item.status === "running");
+  useEffect(() => {
+    if (!pending.length) return;
+    const timer = window.setInterval(() => approvals.reload(), 8000);
+    return () => window.clearInterval(timer);
+    // Poll only while something is waiting or running.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending.length]);
+  async function decide(item: Approval, approve: boolean) {
+    try {
+      await v8Api.call("POST", `/api/v8/mcp/approvals/${encodeURIComponent(item.id)}`, { approve });
+      toast(approve ? tx("已批准，正在执行", "Approved; running") : tx("已拒绝", "Rejected"));
+    } catch (error) {
+      toast(tx("操作失败", "Failed"), errorMessage(error, t));
+    }
+    approvals.reload();
+  }
+  const statusLabel: Record<string, [string, string, "warning" | "secondary" | "success" | "danger"]> = {
+    pending: ["待批准", "Pending", "warning"], running: ["执行中", "Running", "secondary"], done: ["已执行", "Done", "success"], failed: ["执行失败", "Failed", "danger"], rejected: ["已拒绝", "Rejected", "secondary"], expired: ["已过期", "Expired", "secondary"],
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <p className="flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" />{tx("待批准的修改", "Pending approval")}</p>
+        {pending.length > 0 && <Badge variant="warning">{pending.length}</Badge>}
+        <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => approvals.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
+      </div>
+      {!rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。令牌开启「修改需在面板批准」后，外部 AI 的修改会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. With \"Changes need approval\", changes from external AI wait here and expire after 30 minutes.")}</p> : (
+        <div className="divide-y rounded-lg border">
+          {rows.slice(0, 30).map((item) => {
+            const [zh, en, variant] = statusLabel[item.status] || [item.status, item.status, "secondary"];
+            return (
+              <div key={item.id} className="space-y-1 px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={variant}>{tx(zh, en)}</Badge>
+                  <code className="font-mono text-xs">{item.tool}</code>
+                  <span className="text-xs text-muted-foreground">{tx("令牌", "Token")} {item.tokenName}{item.hostIds?.length ? ` · ${item.hostIds.join(", ")}` : ""} · {formatTimestamp(item.createdAt)}{item.decidedBy ? ` · ${tx("处理人", "by")} ${item.decidedBy}` : ""}</span>
+                  {item.status === "pending" && (
+                    <span className="ml-auto flex gap-1.5">
+                      <Button size="sm" onClick={() => void decide(item, true)}><Check className="h-3.5 w-3.5" />{tx("批准执行", "Approve")}</Button>
+                      <Button size="sm" variant="outline" onClick={() => void decide(item, false)}><X className="h-3.5 w-3.5" />{tx("拒绝", "Reject")}</Button>
+                    </span>
+                  )}
+                </div>
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 font-mono text-[11px]">{item.summary || JSON.stringify(item.arguments, null, 2)}</pre>
+                {item.error && <p className="text-xs text-destructive">{item.error}</p>}
+                {item.status === "done" && item.result !== undefined && <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-success/5 p-2 font-mono text-[11px] text-muted-foreground">{typeof item.result === "string" ? item.result : JSON.stringify(item.result, null, 2)}</pre>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Recent MCP tool calls (all tokens, or one). */
+function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
+  const { tx } = useI18n();
+  const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[] }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
+  const rows = calls.data?.calls || [];
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2">
+        <p className="flex items-center gap-1.5 text-sm font-medium"><History className="h-4 w-4 text-primary" />{tokenName ? tx("「{name}」的调用记录", "Calls by \"{name}\"", { name: tokenName }) : tx("最近的调用记录", "Recent calls")}</p>
+        {tokenId && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onClear}>{tx("看全部", "Show all")}</Button>}
+        <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => calls.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
+      </div>
+      {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
+        <div className="max-h-72 overflow-y-auto rounded-lg border">
+          <table className="w-full text-xs">
+            <thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
+            <tbody>
+              {rows.map((call) => (
+                <tr key={call.id} className="border-t">
+                  <td className="whitespace-nowrap px-2 py-1">{formatTimestamp(call.createdAt)}</td>
+                  <td className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.tool}</td>
+                  <td className="max-w-[8rem] truncate">{call.hostId || "—"}</td>
+                  <td><Badge variant={call.outcome === "success" ? "success" : "danger"}>{call.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
+                  <td className="tabular-nums">{call.elapsedMs ? `${(call.elapsedMs / 1000).toFixed(1)}s` : "—"}</td>
+                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** The panel's own MCP endpoint (tokens for external clients). */
 export function MCPAccessTokens() {
@@ -25,20 +194,39 @@ export function MCPAccessTokens() {
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const tokens = useV8Query("mcp-tokens", () => v8Api.call<{ tokens: Token[]; endpoint: string }>("GET", "/api/v8/mcp/tokens"), [], { retry: 0 });
+  const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
   const [name, setName] = useState("");
   const [scope, setScope] = useState("read");
   const [days, setDays] = useState("90");
+  const [policy, setPolicy] = useState<Policy>({ approval: true });
+  const [advanced, setAdvanced] = useState(false);
   const [secret, setSecret] = useState("");
   const [copied, setCopied] = useState("");
+  const [editing, setEditing] = useState<{ id: string; policy: Policy } | null>(null);
+  const [history, setHistory] = useState<Token | null>(null);
   const endpoint = `${window.location.origin}${tokens.data?.endpoint || "/mcp"}`;
+  const hostRows = hosts.data?.hosts || [];
   async function create() {
     try {
-      const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/mcp/tokens", { name: name.trim(), scope, days: Number(days || 0) });
+      const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/mcp/tokens", { name: name.trim(), scope, days: Number(days || 0), ...policy, approval: scope === "operate" && Boolean(policy.approval) });
       setSecret(response.secret);
       setName("");
+      setPolicy({ approval: true });
+      setAdvanced(false);
       tokens.reload();
     } catch (error) {
       toast(tx("创建失败", "Create failed"), errorMessage(error, t));
+    }
+  }
+  async function savePolicy() {
+    if (!editing) return;
+    try {
+      await v8Api.call("PATCH", `/api/v8/mcp/tokens/${encodeURIComponent(editing.id)}`, editing.policy);
+      toast(tx("限制已保存", "Restrictions saved"));
+      setEditing(null);
+      tokens.reload();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
     }
   }
   async function remove(token: Token) {
@@ -52,32 +240,41 @@ export function MCPAccessTokens() {
     window.setTimeout(() => setCopied(""), 1500);
   }
   const config = JSON.stringify({ mcpServers: { "server-panel": { type: "http", url: endpoint, headers: { Authorization: `Bearer ${secret || "<token>"}` } } } }, null, 2);
+  const rows = tokens.data?.tokens || [];
+  const expiring = rows.filter((token) => { const left = daysLeft(token); return left !== null && left <= 7; });
   return (
     <Card>
       {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="h-4 w-4 text-primary" />{tx("MCP 服务端：让外部 AI 使用面板", "MCP server: let external AI use the panel")}</CardTitle>
-        <CardDescription>{tx("Claude Desktop、Cursor 等 MCP 客户端可通过 Streamable HTTP 连接面板，调用主机指标、体检、日志、告警、安全、拨测、备份等工具。只读令牌只能读取；“可操作”令牌可执行 L2 变更（由客户端负责确认），L3 高危操作一律拒绝，所有调用写入审计日志。", "MCP clients such as Claude Desktop or Cursor connect over Streamable HTTP and call the panel's tools. Read tokens only read; operate tokens may run L2 changes (the client confirms); L3 actions are always refused; every call is audited.")}</CardDescription>
+        <CardDescription>{tx("Claude Desktop、Cursor 等 MCP 客户端可通过 Streamable HTTP 连接面板，使用工具、资源（主机、告警、报告、知识库、预案）和排障模板。令牌可以限定主机、工具、来源地址和调用频率；可操作令牌的修改可以要求先在面板批准；L3 高危操作一律拒绝；所有调用写入审计。", "MCP clients such as Claude Desktop or Cursor connect over Streamable HTTP and use the panel's tools, resources (hosts, alerts, reports, knowledge, runbooks) and troubleshooting prompts. Tokens can be limited to hosts, tools, addresses and a rate; an operate token's changes can wait for approval in the panel; L3 actions are always refused; every call is audited.")}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
           <span className="text-muted-foreground">{tx("地址", "Endpoint")}</span>
           <code className="flex-1 truncate font-mono text-xs">{endpoint}</code>
           <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => void copy(endpoint, "endpoint")} aria-label={tx("复制", "Copy")}>{copied === "endpoint" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</Button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input className={cn(field, "min-w-0 flex-1")} placeholder={tx("令牌名称，例如 cursor-笔记本", "Token name, e.g. cursor-laptop")} value={name} onChange={(event) => setName(event.target.value)} />
-          <select className={field} value={scope} onChange={(event) => setScope(event.target.value)}>
-            <option value="read">{tx("只读", "Read only")}</option>
-            <option value="operate">{tx("可操作（L2）", "Operate (L2)")}</option>
-          </select>
-          <select className={field} value={days} onChange={(event) => setDays(event.target.value)}>
-            <option value="30">{tx("30 天", "30 days")}</option>
-            <option value="90">{tx("90 天", "90 days")}</option>
-            <option value="365">{tx("1 年", "1 year")}</option>
-            <option value="0">{tx("不过期", "No expiry")}</option>
-          </select>
-          <Button onClick={() => void create()} disabled={!name.trim()}><Plus className="h-4 w-4" />{tx("创建令牌", "Create token")}</Button>
+        {expiring.length > 0 && (
+          <p className="rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-xs">{tx("有 {n} 个令牌已过期或 7 天内到期：{names}。到期后客户端会被拒绝，请提前创建新令牌并更新客户端配置。", "{n} tokens have expired or expire within 7 days: {names}. Create replacements and update the clients before then.", { n: expiring.length, names: expiring.map((token) => token.name).join("、") })}</p>
+        )}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <input className={cn(field, "min-w-0 flex-1")} placeholder={tx("令牌名称，例如 cursor-笔记本", "Token name, e.g. cursor-laptop")} value={name} onChange={(event) => setName(event.target.value)} />
+            <select className={field} value={scope} onChange={(event) => setScope(event.target.value)}>
+              <option value="read">{tx("只读", "Read only")}</option>
+              <option value="operate">{tx("可操作（L2）", "Operate (L2)")}</option>
+            </select>
+            <select className={field} value={days} onChange={(event) => setDays(event.target.value)}>
+              <option value="30">{tx("30 天", "30 days")}</option>
+              <option value="90">{tx("90 天", "90 days")}</option>
+              <option value="365">{tx("1 年", "1 year")}</option>
+              <option value="0">{tx("不过期", "No expiry")}</option>
+            </select>
+            <Button variant="outline" onClick={() => setAdvanced((value) => !value)}><SlidersHorizontal className="h-4 w-4" />{tx("限制", "Restrictions")}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced && "rotate-180")} /></Button>
+            <Button onClick={() => void create()} disabled={!name.trim()}><Plus className="h-4 w-4" />{tx("创建令牌", "Create token")}</Button>
+          </div>
+          {advanced && <PolicyEditor value={policy} onChange={setPolicy} hosts={hostRows} operate={scope === "operate"} />}
         </div>
         {secret && (
           <div className="space-y-2 rounded-lg border border-warning/50 bg-warning/5 p-3 text-sm">
@@ -93,17 +290,40 @@ export function MCPAccessTokens() {
         )}
         <div className="divide-y rounded-lg border">
           {tokens.loading && !tokens.data ? <div className="p-3"><Loader2 className="h-4 w-4 animate-spin" /></div> : null}
-          {(tokens.data?.tokens || []).length === 0 && !tokens.loading ? <p className="p-3 text-sm text-muted-foreground">{tx("还没有令牌", "No tokens yet")}</p> : null}
-          {(tokens.data?.tokens || []).map((token) => (
-            <div key={token.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-              <span className="font-medium">{token.name}</span>
-              <Badge variant={token.scope === "operate" ? "warning" : "secondary"}>{token.scope === "operate" ? tx("可操作", "Operate") : tx("只读", "Read")}</Badge>
-              <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
-              <span className="text-xs text-muted-foreground">{token.username} · {tx("最近使用", "Last used")} {token.lastUsedAt ? formatTimestamp(token.lastUsedAt) : tx("从未", "never")}{token.expiresAt ? ` · ${tx("到期", "Expires")} ${formatTimestamp(token.expiresAt)}` : ""}</span>
-              <Button size="sm" variant="ghost" className="ml-auto text-destructive" onClick={() => void remove(token)}><Trash2 className="h-3.5 w-3.5" />{tx("吊销", "Revoke")}</Button>
-            </div>
-          ))}
+          {rows.length === 0 && !tokens.loading ? <p className="p-3 text-sm text-muted-foreground">{tx("还没有令牌", "No tokens yet")}</p> : null}
+          {rows.map((token) => {
+            const left = daysLeft(token);
+            return (
+              <div key={token.id} className="space-y-2 px-3 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{token.name}</span>
+                  <Badge variant={token.scope === "operate" ? "warning" : "secondary"}>{token.scope === "operate" ? tx("可操作", "Operate") : tx("只读", "Read")}</Badge>
+                  {left !== null && left <= 0 && <Badge variant="danger">{tx("已过期", "Expired")}</Badge>}
+                  {left !== null && left > 0 && left <= 7 && <Badge variant="warning">{tx("{n} 天后到期", "Expires in {n} days", { n: left })}</Badge>}
+                  {policyBadges(token, tx).map((badge) => <span key={badge} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{badge}</span>)}
+                  <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
+                  <span className="ml-auto flex gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => setHistory(token)}><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(editing?.id === token.id ? null : { id: token.id, policy: { hosts: token.hosts, tools: token.tools, allowedIps: token.allowedIps, ratePerMinute: token.ratePerMinute, approval: token.approval } })}><SlidersHorizontal className="h-3.5 w-3.5" />{tx("限制", "Restrictions")}</Button>
+                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(token)}><Trash2 className="h-3.5 w-3.5" />{tx("吊销", "Revoke")}</Button>
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{token.username} · {tx("最近使用", "Last used")} {token.lastUsedAt ? formatTimestamp(token.lastUsedAt) : tx("从未", "never")}{token.expiresAt ? ` · ${tx("到期", "Expires")} ${formatTimestamp(token.expiresAt)}` : ` · ${tx("不过期", "No expiry")}`}</p>
+                {editing?.id === token.id && (
+                  <div className="space-y-2">
+                    <PolicyEditor value={editing.policy} onChange={(next) => setEditing({ id: token.id, policy: next })} hosts={hostRows} operate={token.scope === "operate"} />
+                    <div className="flex justify-end gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEditing(null)}>{tx("取消", "Cancel")}</Button>
+                      <Button size="sm" onClick={() => void savePolicy()}><Save className="h-3.5 w-3.5" />{tx("保存限制", "Save restrictions")}</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
+        <MCPApprovals />
+        <MCPCalls tokenId={history?.id} tokenName={history?.name} onClear={() => setHistory(null)} />
       </CardContent>
     </Card>
   );
