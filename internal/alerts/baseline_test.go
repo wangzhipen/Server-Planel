@@ -29,7 +29,7 @@ func TestBaselineRulesSeedOnceAndFireOnAWindowsDrive(t *testing.T) {
 	})
 	service.evaluateAll(context.Background(), collector)
 	rules, err := service.Store.ListRules(context.Background(), "win")
-	if err != nil || len(rules) != 4 {
+	if err != nil || len(rules) != 5 {
 		t.Fatalf("baseline rules = %d, %v", len(rules), err)
 	}
 	for _, rule := range rules {

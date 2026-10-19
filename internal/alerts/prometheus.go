@@ -51,6 +51,11 @@ func prometheusMetric(metric string) (monitoring.MetricName, bool) {
 		return monitoring.MetricMemory, true
 	case "load_1":
 		return monitoring.MetricLoad, true
+	case "disk_percent":
+		// The panel projection holds the fullest mount of each host.
+		return monitoring.MetricDisk, true
+	case "failed_services":
+		return monitoring.MetricFailedServices, true
 	case "host_up", "agent_offline":
 		return monitoring.MetricHostUp, true
 	default:

@@ -377,7 +377,7 @@ func validateRule(input RuleInput) error {
 	if strings.TrimSpace(input.Name) == "" || len(input.Name) > 160 || strings.TrimSpace(input.HostID) == "" {
 		return ErrInvalidRule
 	}
-	metrics := map[string]bool{"cpu_percent": true, "memory_percent": true, "disk_percent": true, "load_1": true, "collection_failed": true, "agent_offline": true, "tunnel_disconnected": true}
+	metrics := map[string]bool{"cpu_percent": true, "memory_percent": true, "disk_percent": true, "load_1": true, "failed_services": true, "collection_failed": true, "agent_offline": true, "tunnel_disconnected": true}
 	if !metrics[input.Metric] {
 		return ErrInvalidRule
 	}
@@ -404,6 +404,8 @@ func metricValues(metric string, sample monitoring.Sample) map[string]float64 {
 		return map[string]float64{"": sample.Memory.Usage}
 	case "load_1":
 		return map[string]float64{"": sample.Load.One}
+	case "failed_services":
+		return map[string]float64{"": float64(len(sample.FailedServices))}
 	case "disk_percent":
 		values := map[string]float64{}
 		for _, disk := range sample.Disk {

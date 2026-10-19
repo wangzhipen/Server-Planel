@@ -28,6 +28,7 @@ const (
 	MetricHostUp          MetricName = "host_up"
 	MetricHostSampleTime  MetricName = "host_sample_timestamp"
 	MetricDocker          MetricName = "docker"
+	MetricFailedServices  MetricName = "failed_services"
 )
 
 var queryTemplates = map[MetricName]string{
@@ -43,6 +44,7 @@ var queryTemplates = map[MetricName]string{
 	MetricHostUp:          `server_panel_host_online{host_id="%s"}`,
 	MetricHostSampleTime:  `server_panel_host_sample_timestamp_seconds{host_id="%s"}`,
 	MetricDocker:          `server_panel_container_running{host_id="%s"}`,
+	MetricFailedServices:  `server_panel_host_failed_services{host_id="%s"}`,
 }
 
 var ErrPrometheusUnavailable = errors.New("prometheus is unavailable")

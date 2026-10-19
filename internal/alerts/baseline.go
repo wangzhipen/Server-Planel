@@ -17,6 +17,7 @@ func baselineRules(host hosts.Host) []RuleInput {
 		{Name: "内存使用率超过 95%", Metric: "memory_percent", Operator: ">=", Threshold: 95, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
 	}
 	if host.ConnectionMode == "agent" {
+		rules = append(rules, RuleInput{Name: "有服务失败或反复重启", Metric: "failed_services", Operator: ">=", Threshold: 1, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 21600})
 		rules = append(rules, RuleInput{Name: "Agent 离线", Metric: "agent_offline", Operator: "<", Threshold: 1, Severity: "critical", DurationSeconds: 180, RecoveryDurationSeconds: 60, CooldownSeconds: 1800})
 	}
 	for index := range rules {

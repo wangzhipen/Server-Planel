@@ -288,6 +288,13 @@ func evaluate(userID, hostID string, sample monitoring.Sample, now time.Time) Ch
 		serviceValue = 0
 	}
 	check.Items = append(check.Items, Item{Metric: "service", Value: serviceValue, Status: serviceItemStatus, Message: "collector service/connection check"})
+	if len(sample.FailedServices) > 0 {
+		check.Score -= 10
+		if check.Status == Normal {
+			check.Status = Warning
+		}
+		check.Items = append(check.Items, Item{Metric: "failed_services", Value: float64(len(sample.FailedServices)), Status: Warning, Message: "failed or restart-looping services: " + strings.Join(sample.FailedServices, ", ")})
+	}
 	if check.Score < 0 {
 		check.Score = 0
 	}

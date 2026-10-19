@@ -39,6 +39,9 @@ type Sample struct {
 	// Privilege is what the collecting account may do: "root", "sudo"
 	// (passwordless) or "none". Meaningful for Direct SSH hosts.
 	Privilege string `json:"privilege,omitempty"`
+	// FailedServices names the systemd services that have failed or keep
+	// restarting (Linux Agents; empty when none or not reported).
+	FailedServices []string `json:"failedServices,omitempty"`
 }
 
 type CPUSample struct {

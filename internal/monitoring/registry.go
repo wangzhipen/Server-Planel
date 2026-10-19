@@ -60,6 +60,7 @@ var metricHelp = map[string]struct {
 	"server_panel_host_network_receive_bytes_total":  {"Host network receive bytes", "counter"},
 	"server_panel_host_network_transmit_bytes_total": {"Host network transmit bytes", "counter"},
 	"server_panel_host_load1":                        {"Host one minute load", "gauge"},
+	"server_panel_host_failed_services":              {"Failed or restart-looping services on the host", "gauge"},
 	"server_panel_host_load5":                        {"Host five minute load", "gauge"},
 	"server_panel_host_load15":                       {"Host fifteen minute load", "gauge"},
 	"server_panel_container_running":                 {"Running containers", "gauge"},
@@ -223,6 +224,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 		"server_panel_host_memory_used_bytes":        float64(sample.Memory.UsedBytes),
 		"server_panel_host_memory_total_bytes":       float64(sample.Memory.TotalBytes),
 		"server_panel_host_load1":                    sample.Load.One,
+		"server_panel_host_failed_services":          float64(len(sample.FailedServices)),
 		"server_panel_host_load5":                    sample.Load.Five,
 		"server_panel_host_load15":                   sample.Load.Fifteen,
 	} {
@@ -271,6 +273,9 @@ func validateSample(sample Sample) error {
 		}
 	}
 	if sample.CPU.Usage > 100 || sample.CPU.User > 100 || sample.CPU.System > 100 || sample.CPU.Idle > 100 || sample.CPU.IOWait > 100 || sample.Memory.Usage > 100 {
+		return ErrMetricValue
+	}
+	if len(sample.FailedServices) > 64 {
 		return ErrMetricValue
 	}
 	for _, disk := range sample.Disk {

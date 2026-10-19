@@ -21,6 +21,10 @@ type LinuxCollector struct {
 	previousNetwork map[string]netCounters
 	previousDisk    map[string]diskCounters
 	at              time.Time
+	// failedServices is refreshed once a minute; systemctl is cheap but the
+	// sample is sent far more often.
+	failedServices   []string
+	failedServicesAt time.Time
 }
 type cpuTimes struct{ user, system, idle, iowait, total uint64 }
 type netCounters struct{ rx, tx int64 }
@@ -161,6 +165,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.ProcessCount = countProcesses()
 	s.TCPConnections = countTCPConnections()
 	s.ProcessTop = topProcesses()
+	s.FailedServices = c.failedSystemdServices(now)
 	c.at = now
 	return s, nil
 }
@@ -340,4 +345,20 @@ func max64(v, min int64) int64 {
 		return min
 	}
 	return v
+}
+
+func (c *LinuxCollector) failedSystemdServices(now time.Time) []string {
+	if !c.failedServicesAt.IsZero() && now.Sub(c.failedServicesAt) < time.Minute {
+		return c.failedServices
+	}
+	c.failedServicesAt = now
+	c.failedServices = nil
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		return nil
+	}
+	output, err := exec.Command("systemctl", "list-units", "--type=service", "--all", "--plain", "--no-legend", "--no-pager").Output()
+	if err == nil {
+		c.failedServices = parseFailedServices(string(output))
+	}
+	return c.failedServices
 }
