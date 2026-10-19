@@ -321,7 +321,7 @@ func TestStreamFallsBackWhenProviderRejectsMCPTools(t *testing.T) {
 }
 
 func TestStreamRejectsIncompleteMCPStreamWithoutRetryingAsOrdinaryChat(t *testing.T) {
-	var calls int
+	var calls, plain int
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&payload)
@@ -331,6 +331,9 @@ func TestStreamRejectsIncompleteMCPStreamWithoutRetryingAsOrdinaryChat(t *testin
 			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: [DONE]\n\n"))
 			return
 		}
+		// An incomplete tool turn is asked once more with its tools, never
+		// turned into a plain chat that answers without them.
+		plain++
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"stream fallback\"}}]}\n\ndata: [DONE]\n\n"))
 	}))
@@ -357,7 +360,7 @@ func TestStreamRejectsIncompleteMCPStreamWithoutRetryingAsOrdinaryChat(t *testin
 	if err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "check"}}}, &output); err == nil {
 		t.Fatal("incomplete tool stream must fail")
 	}
-	if calls != 1 || strings.Contains(output.String(), "stream fallback") || strings.Contains(output.String(), `"type":"done"`) {
+	if calls != 2 || plain != 0 || strings.Contains(output.String(), "stream fallback") || strings.Contains(output.String(), `"type":"done"`) {
 		t.Fatalf("incomplete tool stream caused a retry or false success: calls=%d output=%q", calls, output.String())
 	}
 }

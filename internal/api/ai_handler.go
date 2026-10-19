@@ -595,10 +595,14 @@ func aiErrorMessage(err error) string {
 		return "AI request is already in progress"
 	case errors.Is(err, core.ErrToolCallCutOff):
 		return core.ErrToolCallCutOff.Error()
+	case errors.Is(err, core.ErrEmptyAnswer):
+		return core.ErrEmptyAnswer.Error()
 	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
 		return "AI provider is unavailable"
 	default:
-		return "AI service temporarily unavailable"
+		// Not a configuration problem: the turn itself went wrong. The panel
+		// log has the cause under the request ID shown next to this message.
+		return "AI 回答过程中出错，可直接重试；反复出现时，面板日志中按请求编号可查到具体原因"
 	}
 }
 

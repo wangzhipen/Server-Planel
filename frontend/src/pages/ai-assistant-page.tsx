@@ -211,6 +211,12 @@ const autoNotePrefix = "[操作结果] ";
 const maxAutoContinues = 3;
 /** The answer stream closed before the panel said it was done. */
 class StreamDropped extends Error {}
+/** An error the panel reported inside the answer stream. */
+class ChatEventError extends Error {
+  constructor(message: string, readonly requestId: string) {
+    super(message);
+  }
+}
 
 /** Rebuilds the visible transcript from persisted conversation rows. A
  * regenerated answer replaces its turn on the server, so a question asked
@@ -1182,7 +1188,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           return;
         }
         const type = String(event.type || message.event || "").toLowerCase();
-        if (type === "error") throw new Error(String(event.message || event.error || tx("AI 请求失败", "AI request failed")));
+        if (type === "error") throw new ChatEventError(String(event.message || event.error || tx("AI 请求失败", "AI request failed")), String(event.requestId || ""));
         if (type === "done") {
           done = true;
           return;
@@ -1267,8 +1273,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         }
         return;
       }
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error, t)}`) } : item)));
-      if (!aborted) toast(tx("AI 请求失败", "AI request failed"), errorMessage(error, t));
+      // The panel's own words (already readable) beat a generic mapping that
+      // would call every failed turn a configuration problem.
+      const reason = error instanceof ChatEventError && /\p{Script=Han}/u.test(error.message) ? error.message + (error.requestId ? tx("（请求编号 {id}）", " (request {id})", { id: error.requestId.slice(0, 8) }) : "") : errorMessage(error, t);
+      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${reason}`) } : item)));
+      if (!aborted) toast(tx("AI 请求失败", "AI request failed"), reason);
     } finally {
       abortRef.current = null;
       setSending(false);

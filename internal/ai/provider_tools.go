@@ -60,7 +60,10 @@ func validatedProviderToolCalls(payload map[string]any) (string, []providerToolC
 
 // ErrToolCallCutOff means the model's output limit ended a turn in the middle
 // of its tool calls; the arguments may be incomplete, so nothing runs.
-var ErrToolCallCutOff = errorText("模型单次输出超出长度上限，工具调用被截断。请缩小问题范围后重试，或换用输出上限更高的模型")
+var ErrToolCallCutOff = errorText("模型单次输出超出长度上限（思考过长或一次计划了太多工具调用），已自动重试仍未完成。请缩小问题范围、改用「标准」模式，或换用输出上限更高的模型")
+
+// ErrEmptyAnswer means the model ended its turn with nothing but reasoning.
+var ErrEmptyAnswer = errorText("模型只输出了思考过程，没有给出回答。请重试，或改用「标准」模式")
 
 // decodeProviderTools preserves structured calls for gateways that stream even
 // when stream=false. An incomplete stream cannot authorize execution.
@@ -176,17 +179,16 @@ func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, 
 	if !done || (!finished && (len(parts) > 0 || content.Len() == 0)) {
 		return nil, errors.New("AI provider tool stream ended before completion")
 	}
-	// Some OpenAI-compatible gateways end a tool-call turn with "stop" (or the
-	// legacy "function_call"); the calls are still accepted when every one is
+	// Gateways end a tool-call turn with "tool_calls", "stop", "function_call"
+	// or their own reasons; the calls are accepted whenever every one is
 	// complete (checked below). A cut-off or filtered turn never runs a tool.
-	if len(parts) > 0 {
-		switch finishReason {
-		case "tool_calls", "stop", "function_call":
-		case "length":
-			return nil, ErrToolCallCutOff
-		default:
-			return nil, errors.New("AI provider tool stream did not finish with tool calls")
-		}
+	// A turn the limit ended before any answer (the model spent it thinking)
+	// is a cut-off too: retrying with more room is what helps.
+	switch {
+	case finishReason == "length" && (len(parts) > 0 || content.Len() == 0):
+		return nil, ErrToolCallCutOff
+	case finishReason == "content_filter" && len(parts) > 0:
+		return nil, errors.New("AI provider filtered the tool call")
 	}
 	indices := make([]int, 0, len(parts))
 	for index := range parts {

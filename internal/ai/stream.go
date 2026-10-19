@@ -585,7 +585,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return redact(classifyProviderTransportFailure(streamErr))
 	}
 	if assistant.Len() == 0 {
-		return errors.New("AI provider returned no content")
+		return ErrEmptyAnswer
 	}
 	if err := s.persistAssistant(ctx, userID, input, model, providerID, assistant.String(), started); err != nil {
 		return err
@@ -655,6 +655,10 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// request; the model already read them and they dominate prompt size.
 	keepToolsFrom := 0
 	cutOffBoost := 1
+	// Each kind of bad turn is asked again a bounded number of times; nothing
+	// from a bad turn has run, so a retry is always safe.
+	cutOffRetries, emptyRetries, streamRetries := 2, 1, 1
+	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
@@ -723,38 +727,59 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return streamErr
 		}
 		if errors.Is(decodeErr, ErrToolCallCutOff) {
-			if cutOffBoost > 1 {
+			s.emitProviderTrace(ctx, started, "provider_cut_off")
+			if cutOffRetries == 0 {
 				return ErrToolCallCutOff
 			}
-			// Nothing from the cut-off turn runs. Ask once more with twice the
-			// room and a request to plan fewer calls at a time.
+			cutOffRetries--
+			// Nothing from the cut-off turn runs. Ask again with twice the room
+			// and a request to think briefly and plan fewer calls at a time.
 			cutOffBoost = 2
-			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）上一次回复超出输出长度上限，工具调用被截断，没有执行。请重新规划：每次最多调用 4 个工具，调用前不要写长段说明。"})
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）上一次回复超出输出长度上限被截断，没有执行任何操作。请缩短思考，直接行动：每次最多调用 4 个工具，调用前不要写长段说明；证据足够时直接给出结论。"})
 			round--
 			continue
 		}
-		if decodeErr != nil {
-			return redact(decodeErr)
-		}
-		content, calls, callErr := validatedProviderToolCalls(decoded)
-		if callErr != nil {
-			return callErr
+		var content string
+		var calls []providerToolCall
+		if decodeErr == nil {
+			content, calls, decodeErr = validatedProviderToolCalls(decoded)
 		}
 		for i := range calls {
 			canonical, ok := toolNames[calls[i].Name]
 			if !ok || calls[i].ID == "" {
-				return errors.New("AI provider returned an unregistered tool call")
+				decodeErr = errors.New("AI provider returned an unregistered tool call")
+				break
 			}
 			calls[i].Name = canonical
+		}
+		if decodeErr != nil {
+			// A broken or malformed turn (dropped stream, half a tool call, an
+			// unknown tool name) is asked once more before giving up.
+			s.emitProviderTrace(ctx, started, "provider_bad_turn")
+			if streamRetries == 0 {
+				return redact(decodeErr)
+			}
+			streamRetries--
+			round--
+			continue
 		}
 		if len(calls) == 0 {
 			if streamed.Len() == before {
 				// A JSON (non-streaming) gateway: forward the whole answer now.
 				emit(reasoningFilter{}.Strip(content))
 			}
+			if streamed.Len() == before && emptyRetries > 0 {
+				// The model only thought. Ask it once to act on that thinking.
+				s.emitProviderTrace(ctx, started, "provider_empty_turn")
+				emptyRetries--
+				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）上一次回复只有思考过程，没有给出回答或工具调用。请直接调用需要的工具，或基于已有证据给出结论。"})
+				round--
+				continue
+			}
 			final = streamed.String()
 			break
 		}
+		toolsRan = true
 		compactToolMessages(providerMessages[:keepToolsFrom], 1500)
 		keepToolsFrom = len(providerMessages)
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
@@ -859,9 +884,14 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	if streamErr != nil {
 		return streamErr
 	}
-	if strings.TrimSpace(final) == "" && strings.TrimSpace(streamed.String()) != "" {
-		// The round budget ran out mid-investigation; keep what was said and
-		// tell the browser, which continues the work in a new turn.
+	if strings.TrimSpace(final) == "" && (toolsRan || strings.TrimSpace(streamed.String()) != "") {
+		// The round budget ran out mid-investigation (or the model went quiet
+		// after its tools); keep what was found and tell the browser, which
+		// continues the work in a new turn carrying the tool results. The
+		// no-tools fallback below would answer without that evidence.
+		if strings.TrimSpace(streamed.String()) == "" {
+			emit("已完成上方的检查，继续分析中…")
+		}
 		emit("\n\n（本轮工具调用已达上限，自动继续分析…）")
 		final = streamed.String()
 		if err := s.emitStatus(ctx, output, started, "rounds_exhausted"); err != nil {
@@ -1594,7 +1624,7 @@ func boundedToolResult(value any, limit int) any {
 	// Keep the marker machine-readable and make it explicit to the model that
 	// the evidence is incomplete; never silently present a prefix as a full
 	// command/log result.
-	return map[string]any{"truncated": true, "output": string(encoded[:limit]), "originalBytes": len(encoded)}
+	return map[string]any{"truncated": true, "output": truncate(string(encoded), limit), "originalBytes": len(encoded)}
 }
 
 // invokeTool keeps AI writes in the human-confirmed plan path. A provider can

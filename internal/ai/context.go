@@ -113,7 +113,7 @@ func safeContextValue(value string, limit int) string {
 		return r
 	}, value)
 	if len(value) > limit {
-		value = value[:limit]
+		value = truncate(value, limit)
 	}
 	return value
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // InspectionFinding is evidence from a server-owned read-only MCP tool. The
@@ -126,6 +127,11 @@ func truncate(value string, max int) string {
 	value = strings.TrimSpace(value)
 	if len(value) <= max {
 		return value
+	}
+	// Cut on a character boundary: half a Chinese character is invalid UTF-8,
+	// which PostgreSQL refuses to store.
+	for max > 0 && !utf8.RuneStart(value[max]) {
+		max--
 	}
 	return value[:max]
 }
