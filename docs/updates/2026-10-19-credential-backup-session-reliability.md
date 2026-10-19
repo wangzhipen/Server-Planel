@@ -91,3 +91,15 @@ node acceptance/browser/v11-credential-backup-reliability-local.mjs
 - 未执行 `v8-gates -Gate full` 的整套发布流程，其 build:panel 含递归删除。依照用户的删除限制，采用独立目录构建、资源集合核对、仅覆盖变更文件及 manifestgen 的无删除方式完成构建验证。
 
 推送目标沿用当前仓库的 `origin/feature/v1.1-development`；实际提交与远端同步结果以 Git 记录为准。没有切换、重置或强推分支，也没有提交原有未跟踪的二进制和历史临时目录。
+
+## 生产验收补充：r140 暴露的策略 DTO 往返缺陷
+
+2026-10-19 已将 `931f4dc` 发布为 `v1.1.0-931f4dc-r140`，服务切换约 2.2 秒，/health、/ready 返回成功，schema 保持 27，两份 CSS 与 r139 相同。发布前完成 PostgreSQL custom 格式备份并使用 pg_restore --list 确认可读取；旧版本及旧 current 链接保留，没有执行删除清理。
+
+真实 Edge 验收已确认数据库正确密码先测试再保存、错误密码不写凭据且原凭据仍能查询；实际成员账号查询他人的桌面会话返回 404，原管理员查询同一会话仍返回 200。以上请求连接真实生产 API 和 Agent，不使用 HTTP fixture。
+
+但网站备份弹窗更新返回 400，因此 r140 **不能作为第二项修复的验收完成版本**。原因是 `mapBackupSource` 出于保密目的隐藏 path、credentialId、includes、excludes；弹窗把列表 DTO 提交回 PATCH，后端按完整执行源校验时缺少 path。先前本地 fixture 提供了完整 source，未覆盖这个真实映射边界。
+
+补充修复在后端更新入口读取并授权原策略；当请求是同一备份源的展示 DTO（未携带执行元数据）时，保留服务端已有路径、凭据引用和过滤规则。显式提交完整源的编辑仍按原流程校验，创建时间保留，不增加信息暴露，不更改前端样式。新增 `TestBackupPolicyRedactedListRoundTrip` 使用真实列表映射再 PATCH，修复前已实际复现 400；同时覆盖保存失败不改旧策略、源身份不匹配拒绝和显式完整源编辑。
+
+后续版本需要重新发布并完成线上弹窗更新验收，才能报告三项全部完成。每次功能/缺陷完成标准统一为：修改与回归 → 更新文档并推送 → 备份和发布 → 生产实际验收通过 → 汇报；环境阻塞和未执行项目必须单列。

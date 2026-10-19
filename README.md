@@ -16,6 +16,11 @@ must also verify its effects on related modules, permissions, credentials,
 tasks, and backups. See the [2026-10-19 reliability update](docs/updates/2026-10-19-credential-backup-session-reliability.md)
 for these requirements, the first three audit fixes, and regression commands.
 
+Deploy each fix or feature to production and perform real acceptance tests
+before reporting it complete. Preserve a rollback release and backup first;
+local tests and a successful push alone do not establish production acceptance.
+Do not run deployment cleanup or deletion commands without the user's approval.
+
 ## Run locally
 
 PostgreSQL is the only business-data store; the panel refuses to start without it.

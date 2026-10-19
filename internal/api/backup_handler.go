@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 type BackupHandler struct{ service *backupcenter.Service }
@@ -417,14 +419,46 @@ func (h *BackupHandler) savePolicy(c *gin.Context, id string) {
 		return
 	}
 	var input generated.V8BackupPolicy
-	if err := c.ShouldBindJSON(&input); err != nil {
+	if err := c.ShouldBindBodyWith(&input, binding.JSON); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "备份策略参数无效"})
 		return
 	}
+	source := sourceFromInput(input.Source)
+	var createdAt time.Time
 	if id != "" {
 		input.ID = id
+		current, err := h.service.GetPolicyForActor(c.Request.Context(), actor, id)
+		if err != nil {
+			writeBackupError(c, err)
+			return
+		}
+		createdAt = current.CreatedAt
+		// List responses intentionally omit execution metadata. A schedule-only
+		// round trip must retain it on the server, not expose it or reconstruct
+		// paths/credential references in the browser. Explicit source edits still
+		// follow the existing full-source validation path.
+		var raw struct {
+			Source map[string]json.RawMessage `json:"source"`
+		}
+		body, _ := c.Get(gin.BodyBytesKey)
+		if bytes, ok := body.([]byte); ok {
+			_ = json.Unmarshal(bytes, &raw)
+		}
+		redacted := len(raw.Source) > 0
+		for key := range raw.Source {
+			switch strings.ToLower(key) {
+			case "path", "credentialid", "includes", "excludes":
+				redacted = false
+			}
+		}
+		previous := current.Source
+		if redacted && source.ID == previous.ID && source.Kind == previous.Kind && source.HostID == previous.HostID && source.Engine == previous.Engine && source.Port == previous.Port && source.Database == previous.Database && source.ApplicationInstanceID == previous.ApplicationInstanceID {
+			name := source.Name
+			source = previous
+			source.Name = name
+		}
 	}
-	item, err := h.service.SavePolicy(c.Request.Context(), actor, backupcenter.Policy{ID: input.ID, Name: input.Name, Source: sourceFromInput(input.Source), StorageID: input.StorageId, Schedule: input.Schedule, Cron: input.Cron, RetentionCount: input.RetentionCount, MaxAgeDays: input.MaxAgeDays, Enabled: input.Enabled})
+	item, err := h.service.SavePolicy(c.Request.Context(), actor, backupcenter.Policy{ID: input.ID, Name: input.Name, Source: source, StorageID: input.StorageId, Schedule: input.Schedule, Cron: input.Cron, RetentionCount: input.RetentionCount, MaxAgeDays: input.MaxAgeDays, Enabled: input.Enabled, CreatedAt: createdAt})
 	if err != nil {
 		writeBackupError(c, err)
 		return
