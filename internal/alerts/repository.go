@@ -112,12 +112,12 @@ func (r *SQLiteRepository) DeleteRule(ctx context.Context, id string) error {
 }
 
 func (r *SQLiteRepository) GetActive(ctx context.Context, ruleID, hostID, mountPoint string) (Instance, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,COALESCE(fired_at,''),last_observed_at,COALESCE(normal_observed_at,''),COALESCE(resolved_at,''),COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE rule_id=? AND host_id=? AND mount_point=? AND state IN ('pending','firing') ORDER BY created_at DESC LIMIT 1`, ruleID, hostID, mountPoint)
+	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,fired_at,last_observed_at,normal_observed_at,resolved_at,COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE rule_id=? AND host_id=? AND mount_point=? AND state IN ('pending','firing') ORDER BY created_at DESC LIMIT 1`, ruleID, hostID, mountPoint)
 	return scanInstance(row)
 }
 
 func (r *SQLiteRepository) LatestResolved(ctx context.Context, ruleID, hostID, mountPoint string) (Instance, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,COALESCE(fired_at,''),last_observed_at,COALESCE(normal_observed_at,''),COALESCE(resolved_at,''),COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE rule_id=? AND host_id=? AND mount_point=? AND state='resolved' ORDER BY resolved_at DESC LIMIT 1`, ruleID, hostID, mountPoint)
+	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,fired_at,last_observed_at,normal_observed_at,resolved_at,COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE rule_id=? AND host_id=? AND mount_point=? AND state='resolved' ORDER BY resolved_at DESC LIMIT 1`, ruleID, hostID, mountPoint)
 	return scanInstance(row)
 }
 
@@ -194,7 +194,7 @@ func (r *SQLiteRepository) ListInstances(ctx context.Context, filter Filter) ([]
 }
 
 func (r *SQLiteRepository) GetInstance(ctx context.Context, id string) (Instance, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,COALESCE(fired_at,''),last_observed_at,COALESCE(normal_observed_at,''),COALESCE(resolved_at,''),COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE id=?`, id)
+	row := r.db.QueryRowContext(ctx, `SELECT id,rule_id,host_id,mount_point,state,host_name_snapshot,host_address_snapshot,rule_name_snapshot,metric,operator,threshold,severity,first_observed_at,fired_at,last_observed_at,normal_observed_at,resolved_at,COALESCE(resolved_reason,''),current_value,peak_value,created_at,updated_at FROM alert_instances WHERE id=?`, id)
 	return scanInstance(row)
 }
 
@@ -241,7 +241,9 @@ func scanRule(row scanner) (Rule, error) {
 func scanInstance(row scanner) (Instance, error) {
 	var item Instance
 	var state string
-	var first, last, fired, normal, resolved, created, updated string
+	var first, last, created, updated string
+	// Nullable timestamps: Postgres returns time values, SQLite text.
+	var fired, normal, resolved sql.NullString
 	if err := row.Scan(&item.ID, &item.RuleID, &item.HostID, &item.MountPoint, &state, &item.HostName, &item.HostAddress, &item.RuleName, &item.Metric, &item.Operator, &item.Threshold, &item.Severity, &first, &fired, &last, &normal, &resolved, &item.ResolvedReason, &item.CurrentValue, &item.PeakValue, &created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Instance{}, ErrNotFound
@@ -251,9 +253,9 @@ func scanInstance(row scanner) (Instance, error) {
 	item.State = State(state)
 	item.FirstObservedAt, _ = time.Parse(time.RFC3339Nano, first)
 	item.LastObservedAt, _ = time.Parse(time.RFC3339Nano, last)
-	item.FiredAt = parseOptional(fired)
-	item.NormalObservedAt = parseOptional(normal)
-	item.ResolvedAt = parseOptional(resolved)
+	item.FiredAt = parseOptional(fired.String)
+	item.NormalObservedAt = parseOptional(normal.String)
+	item.ResolvedAt = parseOptional(resolved.String)
 	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	item.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updated)
 	return item, nil

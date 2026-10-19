@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -164,9 +165,11 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 			return Sample{}, fmt.Errorf("persist monitoring sample: %w", err)
 		}
 	}
+	// Alerts are a side effect of reading a sample; a failure there is logged
+	// and must never stop the monitoring view from showing the host.
 	if s.Alerts != nil {
 		if err := s.Alerts.Evaluate(ctx, user, hostID, sample); err != nil {
-			return Sample{}, fmt.Errorf("evaluate alerts: %w", err)
+			logAlertFailure(hostID, err)
 		}
 	}
 	return sample, nil
@@ -298,4 +301,23 @@ func summaryValues(sample Sample) (float64, float64, float64, float64, float64) 
 		transmit += item.TransmitRateBytes
 	}
 	return diskUsage, diskRead, diskWrite, receive, transmit
+}
+
+var alertFailures = struct {
+	sync.Mutex
+	last map[string]time.Time
+}{last: map[string]time.Time{}}
+
+// logAlertFailure reports an alert evaluation error at most every ten
+// minutes per host; the views poll every few seconds.
+func logAlertFailure(hostID string, err error) {
+	alertFailures.Lock()
+	quiet := time.Since(alertFailures.last[hostID]) < 10*time.Minute
+	if !quiet {
+		alertFailures.last[hostID] = time.Now()
+	}
+	alertFailures.Unlock()
+	if !quiet {
+		log.Printf("monitoring: evaluate alerts for %s: %v", hostID, err)
+	}
 }

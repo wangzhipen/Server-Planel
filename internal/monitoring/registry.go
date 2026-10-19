@@ -23,6 +23,9 @@ type MetricRegistry struct {
 	maxSeries int
 	maxLabel  int
 	updatedAt time.Time
+	// hostNames is the panel name of each host, so every writer labels a
+	// host's series the same way.
+	hostNames map[string]string
 }
 
 type MetricSeries struct {
@@ -198,6 +201,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 	if err := validateSample(sample); err != nil {
 		return err
 	}
+	hostName = r.rememberHostName(hostID, hostName)
 	labels := map[string]string{"host_id": hostID}
 	if strings.TrimSpace(hostName) != "" {
 		labels["host_name"] = hostName
@@ -209,6 +213,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 	if strings.EqualFold(sample.ConnectionStatus, "offline") || strings.EqualFold(sample.ConnectionStatus, "error") || time.Since(sample.CapturedAt.UTC()) > staleSampleAfter {
 		online = 0
 	}
+	r.forgetOtherIdentities(hostID, labels)
 	if err := r.Set("server_panel_host_online", online, labels); err != nil {
 		return err
 	}
@@ -387,7 +392,8 @@ func (r *PrometheusHistoryRepository) Save(_ context.Context, hostID string, sam
 	if r == nil || r.Registry == nil {
 		return errors.New("Prometheus telemetry registry is unavailable")
 	}
-	return r.Registry.RecordSample(hostID, sample.Hostname, sample)
+	// The registry labels the host with its panel name, not the machine's.
+	return r.Registry.RecordSample(hostID, "", sample)
 }
 
 func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string, rangeValue HistoryRange, _ time.Time) ([]HistoryPoint, error) {
@@ -434,4 +440,35 @@ func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string
 
 func scalarMetric(value float64) Metric {
 	return Metric{Average: value, Minimum: value, Maximum: value}
+}
+
+// rememberHostName returns the panel's name for a host: the one given, which
+// is then remembered, or the last one remembered when none is given.
+func (r *MetricRegistry) rememberHostName(hostID, hostName string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hostNames == nil {
+		r.hostNames = map[string]string{}
+	}
+	if hostName = strings.TrimSpace(hostName); hostName != "" {
+		r.hostNames[hostID] = hostName
+		return hostName
+	}
+	return r.hostNames[hostID]
+}
+
+// forgetOtherIdentities drops a host's series carrying another host_name or
+// os (a renamed host, a writer that used the machine hostname), so a query
+// by host_id never sees two competing values.
+func (r *MetricRegistry) forgetOtherIdentities(hostID string, identity map[string]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, item := range r.series {
+		if item.Labels["host_id"] != hostID {
+			continue
+		}
+		if item.Labels["host_name"] != identity["host_name"] || item.Labels["os"] != identity["os"] {
+			delete(r.series, key)
+		}
+	}
 }
