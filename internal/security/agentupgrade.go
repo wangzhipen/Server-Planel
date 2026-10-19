@@ -218,33 +218,45 @@ const agentUpgradeWorker = `D=$1; J=$2; AGENT_ID=$3; TARGET=$4; SHA=$5; BSHA=$6
 R="$D/$J"; LOG="$R.log"
 log() { printf '%s %s\n' "$(date '+%H:%M:%S')" "$*" >> "$LOG"; }
 finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"; exit "$1"; }
-BIN=/usr/local/libexec/server-panel-v8/server-panel-agent
+BIN=""
 BROKER=/usr/local/sbin/server-panel-docker-broker
 DRILL=/etc/server-panel-agent-upgrade.drill
-[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "没有在标准路径找到 Agent（$BIN），请用主机页面的安装命令重新安装"
 command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd"
 command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum"
-UNITS=""; BROKER_UNITS=""; CONFIGS=""; OUR_UNIT=""; URL=""
+# Any Agent binary under /usr/local/libexec counts (the standard
+# server-panel-v8 directory, or a versioned one from a manual install); the
+# one to upgrade is the binary of the unit whose config holds this Agent's ID.
+ALL_UNITS=""; UNITS=""; BROKER_UNITS=""; CONFIGS=""; OUR_UNIT=""; URL=""
 for u in $(systemctl list-units --type=service --all --no-legend 'server-panel*' 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /\.service$/) {print $i; break}}'); do
   exec_line=$(systemctl show -p ExecStart "$u" 2>/dev/null)
   case "$exec_line" in
     *"path=$BROKER ;"*) systemctl is-active --quiet "$u" && BROKER_UNITS="$BROKER_UNITS $u"; continue;;
-    *"path=$BIN ;"*) ;;
-    *) continue;;
   esac
+  path=$(printf '%s' "$exec_line" | sed -n 's/.*path=\([^ ;]*\) ;.*/\1/p')
+  case "$path" in /usr/local/libexec/*/server-panel-agent) ;; *) continue;; esac
   systemctl is-active --quiet "$u" || continue
-  UNITS="$UNITS $u"
+  ALL_UNITS="$ALL_UNITS $u"
   cfg=$(printf '%s' "$exec_line" | sed -n 's/.*--config \([^ ;]*\).*/\1/p')
   [ -n "$cfg" ] && [ -f "$cfg" ] || continue
-  CONFIGS="$CONFIGS $cfg"
   id=$(sed -n 's/.*"agentId"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
   if [ "$id" = "$AGENT_ID" ]; then
     OUR_UNIT=$u
+    BIN=$path
     URL=$(sed -n 's/.*"panelUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
   fi
 done
-[ -n "$UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务"
+[ -n "$ALL_UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务"
 [ -n "$OUR_UNIT" ] || finish 13 "没有找到与面板记录一致的 Agent 配置，未做任何改动"
+[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "Agent 程序（$BIN）不是普通可执行文件，请用主机页面的安装命令重新安装"
+# Only the services running this same binary are restarted; an Agent of
+# another panel on the host keeps its own binary and keeps running.
+for u in $ALL_UNITS; do
+  exec_line=$(systemctl show -p ExecStart "$u" 2>/dev/null)
+  case "$exec_line" in *"path=$BIN ;"*) ;; *) continue;; esac
+  UNITS="$UNITS $u"
+  cfg=$(printf '%s' "$exec_line" | sed -n 's/.*--config \([^ ;]*\).*/\1/p')
+  [ -n "$cfg" ] && [ -f "$cfg" ] && CONFIGS="$CONFIGS $cfg"
+done
 case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效";; esac
 URL=${URL%/}
 log "运行该 Agent 的服务：$UNITS（连接本面板：$OUR_UNIT）"
