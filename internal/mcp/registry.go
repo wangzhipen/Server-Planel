@@ -1109,6 +1109,11 @@ func validMutatingToolName(name string) bool {
 
 func sensitiveName(value string) bool {
 	lower := strings.ToLower(strings.TrimSpace(value))
+	// References to a secret are not the secret: the AI must be able to pass
+	// a credentialId or tokenId back to the panel.
+	if strings.HasSuffix(lower, "id") || strings.HasSuffix(lower, "ids") || strings.HasSuffix(lower, "_id") {
+		return false
+	}
 	for _, part := range []string{"password", "token", "secret", "credential", "private", "api_key", "api-key", "apikey", "authorization", "environment", "env"} {
 		if strings.Contains(lower, part) {
 			return true

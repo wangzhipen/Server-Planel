@@ -122,7 +122,7 @@ func filterValue(value any, active map[filterVisit]bool) any {
 			// intentionally exposed to the browser so the user can approve the
 			// exact pending operation. They are never accepted from provider
 			// output; all other credential-shaped fields remain redacted.
-			if sensitiveName(key) && strings.ToLower(strings.TrimSpace(key)) != "confirmationtoken" {
+			if sensitiveName(key) && strings.ToLower(strings.TrimSpace(key)) != "confirmationtoken" && !environmentLabel(key, item) {
 				result[key] = redacted
 				continue
 			}
@@ -168,6 +168,18 @@ func sensitiveValue(value string) bool {
 	// A provider key ("sk-" and a long body), not words such as "disk-1",
 	// "task-…" or "risk-level" that merely contain the letters.
 	return providerKey.MatchString(lower)
+}
+
+// environmentLabel keeps a host's environment label ("production", "测试")
+// while container environments (maps, lists, KEY=value text) stay hidden.
+func environmentLabel(key string, value any) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "env", "environment":
+	default:
+		return false
+	}
+	text, ok := value.(string)
+	return ok && len(text) <= 64 && !strings.ContainsAny(text, "=\n")
 }
 
 var providerKey = regexp.MustCompile(`(^|[^a-z0-9])sk-[a-z0-9_-]{16,}`)

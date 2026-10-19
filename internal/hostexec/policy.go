@@ -48,6 +48,9 @@ func ReadOnly(command string) bool {
 			return false
 		}
 	}
+	if readOnlyPowerShell(command) {
+		return true
+	}
 	// Each simple command of a pipeline or sequence must be read-only on its
 	// own; splitCommand refuses substitution, subshells, background jobs and
 	// redirection to anything but /dev/null.

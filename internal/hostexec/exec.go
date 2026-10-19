@@ -8,10 +8,12 @@ package hostexec
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,7 +86,7 @@ func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command str
 	started := time.Now()
 	var result Result
 	if strings.EqualFold(host.ConnectionMode, "agent") {
-		result, err = e.runAgent(ctx, user, host.ID, command, timeout)
+		result, err = e.runAgent(ctx, user, host.ID, command, timeout, IsWindows(host.OS))
 	} else {
 		result, err = e.runDirect(ctx, user, host.ID, command, timeout)
 	}
@@ -153,12 +155,19 @@ func (e *Executor) runDirect(ctx context.Context, user hosts.User, hostID, comma
 	return result, nil
 }
 
-func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, windows bool) (Result, error) {
 	result := Result{Transport: "agent-shell", ExitCode: -1}
 	if e.Sessions == nil || e.Tunnel == nil {
 		return result, ErrUnavailable
 	}
-	session, err := e.Sessions.Open(ctx, user, hostID, agentsession.Shell)
+	purpose := agentsession.Shell
+	if windows {
+		// The interactive Windows terminal (PSReadLine over ConPTY) echoes and
+		// colours its input and never runs the POSIX framing below; the
+		// non-interactive PowerShell session runs one framed line instead.
+		purpose, result.Transport = agentsession.PowerShell, "agent-powershell"
+	}
+	session, err := e.Sessions.Open(ctx, user, hostID, purpose)
 	if err != nil {
 		return result, err
 	}
@@ -176,14 +185,20 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 	output.limit = maxOutputBytes
 	sendInput := func(text string) error {
 		payload, _ := json.Marshal(text)
-		return channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Purpose: string(agentsession.Shell), Payload: payload})
+		return channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Purpose: string(purpose), Payload: payload})
+	}
+	clean := func(raw string) string {
+		if windows {
+			raw = stripTerminalControl(raw)
+		}
+		return stripPrompt(raw, marker)
 	}
 	for {
 		frame, receiveErr := channel.Receive(runCtx)
 		if receiveErr != nil {
 			if runCtx.Err() != nil && ctx.Err() == nil {
 				result.TimedOut = true
-				result.Output, _, _ = parse(stripPrompt(output.String(), marker), marker)
+				result.Output, _, _ = parse(clean(output.String()), marker)
 				result.Truncated = output.truncated
 				return result, nil
 			}
@@ -200,7 +215,11 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 			// Prompts are cleared on their own line first: a multi-line
 			// command is parsed as a whole, so clearing PS2 on the same line
 			// would come too late to suppress continuation prompts.
-			if err := sendInput("PS1=; PS2=; stty -echo 2>/dev/null\nprintf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"); err != nil {
+			opening := "PS1=; PS2=; stty -echo 2>/dev/null\nprintf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"
+			if windows {
+				opening = wrapPowerShell(command, marker) + "\r\nexit\r\n"
+			}
+			if err := sendInput(opening); err != nil {
 				return result, err
 			}
 		case "data":
@@ -209,7 +228,7 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 				text = string(frame.Payload)
 			}
 			output.WriteString(text)
-			if value, code, ok := parse(stripPrompt(output.String(), marker), marker); ok {
+			if value, code, ok := parse(clean(output.String()), marker); ok {
 				result.Output, result.ExitCode, result.Truncated = value, code, output.truncated
 				return result, nil
 			}
@@ -219,11 +238,41 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 			}
 			return result, ErrUnavailable
 		case "closed", "exit":
-			value, code, _ := parse(stripPrompt(output.String(), marker), marker)
+			value, code, _ := parse(clean(output.String()), marker)
 			result.Output, result.ExitCode, result.Truncated = value, code, output.truncated
 			return result, nil
 		}
 	}
+}
+
+// IsWindows reports whether a host's recorded operating system is Windows.
+func IsWindows(os string) bool {
+	return strings.Contains(strings.ToLower(os), "windows")
+}
+
+// wrapPowerShell frames a PowerShell command as one input line: the script is
+// Base64-encoded (no quoting or multi-line continuation issues), prints the
+// begin marker, runs the command with errors merged into its output, and
+// prints the end marker with an exit status. Both markers are assembled with
+// -f at run time, so an echoed copy of the input line never matches them.
+func wrapPowerShell(command, marker string) string {
+	script := "$ProgressPreference='SilentlyContinue'\n" +
+		"[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n" +
+		"Write-Output (\"`n__{0}_{1}__\" -f 'AIB','" + marker + "')\n" +
+		"$global:LASTEXITCODE=0; $before=$Error.Count; $failed=$false\n" +
+		"try { & {\n" + command + "\n} 2>&1 | Out-String -Width 200 | Write-Output } catch { $_ | Out-String | Write-Output; $failed=$true }\n" +
+		"$code = if ($LASTEXITCODE) { $LASTEXITCODE } elseif ($failed -or $Error.Count -gt $before) { 1 } else { 0 }\n" +
+		"Write-Output (\"`n__{0}_{1}__{2}\" -f 'AIX','" + marker + "',$code)\n"
+	encoded := base64.StdEncoding.EncodeToString([]byte(script))
+	return "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "'))))"
+}
+
+var terminalControl = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[=>()][0-9A-Za-z]?`)
+
+// stripTerminalControl removes the cursor, colour and title sequences a
+// Windows console (ConPTY) adds around output.
+func stripTerminalControl(raw string) string {
+	return terminalControl.ReplaceAllString(raw, "")
 }
 
 // stripPrompt drops everything up to and including the begin marker line.

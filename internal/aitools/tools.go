@@ -519,6 +519,21 @@ func (d *Deps) hostHistory(ctx context.Context, call ai.LocalCall) (any, error) 
 	return map[string]any{"hostId": hostID, "range": rangeName, "points": len(points), "summary": summary, "timeline": timeline}, nil
 }
 
+// windowsDiagnoseScript is the same read-only check-up for a Windows host.
+// Each section is guarded so one unavailable source does not end the report.
+const windowsDiagnoseScript = `function Section($name, [scriptblock]$body) { Write-Output "== $name"; try { & $body | Out-String -Width 200 | Write-Output } catch { Write-Output ("unavailable: " + $_.Exception.Message) } }
+Section 'system / uptime' { $os = Get-CimInstance Win32_OperatingSystem; [pscustomobject]@{OS=$os.Caption; Version=$os.Version; Uptime=((Get-Date) - $os.LastBootUpTime).ToString('d\.hh\:mm'); MemoryUsedPct=[math]::Round((1 - $os.FreePhysicalMemory/$os.TotalVisibleMemorySize)*100,1); MemoryTotalGB=[math]::Round($os.TotalVisibleMemorySize/1MB,1)} | Format-List }
+Section 'cpu load %' { Get-CimInstance Win32_Processor | Select-Object Name,LoadPercentage,NumberOfLogicalProcessors | Format-Table -AutoSize }
+Section 'disk' { Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | Select-Object DeviceID,@{n='SizeGB';e={[math]::Round($_.Size/1GB,1)}},@{n='FreeGB';e={[math]::Round($_.FreeSpace/1GB,1)}},@{n='UsedPct';e={[math]::Round((1-$_.FreeSpace/$_.Size)*100,1)}} | Format-Table -AutoSize }
+Section 'top cpu' { Get-Process | Sort-Object CPU -Descending | Select-Object -First 10 Name,Id,@{n='CPUs';e={[math]::Round($_.CPU,0)}},@{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table -AutoSize }
+Section 'top memory' { Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 8 Name,Id,@{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB,0)}} | Format-Table -AutoSize }
+Section 'automatic services not running' { Get-CimInstance Win32_Service -Filter "StartMode='Auto' AND State<>'Running'" | Select-Object Name,State,ExitCode,DisplayName | Format-Table -AutoSize }
+Section 'listening ports' { Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object -First 40 LocalAddress,LocalPort,OwningProcess,@{n='Process';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name}} | Format-Table -AutoSize }
+Section 'errors in the last hour (System, Application)' { Get-WinEvent -FilterHashtable @{LogName='System','Application'; Level=1,2; StartTime=(Get-Date).AddHours(-1)} -MaxEvents 30 -ErrorAction SilentlyContinue | Select-Object TimeCreated,LogName,ProviderName,Id,@{n='Message';e={($_.Message -split "` + "`" + `n")[0]}} | Format-Table -AutoSize -Wrap }
+Section 'defender' { Get-MpComputerStatus | Select-Object AMServiceEnabled,RealTimeProtectionEnabled,AntivirusSignatureAge | Format-List }
+Section 'pending reboot' { Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired' }
+Section 'docker' { if (Get-Command docker -ErrorAction SilentlyContinue) { docker ps -a --format '{{.Names}} {{.Status}} {{.Image}}' } else { 'docker not installed' } }`
+
 const diagnoseScript = `export LANG=C LC_ALL=C
 echo "== uptime / load"; uptime
 echo "== memory (MB)"; free -m
@@ -539,7 +554,13 @@ func (d *Deps) diagnose(ctx context.Context, call ai.LocalCall) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	result, err := d.Exec.Run(ctx, d.user(call), hostID, diagnoseScript, 90*time.Second)
+	script := diagnoseScript
+	if d.Hosts != nil {
+		if host, hostErr := d.Hosts.AuthorizeHost(d.user(call), hostID); hostErr == nil && hostexec.IsWindows(host.OS) {
+			script = windowsDiagnoseScript
+		}
+	}
+	result, err := d.Exec.Run(ctx, d.user(call), hostID, script, 90*time.Second)
 	if err != nil {
 		return nil, err
 	}
