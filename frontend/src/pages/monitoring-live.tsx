@@ -427,8 +427,14 @@ export function LiveMonitor({ hostId, enabled }: { hostId: string; enabled: bool
                   }) : <p className="text-xs text-muted-foreground">{tx("未采集到挂载点", "No mounts")}</p>}
                 </div>
                 {diskIO.length ? (
-                  <div className="divide-y border-t pt-1">
-                    {diskIO.map((item) => <Row key={String(item.device)} label={String(item.device)} value={`${formatRate(item.readRateBytes)} ↓ · ${formatRate(item.writeRateBytes)} ↑`} />)}
+                  <div className="space-y-1.5 border-t pt-3">
+                    {/* Same type as the mount rows above: device in mono, figures in tabular digits. */}
+                    {diskIO.map((item) => (
+                      <div key={String(item.device)} className="flex items-baseline justify-between gap-2 text-xs">
+                        <span className="min-w-0 truncate font-mono font-medium">{String(item.device)}</span>
+                        <span className="shrink-0 tabular-nums"><span className="text-muted-foreground">{tx("读", "R")}</span> {formatRate(item.readRateBytes)}<span className="mx-1.5 text-muted-foreground">·</span><span className="text-muted-foreground">{tx("写", "W")}</span> {formatRate(item.writeRateBytes)}</span>
+                      </div>
+                    ))}
                   </div>
                 ) : null}
               </CardContent>

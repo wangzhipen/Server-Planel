@@ -99,6 +99,7 @@ function HostResourceTree({
   hosts,
   activeHostId,
   activeHostStatus,
+  hostStatuses,
   activePath,
   query,
   loading,
@@ -111,6 +112,8 @@ function HostResourceTree({
   hosts: V8Host[];
   activeHostId: string;
   activeHostStatus: string;
+  /** Every host's status from the fleet overview, by host ID. */
+  hostStatuses: Record<string, string>;
   activePath: string;
   query: string;
   loading: boolean;
@@ -157,9 +160,9 @@ function HostResourceTree({
             <div className={`group flex min-w-0 items-center rounded-lg transition-colors ${selected ? "bg-accent/80 shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.18)]" : "hover:bg-muted/80"}`}>
               <button type="button" aria-label={`${isExpanded ? localize("折叠", "Collapse") : localize("展开", "Expand")} ${host.name || host.address}`} aria-expanded={isExpanded} className="grid h-9 w-7 shrink-0 place-items-center text-muted-foreground" onClick={() => setExpanded((current) => { const next = new Set(current); next.has(host.id) ? next.delete(host.id) : next.add(host.id); return next; })}><ChevronDown className={`h-3.5 w-3.5 transition-transform ${isExpanded ? "" : "-rotate-90"}`} /></button>
               <button type="button" onClick={() => host.enabled ? openHost(host.id, "overview") : onOpen("/hosts")} title={`${host.name || host.address} · ${host.address}`} className="flex h-9 min-w-0 flex-1 items-center gap-2 text-left">
-                <span className="status-dot" data-status={(() => { const value = hostStatus(host, host.id === activeHostId ? { connection: { status: activeHostStatus } } : undefined); return value === "online" ? "online" : value === "offline" ? "offline" : "unknown"; })()} />
+                <span className="status-dot" data-status={(() => { const value = hostStatus(host, { connection: { status: host.id === activeHostId ? activeHostStatus : hostStatuses[host.id] } }); return value === "online" ? "online" : value === "offline" ? "offline" : "unknown"; })()} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{host.name || host.address}</span>
-                <span className="max-w-20 truncate pr-2 text-[11px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : host.enabled ? localize("未检测", "Not checked") : statusLabel("disabled", t)}</span>
+                <span className="max-w-20 truncate pr-2 text-[11px] text-muted-foreground">{host.id === activeHostId ? connectionLabel(activeHostStatus, t) : !host.enabled ? statusLabel("disabled", t) : hostStatuses[host.id] ? connectionLabel(hostStatus(host, { connection: { status: hostStatuses[host.id] } }), t) : localize("未检测", "Not checked")}</span>
               </button>
             </div>
             {isExpanded && <div className="mb-1 ml-[1.1rem] mt-0.5 border-l border-border/80 pl-2">
@@ -252,6 +255,18 @@ export function WorkbenchLayout({
   const activeHostStatus = activeHost?.enabled === false ? "disabled" : activeWorkspace.error
     ? "unavailable"
     : activeHost ? hostStatus(activeHost, activeWorkspace.data) : "unknown";
+  // Every host's status for the tree, refreshed every 30 seconds; the
+  // active host keeps its own, more detailed workspace status.
+  const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
+  useEffect(() => {
+    const timer = window.setInterval(() => fleet.reload(), 30_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const hostStatuses = useMemo(() => {
+    const items = ((fleet.data as { overview?: { hosts?: { items?: Array<{ hostId?: string; status?: string }> } } } | undefined)?.overview?.hosts?.items) || [];
+    return Object.fromEntries(items.filter((item) => item.hostId && item.status).map((item) => [item.hostId as string, item.status === "stale" ? "offline" : String(item.status)]));
+  }, [fleet.data]);
   const activeTab = tabs.find((tab) => tab.path === activePath);
   // The tree keeps the last selected host, but only host-scoped pages are about
   // that host; global pages show their own title and description.
@@ -315,13 +330,13 @@ export function WorkbenchLayout({
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
       <Sidebar compact={navCollapsed || viewportWidth < 768 || (showTree && !treeCollapsed && viewportWidth < 1680)} onToggleCompact={() => setNavCollapsed((value) => !value)} activeRoute={activeGlobalRoute} onNavigate={onNavigate} />
       <aside className={`workbench-tree relative z-20 shrink-0 border-r border-border/70 bg-card/50 transition-[width] duration-150 ${treeCollapsed || !showTree ? "w-0 overflow-hidden border-r-0" : ""}`} style={treeCollapsed || !showTree ? undefined : { width: treeWidth }}>
-        <HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
+        <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
         {!treeCollapsed && <div role="separator" aria-orientation="vertical" aria-label={localize("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="absolute right-[-3px] top-0 z-30 h-full w-1.5 cursor-col-resize touch-none hover:bg-primary/30" onPointerDown={treeResizeStart} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />}
       </aside>
       {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
-        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
+        {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">
             <RuntimeContractBanner />
