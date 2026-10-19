@@ -28,8 +28,10 @@ const (
 	maxChatMessages = 40
 	maxMessageChars = 8000
 	// maxToolRounds bounds one agentic turn: the model may chain several
-	// read-only probes (metrics -> diagnose -> logs) before answering.
-	maxToolRounds   = 8
+	// read-only probes (metrics -> diagnose -> logs) before answering. A
+	// fleet-wide check-up easily needs more than eight; when the budget runs
+	// out the browser continues the turn by itself (see rounds_exhausted).
+	maxToolRounds   = 16
 	maxProviderBody = 8 << 20
 	// Some reverse proxies and browser fetch implementations buffer very small
 	// chunked responses even when the handler flushes. Keep each SSE frame
@@ -843,9 +845,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		return streamErr
 	}
 	if strings.TrimSpace(final) == "" && strings.TrimSpace(streamed.String()) != "" {
-		// The round budget ran out mid-investigation; keep what was said.
-		emit("\n\n（已达到单轮工具调用上限，可以回复「继续」让我接着分析。）")
+		// The round budget ran out mid-investigation; keep what was said and
+		// tell the browser, which continues the work in a new turn.
+		emit("\n\n（本轮工具调用已达上限，自动继续分析…）")
 		final = streamed.String()
+		if err := s.emitStatus(ctx, output, started, "rounds_exhausted"); err != nil {
+			return err
+		}
 	}
 	if strings.TrimSpace(final) == "" {
 		// Keep the same compatibility fallback for gateways that respond with

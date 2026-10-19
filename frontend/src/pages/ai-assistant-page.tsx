@@ -206,6 +206,8 @@ function statusLabel(status: string, tx: Tx) {
 // Follow-up turns sent after the user confirms an action start with this
 // marker so the transcript can show them as a compact note.
 const autoNotePrefix = "[操作结果] ";
+/** Automatic continuations after a turn used up its tool budget. */
+const maxAutoContinues = 3;
 
 /** Rebuilds the visible transcript from persisted conversation rows. A
  * regenerated answer replaces its turn on the server, so a question asked
@@ -277,7 +279,19 @@ function resolveFromNote(items: ChatItem[], note: string) {
 /** The model-facing history: only finished user/assistant turns, bounded. */
 export function historyForModel(items: ChatItem[], limit = 30) {
   const turns: Array<{ role: string; content: string }> = [];
+  // What the tools found in earlier turns travels with the answer, so a
+  // follow-up ("继续") builds on that evidence instead of collecting it again.
+  const evidence = items.filter((item) => item.role === "tool" && item.tool && item.tool.status === "success" && item.tool.result !== undefined);
+  const recent = new Set(evidence.slice(-10));
   for (const item of items) {
+    if (item.role === "tool" && recent.has(item) && item.tool) {
+      const host = item.tool.host ? `@${item.tool.host}` : "";
+      const note = `[已获取 ${item.tool.toolName}${host}] ${resultText(item.tool.result).replace(/\s+/g, " ").slice(0, 500)}`;
+      const previous = turns[turns.length - 1];
+      if (previous?.role === "assistant") previous.content = `${previous.content}\n${note}`;
+      else turns.push({ role: "assistant", content: note });
+      continue;
+    }
     if ((item.role !== "user" && item.role !== "assistant" && item.role !== "note") || item.pending || item.failed || !item.content.trim()) continue;
     const role = item.role === "assistant" ? "assistant" : "user";
     const previous = turns[turns.length - 1];
@@ -393,7 +407,9 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { t
   const hostLabel = hostName(String(data.hostId || tool.host || ""));
   const destructive = String(data.risk || "").toUpperCase() === "L3";
   return (
-    <div className={cn("rounded-xl border text-xs", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
+    // Cards sit at the left like the answer text: as wide as their title
+    // while folded, at most a readable column when opened or awaiting approval.
+    <div className={cn("rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-full", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
@@ -835,6 +851,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [memoryDraft, setMemoryDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  // How many times the current request has been continued automatically
+  // after a turn used up its tool budget; reset by anything the user sends.
+  const autoContinuedRef = useRef(0);
+  const sendRef = useRef<(text: string, options?: { note?: string; regenerate?: boolean; auto?: boolean }) => Promise<void>>(async () => undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const stickRef = useRef(true);
@@ -1085,7 +1105,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
-  async function send(text: string, options: { note?: string; regenerate?: boolean } = {}) {
+  async function send(text: string, options: { note?: string; regenerate?: boolean; auto?: boolean } = {}) {
+    if (!options.auto) autoContinuedRef.current = 0;
+    let exhausted = false;
     const content = text.trim() || (images.length && !options.note && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
     if (!content || sending) return;
     const attached = options.note || options.regenerate ? [] : images;
@@ -1187,6 +1209,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
           return;
         }
+        if (type === "status" && event.status === "rounds_exhausted") {
+          exhausted = true;
+          return;
+        }
         if (type === "status" && typeof event.status === "string") {
           const value = event.status.toLowerCase();
           if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
@@ -1196,6 +1222,13 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       if (!done) throw new Error(tx("回答被中断，请重试", "The answer was interrupted; please retry"));
       const finishedAt = Date.now();
       setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
+      if (exhausted && autoContinuedRef.current < maxAutoContinues) {
+        autoContinuedRef.current += 1;
+        const round = autoContinuedRef.current;
+        // The latest send (it knows the conversation just created) runs once
+        // this one has released the composer.
+        window.setTimeout(() => void sendRef.current(tx("继续。基于已经获取的证据推进，不要重复已完成的排查；需要修改时提出操作，全部处理完后给出总结。", "Continue from the evidence already collected without repeating finished checks; propose changes where needed and summarise when everything is handled."), { note: tx("自动继续（第 {n} 次）", "Continued automatically ({n})", { n: round }), auto: true }), 300);
+      }
     } catch (error) {
       const aborted = controller.signal.aborted;
       const finishedAt = Date.now();
@@ -1208,6 +1241,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       memories.reload();
     }
   }
+
+  sendRef.current = send;
 
   function regenerate() {
     const lastUser = [...itemsRef.current].reverse().find((item) => item.role === "user");
@@ -1430,7 +1465,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const previous = items[index - 1];
         const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
         const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
-        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={undoChanges} busy={actionBusy || sending} /></div>;
+        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={undoChanges} busy={actionBusy || sending} /></div>;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="flex justify-end">

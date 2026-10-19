@@ -172,8 +172,17 @@ func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, 
 	if !done || (!finished && (len(parts) > 0 || content.Len() == 0)) {
 		return nil, errors.New("AI provider tool stream ended before completion")
 	}
-	if len(parts) > 0 && finishReason != "tool_calls" {
-		return nil, errors.New("AI provider tool stream did not finish with tool calls")
+	// Some OpenAI-compatible gateways end a tool-call turn with "stop" (or the
+	// legacy "function_call"); the calls are still accepted when every one is
+	// complete (checked below). A cut-off or filtered turn never runs a tool.
+	if len(parts) > 0 {
+		switch finishReason {
+		case "tool_calls", "stop", "function_call":
+		case "length":
+			return nil, errors.New("AI provider cut the tool call off at its output limit")
+		default:
+			return nil, errors.New("AI provider tool stream did not finish with tool calls")
+		}
 	}
 	indices := make([]int, 0, len(parts))
 	for index := range parts {

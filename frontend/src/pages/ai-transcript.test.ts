@@ -41,6 +41,19 @@ describe("historyForModel", () => {
     expect(history).toEqual([{ role: "user", content: "q" }, { role: "assistant", content: "part one\n\npart two" }]);
   });
 
+  it("carries what earlier tools found so a follow-up does not collect it again", () => {
+    const history = historyForModel([
+      { key: "1", role: "user", content: "检查服务器" },
+      { key: "2", role: "assistant", content: "先看磁盘。" },
+      { key: "3", role: "tool", content: "", tool: { toolName: "host_diagnose", status: "success", host: "web01", result: { report: "== disk\n/dev/vda1 91%" } } },
+      { key: "4", role: "tool", content: "", tool: { toolName: "host_exec", status: "confirmation_required", result: { summary: "rm" } } },
+      { key: "5", role: "user", content: "继续" },
+    ]);
+    expect(history[1].content).toContain("[已获取 host_diagnose@web01] == disk /dev/vda1 91%");
+    expect(history[1].content).not.toContain("rm");
+    expect(history[2]).toEqual({ role: "user", content: "继续" });
+  });
+
   it("settles a confirmed card from its follow-up note and expires stale ones", () => {
     const pending = (summary: string, expiresAt: string) => JSON.stringify({ toolName: "host_exec", status: "confirmation_required", offset: 0, result: { summary, expiresAt, confirmationToken: "t" } });
     const future = new Date(Date.now() + 60_000).toISOString();

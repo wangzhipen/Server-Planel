@@ -187,6 +187,30 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 		payload, _ := json.Marshal(text)
 		return channel.Send(protocol.TunnelFrame{Type: "input", SessionID: session.ID, Purpose: string(purpose), Payload: payload})
 	}
+	typer := &windowsTyper{command: command, marker: marker}
+	advanceWindows := func(raw string, force bool) error {
+		text, prelude := typer.next(raw, force)
+		if text == "" {
+			return nil
+		}
+		if prelude {
+			// If the prompt after the prelude is not recognised, type the
+			// command anyway after a short wait.
+			go func() {
+				select {
+				case <-time.After(windowsStepFallback):
+					if late, _ := typer.next(output.String(), true); late != "" {
+						if err := sendInput(late); err != nil {
+							cancel()
+						}
+					}
+				case <-runCtx.Done():
+				}
+			}()
+		}
+		return sendInput(text)
+	}
+	sendWindows := func() error { return advanceWindows(output.String(), true) }
 	clean := func(raw string) string {
 		if windows {
 			raw = stripTerminalControl(raw)
@@ -210,16 +234,27 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 				continue
 			}
 			opened = true
+			if windows {
+				// Typing before PowerShell has drawn its first prompt loses
+				// input; the Agent marks that prompt. Older Agents do not, so
+				// the command goes anyway after a few seconds.
+				go func() {
+					select {
+					case <-time.After(windowsReadyFallback):
+						if err := sendWindows(); err != nil {
+							cancel()
+						}
+					case <-runCtx.Done():
+					}
+				}()
+				continue
+			}
 			// Disable echo first so the command line does not pollute the output;
 			// the begin marker separates any prompt noise from real output.
 			// Prompts are cleared on their own line first: a multi-line
 			// command is parsed as a whole, so clearing PS2 on the same line
 			// would come too late to suppress continuation prompts.
-			opening := "PS1=; PS2=; stty -echo 2>/dev/null\nprintf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"
-			if windows {
-				opening = wrapPowerShell(command, marker) + "\r\nexit\r\n"
-			}
-			if err := sendInput(opening); err != nil {
+			if err := sendInput("PS1=; PS2=; stty -echo 2>/dev/null\nprintf '\\n__%s_%s__\\n' AIB " + marker + "; " + wrap(command, marker) + "; exit\n"); err != nil {
 				return result, err
 			}
 		case "data":
@@ -228,6 +263,11 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 				text = string(frame.Payload)
 			}
 			output.WriteString(text)
+			if windows {
+				if err := advanceWindows(output.String(), false); err != nil {
+					return result, err
+				}
+			}
 			if value, code, ok := parse(clean(output.String()), marker); ok {
 				result.Output, result.ExitCode, result.Truncated = value, code, output.truncated
 				return result, nil
@@ -265,6 +305,81 @@ func wrapPowerShell(command, marker string) string {
 		"Write-Output (\"`n__{0}_{1}__{2}\" -f 'AIX','" + marker + "',$code)\n"
 	encoded := base64.StdEncoding.EncodeToString([]byte(script))
 	return "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + encoded + "'))))"
+}
+
+const (
+	// windowsReadyMarker is printed by the Windows Agent with PowerShell's
+	// first prompt (see agentclient startTerminal).
+	windowsReadyMarker   = "__SERVER_PANEL_TERMINAL_READY_51D6C2A8__"
+	windowsReadyFallback = 4 * time.Second
+	windowsStepFallback  = 2 * time.Second
+	windowsChunk         = 200
+)
+
+// windowsTyper decides what to type into the Agent's PowerShell console:
+// the prelude once the first prompt is drawn, the command once the prelude
+// has run (the next prompt). force skips the wait for a prompt.
+type windowsTyper struct {
+	mu              sync.Mutex
+	command, marker string
+	step, baseline  int
+}
+
+func (w *windowsTyper) next(raw string, force bool) (text string, prelude bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case w.step == 0 && (force || windowsReady(raw)):
+		w.step, w.baseline = 1, windowsPrompts(raw)
+		return powerShellPrelude, true
+	case w.step == 1 && (force || windowsPrompts(raw) > w.baseline):
+		w.step = 2
+		return powerShellInput(w.command, w.marker), false
+	}
+	return "", false
+}
+
+var powerShellPrompt = regexp.MustCompile(`PS [A-Za-z]:\\[^\r\n>]*>`)
+
+// windowsReady reports that PowerShell has drawn its first prompt. The
+// Agent's marker can be painted over before the pseudo-console sends the
+// screen, so the prompt itself counts too.
+func windowsReady(raw string) bool {
+	return strings.Contains(raw, windowsReadyMarker) || powerShellPrompt.MatchString(stripTerminalControl(strings.ReplaceAll(raw, "\r\n", "")))
+}
+
+// powerShellInput types a framed command into the Agent's interactive
+// PowerShell console. PSReadLine is unloaded first (it redraws the whole line
+// for every chunk it receives, which made a 5 KB line take minutes), and the
+// encoded script arrives in short lines appended to a variable, so no line
+// approaches the console's input limits.
+// The prelude goes alone: PSReadLine treats input that arrives together as a
+// paste and only inserts line breaks, so the rest is typed once the next
+// prompt shows the prelude has run.
+const powerShellPrelude = "Remove-Module PSReadLine -ErrorAction SilentlyContinue\r"
+
+// windowsPrompts counts the PowerShell prompts drawn so far.
+func windowsPrompts(raw string) int {
+	return len(powerShellPrompt.FindAllStringIndex(stripTerminalControl(strings.ReplaceAll(raw, "\r\n", "")), -1))
+}
+
+func powerShellInput(command, marker string) string {
+	full := wrapPowerShell(command, marker)
+	start := strings.Index(full, "('") + 2
+	end := strings.LastIndex(full, "')")
+	encoded := full[start:end]
+	var b strings.Builder
+	for i := 0; i < len(encoded); i += windowsChunk {
+		chunk := encoded[i:min(len(encoded), i+windowsChunk)]
+		if i == 0 {
+			b.WriteString("$__sp='" + chunk + "'\r")
+		} else {
+			b.WriteString("$__sp+='" + chunk + "'\r")
+		}
+	}
+	b.WriteString("& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($__sp))))\r")
+	b.WriteString("exit\r")
+	return b.String()
 }
 
 var terminalControl = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[=>()][0-9A-Za-z]?`)
