@@ -30,7 +30,7 @@ export function auditCategory(action: string): AuditCategory {
   if (/^(backup|restore)\./.test(code)) return "backup";
   if (/^(ai|mcp|provider)\./.test(code)) return "ai";
   if (/^(settings|panel|audit|notification|license|plugin)\./.test(code)) return "system";
-  if (/^(host|host_operation|agent|service|process|cron|probe)\./.test(code)) return "host";
+  if (/^(host|host_operation|agent|service|process|cron|probe|portmap)\./.test(code)) return "host";
   return "other";
 }
 
@@ -106,6 +106,10 @@ const phrases: Record<string, Pair> = {
   "mcp.token.create": ["创建 MCP 令牌 {t}", "Created MCP token {t}"],
   "mcp.token.delete": ["删除 MCP 令牌 {t}", "Deleted MCP token {t}"],
   "settings.ai.update": ["修改 AI 助手设置", "Updated assistant settings"],
+  "portmap.create": ["新建端口映射", "Created a port mapping"],
+  "portmap.update": ["修改端口映射", "Changed a port mapping"],
+  "portmap.delete": ["删除端口映射", "Deleted a port mapping"],
+  "portmap.test": ["检测端口映射", "Checked a port mapping"],
   "ws.v8.connect": ["建立实时连接", "Opened a live connection"],
   "api.v8.request": ["接口请求 {t}", "API request {t}"],
 };

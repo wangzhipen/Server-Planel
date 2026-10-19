@@ -10,7 +10,7 @@ import (
 // belongs to the first category whose prefix it starts with.
 var Categories = map[string][]string{
 	"account":  {"auth.", "user.", "session.", "mfa.", "account."},
-	"host":     {"host.", "host_operation.", "agent.", "service.", "process.", "cron.", "probe."},
+	"host":     {"host.", "host_operation.", "agent.", "service.", "process.", "cron.", "probe.", "portmap."},
 	"terminal": {"terminal.", "remote_desktop.", "desktop."},
 	"files":    {"file.", "transfer."},
 	"website":  {"website.", "host_operation.website."},
