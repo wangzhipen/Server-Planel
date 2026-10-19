@@ -24,6 +24,7 @@ func (s *Service) EvaluatePrometheus(ctx context.Context, user hosts.User, hostI
 	if err != nil {
 		return err
 	}
+	var firstErr error
 	for _, rule := range rules {
 		if !rule.Enabled {
 			continue
@@ -34,13 +35,18 @@ func (s *Service) EvaluatePrometheus(ctx context.Context, user hosts.User, hostI
 		}
 		point, queryErr := client.Query(ctx, metric, host.ID)
 		if queryErr != nil {
-			return fmt.Errorf("query Prometheus metric %s: %w", rule.Metric, queryErr)
+			// One metric without data (an older Agent, no disks reported)
+			// must not stop the host's other rules from being evaluated.
+			if firstErr == nil {
+				firstErr = fmt.Errorf("query Prometheus metric %s: %w", rule.Metric, queryErr)
+			}
+			continue
 		}
 		if err := s.evaluateRule(ctx, rule, host, "", point.Value); err != nil {
 			return err
 		}
 	}
-	return nil
+	return firstErr
 }
 
 func prometheusMetric(metric string) (monitoring.MetricName, bool) {
