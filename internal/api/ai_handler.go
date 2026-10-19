@@ -42,6 +42,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.GET(generated.GinPath("ai.conversation.detail"), handler.Conversation)
 	group.PATCH(generated.GinPath("ai.conversation.update"), handler.UpdateConversation)
 	group.DELETE(generated.GinPath("ai.conversation.delete"), handler.DeleteConversation)
+	group.GET(generated.GinPath("ai.conversation.compression"), handler.Compression)
+	group.POST(generated.GinPath("ai.conversation.compress"), handler.Compression)
 	group.GET(generated.GinPath("ai.memory.list"), handler.Memory)
 	group.DELETE(generated.GinPath("ai.memory.delete"), handler.DeleteMemory)
 	group.POST(generated.GinPath("ai.chat"), handler.Chat)
@@ -290,6 +292,25 @@ func (h *AIHandler) DeleteConversation(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Compression reports (GET) or runs (POST) context compression for one of
+// the caller's conversations.
+func (h *AIHandler) Compression(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	stats, err := h.service.ConversationCompression(c.Request.Context(), actor, c.Param("conversationId"), c.Request.Method == http.MethodPost)
+	if errors.Is(err, core.ErrNothingToCompress) || errors.Is(err, core.ErrEmptyAnswer) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "compression": stats})
 }
 
 func (h *AIHandler) Memory(c *gin.Context) {

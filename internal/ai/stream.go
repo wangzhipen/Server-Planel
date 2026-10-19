@@ -295,7 +295,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if useMemory {
 		builder.Memory = s.memory
 	}
-	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: input.Messages, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
+	history, dropped, saved := s.compressHistory(ctx, userID, input)
+	if dropped > 0 {
+		if err := writeEvent(output, streamEvent{Type: "status", Status: "context_compressed", RequestID: requestID(ctx), Result: map[string]any{"droppedMessages": dropped, "savedTokens": saved}}); err != nil {
+			return err
+		}
+	}
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
 		return buildErr
 	}
@@ -641,10 +647,12 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		streamErr = writeEvent(output, streamEvent{Type: "delta", Content: text})
 	}
 	thinkingStarted := false
+	roundReasoned := false
 	think := func(text string) {
 		if text == "" || streamErr != nil {
 			return
 		}
+		roundReasoned = true
 		if !thinkingStarted {
 			thinkingStarted = true
 			_ = s.emitStatus(ctx, output, started, "reasoning")
@@ -658,7 +666,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// Each kind of bad turn is asked again a bounded number of times; nothing
 	// from a bad turn has run, so a retry is always safe.
 	cutOffRetries, emptyRetries, streamRetries := 2, 1, 1
-	toolsRan := false
+	toolsRan, paceHinted := false, false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
@@ -672,6 +680,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// answer; after a cut-off the retry gets more again.
 		scaleOutputLimit(payload, 2*cutOffBoost)
 		s.addUsageOption(payload, providerID)
+		// Fast mode never thinks; standard thinks while planning the first
+		// round and then runs its tools without long reasoning in between.
+		thinkOffVariant := -1
+		if input.Mode == ModeFast || (input.Mode == ModeStandard && toolsRan) {
+			thinkOffVariant = s.applyThinkOff(payload, providerID, model)
+		}
+		roundReasoned = false
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
 			return marshalErr
@@ -691,6 +706,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if requestErr != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
 			return redact(classifyProviderTransportFailure(requestErr))
+		}
+		if thinkOffVariant >= 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
+			// The newest addition is the likeliest cause: drop the thinking
+			// switch first and ask again without it.
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+			response.Body.Close()
+			s.removeThinkOff(payload, providerID, model, thinkOffVariant)
+			round--
+			continue
 		}
 		if retryWithoutUsage(response, payload, 0) {
 			s.rejectUsageOption(providerID)
@@ -716,16 +740,24 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
-		decoded, decodeErr := decodeProviderToolsStream(bodyReader, response.Header.Get("Content-Type"), func(text string) {
+		decoded, decodeErr := decodeProviderToolsStreamWatch(bodyReader, response.Header.Get("Content-Type"), func(text string) {
 			emit(filter.Write(text))
 			think(filter.TakeHidden())
-		}, think)
+		}, think, func() {
+			// The text before a tool call is complete: show all of it, and
+			// say what the seconds of argument streaming that follow are.
+			emit(filter.Flush())
+			if streamErr == nil {
+				_ = s.emitStatus(ctx, output, started, "tool_preparing")
+			}
+		})
 		emit(filter.Flush())
 		think(filter.TakeHidden())
 		response.Body.Close()
 		if streamErr != nil {
 			return streamErr
 		}
+		s.observeThinking(providerID, model, thinkOffVariant, roundReasoned)
 		if errors.Is(decodeErr, ErrToolCallCutOff) {
 			s.emitProviderTrace(ctx, started, "provider_cut_off")
 			if cutOffRetries == 0 {
@@ -871,6 +903,18 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent, utf16Len(streamed.String()))
 			encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
+		}
+		if !paceHinted && !awaitingConfirmation {
+			// Planning is done; the rounds that follow mostly read a result and
+			// pick the next tool, which needs a few sentences of thought, not
+			// half a minute.
+			// It goes into the system message: a user turn between tool
+			// results and the next answer is refused by strict gateways.
+			paceHinted = true
+			if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
+				system, _ := providerMessages[0]["content"].(string)
+				providerMessages[0]["content"] = system + "\n\n执行节奏：拿到工具结果后，每一步只做简短思考（几句话），直接调用下一个工具或给出结论。"
+			}
 		}
 		if awaitingConfirmation {
 			if streamed.Len() > 0 {
@@ -1108,9 +1152,9 @@ func (s *Service) persistAssistant(ctx context.Context, userID string, input Cha
 	// Summaries are an optimization layer. A summary failure is traced as
 	// degraded but never changes an already successful provider response.
 	if s.summary != nil {
-		if messages, listErr := listMessages(persistCtx, s.db, userID, input.ConversationID, 200, 0); listErr == nil {
+		if messages, listErr := chatMessages(persistCtx, s.db, userID, input.ConversationID); listErr == nil {
 			existing, _, _ := s.summary.Get(persistCtx, userID, input.ConversationID)
-			if existing.Version < llmSummaryMinMessages {
+			if !isModelSummary(existing) {
 				// Until the model has written a summary, keep the bounded one.
 				if summary := BuildBoundedSummary(messages, input.HostID); summary != "" {
 					if _, summaryErr := s.summary.Upsert(persistCtx, ConversationSummary{UserID: userID, ConversationID: input.ConversationID, Summary: summary, Version: 1}); summaryErr != nil && s.cfg.Trace != nil {
@@ -1471,14 +1515,30 @@ func (f *reasoningFilter) Write(value string) string {
 			f.blocked = tag
 			continue
 		}
-		keep := maxReasoningTagLength - 1
-		if len(f.pending) > keep {
-			boundary := streamRuneBoundary(f.pending, len(f.pending)-keep)
-			visible.WriteString(f.pending[:boundary])
-			f.pending = f.pending[boundary:]
-		}
+		// Hold back only a tail that could still become a tag ("<thi").
+		// Holding a fixed few bytes kept the last characters of every
+		// sentence off screen until the round ended, which looked like the
+		// answer hanging on its final word while a tool call streamed.
+		cut := len(f.pending) - partialTagSuffix(lower)
+		visible.WriteString(f.pending[:cut])
+		f.pending = f.pending[cut:]
 		return visible.String()
 	}
+}
+
+// partialTagSuffix is the length of the longest tail of value that is the
+// start of an opening reasoning tag.
+func partialTagSuffix(value string) int {
+	for start := max(0, len(value)-maxReasoningTagLength+1); start < len(value); start++ {
+		if value[start] != '<' {
+			continue
+		}
+		tail := value[start:]
+		if strings.HasPrefix("<think>", tail) || strings.HasPrefix("<analysis>", tail) {
+			return len(tail)
+		}
+	}
+	return 0
 }
 
 func streamRuneBoundary(value string, offset int) int {

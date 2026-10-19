@@ -1682,6 +1682,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			if len(parts) == 1 && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) {
 				return "authenticated", true
 			}
+			if len(parts) == 2 && parts[0] != "" && parts[1] == "compression" && (method == http.MethodGet || method == http.MethodPost) {
+				return "authenticated", true
+			}
 		}
 		if strings.HasPrefix(path, "/api/v8/ai/actions/") {
 			parts := strings.Split(strings.TrimPrefix(path, "/api/v8/ai/actions/"), "/")

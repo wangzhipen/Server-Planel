@@ -56,6 +56,16 @@ routes:
     path: /api/v8/ai/conversations/{conversationId}
     response: V8AIResult
     permission: authenticated
+  - name: ai.conversation.compression
+    method: GET
+    path: /api/v8/ai/conversations/{conversationId}/compression
+    response: V8AICompression
+    permission: authenticated
+  - name: ai.conversation.compress
+    method: POST
+    path: /api/v8/ai/conversations/{conversationId}/compression
+    response: V8AICompression
+    permission: authenticated
   - name: ai.memory.list
     method: GET
     path: /api/v8/ai/memory
@@ -310,6 +320,10 @@ schema:
       success: boolean
       conversation: object
       messages: object[]
+  V8AICompression:
+    fields:
+      success: boolean
+      compression: object
   V8AIMemoryList:
     fields:
       success: boolean

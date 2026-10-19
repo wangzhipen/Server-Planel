@@ -83,6 +83,12 @@ func decodeProviderTools(reader io.Reader, contentType string, onContent ...func
 // answer text and for the model's reasoning (reasoning_content / reasoning).
 // Either callback may be nil.
 func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, onReasoning func(string)) (map[string]any, error) {
+	return decodeProviderToolsStreamWatch(reader, contentType, onContent, onReasoning, nil)
+}
+
+// decodeProviderToolsStreamWatch also calls onToolCall once, when the first
+// tool call starts streaming: its arguments can take seconds, with no text.
+func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onContent, onReasoning func(string), onToolCall func()) (map[string]any, error) {
 	if !strings.Contains(strings.ToLower(contentType), "text/event-stream") {
 		data, err := io.ReadAll(io.LimitReader(reader, maxProviderBody+1))
 		if err != nil {
@@ -142,6 +148,9 @@ func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, 
 				onContent(text)
 			}
 			calls, _ := delta["tool_calls"].([]any)
+			if len(calls) > 0 && len(parts) == 0 && onToolCall != nil {
+				onToolCall()
+			}
 			for _, rawCall := range calls {
 				call, _ := rawCall.(map[string]any)
 				index, ok := call["index"].(float64)

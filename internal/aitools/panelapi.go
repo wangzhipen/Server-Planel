@@ -212,14 +212,37 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 		}
 		return map[string]any{"modules": modules, "next": "用 module 或 query 参数查看具体操作"}, nil
 	}
-	matches := []map[string]any{}
+	// Models name modules loosely ("database" for "databases", "host" for
+	// "hosts") and search in several words or in Chinese; every word that
+	// matches an operation's name, path or fields counts, and the best
+	// matches come first.
+	words := catalogWords(query)
+	type scored struct {
+		entry map[string]any
+		score int
+	}
+	matches := []scored{}
 	for name, operations := range catalog.modules {
-		if module != "" && name != module {
+		if module != "" && !moduleMatches(name, module) {
 			continue
 		}
 		for _, operation := range operations {
-			if query != "" && !strings.Contains(strings.ToLower(operation.Name+" "+operation.Path), query) {
-				continue
+			score := 1
+			if len(words) > 0 {
+				fields := make([]string, 0, len(operation.Fields))
+				for field := range operation.Fields {
+					fields = append(fields, field)
+				}
+				haystack := strings.ToLower(name + " " + operation.Name + " " + operation.Path + " " + strings.Join(fields, " "))
+				score = 0
+				for _, word := range words {
+					if strings.Contains(haystack, word) {
+						score++
+					}
+				}
+				if score == 0 {
+					continue
+				}
 			}
 			entry := map[string]any{"operation": operation.Name, "method": operation.Method, "path": operation.Path, "risk": operationRisk(operation, nil)}
 			if len(operation.Params) > 0 {
@@ -228,17 +251,71 @@ func (d *Deps) apiCatalog(_ context.Context, call ai.LocalCall) (any, error) {
 			if len(operation.Fields) > 0 {
 				entry["body"] = operation.Fields
 			}
-			matches = append(matches, entry)
+			matches = append(matches, scored{entry, score})
 		}
 	}
 	if len(matches) == 0 {
-		return nil, errors.New("没有匹配的操作；不带参数调用 panel_api_catalog 查看模块列表")
+		// Not a failure: tell the model what exists so its next call lands.
+		names := make([]string, 0, len(catalog.modules))
+		for name := range catalog.modules {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		return map[string]any{"operations": []any{}, "modules": names, "hint": "没有匹配的操作。可用的 module 见 modules；query 用英文关键词（如 backup、user、firewall），多个词用空格分隔"}, nil
 	}
-	sort.Slice(matches, func(i, j int) bool { return matches[i]["operation"].(string) < matches[j]["operation"].(string) })
+	sort.SliceStable(matches, func(i, j int) bool {
+		if matches[i].score != matches[j].score {
+			return matches[i].score > matches[j].score
+		}
+		return matches[i].entry["operation"].(string) < matches[j].entry["operation"].(string)
+	})
+	entries := make([]map[string]any, len(matches))
+	for i := range matches {
+		entries[i] = matches[i].entry
+	}
+	return catalogPage(entries), nil
+}
+
+func catalogPage(matches []map[string]any) map[string]any {
 	if len(matches) > 80 {
-		return map[string]any{"operations": matches[:80], "total": len(matches), "hint": "结果太多，请加 query 缩小范围"}, nil
+		return map[string]any{"operations": matches[:80], "total": len(matches), "hint": "结果太多，请加 query 缩小范围"}
 	}
-	return map[string]any{"operations": matches, "note": "字段类型后的 ? 表示可选"}, nil
+	return map[string]any{"operations": matches, "note": "字段类型后的 ? 表示可选"}
+}
+
+func moduleMatches(name, module string) bool {
+	trim := func(value string) string { return strings.TrimSuffix(strings.TrimSpace(value), "s") }
+	return name == module || trim(name) == trim(module) || strings.Contains(name, module) || strings.Contains(module, name)
+}
+
+// Chinese words models search with, mapped to the English the contracts use.
+var catalogSynonyms = map[string][]string{
+	"数据库": {"database"}, "用户": {"user"}, "备份": {"backup"}, "恢复": {"restore"}, "防火墙": {"firewall"},
+	"网站": {"website", "site"}, "证书": {"ssl", "cert"}, "容器": {"docker", "container"}, "镜像": {"image"},
+	"服务": {"service"}, "日志": {"log"}, "进程": {"process"}, "定时": {"cron"}, "计划任务": {"cron"},
+	"文件": {"file"}, "磁盘": {"disk"}, "软件": {"software"}, "监控": {"monitor"}, "告警": {"alert"},
+	"安全": {"security"}, "端口": {"port"}, "主机": {"host"}, "权限": {"permission"}, "密码": {"password"},
+	"重启": {"restart"}, "启动": {"start"}, "停止": {"stop"}, "删除": {"delete"}, "创建": {"create"},
+	"列表": {"list"}, "状态": {"status"}, "网络": {"network"}, "配置": {"config"}, "插件": {"plugin"},
+}
+
+func catalogWords(query string) []string {
+	words := []string{}
+	for _, word := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return r == ' ' || r == ',' || r == '，' || r == '.' || r == '/' || r == '_' || r == '-' || r == '|' || r == '、'
+	}) {
+		matched := false
+		for chinese, english := range catalogSynonyms {
+			if strings.Contains(word, chinese) {
+				words = append(words, english...)
+				matched = true
+			}
+		}
+		if !matched {
+			words = append(words, word)
+		}
+	}
+	return words
 }
 
 type resolvedCall struct {

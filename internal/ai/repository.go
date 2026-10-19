@@ -213,10 +213,53 @@ func listMessages(ctx context.Context, db *sql.DB, userID, conversationID string
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
-	if offset < 0 {
+	query := `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at,id LIMIT ? OFFSET ?`
+	latest := offset == LatestMessages
+	if latest {
+		// The newest rows, returned oldest first. A long conversation has
+		// hundreds of tool rows; its first page is not what a reader (or the
+		// model's history) needs.
+		query = `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+		offset = 0
+	} else if offset < 0 {
 		offset = 0
 	}
-	rows, err := db.QueryContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at,id LIMIT ? OFFSET ?`, conversationID, limit, offset)
+	rows, err := db.QueryContext(ctx, query, conversationID, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]Message, 0)
+	for rows.Next() {
+		var item Message
+		var created string
+		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created); err != nil {
+			return nil, err
+		}
+		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
+		items = append(items, item)
+	}
+	if latest {
+		for left, right := 0, len(items)-1; left < right; left, right = left+1, right-1 {
+			items[left], items[right] = items[right], items[left]
+		}
+	}
+	return items, rows.Err()
+}
+
+// LatestMessages as an offset asks listMessages for the newest page.
+const LatestMessages = -1
+
+// chatMessages is every question and answer of a conversation, oldest first
+// (tool rows skipped), for summaries; a summary built from the first page
+// alone never saw the end of a long conversation.
+func chatMessages(ctx context.Context, db *sql.DB, userID, conversationID string) ([]Message, error) {
+	if _, err := getConversation(ctx, db, userID, conversationID); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	rows, err := db.QueryContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? AND role IN ('user','assistant') ORDER BY created_at,id LIMIT 2000`, conversationID)
 	if err != nil {
 		return nil, err
 	}

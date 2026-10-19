@@ -95,6 +95,7 @@ type Service struct {
 	actions    actionStore
 	extReady   bool
 	usageOpt   sync.Map // provider ID -> false when stream_options is rejected
+	thinkOff   sync.Map // provider|model -> *thinkSwitch learned for that model
 	initErr    error
 	// schemaBootstrap is enabled only for the isolated SQLite/test
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;
@@ -446,7 +447,11 @@ func (s *Service) DeleteConversation(ctx context.Context, userID, id string) err
 	if err := s.ready(); err != nil {
 		return err
 	}
-	return deleteConversation(ctx, s.db, userID, id)
+	if err := deleteConversation(ctx, s.db, userID, id); err != nil {
+		return err
+	}
+	s.deleteCompressionStats(ctx, userID, id)
+	return nil
 }
 
 func (s *Service) AddMessage(ctx context.Context, userID, conversationID string, item Message) (Message, error) {

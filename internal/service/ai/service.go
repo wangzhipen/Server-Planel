@@ -111,7 +111,9 @@ func (s *Service) GetConversation(ctx context.Context, actor hosts.User, id stri
 	if err != nil {
 		return core.Conversation{}, nil, err
 	}
-	messages, err := s.engine.Messages(ctx, actor.ID, id, 100, 0)
+	// The newest rows: a reopened long conversation shows (and the browser
+	// sends the model) its latest turns, not its first hundred rows.
+	messages, err := s.engine.Messages(ctx, actor.ID, id, 200, core.LatestMessages)
 	if err != nil {
 		return core.Conversation{}, nil, err
 	}
@@ -133,6 +135,25 @@ func (s *Service) DeleteConversation(ctx context.Context, actor hosts.User, id s
 		return core.ErrUnavailable
 	}
 	return s.engine.DeleteConversation(ctx, actor.ID, id)
+}
+
+// compressionEngine is the engine's context compression, when it has one.
+type compressionEngine interface {
+	ConversationCompression(context.Context, string, string) (core.CompressionStats, error)
+	CompressConversation(context.Context, string, string) (core.CompressionStats, error)
+}
+
+// ConversationCompression reports how much history compression has replaced
+// in one of the actor's conversations; compress=true summarizes it now.
+func (s *Service) ConversationCompression(ctx context.Context, actor hosts.User, id string, compress bool) (core.CompressionStats, error) {
+	engine, ok := s.engine.(compressionEngine)
+	if s == nil || !ok {
+		return core.CompressionStats{}, core.ErrUnavailable
+	}
+	if compress {
+		return engine.CompressConversation(ctx, actor.ID, id)
+	}
+	return engine.ConversationCompression(ctx, actor.ID, id)
 }
 
 func (s *Service) ListMemory(ctx context.Context, actor hosts.User, hostID string, limit int) ([]core.MemoryEntry, error) {

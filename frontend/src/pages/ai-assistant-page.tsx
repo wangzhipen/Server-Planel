@@ -23,6 +23,7 @@ import {
   Server,
   SlidersHorizontal,
   ShieldAlert,
+  Shrink,
   Sparkles,
   Square,
   Trash2,
@@ -79,6 +80,8 @@ interface ChatItem {
   /** Tokens this answer's turn used; estimated when the provider reported none. */
   tokens?: number;
   estimatedTokens?: boolean;
+  /** Tokens this turn saved by sending a summary instead of older history. */
+  savedContext?: number;
   model?: string;
   failed?: boolean;
   /** For a stored tool card: how much of the answer had been written when it ran. */
@@ -194,6 +197,7 @@ function statusLabel(status: string, tx: Tx) {
     provider_first_byte: ["模型已响应，等待首字", "Model connected, waiting for the first token"],
     reasoning: ["深度思考中", "Thinking"],
     first_delta: ["正在回答", "Writing"],
+    tool_preparing: ["正在准备调用工具", "Preparing a tool call"],
     tool_running: ["调用工具", "Using tools"],
     tool_plan: ["调用工具", "Using tools"],
     tool_execute: ["执行工具", "Running a tool"],
@@ -418,12 +422,14 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { t
   return (
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
-    <div className={cn("rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-full", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
+    <div className={cn("min-w-0 rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-[min(100%,36rem)]", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
         {hostLabel && <span className="truncate text-muted-foreground">· {hostLabel}</span>}
-        {command && !pending && <code className="truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]">{command}</code>}
+        {/* A long command is cut here (full text when opened) so it never
+            widens the card past its column. */}
+        {command && !pending && <code className="min-w-0 max-w-[18rem] truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]" title={command}>{command}</code>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
@@ -480,7 +486,9 @@ function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number 
   }, [active, item.reasoning]);
   if (!item.reasoning) return null;
   return (
-    <div className="mb-3 rounded-xl border border-border/70 bg-muted/30">
+    // Like the tool cards: at the left, as wide as its title while folded,
+    // a readable column when open.
+    <div className={cn("mb-3 rounded-xl border border-border/70 bg-muted/30", expanded ? "w-full max-w-2xl" : "w-fit min-w-[12rem] max-w-[min(100%,36rem)]")}>
       <button type="button" onClick={() => setOpen(!expanded)} aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground">
         <Brain className={cn("h-3.5 w-3.5", active ? "animate-pulse text-primary" : "")} />
         <span className="font-medium">{active ? tx("思考中… {time}", "Thinking… {time}", { time: seconds }) : tx("已深度思考 {time}", "Thought for {time}", { time: seconds })}</span>
@@ -561,7 +569,91 @@ export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hos
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
-function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
+interface CompressionStats {
+  compressions: number;
+  autoCompressions: number;
+  coveredMessages: number;
+  lastBeforeTokens: number;
+  lastAfterTokens: number;
+  savedTokens: number;
+  requests: number;
+  lastAt?: string;
+  messages: number;
+  summary?: string;
+}
+
+/** Context compression for the open conversation: what the summary replaces,
+ * what that has saved, and a button to compress now. */
+function CompressionControl({ conversationId, version, busy, tx, onCompressed }: { conversationId: string; version: number; busy: boolean; tx: Tx; onCompressed: (stats: CompressionStats) => void }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
+  const path = `/api/v8/ai/conversations/${encodeURIComponent(conversationId)}/compression`;
+  const query = useV8Query(`ai-compression-${conversationId}`, () => v8Api.call<{ compression: CompressionStats }>("GET", path), [conversationId, version], { retry: 0 });
+  const stats = query.data?.compression;
+  const percent = stats && stats.lastBeforeTokens > 0 ? Math.max(0, Math.round((1 - stats.lastAfterTokens / stats.lastBeforeTokens) * 100)) : 0;
+  const compressed = Boolean(stats && (stats.compressions || stats.autoCompressions));
+  async function compress() {
+    setRunning(true);
+    try {
+      const result = await v8Api.call<{ compression: CompressionStats }>("POST", path);
+      const next = result.compression;
+      toast(tx("上下文已压缩", "Context compressed"), tx("≈{before} → ≈{after} tokens", "≈{before} → ≈{after} tokens", { before: tokenLabel(next.lastBeforeTokens), after: tokenLabel(next.lastAfterTokens) }));
+      onCompressed(next);
+      query.reload();
+    } catch (error) {
+      toast(tx("压缩失败", "Compression failed"), error instanceof Error ? error.message : String(error));
+    } finally {
+      setRunning(false);
+    }
+  }
+  const row = (label: string, value: string) => (
+    <div className="flex items-baseline justify-between gap-4 py-0.5"><span className="text-muted-foreground">{label}</span><span className="tabular-nums">{value}</span></div>
+  );
+  return (
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <button type="button" className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground" title={tx("上下文压缩", "Context compression")} aria-label={tx("上下文压缩", "Context compression")}>
+          <Shrink className="h-4 w-4" />
+          {stats && stats.savedTokens > 0 && <span className="tabular-nums">{tx("省 ≈{n}", "saved ≈{n}", { n: tokenLabel(stats.savedTokens) })}</span>}
+        </button>
+      }
+    >
+      <div className="w-80 space-y-2 p-3 text-xs">
+        <p className="text-sm font-medium">{tx("上下文压缩", "Context compression")}</p>
+        <p className="text-muted-foreground">{tx("较早的对话改由模型写的摘要代替发送，最近 4 条消息始终完整保留。长对话每隔几轮会自动压缩，也可以立即压缩。", "Older turns are sent as a model-written summary; the last 4 messages always go in full. Long chats compress every few turns, or compress now.")}</p>
+        {stats ? (
+          <div className="rounded-lg border border-border/70 bg-muted/30 px-2.5 py-1.5">
+            {row(tx("对话消息", "Messages"), String(stats.messages))}
+            {row(tx("摘要已覆盖", "Covered by the summary"), compressed ? tx("{n} 条", "{n}", { n: stats.coveredMessages }) : tx("尚未压缩", "Not yet"))}
+            {compressed && row(tx("上次压缩", "Last compression"), `≈${tokenLabel(stats.lastBeforeTokens)} → ≈${tokenLabel(stats.lastAfterTokens)}${percent ? ` (−${percent}%)` : ""}`)}
+            {row(tx("累计节省", "Saved so far"), stats.savedTokens > 0 ? tx("≈{n} tokens（{r} 次请求）", "≈{n} tokens ({r} requests)", { n: tokenLabel(stats.savedTokens), r: stats.requests }) : "—")}
+            {compressed && row(tx("压缩次数", "Compressions"), tx("手动 {m} · 自动 {a}", "manual {m} · auto {a}", { m: stats.compressions, a: stats.autoCompressions }))}
+            {stats.lastAt && compressed && row(tx("最近一次", "Latest"), formatTimestamp(stats.lastAt))}
+          </div>
+        ) : (
+          <p className="text-muted-foreground">{query.loading ? tx("读取中…", "Loading…") : tx("暂时无法读取压缩状态", "Compression status unavailable")}</p>
+        )}
+        {stats?.summary && (
+          <div>
+            <button type="button" className="text-primary hover:underline" onClick={() => setShowSummary((value) => !value)}>{showSummary ? tx("收起摘要", "Hide summary") : tx("查看当前摘要", "Show the summary")}</button>
+            {showSummary && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-2 text-[11px] leading-5">{stats.summary}</pre>}
+          </div>
+        )}
+        <Button size="sm" className="w-full" disabled={running || busy || !stats || stats.messages <= 5} onClick={() => void compress()}>
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Shrink className="h-3.5 w-3.5" />}
+          {running ? tx("正在压缩…", "Compressing…") : tx("立即压缩", "Compress now")}
+        </Button>
+        {stats && stats.messages <= 5 && <p className="text-center text-[11px] text-muted-foreground">{tx("对话还很短，暂不需要压缩", "This chat is still too short to compress")}</p>}
+      </div>
+    </Popover>
+  );
+}
+
+function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnText, question, onCopy, onRegenerate }: { item: ChatItem; tx: Tx; now: number; last: boolean; busy: boolean; continued: boolean; turnEnd: boolean; turnText: string; question: string; onCopy: (text: string) => void; onRegenerate: () => void }) {
   const shown = displayText(item.content);
   const waiting = item.pending && !item.content && !item.reasoning;
   const firstToken = item.firstTokenAt && item.startedAt ? item.firstTokenAt - item.startedAt : undefined;
@@ -584,12 +676,13 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
           <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{statusLabel(item.status, tx)}</p>
         )}
         {!item.pending && item.content && turnEnd && (
-          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}>
-            {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制", "Copy")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
+          <div className={cn("mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground transition-opacity", last ? "opacity-100" : "opacity-60 group-hover:opacity-100 focus-within:opacity-100")}>
+            {displayText(turnText) && <button type="button" onClick={() => onCopy(displayText(turnText))} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制回答", "Copy answer")}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</button>}
+            {displayText(turnText) && question && <button type="button" onClick={() => onCopy(`${tx("提问", "Question")}：\n${question}\n\n${tx("回答", "Answer")}：\n${displayText(turnText)}`)} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground" title={tx("复制这一轮的提问和回答", "Copy this question and its answer")}><Copy className="h-3.5 w-3.5" />{tx("复制问答", "Copy Q&A")}</button>}
             {last && <button type="button" disabled={busy} onClick={onRegenerate} className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 hover:bg-muted hover:text-foreground disabled:opacity-50" title={tx("重新生成", "Regenerate")}><RotateCcw className="h-3.5 w-3.5" />{tx("重新生成", "Regenerate")}</button>}
             {(firstToken !== undefined || total !== undefined || item.model || item.tokens) && (
               <span className="ml-1 truncate">
-                {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : "", item.tokens ? `${item.estimatedTokens ? "≈" : ""}${tokenLabel(item.tokens)} tokens` : ""].filter(Boolean).join(" · ")}
+                {[item.model, firstToken !== undefined ? tx("首字 {time}", "first token {time}", { time: formatElapsed(firstToken) }) : "", total !== undefined ? tx("用时 {time}", "total {time}", { time: formatElapsed(total) }) : "", item.tokens ? `${item.estimatedTokens ? "≈" : ""}${tokenLabel(item.tokens)} tokens` : "", item.savedContext ? tx("上下文压缩省 ≈{n} tokens", "context compression saved ≈{n} tokens", { n: tokenLabel(item.savedContext) }) : ""].filter(Boolean).join(" · ")}
               </span>
             )}
           </div>
@@ -835,6 +928,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
+  const [compressionVersion, setCompressionVersion] = useState(0);
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -1237,6 +1331,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
           return;
         }
+        if (type === "status" && event.status === "context_compressed") {
+          const saved = Number(record(event.result).savedTokens || 0);
+          if (saved > 0) updatePending((item) => ({ ...item, savedContext: saved }));
+          return;
+        }
         if (type === "status" && event.status === "rounds_exhausted") {
           exhausted = true;
           return;
@@ -1283,6 +1382,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setSending(false);
       conversations.reload();
       memories.reload();
+      // Summaries are refreshed after answers; show the new figures.
+      setCompressionVersion((value) => value + 1);
     }
   }
 
@@ -1512,11 +1613,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={undoChanges} busy={actionBusy || sending} /></div>;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
-          <div key={item.key} className="flex justify-end">
+          <div key={item.key} className="group flex flex-col items-end">
             <div className="min-w-0 max-w-[85%] whitespace-pre-wrap rounded-2xl [overflow-wrap:anywhere] rounded-br-md bg-muted px-4 py-2.5 text-[15px] leading-7">
               {item.images?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{item.images.map((src, index) => <img key={index} src={src} alt="" className="h-20 max-w-[10rem] rounded-lg border object-cover" />)}</div> : null}
               {item.content}
             </div>
+            <button type="button" onClick={() => void copyText(item.content)} className="mt-1 inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground opacity-60 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100" title={tx("复制提问", "Copy question")}><Copy className="h-3 w-3" />{tx("复制", "Copy")}</button>
           </div>
         );
         let start = index;
@@ -1525,7 +1627,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         while (end < items.length - 1 && inTurn(items[end + 1])) end += 1;
         const turnText = items.slice(start, end + 1).filter((other) => other.role === "assistant").map((other) => other.content.trim()).filter(Boolean).join("\n\n");
         const turnEnd = !items.slice(index + 1, end + 1).some((other) => other.role === "assistant" && (other.content.trim() || other.pending));
-        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} /></div>;
+        // The question this answer replies to, for "copy question and answer".
+        const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
+        return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} /></div>;
       })}
     </div>
   );
@@ -1565,6 +1669,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
           {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
+          {conversationId && <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />}
           {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
           {isAdmin && !sidebarShown && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setConfigOpen(true)} aria-label={tx("模型配置", "Model settings")} title={tx("模型配置", "Model settings")}><SlidersHorizontal className="h-4 w-4" /></Button>}
           {docked && onClose && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={onClose} aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></Button>}
