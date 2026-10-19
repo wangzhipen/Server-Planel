@@ -398,6 +398,14 @@ func main() {
 	healthCheckService.StartScheduler(context.Background(), hosts.User{ID: "scheduler", Role: "admin"}, nil, time.Hour)
 	alertService := alerts.NewService(hostResolver, alerts.NewPostgresRepository(database))
 	alertService.Prometheus = prometheusClient
+	alertService.FirstSeen = func(ctx context.Context, hostID string) bool {
+		result, err := database.ExecContext(ctx, `INSERT INTO settings (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING`, "alerts.baseline."+hostID, "1", time.Now().UTC())
+		if err != nil {
+			return false
+		}
+		added, err := result.RowsAffected()
+		return err == nil && added == 1
+	}
 	aiKnowledge := aiops.NewPostgresKnowledgeStore(database)
 	aiService := ai.NewPostgresService(database, ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Metric: func(name string, value float64, labels map[string]string, add bool) error {
 		if add {

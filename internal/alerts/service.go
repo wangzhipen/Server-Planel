@@ -32,6 +32,10 @@ type Service struct {
 	// OnTransition is told when an alert starts firing or a firing alert
 	// resolves (pending alerts that clear are not reported).
 	OnTransition func(Instance, State)
+	// FirstSeen durably records that the engine has seen a host and reports
+	// whether this is the first time; that host then gets the baseline rules.
+	FirstSeen func(ctx context.Context, hostID string) bool
+	baselineState
 }
 
 func (s *Service) transition(item Instance, state State) {
@@ -266,6 +270,7 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 		return
 	}
 	for _, host := range visible {
+		s.seedBaseline(ctx, host)
 		if s.Prometheus != nil {
 			// Prometheus is the V1.1 source of truth when configured. A failed
 			// query is reported by EvaluatePrometheus instead of silently

@@ -1,0 +1,56 @@
+package alerts
+
+import (
+	"context"
+	"sync"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// baselineRules are the rules every host gets once, so a new host is watched
+// for a filling disk (every mount, Windows drives included), memory
+// exhaustion and a lost Agent without anyone writing rules first.
+func baselineRules(host hosts.Host) []RuleInput {
+	rules := []RuleInput{
+		{Name: "磁盘使用率超过 85%", Metric: "disk_percent", Operator: ">=", Threshold: 85, Severity: "warning", DurationSeconds: 300, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
+		{Name: "磁盘使用率超过 95%", Metric: "disk_percent", Operator: ">=", Threshold: 95, Severity: "critical", DurationSeconds: 120, RecoveryDurationSeconds: 300, CooldownSeconds: 1800},
+		{Name: "内存使用率超过 95%", Metric: "memory_percent", Operator: ">=", Threshold: 95, Severity: "warning", DurationSeconds: 600, RecoveryDurationSeconds: 300, CooldownSeconds: 3600},
+	}
+	if host.ConnectionMode == "agent" {
+		rules = append(rules, RuleInput{Name: "Agent 离线", Metric: "agent_offline", Operator: "<", Threshold: 1, Severity: "critical", DurationSeconds: 180, RecoveryDurationSeconds: 60, CooldownSeconds: 1800})
+	}
+	for index := range rules {
+		rules[index].HostID, rules[index].Enabled = host.ID, true
+	}
+	return rules
+}
+
+// seedBaseline gives a host the baseline rules the first time the engine sees
+// it. FirstSeen records that durably, so rules a user deletes stay deleted;
+// a host that already has rules of its own is left as it is.
+func (s *Service) seedBaseline(ctx context.Context, host hosts.Host) {
+	if s.FirstSeen == nil {
+		return
+	}
+	s.baselineMu.Lock()
+	if s.baselineDone == nil {
+		s.baselineDone = map[string]bool{}
+	}
+	done := s.baselineDone[host.ID]
+	s.baselineDone[host.ID] = true
+	s.baselineMu.Unlock()
+	if done || !s.FirstSeen(ctx, host.ID) {
+		return
+	}
+	if existing, err := s.Store.ListRules(ctx, host.ID); err != nil || len(existing) > 0 {
+		return
+	}
+	for _, input := range baselineRules(host) {
+		_, _ = s.CreateRule(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, input)
+	}
+}
+
+type baselineState struct {
+	baselineMu   sync.Mutex
+	baselineDone map[string]bool
+}
