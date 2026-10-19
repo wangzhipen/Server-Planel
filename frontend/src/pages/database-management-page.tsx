@@ -316,6 +316,7 @@ export function DatabaseManagementPage({
 
   const current = engines?.[engine];
   const postgresAvailable = engines?.postgresql && engines.postgresql.state !== "missing";
+  if (connected && dataDatabase) return <DatabaseDataBrowser key={`${hostId}:${engine}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
@@ -393,9 +394,9 @@ export function DatabaseManagementPage({
                       <TableBody>
                         {databaseRows.map((name) => (
                           <TableRow key={name}>
-                            <TableCell className="font-mono text-[13px] font-medium">{name}</TableCell>
+                            <TableCell className="font-mono text-[13px] font-medium">{engine === "mysql" && !systemDatabases.has(name) ? <button type="button" disabled={!rowsSupported} title={!rowsSupported ? tx("升级此主机的 Agent 后可管理表数据", "Upgrade this host's Agent to manage table data") : undefined} className="cursor-pointer text-left text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground" onClick={() => setDataDatabase(name)}>{name}</button> : name}</TableCell>
                             <TableCell className="text-xs text-muted-foreground">{systemDatabases.has(name) ? tx("系统库", "System") : tx("业务库", "User")}</TableCell>
-                            <TableCell className="text-right">{engine === "mysql" && !systemDatabases.has(name) && <Button size="sm" variant="ghost" disabled={!rowsSupported} title={!rowsSupported ? tx("升级此主机的 Agent 后可管理表数据", "Upgrade this host's Agent to manage table data") : undefined} onClick={() => setDataDatabase(name)}>{tx("查看数据", "Browse data")}</Button>}{!systemDatabases.has(name) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}</TableCell>
+                            <TableCell className="text-right">{!systemDatabases.has(name) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -480,7 +481,6 @@ export function DatabaseManagementPage({
           )}
         </DialogContent>
       </Dialog>
-      {connected && dataDatabase && <DatabaseDataBrowser key={`${hostId}:${engine}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />}
     </div>
   );
 }
