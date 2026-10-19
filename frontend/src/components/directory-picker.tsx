@@ -77,13 +77,13 @@ export function DirectoryPicker({
     setTyped(initialPath || "");
     setError("");
     setLoading(true);
-    socket.onopen = () => request({ action: "drives" }, (frame) => {
+    socket.onopen = () => { if (socketRef.current !== socket) return; request({ action: "drives" }, (frame) => {
       const values = Array.isArray(frame.payload) ? (frame.payload as unknown[]).map(String).filter(absoluteDirectory) : [];
       setRoots(values);
       const start = initialPath && values.some((root) => within(initialPath, root)) ? initialPath : values.length === 1 ? values[0] : "";
       if (start) list(start);
       else if (!values.length) setError(failure(frame));
-    });
+    }); };
     socket.onmessage = (event) => {
       if (socketRef.current !== socket) return;
       try {
@@ -97,7 +97,7 @@ export function DirectoryPicker({
       }
     };
     socket.onclose = () => { if (socketRef.current === socket) { clearTimeout(timeoutRef.current); waitingRef.current = null; setLoading(false); setError(tx("文件通道已断开，请重新打开选择器", "File channel closed. Reopen the picker.")); } };
-    socket.onerror = () => { setLoading(false); setError(tx("文件通道连接失败，请确认主机在线", "File channel failed; is the host online?")); };
+    socket.onerror = () => { if (socketRef.current !== socket) return; clearTimeout(timeoutRef.current); waitingRef.current = null; setLoading(false); setError(tx("文件通道连接失败，请确认主机在线", "File channel failed; is the host online?")); };
     return () => { clearTimeout(timeoutRef.current); socketRef.current = null; waitingRef.current = null; socket.close(); };
     // request/list are stable for the life of this socket.
     // eslint-disable-next-line react-hooks/exhaustive-deps
