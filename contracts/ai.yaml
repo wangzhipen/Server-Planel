@@ -460,6 +460,8 @@ schema:
     fields:
       monthlyTokens: integer
       warnPercent: integer?
+      currency: string?
+      prices: object[]?
   V8AIAutomation:
     fields:
       success: boolean

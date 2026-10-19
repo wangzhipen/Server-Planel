@@ -46,8 +46,23 @@ func TestStreamRecordsReportedUsageAndEnforcesBudget(t *testing.T) {
 	if err != nil || report.MonthTokens != 150 || report.Requests != 1 {
 		t.Fatalf("usage report = %+v err=%v", report, err)
 	}
+	if report.UnpricedModels != 1 || report.MonthCost != 0 || report.Currency != "CNY" {
+		t.Fatalf("unpriced report = %+v", report)
+	}
+	// 120 prompt tokens at 2 per million plus 30 completion tokens at 8.
+	if _, err := service.SetBudget(context.Background(), Budget{Currency: "usd", Prices: []ModelPrice{{ProviderID: "test", Model: "m", Input: 2, Output: 8}}}); err != nil {
+		t.Fatal(err)
+	}
+	report, _ = service.UsageReport(context.Background(), 7)
+	if want := (120*2.0 + 30*8.0) / 1e6; report.Currency != "USD" || report.UnpricedModels != 0 || report.MonthCost != want || report.Models[0].MonthCost == nil || *report.Models[0].MonthCost != want {
+		t.Fatalf("priced report = %+v", report)
+	}
+	// A budget save without prices or currency keeps them.
 	if _, err := service.SetBudget(context.Background(), Budget{MonthlyTokens: 100}); err != nil {
 		t.Fatal(err)
+	}
+	if budget := service.Budget(context.Background()); budget.Currency != "USD" || len(budget.Prices) != 1 {
+		t.Fatalf("budget save dropped prices: %+v", budget)
 	}
 	err = service.Stream(context.Background(), "u1", ChatRequest{ProviderID: "test", Messages: []ChatMessage{{Role: "user", Content: "again"}}}, io.Discard)
 	if err != ErrBudgetExceeded {

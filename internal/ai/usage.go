@@ -243,6 +243,10 @@ type Budget struct {
 	// WarnPercent sends no notification on its own; the usage view shows the
 	// budget turning amber once it is crossed.
 	WarnPercent int `json:"warnPercent,omitempty"`
+	// Currency and Prices turn token counts into an estimated cost; a save
+	// that leaves Prices out keeps the saved ones.
+	Currency string       `json:"currency,omitempty"`
+	Prices   []ModelPrice `json:"prices,omitempty"`
 }
 
 var ErrBudgetExceeded = errorText("AI monthly token budget exhausted")
@@ -268,6 +272,22 @@ func (s *Service) SetBudget(ctx context.Context, budget Budget) (Budget, error) 
 	if budget.WarnPercent < 0 || budget.WarnPercent > 100 {
 		return Budget{}, ErrInvalid
 	}
+	budget.Currency = strings.ToUpper(strings.TrimSpace(budget.Currency))
+	if len(budget.Currency) > 8 {
+		return Budget{}, ErrInvalid
+	}
+	saved := s.Budget(ctx)
+	if budget.Prices == nil {
+		budget.Prices = saved.Prices
+	}
+	if budget.Currency == "" {
+		budget.Currency = saved.Currency
+	}
+	prices, err := normalizePrices(budget.Prices)
+	if err != nil {
+		return Budget{}, err
+	}
+	budget.Prices = prices
 	return budget, s.SetSetting(ctx, "budget", budget)
 }
 
@@ -307,21 +327,29 @@ type UsageModel struct {
 	Days []int64 `json:"days"`
 	// MonthTokens is this model's share of the current month.
 	MonthTokens int64 `json:"monthTokens"`
+	// MonthCost is the estimated cost of this month's tokens; nil when the
+	// model has no price.
+	MonthCost *float64 `json:"monthCost,omitempty"`
 }
 
 // UsageReport is the panel-wide view used by the usage page: this month's
 // total against the budget, per day and per model.
 type UsageReport struct {
-	Budget      Budget       `json:"budget"`
-	MonthTokens int64        `json:"monthTokens"`
+	Budget      Budget `json:"budget"`
+	MonthTokens int64  `json:"monthTokens"`
 	// MonthCachedTokens is the part of this month's prompt tokens that the
 	// provider served from its prompt cache (billed at a discount).
-	MonthCachedTokens int64 `json:"monthCachedTokens"`
-	Requests    int          `json:"requests"`
-	Failures    int          `json:"failures"`
-	Days        []UsageDay   `json:"days"`
-	Models      []UsageModel `json:"models"`
-	Since       time.Time    `json:"since"`
+	MonthCachedTokens int64        `json:"monthCachedTokens"`
+	Requests          int          `json:"requests"`
+	Failures          int          `json:"failures"`
+	Days              []UsageDay   `json:"days"`
+	Models            []UsageModel `json:"models"`
+	Since             time.Time    `json:"since"`
+	// MonthCost adds up the priced models; UnpricedModels counts models used
+	// this month that have no price, so the total is known to be partial.
+	MonthCost      float64 `json:"monthCost"`
+	Currency       string  `json:"currency"`
+	UnpricedModels int     `json:"unpricedModels"`
 }
 
 func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error) {
@@ -334,10 +362,14 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	now := s.cfg.Now().UTC()
 	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -(days - 1))
 	report := UsageReport{Budget: s.Budget(ctx), MonthTokens: s.monthTokens(ctx), Days: []UsageDay{}, Models: []UsageModel{}, Since: since}
+	report.Currency = report.Budget.Currency
+	if report.Currency == "" {
+		report.Currency = "CNY"
+	}
 	if s.extensions() {
 		_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(cached_tokens),0) FROM ai_usage_cache WHERE created_at >= ?`, formatTime(monthStart(now))).Scan(&report.MonthCachedTokens)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), success, error_code FROM ai_usage_records WHERE created_at >= ?`, formatTime(since))
+	rows, err := s.db.QueryContext(ctx, `SELECT created_at, provider_id, model, COALESCE(total_tokens,0), COALESCE(prompt_tokens,0), COALESCE(completion_tokens,0), success, error_code FROM ai_usage_records WHERE created_at >= ?`, formatTime(since))
 	if err != nil {
 		return UsageReport{}, err
 	}
@@ -345,13 +377,14 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	byDay := map[string]*UsageDay{}
 	byModel := map[string]*UsageModel{}
 	modelDays := map[string]map[string]int64{}
+	monthPrompt, monthCompletion := map[string]int64{}, map[string]int64{}
 	month := monthStart(now)
 	for rows.Next() {
 		var created any
 		var providerID, model, code string
-		var tokens int64
+		var tokens, prompt, completion int64
 		var success any
-		if err := rows.Scan(&created, &providerID, &model, &tokens, &success, &code); err != nil {
+		if err := rows.Scan(&created, &providerID, &model, &tokens, &prompt, &completion, &success, &code); err != nil {
 			return UsageReport{}, err
 		}
 		at := scanTime(created)
@@ -385,6 +418,11 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 		}
 		if !at.Before(month) {
 			item.MonthTokens += tokens
+			if prompt == 0 && completion == 0 {
+				prompt = tokens
+			}
+			monthPrompt[key] += prompt
+			monthCompletion[key] += completion
 		}
 		if modelDays[key] == nil {
 			modelDays[key] = map[string]int64{}
@@ -403,6 +441,13 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 		item.Days = make([]int64, len(report.Days))
 		for i, day := range report.Days {
 			item.Days[i] = modelDays[key][day.Day]
+		}
+		if price, ok := priceFor(report.Budget.Prices, item.ProviderID, item.Model); ok {
+			cost := tokenCost(price, monthPrompt[key], monthCompletion[key])
+			item.MonthCost = &cost
+			report.MonthCost += cost
+		} else if item.MonthTokens > 0 {
+			report.UnpricedModels++
 		}
 		report.Models = append(report.Models, *item)
 	}

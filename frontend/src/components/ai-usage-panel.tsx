@@ -10,8 +10,9 @@ import { errorMessage } from "@/errors";
 import { cn } from "@/lib/utils";
 
 type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
-export type UsageModel = { providerId: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; days: number[] };
-export type Usage = { budget: { monthlyTokens: number; warnPercent: number }; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
+export type UsageModel = { providerId: string; model: string; requests: number; tokens: number; failures: number; monthTokens: number; monthCost?: number; days: number[] };
+export type ModelPrice = { providerId: string; model: string; input: number; output: number };
+export type Usage = { budget: { monthlyTokens: number; warnPercent: number; currency?: string; prices?: ModelPrice[] }; monthCost?: number; currency?: string; unpricedModels?: number; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: UsageModel[] };
 
 // One colour per model, in ranking order; the rest share the last one.
 const palette = ["hsl(var(--primary))", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#84cc16", "#64748b"];
@@ -20,6 +21,12 @@ export function formatTokens(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
   if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
   return String(value);
+}
+
+/** An estimated amount in the configured currency (CNY when none is set). */
+export function formatCost(value: number, currency = "CNY") {
+  const symbol = currency === "CNY" ? "¥" : currency === "USD" ? "$" : `${currency} `;
+  return `${symbol}${value < 1 ? value.toFixed(4) : value.toFixed(2)}`;
 }
 
 function colorOf(index: number) {
@@ -36,7 +43,7 @@ function useUsage() {
 }
 
 /** A model's figures, shown when the pointer rests on its marker. */
-function ModelHover({ item, color, total, tx }: { item: UsageModel; color: string; total: number; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
+function ModelHover({ item, color, total, tx, currency }: { item: UsageModel; color: string; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
   const share = total > 0 ? Math.round((item.tokens / total) * 100) : 0;
   return (
     <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden w-56 rounded-lg border border-border/80 bg-card p-2.5 text-[11px] text-foreground shadow-elev3 group-hover:block">
@@ -45,6 +52,7 @@ function ModelHover({ item, color, total, tx }: { item: UsageModel; color: strin
       <span className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 tabular-nums">
         <span className="text-muted-foreground">{tx("近 30 天", "30 days")}</span><span>{formatTokens(item.tokens)} tokens</span>
         <span className="text-muted-foreground">{tx("本月", "This month")}</span><span>{formatTokens(item.monthTokens)}</span>
+        {item.monthCost !== undefined && <><span className="text-muted-foreground">{tx("本月费用", "Cost this month")}</span><span>{formatCost(item.monthCost, currency)}</span></>}
         <span className="text-muted-foreground">{tx("请求", "Requests")}</span><span>{item.requests}</span>
         <span className="text-muted-foreground">{tx("失败", "Failed")}</span><span>{item.failures}</span>
         <span className="text-muted-foreground">{tx("占比", "Share")}</span><span>{share}%</span>
@@ -87,7 +95,7 @@ function StackedDays({ usage, models, height, tx }: { usage: Usage; models: Usag
   );
 }
 
-function Ranking({ models, total, tx, compact }: { models: UsageModel[]; total: number; tx: (zh: string, en: string, values?: Record<string, string | number>) => string; compact?: boolean }) {
+function Ranking({ models, total, tx, compact, currency }: { models: UsageModel[]; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string; compact?: boolean }) {
   const top = models[0]?.tokens || 1;
   if (!models.length) return <p className="text-[11px] text-muted-foreground">{tx("还没有用量", "No usage yet")}</p>;
   return (
@@ -101,7 +109,7 @@ function Ranking({ models, total, tx, compact }: { models: UsageModel[]; total: 
             {!compact && <span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: `${(item.tokens / top) * 100}%`, background: colorOf(index) }} /></span>}
           </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">{formatTokens(item.tokens)}</span>
-          <ModelHover item={item} color={colorOf(index)} total={total} tx={tx} />
+          <ModelHover item={item} color={colorOf(index)} total={total} tx={tx} currency={currency} />
         </li>
       ))}
     </ol>
@@ -142,7 +150,7 @@ export function AIUsageSidebar({ refreshKey }: { refreshKey?: number }) {
           )}
           <StackedDays usage={data} models={models} height={36} tx={tx} />
           <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Trophy className="h-3 w-3" />{tx("模型消耗排名（近 30 天）", "Models by tokens, 30 days")}</div>
-          <Ranking models={models.slice(0, 5)} total={total} tx={tx} compact />
+          <Ranking models={models.slice(0, 5)} total={total} tx={tx} currency={data.currency} compact />
           {models.length > 5 && <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setOpen(true)}>{tx("查看全部 {n} 个模型", "All {n} models", { n: models.length })}</button>}
         </div>
       )}
@@ -195,8 +203,8 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             <section className="grid gap-3 sm:grid-cols-4">
               <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatTokens(data.monthTokens)}</p>{data.monthCachedTokens ? <p className="text-[11px] text-muted-foreground">{tx("缓存命中 {n}", "{n} from cache", { n: formatTokens(data.monthCachedTokens) })}</p> : null}</div>
               <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("近 30 天 token", "Tokens, 30 days")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatTokens(total)}</p></div>
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{data.requests}</p></div>
-              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("失败", "Failed")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{data.failures}</p></div>
+              <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{data.requests}</p>{data.failures ? <p className="text-[11px] text-destructive">{tx("失败 {n}", "{n} failed", { n: data.failures })}</p> : null}</div>
+              <div className="rounded-xl border p-3" title={tx("按下方填写的单价估算，与服务商账单可能有出入", "Estimated from the prices below; your provider's bill may differ")}><p className="text-xs text-muted-foreground">{tx("本月费用（估算）", "Cost this month (est.)")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatCost(data.monthCost || 0, data.currency)}</p>{data.unpricedModels ? <p className="text-[11px] text-warning">{tx("{n} 个模型未填单价", "{n} models without a price", { n: data.unpricedModels })}</p> : null}</div>
             </section>
             <section className="space-y-2 rounded-xl border p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -223,11 +231,78 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             </section>
             <section className="rounded-xl border p-3">
               <p className="mb-2 flex items-center gap-1.5 text-sm font-medium"><Trophy className="h-4 w-4 text-warning" />{tx("模型消耗排名", "Models by tokens")}</p>
-              <Ranking models={models} total={total} tx={tx} />
+              <Ranking models={models} total={total} tx={tx} currency={data.currency} />
             </section>
+            <PriceTable usage={data} models={models} onSaved={() => usage.reload()} />
           </div>
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Per-model prices (per million tokens) that turn tokens into an estimated cost. */
+function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageModel[]; onSaved: () => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const key = (providerId: string, model: string) => `${providerId}\u0000${model}`;
+  const [currency, setCurrency] = useState("CNY");
+  const [prices, setPrices] = useState<Record<string, { input: string; output: string }>>({});
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setCurrency(usage.budget.currency || "CNY");
+    const next: Record<string, { input: string; output: string }> = {};
+    for (const price of usage.budget.prices || []) next[key(price.providerId, price.model)] = { input: String(price.input || ""), output: String(price.output || "") };
+    setPrices(next);
+  }, [usage]);
+  // Models used in the period plus any priced model no longer in use.
+  const rows = [...models.map((item) => ({ providerId: item.providerId, model: item.model })), ...(usage.budget.prices || []).filter((price) => !models.some((item) => item.providerId === price.providerId && item.model === price.model))];
+  const edit = (id: string, field: "input" | "output", value: string) => setPrices((current) => ({ ...current, [id]: { input: current[id]?.input || "", output: current[id]?.output || "", [field]: value } }));
+  async function save() {
+    setSaving(true);
+    try {
+      const list = rows.map((row) => ({ ...row, input: Number(prices[key(row.providerId, row.model)]?.input || 0), output: Number(prices[key(row.providerId, row.model)]?.output || 0) })).filter((row) => row.input > 0 || row.output > 0);
+      await v8Api.call("PUT", "/api/v8/ai/budget", { monthlyTokens: usage.budget.monthlyTokens || 0, warnPercent: usage.budget.warnPercent || 80, currency, prices: list });
+      onSaved();
+      toast(tx("单价已保存", "Prices saved"));
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <section className="space-y-2 rounded-xl border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="mr-auto text-sm font-medium">{tx("模型单价", "Model prices")}</p>
+        <select className="h-8 rounded-lg border bg-background px-2 text-sm" value={currency} onChange={(event) => setCurrency(event.target.value)} aria-label={tx("币种", "Currency")}>
+          <option value="CNY">CNY ¥</option>
+          <option value="USD">USD $</option>
+        </select>
+        <Button size="sm" disabled={saving} onClick={() => void save()}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}{tx("保存", "Save")}</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{tx("按服务商价目表填写每百万 token 的价格，留空表示不计费。缓存命中按原价估算，实际账单通常更低。", "Enter each model's price per million tokens from your provider's price list; leave blank for none. Cached tokens are counted at full price, so the bill is usually lower.")}</p>
+      {rows.length ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="text-muted-foreground"><tr><th className="py-1 text-left font-normal">{tx("模型", "Model")}</th><th className="py-1 text-left font-normal">{tx("输入 / 百万", "Input / 1M")}</th><th className="py-1 text-left font-normal">{tx("输出 / 百万", "Output / 1M")}</th><th className="py-1 text-right font-normal">{tx("本月费用", "This month")}</th></tr></thead>
+            <tbody>
+              {rows.map((row) => {
+                const id = key(row.providerId, row.model);
+                const used = models.find((item) => item.providerId === row.providerId && item.model === row.model);
+                return (
+                  <tr key={id} className="border-t">
+                    <td className="py-1.5 pr-2"><span className="block max-w-[14rem] truncate">{row.model}</span><span className="block text-[10px] text-muted-foreground">{row.providerId}</span></td>
+                    <td className="py-1.5 pr-2"><input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} aria-label={tx("输入单价", "Input price")} /></td>
+                    <td className="py-1.5 pr-2"><input type="number" min={0} step="0.01" className="h-7 w-24 rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} aria-label={tx("输出单价", "Output price")} /></td>
+                    <td className="py-1.5 text-right tabular-nums text-muted-foreground">{used?.monthCost !== undefined ? formatCost(used.monthCost, usage.currency) : "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : <p className="text-xs text-muted-foreground">{tx("还没有用量", "No usage yet")}</p>}
+    </section>
   );
 }
