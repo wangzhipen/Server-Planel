@@ -92,9 +92,9 @@ func (d *Deps) knowledgeSearch(_ context.Context, call ai.LocalCall) (any, error
 	// one is never the part cut off by the overall result limit.
 	matches := make([]map[string]any, 0, len(hits))
 	for _, hit := range hits {
-		matches = append(matches, map[string]any{"id": hit.ID, "score": hit.Score, "problem": truncateText(hit.Problem, 300), "analysis": truncateText(hit.Analysis, 1200), "solution": truncateText(hit.Solution, 2000), "createdAt": hit.CreatedAt})
+		matches = append(matches, map[string]any{"id": hit.ID, "score": hit.Score, "problem": truncateText(hit.Problem, 300), "analysis": truncateText(hit.Analysis, 1200), "solution": truncateText(hit.Solution, 2000), "confirmed": hit.Confirmed, "createdAt": hit.CreatedAt})
 	}
-	return map[string]any{"matches": matches, "count": len(matches)}, nil
+	return map[string]any{"matches": matches, "count": len(matches), "note": "confirmed=false 的条目由 AI 总结、尚未经人工确认，引用前要结合当前现象核实"}, nil
 }
 
 func (d *Deps) knowledgeSave(_ context.Context, call ai.LocalCall) (any, error) {

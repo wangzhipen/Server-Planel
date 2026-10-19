@@ -53,6 +53,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
+	group.POST(generated.GinPath("ai.knowledge.confirm"), h.KnowledgeConfirm)
 	group.GET(generated.GinPath("ai.models"), h.Models)
 	group.GET(generated.GinPath("ai.traces"), h.Traces)
 	group.GET(generated.GinPath("ai.trace.detail"), h.TraceDetail)
@@ -374,7 +375,7 @@ func (h *AIExtraHandler) KnowledgeCreate(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "知识条目无效"})
 		return
 	}
-	item, err := h.Knowledge.Add(input.Problem, input.Solution, input.Analysis)
+	item, err := h.Knowledge.AddConfirmed(input.Problem, input.Solution, input.Analysis)
 	h.record(c, principal, "ai.knowledge.create", item.ID, err)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "内容为空、过长或包含敏感信息"})
@@ -791,4 +792,33 @@ func (h *AIExtraHandler) TraceDetail(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "trace": trace})
+}
+
+// KnowledgeConfirm marks an AI-written entry as checked by a person (or
+// takes the mark back); confirmed entries rank first in searches.
+func (h *AIExtraHandler) KnowledgeConfirm(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	if h.Knowledge == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "knowledge base unavailable"})
+		return
+	}
+	var input generated.V8AIKnowledgeConfirmInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "参数无效"})
+		return
+	}
+	err := h.Knowledge.SetConfirmed(c.Param("knowledgeId"), input.Confirmed)
+	h.record(c, principal, "ai.knowledge.confirm", c.Param("knowledgeId"), err)
+	if errors.Is(err, aiops.ErrKnowledgeNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "知识条目不存在"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }

@@ -36,7 +36,7 @@ type Settings = {
 };
 
 type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number };
-type Knowledge = { id: string; problem: string; solution: string; analysis: string; createdAt: string; score?: number };
+type Knowledge = { id: string; problem: string; solution: string; analysis: string; confirmed?: boolean; createdAt: string; score?: number };
 type Channel = { id: string; name: string; type: string; enabled: boolean };
 
 const sourceLabels: Record<string, [string, string]> = { monitor: ["监控告警", "Monitoring alerts"], probe: ["拨测告警", "Probe alerts"], security: ["安全事件", "Security events"] };
@@ -270,6 +270,10 @@ function KnowledgeTab() {
       toast(tx("保存失败", "Save failed"), errorMessage(error, t));
     }
   }
+  async function setConfirmed(item: Knowledge, confirmed: boolean) {
+    await v8Api.call("POST", `/api/v8/ai/knowledge/${encodeURIComponent(item.id)}/confirm`, { confirmed }).catch((error) => toast(tx("操作失败", "Failed"), errorMessage(error, t)));
+    knowledge.reload();
+  }
   async function remove(item: Knowledge) {
     if (!(await confirm(tx("删除这条知识？", "Delete this entry?"), { destructive: true, confirmLabel: tx("删除", "Delete") }))) return;
     await v8Api.call("DELETE", `/api/v8/ai/knowledge/${encodeURIComponent(item.id)}`).catch((error) => toast(tx("删除失败", "Delete failed"), errorMessage(error, t)));
@@ -279,7 +283,7 @@ function KnowledgeTab() {
   return (
     <div className="space-y-3">
       {confirmDialog}
-      <p className="text-xs text-muted-foreground">{tx("AI 排查故障时会先检索这里的历史案例；故障解决后 AI 会调用 knowledge_save 沉淀，告警分析也可以自动写入（标记为待验证）。", "The assistant searches these cases before troubleshooting; it saves solved problems with knowledge_save, and alert analyses can add entries marked unverified.")}</p>
+      <p className="text-xs text-muted-foreground">{tx("AI 排查故障时会先检索这里的历史案例；故障解决后 AI 会调用 knowledge_save 沉淀，告警分析也可以自动写入。AI 写入的条目是“待确认”，核对后标记为“已确认”，检索时会优先使用。", "The assistant searches these cases before troubleshooting; it saves solved problems with knowledge_save, and alert analyses can add entries. Entries the AI writes start unconfirmed; mark them confirmed once checked and they rank first.")}</p>
       <div className="flex gap-2">
         <label className="relative flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -303,6 +307,7 @@ function KnowledgeTab() {
           <div key={item.id} className="group rounded-xl border p-3 text-sm">
             <div className="flex items-start gap-2">
               <p className="flex-1 font-medium">{item.problem}</p>
+              {item.confirmed ? <Badge variant="success" title={tx("已由人工核对，检索时优先", "Checked by a person; ranked first in searches")}>{tx("已确认", "Confirmed")}</Badge> : <Badge variant="warning" title={tx("由 AI 总结，尚未人工核对", "Written by the AI and not yet checked")}>{tx("待确认", "Unconfirmed")}</Badge>}
               {item.score !== undefined && <Badge variant="secondary">{Math.round(item.score * 100)}%</Badge>}
               <button type="button" className="rounded p-1 text-destructive opacity-50 hover:bg-destructive/10 group-hover:opacity-100" onClick={() => void remove(item)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
@@ -311,7 +316,10 @@ function KnowledgeTab() {
             {item.analysis && <p className={cn("mt-1 whitespace-pre-wrap text-xs text-muted-foreground", !expanded[item.id] && "line-clamp-3")}>{tx("分析：", "Analysis: ")}{item.analysis}</p>}
             <p className={cn("mt-1 whitespace-pre-wrap text-xs", !expanded[item.id] && "line-clamp-4")}>{tx("解决：", "Fix: ")}{item.solution}</p>
             {(item.solution.length + (item.analysis || "").length > 280 || item.solution.split("\n").length > 4) && <button type="button" className="mt-1 text-[11px] text-primary hover:underline" onClick={() => setExpanded((value) => ({ ...value, [item.id]: !value[item.id] }))}>{expanded[item.id] ? tx("收起", "Less") : tx("展开全部", "Show all")}</button>}
-            <p className="mt-1 text-[11px] text-muted-foreground">{formatTimestamp(item.createdAt)}</p>
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+              <span>{formatTimestamp(item.createdAt)}</span>
+              <button type="button" className="ml-auto text-primary hover:underline" onClick={() => void setConfirmed(item, !item.confirmed)}>{item.confirmed ? tx("撤销确认", "Unconfirm") : tx("核对无误，标记为已确认", "Checked, mark as confirmed")}</button>
+            </div>
           </div>
         ))}
       </div>

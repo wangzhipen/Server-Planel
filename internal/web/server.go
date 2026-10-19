@@ -1661,6 +1661,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/knowledge/"); ok && rest != "" && !strings.Contains(rest, "/") {
 			return "admin", method == http.MethodDelete
 		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/knowledge/"); ok && strings.HasSuffix(rest, "/confirm") && strings.Count(rest, "/") == 1 {
+			return "admin", method == http.MethodPost
+		}
 		switch path {
 		case "/api/v8/ai/chat":
 			return "authenticated", method == http.MethodPost

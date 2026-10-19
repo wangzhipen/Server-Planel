@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS ai_execution_plans (plan_id text PRIMARY KEY, user_id
 CREATE INDEX IF NOT EXISTS ai_execution_plans_user_updated ON ai_execution_plans(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS ai_execution_plans_expiry ON ai_execution_plans(expires_at);
 CREATE TABLE IF NOT EXISTS ai_knowledge (id text PRIMARY KEY, problem text NOT NULL, solution text NOT NULL, analysis text NOT NULL, created_at timestamptz NOT NULL);
+ALTER TABLE ai_knowledge ADD COLUMN IF NOT EXISTS confirmed boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS software_catalog_items (id text PRIMARY KEY, name text NOT NULL, category text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '', status text NOT NULL, manifest_json jsonb NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS software_catalog_versions (catalog_id text NOT NULL REFERENCES software_catalog_items(id) ON DELETE CASCADE, version text NOT NULL, channel text NOT NULL DEFAULT 'stable', status text NOT NULL, manifest_json jsonb NOT NULL, updated_at timestamptz NOT NULL, PRIMARY KEY(catalog_id,version));
 CREATE TABLE IF NOT EXISTS software_dependencies (catalog_id text NOT NULL REFERENCES software_catalog_items(id) ON DELETE CASCADE, version text NOT NULL DEFAULT '', dependency_id text NOT NULL, constraint_text text NOT NULL DEFAULT '', optional boolean NOT NULL DEFAULT false, PRIMARY KEY(catalog_id,version,dependency_id));
