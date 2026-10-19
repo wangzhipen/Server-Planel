@@ -3,6 +3,7 @@
 package agentclient
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,18 @@ import (
 )
 
 func TestWindowsCronOperations(t *testing.T) {
-	t.Setenv("ProgramData", t.TempDir())
+	// The task that wrote the log may still hold it for a moment after it
+	// exits, which makes t.TempDir's cleanup fail; retry the removal.
+	dir, err := os.MkdirTemp("", "cron-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 50 && os.RemoveAll(dir) != nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	t.Setenv("ProgramData", dir)
 	op := func(action, name, schedule, command string) string {
 		out, err := windowsCronOperation(protocol.OperationRequest{Area: "cron", Action: action, Name: name, Schedule: schedule, Command: command})
 		if err != nil {

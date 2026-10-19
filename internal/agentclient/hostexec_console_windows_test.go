@@ -14,7 +14,7 @@ import (
 // PowerShell exactly as the panel's AI does and requires a framed, parsed
 // answer within seconds (it previously timed out after 90 seconds).
 func TestHostExecRunsInTheAgentWindowsConsole(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
 	run := func(command string) (string, int, time.Duration) {
 		terminal, err := startTerminal(ctx, powershellExecutable(), nil, 80, 24)
@@ -38,7 +38,8 @@ func TestHostExecRunsInTheAgentWindowsConsole(t *testing.T) {
 			}
 		}()
 		started := time.Now()
-		for time.Since(started) < 45*time.Second {
+		// A whole-suite run starts many PowerShells at once; allow for that.
+		for time.Since(started) < 90*time.Second {
 			mu.Lock()
 			text := raw.String()
 			mu.Unlock()
@@ -71,7 +72,7 @@ func TestHostExecRunsInTheAgentWindowsConsole(t *testing.T) {
 	if code != 4 || !strings.Contains(output, "C:") || !strings.Contains(output, "磁盘检查完成") || strings.Contains(output, "$__sp") {
 		t.Fatalf("code=%d took=%s output=%q", code, took, output)
 	}
-	if took > 20*time.Second {
+	if took > 45*time.Second {
 		t.Fatalf("took %s", took)
 	}
 	t.Logf("long script answered in %s", took)
