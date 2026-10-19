@@ -152,4 +152,3 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
     {confirmation}
   </>;
 }
-

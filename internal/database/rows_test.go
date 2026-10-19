@@ -29,7 +29,7 @@ func TestRowsPreserveExactValuesAndBoundPagination(t *testing.T) {
 	if err != nil || !response.HasMore || len(response.Records) != 1 || *response.Records[0][0] != "9007199254740993" || response.Records[0][1] != nil {
 		t.Fatalf("response=%+v err=%v", response, err)
 	}
-	if strings.Contains(query, "a'") || !strings.Contains(query, "X'61275c0ae4b8ad'") || !strings.Contains(query, "LIMIT 2 OFFSET 0") {
+	if strings.Contains(query, "a'") || !strings.Contains(query, "'61275C0AE4B8AD'") || !strings.Contains(query, "LIMIT 2 OFFSET 0") {
 		t.Fatalf("unsafe or unbounded query: %s", query)
 	}
 }
@@ -61,7 +61,7 @@ func TestRowsWriteRequiresPrimaryAndUnchangedOriginal(t *testing.T) {
 			}
 			return run(sql)
 		})
-		if !errors.Is(err, ErrRowConflict) || !strings.Contains(write, "LIMIT 1") || !strings.Contains(write, "CAST(CONVERT(`text` USING utf8mb4) AS BINARY) <=> NULL") {
+		if !errors.Is(err, ErrRowConflict) || !strings.Contains(write, "LIMIT 1") || !strings.Contains(write, "HEX(CONVERT(`text` USING utf8mb4)) <=> NULL") {
 			t.Fatalf("missing conflict/NULL/one-row guard: %s %v", write, err)
 		}
 	}

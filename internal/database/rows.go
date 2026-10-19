@@ -107,7 +107,11 @@ func sortedKeys(values map[string]*string) []string {
 func predicates(values map[string]*string) string {
 	parts := make([]string, 0, len(values))
 	for _, key := range sortedKeys(values) {
-		parts = append(parts, "CAST(CONVERT("+quoteIdentifier(key)+" USING utf8mb4) AS BINARY) <=> "+hexValue(values[key]))
+		value := "NULL"
+		if values[key] != nil {
+			value = "'" + strings.ToUpper(hex.EncodeToString([]byte(*values[key]))) + "'"
+		}
+		parts = append(parts, "HEX(CONVERT("+quoteIdentifier(key)+" USING utf8mb4)) <=> "+value)
 	}
 	return strings.Join(parts, " AND ")
 }
