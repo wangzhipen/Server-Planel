@@ -2676,7 +2676,10 @@ func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	var payload protocol.RegisterRequest
-	if !decodeAgentRequest(writer, request, &payload) || (!validEnvelope(payload.Envelope) && !validEnrollmentEnvelope(payload.Envelope)) {
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) && !validEnrollmentEnvelope(payload.Envelope) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
 		return
 	}
@@ -2821,7 +2824,10 @@ func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	var payload protocol.HeartbeatRequest
-	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid heartbeat envelope")
 		return
 	}
@@ -2885,7 +2891,10 @@ func (s *Server) agentRelayCredential(writer http.ResponseWriter, request *http.
 		return
 	}
 	var payload protocol.HeartbeatRequest
-	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid relay credential envelope")
 		return
 	}
@@ -2914,7 +2923,10 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	var payload protocol.MetricsRequest
-	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid metrics envelope")
 		return
 	}
@@ -2977,7 +2989,10 @@ func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 	var payload protocol.InventoryRequest
-	if !decodeAgentRequest(writer, request, &payload) || !validEnvelope(payload.Envelope) {
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
 		writeAPIError(writer, http.StatusBadRequest, "invalid inventory envelope")
 		return
 	}
