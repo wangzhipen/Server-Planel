@@ -1,6 +1,17 @@
 version: v8
 name: database
 routes:
+  - name: database.connection
+    method: GET
+    path: /api/v8/hosts/{hostId}/database/connection
+    response: V8DatabaseConnectionSettings
+    permission: host-access
+  - name: database.connection.save
+    method: PUT
+    path: /api/v8/hosts/{hostId}/database/connection
+    request: V8DatabaseRequest
+    response: V8DatabaseConnectionSettings
+    permission: host-access
   - name: database.data
     method: POST
     path: /api/v8/hosts/{hostId}/database/data/{action}
@@ -104,6 +115,10 @@ routes:
     response: V8DatabaseResult
     permission: host-access
 schema:
+  V8DatabaseConnectionSettings:
+    fields:
+      success: boolean
+      connection: object?
   V8DatabaseDataRequest:
     fields:
       engine: string

@@ -34,7 +34,7 @@ export const enUS: TranslationTree = {
     software: { label: "Software", description: "Host software discovery" },
     mcp: {
       label: "AI capabilities",
-      description: "Read-only capabilities and connections",
+      description: "Capability permissions and connections",
     },
     extensions: {
       label: "AI & extensions",
@@ -1177,9 +1177,9 @@ export const enUS: TranslationTree = {
   mcp: {
     title: "AI capabilities",
     description:
-      "View available read-only capabilities, connection status and capability version.",
+      "View available capabilities, read/write permissions, connections and versions.",
     refresh: "Refresh capabilities",
-    toolsTitle: "Read-only capabilities",
+    toolsTitle: "Capabilities",
     toolsDescription:
       "AI calls only safe capabilities within the current permission scope.",
     connectorsTitle: "Capability connections",
@@ -1208,7 +1208,7 @@ export const enUS: TranslationTree = {
     diskUsage: "Disk usage",
     serviceList: "Service status",
     dockerStatus: "Docker status",
-    genericTool: "Read-only capability",
+    genericTool: "Built-in capability",
     toolDescriptionFallback: "Capability declared by the service.",
     invokeTitle: "Invoke AI capability",
     invokeDescription:

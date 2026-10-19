@@ -244,7 +244,7 @@ function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
                   {t("apps.runtime")}: {item.runtimeType}
                 </span>
                 <span>
-                  {t("apps.resources")}: {item.installedCount}{" "}
+                  {t("apps.instances")}: {item.installedCount}{" "}
                   {t("apps.instances")}
                 </span>
                 <span>{item.publisher}</span>

@@ -21,7 +21,7 @@ export const zhCN = {
     diagnostic: { label: "诊断任务", description: "AI 只读诊断流程" },
     services: { label: "服务管理", description: "服务状态与生命周期" },
     software: { label: "软件清单", description: "主机软件发现" },
-    mcp: { label: "AI 能力中心", description: "只读能力与连接状态" },
+    mcp: { label: "AI 能力中心", description: "能力权限与连接状态" },
     extensions: { label: "AI 与扩展", description: "AI 能力、插件与 MCP 扩展" },
     plugins: { label: "插件中心", description: "插件运行时与扩展能力" },
     deployments: { label: "部署中心", description: "声明式应用部署与回滚" },
@@ -440,7 +440,7 @@ export const zhCN = {
   },
   settings: {
     navigation: "设置分区",
-    sections: { general: "系统", appearance: "外观", members: "成员与权限", credentials: "凭据", ai: "AI 服务", notifications: "通知", security: "安全", advanced: "高级", about: "关于", runtime: "运行时", agent: "连接" },
+    sections: { general: "常规", appearance: "外观", members: "成员与权限", credentials: "凭据", ai: "AI 服务", notifications: "通知", security: "安全", advanced: "高级", about: "关于", runtime: "运行时", agent: "连接" },
     sectionDescriptions: {
       general: "基础系统设置和通用参数。",
       appearance: "主题、语言和未来的界面偏好。",
@@ -1111,9 +1111,9 @@ export const zhCN = {
   },
   mcp: {
     title: "AI 能力中心",
-    description: "查看可用的只读能力、连接状态和能力版本。",
+    description: "查看可用能力、读写权限、连接状态和能力版本。",
     refresh: "刷新能力",
-    toolsTitle: "只读能力",
+    toolsTitle: "能力清单",
     toolsDescription: "AI 只会调用当前权限范围内的安全能力。",
     connectorsTitle: "能力连接",
     connectorsDescription: "查看能力连接的启用状态。",
@@ -1141,7 +1141,7 @@ export const zhCN = {
     diskUsage: "磁盘使用",
     serviceList: "服务状态",
     dockerStatus: "Docker 状态",
-    genericTool: "只读能力",
+    genericTool: "内置能力",
     toolDescriptionFallback: "由 MCP 契约声明的能力。",
     invokeTitle: "调用 AI 能力",
     invokeDescription:

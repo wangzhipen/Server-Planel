@@ -6,6 +6,15 @@ import (
 )
 
 func TestDatabaseDataReadOnlyPolicyIsActionSpecific(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		permission, ok := v8DatabaseRoutePermission("/api/v8/hosts/host-1/database/connection", method)
+		if !ok || permission != "host-access" {
+			t.Fatal("connection settings bypass host authorization")
+		}
+	}
+	if readOnlyAllowed("/api/v8/hosts/host-1/database/connection", http.MethodPut) {
+		t.Fatal("readonly can change connection settings")
+	}
 	for _, action := range []string{"tables", "columns", "query"} {
 		p := "/api/v8/hosts/host-1/database/data/" + action
 		if !readOnlyAllowed(p, http.MethodPost) {

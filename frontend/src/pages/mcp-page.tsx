@@ -53,7 +53,7 @@ function friendlyName(name: string, t: ReturnType<typeof useI18n>["t"]) {
     "linux.service.list": t("mcp.serviceList"),
     "docker.container.status": t("mcp.dockerStatus"),
   };
-  return names[name] || t("mcp.genericTool");
+  return names[name] || name || t("mcp.genericTool");
 }
 
 function inputSchema(tool: Record<string, unknown>) {
@@ -377,7 +377,7 @@ export function MCPPage() {
                         <TableCell>
                           <Badge
                             variant={
-                              tool.readOnly === false ? "warning" : "success"
+                              tool.readOnly === false ? "warning" : tool.readOnly === true ? "success" : "outline"
                             }
                           >
                             {tool.readOnly === false

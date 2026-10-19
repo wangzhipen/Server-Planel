@@ -111,7 +111,7 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 		return
 	}
 	defer socket.Close()
-	var once sync.Once
+	var once, activated sync.Once
 	done := make(chan struct{})
 	stop := func() { once.Do(func() { close(done); _ = conn.Close(); _ = socket.Close() }) }
 	go func() {
@@ -123,6 +123,7 @@ func (h *DesktopPathHandler) serveDirect(writer http.ResponseWriter, request *ht
 				if writeErr := socket.WriteMessage(websocket.BinaryMessage, buffer[:n]); writeErr != nil {
 					return
 				}
+				activated.Do(func() { activateDesktopStream(h.Desktop, user.ID, session.ID) })
 			}
 			if readErr != nil {
 				if readErr != io.EOF {

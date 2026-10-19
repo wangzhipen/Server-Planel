@@ -14,6 +14,7 @@ import (
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/gin-gonic/gin"
 )
 
@@ -36,7 +37,7 @@ func (s *databaseProbeService) Execute(ctx context.Context, actor hosts.User, ho
 	return s.result, "agent", s.err
 }
 
-func databaseProbeRouter(t *testing.T, service databaseService, role string) (*gin.Engine, *credentials.Resolver) {
+func databaseProbeRouter(t *testing.T, service databaseService, role string, stores ...settings.Store) (*gin.Engine, *credentials.Resolver) {
 	t.Helper()
 	resolver, err := credentials.NewResolver(credentials.NewMemoryRepository(), base64.StdEncoding.EncodeToString(make([]byte, 32)))
 	if err != nil {
@@ -54,6 +55,9 @@ func databaseProbeRouter(t *testing.T, service databaseService, role string) (*g
 	})
 	handler := NewDatabaseHandler(nil, resolver, nil, nil)
 	handler.service = service
+	if len(stores) > 0 {
+		handler.WithConnectionStore(stores[0])
+	}
 	RegisterDatabaseRoutes(group, handler)
 	return engine, resolver
 }

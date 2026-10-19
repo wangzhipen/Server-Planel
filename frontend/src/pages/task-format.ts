@@ -49,7 +49,7 @@ export function taskSourceLabel(source: string) {
 export function taskDuration(startedAt?: string, finishedAt?: string) {
   const start = Date.parse(String(startedAt || ""));
   const end = Date.parse(String(finishedAt || ""));
-  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start <= 0 || end <= 0 || end < start) return "";
   const seconds = Math.round((end - start) / 1000);
   if (seconds < 60) return localize(`${seconds} 秒`, `${seconds}s`);
   const minutes = Math.floor(seconds / 60);

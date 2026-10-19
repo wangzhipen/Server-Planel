@@ -162,17 +162,24 @@ export function DatabaseManagementPage({
   // up the server-side credential instead of asking for the password again.
   const [switchingAccount, setSwitchingAccount] = useState(false);
   const serverCredentialId = hostId ? `db-${engine}-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120) : "";
+  const connectionSettings = useV8Query(
+    (signal) => v8Api.call<{ success: boolean; connection?: { credentialId: string; port: number; username: string } | null }>("GET", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/connection?engine=${engine}`, undefined, { signal }),
+    [hostId, engine], { enabled: Boolean(hostId), passSignal: true, dedupKey: `database-connection:${hostId}:${engine}` },
+  );
+  useEffect(() => {
+    if (!switchingAccount && connectionSettings.data?.connection) setSaved(connectionSettings.data.connection);
+  }, [connectionSettings.data, hostId, engine]);
   const storedCredentials = useV8Query(
     (signal) => (hostId && !saved ? v8Api.listCredentials({ signal }) : Promise.resolve(undefined)),
     [hostId, Boolean(saved)],
     { enabled: Boolean(hostId && !saved), passSignal: true, dedupKey: "credentials-list" },
   );
   useEffect(() => {
-    if (saved || switchingAccount || !hostId) return;
+    if (saved || switchingAccount || !hostId || !connectionSettings.data?.success || connectionSettings.data.connection) return;
     const items = ((storedCredentials.data as { credentials?: Array<{ id?: string; displayName?: string }> } | undefined)?.credentials) || [];
     const match = items.find((item) => item.id === serverCredentialId);
     if (match) setSaved({ credentialId: serverCredentialId, port: Number(engineDefaults[engine].port), username: match.displayName || "" });
-  }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId, engine]);
+  }, [saved, switchingAccount, hostId, storedCredentials.data, serverCredentialId, engine, connectionSettings.data]);
   const [login, setLogin] = useState({ username: "root", password: "", port: "3306" });
   const [connecting, setConnecting] = useState(false);
   const connectionAttempt = useRef<AbortController>();
@@ -196,7 +203,7 @@ export function DatabaseManagementPage({
   const databases = useV8Query(
     (signal) => configured ? v8Api.listDatabaseDatabases(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
     [hostId, configured, query, t],
-    { enabled: configured, passSignal: true, dedupKey: hostId ? `databases-${hostId}-${credentialId}` : undefined },
+    { enabled: configured, passSignal: true, dedupKey: hostId ? `databases-${hostId}-${engine}-${credentialId}-${port}` : undefined },
   );
   const connected = configured && !databases.error && Boolean(databases.data?.success);
   const [dataDatabase, setDataDatabase] = useState("");
@@ -204,7 +211,7 @@ export function DatabaseManagementPage({
   const users = useV8Query(
     (signal) => connected ? v8Api.listDatabaseUsers(hostId, { query, signal }).then((response) => requireSuccess(response, t("core.operationFailed"))) : Promise.resolve(undefined),
     [hostId, connected, query, t],
-    { enabled: connected, passSignal: true, dedupKey: hostId ? `database-users-${hostId}-${credentialId}` : undefined },
+    { enabled: connected, passSignal: true, dedupKey: hostId ? `database-users-${hostId}-${engine}-${credentialId}-${port}` : undefined },
   );
   const grantsUser = pending?.kind === "grants" ? pending.name : "";
   const permissions = useV8Query(
@@ -251,6 +258,8 @@ export function DatabaseManagementPage({
       if (!current()) return;
       const savedId = String(stored?.credential?.id || id);
       const next = { credentialId: savedId, port: portValue, username: login.username.trim() };
+      requireSuccess(await v8Api.call<{success: boolean}>("PUT", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/connection`, {engine, port: portValue, credentialId: savedId}, {signal: controller.signal}), t("core.operationFailed"));
+      if (!current()) return;
       try { window.localStorage.setItem(credentialKey(hostId, engine), JSON.stringify(next)); } catch { /* preference only */ }
       setSaved(next);
       setLogin((value) => ({ ...value, password: "" }));
@@ -363,6 +372,7 @@ export function DatabaseManagementPage({
           </div>
         </CardHeader>
         <CardContent>
+          {!saved && connectionSettings.error && <p role="alert" className="mb-3 text-sm text-destructive">{databaseErrorMessage(connectionSettings.error, t, tx)}</p>}
           {configured && databases.error && <p role="alert" className="mb-3 text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p>}
           {!connected ? (
             current?.state === "missing" ? (

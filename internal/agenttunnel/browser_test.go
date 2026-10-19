@@ -39,6 +39,16 @@ func (d *browserDesktop) Get(userID, id string) (remote.Session, error) {
 	return session, nil
 }
 
+func (d *browserDesktop) Activate(userID, id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	session := d.sessions[id]
+	if session.UserID == userID {
+		session.Status = "connected"
+		d.sessions[id] = session
+	}
+}
+
 func (d *browserDesktop) Close(id string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -401,6 +411,9 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("Agent did not receive desktop open")
 	}
+	if current, _ := desktop.Get("operator", "valid-vnc"); current.Status == "connected" {
+		t.Fatal("open acknowledgement marked desktop connected before protocol data")
+	}
 	// Desktop control frames are internal and must not be sent as JSON to a
 	// raw RFB/noVNC client. The first browser message is the Agent's binary
 	// protocol data.
@@ -413,6 +426,17 @@ func TestBrowserDesktopSessionClosesWhenBrowserWebSocketCloses(t *testing.T) {
 	if readErr != nil || messageType != websocket.BinaryMessage || string(body) != "RFB 003.008\n" {
 		browserWS.Close()
 		t.Fatalf("desktop data type=%d body=%q err=%v", messageType, body, readErr)
+	}
+	activatedDeadline := time.Now().Add(time.Second)
+	for time.Now().Before(activatedDeadline) {
+		current, _ := desktop.Get("operator", "valid-vnc")
+		if current.Status == "connected" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if current, _ := desktop.Get("operator", "valid-vnc"); current.Status != "connected" {
+		t.Fatal("real protocol data did not activate desktop state")
 	}
 	_ = browserWS.Close()
 	deadline := time.Now().Add(2 * time.Second)

@@ -8,16 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 type Entry = { name?: string; path?: string; directory?: boolean };
 
-function parentOf(path: string) {
-  if (path === "/" || !path.startsWith("/")) return "/";
-  const trimmed = path.replace(/\/+$/, "");
-  const index = trimmed.lastIndexOf("/");
-  return index <= 0 ? "/" : trimmed.slice(0, index);
-}
-
-function within(path: string, root: string) {
-  return root === "/" || path === root || path.startsWith(root.replace(/\/+$/, "") + "/");
-}
+import { absoluteDirectory, directoryCanonical, directoryJoin, directoryParent as parentOf, directoryWithin as within } from "@/lib/directory-path";
 
 /** Browses a managed host's directories over the file WebSocket and returns
  * the chosen absolute path. Lists directories only, inside the roots the
@@ -43,14 +34,16 @@ export function DirectoryPicker({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const socketRef = useRef<WebSocket | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const waitingRef = useRef<((frame: Record<string, unknown>) => void) | null>(null);
 
   function request(body: Record<string, unknown>, done: (frame: Record<string, unknown>) => void) {
     const socket = socketRef.current;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!socket || socket.readyState !== WebSocket.OPEN || waitingRef.current) return;
     setLoading(true);
     setError("");
-    waitingRef.current = (frame) => { setLoading(false); done(frame); };
+    waitingRef.current = (frame) => { clearTimeout(timeoutRef.current); setLoading(false); done(frame); };
+    timeoutRef.current = setTimeout(() => { waitingRef.current = null; socket.close(); setLoading(false); setError(tx("读取目录超时，请重新打开选择器", "Directory request timed out. Reopen the picker.")); }, 20000);
     socket.send(JSON.stringify({ type: "file", request: body }));
   }
 
@@ -63,6 +56,7 @@ export function DirectoryPicker({
   }
 
   function list(target: string) {
+    if (waitingRef.current) return;
     if (!target) { setPath(""); setTyped(""); setError(""); return; }
     request({ action: "list", path: target }, (frame) => {
       const payload = frame.payload;
@@ -80,16 +74,18 @@ export function DirectoryPicker({
     setEntries([]);
     setRoots([]);
     setPath("");
+    setTyped(initialPath || "");
     setError("");
     setLoading(true);
     socket.onopen = () => request({ action: "drives" }, (frame) => {
-      const values = Array.isArray(frame.payload) ? (frame.payload as unknown[]).map(String).filter((value) => value.startsWith("/")) : [];
+      const values = Array.isArray(frame.payload) ? (frame.payload as unknown[]).map(String).filter(absoluteDirectory) : [];
       setRoots(values);
       const start = initialPath && values.some((root) => within(initialPath, root)) ? initialPath : values.length === 1 ? values[0] : "";
       if (start) list(start);
       else if (!values.length) setError(failure(frame));
     });
     socket.onmessage = (event) => {
+      if (socketRef.current !== socket) return;
       try {
         const frame = JSON.parse(event.data) as Record<string, unknown>;
         if (frame.type !== "data" && frame.type !== "error") return;
@@ -100,17 +96,18 @@ export function DirectoryPicker({
         setLoading(false);
       }
     };
+    socket.onclose = () => { if (socketRef.current === socket) { clearTimeout(timeoutRef.current); waitingRef.current = null; setLoading(false); setError(tx("文件通道已断开，请重新打开选择器", "File channel closed. Reopen the picker.")); } };
     socket.onerror = () => { setLoading(false); setError(tx("文件通道连接失败，请确认主机在线", "File channel failed; is the host online?")); };
-    return () => { socket.close(); socketRef.current = null; waitingRef.current = null; };
+    return () => { clearTimeout(timeoutRef.current); socketRef.current = null; waitingRef.current = null; socket.close(); };
     // request/list are stable for the life of this socket.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, hostId]);
 
   // At an allowed root, "up" returns to the list of roots.
-  const atRoot = roots.includes(path);
+  const atRoot = roots.some(value => directoryCanonical(value) === directoryCanonical(path));
   const up = () => list(atRoot ? (roots.length > 1 ? "" : path) : parentOf(path));
   const root = roots.filter((value) => path && within(path, value)).sort((a, b) => b.length - a.length)[0] || "";
-  const crumbs = root ? path.slice(root.replace(/\/+$/, "").length).split("/").filter(Boolean) : [];
+  const crumbs = root ? path.slice(root.replace(/[\\/]+$/, "").length).split(/[\\/]/).filter(Boolean) : [];
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="max-w-xl">
@@ -118,15 +115,15 @@ export function DirectoryPicker({
           <DialogTitle>{tx("选择目录", "Choose a directory")}</DialogTitle>
           <DialogDescription>{tx("点进文件夹浏览，确认后使用当前所在目录。", "Open folders to browse; confirm to use the current one.")}</DialogDescription>
         </DialogHeader>
-        <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (typed.trim().startsWith("/")) list(typed.trim()); }}>
-          <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="/var/www" className="h-9 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" />
-          <Button type="submit" size="sm" variant="outline">{tx("前往", "Go")}</Button>
+        <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); if (!loading && absoluteDirectory(typed.trim()) && roots.some(value => within(typed.trim(), value))) list(typed.trim()); else if (!loading) setError(tx("请输入允许范围内的绝对路径", "Enter an absolute path within an allowed root")); }}>
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} placeholder={roots.some(value => /^[a-z]:/i.test(value)) ? "C:\\Backups" : "/var/www"} className="h-9 flex-1 rounded-lg border bg-background px-3 font-mono text-sm" />
+          <Button type="submit" size="sm" variant="outline" disabled={loading}>{tx("前往", "Go")}</Button>
         </form>
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
           {roots.length > 1 && <button type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list("")}>{tx("全部位置", "All locations")}</button>}
           {root && <span className="flex items-center gap-1">{roots.length > 1 && <ChevronRight className="h-3 w-3" />}<button type="button" className="rounded px-1.5 py-0.5 font-mono hover:bg-muted hover:text-foreground" onClick={() => list(root)}>{root}</button></span>}
           {crumbs.map((part, index) => {
-            const target = root.replace(/\/+$/, "") + "/" + crumbs.slice(0, index + 1).join("/");
+            const target = directoryJoin(root, crumbs.slice(0, index + 1));
             return <span key={target} className="flex items-center gap-1"><ChevronRight className="h-3 w-3" /><button type="button" className="rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground" onClick={() => list(target)}>{part}</button></span>;
           })}
         </div>
@@ -138,7 +135,7 @@ export function DirectoryPicker({
               <button key={value} type="button" onClick={() => list(value)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><HardDrive className="h-4 w-4 text-primary" /><span className="truncate font-mono">{value}</span></button>
             ))
             : entries.length ? entries.map((item) => {
-              const target = item.path || (path === "/" ? `/${item.name}` : `${path}/${item.name}`);
+              const target = item.path || directoryJoin(path, [String(item.name)]);
               return <button key={target} type="button" onClick={() => list(target)} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/60"><Folder className="h-4 w-4 text-primary" /><span className="truncate">{item.name}</span></button>;
             })
             : <p className="p-4 text-sm text-muted-foreground">{tx("没有子目录", "No subdirectories")}</p>}
@@ -147,7 +144,7 @@ export function DirectoryPicker({
           <span className="truncate font-mono text-xs text-muted-foreground">{path || tx("请选择一个位置", "Pick a location")}</span>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose}>{tx("取消", "Cancel")}</Button>
-            <Button onClick={() => { onPick(path); onClose(); }} disabled={!path || path === "/"}>{tx("使用此目录", "Use this directory")}</Button>
+            <Button onClick={() => { onPick(path); onClose(); }} disabled={loading || Boolean(error) || !path || path === "/"}>{tx("使用此目录", "Use this directory")}</Button>
           </div>
         </div>
       </DialogContent>

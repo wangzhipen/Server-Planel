@@ -1148,7 +1148,11 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
-	v8api.RegisterDatabaseRoutes(gateway.API(), v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter))
+	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
+	if s.services.Settings != nil {
+		databaseHandler.WithConnectionStore(s.services.Settings.Store)
+	}
+	v8api.RegisterDatabaseRoutes(gateway.API(), databaseHandler)
 	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
 	if s.services.BrowserRDP != nil {
 		desktopHandler.WithRDPRenderer(s.services.BrowserRDP.Available)
@@ -1858,6 +1862,8 @@ func v8DatabaseRoutePermission(path, method string) (string, bool) {
 	}
 	nonEmpty := func(value string) bool { return strings.TrimSpace(value) != "" }
 	switch {
+	case len(parts) == 3 && parts[2] == "connection" && (method == http.MethodGet || method == http.MethodPut):
+		return "host-access", true
 	case len(parts) == 4 && parts[2] == "data" && nonEmpty(parts[3]) && method == http.MethodPost:
 		return "host-access", true
 	case len(parts) == 3 && parts[2] == "test" && method == http.MethodPost:

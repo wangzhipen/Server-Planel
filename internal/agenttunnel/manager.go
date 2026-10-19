@@ -361,24 +361,46 @@ func (c *Channel) Receive(ctx context.Context) (protocol.TunnelFrame, error) {
 		return protocol.TunnelFrame{}, ErrSession
 	}
 	if c.relay != nil {
-		select {
-		case <-ctx.Done():
-			return protocol.TunnelFrame{}, ctx.Err()
-		case <-c.relay.done:
+		return receiveQueued(ctx, c.relay.incoming, c.relay.done)
+	}
+	return receiveQueued(ctx, c.value.incoming, c.value.done)
+}
+
+// A transport can close immediately after its final response was dispatched.
+// Drain those authenticated frames in order before reporting disconnection.
+// This does not resend requests or retry a possibly completed mutation.
+func receiveQueued(ctx context.Context, incoming <-chan protocol.TunnelFrame, done <-chan struct{}) (protocol.TunnelFrame, error) {
+	if err := ctx.Err(); err != nil {
+		return protocol.TunnelFrame{}, err
+	}
+	select {
+	case frame, ok := <-incoming:
+		if !ok {
 			return protocol.TunnelFrame{}, ErrSession
-		case frame := <-c.relay.incoming:
-			return frame, nil
 		}
+		return frame, nil
+	default:
 	}
 	select {
 	case <-ctx.Done():
 		return protocol.TunnelFrame{}, ctx.Err()
-	case <-c.value.done:
-		return protocol.TunnelFrame{}, ErrSession
-	case frame := <-c.value.incoming:
+	case frame, ok := <-incoming:
+		if !ok {
+			return protocol.TunnelFrame{}, ErrSession
+		}
 		return frame, nil
+	case <-done:
+		select {
+		case frame, ok := <-incoming:
+			if ok {
+				return frame, nil
+			}
+		default:
+		}
+		return protocol.TunnelFrame{}, ErrSession
 	}
 }
+
 func (c *Channel) Send(frame protocol.TunnelFrame) error {
 	if c == nil || c.value == nil && c.relay == nil {
 		return ErrSession

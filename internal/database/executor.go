@@ -71,7 +71,7 @@ func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRe
 			if response.Error == "" {
 				response.Error = "database operation failed"
 			}
-			for _, classified := range []error{ErrAuthentication, ErrConnection, ErrNotInstalled, ErrRowsUnsupported, ErrRowConflict, ErrResultTooLarge, ErrInvalid, ErrValueRejected} {
+			for _, classified := range []error{ErrUnavailable, ErrAuthentication, ErrConnection, ErrNotInstalled, ErrRowsUnsupported, ErrRowConflict, ErrResultTooLarge, ErrInvalid, ErrValueRejected} {
 				if response.Error == classified.Error() {
 					return response, classified
 				}

@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	databaseservice "github.com/dapenginfo/server-panel-v4/internal/database"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/settings"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -36,10 +38,11 @@ type databaseService interface {
 }
 
 type DatabaseHandler struct {
-	service     databaseService
-	credentials *credentials.Resolver
-	backups     databaseservice.BackupStore
-	tasks       *taskcenter.Service
+	connectionStore settings.Store
+	service         databaseService
+	credentials     *credentials.Resolver
+	backups         databaseservice.BackupStore
+	tasks           *taskcenter.Service
 }
 
 func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.Resolver, backups databaseservice.BackupStore, tasks *taskcenter.Service) *DatabaseHandler {
@@ -54,6 +57,8 @@ func NewDatabaseHandler(service *databaseservice.Service, resolver *credentials.
 }
 
 func RegisterDatabaseRoutes(group *gin.RouterGroup, handler *DatabaseHandler) {
+	group.GET(generated.GinPath("database.connection"), handler.Connection)
+	group.PUT(generated.GinPath("database.connection.save"), handler.Connection)
 	group.POST(generated.GinPath("database.data"), handler.Data)
 	group.POST(generated.GinPath("database.connection.test"), handler.TestConnection)
 	group.GET(generated.GinPath("database.databases"), handler.ListDatabases)
@@ -509,6 +514,10 @@ func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, acti
 
 func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		c.JSON(http.StatusGatewayTimeout, gin.H{"success": false, "message": "database request timed out; refresh data before retrying changes"})
+	case errors.Is(err, agenttunnel.ErrOffline), errors.Is(err, agenttunnel.ErrSession):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database agent connection interrupted; reconnect and refresh data before retrying changes"})
 	case errors.Is(err, databaseservice.ErrValueRejected):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, databaseservice.ErrAuthentication):

@@ -15,5 +15,6 @@ describe("taskTitle", () => {
   it("formats durations", () => {
     expect(taskDuration("2026-01-01T00:00:00Z", "2026-01-01T00:01:05Z")).toBe("1 分 5 秒");
     expect(taskDuration("", "x")).toBe("");
+    expect(taskDuration("0001-01-01T00:00:00Z", "2026-10-19T00:00:00Z")).toBe("");
   });
 });

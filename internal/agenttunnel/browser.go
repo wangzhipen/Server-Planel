@@ -310,6 +310,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 			}
 		}
 	}()
+	var desktopActivated sync.Once
 	go func() {
 		// When the Agent side ends (its provider exited, the session closed
 		// or the channel failed) the browser must learn it: otherwise noVNC
@@ -340,6 +341,9 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 				if frame.Type == "data" {
 					if writeBinary(ws, &writeMu, frame.Binary) != nil {
 						return
+					}
+					if len(frame.Binary) > 0 {
+						desktopActivated.Do(func() { activateDesktopStream(h.Desktop, user.ID, request.URL.Query().Get("desktopSessionId")) })
 					}
 					continue
 				}
