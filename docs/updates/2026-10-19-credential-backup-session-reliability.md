@@ -59,7 +59,9 @@ node acceptance/browser/v11-credential-backup-reliability-local.mjs
 
 `frontend/test-fixtures/reliability.html`/`.tsx` 只用于 Vite 开发验收，不是生产构建入口，没有改动 App 路由、导航或布局。
 
-## 验证记录
+## 验证记录（首轮发布前）
+
+本节保留首轮本地验证的执行边界；最新生产部署及验收结果见文末 r141 记录。
 
 ### 已真实执行
 
@@ -103,3 +105,44 @@ node acceptance/browser/v11-credential-backup-reliability-local.mjs
 补充修复在后端更新入口读取并授权原策略；当请求是同一备份源的展示 DTO（未携带执行元数据）时，保留服务端已有路径、凭据引用和过滤规则。显式提交完整源的编辑仍按原流程校验，创建时间保留，不增加信息暴露，不更改前端样式。新增 `TestBackupPolicyRedactedListRoundTrip` 使用真实列表映射再 PATCH，修复前已实际复现 400；同时覆盖保存失败不改旧策略、源身份不匹配拒绝和显式完整源编辑。
 
 后续版本需要重新发布并完成线上弹窗更新验收，才能报告三项全部完成。每次功能/缺陷完成标准统一为：修改与回归 → 更新文档并推送 → 备份和发布 → 生产实际验收通过 → 汇报；环境阻塞和未执行项目必须单列。
+
+## 最终生产验收：r141
+
+当前生产版本为 `v1.1.0-26c8551-r141`，功能源码提交 `26c8551fa33b3a936f39a33028ce9700ec246086`（包含首轮 `931f4dc` 的三项修复）。2026-10-19 08:31（Asia/Shanghai）切换完成，约 2.2 秒恢复就绪；最新检查 `/health`、`/ready` 成功，schema=27。功能代码已推送到 `origin/feature/v1.1-development`。后续仅补充此验收记录的文档提交不改变生产功能版本。
+
+### 已真实执行并通过
+
+使用本机 Microsoft Edge + Playwright，通过 HTTPS 登录生产面板；证书警告由用户手动确认。验收请求连接真实生产 Gateway、PostgreSQL 和 Agent，没有拦截业务响应或使用本地 HTTP fixture。自动化禁止 DELETE 请求。
+
+| 验收项 | 生产操作与结果 |
+| --- | --- |
+| 数据库连接成功后再保存 | web01 的独立 PostgreSQL 验收实例仅监听 127.0.0.1:15432。真实表单用正确密码连接成功，观察到 POST database/test → PATCH 原稳定凭据 ID，库列表返回成功。 |
+| 错误密码不覆盖有效凭据 | 同一表单提交错误密码，真实数据库拒绝，接口返回 502；凭据写请求数量为 0，随后使用原凭据调用库列表仍返回 200/success=true。没有更改现有 MySQL 账号。 |
+| 网站备份策略更新 | 通过停用的专用验收网站打开真实备份弹窗，将周期改为 weekly、保留数量改为 9。只有一次 PATCH、无 DELETE/重新创建，返回 200，策略 ID 不变。数据库核对原 source.path 与 created_at 保留。 |
+| 备份保存失败保留旧策略 | PATCH 提交不存在的 storageId，返回 404；前后读取的完整展示策略相同。r140 的真实 400 失败已由新增回归与 r141 发布解决。 |
+| 桌面跨用户查询 | 用专用 member 实际登录后查询管理员的桌面 ID，返回 404；恢复原管理员身份查询同一 ID，返回 200。专用成员只授权 win-home-test。 |
+| 桌面实时画面与会话持续性 | 在 win-home-test 上用面板真实 VNC/Agent 内置屏幕共享连接，切换只读，收到 1920×1080 实际画面；非归属查询之后原 WebSocket 仍打开，画面非空，原会话 ID 仍有效。没有发送键盘、鼠标或剪贴板操作。 |
+| 模块协调性 | web01、web02、win-home-test、面板主机的 Agent 均 online，capabilities 和 monitor/current 均 200/success=true，监控来源 agent；文件会话实际建立并读取目录、终端实际执行验收实例关闭命令、Docker 实际读取容器列表成功；backups、credentials、tasks、account 接口均 200。 |
+| 原数据与 UI | 用数据库中原 SSH 凭据的加密内容摘要和更新时间与发布前快照比对，一致。两份 CSS 与 r139/r140 逐字节相同；r141 没有修改 JSX、字体、Tailwind、布局或 CSS。 |
+
+构建与相关验证：新回归测试先实际复现 400，再修复为绿；`go test ./internal/api ./internal/backupcenter ./internal/web ./internal/remote ./internal/database ./internal/credentials -count=1` 与相关 vet 通过。不可变提交构建、Linux 交叉编译、契约门禁、发布包校验均通过。生产端核对 154 个发布文件的文件集合和 SHA-256，执行 releasegate 通过。
+
+### 备份、回滚及验收数据
+
+- 两次发布前均完成 PostgreSQL custom 格式逻辑备份，并用容器内 `pg_restore --list` 校验可读取；第二次备份大小 6,148,763 字节。
+- 生产备份位于 `/opt/server-panel/backup/acceptance-r140-20261019` 和 `/opt/server-panel/backup/acceptance-r141-20261019`，包含私有权限的环境配置副本、原 current 链接、数据库备份、切换记录。没有导出配置密钥到仓库或验收文档。
+- r138、r139、r140 和当前 r141 目录均保留。切换通过保留旧链接、创建新链接实现，部署脚本在新版本健康失败时恢复旧链接并重启；本次未触发回滚。
+- `acceptance_r140` 成员账号和 `r140-site-acceptance` 备份计划均已停用；web01 的独立验收数据库已停止，原 MySQL/Redis 服务仍运行。停用的网站配置 `server-panel-r140-acceptance.invalid.conf.disabled`、验收目录和加密测试凭据保留，未执行删除清理，没有启用或重载这个验收网站。
+
+机器可读结果见 [production acceptance](2026-10-19-production-r141-acceptance.json)。本机详细截图与原始断言结果位于 `C:\Users\root\.codex\visualizations\2026\10\18\01a14f3b-7953-7f72-b5b9-748713ffc290\production-r140\browser` 和相邻 `results.json`；该目录保留本次 r140/r141 连续验收证据。
+
+### 静态检查通过
+
+新增更新逻辑先经原策略的主机授权，再保留隐藏的执行字段；身份不同或显式提交执行字段时仍走完整源校验。新增测试还确认显式完整源编辑继续有效、过滤规则可按完整请求清空、创建时间保留及失败不落库。列表继续隐藏 path、credentialId、includes、excludes。
+
+### 环境阻塞与未执行
+
+- 本轮三项约定验收无剩余环境阻塞；Edge 首次自签名证书警告已由用户处理。
+- 未执行真实业务数据库 DDL、业务账号密码修改、生产备份恢复、破坏性故障注入、Agent 服务批量升级或删除历史版本。逻辑备份已校验归档目录，未以覆盖生产数据库的方式演练恢复。
+- 本轮未重跑所有历史验收页面；模块检查覆盖上表的实际操作，不能解释为全系统每项写操作均验收完成。
+- 额外观察到：Agent 桌面详情 API 的 status 仍为 `connecting`，实际 UI 已连接且 WebSocket/画面正常。此次只修复非归属查询误移除会话，不扩展修改状态上报；该显示字段一致性问题单独保留待处理。

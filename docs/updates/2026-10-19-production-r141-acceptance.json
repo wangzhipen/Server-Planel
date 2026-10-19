@@ -1,0 +1,180 @@
+{
+  "recordedAt": "2026-10-19T00:37:43.812955+00:00",
+  "productionURL": "https://111.229.222.68:8443",
+  "version": "v1.1.0-26c8551-r141",
+  "functionalCommit": "26c8551fa33b3a936f39a33028ce9700ec246086",
+  "browser": "Microsoft Edge via Playwright",
+  "responseMocksUsed": false,
+  "releaseGate": "passed",
+  "releaseFilesVerified": 154,
+  "schemaVersion": 27,
+  "cssSHA256": {
+    "index.css": "abafd60e239924211cebc5a09392e4514bb33eb2b03bcc9478862c10975ddaac",
+    "index2.css": "a0aca5acf61cd2999b8fdb7222a039ce71aab00f1411ee905d896d419f92ed0e"
+  },
+  "cssByteIdenticalToPreviousRelease": true,
+  "health": "ok",
+  "readiness": 200,
+  "originalCredentialsUnchanged": true,
+  "hosts": [
+    {
+      "name": "web01",
+      "agentStatus": "online",
+      "lastHeartbeat": "2026-10-19T00:34:42.289739Z",
+      "capabilitiesSuccess": true,
+      "monitorSuccess": true,
+      "monitorSource": "agent"
+    },
+    {
+      "name": "web02",
+      "agentStatus": "online",
+      "lastHeartbeat": "2026-10-19T00:34:39.803418Z",
+      "capabilitiesSuccess": true,
+      "monitorSuccess": true,
+      "monitorSource": "agent"
+    },
+    {
+      "name": "win-home-test",
+      "agentStatus": "online",
+      "lastHeartbeat": "2026-10-19T00:34:44.674139Z",
+      "capabilitiesSuccess": true,
+      "monitorSuccess": true,
+      "monitorSource": "agent"
+    },
+    {
+      "name": "面板主机 (VM-0-9-opencloudos)",
+      "agentStatus": "online",
+      "lastHeartbeat": "2026-10-19T00:34:33.256184Z",
+      "capabilitiesSuccess": true,
+      "monitorSuccess": true,
+      "monitorSource": "agent"
+    }
+  ],
+  "executed": [
+    {
+      "name": "r141-database-valid-probe-before-credential-save",
+      "status": "passed",
+      "version": "r141",
+      "requestOrder": [
+        {
+          "method": "POST",
+          "path": "/api/v8/hosts/host-33ba1440-8df3-4eef-904e-3d72bca002db/database/test"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/v8/credentials/db-postgresql-host-33ba1440-8df3-4eef-904e-3d72bca002db"
+        }
+      ]
+    },
+    {
+      "name": "r141-database-invalid-password-does-not-write",
+      "status": "passed",
+      "version": "r141",
+      "rejectedStatus": 502,
+      "credentialWrites": 0,
+      "savedCredentialQueryStatus": 200
+    },
+    {
+      "name": "backup-production-browser-update-keeps-id",
+      "status": "passed",
+      "policyId": "r140-site-acceptance",
+      "schedule": "weekly",
+      "retentionCount": 9,
+      "requests": [
+        {
+          "method": "PATCH",
+          "path": "/api/v8/backups/policies/r140-site-acceptance"
+        }
+      ]
+    },
+    {
+      "name": "backup-production-save-failure-preserves-policy",
+      "status": "passed",
+      "failureStatus": 404,
+      "policyId": "r140-site-acceptance",
+      "entirePersistedPolicyUnchanged": true
+    },
+    {
+      "name": "desktop-production-cross-user-rejection-preserves-owner",
+      "status": "passed",
+      "otherUserStatus": 404,
+      "ownerStatus": 200,
+      "sessionId": "K5E7kOGxSuFRu9TdBIKUcC45",
+      "testUserDisabled": true
+    },
+    {
+      "name": "desktop-production-live-screen-survives-other-user-query",
+      "status": "passed",
+      "ownerStatus": 200,
+      "sessionStatus": "connecting",
+      "webSocketOpen": true,
+      "uiConnected": true,
+      "viewOnly": true,
+      "canvas": [
+        {
+          "width": 1920,
+          "height": 1080,
+          "colors": 3149
+        }
+      ]
+    },
+    {
+      "name": "production-module-coordination",
+      "status": "passed",
+      "hosts": [
+        {
+          "host": "web01",
+          "capabilities": 200,
+          "monitor": 200
+        },
+        {
+          "host": "web02",
+          "capabilities": 200,
+          "monitor": 200
+        },
+        {
+          "host": "win-home-test",
+          "capabilities": 200,
+          "monitor": 200
+        },
+        {
+          "host": "面板主机 (VM-0-9-opencloudos)",
+          "capabilities": 200,
+          "monitor": 200
+        }
+      ],
+      "backupCredentialsTasksAccount": 200
+    },
+    {
+      "name": "r141-files-terminal-docker-smoke",
+      "status": "passed",
+      "fileSessionConnected": true,
+      "fileDirectoryListing": true,
+      "terminalCommandVerifiedByFixtureShutdown": true,
+      "dockerContainersStatus": 200
+    },
+    {
+      "name": "production-test-fixtures-disabled",
+      "status": "passed",
+      "panelUserDisabled": true,
+      "backupPolicyDisabled": true,
+      "testPostgresStopped": true,
+      "fixtureDataRetained": true
+    }
+  ],
+  "retainedReleases": [
+    "v1.1.0-26c8551-r141",
+    "v1.1.0-29be49d-r138",
+    "v1.1.0-68be907-r139",
+    "v1.1.0-931f4dc-r140"
+  ],
+  "knownUnfixedObservation": "Agent desktop detail status remains connecting while UI, real framebuffer and WebSocket are connected.",
+  "notExecuted": [
+    "Business database DDL or password rotation",
+    "Production backup restore",
+    "Destructive fault injection",
+    "Agent fleet upgrade",
+    "Exhaustive write acceptance of every module"
+  ],
+  "testDataRetained": true
+}
