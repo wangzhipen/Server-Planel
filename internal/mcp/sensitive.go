@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"strings"
 )
 
@@ -159,13 +160,17 @@ func filterValue(value any, active map[filterVisit]bool) any {
 
 func sensitiveValue(value string) bool {
 	lower := strings.ToLower(strings.TrimSpace(value))
-	for _, marker := range []string{"password=", "passwd=", "token=", "secret=", "credential=", "api_key=", "api-key=", "authorization:", "-----begin", "private key", "sk-"} {
+	for _, marker := range []string{"password=", "passwd=", "token=", "secret=", "credential=", "api_key=", "api-key=", "authorization:", "-----begin", "private key"} {
 		if strings.Contains(lower, marker) {
 			return true
 		}
 	}
-	return false
+	// A provider key ("sk-" and a long body), not words such as "disk-1",
+	// "task-…" or "risk-level" that merely contain the letters.
+	return providerKey.MatchString(lower)
 }
+
+var providerKey = regexp.MustCompile(`(^|[^a-z0-9])sk-[a-z0-9_-]{16,}`)
 
 // AssertNoSensitiveData is useful for connector and integration tests. It is
 // deliberately stricter than FilterSensitive and reports the first path that

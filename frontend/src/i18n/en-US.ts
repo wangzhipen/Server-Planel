@@ -795,6 +795,7 @@ export const enUS: TranslationTree = {
   },
   docker: {
     title: "Docker",
+    statsPaused: "resource stats paused; reload the page to retry",
     description:
       "View containers, images and read-only logs through the Docker service.",
     dockerStatus: "Docker status",

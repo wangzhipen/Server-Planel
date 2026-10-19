@@ -1039,10 +1039,15 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			hostID = strings.TrimSpace(request.Header.Get("X-V8-Host-ID"))
 		}
 		outcome := "success"
+		message := request.Method + " " + request.URL.Path
 		if status >= http.StatusBadRequest {
 			outcome = "failed"
+			message += fmt.Sprintf(" → %d", status)
+			if reason := v8server.FailureMessage(ctx); reason != "" {
+				message += " " + reason
+			}
 		}
-		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, request.Method+" "+request.URL.Path)
+		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, message)
 	}
 	gateway := v8server.NewGateway(v8server.Config{
 		Public:              s.mux,

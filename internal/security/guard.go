@@ -507,9 +507,7 @@ func (s *Service) pollAllGuard(ctx context.Context, settings Settings) {
 		for hostID, host := range s.guardHosts(ctx) {
 			if host.Watch || host.Logins {
 				pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-				if err := s.PollGuard(pollCtx, hostID, logins); err != nil {
-					log.Printf("security: guard poll %s: %v", hostID, err)
-				}
+				logPollFailure("guard", hostID, s.PollGuard(pollCtx, hostID, logins))
 				cancel()
 			}
 			if web {

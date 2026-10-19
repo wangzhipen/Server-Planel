@@ -406,9 +406,7 @@ func (s *Service) pollTamperHosts(ctx context.Context) {
 		}
 		seen[site.HostID] = true
 		pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		if err := s.PollTamper(pollCtx, site.HostID); err != nil {
-			log.Printf("security: tamper poll %s: %v", site.HostID, err)
-		}
+		logPollFailure("tamper", site.HostID, s.PollTamper(pollCtx, site.HostID))
 		cancel()
 	}
 }

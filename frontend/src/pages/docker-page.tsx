@@ -254,6 +254,8 @@ export function DockerPage({
     if (!activeHostId || !effectiveHostReady || !snapshot.data?.host?.running) return;
     let stopped = false;
     let inFlight = false;
+    let failures = 0;
+    let timer = 0;
     const sample = async () => {
       // One sample at a time: a slow host must not pile up requests.
       if (document.hidden || inFlight) return;
@@ -266,16 +268,27 @@ export function DockerPage({
           next[item.id] = item;
           next[item.name] = item;
         }
+        failures = 0;
         setStats(next);
         setStatsError("");
       } catch (error) {
-        if (!stopped) setStatsError(errorMessage(error, t));
+        if (stopped) return;
+        const message = errorMessage(error, t);
+        failures += 1;
+        // A host without Docker access answers the same way every time;
+        // stop asking after a lasting failure instead of every 5 seconds.
+        if (failures >= 3 || /not installed|cannot read docker|unavailable/i.test(message)) {
+          window.clearInterval(timer);
+          setStatsError(`${message}（${t("docker.statsPaused")}）`);
+        } else {
+          setStatsError(message);
+        }
       } finally {
         inFlight = false;
       }
     };
     void sample();
-    const timer = window.setInterval(() => void sample(), 5000);
+    timer = window.setInterval(() => void sample(), 5000);
     return () => { stopped = true; window.clearInterval(timer); };
   }, [activeHostId, effectiveHostReady, snapshot.data?.host?.running, t]);
   const statFor = (container: { containerId: string; name?: string }) => stats[container.containerId.slice(0, 12)] || stats[container.containerId] || (container.name ? stats[container.name.replace(/^\//, "")] : undefined);

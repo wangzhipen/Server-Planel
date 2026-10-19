@@ -748,6 +748,7 @@ export const zhCN = {
   },
   docker: {
     title: "Docker",
+    statsPaused: "已暂停资源统计，刷新页面后重试",
     description: "通过 Docker 服务查看容器、镜像和只读日志。",
     dockerStatus: "Docker 状态",
     containers: "容器",

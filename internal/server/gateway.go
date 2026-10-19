@@ -3,7 +3,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -293,13 +295,67 @@ func PermissionMiddleware(authorize PermissionChecker) gin.HandlerFunc {
 
 func AuditMiddleware(audit Auditor) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Next()
 		if audit == nil {
+			c.Next()
 			return
 		}
+		recorder := &failureRecorder{ResponseWriter: c.Writer}
+		c.Writer = recorder
+		c.Next()
 		principal, _ := CurrentPrincipal(c)
-		audit(c.Request.Context(), principal, c.Request, c.Writer.Status())
+		ctx := c.Request.Context()
+		if message := recorder.message(); message != "" {
+			ctx = context.WithValue(ctx, failureMessageKey{}, message)
+		}
+		audit(ctx, principal, c.Request, c.Writer.Status())
 	}
+}
+
+type failureMessageKey struct{}
+
+// FailureMessage is the "message" a failed request answered with, so the
+// audit log records why it failed and not only that it did.
+func FailureMessage(ctx context.Context) string {
+	message, _ := ctx.Value(failureMessageKey{}).(string)
+	return message
+}
+
+// failureRecorder keeps the first bytes of an error response body.
+type failureRecorder struct {
+	gin.ResponseWriter
+	failed bytes.Buffer
+}
+
+func (r *failureRecorder) Write(data []byte) (int, error) {
+	if r.Status() >= http.StatusBadRequest && r.failed.Len() < 2048 {
+		r.failed.Write(data[:min(len(data), 2048-r.failed.Len())])
+	}
+	return r.ResponseWriter.Write(data)
+}
+
+func (r *failureRecorder) WriteString(text string) (int, error) {
+	return r.Write([]byte(text))
+}
+
+func (r *failureRecorder) message() string {
+	if r.failed.Len() == 0 {
+		return ""
+	}
+	var body struct {
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(r.failed.Bytes(), &body) != nil {
+		return ""
+	}
+	message := strings.TrimSpace(body.Message)
+	if message == "" {
+		message = strings.TrimSpace(body.Error)
+	}
+	if len(message) > 300 {
+		message = message[:300]
+	}
+	return message
 }
 
 type ContractConfig struct {
