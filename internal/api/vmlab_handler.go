@@ -41,7 +41,7 @@ func (h *VMLabHandler) Images(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "images": h.service.ListImages()})
@@ -53,7 +53,7 @@ func (h *VMLabHandler) DownloadImage(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	task, err := h.service.StartImageDownload(c.Request.Context(), actor, c.Param("imageId"))
@@ -69,7 +69,7 @@ func (h *VMLabHandler) Capacity(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	capacity, measuredAt, facts, err := h.service.RefreshCapacity(c.Request.Context())
@@ -90,7 +90,7 @@ func (h *VMLabHandler) Instances(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	items, err := h.service.ListInstances(c.Request.Context(), actor)
@@ -106,7 +106,7 @@ func (h *VMLabHandler) Networks(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	items, err := h.service.ListNetworks(c.Request.Context())
@@ -123,7 +123,7 @@ func (h *VMLabHandler) CreateNetwork(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	var input vmlab.NetworkSpec
@@ -145,7 +145,7 @@ func (h *VMLabHandler) CreateInstance(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	var input vmlab.CreateRequest
@@ -173,7 +173,7 @@ func (h *VMLabHandler) ReconcileInstance(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	instance, err := h.service.ReconcilePowerOperation(c.Request.Context(), actor, c.Param("instanceId"))
@@ -190,7 +190,7 @@ func (h *VMLabHandler) DeleteInstance(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	var input vmlab.DeleteRequest
@@ -212,7 +212,7 @@ func (h *VMLabHandler) ManageWorkspaceHostRecord(c *gin.Context) {
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	var input struct {
@@ -237,7 +237,7 @@ func (h *VMLabHandler) powerInstance(c *gin.Context, operation vmlab.PowerOperat
 		return
 	}
 	if h == nil || h.service == nil {
-		writeVMLabError(c, vmlab.ErrUnavailable)
+		writeVMLabOff(c)
 		return
 	}
 	var input struct {
@@ -320,4 +320,10 @@ func writeVMLabError(c *gin.Context, err error) {
 	default:
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "virtual machine lab request failed"})
 	}
+}
+
+// writeVMLabOff answers every VM Lab request on a panel that started without
+// it (no KVM on this server), so the page shows that once instead of errors.
+func writeVMLabOff(c *gin.Context) {
+	c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "vmlab_off", "message": "virtual machine lab is off on this server: it has no KVM hardware virtualization"})
 }

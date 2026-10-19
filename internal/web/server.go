@@ -867,6 +867,12 @@ func newVMLabService(db *sql.DB, tasks *taskcenter.Service, recorder audit.Recor
 		return nil
 	}
 	projectRoot, _ := os.Getwd()
+	if runtime.GOOS == "linux" {
+		if _, err := os.Stat("/dev/kvm"); err != nil {
+			log.Printf("VM Lab is off: this server has no KVM hardware virtualization (/dev/kvm)")
+			return nil
+		}
+	}
 	dataRoot, err := vmlab.ResolveDataRoot(os.Getenv("VM_DATA_DIR"), projectRoot)
 	if err != nil {
 		log.Printf("VM Lab data root is unavailable: %v", err)

@@ -88,35 +88,38 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     [],
     { cacheTtlMs: 15_000 },
   );
-  const networks = useV8Query(
-    "vmlab-networks",
-    (signal) => v8Api.listVMLabNetworks({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
-    [],
-    { cacheTtlMs: 5_000 },
-  );
-  const credentials = useV8Query(
-    "vmlab-credentials",
-    (signal) => v8Api.listCredentials({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
-    [],
-    { cacheTtlMs: 10_000 },
-  );
-  const images = useV8Query(
-    "vmlab-images",
-    (signal) => v8Api.listVMLabImages({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
-    [],
-    { cacheTtlMs: 5_000 },
-  );
-  const instances = useV8Query(
-    "vmlab-instances",
-    (signal) => v8Api.listVMLabInstances({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
-    [],
-    { cacheTtlMs: 3_000, retry: 0 },
-  );
   const capacity = useV8Query(
     "vmlab-capacity",
     (signal) => v8Api.getVMLabCapacity({ signal }).then((response) => requireSuccess(response, t("vmlab.capacityUnavailable"))),
     [],
     { cacheTtlMs: 5_000, retry: 0 },
+  );
+  // A panel without KVM answers "off" once; the other lists are not asked for.
+  const labOff = Boolean(capacity.error && /is off on this server/i.test(String(capacity.error.message)));
+  const labReady = Boolean(capacity.data || (capacity.error && !labOff));
+  const networks = useV8Query(
+    "vmlab-networks",
+    (signal) => v8Api.listVMLabNetworks({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
+    [],
+    { cacheTtlMs: 5_000, enabled: labReady },
+  );
+  const credentials = useV8Query(
+    "vmlab-credentials",
+    (signal) => v8Api.listCredentials({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
+    [],
+    { cacheTtlMs: 10_000, enabled: labReady },
+  );
+  const images = useV8Query(
+    "vmlab-images",
+    (signal) => v8Api.listVMLabImages({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
+    [],
+    { cacheTtlMs: 5_000, enabled: labReady },
+  );
+  const instances = useV8Query(
+    "vmlab-instances",
+    (signal) => v8Api.listVMLabInstances({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
+    [],
+    { cacheTtlMs: 3_000, retry: 0, enabled: labReady },
   );
 
   const actorId = String(record(session.data?.user).id || "");
@@ -453,7 +456,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const isImageDownloadTask = Boolean(activeTask?.sourceId?.startsWith("image-download:"));
   // A server without KVM or the VM executor cannot run the lab at all; say so
   // once instead of repeating the same failure in every section.
-  const labUnavailable = Boolean(capacity.error && instances.error && /unavailable/i.test(String(capacity.error.message)));
+  const labUnavailable = labOff || Boolean(capacity.error && instances.error && /unavailable/i.test(String(capacity.error.message)));
 
   if (labUnavailable) {
     return (
