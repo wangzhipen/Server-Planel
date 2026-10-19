@@ -505,6 +505,9 @@ func (s *Service) pollAllGuard(ctx context.Context, settings Settings) {
 	go func() {
 		defer guardPolling.Unlock()
 		for hostID, host := range s.guardHosts(ctx) {
+			if s.agentOffline(ctx, hostID) {
+				continue
+			}
 			if host.Watch || host.Logins {
 				pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 				logPollFailure("guard", hostID, s.PollGuard(pollCtx, hostID, logins))

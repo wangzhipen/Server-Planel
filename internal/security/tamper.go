@@ -405,6 +405,9 @@ func (s *Service) pollTamperHosts(ctx context.Context) {
 			continue
 		}
 		seen[site.HostID] = true
+		if s.agentOffline(ctx, site.HostID) {
+			continue
+		}
 		pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		logPollFailure("tamper", site.HostID, s.PollTamper(pollCtx, site.HostID))
 		cancel()

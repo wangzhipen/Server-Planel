@@ -215,7 +215,10 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, err.Error(), now)
 		return
 	}
-	output, _, err := s.run(ctx, job.HostID, script, 60*time.Second)
+	output, err := "", errHostOffline
+	if !s.agentOffline(ctx, job.HostID) {
+		output, _, err = s.run(ctx, job.HostID, script, 60*time.Second)
+	}
 	if err != nil {
 		if now.Sub(job.StartedAt) > jobMaxRuntime {
 			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the host could not be reached to collect the result", now)
@@ -584,6 +587,9 @@ func (s *Service) retryUnreachable(ctx context.Context) {
 	go func() {
 		defer retryPolling.Unlock()
 		for _, hostID := range failed {
+			if s.agentOffline(ctx, hostID) {
+				continue
+			}
 			checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 			_, _ = s.ToolStatus(checkCtx, hostID, true)
 			cancel()
@@ -617,7 +623,7 @@ func (s *Service) tick(ctx context.Context) {
 		return
 	}
 	for _, host := range s.Hosts(ctx) {
-		if !host.Enabled || strings.EqualFold(host.OS, "windows") {
+		if !host.Enabled || s.agentOffline(ctx, host.ID) || strings.EqualFold(host.OS, "windows") {
 			continue
 		}
 		tools, err := s.ToolStatus(ctx, host.ID, false)
