@@ -9,7 +9,7 @@ type Tx = (zh: string, en: string, values?: Record<string, string | number>) => 
 
 const kindLabels: Record<NetInterface["kind"], [string, string]> = {
   physical: ["物理网卡", "Ethernet"], wireless: ["无线网卡", "Wireless"], docker: ["Docker 网络", "Docker"], bridge: ["网桥", "Bridge"],
-  virtual: ["虚拟网卡", "Virtual"], loopback: ["本地回环", "Loopback"], tunnel: ["隧道 / VPN", "Tunnel / VPN"], other: ["其他", "Other"],
+  virtual: ["虚拟网卡", "Virtual"], vm: ["虚拟机网卡", "VM NIC"], loopback: ["本地回环", "Loopback"], tunnel: ["隧道 / VPN", "Tunnel / VPN"], other: ["其他", "Other"],
 };
 
 /** The raw text, folded away under the structured view. */
@@ -43,7 +43,7 @@ function StateDot({ state, tx }: { state: NetInterface["state"]; tx: Tx }) {
 }
 
 function KindIcon({ kind }: { kind: NetInterface["kind"] }) {
-  const Icon = kind === "wireless" ? Wifi : kind === "docker" || kind === "bridge" || kind === "virtual" ? Network : kind === "tunnel" ? Globe2 : kind === "loopback" ? Server : Cable;
+  const Icon = kind === "wireless" ? Wifi : kind === "docker" || kind === "bridge" || kind === "virtual" || kind === "vm" ? Network : kind === "tunnel" ? Globe2 : kind === "loopback" ? Server : Cable;
   return <Icon className="h-4 w-4" />;
 }
 

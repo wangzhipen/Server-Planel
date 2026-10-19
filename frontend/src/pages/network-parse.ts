@@ -7,7 +7,7 @@ export type NetAddress = { address: string; prefix: string; family: "ipv4" | "ip
 export type NetInterface = {
   name: string;
   state: "up" | "down" | "unknown";
-  kind: "physical" | "wireless" | "docker" | "bridge" | "virtual" | "loopback" | "tunnel" | "other";
+  kind: "physical" | "wireless" | "docker" | "bridge" | "virtual" | "vm" | "loopback" | "tunnel" | "other";
   mac: string;
   mtu: number;
   speed: string;
@@ -57,7 +57,9 @@ function interfaceKind(name: string, flags: string, linkType: string, details: s
   if (linkType === "loopback" || flags.includes("LOOPBACK")) return "loopback";
   if (/^(docker|br-|veth)/.test(name)) return "docker";
   if (/^wl/.test(name)) return "wireless";
-  if (/^(tun|tap|wg|ppp|ipip|gre|sit|tailscale|zt)/.test(name) || /\b(wireguard|tun|gre|ipip|vxlan)\b/.test(details)) return "tunnel";
+  // Virtual machines' tap devices print "tun type tap"; they are VM NICs, not VPNs.
+  if (/^(vnet|tap)/.test(name) || /\btun type tap\b/.test(details)) return "vm";
+  if (/^(tun|wg|ppp|ipip|gre|sit|tailscale|zt)/.test(name) || /\b(wireguard|tun|gre|ipip|vxlan)\b/.test(details)) return "tunnel";
   if (/^\s*bridge\b/m.test(details) || /^(br|virbr)/.test(name)) return "bridge";
   if (/\b(veth|macvlan|vlan|dummy|bond)\b/.test(details) || /^(virbr|vnet|cali|flannel|cni|kube)/.test(name)) return "virtual";
   if (/^(eth|en|em|eno|ens|enp|ib)/.test(name) || /parentbus/.test(details)) return "physical";

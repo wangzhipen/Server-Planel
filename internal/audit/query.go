@@ -29,6 +29,9 @@ var systemNoise = []string{
 	"file.agent.list", "file.agent.stat", "file.agent.drives", "file.agent.capabilities", "file.agent.read",
 	"file.agent.session.open", "file.agent.session.close",
 	"terminal.agent.shell.session.close", "remote_desktop.session.close",
+	// The service.* entry already records these; this is the step underneath.
+	"host_operation.services.start", "host_operation.services.stop", "host_operation.services.restart",
+	"host_operation.services.reload", "host_operation.services.enable", "host_operation.services.disable",
 }
 
 // Summary counts what a filtered audit view holds.

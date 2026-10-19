@@ -116,7 +116,9 @@ const routineMessage = /^(agent (file operation|session) \w+|[\w\s]+ completed|D
 export type AuditEvent = { id: string; userId: string; username: string; role: string; action: string; hostId?: string; target?: string; outcome: string; message?: string; providerId?: string; model?: string; startedAt?: string; completedAt?: string; createdAt: string };
 
 export function auditTitle(event: AuditEvent) {
-  const target = (event.target || "").trim();
+  // A bare ID (a provider's UUID) says nothing in a title; the detail shows it.
+  const raw = (event.target || "").trim();
+  const target = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw) ? "" : raw;
   const phrase = phrases[event.action];
   if (phrase) {
     const text = localize(phrase[0], phrase[1]);
