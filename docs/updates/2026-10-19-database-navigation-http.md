@@ -13,3 +13,9 @@
 静态检查通过：仅数据库组件及返回导航调用变化，数据库 API、权限、Agent、数据库结构不变。构建资源集合无新增或删除，已有文件保留。
 环境阻塞：暂无确认的环境阻塞；内置浏览器读页面较慢，正在进行实际验收。
 未执行：新界面生产部署后的交互、主题和跨模块回归待后续记录。未执行任何生产数据删除。
+
+## HTTP 登录循环补充修复
+
+HTTPS 原有会话和 HTTP 登录共用 panel_v4_session 名称。浏览器保留 Secure Cookie 时，会拒绝 HTTP 响应覆盖同域同路径的同名 Cookie，导致凭据验证成功后仍无可用 HTTP 会话。回归测试首先复现名称冲突后修复：HTTP 新登录使用独立 panel_v4_session_http，HTTPS 继续使用 Secure 原名；在 HTTP 请求进入统一路由前映射会话，覆盖 API、账号、终端、文件、桌面全部消费者。HTTPS 不接受 HTTP Cookie。保留旧 HTTP 会话兼容，HTTP 新 Cookie 优先且验证失败不回退旧 Cookie，退出只失效当前会话。
+
+已真实执行：新增会话隔离回归（先失败后通过）、代理/TLS Cookie 回归，internal/web、terminal、directfile、agenttunnel 包测试全通过。生产浏览器登录与刷新将在新版本上线后验收；r145 尚未切入生产，由含此修复的版本统一发布。

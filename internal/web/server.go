@@ -1969,6 +1969,7 @@ func (s *Server) currentRuntimeMetadata() runtimecontract.Metadata {
 }
 
 func (s *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
+	request = s.sessionRequest(request)
 	s.setRuntimeHeaders(writer)
 	// The panel never frames itself; refusing frames everywhere stops another
 	// site from overlaying its confirm buttons (clickjacking).
@@ -3061,7 +3062,7 @@ func (s *Server) finishLogin(writer http.ResponseWriter, request *http.Request, 
 	// The server enforces the idle timeout and extends active sessions, so the
 	// cookie only needs the policy's longest lifetime (30 days); tying it to
 	// the first expiry made browsers drop sessions that were still in use.
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: time.Now().Add(30 * 24 * time.Hour)})
+	http.SetCookie(writer, &http.Cookie{Name: s.sessionCookieName(request), Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: time.Now().Add(30 * 24 * time.Hour)})
 	http.Redirect(writer, request, "/servers", http.StatusFound)
 }
 
@@ -3084,7 +3085,7 @@ func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 			return
 		}
 	}
-	http.SetCookie(writer, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(writer, &http.Cookie{Name: s.sessionCookieName(request), Value: "", Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	http.Redirect(writer, request, "/login", http.StatusFound)
 }
 
