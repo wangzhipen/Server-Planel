@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
@@ -107,10 +107,11 @@ type Pending =
   | { kind: "grants"; name: string };
 
 export function DatabaseManagementPage({
+  onBack,
   hostId: preferredHostId,
   hostReady: requestedReady,
   hostReadyMessage: requestedMessage,
-}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; onBack?: () => void } = {}) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
@@ -325,6 +326,7 @@ export function DatabaseManagementPage({
           <p className="mt-1 text-sm text-muted-foreground">{tx("查看数据库服务状态，管理 MySQL / MariaDB 和 PostgreSQL 的库和用户。", "Database service status, and databases and users of MySQL / MariaDB and PostgreSQL.")}</p>
         </div>
         <div className="ml-auto flex flex-wrap gap-2">
+          {onBack && <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4" />{tx("返回", "Back")}</Button>}
           {!preferredHostId && (
             <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-9 rounded-lg border bg-background px-3 text-sm">
               <option value="">{t("common.selectHost")}</option>

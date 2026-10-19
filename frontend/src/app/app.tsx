@@ -265,7 +265,7 @@ function pageFor(
   if (route === "network") return <NetworkPage />;
   if (route === "penetration") return <PenetrationPage />;
   if (route === "websites") return <ProductWebsitePage />;
-  if (route === "database") return <DatabaseManagementPage />;
+  if (route === "database") return <DatabaseManagementPage onBack={() => onNavigate("/hosts")} />;
   if (route === "backups")
     return <BackupCenterPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "tasks") return <ProductTasksPage />;

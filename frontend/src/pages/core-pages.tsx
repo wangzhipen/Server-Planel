@@ -817,6 +817,7 @@ export function HostWorkspacePage({
       )}
       {current === "database" && (
         <DatabaseManagementPage
+          onBack={() => go("overview")}
           hostId={hostId}
           hostReady={sectionReady(current)}
           hostReadyMessage={readinessMessage(current)}
