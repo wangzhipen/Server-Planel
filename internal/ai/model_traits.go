@@ -88,6 +88,18 @@ func TraitsForModel(model string) ModelTraits {
 	return ModelTraits{Thinking: ThinkingNone, Modes: []string{ModeFast, ModeStandard, ModeDeep}}
 }
 
+// scaleOutputLimit multiplies whichever output limit applyModePayload set.
+func scaleOutputLimit(payload map[string]any, factor int) {
+	if factor <= 1 {
+		return
+	}
+	for _, key := range []string{"max_tokens", "max_completion_tokens"} {
+		if limit, ok := payload[key].(int); ok {
+			payload[key] = limit * factor
+		}
+	}
+}
+
 // applyModePayload sets output limits and the thinking switches for a mode.
 // It replaces the old fixed 900-token limit, which cut longer answers short.
 func applyModePayload(payload map[string]any, model, mode string) {

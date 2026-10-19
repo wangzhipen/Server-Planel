@@ -58,6 +58,10 @@ func validatedProviderToolCalls(payload map[string]any) (string, []providerToolC
 	return content, calls, nil
 }
 
+// ErrToolCallCutOff means the model's output limit ended a turn in the middle
+// of its tool calls; the arguments may be incomplete, so nothing runs.
+var ErrToolCallCutOff = errorText("模型单次输出超出长度上限，工具调用被截断。请缩小问题范围后重试，或换用输出上限更高的模型")
+
 // decodeProviderTools preserves structured calls for gateways that stream even
 // when stream=false. An incomplete stream cannot authorize execution.
 func decodeProviderTools(reader io.Reader, contentType string, onContent ...func(string)) (map[string]any, error) {
@@ -179,7 +183,7 @@ func decodeProviderToolsStream(reader io.Reader, contentType string, onContent, 
 		switch finishReason {
 		case "tool_calls", "stop", "function_call":
 		case "length":
-			return nil, errors.New("AI provider cut the tool call off at its output limit")
+			return nil, ErrToolCallCutOff
 		default:
 			return nil, errors.New("AI provider tool stream did not finish with tool calls")
 		}

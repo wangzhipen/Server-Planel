@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -25,7 +26,7 @@ func TestToolCallsEndingWithStopAreAccepted(t *testing.T) {
 }
 
 func TestCutOffOrIncompleteToolCallsNeverRun(t *testing.T) {
-	if _, err := decodeProviderToolsStream(strings.NewReader(toolStream("length", `"{\"hostId\":\"h1\"}"`)), "text/event-stream", nil, nil); err == nil || !strings.Contains(err.Error(), "cut") {
+	if _, err := decodeProviderToolsStream(strings.NewReader(toolStream("length", `"{\"hostId\":\"h1\"}"`)), "text/event-stream", nil, nil); !errors.Is(err, ErrToolCallCutOff) {
 		t.Fatalf("length: %v", err)
 	}
 	if _, err := decodeProviderToolsStream(strings.NewReader(toolStream("content_filter", `"{\"hostId\":\"h1\"}"`)), "text/event-stream", nil, nil); err == nil {

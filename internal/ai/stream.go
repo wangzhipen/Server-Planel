@@ -654,6 +654,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// Tool results older than the previous round are shrunk before each new
 	// request; the model already read them and they dominate prompt size.
 	keepToolsFrom := 0
+	cutOffBoost := 1
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
@@ -663,6 +664,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
 		applyModePayload(payload, model, input.Mode)
+		// A turn that plans several tool calls needs more room than a plain
+		// answer; after a cut-off the retry gets more again.
+		scaleOutputLimit(payload, 2*cutOffBoost)
 		s.addUsageOption(payload, providerID)
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
@@ -717,6 +721,17 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		response.Body.Close()
 		if streamErr != nil {
 			return streamErr
+		}
+		if errors.Is(decodeErr, ErrToolCallCutOff) {
+			if cutOffBoost > 1 {
+				return ErrToolCallCutOff
+			}
+			// Nothing from the cut-off turn runs. Ask once more with twice the
+			// room and a request to plan fewer calls at a time.
+			cutOffBoost = 2
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）上一次回复超出输出长度上限，工具调用被截断，没有执行。请重新规划：每次最多调用 4 个工具，调用前不要写长段说明。"})
+			round--
+			continue
 		}
 		if decodeErr != nil {
 			return redact(decodeErr)

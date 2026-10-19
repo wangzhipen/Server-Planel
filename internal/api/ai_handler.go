@@ -591,6 +591,8 @@ func aiErrorMessage(err error) string {
 		return "AI request is invalid"
 	case errors.Is(err, core.ErrDuplicateRequest):
 		return "AI request is already in progress"
+	case errors.Is(err, core.ErrToolCallCutOff):
+		return core.ErrToolCallCutOff.Error()
 	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
 		return "AI provider is unavailable"
 	default:
