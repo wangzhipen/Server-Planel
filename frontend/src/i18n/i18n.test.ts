@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { createTranslator, LANGUAGE_MANIFEST } from "@/i18n";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createTranslator, LANGUAGE_MANIFEST, loadLanguage } from "@/i18n";
+
+beforeAll(() => loadLanguage("en-US"));
 import { errorMessage, toAppError } from "@/errors";
 import { statusLabel } from "@/i18n/status";
 

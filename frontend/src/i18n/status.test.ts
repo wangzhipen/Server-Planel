@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { actionLabel, statusLabel } from "./status";
-import { createTranslator } from "./index";
+import { createTranslator, loadLanguage } from "./index";
+
+beforeAll(() => loadLanguage("en-US"));
 
 describe("localized service labels", () => {
   it("maps every V8 service action without leaking raw tokens", () => {

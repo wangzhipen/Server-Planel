@@ -1,5 +1,4 @@
-import { createContext, createElement, useContext, useMemo, useState, type ReactNode } from "react";
-import { enUS } from "./en-US";
+import { createContext, createElement, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { zhCN, type ZhCN } from "./zh-CN";
 
 export type Language = "zh-CN" | "en-US";
@@ -14,7 +13,22 @@ export const LANGUAGE_MANIFEST = Object.freeze({
   supportedLanguages: ["zh-CN", "en-US"] as Language[],
 });
 
-const translations: Record<Language, TranslationTree> = { "zh-CN": zhCN, "en-US": enUS };
+// Chinese is the default and ships in the main bundle; English is fetched
+// the first time it is needed (loadLanguage), which keeps ~85 KB out of it.
+const translations: Partial<Record<Language, TranslationTree>> = { "zh-CN": zhCN };
+
+export async function loadLanguage(language: Language) {
+  if (language === "en-US" && !translations["en-US"]) translations["en-US"] = (await import("./en-US")).enUS;
+}
+
+export function storedLanguage(): Language {
+  try {
+    const stored = window.localStorage.getItem("server-panel-language") as Language | null;
+    return stored && LANGUAGE_MANIFEST.supportedLanguages.includes(stored) ? stored : LANGUAGE_MANIFEST.defaultLanguage;
+  } catch {
+    return LANGUAGE_MANIFEST.defaultLanguage;
+  }
+}
 const I18nContext = createContext<I18nContextValue | null>(null);
 
 interface I18nContextValue {
@@ -25,7 +39,7 @@ interface I18nContextValue {
   tx: (zh: string, en: string, values?: Record<string, string | number>) => string;
 }
 
-function readPath(tree: TranslationTree, key: string): unknown {
+function readPath(tree: TranslationTree | undefined, key: string): unknown {
   return key.split(".").reduce<unknown>((value, part) => (value && typeof value === "object" ? (value as Record<string, unknown>)[part] : undefined), tree);
 }
 
@@ -52,12 +66,14 @@ export function localize(zh: string, en: string, values?: Record<string, string 
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [language, setLanguage] = useState<Language>(() => {
-    const stored = window.localStorage.getItem("server-panel-language") as Language | null;
-    return stored && LANGUAGE_MANIFEST.supportedLanguages.includes(stored) ? stored : LANGUAGE_MANIFEST.defaultLanguage;
-  });
+  const [language, setLanguage] = useState<Language>(storedLanguage);
+  // main.tsx preloads the saved language; this covers any other entry point.
+  const [loaded, setLoaded] = useState(() => Boolean(translations[language]));
+  useEffect(() => {
+    if (!loaded) void loadLanguage(language).then(() => setLoaded(true));
+  }, [language, loaded]);
   activeLanguage = language;
-  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language]);
+  const value = useMemo<I18nContextValue>(() => ({ language, setLanguage: (next) => { void loadLanguage(next).then(() => { setLanguage(next); window.localStorage.setItem("server-panel-language", next); }); }, t: createTranslator(language), tx: createInlineTranslator(language) }), [language, loaded]);
   return createElement(I18nContext.Provider, { value }, children);
 }
 

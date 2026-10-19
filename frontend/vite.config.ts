@@ -74,6 +74,15 @@ export default defineConfig(({ mode }) => {
         output: {
           entryFileNames: "assets/index.js",
           chunkFileNames: "assets/chunks/[name].js",
+          // React and the dialog/menu primitives change far less often than
+          // panel code; separate chunks keep the entry small and load in
+          // parallel with it.
+          manualChunks: (id: string) => {
+            const path = id.split("\\").join("/");
+            if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return "react-vendor";
+            if (/\/node_modules\/(@radix-ui|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar|aria-hidden|@floating-ui)\//.test(path)) return "ui-vendor";
+            return undefined;
+          },
           assetFileNames: (assetInfo) =>
             assetInfo.name?.endsWith(".css")
               ? "assets/index.css"

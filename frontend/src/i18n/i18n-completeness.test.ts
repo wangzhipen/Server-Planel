@@ -1,7 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
-import { createTranslator } from "@/i18n";
+import { beforeAll, describe, expect, it } from "vitest";
+import { createTranslator, loadLanguage } from "@/i18n";
+
+beforeAll(() => loadLanguage("en-US"));
 
 function sourceFiles(root: string): string[] {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {

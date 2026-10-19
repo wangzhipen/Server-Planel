@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, FolderTree, Plus, Search } from "lucide-react";
 import { APP_ROUTES, PRIMARY_NAV_KEYS, aiContextFromPath, appRelativePath, hostIdFromPath, type RouteKey } from "@/app/routes";
 import { Header } from "@/components/header";
@@ -14,8 +14,11 @@ import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { readHostStatus } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
-import { ProductTasksPage, ProductTransfersPage } from "@/pages/control-pages";
 import { onAskAI } from "@/lib/ask-ai";
+
+// The task and transfer lists open on demand in the bottom panel.
+const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
+const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTransfersPage })));
 
 
 const layoutStorageKey = "server-panel-workbench-layout-v1";
@@ -354,7 +357,7 @@ export function WorkbenchLayout({
                 <div role="separator" aria-label={localize("调整任务面板高度", "Resize task panel")} aria-orientation="horizontal" tabIndex={0} className="h-1 cursor-row-resize bg-transparent hover:bg-primary/40" onPointerDown={bottomResizeStart} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setBottomHeight((value) => Math.min(420, Math.max(180, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
                 <div style={{ height: bottomHeight }} className="min-h-0 overflow-auto p-3">
                   <div className="mb-2 flex items-center gap-1"><button type="button" onClick={() => setBottomTab("tasks")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "tasks" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.tasks.label")}</button><button type="button" onClick={() => setBottomTab("transfers")} className={`rounded px-2.5 py-1 text-xs ${bottomTab === "transfers" ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground hover:bg-muted"}`}>{t("nav.transfers.label")}</button><button type="button" className="ml-auto grid h-7 w-7 place-items-center rounded text-muted-foreground hover:bg-muted" aria-label={localize("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setBottomOpen(false)}><ChevronDown className="h-4 w-4" /></button></div>
-                  <div className="workbench-bottom-content">{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</div>
+                  <div className="workbench-bottom-content"><Suspense fallback={null}>{bottomTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</Suspense></div>
                 </div>
               </>
             </div>}
