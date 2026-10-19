@@ -276,7 +276,41 @@ routes:
     path: /api/v8/ai/knowledge/{knowledgeId}
     response: V8AIResult
     permission: admin
+  - name: ai.models
+    method: GET
+    path: /api/v8/ai/models
+    response: V8AIModelRoster
+    permission: authenticated
+  - name: ai.models.update
+    method: PUT
+    path: /api/v8/ai/models
+    request: V8AIModelRosterInput
+    response: V8AIModelRoster
+    permission: admin
+  - name: ai.conversation.case
+    method: POST
+    path: /api/v8/ai/conversations/{conversationId}/case
+    request: V8AICaseInput
+    response: V8AICaseResult
+    permission: admin
 schema:
+  V8AIModelRoster:
+    fields:
+      success: boolean
+      models: object[]
+  V8AIModelRosterInput:
+    fields:
+      models: object[]
+  V8AICaseInput:
+    fields:
+      target: string
+      providerId: string?
+      model: string?
+  V8AICaseResult:
+    fields:
+      success: boolean
+      report: object?
+      knowledgeId: string?
   V8AIProviderList:
     fields:
       success: boolean

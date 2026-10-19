@@ -298,6 +298,12 @@ func (s *ProviderStore) Get(ctx context.Context, id string) (ProviderPublic, boo
 // Test performs a lightweight connection check against the provider without
 // exposing the key. Failures are explicit.
 func (s *ProviderStore) Test(ctx context.Context, id string) error {
+	return s.TestModel(ctx, id, "")
+}
+
+// TestModel probes one model of a provider (its stored model when empty):
+// a gateway serves many models with one key, and each is tested on its own.
+func (s *ProviderStore) TestModel(ctx context.Context, id, model string) error {
 	stored, err := s.Decrypted(ctx, id)
 	if err != nil {
 		return err
@@ -326,7 +332,10 @@ func (s *ProviderStore) Test(ctx context.Context, id string) error {
 		wrapped.Transport = anthropicTransport{inner: inner}
 		client = &wrapped
 	}
-	body := `{"model":` + jsonString(stored.Model) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
+	if strings.TrimSpace(model) == "" {
+		model = stored.Model
+	}
+	body := `{"model":` + jsonString(strings.TrimSpace(model)) + `,"stream":false,"messages":[{"role":"user","content":"ping"}],"max_tokens":1}`
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(body))
 	if err != nil {
 		return err

@@ -103,6 +103,114 @@ function FallbackSection({ providers }: { providers: V8AIProviderRecord[] }) {
   );
 }
 
+export type RosterModel = { providerId: string; model: string; label?: string; enabled: boolean; testedAt?: string; testOk: boolean; testMessage?: string; latencyMs?: number };
+
+/** The models of one provider that chats can pick: add several (a gateway
+ * serves many with one key), test each, and tick the ones to offer. */
+function ModelRosterSection({ providerId, providerName, onChanged }: { providerId: string; providerName: string; onChanged: () => void }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [roster, setRoster] = useState<RosterModel[] | null>(null);
+  const [available, setAvailable] = useState<string[]>([]);
+  const [input, setInput] = useState("");
+  const [testing, setTesting] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let live = true;
+    v8Api.call<{ models?: RosterModel[] }>("GET", "/api/v8/ai/models").then((response) => live && setRoster(response.models || [])).catch(() => live && setRoster([]));
+    v8Api.listAIProviderModels(providerId).then((response) => live && setAvailable(((response as { models?: string[] }).models || []).filter(Boolean))).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [providerId]);
+  if (!roster) return null;
+  const mine = roster.filter((item) => item.providerId === providerId);
+  async function store(next: RosterModel[]) {
+    try {
+      const response = await v8Api.call<{ models?: RosterModel[] }>("PUT", "/api/v8/ai/models", { models: next });
+      setRoster(response.models || next);
+      onChanged();
+      return response.models || next;
+    } catch (error) {
+      toast(tx("模型列表未保存", "Model list not saved"), errorMessage(error, t));
+      return null;
+    }
+  }
+  async function add() {
+    const names = input.split(/[\s,，;；]+/).map((value) => value.trim()).filter(Boolean);
+    const fresh = names.filter((name) => !mine.some((item) => item.model === name));
+    if (!fresh.length) return;
+    const saved = await store([...(roster || []), ...fresh.map((model) => ({ providerId, model, enabled: true, testOk: false }))]);
+    setInput("");
+    // New models are tested right away so the list shows whether they answer.
+    let base = saved;
+    if (base) for (const model of fresh) base = (await test(model, base)) || base;
+  }
+  async function test(model: string, base?: RosterModel[]): Promise<RosterModel[] | null> {
+    setTesting((value) => ({ ...value, [model]: true }));
+    const started = performance.now();
+    let ok = false;
+    let message = "";
+    try {
+      const response = await v8Api.testAIProvider(providerId, { model });
+      ok = response.success === true;
+      if (!ok) message = tx("连接失败", "Connection failed");
+    } catch (error) {
+      message = errorMessage(error, t);
+    }
+    const latency = Math.round(performance.now() - started);
+    setTesting((value) => ({ ...value, [model]: false }));
+    const current = base || roster || [];
+    return store(current.map((item) => (item.providerId === providerId && item.model === model ? { ...item, testOk: ok, testMessage: message, latencyMs: ok ? latency : undefined, testedAt: new Date().toISOString() } : item)));
+  }
+  async function testAll() {
+    // Each result is stored on top of the previous one.
+    let base: RosterModel[] = roster || [];
+    for (const item of mine) base = (await test(item.model, base)) || base;
+  }
+  const remove = (model: string) => void store((roster || []).filter((item) => !(item.providerId === providerId && item.model === model)));
+  const toggle = (model: string) => void store((roster || []).map((item) => (item.providerId === providerId && item.model === model ? { ...item, enabled: !item.enabled } : item)));
+  const suggestions = available.filter((name) => !mine.some((item) => item.model === name));
+  return (
+    <div className="space-y-2 rounded-xl border border-border/70 p-3">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{tx("{name} 的模型列表", "Models of {name}", { name: providerName })}</p>
+          <p className="text-xs text-muted-foreground">{tx("同一个接入可以添加多个模型（例如 5～10 个），逐个测试；勾选的模型会出现在对话框的模型选择里，对话中可随时切换。", "Add several models to one provider (say 5 to 10) and test each; ticked models appear in the chat's model picker and can be switched mid-chat.")}</p>
+        </div>
+        {mine.length > 1 && <Button size="sm" variant="outline" className="h-7 shrink-0 text-xs" disabled={Object.values(testing).some(Boolean)} onClick={() => void testAll()}><Plug className="h-3.5 w-3.5" />{tx("全部测试", "Test all")}</Button>}
+      </div>
+      {mine.length > 0 && (
+        <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+          {mine.map((item) => (
+            <li key={item.model} className="flex items-center gap-2 px-2.5 py-1.5 text-xs">
+              <input type="checkbox" checked={item.enabled} onChange={() => toggle(item.model)} className="h-3.5 w-3.5 accent-[hsl(var(--primary))]" title={tx("在对话中可选", "Offer in chats")} aria-label={tx("在对话中可选", "Offer in chats")} />
+              <span className="min-w-0 flex-1 truncate font-mono">{item.model}</span>
+              {testing[item.model] ? (
+                <span className="flex items-center gap-1 text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{tx("测试中", "Testing")}</span>
+              ) : item.testedAt ? (
+                item.testOk ? <span className="flex items-center gap-1 text-success" title={item.testedAt}><CheckCircle2 className="h-3 w-3" />{item.latencyMs ? `${(item.latencyMs / 1000).toFixed(1)}s` : tx("可用", "OK")}</span> : <span className="flex max-w-[12rem] items-center gap-1 truncate text-destructive" title={item.testMessage}><XCircle className="h-3 w-3 shrink-0" />{item.testMessage || tx("不可用", "Failed")}</span>
+              ) : <span className="text-muted-foreground">{tx("未测试", "Untested")}</span>}
+              <button type="button" className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50" disabled={testing[item.model]} onClick={() => void test(item.model)}>{tx("测试", "Test")}</button>
+              <button type="button" className="rounded p-1 text-destructive/70 hover:bg-destructive/10 hover:text-destructive" onClick={() => remove(item.model)} aria-label={tx("移除", "Remove")}><Trash2 className="h-3 w-3" /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <input list={`roster-models-${providerId}`} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void add(); } }} placeholder={tx("模型名称，多个用空格或逗号分隔", "Model names, separated by spaces or commas")} className="h-8 min-w-0 flex-1 rounded-lg border border-border/80 bg-background px-2.5 font-mono text-xs" />
+        <datalist id={`roster-models-${providerId}`}>{suggestions.slice(0, 200).map((name) => <option key={name} value={name} />)}</datalist>
+        <Button size="sm" className="h-8" disabled={!input.trim()} onClick={() => void add()}><Plus className="h-3.5 w-3.5" />{tx("添加并测试", "Add and test")}</Button>
+      </div>
+      {suggestions.length > 0 && !mine.length && (
+        <div className="flex flex-wrap gap-1">
+          <span className="text-[11px] text-muted-foreground">{tx("该接入提供：", "Offered here:")}</span>
+          {suggestions.slice(0, 12).map((name) => <button key={name} type="button" onClick={() => setInput((value) => (value ? `${value} ${name}` : name))} className="rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-primary/10 hover:text-foreground">{name}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AIModelConfigDialog({
   open,
   onOpenChange,
@@ -110,6 +218,7 @@ export function AIModelConfigDialog({
   editableIds,
   activeProviderId,
   onSaved,
+  onRosterChanged,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -118,6 +227,8 @@ export function AIModelConfigDialog({
   editableIds: Set<string>;
   activeProviderId: string;
   onSaved: (providerId: string, model: string) => void;
+  /** The model list changed; the chat's picker reloads it. */
+  onRosterChanged?: () => void;
 }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
@@ -238,7 +349,7 @@ export function AIModelConfigDialog({
   const field = "h-10 w-full rounded-lg border border-border/80 bg-background px-3 text-sm outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10 disabled:opacity-60";
   return (
     <Dialog open={open} onOpenChange={(value) => !busy && onOpenChange(value)}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-h-[92vh] max-w-xl overflow-y-auto">
         {confirmDialog}
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Plug className="h-4 w-4 text-primary" />{tx("模型配置", "Model settings")}</DialogTitle>
@@ -310,6 +421,8 @@ export function AIModelConfigDialog({
           {tx("设为全局默认模型", "Make this the global default")}
         </label>
         {problem && editable && (draft.baseUrl || draft.apiKey || draft.model) ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
+
+        {selected && <ModelRosterSection key={selected} providerId={selected} providerName={String(current?.name || selected)} onChanged={() => onRosterChanged?.()} />}
 
         {providers.length > 0 && <FallbackSection providers={providers} />}
 

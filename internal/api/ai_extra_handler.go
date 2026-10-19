@@ -53,6 +53,9 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
+	group.GET(generated.GinPath("ai.models"), h.Models)
+	group.PUT(generated.GinPath("ai.models.update"), h.SaveModels)
+	group.POST(generated.GinPath("ai.conversation.case"), h.Case)
 	group.GET(generated.GinPath("mcp.tokens"), h.Tokens)
 	group.POST(generated.GinPath("mcp.token.create"), h.CreateToken)
 	group.DELETE(generated.GinPath("mcp.token.delete"), h.DeleteToken)
@@ -244,6 +247,100 @@ func (h *AIExtraHandler) DeleteReport(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Models lists the configured and tested models every user picks from.
+func (h *AIExtraHandler) Models(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if h == nil || h.Core == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "models": []any{}})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "models": h.Core.ModelRoster(c.Request.Context())})
+}
+
+func (h *AIExtraHandler) SaveModels(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Models []core.RosterModel `json:"models"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "模型列表无效"})
+		return
+	}
+	saved, err := h.Core.SetModelRoster(c.Request.Context(), input.Models)
+	h.record(c, principal, "ai.models.update", "models", err)
+	if errors.Is(err, core.ErrInvalid) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "最多配置 40 个模型"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "models": saved})
+}
+
+// Case writes one of the caller's conversations up as a process report
+// (background, initiation, steps, problems met, what was solved,
+// conclusion) and saves it to the reports, the knowledge base, or both.
+func (h *AIExtraHandler) Case(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input generated.V8AICaseInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid case request"})
+		return
+	}
+	target := strings.TrimSpace(input.Target)
+	if target != "report" && target != "knowledge" && target != "both" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "target must be report, knowledge or both"})
+		return
+	}
+	providerID, model := strings.TrimSpace(input.ProviderID), strings.TrimSpace(input.Model)
+	conversationID := c.Param("conversationId")
+	result, err := h.Core.BuildCase(c.Request.Context(), principal.ID, conversationID, providerID, model)
+	if errors.Is(err, core.ErrCaseTooShort) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		h.record(c, principal, "ai.case.create", conversationID, err)
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "整理报告失败：" + aiErrorMessage(err)})
+		return
+	}
+	response := gin.H{"success": true}
+	if target != "knowledge" {
+		report, saveErr := h.Core.SaveReport(c.Request.Context(), result.Report)
+		if saveErr != nil {
+			h.record(c, principal, "ai.case.create", conversationID, saveErr)
+			writeAIServiceError(c, saveErr)
+			return
+		}
+		response["report"] = report
+	}
+	if target != "report" {
+		if h.Knowledge == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "knowledge base unavailable"})
+			return
+		}
+		item, addErr := h.Knowledge.Add(result.Problem, result.Solution, result.Analysis)
+		if addErr != nil {
+			h.record(c, principal, "ai.case.create", conversationID, addErr)
+			c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": "知识条目未保存：内容为空、过长或包含疑似敏感信息", "report": response["report"]})
+			return
+		}
+		response["knowledgeId"] = item.ID
+	}
+	h.record(c, principal, "ai.case.create", conversationID, nil)
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *AIExtraHandler) KnowledgeList(c *gin.Context) {

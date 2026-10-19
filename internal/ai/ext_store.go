@@ -122,7 +122,8 @@ func (s *Service) SaveReport(ctx context.Context, report Report) (Report, error)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO ai_reports (id,kind,created_at,data) VALUES (?,?,?,?) ON CONFLICT (id) DO UPDATE SET data=excluded.data`, report.ID, report.Kind, formatTime(report.CreatedAt), string(data)); err != nil {
 		return Report{}, err
 	}
-	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_reports WHERE created_at < ?`, formatTime(s.cfg.Now().Add(-reportRetention)))
+	// Case write-ups are kept records; only automation output ages out.
+	_, _ = s.db.ExecContext(ctx, `DELETE FROM ai_reports WHERE created_at < ? AND kind <> 'case'`, formatTime(s.cfg.Now().Add(-reportRetention)))
 	return report, nil
 }
 

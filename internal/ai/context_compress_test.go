@@ -41,7 +41,7 @@ func TestCompressionReplacesCoveredHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.CompressConversation(ctx, "user-1", conversation.ID); err != ErrNothingToCompress {
+	if _, err := service.CompressConversation(ctx, "user-1", conversation.ID, "", ""); err != ErrNothingToCompress {
 		t.Fatalf("empty chat: %v", err)
 	}
 	var history []ChatMessage
@@ -53,7 +53,7 @@ func TestCompressionReplacesCoveredHistory(t *testing.T) {
 		}
 		history = append(history, ChatMessage{Role: role, Content: content})
 	}
-	stats, err := service.CompressConversation(ctx, "user-1", conversation.ID)
+	stats, err := service.CompressConversation(ctx, "user-1", conversation.ID, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

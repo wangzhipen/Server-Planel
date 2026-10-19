@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BookOpen, Bot, CalendarClock, Sparkles, FileText, Gauge, ListChecks, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { BookOpen, Bot, CalendarClock, Sparkles, FileText, ListChecks, Loader2, Play, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2 } from "lucide-react";
 import { providerID, providerModel, v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Badge } from "@/components/ui/badge";
@@ -36,8 +36,6 @@ type Settings = {
 };
 
 type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number };
-type UsageDay = { day: string; requests: number; tokens: number; failures: number; estimated: number };
-type Usage = { budget: { monthlyTokens: number; warnPercent: number }; monthTokens: number; monthCachedTokens?: number; requests: number; failures: number; days: UsageDay[]; models: Array<{ providerId: string; model: string; requests: number; tokens: number }> };
 type Knowledge = { id: string; problem: string; solution: string; analysis: string; createdAt: string; score?: number };
 type Channel = { id: string; name: string; type: string; enabled: boolean };
 
@@ -187,11 +185,11 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
   );
 }
 
-function ReportsTab() {
+function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
-  const [kind, setKind] = useState("");
+  const [kind, setKind] = useState(initialKind);
   const reports = useV8Query(`ai-reports:${kind}`, () => v8Api.call<{ reports: Report[] }>("GET", `/api/v8/ai/reports?limit=100${kind ? `&kind=${kind}` : ""}`), [kind], { retry: 0 });
   const [selected, setSelected] = useState<Report | null>(null);
   const rows = reports.data?.reports || [];
@@ -213,18 +211,18 @@ function ReportsTab() {
       {confirmDialog}
       <div className="flex min-h-0 flex-col gap-2">
         <div className="flex gap-1">
-          {[["", tx("全部", "All")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]].map(([value, label]) => (
+          {[["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]].map(([value, label]) => (
             <Button key={value} size="sm" variant={kind === value ? "default" : "ghost"} onClick={() => { setKind(value); setSelected(null); }}>{label}</Button>
           ))}
           <Button size="icon" variant="ghost" className="ml-auto h-8 w-8" onClick={() => reports.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
         </div>
         <div className="max-h-[480px] space-y-1 overflow-y-auto">
           {reports.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {!reports.loading && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{tx("还没有报告。开启告警分析或定时巡检后会出现在这里。", "No reports yet. Turn on alert analysis or inspections.")}</p> : null}
+          {!reports.loading && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{tx("还没有报告。长任务结束后可以在对话里整理成处理记录；开启告警分析或定时巡检后也会出现在这里。", "No reports yet. Write a long task up from its chat, or turn on alert analysis or inspections.")}</p> : null}
           {rows.map((report) => (
             <button key={report.id} type="button" onClick={() => setSelected(report)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected?.id === report.id ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
               <span className="flex items-center gap-1.5">
-                <Badge variant={report.status === "failed" ? "danger" : report.kind === "incident" ? "warning" : "secondary"}>{report.kind === "incident" ? tx("故障", "Incident") : report.kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection")}</Badge>
+                <Badge variant={report.status === "failed" ? "danger" : report.kind === "incident" ? "warning" : report.kind === "case" ? "success" : "secondary"}>{report.kind === "case" ? tx("处理记录", "Case") : report.kind === "incident" ? tx("故障", "Incident") : report.kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection")}</Badge>
                 <span className="truncate font-medium">{report.title}</span>
               </span>
               <span className="mt-1 block text-muted-foreground">{formatTimestamp(report.createdAt)}{report.tokens ? ` · ${formatTokens(report.tokens)} tokens` : ""}</span>
@@ -252,78 +250,6 @@ function ReportsTab() {
   );
 }
 
-function UsageTab() {
-  const { tx, t } = useI18n();
-  const { toast } = useToast();
-  const usage = useV8Query("ai-usage", () => v8Api.call<{ usage: Usage }>("GET", "/api/v8/ai/usage?days=30"), [], { retry: 0 });
-  const [budget, setBudget] = useState("");
-  const data = usage.data?.usage;
-  useEffect(() => {
-    if (data) setBudget(data.budget.monthlyTokens ? String(data.budget.monthlyTokens) : "");
-  }, [data]);
-  const peak = useMemo(() => Math.max(1, ...(data?.days || []).map((day) => day.tokens)), [data]);
-  async function saveBudget() {
-    try {
-      await v8Api.call("PUT", "/api/v8/ai/budget", { monthlyTokens: Number(budget || 0), warnPercent: data?.budget.warnPercent || 80 });
-      usage.reload();
-      toast(tx("预算已保存", "Budget saved"));
-    } catch (error) {
-      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
-    }
-  }
-  if (!data) return usage.error ? <p className="text-sm text-destructive">{errorMessage(usage.error, t)}</p> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
-  const limit = data.budget.monthlyTokens;
-  const percent = limit > 0 ? Math.min(100, (data.monthTokens / limit) * 100) : 0;
-  const warn = limit > 0 && percent >= (data.budget.warnPercent || 80);
-  const estimated = data.days.reduce((sum, day) => sum + day.estimated, 0);
-  return (
-    <div className="space-y-5">
-      <section className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-2xl font-semibold">{formatTokens(data.monthTokens)}</p>{data.monthCachedTokens ? <p className="mt-1 text-xs text-muted-foreground">{tx("其中缓存命中 {n}", "{n} served from cache", { n: formatTokens(data.monthCachedTokens) })}</p> : null}</div>
-        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-2xl font-semibold">{data.requests}</p></div>
-        <div className="rounded-xl border p-4"><p className="text-xs text-muted-foreground">{tx("失败", "Failed")}</p><p className="mt-1 text-2xl font-semibold">{data.failures}</p></div>
-      </section>
-      <section className="space-y-2 rounded-xl border p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="mr-auto font-medium">{tx("月度预算", "Monthly budget")}</p>
-          <input type="number" min={0} step={100000} className={cn(field, "w-40")} placeholder={tx("0 表示不限", "0 = unlimited")} value={budget} onChange={(event) => setBudget(event.target.value)} />
-          <span className="text-xs text-muted-foreground">tokens</span>
-          <Button size="sm" onClick={() => void saveBudget()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button>
-        </div>
-        {limit > 0 ? (
-          <>
-            <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", percent >= 100 ? "bg-destructive" : warn ? "bg-warning" : "bg-primary")} style={{ width: `${percent}%` }} /></div>
-            <p className="text-xs text-muted-foreground">{tx("已用 {used} / {limit}（{percent}%）。用完后对话、诊断与自动化都会暂停到下个月，或调高预算。", "{used} of {limit} used ({percent}%). When it runs out, chat, diagnostics and automation pause until next month.", { used: formatTokens(data.monthTokens), limit: formatTokens(limit), percent: percent.toFixed(0) })}</p>
-          </>
-        ) : <p className="text-xs text-muted-foreground">{tx("未设置预算，不限制用量。", "No budget set; usage is unlimited.")}</p>}
-      </section>
-      <section className="rounded-xl border p-4">
-        <p className="mb-3 font-medium">{tx("近 30 天每日用量", "Daily tokens, 30 days")}</p>
-        <div className="flex h-32 items-end gap-[3px]">
-          {data.days.map((day) => (
-            <div key={day.day} className="group relative flex-1" title={`${day.day} · ${day.tokens} tokens · ${day.requests} ${tx("次", "requests")}`}>
-              <div className={cn("w-full rounded-t", day.failures ? "bg-warning/70" : "bg-primary/70")} style={{ height: `${Math.max(day.tokens ? 4 : 1, (day.tokens / peak) * 120)}px` }} />
-            </div>
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>{data.days[0]?.day}</span><span>{data.days[data.days.length - 1]?.day}</span></div>
-        {estimated > 0 && <p className="mt-2 text-xs text-muted-foreground">{tx("有 {n} 次请求的接口没有返回用量，按字数估算。", "{n} requests came from a provider that reports no usage; their tokens are estimated.", { n: estimated })}</p>}
-      </section>
-      <section className="rounded-xl border p-4">
-        <p className="mb-2 font-medium">{tx("按模型", "By model")}</p>
-        <table className="w-full text-sm">
-          <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1">{tx("模型", "Model")}</th><th>{tx("请求", "Requests")}</th><th>tokens</th></tr></thead>
-          <tbody>
-            {data.models.length === 0 ? <tr><td colSpan={3} className="py-2 text-xs text-muted-foreground">{tx("暂无数据", "No data")}</td></tr> : data.models.map((item) => (
-              <tr key={item.providerId + item.model} className="border-t"><td className="py-1.5">{item.model || "—"} <span className="text-xs text-muted-foreground">{item.providerId}</span></td><td>{item.requests}</td><td>{formatTokens(item.tokens)}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </div>
-  );
-}
-
 function KnowledgeTab() {
   const { tx, t } = useI18n();
   const { toast } = useToast();
@@ -333,6 +259,7 @@ function KnowledgeTab() {
   const knowledge = useV8Query(`ai-knowledge:${search}`, () => v8Api.call<{ items: Knowledge[] }>("GET", `/api/v8/ai/knowledge${search ? `?q=${encodeURIComponent(search)}` : ""}`), [search], { retry: 0 });
   const [draft, setDraft] = useState({ problem: "", analysis: "", solution: "" });
   const [adding, setAdding] = useState(false);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   async function add() {
     try {
       await v8Api.call("POST", "/api/v8/ai/knowledge", draft);
@@ -379,8 +306,11 @@ function KnowledgeTab() {
               {item.score !== undefined && <Badge variant="secondary">{Math.round(item.score * 100)}%</Badge>}
               <button type="button" className="rounded p-1 text-destructive opacity-50 hover:bg-destructive/10 group-hover:opacity-100" onClick={() => void remove(item)} aria-label={tx("删除", "Delete")}><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
-            {item.analysis && <p className="mt-1 text-xs text-muted-foreground">{tx("原因：", "Cause: ")}{item.analysis}</p>}
-            <p className="mt-1 whitespace-pre-wrap text-xs">{tx("解决：", "Fix: ")}{item.solution}</p>
+            {/* Case write-ups carry background, steps and conclusions; long
+                entries fold to a few lines until opened. */}
+            {item.analysis && <p className={cn("mt-1 whitespace-pre-wrap text-xs text-muted-foreground", !expanded[item.id] && "line-clamp-3")}>{tx("分析：", "Analysis: ")}{item.analysis}</p>}
+            <p className={cn("mt-1 whitespace-pre-wrap text-xs", !expanded[item.id] && "line-clamp-4")}>{tx("解决：", "Fix: ")}{item.solution}</p>
+            {(item.solution.length + (item.analysis || "").length > 280 || item.solution.split("\n").length > 4) && <button type="button" className="mt-1 text-[11px] text-primary hover:underline" onClick={() => setExpanded((value) => ({ ...value, [item.id]: !value[item.id] }))}>{expanded[item.id] ? tx("收起", "Less") : tx("展开全部", "Show all")}</button>}
             <p className="mt-1 text-[11px] text-muted-foreground">{formatTimestamp(item.createdAt)}</p>
           </div>
         ))}
@@ -714,30 +644,31 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
 }
 
 /** Administrator view of AI automation, reports, token usage and the knowledge base. */
-export function AIOpsCenter({ open, onOpenChange, providers }: { open: boolean; onOpenChange: (open: boolean) => void; providers: Array<Record<string, unknown>> }) {
+export function AIOpsCenter({ open, onOpenChange, providers, initialTab }: { open: boolean; onOpenChange: (open: boolean) => void; providers: Array<Record<string, unknown>>; initialTab?: string }) {
   const { tx } = useI18n();
-  const [tab, setTab] = useState("automation");
+  const [tab, setTab] = useState(initialTab || "automation");
+  useEffect(() => {
+    if (open && initialTab) setTab(initialTab);
+  }, [open, initialTab]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] max-w-4xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><Bot className="h-4 w-4 text-primary" />{tx("AI 运维中心", "AI operations")}</DialogTitle>
-          <DialogDescription>{tx("告警分析、定时巡检与定时任务、用量与预算、知识库、主机权限与预案。自动运行的任务只使用只读工具。", "Alert analysis, inspections and scheduled tasks, usage and budget, knowledge, host access and runbooks. Automated runs use read-only tools only.")}</DialogDescription>
+          <DialogDescription>{tx("告警分析、定时巡检与定时任务、处理报告、知识库、主机权限与预案（用量与预算在左侧边栏）。自动运行的任务只使用只读工具。", "Alert analysis, inspections and scheduled tasks, reports, knowledge, host access and runbooks (usage is in the sidebar). Automated runs use read-only tools only.")}</DialogDescription>
         </DialogHeader>
         {open && (
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="h-auto flex-wrap justify-start gap-y-1">
               <TabsTrigger value="automation"><Bot className="h-3.5 w-3.5" />{tx("自动化", "Automation")}</TabsTrigger>
               <TabsTrigger value="reports"><FileText className="h-3.5 w-3.5" />{tx("报告", "Reports")}</TabsTrigger>
-              <TabsTrigger value="usage"><Gauge className="h-3.5 w-3.5" />{tx("用量与预算", "Usage")}</TabsTrigger>
               <TabsTrigger value="knowledge"><BookOpen className="h-3.5 w-3.5" />{tx("知识库", "Knowledge")}</TabsTrigger>
               <TabsTrigger value="hosts"><ShieldCheck className="h-3.5 w-3.5" />{tx("主机权限", "Host access")}</TabsTrigger>
               <TabsTrigger value="tasks"><CalendarClock className="h-3.5 w-3.5" />{tx("定时任务", "Scheduled")}</TabsTrigger>
               <TabsTrigger value="runbooks"><ListChecks className="h-3.5 w-3.5" />{tx("预案", "Runbooks")}</TabsTrigger>
             </TabsList>
             <TabsContent value="automation"><AutomationTab providers={providers} onAsk={() => onOpenChange(false)} /></TabsContent>
-            <TabsContent value="reports"><ReportsTab /></TabsContent>
-            <TabsContent value="usage"><UsageTab /></TabsContent>
+            <TabsContent value="reports"><ReportsTab initialKind={initialTab === "reports" ? "case" : ""} /></TabsContent>
             <TabsContent value="knowledge"><KnowledgeTab /></TabsContent>
             <TabsContent value="hosts"><HostAccessTab /></TabsContent>
             <TabsContent value="tasks"><TasksTab /></TabsContent>

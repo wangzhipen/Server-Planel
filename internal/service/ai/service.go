@@ -140,18 +140,18 @@ func (s *Service) DeleteConversation(ctx context.Context, actor hosts.User, id s
 // compressionEngine is the engine's context compression, when it has one.
 type compressionEngine interface {
 	ConversationCompression(context.Context, string, string) (core.CompressionStats, error)
-	CompressConversation(context.Context, string, string) (core.CompressionStats, error)
+	CompressConversation(context.Context, string, string, string, string) (core.CompressionStats, error)
 }
 
 // ConversationCompression reports how much history compression has replaced
 // in one of the actor's conversations; compress=true summarizes it now.
-func (s *Service) ConversationCompression(ctx context.Context, actor hosts.User, id string, compress bool) (core.CompressionStats, error) {
+func (s *Service) ConversationCompression(ctx context.Context, actor hosts.User, id string, compress bool, providerID, model string) (core.CompressionStats, error) {
 	engine, ok := s.engine.(compressionEngine)
 	if s == nil || !ok {
 		return core.CompressionStats{}, core.ErrUnavailable
 	}
 	if compress {
-		return engine.CompressConversation(ctx, actor.ID, id)
+		return engine.CompressConversation(ctx, actor.ID, id, providerID, model)
 	}
 	return engine.ConversationCompression(ctx, actor.ID, id)
 }
@@ -260,11 +260,21 @@ func (s *Service) DeleteProvider(ctx context.Context, actor hosts.User, id strin
 	return nil
 }
 
-func (s *Service) TestProvider(ctx context.Context, actor hosts.User, id string) error {
+// modelTester probes a named model of a provider, not only its stored one.
+type modelTester interface {
+	TestModel(context.Context, string, string) error
+}
+
+func (s *Service) TestProvider(ctx context.Context, actor hosts.User, id string, model ...string) error {
 	if actor.Role != "admin" || s == nil || s.providers == nil {
 		return core.ErrProviderUnavailable
 	}
-	err := s.providers.Test(ctx, id)
+	var err error
+	if tester, ok := s.providers.(modelTester); ok && len(model) > 0 && strings.TrimSpace(model[0]) != "" {
+		err = tester.TestModel(ctx, id, strings.TrimSpace(model[0]))
+	} else {
+		err = s.providers.Test(ctx, id)
+	}
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"

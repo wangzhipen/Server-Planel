@@ -207,7 +207,8 @@ func (h *AIHandler) TestProvider(c *gin.Context) {
 			return
 		}
 	}
-	if err := h.service.TestProvider(c.Request.Context(), actor, c.Param("providerId")); err != nil {
+	// The named model is the one probed: a gateway serves many with one key.
+	if err := h.service.TestProvider(c.Request.Context(), actor, c.Param("providerId"), input.Model); err != nil {
 		writeAIServiceError(c, err)
 		return
 	}
@@ -301,7 +302,16 @@ func (h *AIHandler) Compression(c *gin.Context) {
 	if !ok {
 		return
 	}
-	stats, err := h.service.ConversationCompression(c.Request.Context(), actor, c.Param("conversationId"), c.Request.Method == http.MethodPost)
+	// A compression may name the model to write the summary (the one the
+	// conversation is switching to); the body is optional.
+	var input struct {
+		ProviderID string `json:"providerId"`
+		Model      string `json:"model"`
+	}
+	if c.Request.Method == http.MethodPost && c.Request.ContentLength != 0 {
+		_ = c.ShouldBindJSON(&input)
+	}
+	stats, err := h.service.ConversationCompression(c.Request.Context(), actor, c.Param("conversationId"), c.Request.Method == http.MethodPost, strings.TrimSpace(input.ProviderID), strings.TrimSpace(input.Model))
 	if errors.Is(err, core.ErrNothingToCompress) || errors.Is(err, core.ErrEmptyAnswer) {
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
 		return

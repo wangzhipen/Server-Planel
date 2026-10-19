@@ -1633,6 +1633,15 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			}
 			return "admin", method == http.MethodPost
+		case "/api/v8/ai/models":
+			// Everyone picks from the configured models; admins edit them.
+			if method == http.MethodGet {
+				return "authenticated", true
+			}
+			return "admin", method == http.MethodPut
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/conversations/"); ok && strings.HasSuffix(rest, "/case") && strings.Count(rest, "/") == 1 && rest != "/case" {
+			return "admin", method == http.MethodPost
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/reports/"); ok && rest != "" && !strings.Contains(rest, "/") {
 			return "admin", method == http.MethodGet || method == http.MethodDelete

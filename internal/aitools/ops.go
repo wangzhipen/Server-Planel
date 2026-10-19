@@ -88,7 +88,13 @@ func (d *Deps) knowledgeSearch(_ context.Context, call ai.LocalCall) (any, error
 		return nil, errors.New("query is required")
 	}
 	hits := d.Knowledge.Search(query, 5)
-	return map[string]any{"matches": hits, "count": len(hits)}, nil
+	// Case write-ups run long; each match is trimmed on its own so the best
+	// one is never the part cut off by the overall result limit.
+	matches := make([]map[string]any, 0, len(hits))
+	for _, hit := range hits {
+		matches = append(matches, map[string]any{"id": hit.ID, "score": hit.Score, "problem": truncateText(hit.Problem, 300), "analysis": truncateText(hit.Analysis, 1200), "solution": truncateText(hit.Solution, 2000), "createdAt": hit.CreatedAt})
+	}
+	return map[string]any{"matches": matches, "count": len(matches)}, nil
 }
 
 func (d *Deps) knowledgeSave(_ context.Context, call ai.LocalCall) (any, error) {

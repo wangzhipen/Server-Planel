@@ -159,7 +159,7 @@ func (s *Service) ConversationCompression(ctx context.Context, userID, conversat
 
 // CompressConversation writes a model summary of the whole conversation now,
 // so the next request sends that summary instead of the history.
-func (s *Service) CompressConversation(ctx context.Context, userID, conversationID string) (CompressionStats, error) {
+func (s *Service) CompressConversation(ctx context.Context, userID, conversationID, providerID, model string) (CompressionStats, error) {
 	if err := s.ready(); err != nil {
 		return CompressionStats{}, err
 	}
@@ -173,11 +173,14 @@ func (s *Service) CompressConversation(ctx context.Context, userID, conversation
 	if len(chat) <= compressKeepRecent+1 {
 		return CompressionStats{}, ErrNothingToCompress
 	}
-	providerID, model := "", ""
-	for i := len(chat) - 1; i >= 0; i-- {
-		if chat[i].Role == "assistant" && strings.TrimSpace(chat[i].ProviderID) != "" {
-			providerID, model = chat[i].ProviderID, chat[i].Model
-			break
+	// The model the conversation is switching to (when given) writes the
+	// summary it will read; otherwise the one that answered last.
+	if strings.TrimSpace(providerID) == "" {
+		for i := len(chat) - 1; i >= 0; i-- {
+			if chat[i].Role == "assistant" && strings.TrimSpace(chat[i].ProviderID) != "" {
+				providerID, model = chat[i].ProviderID, chat[i].Model
+				break
+			}
 		}
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)

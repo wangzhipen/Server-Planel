@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Copy,
   FileDown,
+  FileText,
   Globe2,
   ImagePlus,
   Loader2,
@@ -41,7 +42,8 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from "@/components/ui/pop
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { AIMessageContent } from "@/components/ai-message";
-import { AIModelConfigDialog } from "@/components/ai-model-config";
+import { AIModelConfigDialog, type RosterModel } from "@/components/ai-model-config";
+import { AIUsageSidebar } from "@/components/ai-usage-panel";
 import { AIOpsCenter } from "@/components/ai-ops-center";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -569,6 +571,68 @@ export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hos
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
+type CaseTarget = "report" | "knowledge" | "both";
+type CaseState = { conversationId: string; status: "ask" | "running" | "done" | "failed"; target?: CaseTarget; title?: string; savedReport?: boolean; savedKnowledge?: boolean; message?: string };
+
+const caseDismissKey = "ai-case-dismissed";
+
+function caseDismissed(conversationId: string) {
+  try {
+    return (JSON.parse(localStorage.getItem(caseDismissKey) || "[]") as string[]).includes(conversationId);
+  } catch {
+    return false;
+  }
+}
+
+function dismissCase(conversationId: string) {
+  try {
+    const list = (JSON.parse(localStorage.getItem(caseDismissKey) || "[]") as string[]).filter((id) => id !== conversationId);
+    localStorage.setItem(caseDismissKey, JSON.stringify([...list, conversationId].slice(-200)));
+  } catch {
+    // Without storage the offer may come back next time; nothing else changes.
+  }
+}
+
+/** After a long task: offer to write it up as a process record, with its
+ * background, goal, steps, problems met, what was solved and the outcome. */
+function CaseCard({ state, tx, onRun, onDismiss, onOpen }: { state: CaseState; tx: Tx; onRun: (target: CaseTarget) => void; onDismiss: () => void; onOpen: () => void }) {
+  return (
+    <div className="ml-10 max-w-2xl rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
+      <p className="flex items-center gap-2 font-medium"><FileText className="h-4 w-4 text-primary" />{state.status === "done" ? tx("处理记录已生成", "Process record written") : tx("这次处理已经结束，要整理成处理记录吗？", "This task is done. Write it up as a process record?")}</p>
+      {state.status === "ask" && (
+        <>
+          <p className="mt-1 text-xs text-muted-foreground">{tx("会根据整段对话和工具记录，生成包含背景、立项（目标与范围）、处理步骤、过程中遇到的问题、已解决的问题、最终结论和验证方式的完整记录。存入报告便于回顾，存入知识库后，以后遇到类似问题 AI 会先检索到它。", "From the whole chat and its tool records: background, goal and scope, each step, problems met, what was solved, the conclusion and how it was verified. Reports keep the record; the knowledge base lets the assistant find it for similar problems.")}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => onRun("both")}>{tx("报告和知识库都存", "Save to both")}</Button>
+            <Button size="sm" variant="outline" onClick={() => onRun("report")}>{tx("汇总到报告", "To reports")}</Button>
+            <Button size="sm" variant="outline" onClick={() => onRun("knowledge")}>{tx("汇总到知识库", "To knowledge")}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{tx("暂不", "Not now")}</Button>
+          </div>
+        </>
+      )}
+      {state.status === "running" && <p className="mt-1.5 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在整理整段处理过程，通常需要 30～90 秒…", "Writing up the whole task; this usually takes 30 to 90 seconds…")}</p>}
+      {state.status === "done" && (
+        <>
+          <p className="mt-1 text-xs text-muted-foreground">{[state.title ? `《${state.title}》` : "", state.savedReport ? tx("已存入报告", "saved to reports") : "", state.savedKnowledge ? tx("已存入知识库", "saved to the knowledge base") : ""].filter(Boolean).join(" · ")}</p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" variant="outline" onClick={onOpen}>{tx("在 AI 运维中心查看", "Open in AI operations")}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{tx("关闭", "Close")}</Button>
+          </div>
+        </>
+      )}
+      {state.status === "failed" && (
+        <>
+          <p className="mt-1 text-xs text-destructive">{state.message}</p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" variant="outline" onClick={() => onRun(state.target || "both")}>{tx("重试", "Retry")}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{tx("关闭", "Close")}</Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 interface CompressionStats {
   compressions: number;
   autoCompressions: number;
@@ -743,11 +807,13 @@ function traitLabel(traits: ModelTraits, tx: Tx) {
   return traits.thinking === "always" ? tx("推理", "Reasoning") : traits.thinking === "toggle" ? tx("可思考", "Thinking") : traits.thinking === "effort" ? tx("推理强度", "Effort") : "";
 }
 
-function ModelPicker({ providers, providerId, model, models, traits, loading, onPick, onRefresh, onConfigure, tx, disabled }: {
+function ModelPicker({ providers, providerId, model, models, roster = [], traits, loading, onPick, onRefresh, onConfigure, tx, disabled }: {
   providers: Array<Record<string, unknown>>;
   providerId: string;
   model: string;
   models: string[];
+  /** Models an administrator added and ticked in Model settings. */
+  roster?: RosterModel[];
   traits: Record<string, unknown> | undefined;
   loading: boolean;
   onPick: (providerId: string, model: string) => void;
@@ -760,6 +826,7 @@ function ModelPicker({ providers, providerId, model, models, traits, loading, on
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
   const visible = models.filter((value) => !needle || value.toLowerCase().includes(needle));
+  const configured = roster.filter((item) => item.enabled && providers.some((entry) => providerID(entry) === item.providerId && providerIsEnabled(entry)) && (!needle || `${item.model} ${item.label || ""}`.toLowerCase().includes(needle)));
   const current = providers.find((item) => providerID(item) === providerId);
   return (
     <Popover
@@ -801,7 +868,28 @@ function ModelPicker({ providers, providerId, model, models, traits, loading, on
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
         </button>
       </div>
-      <div className="max-h-72 overflow-y-auto">
+      <div className="max-h-80 overflow-y-auto">
+        {configured.length > 0 && (
+          <>
+            <MenuLabel>{tx("已配置的模型", "Configured models")}</MenuLabel>
+            {configured.map((item) => {
+              const active = item.providerId === providerId && item.model === model;
+              const owner = providers.find((entry) => providerID(entry) === item.providerId);
+              return (
+                <button key={item.providerId + item.model} type="button" role="menuitem" onClick={() => { onPick(item.providerId, item.model); setOpen(false); }} className={cn("flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors", active ? "bg-primary/10" : "hover:bg-muted")}>
+                  <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", item.testedAt ? (item.testOk ? "bg-success" : "bg-destructive") : "bg-muted-foreground/40")} title={item.testedAt ? (item.testOk ? tx("测试通过", "Tested OK") : item.testMessage || tx("测试失败", "Test failed")) : tx("未测试", "Untested")} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-mono text-[13px]">{item.label || item.model}</span>
+                    {providers.length > 1 && <span className="block truncate text-[10px] text-muted-foreground">{String(owner?.name || item.providerId)}</span>}
+                  </span>
+                  {active && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                </button>
+              );
+            })}
+            <MenuSeparator />
+            <MenuLabel>{tx("{name} 的全部模型", "All models of {name}", { name: String(current?.name || "") })}</MenuLabel>
+          </>
+        )}
         {!visible.length && <p className="px-2.5 py-3 text-xs text-muted-foreground">{loading ? tx("正在读取模型列表…", "Loading models…") : tx("没有匹配的模型", "No matching models")}</p>}
         {visible.map((value) => {
           const label = traitLabel(traitsFor(value, traits), tx);
@@ -918,6 +1006,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const provider = useMemo(() => (providerId ? providerOptions.find((item) => providerID(item) === providerId) : undefined) || (selectAIProvider(providers.data) as Record<string, unknown> | undefined), [providerId, providerOptions, providers.data]);
   const activeProviderId = providerID(provider);
   const models = useV8Query(`ai-models:${activeProviderId}`, (signal) => (activeProviderId ? v8Api.listAIProviderModels(activeProviderId, { signal }) : Promise.resolve(undefined)), [activeProviderId], { enabled: Boolean(activeProviderId), passSignal: true, retry: 0, cacheTtlMs: 300000, timeoutMs: 25000 });
+  // Models an administrator added and tested in Model settings.
+  const roster = useV8Query("ai-roster", () => v8Api.call<{ models?: RosterModel[] }>("GET", "/api/v8/ai/models"), [], { retry: 0, cacheTtlMs: 60_000 });
   const [model, setModel] = useState(prefs.model || "");
   const activeModel = model || providerModel(provider) || "";
   const modelOptions = useMemo(() => Array.from(new Set([providerModel(provider), activeModel, ...(models.data?.models || [])].filter(Boolean) as string[])), [provider, activeModel, models.data]);
@@ -929,10 +1019,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
   const [compressionVersion, setCompressionVersion] = useState(0);
+  const [caseState, setCaseState] = useState<CaseState | null>(null);
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [opsOpen, setOpsOpen] = useState(false);
+  const [opsTab, setOpsTab] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(docked ? false : prefs.sidebar !== false);
@@ -1030,9 +1122,29 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   };
 
   function pickModel(nextProvider: string, nextModel: string) {
+    const owner = providerOptions.find((item) => providerID(item) === nextProvider);
+    const target = nextModel || providerModel(owner) || "";
+    const changed = nextProvider !== activeProviderId || target !== activeModel;
     setProviderId(nextProvider);
     setModel(nextModel);
     writePrefs({ providerId: nextProvider, model: nextModel });
+    // Switching model inside a conversation: say so where it happens, since
+    // models differ in price and speed, and hand a long history to the new
+    // model as a summary (written by that model) instead of in full.
+    const chat = itemsRef.current.filter((item) => item.role === "user" || item.role === "assistant");
+    if (!changed || !conversationId || !chat.length || !target) return;
+    const providerName = String(owner?.name || nextProvider);
+    setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已切换到 {model}（{provider}），之后的回答由它生成。不同模型的计费和速度不同，请留意用量。", "Switched to {model} ({provider}); it writes the answers from here. Models differ in price and speed, so keep an eye on usage.", { model: target, provider: providerName }) }]);
+    if (chat.length < 8) return;
+    const id = conversationId;
+    void v8Api
+      .call<{ compression: { coveredMessages: number; lastBeforeTokens: number; lastAfterTokens: number } }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(id)}/compression`, { providerId: nextProvider, model: target })
+      .then((response) => {
+        const stats = response.compression;
+        setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已用 {model} 压缩上下文：前 {n} 条消息改用摘要，≈{before} → ≈{after} tokens", "Context compressed with {model}: the first {n} messages now go as a summary, ≈{before} → ≈{after} tokens", { model: target, n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }]);
+        setCompressionVersion((value) => value + 1);
+      })
+      .catch(() => undefined);
   }
   // A save in either instance reloads both and switches them to the saved model.
   const reloadRef = useRef<() => void>(() => undefined);
@@ -1187,6 +1299,24 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       return next;
     });
   }, []);
+
+  async function runCase(target: CaseTarget) {
+    const id = caseState?.conversationId || conversationId;
+    if (!id) return;
+    setCaseState({ conversationId: id, status: "running", target });
+    try {
+      const response = await v8Api.call<{ report?: { title?: string }; knowledgeId?: string }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(id)}/case`, { target, providerId: activeProviderId || undefined, model: activeModel || undefined });
+      setCaseState({ conversationId: id, status: "done", target, title: response.report?.title, savedReport: Boolean(response.report), savedKnowledge: Boolean(response.knowledgeId) });
+      dismissCase(id);
+    } catch (error) {
+      setCaseState({ conversationId: id, status: "failed", target, message: errorMessage(error, t) });
+    }
+  }
+
+  function closeCase() {
+    if (caseState) dismissCase(caseState.conversationId);
+    setCaseState(null);
+  }
 
   async function copyText(text: string) {
     try {
@@ -1355,6 +1485,16 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         // The latest send (it knows the conversation just created) runs once
         // this one has released the composer.
         window.setTimeout(() => void sendRef.current(tx("继续。基于已经获取的证据推进，不要重复已完成的排查；需要修改时提出操作，全部处理完后给出总结。", "Continue from the evidence already collected without repeating finished checks; propose changes where needed and summarise when everything is handled."), { note: tx("自动继续（第 {n} 次）", "Continued automatically ({n})", { n: round }), auto: true }), 300);
+      } else if (isAdmin && activeConversation) {
+        // A long task that has come to rest (no approval waiting) is offered
+        // as a process record once per conversation.
+        const tools = itemsRef.current.filter((item) => item.role === "tool" && item.tool).map((item) => item.tool as ToolCall);
+        const waiting = tools.some((tool) => tool.status === "confirmation_required" && !tool.resolution);
+        const changed = tools.some((tool) => tool.resolution === "confirmed");
+        if (!waiting && (tools.length >= 6 || (changed && tools.length >= 3)) && !caseDismissed(activeConversation)) {
+          const id = activeConversation;
+          setCaseState((current) => (current?.conversationId === id ? current : { conversationId: id, status: "ask" }));
+        }
       }
     } catch (error) {
       const aborted = controller.signal.aborted;
@@ -1534,8 +1674,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
           </button>
         )}
+        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} /></div>}
         {isAdmin && (
-          <button type="button" onClick={() => setOpsOpen(true)} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
+          <button type="button" onClick={() => { setOpsTab(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
             <span className="flex-1">{tx("AI 运维中心", "AI operations")}</span>
           </button>
@@ -1580,7 +1721,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
-          <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
+          <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
           <button type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
@@ -1631,6 +1772,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
         return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} /></div>;
       })}
+      {caseState && caseState.conversationId === conversationId && !sending && <CaseCard state={caseState} tx={tx} onRun={(target) => void runCase(target)} onDismiss={closeCase} onOpen={() => { setOpsTab("reports"); setOpsOpen(true); }} />}
     </div>
   );
 
@@ -1668,6 +1810,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-foreground/80">
             {conversationId ? String(((conversations.data?.conversations || []) as Array<Record<string, unknown>>).find((row) => String(row.id) === conversationId)?.title || "") : ""}
           </p>
+          {isAdmin && conversationId && !empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => setCaseState({ conversationId, status: "ask" })} disabled={sending || caseState?.status === "running"} aria-label={tx("整理成处理记录", "Write up as a process record")} title={tx("整理成处理记录（报告 / 知识库）", "Write up as a process record (reports / knowledge)")}><FileText className="h-4 w-4" /></Button>}
           {!empty && <Button size="icon" variant="ghost" className="h-8 w-8" onClick={exportConversation} disabled={sending} aria-label={tx("导出对话", "Export chat")} title={tx("导出为 Markdown", "Export as Markdown")}><FileDown className="h-4 w-4" /></Button>}
           {conversationId && <CompressionControl conversationId={conversationId} version={compressionVersion} busy={sending} tx={tx} onCompressed={(stats) => setItems((current) => [...current, { key: nextKey(), role: "note", content: tx("已压缩上下文：前 {n} 条消息改用摘要发送，≈{before} → ≈{after} tokens", "Context compressed: the first {n} messages are now sent as a summary, ≈{before} → ≈{after} tokens", { n: stats.coveredMessages, before: tokenLabel(stats.lastBeforeTokens), after: tokenLabel(stats.lastAfterTokens) }) }])} />}
           {conversationId && conversationTokens > 0 && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground" title={tx("本对话累计消耗的 token", "Tokens used by this conversation")}>{tokenLabel(conversationTokens)} tokens</span>}
@@ -1687,8 +1830,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         {(!empty || docked) && composer}
       </section>
 
-      {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} />}
-      {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} />}
+      {isAdmin && <AIOpsCenter open={opsOpen} onOpenChange={setOpsOpen} providers={providerOptions} initialTab={opsTab} />}
+      {isAdmin && <AIModelConfigDialog open={configOpen} onOpenChange={setConfigOpen} providers={configProviders} editableIds={editableIds} activeProviderId={activeProviderId} onSaved={configSaved} onRosterChanged={() => roster.reload()} />}
       <Dialog open={memoryOpen} onOpenChange={setMemoryOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

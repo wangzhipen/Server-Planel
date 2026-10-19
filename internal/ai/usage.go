@@ -302,6 +302,11 @@ type UsageModel struct {
 	Model      string `json:"model"`
 	Requests   int    `json:"requests"`
 	Tokens     int64  `json:"tokens"`
+	Failures   int    `json:"failures"`
+	// Days holds this model's tokens per day, aligned with UsageReport.Days.
+	Days []int64 `json:"days"`
+	// MonthTokens is this model's share of the current month.
+	MonthTokens int64 `json:"monthTokens"`
 }
 
 // UsageReport is the panel-wide view used by the usage page: this month's
@@ -339,6 +344,8 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 	defer rows.Close()
 	byDay := map[string]*UsageDay{}
 	byModel := map[string]*UsageModel{}
+	modelDays := map[string]map[string]int64{}
+	month := monthStart(now)
 	for rows.Next() {
 		var created any
 		var providerID, model, code string
@@ -373,6 +380,16 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 		}
 		item.Requests++
 		item.Tokens += tokens
+		if !ok {
+			item.Failures++
+		}
+		if !at.Before(month) {
+			item.MonthTokens += tokens
+		}
+		if modelDays[key] == nil {
+			modelDays[key] = map[string]int64{}
+		}
+		modelDays[key][day] += tokens
 	}
 	for day := since; !day.After(now); day = day.AddDate(0, 0, 1) {
 		key := day.Format("2006-01-02")
@@ -382,7 +399,11 @@ func (s *Service) UsageReport(ctx context.Context, days int) (UsageReport, error
 			report.Days = append(report.Days, UsageDay{Day: key})
 		}
 	}
-	for _, item := range byModel {
+	for key, item := range byModel {
+		item.Days = make([]int64, len(report.Days))
+		for i, day := range report.Days {
+			item.Days[i] = modelDays[key][day.Day]
+		}
 		report.Models = append(report.Models, *item)
 	}
 	sortModels(report.Models)

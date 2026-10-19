@@ -41,7 +41,7 @@ func NewKnowledgeStoreDB(db *sql.DB) *KnowledgeStore {
 
 func (s *KnowledgeStore) Add(problem, solution, analysis string) (KnowledgeEntry, error) {
 	problem, solution, analysis = strings.TrimSpace(problem), strings.TrimSpace(solution), strings.TrimSpace(analysis)
-	if problem == "" || solution == "" || len(problem) > 2000 || len(solution) > 4000 || len(analysis) > 4000 || IsSensitive(problem+" "+solution+" "+analysis) {
+	if problem == "" || solution == "" || len(problem) > 2000 || len(solution) > 12000 || len(analysis) > 12000 || IsSensitive(problem+" "+solution+" "+analysis) {
 		return KnowledgeEntry{}, ErrKnowledgeInvalid
 	}
 	item := KnowledgeEntry{ID: uuid.NewString(), Problem: problem, Solution: solution, Analysis: analysis, CreatedAt: s.now().UTC()}
