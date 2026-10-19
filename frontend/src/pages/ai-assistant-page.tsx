@@ -184,6 +184,7 @@ function statusLabel(status: string, tx: Tx) {
     memory_loading: ["读取记忆", "Loading memory"],
     provider_resolving: ["选择模型", "Selecting the model"],
     fallback: ["主模型不可用，已切换备用模型", "Main model unavailable; using the backup model"],
+    reconnecting: ["连接中断，正在重试", "Connection dropped; retrying"],
     collecting_context: ["收集面板数据", "Collecting panel data"],
     context_ready: ["上下文就绪", "Context ready"],
     capability_check: ["检查能力", "Checking capabilities"],
@@ -1145,7 +1146,22 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         setConversationId(activeConversation);
       }
       const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}`, ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
-      const response = await v8Api.chatAI(payload, { signal: controller.signal });
+      // A gateway error or dropped connection before the answer starts is
+      // retried with the same requestId: the panel never runs a request
+      // twice and replays one it already finished.
+      let response: Response;
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          response = await v8Api.chatAI(payload, { signal: controller.signal });
+          break;
+        } catch (error) {
+          const status = Number((error as { status?: unknown }).status);
+          const transient = status === 502 || status === 503 || status === 504 || error instanceof TypeError;
+          if (!transient || attempt >= 2 || controller.signal.aborted) throw error;
+          updatePending((item) => ({ ...item, status: "reconnecting" }));
+          await new Promise((resolve) => window.setTimeout(resolve, 1500 * (attempt + 1)));
+        }
+      }
       let done = false;
       await readSSEStream(response, (message) => {
         if (message.type === "done") {
