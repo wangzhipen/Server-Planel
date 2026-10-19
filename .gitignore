@@ -36,3 +36,16 @@ __pycache__/
 tmp-server-panel-agent-*
 acceptance-results/**
 acceptance/lab.local.yaml
+# Local builds, test output and operator tooling kept out of the repository.
+/agent
+/agent.exe
+/panel.exe
+/panel-migrate.exe
+/node_modules/
+/test*.out
+/test*.err
+/ops-review/
+# Generators run from inside frontend/ by mistake write here.
+/frontend/frontend/
+/frontend/internal/
+/frontend/web/

@@ -825,7 +825,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
-  const session = useV8Query("session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
   const isAdmin = session.data?.user?.role === "admin";
   // "managed" holds the full stored records (address included) and only those
   // can be edited; the public list may add the read-only environment default.

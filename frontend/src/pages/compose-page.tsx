@@ -165,7 +165,7 @@ export function ComposePage({
   }, [dirty, routeScope]);
   const askDiscard = (action: () => void) => { if (dirty) setLeaveAction(() => action); else action(); };
   const [policy, setPolicy] = useState('{"images":["alpine:3.20","busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":500,"memoryMiB":256}');
-  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user.role === "admin";
   const operationEpoch = useRef(0);
   const acceptedTask = useRef<{id: string; hostId: string; action: string; project: string}>();

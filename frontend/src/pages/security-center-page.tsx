@@ -84,7 +84,7 @@ function useLabels() {
 }
 
 function useHostNames() {
-  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }).then((value) => asRecord(value)), [], { passSignal: true, dedupKey: "security-hosts", cacheTtlMs: 30000 });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }).then((value) => asRecord(value)), [], { passSignal: true, dedupKey: "hosts-list" });
   return useMemo(() => {
     const names = new Map<string, string>();
     const list = Array.isArray(asRecord(hosts.data).hosts) ? asRecord(hosts.data).hosts as JsonRecord[] : [];

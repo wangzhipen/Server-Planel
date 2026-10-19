@@ -197,7 +197,7 @@ export function SoftwareManagementPage({
   const { t } = useI18n();
   const { toast } = useToast();
   const host = useSoftwareHost(preferredHostId);
-  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user.role === "admin";
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;

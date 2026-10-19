@@ -83,7 +83,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
   const consoleSocketRef = useRef<WebSocket | null>(null);
   const consoleTerminalRef = useRef<XTerm | null>(null);
   const session = useV8Query(
-    "vmlab-session",
+    "current-session",
     (signal) => v8Api.getCurrentSession({ signal }).then((response) => requireSuccess(response, t("vmlab.operationFailed"))),
     [],
     { cacheTtlMs: 15_000 },

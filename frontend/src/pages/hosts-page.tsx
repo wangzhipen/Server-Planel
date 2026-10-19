@@ -112,7 +112,7 @@ export function HostsPage({
   const session = useV8Query(
     (signal) => v8Api.getCurrentSession({ signal }),
     [],
-    { passSignal: true, dedupKey: "session" },
+    { passSignal: true, dedupKey: "current-session" },
   );
   const isAdmin = session.data?.user?.role === "admin";
   // The Agent guide's "Add an Agent host" button lands here with ?add=agent.

@@ -1025,6 +1025,12 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		if s.services.Audit == nil {
 			return
 		}
+		// Successful reads (page loads, polling) are not audited: they would
+		// add two database writes to every response and bury the changes and
+		// failures the audit log is for.
+		if (request.Method == http.MethodGet || request.Method == http.MethodHead) && status < http.StatusBadRequest {
+			return
+		}
 		hostID := ""
 		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/ai/diagnostics/stream" || request.URL.Path == "/api/v8/mcp/invoke" {
 			hostID = v8RequestHostID(request)
@@ -2224,6 +2230,7 @@ func (s *Server) routes() {
 	} else if strings.TrimSpace(s.services.StaticDir) != "" {
 		s.mux.Handle("/static/", http.StripPrefix("/static/", revalidatingFileServer(s.services.StaticDir)))
 	}
+	s.mux.Handle(versionedReactPrefix, s.versionedReactAssets())
 	s.mux.HandleFunc("/app", s.reactApp)
 	s.mux.HandleFunc("/app/", s.reactApp)
 	s.mux.HandleFunc("/", s.home)

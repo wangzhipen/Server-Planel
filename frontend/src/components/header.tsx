@@ -60,7 +60,7 @@ export function Header({
           requireSuccess(response, t("core.operationFailed")),
         ),
     [],
-    { passSignal: true, dedupKey: "header-hosts" },
+    { passSignal: true, dedupKey: "hosts-list" },
   );
   const session = useV8Query(
     (signal) =>

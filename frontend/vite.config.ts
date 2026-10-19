@@ -44,6 +44,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: assetBase,
+    // Chunks and their preloads are resolved relative to the importing
+    // module, so the Panel can serve the whole bundle below a per-release
+    // path (/static/react/v/<token>/) that browsers cache for good.
+    experimental: {
+      renderBuiltUrl: (_filename: string, { hostType }: { hostType: string }) =>
+        hostType === "js" ? { relative: true } : undefined,
+    },
     plugins: [react(), noVncDevCompat()],
     // Vite transforms source modules separately from dependency
     // pre-bundling during `npm run dev`; both paths must support noVNC's

@@ -35,7 +35,7 @@ func (s *Server) reactApp(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodHead {
 		return
 	}
-	_, _ = writer.Write(content)
+	_, _ = writer.Write(s.versionReactIndex(content))
 }
 
 func (s *Server) reactIndex() ([]byte, error) {

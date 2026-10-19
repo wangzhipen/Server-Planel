@@ -88,7 +88,7 @@ export function MCPPage() {
   const { t } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
-  const session = useV8Query("session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
   const isAdmin = session.data?.user?.role === "admin";
   const hosts = useV8Query(
     (signal) =>

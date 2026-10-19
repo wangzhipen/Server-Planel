@@ -48,6 +48,19 @@ interface InFlightEntry<T> {
 const inFlight = new Map<string, InFlightEntry<unknown>>();
 const responseCache = new Map<string, { data: unknown; cachedAt: number }>();
 let cacheNamespace = "anonymous";
+// How long an expired read may still be shown (and refreshed in the
+// background) when a query opts into stale-while-revalidate. Revisiting a
+// page then renders at once instead of waiting for the network.
+const staleMaxAgeMs = 5 * 60_000;
+
+function staleState<T>(options: UseAsyncOptions<T>): AsyncState<T> | undefined {
+  if (!options.staleWhileRevalidate || options.enabled === false) return undefined;
+  const key = scopedKey(options.dedupKey);
+  const cached = key ? responseCache.get(key) : undefined;
+  if (!cached || Date.now() - cached.cachedAt > staleMaxAgeMs) return undefined;
+  const empty = options.isEmpty?.(cached.data as T) === true;
+  return { data: cached.data as T, status: empty ? "empty" : "success", loading: false, refreshing: false };
+}
 
 /** Session-scope shared reads so account switches cannot reuse host data. */
 export function setAsyncCacheNamespace(namespace: string) {
@@ -223,7 +236,7 @@ export function useAsync<T>(
   options: UseAsyncOptions<T> = {},
 ) {
   const enabled = options.enabled !== false;
-  const [state, setState] = useState<AsyncState<T>>({
+  const [state, setState] = useState<AsyncState<T>>(() => staleState(options) ?? {
     status: enabled ? "loading" : "idle",
     loading: enabled,
     refreshing: false,
@@ -234,7 +247,7 @@ export function useAsync<T>(
   const previousIdentity = useRef(identity);
   if (identity.length !== previousIdentity.current.length || identity.some((value, index) => !Object.is(value, previousIdentity.current[index]))) {
     previousIdentity.current = identity;
-    setState({ status: enabled ? "loading" : "idle", loading: enabled, refreshing: false });
+    setState(staleState(options) ?? { status: enabled ? "loading" : "idle", loading: enabled, refreshing: false });
   }
   const [reloadToken, setReloadToken] = useState(0);
   const gateRef = useRef<RequestGate>();
@@ -280,7 +293,16 @@ export function useAsync<T>(
         // required. This keeps rapid navigation from creating a request storm.
         return () => gate.invalidate();
       }
-      if (cached) responseCache.delete(dedupKey);
+      if (cached && options.staleWhileRevalidate && Date.now() - cached.cachedAt <= staleMaxAgeMs) {
+        // Show the last answer straight away and refresh it below.
+        const empty = options.isEmpty?.(cached.data as T) === true;
+        setState({
+          data: cached.data as T,
+          status: empty ? "empty" : "success",
+          loading: false,
+          refreshing: true,
+        });
+      } else if (cached) responseCache.delete(dedupKey);
     }
 
     const existing = dedupKey

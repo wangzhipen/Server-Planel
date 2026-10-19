@@ -183,7 +183,7 @@ function CreateMapping({ hosts, clientAddress, onCreated }: { hosts: V8Host[]; c
 export function PenetrationPage() {
   const { tx } = useI18n();
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { dedupKey: "hosts-list" });
-  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "session" });
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user.role === "admin";
   const mappings = useV8Query((signal) => v8Api.listPortMappings({ signal }) as unknown as Promise<JsonRecord>, [], { passSignal: true });
   useTaskPolling({ enabled: true, intervalMs: 5000, onPoll: mappings.reload });
