@@ -62,10 +62,10 @@ func runDatabaseRequest(ctx context.Context, request protocol.DatabaseRequest) p
 	// Tarball and hosting-panel installs keep their clients off PATH.
 	args[0] = locateDatabaseClient(args[0])
 	if strings.EqualFold(strings.TrimSpace(request.Action), "backup") {
-		return runDatabaseBackup(ctx, request, args)
+		return runDatabaseBackup(ctx, request, preferSocket(args))
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Action), "restore") {
-		return runDatabaseRestore(ctx, request, args)
+		return runDatabaseRestore(ctx, request, preferSocket(args))
 	}
 	output, err := runDatabaseCommand(ctx, request.AdminPassword, args...)
 	if err != nil {
@@ -166,6 +166,16 @@ func runDatabaseCommand(parent context.Context, password string, args ...string)
 }
 
 func runDatabaseCommandInput(parent context.Context, password, input string, args ...string) (string, error) {
+	output, err := runDatabaseCommandOnce(parent, password, input, args...)
+	if err != nil {
+		if socket, retry := retryOverSocket(args, output+" "+err.Error()); retry {
+			return runDatabaseCommandOnce(parent, password, input, socketArgs(args, socket)...)
+		}
+	}
+	return output, err
+}
+
+func runDatabaseCommandOnce(parent context.Context, password, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)

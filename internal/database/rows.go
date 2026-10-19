@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,11 +35,37 @@ func ClassifyCommandError(output string) error {
 		return ErrAuthentication
 	case strings.Contains(s, "2002"), strings.Contains(s, "2003"), strings.Contains(s, "connection refused"), strings.Contains(s, "could not connect"):
 		return ErrConnection
+	case strings.Contains(s, "1698"):
+		return ErrAuthentication
 	case strings.Contains(s, "executable file not found"), strings.Contains(s, "command not found"):
 		return ErrNotInstalled
 	default:
+		// Keep the database's own first error line: "unavailable" alone
+		// left the operator guessing (unknown database, missing privilege…).
+		if reason := commandReason(output); reason != "" {
+			return fmt.Errorf("%w: %s", ErrUnavailable, reason)
+		}
 		return ErrUnavailable
 	}
+}
+
+// commandReason is the first ERROR line a client printed, without
+// anything that looks like a credential.
+func commandReason(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		upper := strings.ToUpper(line)
+		if strings.HasPrefix(upper, "ERROR") || strings.HasPrefix(upper, "FATAL") || strings.Contains(upper, "ERROR ") {
+			if strings.Contains(strings.ToLower(line), "password") && !strings.Contains(strings.ToLower(line), "using password") {
+				return "the database reported an error"
+			}
+			if len(line) > 240 {
+				line = line[:240]
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func RowAction(action string) bool {

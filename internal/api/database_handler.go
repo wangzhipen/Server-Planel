@@ -521,9 +521,9 @@ func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 	case errors.Is(err, databaseservice.ErrValueRejected):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, databaseservice.ErrAuthentication):
-		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": "database authentication failed"})
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "message": "数据库认证失败：所选凭据的用户名或密码不对，或这个账号不允许从本机登录。请在凭据中填写正确的管理账号（root 没有密码时通常只能用本机 socket 登录，Agent 已自动尝试过 socket）"})
 	case errors.Is(err, databaseservice.ErrConnection):
-		c.JSON(http.StatusFailedDependency, gin.H{"success": false, "message": "database connection refused; check the selected engine and port"})
+		c.JSON(http.StatusFailedDependency, gin.H{"success": false, "message": "连不上数据库：127.0.0.1 上的端口没有监听，也没找到本机 socket。请确认数据库正在运行，并核对所选引擎和端口"})
 	case errors.Is(err, databaseservice.ErrRowsUnsupported), errors.Is(err, databaseservice.ErrRowConflict):
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": err.Error()})
 	case errors.Is(err, databaseservice.ErrResultTooLarge):
@@ -535,9 +535,15 @@ func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 	case errors.Is(err, databaseservice.ErrNotInstalled):
 		c.JSON(http.StatusFailedDependency, gin.H{"success": false, "message": "selected database engine is not installed on the target host"})
 	case errors.Is(err, databaseservice.ErrUnavailable):
-		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "database access unavailable"})
+		message := "database access unavailable"
+		if _, reason, ok := strings.Cut(err.Error(), ": "); ok && reason != "" {
+			message = "数据库返回错误：" + reason
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": message})
 	default:
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "database operation unavailable"})
+		// The remote text is not echoed: it can repeat what the request
+		// carried. Unrecognised failures say where to look instead.
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "数据库操作失败，原因未能识别。请确认主机 Agent 在线、所选引擎与端口正确，并查看面板审计日志中这次操作的记录"})
 	}
 }
 

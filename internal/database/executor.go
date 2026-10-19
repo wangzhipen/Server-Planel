@@ -75,6 +75,10 @@ func (e *AgentExecutor) Execute(ctx context.Context, request protocol.DatabaseRe
 				if response.Error == classified.Error() {
 					return response, classified
 				}
+				// A classified error may carry the database's own reason.
+				if reason, ok := strings.CutPrefix(response.Error, classified.Error()+": "); ok {
+					return response, fmt.Errorf("%w: %s", classified, reason)
+				}
 			}
 			return response, errors.New(response.Error)
 		}

@@ -127,3 +127,13 @@ func TestRowsInsertIDIsNotRounded(t *testing.T) {
 		t.Fatalf("insert identity lost precision: %+v %v", response, err)
 	}
 }
+
+func TestUnclassifiedErrorsKeepTheDatabaseReason(t *testing.T) {
+	err := ClassifyCommandError("mysql: [Warning] Using a password on the command line interface can be insecure.\nERROR 1049 (42000): Unknown database 'shop'")
+	if !errors.Is(err, ErrUnavailable) || !strings.Contains(err.Error(), "Unknown database 'shop'") {
+		t.Fatalf("err=%v", err)
+	}
+	if !errors.Is(ClassifyCommandError("ERROR 1698 (28000): Access denied for user 'root'@'localhost'"), ErrAuthentication) {
+		t.Fatal("1698 is an authentication failure")
+	}
+}
