@@ -39,7 +39,7 @@ function useUsage() {
 function ModelHover({ item, color, total, tx }: { item: UsageModel; color: string; total: number; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
   const share = total > 0 ? Math.round((item.tokens / total) * 100) : 0;
   return (
-    <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden w-56 rounded-lg border border-border/80 bg-popover p-2.5 text-[11px] text-popover-foreground shadow-elev2 group-hover:block">
+    <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden w-56 rounded-lg border border-border/80 bg-card p-2.5 text-[11px] text-foreground shadow-elev3 group-hover:block">
       <span className="flex items-center gap-1.5 font-medium"><span className="h-2 w-2 rounded-full" style={{ background: color }} />{item.model || "—"}</span>
       <span className="mt-1 block text-muted-foreground">{item.providerId}</span>
       <span className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 tabular-nums">
@@ -71,7 +71,7 @@ function StackedDays({ usage, models, height, tx }: { usage: Usage; models: Usag
         ))}
       </div>
       {hover !== null && usage.days[hover] && (
-        <div className={cn("pointer-events-none absolute bottom-full z-30 mb-1 w-52 rounded-lg border border-border/80 bg-popover p-2 text-[11px] shadow-elev2", hover > usage.days.length / 2 ? "right-0" : "left-0")}>
+        <div className={cn("pointer-events-none absolute bottom-full z-30 mb-1 w-52 rounded-lg border border-border/80 bg-card p-2 text-[11px] text-foreground shadow-elev3", hover > usage.days.length / 2 ? "right-0" : "left-0")}>
           <p className="font-medium">{usage.days[hover].day}</p>
           <p className="text-muted-foreground">{formatTokens(usage.days[hover].tokens)} tokens · {usage.days[hover].requests} {tx("次请求", "requests")}</p>
           {models.filter((model) => (model.days?.[hover] || 0) > 0).map((model) => (
