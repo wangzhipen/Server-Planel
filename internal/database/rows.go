@@ -90,7 +90,10 @@ func textValue(value *string) string {
 	if value == nil {
 		return "NULL"
 	}
-	return "CONVERT(" + hexValue(value) + " USING utf8mb4)"
+	// An introduced literal is coercible to the column's collation. CONVERT
+	// has implicit collation strength and conflicts with legacy unicode_ci
+	// primary keys when the server default is MySQL 8's 0900_ai_ci.
+	return "_utf8mb4 " + hexValue(value)
 }
 func binaryColumn(c protocol.DatabaseColumn) bool {
 	kind := strings.ToLower(c.Type)

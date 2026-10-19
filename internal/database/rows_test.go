@@ -118,7 +118,7 @@ func TestRowsInsertIDIsNotRounded(t *testing.T) {
 		if strings.HasPrefix(sql, "SELECT COUNT") {
 			return "1", nil
 		}
-		if !strings.Contains(sql, "CONVERT(X'e4b8ade69687' USING utf8mb4)") {
+		if !strings.Contains(sql, "_utf8mb4 X'e4b8ade69687'") {
 			t.Fatalf("value charset conversion missing: %s", sql)
 		}
 		return "1\t18446744073709551615", nil
