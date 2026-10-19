@@ -13,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -318,19 +320,32 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(s.readLimit)
 	_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 	ws.SetPongHandler(func(string) error { return ws.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+	// Every connect and disconnect is logged with why and for how long, so
+	// a host that keeps dropping can be diagnosed from the relay log.
+	connected := time.Now()
+	hostID := r.URL.Query().Get("hostId")
+	disconnect := "agent closed the connection"
+	sessionErrors := 0
+	log.Printf("relay agent %s (host %s) connected from %s", agentID, hostID, r.RemoteAddr)
 	defer func() {
-		s.broker.DetachAgent(agentID, generation)
+		replaced := !s.broker.DetachAgent(agentID, generation)
+		if replaced {
+			disconnect += "; a newer connection had already replaced it"
+		}
+		log.Printf("relay agent %s (host %s) disconnected after %s: %s", agentID, hostID, time.Since(connected).Round(time.Second), disconnect)
 		s.refreshQueueMetrics()
 	}()
 	for {
 		var frame protocol.TunnelFrame
 		if err := ws.ReadJSON(&frame); err != nil {
+			disconnect = readFailure(err)
 			return
 		}
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		if frame.Type == "ping" {
 			s.broker.HeartbeatAgent(agentID, generation)
 			if write(protocol.TunnelFrame{Type: "pong"}) != nil {
+				disconnect = "could not answer a heartbeat"
 				return
 			}
 			continue
@@ -355,8 +370,19 @@ func (s *Server) agentWebSocket(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, ErrFlowControl) {
 				s.metrics.slowConsumers.Add(1)
 			}
-			_ = write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()})
-			return
+			// One session's failure (its byte budget, a slow reader, a lost
+			// lease) ends that session only. Returning here used to drop the
+			// whole Agent transport, taking every other session on the host
+			// down with it and showing the host as unavailable.
+			if write(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: err.Error()}) != nil {
+				disconnect = "write failed after a session error"
+				return
+			}
+			sessionErrors++
+			if sessionErrors <= 3 || sessionErrors%100 == 0 {
+				log.Printf("relay agent %s session %s ended: %v (agent stays connected)", agentID, frame.SessionID, err)
+			}
+			continue
 		}
 		s.metrics.queueDepth.Store(s.broker.QueueDepth())
 		s.metrics.desktopQueueDepth.Store(s.broker.DesktopQueueDepth())
@@ -710,4 +736,20 @@ func marshalFrame(frame protocol.TunnelFrame) []byte { raw, _ := json.Marshal(fr
 
 func desktopTunnelFrame(frame protocol.TunnelFrame) bool {
 	return desktopChannel(frame.ChannelType) || strings.EqualFold(frame.Purpose, "vnc") || strings.EqualFold(frame.Purpose, "rdp")
+}
+
+// readFailure says in plain words why reading from an Agent stopped.
+func readFailure(err error) string {
+	var closeErr *websocket.CloseError
+	var netErr net.Error
+	switch {
+	case errors.As(err, &closeErr):
+		return fmt.Sprintf("the agent closed the tunnel (code %d %s)", closeErr.Code, closeErr.Text)
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "no heartbeat for 90s (network stalled or the agent stopped)"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "the connection was cut (agent restarted or the network dropped)"
+	default:
+		return "read failed: " + err.Error()
+	}
 }
