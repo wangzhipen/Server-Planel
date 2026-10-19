@@ -21,7 +21,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { taskDuration, taskSourceLabel, taskTitle } from "./task-format";
-import { auditActionLabel, systemAuditActions } from "./audit-format";
+import { auditActionLabel } from "./audit-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -813,116 +813,6 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
 function clockTime(value: unknown) {
   const date = new Date(String(value || ""));
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour12: false });
-}
-
-export function ProductAuditPage() {
-  const { t } = useI18n();
-  // Every API call is audited as "api.v8.request" (plus live connections and
-  // inventory refreshes); hide those by default so operator actions stay visible.
-  const [showRequests, setShowRequests] = useState(false);
-  const audit = useV8Query(
-    (signal) =>
-      v8Api
-        .listAudit({ signal, query: showRequests ? "?limit=200" : `?limit=200&excludeAction=${encodeURIComponent(systemAuditActions.join(","))}` })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [showRequests],
-    { passSignal: true, dedupKey: `audit-list:${showRequests}` },
-  );
-  const [query, setQuery] = useState("");
-  const events = useMemo(
-    () =>
-      rows(audit.data, "events").filter(
-        (item) =>
-          !query ||
-          `${JSON.stringify(item)} ${auditActionLabel(String(item.action || ""))}`.toLowerCase().includes(query.toLowerCase()),
-      ),
-    [audit.data, query],
-  );
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("nav.audit.label")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("core.auditDescription")}
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("core.search")}
-            aria-label={t("core.search")}
-            className="h-10 w-56 rounded-lg border bg-background px-3 text-sm"
-          />
-          <label className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border bg-background px-3 text-sm text-muted-foreground">
-            <input type="checkbox" checked={showRequests} onChange={(event) => setShowRequests(event.target.checked)} />
-            {localize("显示系统事件（接口请求、连接）", "Show system events (API requests, connections)")}
-          </label>
-          <Button variant="outline" onClick={audit.reload}>
-            <RefreshCw className="h-4 w-4" />
-            {t("common.refresh")}
-          </Button>
-        </div>
-      </div>
-      <Card>
-        <CardContent className="pt-5">
-          {audit.loading ? (
-            <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
-          ) : audit.error ? (
-            <p className="text-sm text-red-600">
-              {errorMessage(audit.error, t)}
-            </p>
-          ) : !events.length ? (
-            <p className="py-10 text-center text-sm text-muted-foreground">
-              {t("core.noData")}
-            </p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("core.createdAt")}</TableHead>
-                  <TableHead>{t("core.user")}</TableHead>
-                  <TableHead>{t("core.actions")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{localize("目标", "Target")}</TableHead>
-                  <TableHead>{t("core.details")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {events.map((item, index) => (
-                  <TableRow
-                    key={value(item, "id") === "—" ? index : value(item, "id")}
-                  >
-                    <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">{formatTimestamp(item.createdAt || item.time)}</TableCell>
-                    <TableCell>{value(item, "username", "userId")}</TableCell>
-                    <TableCell>
-                      <span className="whitespace-nowrap" title={value(item, "action", "event")}>{auditActionLabel(value(item, "action", "event"))}</span>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={variant(value(item, "outcome", "status"))}
-                      >
-                        {statusLabel(value(item, "outcome", "status"), t)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="max-w-[16rem] truncate text-muted-foreground" title={value(item, "target", "hostId")}>{value(item, "target", "hostId")}</TableCell>
-                    <TableCell className="max-w-xs truncate">
-                      {value(item, "message", "reason")}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
-    </div>
-  );
 }
 
 export function ProductUsersPage() {

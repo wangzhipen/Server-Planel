@@ -124,6 +124,10 @@ func (s *auditCapture) Record(_ context.Context, event audit.Event) error {
 	return nil
 }
 
+func (s *auditCapture) Summary(context.Context, audit.Filter) (audit.Summary, error) {
+	return audit.Summary{}, nil
+}
+
 func (s *auditCapture) List(context.Context, audit.Filter) ([]audit.Event, error) {
 	return append([]audit.Event(nil), s.events...), nil
 }

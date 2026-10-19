@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -568,37 +569,141 @@ func (s *Service) RestartService(ctx context.Context, actor hosts.User, hostID, 
 // ServiceAction is the single V8 mutation seam for the allowlisted service
 // lifecycle actions. Authorization, confirmation, the existing Operations
 // vocabulary, and audit recording remain centralized here.
+// ServiceActionReport is what one start/stop/restart did: the command's own
+// output, the service's state right after it, and on failure its last log
+// lines, so the page can say what happened without opening a terminal.
+type ServiceActionReport struct {
+	OK         bool     `json:"ok"`
+	Error      string   `json:"error,omitempty"`
+	Output     string   `json:"output,omitempty"`
+	State      string   `json:"state,omitempty"`
+	SubState   string   `json:"subState,omitempty"`
+	Status     string   `json:"status,omitempty"`
+	Logs       []string `json:"logs,omitempty"`
+	DurationMS int64    `json:"durationMs"`
+}
+
+// ServiceActionWithReport runs the action like ServiceAction and then reads
+// the service's status (and its recent logs when the action failed or the
+// service is not where the action should have left it).
+func (s *Service) ServiceActionWithReport(ctx context.Context, actor hosts.User, hostID, serviceName, action string, confirm bool) (ServiceActionReport, error) {
+	started := time.Now()
+	output, err := s.serviceAction(ctx, actor, hostID, serviceName, action, confirm)
+	report := ServiceActionReport{OK: err == nil, Output: strings.TrimSpace(output), DurationMS: time.Since(started).Milliseconds()}
+	if err != nil {
+		if errors.Is(err, hosts.ErrDenied) || errors.Is(err, hostoperations.ErrInvalidRequest) || errors.Is(err, hostoperations.ErrConfirmation) || errors.Is(err, hostoperations.ErrUnavailable) {
+			return report, err
+		}
+		report.Error = err.Error()
+	}
+	statusCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	status, _ := s.operations.Run(statusCtx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "status", Name: serviceName})
+	report.Status = clipLines(status.Output, 24)
+	report.State, report.SubState = serviceStateFrom(status.Output)
+	action = strings.ToLower(strings.TrimSpace(action))
+	expected := map[string]string{"start": "active", "restart": "active", "reload": "active", "stop": "inactive"}[action]
+	if report.OK && expected != "" && report.State != "" && report.State != expected && !(expected == "inactive" && report.State == "failed") {
+		report.OK = false
+		report.Error = "service is " + report.State + " after " + action
+	}
+	if !report.OK {
+		logs, _ := s.operations.Run(statusCtx, actor, hostID, protocol.OperationRequest{Area: "services", Action: "logs", Name: serviceName})
+		lines := strings.Split(strings.TrimSpace(logs.Output), "\n")
+		if len(lines) > 30 {
+			lines = lines[len(lines)-30:]
+		}
+		if len(lines) > 0 && lines[0] != "" {
+			report.Logs = lines
+		}
+	}
+	report.DurationMS = time.Since(started).Milliseconds()
+	return report, nil
+}
+
+// serviceStateFrom reads "Active: active (running) since …" (systemd) or
+// "Status : Running" (Windows) into a state and sub-state.
+func serviceStateFrom(output string) (string, string) {
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "Active:"); ok {
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				return "", ""
+			}
+			sub := ""
+			if len(fields) > 1 {
+				sub = strings.Trim(fields[1], "()")
+			}
+			return fields[0], sub
+		}
+		if strings.HasPrefix(line, "Status") && strings.Contains(line, ":") {
+			value := strings.ToLower(strings.TrimSpace(line[strings.Index(line, ":")+1:]))
+			switch value {
+			case "running":
+				return "active", "running"
+			case "stopped":
+				return "inactive", "dead"
+			}
+			return value, ""
+		}
+	}
+	return "", ""
+}
+
+func clipLines(text string, limit int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) > limit {
+		lines = lines[:limit]
+	}
+	return strings.Join(lines, "\n")
+}
+
 func (s *Service) ServiceAction(ctx context.Context, actor hosts.User, hostID, serviceName, action string, confirm bool) error {
+	_, err := s.serviceAction(ctx, actor, hostID, serviceName, action, confirm)
+	return err
+}
+
+func (s *Service) serviceAction(ctx context.Context, actor hosts.User, hostID, serviceName, action string, confirm bool) (string, error) {
 	if err := s.authorize(actor, hostID); err != nil {
-		return err
+		return "", err
 	}
 	if actor.Role != "admin" {
-		return hosts.ErrDenied
+		return "", hosts.ErrDenied
 	}
 	action = strings.ToLower(strings.TrimSpace(action))
 	if action != "start" && action != "stop" && action != "restart" && action != "reload" && action != "enable" && action != "disable" {
-		return hostoperations.ErrInvalidRequest
+		return "", hostoperations.ErrInvalidRequest
 	}
 	if !confirm {
-		return hostoperations.ErrConfirmation
+		return "", hostoperations.ErrConfirmation
 	}
 	if !safeServiceName(serviceName) || s.operations == nil {
-		return hostoperations.ErrUnavailable
+		return "", hostoperations.ErrUnavailable
 	}
 	services, err := s.ListServices(ctx, actor, hostID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !serviceCapabilityAllows(services, serviceName, action) {
-		return hosts.ErrDenied
+		return "", hosts.ErrDenied
 	}
-	_, err = s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: action, Name: serviceName, Confirm: true})
+	result, err := s.operations.Run(ctx, actor, hostID, protocol.OperationRequest{Area: "services", Action: action, Name: serviceName, Confirm: true})
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"
 	}
-	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "service." + action, HostID: hostID, Target: serviceName, Outcome: outcome, Message: "service lifecycle action requested through V8 service operations"})
-	return err
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "service." + action, HostID: hostID, Target: serviceName, Outcome: outcome, Message: serviceActionMessage(action, serviceName, err)})
+	return result.Output, err
+}
+
+// serviceActionMessage says in words what the audit entry records.
+func serviceActionMessage(action, serviceName string, err error) string {
+	verb := map[string]string{"start": "启动", "stop": "停止", "restart": "重启", "reload": "重新加载配置", "enable": "设为开机自启", "disable": "取消开机自启"}[action]
+	if err != nil {
+		return verb + "服务 " + serviceName + " 失败：" + err.Error()
+	}
+	return verb + "服务 " + serviceName
 }
 
 func (s *Service) authorize(actor hosts.User, hostID string) error {

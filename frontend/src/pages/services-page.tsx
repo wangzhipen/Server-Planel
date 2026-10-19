@@ -13,7 +13,8 @@ import {
   Download,
   Search,
 } from "lucide-react";
-import { v8Api, type V8ServiceActionRequest } from "@/api/v8";
+import { v8Api } from "@/api/v8";
+import { ServiceActionDialog, type ServiceActionReport, type ServiceActionRun } from "@/pages/service-action-dialog";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
@@ -215,37 +216,22 @@ export function ServicesPage({
     link.click();
     URL.revokeObjectURL(url);
   }
-  const [pending, setPending] = useState<{
-    service: string;
-    action: V8ServiceActionRequest["action"] | "reload" | "enable" | "disable";
-  } | null>(null);
+  // One action at a time: confirm, running, then its result in the same dialog.
+  const [pending, setPending] = useState<ServiceActionRun | null>(null);
   const [serviceQuery, setServiceQuery] = useState("");
   const [serviceFilter, setServiceFilter] = useState<"all" | "running" | "stopped" | "failed">("all");
-  const [acting, setActing] = useState(false);
-
   async function confirmAction() {
     if (!pending || !activeHostId || !effectiveHostReady) return;
-    setActing(true);
+    const { service, action } = pending;
+    setPending({ service, action, phase: "running" });
     try {
-      const response = await v8Api.serviceAction(
-        activeHostId,
-        pending.service,
-        { hostId: activeHostId, serviceName: pending.service, action: pending.action, confirm: true },
-      );
+      const response = await v8Api.serviceAction(activeHostId, service, { hostId: activeHostId, serviceName: service, action, confirm: true });
       if (response.success !== true) throw responseError(response, t);
-      toast(
-        t("services.operationSubmitted"),
-        t("services.operationSubmittedDescription", {
-          service: pending.service,
-          action: actionLabel(pending.action, t),
-        }),
-      );
-      setPending(null);
-      services.reload();
+      setPending({ service, action, phase: "done", report: response.report as ServiceActionReport | undefined });
     } catch (error) {
-      toast(t("services.operationFailed"), errorMessage(error, t));
+      setPending({ service, action, phase: "done", error: errorMessage(error, t) });
     } finally {
-      setActing(false);
+      services.reload();
     }
   }
 
@@ -262,7 +248,7 @@ export function ServicesPage({
       // Failed first, then running, then the rest; alphabetical inside each group.
       .sort((left, right) => serviceRank(left.status) - serviceRank(right.status) || left.name.localeCompare(right.name));
   }, [serviceList, serviceQuery, serviceFilter]);
-  const busy = !effectiveHostReady || acting;
+  const busy = !effectiveHostReady || pending?.phase === "running";
 
   return (
     <div className="space-y-4">
@@ -360,15 +346,15 @@ export function ServicesPage({
                     <div className="flex flex-wrap items-center justify-end gap-1">
                       {isProtected ? null : running ? (
                         <>
-                          <Button variant="ghost" size="sm" disabled={busy || !service.canRestart} onClick={() => setPending({ service: name, action: "restart" })}>
+                          <Button variant="ghost" size="sm" disabled={busy || !service.canRestart} onClick={() => setPending({ service: name, action: "restart", phase: "confirm" })}>
                             <RotateCcw className="h-4 w-4" />{t("common.restart")}
                           </Button>
-                          <Button variant="ghost" size="sm" disabled={busy || !service.canStop} onClick={() => setPending({ service: name, action: "stop" })}>
+                          <Button variant="ghost" size="sm" disabled={busy || !service.canStop} onClick={() => setPending({ service: name, action: "stop", phase: "confirm" })}>
                             <Square className="h-4 w-4" />{t("common.stop")}
                           </Button>
                         </>
                       ) : (
-                        <Button variant="ghost" size="sm" disabled={busy || !service.canStart} onClick={() => setPending({ service: name, action: "start" })}>
+                        <Button variant="ghost" size="sm" disabled={busy || !service.canStart} onClick={() => setPending({ service: name, action: "start", phase: "confirm" })}>
                           <Play className="h-4 w-4" />{t("common.start")}
                         </Button>
                       )}
@@ -380,7 +366,7 @@ export function ServicesPage({
                           aria-label={localize("更多操作：{name}", "More actions: {name}", { name })}
                           value=""
                           disabled={busy}
-                          onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action }); }}
+                          onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action, phase: "confirm" }); }}
                           className="h-8 rounded-md border bg-background px-2 text-xs text-muted-foreground"
                         >
                           <option value="">{localize("更多…", "More…")}</option>
@@ -397,35 +383,7 @@ export function ServicesPage({
           )}
         </CardContent>
       </Card>
-      <Dialog
-        open={Boolean(pending)}
-        onOpenChange={(open) => !open && setPending(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("services.confirmTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("services.confirmDescription", {
-                service: pending?.service || t("common.service"),
-                action: actionLabel(pending?.action, t),
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPending(null)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              variant={pending?.action === "stop" ? "destructive" : "default"}
-              disabled={acting}
-              onClick={confirmAction}
-            >
-              {acting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {t("common.confirm")}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <ServiceActionDialog run={pending} onConfirm={() => void confirmAction()} onClose={() => setPending(null)} onViewLogs={(service) => { setPending(null); setLogsService(service); }} />
       <Drawer
         open={Boolean(logsService)}
         onOpenChange={(open) => !open && setLogsService(null)}

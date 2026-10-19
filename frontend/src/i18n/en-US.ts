@@ -67,7 +67,7 @@ export const enUS: TranslationTree = {
       label: "Network",
       description: "Interfaces, routes and connections",
     },
-    penetration: { label: "Private access", description: "Device connections, tunnels and remote desktop" },
+    penetration: { label: "Private access", description: "Reach services on a host or its private network through a panel port" },
     websites: { label: "Websites", description: "Websites and Nginx" },
     database: {
       label: "Database",
@@ -75,7 +75,7 @@ export const enUS: TranslationTree = {
     },
     backups: { label: "Backups", description: "Backup and restore" },
     tasks: { label: "Tasks", description: "All background tasks" },
-    audit: { label: "Audit", description: "User and host activity" },
+    audit: { label: "Audit log", description: "Who did what, when, on which host, and how it went" },
     security: { label: "Security", description: "Threats, login security and host protection" },
     probe: { label: "Probes", description: "Check sites, ports, DNS and certificates from the panel and your servers, with alerts" },
     users: { label: "Users", description: "Users and host access" },

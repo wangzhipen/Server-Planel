@@ -317,11 +317,14 @@ func (h *HostHandler) ServiceAction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "service target does not match request path"})
 		return
 	}
-	if err := h.agentService.ServiceAction(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Action, input.Confirm); err != nil {
+	report, err := h.agentService.ServiceActionWithReport(c.Request.Context(), actor, c.Param("hostId"), c.Param("serviceName"), input.Action, input.Confirm)
+	if err != nil {
 		writeServiceError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "action": input.Action, "confirmed": true})
+	// The request itself succeeded; report.ok says whether the service ended
+	// up where the action should have left it.
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": c.Param("hostId"), "service": c.Param("serviceName"), "action": input.Action, "confirmed": true, "report": report})
 }
 
 func actorFromContext(c *gin.Context) (hosts.User, bool) {

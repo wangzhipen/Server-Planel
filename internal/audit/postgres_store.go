@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strconv"
 	"time"
 )
 
@@ -35,24 +34,9 @@ func (s *postgresStore) List(ctx context.Context, filter Filter) ([]Event, error
 		ROUND(EXTRACT(EPOCH FROM completed_at)*1000000)::bigint,
 		ROUND(EXTRACT(EPOCH FROM created_at)*1000000)::bigint
 		FROM audit_events WHERE TRUE`
-	args := make([]any, 0, 6)
-	addFilter := func(column, value string) {
-		if value == "" {
-			return
-		}
-		args = append(args, value)
-		query += " AND " + column + "=$" + strconv.Itoa(len(args))
-	}
-	addFilter("user_id", filter.UserID)
-	addFilter("host_id", filter.HostID)
-	addFilter("action", filter.Action)
-	addFilter("outcome", filter.Outcome)
-	for _, excluded := range excludedActions(filter.ExcludeAction) {
-		args = append(args, excluded)
-		query += " AND action<>$" + strconv.Itoa(len(args))
-	}
+	clauses, args := filter.conditions(postgresTime)
 	args = append(args, filter.Limit, filter.Offset)
-	query += " ORDER BY created_at DESC LIMIT $" + strconv.Itoa(len(args)-1) + " OFFSET $" + strconv.Itoa(len(args))
+	query = dollarPlaceholders(query + clauses + " ORDER BY created_at DESC LIMIT ? OFFSET ?")
 	rows, err := s.database.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -149,4 +133,16 @@ func nullableTimeValue(value *time.Time) any {
 		return nil
 	}
 	return value.UTC()
+}
+
+func postgresTime(value time.Time) any { return value.UTC() }
+
+func (s *postgresStore) Summary(ctx context.Context, filter Filter) (Summary, error) {
+	if s == nil || s.database == nil {
+		return Summary{}, errors.New("audit store is unavailable")
+	}
+	clauses, args := filter.conditions(postgresTime)
+	var summary Summary
+	err := s.database.QueryRowContext(ctx, dollarPlaceholders(summarySelect+clauses), args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes)
+	return summary, err
 }

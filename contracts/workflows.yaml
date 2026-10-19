@@ -220,6 +220,7 @@ schema:
       success: boolean
       events: object[]
       hasMore: boolean?
+      summary: object?
   V8AuditRetentionRequest:
     fields:
       dryRun: boolean

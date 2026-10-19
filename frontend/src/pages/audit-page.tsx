@@ -1,0 +1,272 @@
+import { useEffect, useMemo, useState } from "react";
+import { Bot, Copy, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { useToast } from "@/components/ui/toast";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { copyText } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
+import { auditCategories, auditCategory, auditChannel, auditTitle, failed, isCommand, messageFields, outcomeLabel, usefulMessage, type AuditCategory, type AuditEvent } from "@/pages/audit-describe";
+
+type Summary = { total: number; failed: number; logins: number; users: number; hosts: number; changes: number };
+
+const categoryStyle: Record<AuditCategory, { icon: LucideIcon; tone: string }> = {
+  account: { icon: KeyRound, tone: "bg-sky-500/12 text-sky-600 dark:text-sky-400" },
+  host: { icon: Server, tone: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" },
+  terminal: { icon: Terminal, tone: "bg-violet-500/12 text-violet-600 dark:text-violet-400" },
+  files: { icon: FileText, tone: "bg-amber-500/12 text-amber-600 dark:text-amber-400" },
+  website: { icon: Globe, tone: "bg-cyan-500/12 text-cyan-600 dark:text-cyan-400" },
+  software: { icon: Package, tone: "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400" },
+  security: { icon: ShieldCheck, tone: "bg-rose-500/12 text-rose-600 dark:text-rose-400" },
+  backup: { icon: Archive, tone: "bg-teal-500/12 text-teal-600 dark:text-teal-400" },
+  ai: { icon: Bot, tone: "bg-primary/12 text-primary" },
+  system: { icon: Settings, tone: "bg-muted text-muted-foreground" },
+  other: { icon: Activity, tone: "bg-muted text-muted-foreground" },
+};
+
+const ranges = [
+  { key: "24h", label: ["24 小时", "24 hours"] },
+  { key: "7d", label: ["7 天", "7 days"] },
+  { key: "30d", label: ["30 天", "30 days"] },
+  { key: "", label: ["全部", "All"] },
+] as const;
+
+const pageSize = 100;
+
+function dayKey(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
+}
+
+function clock(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
+function fullTime(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { hour12: false });
+}
+
+function duration(event: AuditEvent) {
+  const fields = messageFields(event.message || "");
+  if (fields.duration) {
+    const ms = Number(fields.duration.replace(/ms$/, ""));
+    if (Number.isFinite(ms)) return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+  }
+  if (event.startedAt && event.completedAt) {
+    const ms = new Date(event.completedAt).getTime() - new Date(event.startedAt).getTime();
+    if (Number.isFinite(ms) && ms >= 0) return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+  }
+  return "";
+}
+
+/** Who did what, where and when: a filterable timeline of what people (and
+ * the AI acting for them) did in the panel, each with a full detail view. */
+export function ProductAuditPage() {
+  const { tx, t } = useI18n();
+  const [range, setRange] = useState<string>("7d");
+  const [category, setCategory] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [hostId, setHostId] = useState("");
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [system, setSystem] = useState(false);
+  const [pages, setPages] = useState(1);
+  const [selected, setSelected] = useState<AuditEvent | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setQuery(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  useEffect(() => setPages(1), [range, category, outcome, hostId, query, system]);
+  const params = new URLSearchParams({ limit: String(pageSize * pages), summary: "1" });
+  if (range) params.set("since", range);
+  if (category) params.set("category", category);
+  if (outcome) params.set("outcome", outcome);
+  if (hostId) params.set("hostId", hostId);
+  if (query) params.set("q", query);
+  if (system) params.set("system", "1");
+  const queryString = `?${params.toString()}`;
+  const audit = useV8Query((signal) => v8Api.listAudit({ signal, query: queryString }), [queryString], { passSignal: true, dedupKey: `audit:${queryString}` });
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list", cacheTtlMs: 30_000 });
+  const users = useV8Query((signal) => v8Api.listUsers({ signal }).catch(() => undefined), [], { passSignal: true, dedupKey: "audit-users", cacheTtlMs: 60_000 });
+  const hostNames = useMemo(() => new Map((hosts.data?.hosts || []).map((host) => [host.id, host.name || host.address])), [hosts.data]);
+  const userNames = useMemo(() => {
+    const list = ((users.data as { users?: Array<{ id: string; username?: string; name?: string }> } | undefined)?.users) || [];
+    return new Map(list.map((user) => [user.id, user.username || user.name || user.id]));
+  }, [users.data]);
+  const events = ((audit.data?.events || []) as unknown as AuditEvent[]);
+  const summary = (audit.data as { summary?: Summary } | undefined)?.summary;
+  const groups = useMemo(() => {
+    const out: Array<{ day: string; items: AuditEvent[] }> = [];
+    for (const event of events) {
+      const day = dayKey(event.createdAt);
+      if (out[out.length - 1]?.day !== day) out.push({ day, items: [] });
+      out[out.length - 1].items.push(event);
+    }
+    return out;
+  }, [events]);
+  const actor = (event: AuditEvent) => event.username || userNames.get(event.userId) || (event.userId && !event.userId.includes(":") && !/^(agent|alert-engine|security-engine|system)/.test(event.userId) ? event.userId : event.userId ? tx("系统", "System") : tx("系统", "System"));
+  const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
+        <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
+        <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
+      </div>
+
+      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
+        {[
+          { label: tx("操作记录", "Entries"), value: summary?.total },
+          { label: tx("变更操作", "Changes"), value: summary?.changes },
+          { label: tx("失败 / 被拒绝", "Failed / denied"), value: summary?.failed, tone: summary?.failed ? "text-destructive" : "" },
+          { label: tx("登录次数", "Sign-ins"), value: summary?.logins },
+          { label: tx("涉及用户 / 主机", "Users / hosts"), value: summary ? `${summary.users} / ${summary.hosts}` : undefined },
+        ].map((item) => (
+          <div key={item.label} className="rounded-xl border bg-card px-4 py-3">
+            <p className="text-xs text-muted-foreground">{item.label}</p>
+            <p className={cn("mt-1 text-xl font-semibold tabular-nums", item.tone)}>{item.value ?? "—"}</p>
+          </div>
+        ))}
+      </div>
+
+      <Card>
+        <CardContent className="space-y-4 pt-5">
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label={tx("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+              {ranges.map((item) => <button key={item.key} type="button" aria-pressed={range === item.key} onClick={() => setRange(item.key)} className={cn("h-8 rounded-md px-3 text-xs", range === item.key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label[0], item.label[1])}</button>)}
+            </div>
+            <select className={field} value={category} onChange={(event) => setCategory(event.target.value)} aria-label={tx("类别", "Category")}>
+              <option value="">{tx("全部类别", "All categories")}</option>
+              {auditCategories.map((item) => <option key={item.key} value={item.key}>{tx(item.label[0], item.label[1])}</option>)}
+            </select>
+            <select className={field} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
+              <option value="">{tx("全部主机", "All hosts")}</option>
+              {(hosts.data?.hosts || []).map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}
+            </select>
+            <select className={field} value={outcome} onChange={(event) => setOutcome(event.target.value)} aria-label={tx("结果", "Outcome")}>
+              <option value="">{tx("全部结果", "Any outcome")}</option>
+              <option value="success">{tx("成功", "Succeeded")}</option>
+              <option value="failed">{tx("失败或被拒绝", "Failed or denied")}</option>
+            </select>
+            <label className="relative min-w-[12rem] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tx("搜索用户、服务名、命令、文件…", "Search user, service, command, file…")} className={cn(field, "w-full pl-8")} />
+            </label>
+            <label className="flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-muted-foreground" title={tx("接口请求、资产刷新、目录浏览等自动产生的记录", "API requests, inventory refreshes, folder browsing and other automatic records")}>
+              <input type="checkbox" checked={system} onChange={(event) => setSystem(event.target.checked)} />{tx("包含系统事件", "Include system events")}
+            </label>
+          </div>
+
+          {audit.error ? <p className="text-sm text-destructive">{errorMessage(audit.error, t)}</p>
+            : audit.loading && !events.length ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin text-muted-foreground" />
+            : !events.length ? <p className="py-12 text-center text-sm text-muted-foreground">{tx("这个范围内没有操作记录", "No entries in this range")}</p>
+            : (
+              <div className="space-y-5">
+                {groups.map((group) => (
+                  <section key={group.day}>
+                    <p className="sticky top-0 z-10 mb-1.5 bg-card/95 py-1 text-xs font-medium text-muted-foreground backdrop-blur">{group.day}</p>
+                    <ol className="divide-y divide-border/60 rounded-xl border border-border/70">
+                      {group.items.map((event) => {
+                        const style = categoryStyle[auditCategory(event.action)];
+                        const Icon = style.icon;
+                        const host = event.hostId ? hostNames.get(event.hostId) || event.hostId.slice(0, 13) : "";
+                        const message = usefulMessage(event);
+                        return (
+                          <li key={event.id}>
+                            <button type="button" onClick={() => setSelected(event)} className="flex w-full items-start gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-muted/50">
+                              <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg", style.tone)}><Icon className="h-3.5 w-3.5" /></span>
+                              <span className="min-w-0 flex-1">
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="truncate text-sm font-medium">{auditTitle(event)}</span>
+                                  {failed(event) ? <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] text-destructive">{outcomeLabel(event.outcome)}</span> : null}
+                                </span>
+                                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                  <span>{actor(event)}</span>
+                                  {host ? <><span aria-hidden>·</span><span className="inline-flex items-center gap-1"><HardDrive className="h-3 w-3" />{host}</span></> : null}
+                                  {isCommand(event) && event.target ? <><span aria-hidden>·</span><code className="max-w-[28rem] truncate rounded bg-muted px-1.5 font-mono text-[11px] text-foreground/80">{event.target}</code></> : null}
+                                  {message ? <><span aria-hidden>·</span><span className="max-w-[28rem] truncate">{message}</span></> : null}
+                                </span>
+                              </span>
+                              <span className="shrink-0 pt-0.5 text-xs tabular-nums text-muted-foreground">{clock(event.createdAt)}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </section>
+                ))}
+                {audit.data?.hasMore ? <div className="flex justify-center"><Button variant="outline" size="sm" disabled={audit.loading} onClick={() => setPages((value) => value + 1)}>{audit.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("加载更早的记录", "Load older entries")}</Button></div> : null}
+              </div>
+            )}
+        </CardContent>
+      </Card>
+      <AuditDetail event={selected} actor={selected ? actor(selected) : ""} host={selected?.hostId ? hostNames.get(selected.hostId) || "" : ""} onClose={() => setSelected(null)} />
+    </div>
+  );
+}
+
+function AuditDetail({ event, actor, host, onClose }: { event: AuditEvent | null; actor: string; host: string; onClose: () => void }) {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  if (!event) return null;
+  const style = categoryStyle[auditCategory(event.action)];
+  const Icon = style.icon;
+  const fields = messageFields(event.message || "");
+  const command = isCommand(event) ? event.target || "" : "";
+  const message = usefulMessage(event);
+  const took = duration(event);
+  const rows: Array<[string, React.ReactNode]> = [
+    [tx("操作人", "By"), <span key="who">{actor}{event.role ? <span className="ml-1.5 text-xs text-muted-foreground">{event.role === "admin" ? tx("管理员", "Administrator") : event.role}</span> : null}</span>],
+    [tx("时间", "When"), fullTime(event.createdAt)],
+    [tx("主机", "Host"), event.hostId ? <span key="host">{host || "—"}<span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{event.hostId}</span></span> : tx("面板本身", "The panel itself")],
+    [tx("操作对象", "Target"), !command && event.target ? <span key="target" className="break-all font-mono text-xs">{event.target}</span> : "—"],
+    [tx("执行方式", "Through"), auditChannel(event)],
+    [tx("结果", "Outcome"), <span key="outcome" className={failed(event) ? "text-destructive" : "text-success"}>{outcomeLabel(event.outcome)}{fields.exit !== undefined ? ` · ${tx("退出码 {c}", "exit code {c}", { c: fields.exit })}` : ""}</span>],
+    ...(took ? [[tx("耗时", "Took"), took] as [string, React.ReactNode]] : []),
+    ...(event.model ? [[tx("AI 模型", "AI model"), `${event.model}${event.providerId ? ` · ${event.providerId}` : ""}`] as [string, React.ReactNode]] : []),
+    [tx("操作类型", "Action code"), <code key="code" className="font-mono text-xs text-muted-foreground">{event.action}</code>],
+  ];
+  return (
+    <Drawer open onOpenChange={(open) => !open && onClose()}>
+      <DrawerContent className="w-full max-w-lg overflow-y-auto">
+        <div className="flex items-start gap-3">
+          <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", style.tone)}><Icon className="h-4 w-4" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-semibold leading-snug">{auditTitle(event)}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{actor} · {fullTime(event.createdAt)}</p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label={tx("关闭", "Close")}><X className="h-4 w-4" /></button>
+        </div>
+        <dl className="mt-5 divide-y divide-border/60 rounded-xl border border-border/70 text-sm">
+          {rows.map(([label, value]) => (
+            <div key={label} className="grid grid-cols-[6.5rem_1fr] gap-3 px-3.5 py-2.5">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {command ? (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{tx("执行的命令", "Command")}</p>
+            <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 font-mono text-[12px] leading-relaxed">{command}</pre>
+          </div>
+        ) : null}
+        {message ? (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{failed(event) ? tx("失败原因", "Why it failed") : tx("说明", "Details")}</p>
+            <p className="whitespace-pre-wrap break-words rounded-lg border border-border/70 p-3 text-sm">{message}</p>
+          </div>
+        ) : null}
+        <div className="mt-5 flex justify-end">
+          <Button variant="outline" size="sm" onClick={() => void copyText(JSON.stringify(event, null, 2)).then(() => toast(tx("已复制", "Copied")))}><Copy className="h-3.5 w-3.5" />{tx("复制原始记录", "Copy raw entry")}</Button>
+        </div>
+      </DrawerContent>
+    </Drawer>
+  );
+}

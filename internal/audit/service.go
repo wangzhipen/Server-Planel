@@ -37,12 +37,20 @@ type Filter struct {
 	// ExcludeAction hides one high-volume action (e.g. per-request gateway
 	// audit rows) so operator-facing views are not drowned out.
 	ExcludeAction string
+	// Since/Until bound created_at; Category is a key of Categories; Query
+	// matches action, target, message or username; IncludeSystem also
+	// returns the high-volume records systemNoise lists.
+	Since, Until  time.Time
+	Category      string
+	Query         string
+	IncludeSystem bool
 	Limit, Offset int
 }
 
 type Store interface {
 	Record(context.Context, Event) error
 	List(context.Context, Filter) ([]Event, error)
+	Summary(context.Context, Filter) (Summary, error)
 }
 
 type RetentionReport struct {
@@ -184,29 +192,8 @@ func (s *sqliteStore) Record(ctx context.Context, event Event) error {
 }
 
 func (s *sqliteStore) List(ctx context.Context, filter Filter) ([]Event, error) {
-	query := `SELECT id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at FROM audit_events WHERE 1=1`
-	args := []any{}
-	if filter.UserID != "" {
-		query += " AND user_id=?"
-		args = append(args, filter.UserID)
-	}
-	if filter.HostID != "" {
-		query += " AND host_id=?"
-		args = append(args, filter.HostID)
-	}
-	if filter.Action != "" {
-		query += " AND action=?"
-		args = append(args, filter.Action)
-	}
-	if filter.Outcome != "" {
-		query += " AND outcome=?"
-		args = append(args, filter.Outcome)
-	}
-	for _, excluded := range excludedActions(filter.ExcludeAction) {
-		query += " AND action<>?"
-		args = append(args, excluded)
-	}
-	query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+	clauses, args := filter.conditions(sqliteTime)
+	query := `SELECT id,user_id,username,role,action,host_id,target,outcome,message,provider_id,model,started_at,completed_at,created_at FROM audit_events WHERE 1=1` + clauses + " ORDER BY created_at DESC LIMIT ? OFFSET ?"
 	args = append(args, filter.Limit, filter.Offset)
 	rows, err := s.database.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -332,4 +319,21 @@ func excludedActions(value string) []string {
 		}
 	}
 	return out
+}
+
+func sqliteTime(value time.Time) any { return value.UTC().Format(time.RFC3339Nano) }
+
+func (s *sqliteStore) Summary(ctx context.Context, filter Filter) (Summary, error) {
+	clauses, args := filter.conditions(sqliteTime)
+	var summary Summary
+	err := s.database.QueryRowContext(ctx, summarySelect+clauses, args...).Scan(&summary.Total, &summary.Failed, &summary.Logins, &summary.Users, &summary.Hosts, &summary.Changes)
+	return summary, err
+}
+
+// Summary counts the events a filter matches (paging is ignored).
+func (s *Service) Summary(ctx context.Context, filter Filter) (Summary, error) {
+	if s == nil || s.store == nil {
+		return Summary{}, errors.New("audit service is not configured")
+	}
+	return s.store.Summary(ctx, filter)
 }

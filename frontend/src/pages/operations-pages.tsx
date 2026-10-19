@@ -67,6 +67,7 @@ import { SiteSettingsDialog } from "@/pages/website-settings";
 import { SiteBackupDialog } from "@/pages/website-backup";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
+import { DnsView, InterfacesView, RawOutput, RoutesView, TableFilter } from "@/pages/network-views";
 
 type JsonRecord = Record<string, unknown>;
 export type ReadyProps = {
@@ -771,6 +772,65 @@ function ScopeBadge({ address }: { address: string }) {
   return <span className={`inline-flex rounded-full px-2 py-0.5 text-xs ${tone}`}>{label}</span>;
 }
 
+type PortRow = ReturnType<typeof normalizePortRow>;
+
+/** Listening ports or connections as a table; shared by the ports and network pages. */
+export function PortTable({ rows, connections }: { rows: PortRow[]; connections: boolean }) {
+  const { tx } = useI18n();
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{tx("协议", "Protocol")}</TableHead>
+          <TableHead>{tx("本地地址", "Local address")}</TableHead>
+          <TableHead>{tx("端口", "Port")}</TableHead>
+          {!connections && <TableHead>{tx("访问范围", "Reachable from")}</TableHead>}
+          {connections && <TableHead>{tx("远端地址", "Remote address")}</TableHead>}
+          <TableHead>{tx("状态", "State")}</TableHead>
+          <TableHead>{tx("进程", "Process")}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row, index) => (
+          <TableRow key={`${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${index}`}>
+            <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
+            <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
+            <TableCell className="font-mono text-[13px] font-semibold">{row.port || "—"}</TableCell>
+            {!connections && <TableCell><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</TableCell>}
+            {connections && <TableCell className="font-mono text-[13px]">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
+            <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
+            <TableCell className="text-[13px]">{row.process ? <span>{row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+/** The network page's port tabs: filter, exposure warning and the table. */
+function NetworkPorts({ result, output, connections }: { result: Record<string, unknown>; output: string; connections: boolean }) {
+  const { tx } = useI18n();
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLowerCase();
+  const all = structuredRows(result.ports ?? result.Ports).map(normalizePortRow);
+  const scoped = connections ? all.filter((row) => !["LISTEN", "UNCONN"].includes(row.state.toUpperCase())) : all.filter((row) => ["LISTEN", "UNCONN"].includes(row.state.toUpperCase()));
+  const rows = sortPorts(scoped).filter((row) => !needle || `${row.protocol} ${row.address} ${row.port} ${row.process} ${row.pid} ${row.remoteAddress}`.toLowerCase().includes(needle));
+  const risky = connections ? [] : [...new Set(scoped.map((row) => exposedSensitive(row) ? `${exposedSensitive(row)} (${row.port})` : "").filter(Boolean))];
+  if (!all.length) return <RawOutput output={output} />;
+  const established = scoped.filter((row) => row.state.toUpperCase() === "ESTABLISHED").length;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">{connections ? tx("共 {n} 条连接，其中 {e} 条已建立", "{n} connections, {e} established", { n: scoped.length, e: established }) : tx("共 {n} 个监听端口，其中 {o} 个对所有网卡开放", "{n} listening ports, {o} open on every interface", { n: scoped.length, o: scoped.filter((row) => listenScope(row.address) === "all").length })}</p>
+        <TableFilter value={query} onChange={setQuery} placeholder={tx("搜索端口、地址或进程", "Search port, address or process")} />
+      </div>
+      {risky.length > 0 && <p role="note" className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">{tx("这些服务监听在所有网卡上：{list}。如果没有用防火墙或云安全组限制来源，外网也能访问。", "These listen on every interface: {list}. Unless a firewall or security group limits the source, they are reachable from the Internet.", { list: risky.join("、") })}</p>}
+      {rows.length ? <PortTable rows={rows} connections={connections} /> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("没有匹配的条目", "Nothing matches")}</p>}
+      <RawOutput output={output} />
+    </div>
+  );
+}
+
 export function PortsPage({
   hostId,
   hostReady,
@@ -829,32 +889,7 @@ export function PortsPage({
               ) : state.busy && !all.length ? (
                 <Busy />
               ) : rows.length ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{tx("协议", "Protocol")}</TableHead>
-                      <TableHead>{tx("本地地址", "Local address")}</TableHead>
-                      <TableHead>{tx("端口", "Port")}</TableHead>
-                      {!connections && <TableHead>{tx("访问范围", "Reachable from")}</TableHead>}
-                      {connections && <TableHead>{tx("远端地址", "Remote address")}</TableHead>}
-                      <TableHead>{tx("状态", "State")}</TableHead>
-                      <TableHead>{tx("进程", "Process")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rows.map((row, index) => (
-                      <TableRow key={`${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${index}`}>
-                        <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
-                        <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
-                        <TableCell className="font-mono text-[13px] font-semibold">{row.port || "—"}</TableCell>
-                        {!connections && <TableCell><ScopeBadge address={row.address} />{exposedSensitive(row) && <span className="ml-1 inline-flex rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" title={tx("{name} 通常不应直接对外开放", "{name} usually should not be exposed", { name: exposedSensitive(row) })}>{tx("注意", "Check")}</span>}</TableCell>}
-                        {connections && <TableCell className="font-mono text-[13px]">{row.remoteAddress ? `${row.remoteAddress}:${row.remotePort || "*"}` : "—"}</TableCell>}
-                        <TableCell className="text-xs">{portStateLabel(row.state, tx)}</TableCell>
-                        <TableCell className="text-[13px]">{row.process ? <span>{row.process}<span className="ml-1 text-xs text-muted-foreground">PID {row.pid || "—"}</span></span> : <span className="text-xs text-muted-foreground">{tx("未知", "Unknown")}</span>}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <PortTable rows={rows} connections={connections} />
               ) : (
                 <Output value={all.length ? "" : state.output} busy={state.busy} placeholder={t("core.noData")} />
               )}
@@ -991,8 +1026,8 @@ function NetworkOutputPage({
             <CardContent>
               {state.error ? (
                 <p className="text-sm text-destructive">{errorMessage(state.error, t)}</p>
-              ) : area === "network" && state.lastAction === "status" && !state.busy ? (
-                <NetworkOverview output={state.output} />
+              ) : area === "network" && !state.busy && state.output ? (
+                <NetworkActionView action={state.lastAction || actions[0]} output={state.output} result={state.result} />
               ) : (
                 <Output
                   value={state.output}
@@ -1011,6 +1046,16 @@ function NetworkOutputPage({
       }}
     </Shell>
   );
+}
+
+/** Each network tab as a structured view; the raw text stays one click away. */
+function NetworkActionView({ action, output, result }: { action: string; output: string; result: Record<string, unknown> }) {
+  if (action === "status") return <NetworkOverview output={output} />;
+  if (action === "interfaces") return <InterfacesView output={output} />;
+  if (action === "routes") return <RoutesView output={output} />;
+  if (action === "dns") return <DnsView output={output} />;
+  if (action === "ports" || action === "connections") return <NetworkPorts result={result} output={output} connections={action === "connections"} />;
+  return <RawOutput output={output} />;
 }
 
 function networkActionLabel(action: string, tx: (zh: string, en: string) => string) {

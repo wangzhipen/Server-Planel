@@ -99,7 +99,7 @@ const SettingsPage = lazyPage(() =>
   })),
 );
 const ProductAuditPage = lazyPage(() =>
-  import("@/pages/control-pages").then((module) => ({
+  import("@/pages/audit-page").then((module) => ({
     default: module.ProductAuditPage,
   })),
 );

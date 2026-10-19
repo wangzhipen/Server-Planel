@@ -281,16 +281,36 @@ func (h *WorkflowHandler) ListAudit(c *gin.Context) {
 		}
 		return
 	}
-	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
+	filter := audit.Filter{HostID: c.Query("hostId"), Action: c.Query("action"), Outcome: c.Query("outcome"), ExcludeAction: c.Query("excludeAction"), Category: c.Query("category"), Query: c.Query("q"), IncludeSystem: c.Query("system") == "1", Limit: queryInt(c.Query("limit"), 100), Offset: queryInt(c.Query("offset"), 0)}
 	if principal.Role != "admin" {
 		filter.UserID = principal.ID
+	} else if user := strings.TrimSpace(c.Query("userId")); user != "" {
+		filter.UserID = user
+	}
+	// since is a duration back from now ("24h", "7d") or an RFC 3339 time.
+	if since := strings.TrimSpace(c.Query("since")); since != "" {
+		if days, ok := strings.CutSuffix(since, "d"); ok {
+			if n, err := strconv.Atoi(days); err == nil && n > 0 && n <= 3650 {
+				filter.Since = time.Now().Add(-time.Duration(n) * 24 * time.Hour)
+			}
+		} else if duration, err := time.ParseDuration(since); err == nil && duration > 0 {
+			filter.Since = time.Now().Add(-duration)
+		} else if at, err := time.Parse(time.RFC3339, since); err == nil {
+			filter.Since = at
+		}
 	}
 	items, err := h.audit.List(c.Request.Context(), filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "audit unavailable"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "events": items, "hasMore": len(items) == filter.Limit})
+	response := gin.H{"success": true, "events": items, "hasMore": len(items) == filter.Limit}
+	if c.Query("summary") == "1" {
+		if summary, summaryErr := h.audit.Summary(c.Request.Context(), filter); summaryErr == nil {
+			response["summary"] = summary
+		}
+	}
+	c.JSON(http.StatusOK, response)
 }
 
 func (h *WorkflowHandler) GetAuditRetention(c *gin.Context) {
