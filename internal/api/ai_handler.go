@@ -335,6 +335,8 @@ func (h *AIHandler) Chat(c *gin.Context) {
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
 	c.Header("Cache-Control", "no-cache, no-transform")
 	c.Header("Connection", "keep-alive")
+	// nginx would otherwise buffer the keep-alive pings of a long tool turn.
+	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()

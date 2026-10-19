@@ -186,9 +186,9 @@ export function errorMessage(error: unknown, t: Translator) {
     SERVER_ERROR: t("errors.server"),
     UNKNOWN_ERROR: t("errors.unknown"),
   };
-  // A page still open on plain HTTP after the panel moved to HTTPS has its
-  // requests redirected cross-origin, which the browser reports as a failed
-  // fetch; say what actually helps.
+  // A failed fetch on a remote plain-HTTP panel is usually a dropped link or a
+  // local proxy; it can also be a tab left open after the panel moved to
+  // HTTPS. The page cannot tell which, so the message names both.
   if (appError.code === "NETWORK_ERROR" && typeof window !== "undefined" && window.location?.protocol === "http:" && !/^(localhost|127\.|\[::1\]$)/.test(window.location.hostname))
     return t("errors.networkHttps");
   const generic = messages[appError.code];

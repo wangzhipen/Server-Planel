@@ -209,6 +209,8 @@ function statusLabel(status: string, tx: Tx) {
 const autoNotePrefix = "[操作结果] ";
 /** Automatic continuations after a turn used up its tool budget. */
 const maxAutoContinues = 3;
+/** The answer stream closed before the panel said it was done. */
+class StreamDropped extends Error {}
 
 /** Rebuilds the visible transcript from persisted conversation rows. A
  * regenerated answer replaces its turn on the server, so a question asked
@@ -1109,6 +1111,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   async function send(text: string, options: { note?: string; regenerate?: boolean; auto?: boolean } = {}) {
     if (!options.auto) autoContinuedRef.current = 0;
     let exhausted = false;
+    // Set once the answer stream is open: a drop after that is the network
+    // (a proxy or a flaky link closing a long connection), not the request.
+    let streaming = false;
     const content = text.trim() || (images.length && !options.note && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
     if (!content || sending) return;
     const attached = options.note || options.regenerate ? [] : images;
@@ -1163,6 +1168,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         }
       }
       let done = false;
+      streaming = true;
       await readSSEStream(response, (message) => {
         if (message.type === "done") {
           done = true;
@@ -1235,7 +1241,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
         }
       });
-      if (!done) throw new Error(tx("回答被中断，请重试", "The answer was interrupted; please retry"));
+      if (!done) throw new StreamDropped();
       const finishedAt = Date.now();
       setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
       if (exhausted && autoContinuedRef.current < maxAutoContinues) {
@@ -1248,6 +1254,19 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     } catch (error) {
       const aborted = controller.signal.aborted;
       const finishedAt = Date.now();
+      if (!aborted && streaming && (error instanceof TypeError || error instanceof StreamDropped)) {
+        // The panel stops a turn whose connection is gone, so pick it up again
+        // from what is on screen: tool results travel with the history.
+        const resume = autoContinuedRef.current < maxAutoContinues;
+        const note = resume ? tx("连接中断，已保留已完成的步骤，正在自动继续…", "Connection dropped; finished steps are kept, continuing…") : tx("连接中断。已完成的步骤已保留，发送「继续」即可接着处理。", "Connection dropped. Finished steps are kept; send \"continue\" to pick up.");
+        setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, content: item.content + `\n\n> ${note}` } : item)));
+        if (resume) {
+          autoContinuedRef.current += 1;
+          const round = autoContinuedRef.current;
+          window.setTimeout(() => void sendRef.current(tx("继续。上一轮连接中断了，基于已经获取的证据推进，不要重复已完成的排查；需要修改时提出操作，全部处理完后给出总结。", "Continue. The last turn lost its connection; build on the evidence already collected without repeating finished checks, propose changes where needed and summarise when everything is handled."), { note: tx("连接中断后自动继续（第 {n} 次）", "Continued after a dropped connection ({n})", { n: round }), auto: true }), 1500);
+        }
+        return;
+      }
       setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${errorMessage(error, t)}`) } : item)));
       if (!aborted) toast(tx("AI 请求失败", "AI request failed"), errorMessage(error, t));
     } finally {
