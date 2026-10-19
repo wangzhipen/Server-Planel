@@ -1,0 +1,76 @@
+{
+  "date": "2026-10-19",
+  "version": "v1.1.0-2cb3ba7-r146",
+  "functionalCommit": "2cb3ba757475d15dc6d6f7eb4177845119da8fdd",
+  "productionURL": "http://111.229.222.68:8080/login",
+  "executed": {
+    "http": {
+      "login": 302,
+      "cookieName": "panel_v4_session_http",
+      "cookieSecure": false,
+      "checks": {
+        "/app/hosts": 200,
+        "/api/v8/runtime": 200,
+        "/api/v8/features": 200,
+        "/api/v8/hosts": 200,
+        "/api/v8/credentials": 200,
+        "/api/v8/tasks": 200,
+        "/api/v8/hosts/host-33ba1440-8df3-4eef-904e-3d72bca002db/capabilities": 200,
+        "database/tables": 200,
+        "database/query": 200,
+        "capabilities/web01": 200,
+        "capabilities/web02": 200,
+        "capabilities/win-home-test": 200,
+        "capabilities/面板主机 (VM-0-9-opencloudos)": 200
+      },
+      "runtimeVersion": "v1.1.0-2cb3ba7-r146",
+      "sessionRefresh": 200
+    },
+    "websocket": {
+      "terminal": "connected-and-data-received",
+      "files": "connected-and-data-received"
+    },
+    "builtinBrowser": [
+      "dapeng login via HTTP",
+      "reload keeps /app/hosts",
+      "click database name opens full table list",
+      "RECORDS contains matches 3 of 5 tables",
+      "RECORDS exact matches 0 and displays no results",
+      "records exact matches 1 of 5 tables",
+      "themed table picker screenshot",
+      "insert note mode menu themed screenshot and selection enables input",
+      "cancel unsaved form",
+      "back to tables keeps filter",
+      "5173db complete list contains 106 tables",
+      "back to databases displays list and new back button",
+      "new back button navigates to host overview"
+    ]
+  },
+  "staticChecks": [
+    "theme variables and shared UI unchanged",
+    "asset file set unchanged",
+    "Agent fingerprint unchanged",
+    "database schema remains 27"
+  ],
+  "observations": [
+    {
+      "issue": "One database/query read returned 502 during repeat smoke",
+      "status": "unresolved-intermittent",
+      "recheck": "Two subsequent independent exact queries returned 200; no automatic write retry or additional product change"
+    }
+  ],
+  "notExecuted": [
+    "production delete",
+    "full new UI insert/update persistence workflow",
+    "global database back button browser validation"
+  ],
+  "environmentBlocked": [],
+  "safety": {
+    "productionDataDeleted": false,
+    "credentialsUnchanged": true,
+    "agentRestarted": false,
+    "oldReleasesAndBackupsRetained": true,
+    "browserRedirectHTTPS": false,
+    "existingAgentTLSRetained": true
+  }
+}
