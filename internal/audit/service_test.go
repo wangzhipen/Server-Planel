@@ -59,11 +59,18 @@ func (m *memoryStore) List(_ context.Context, _ Filter) ([]Event, error) {
 	return append([]Event(nil), m.events...), nil
 }
 
-func TestServiceRejectsSecretsAndStoresSafeEvents(t *testing.T) {
+func TestServiceRedactsSecretsAndStoresEvents(t *testing.T) {
 	store := &memoryStore{}
 	service := NewService(store)
-	if err := service.Record(context.Background(), Event{UserID: "u", Action: "login", Outcome: "success", Message: "token=secret"}); !errors.Is(err, ErrInvalidEvent) {
+	if err := service.Record(context.Background(), Event{UserID: "u", Action: "login", Outcome: "success", Message: "token=abc123"}); err != nil {
 		t.Fatalf("secret audit event = %v", err)
+	}
+	if got := store.events[0].Message; got != "token="+Placeholder {
+		t.Fatalf("redacted message = %q", got)
+	}
+	store.events = nil
+	if err := service.Record(context.Background(), Event{UserID: "u", Action: "login", Outcome: "nope"}); !errors.Is(err, ErrInvalidEvent) {
+		t.Fatalf("invalid outcome = %v", err)
 	}
 	if err := service.Record(context.Background(), Event{UserID: "u", Username: "admin", Role: "admin", Action: "host.create", HostID: "host-1", Target: "Linux", Outcome: "success"}); err != nil {
 		t.Fatal(err)

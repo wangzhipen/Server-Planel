@@ -1,4 +1,5 @@
-// Package audit stores a small, secret-free operator activity history.
+// Package audit stores a small operator activity history; secret values are
+// masked before they are stored.
 package audit
 
 import (
@@ -104,9 +105,13 @@ func (s *Service) Record(ctx context.Context, event Event) error {
 	// Planning is a first-class, non-terminal audit outcome used by the
 	// server-owned AI Ops confirmation boundary. It must be persisted so a
 	// plan can be traced without treating it as an executed mutation.
-	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || !validOutcome(event.Outcome) || containsSecret(event.Target) || containsSecret(event.Message) {
+	if event.UserID == "" || strings.TrimSpace(event.Action) == "" || !validOutcome(event.Outcome) {
 		return ErrInvalidEvent
 	}
+	// Secret values are masked, not grounds for dropping the event: an
+	// operation on a K8s Secret or a password reset must still be audited.
+	event.Target = Redact(event.Target)
+	event.Message = Redact(event.Message)
 	if event.CreatedAt.IsZero() {
 		event.CreatedAt = time.Now().UTC()
 	}
@@ -170,16 +175,6 @@ func (s *Service) RetentionStatus() RetentionStatus {
 	s.metricsMu.RLock()
 	defer s.metricsMu.RUnlock()
 	return RetentionStatus{LastRunAt: s.lastRunAt, Candidates: s.lastReport.Candidates, Deleted: s.lastReport.Deleted, LastError: s.lastRunErr}
-}
-
-func containsSecret(value string) bool {
-	lower := strings.ToLower(value)
-	for _, forbidden := range []string{"password", "token", "credential", "private key", "private_key", "secret", "authorization"} {
-		if strings.Contains(lower, forbidden) {
-			return true
-		}
-	}
-	return false
 }
 
 type sqliteStore struct{ database *sql.DB }

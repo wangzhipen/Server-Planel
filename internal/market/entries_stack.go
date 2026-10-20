@@ -279,8 +279,8 @@ var cloudEntries = []Entry{
 			{ID: "v1.35", Label: "1.35", Fallback: []string{"v1.35"}},
 			{ID: "v1.36", Label: "1.36", Fallback: []string{"v1.36"}},
 		},
-		NotesZh: []string{"kubectl 已可直接使用（kubeconfig：/etc/rancher/k3s/k3s.yaml）。", "80/443 被占用时会关闭内置的 Traefik 入口和负载均衡，避免与现有网站冲突。", "镜像拉取已配置国内加速（/etc/rancher/k3s/registries.yaml）。"},
-		NotesEn: []string{"kubectl works right away (kubeconfig: /etc/rancher/k3s/k3s.yaml).", "If 80/443 are taken, the bundled Traefik ingress and load balancer are disabled.", "Image pulls go through a China mirror (/etc/rancher/k3s/registries.yaml)."},
+		NotesZh: []string{"root 账号可直接使用 kubectl（kubeconfig：/etc/rancher/k3s/k3s.yaml，权限 600，只有 root 可读）。", "80/443 被占用时会关闭内置的 Traefik 入口和负载均衡，避免与现有网站冲突。", "镜像拉取已配置国内加速（/etc/rancher/k3s/registries.yaml）。"},
+		NotesEn: []string{"kubectl works for root right away (kubeconfig: /etc/rancher/k3s/k3s.yaml, mode 600, root only).", "If 80/443 are taken, the bundled Traefik ingress and load balancer are disabled.", "Image pulls go through a China mirror (/etc/rancher/k3s/registries.yaml)."},
 		recipe: recipe{
 			Install: `stage downloading
 need_tool curl curl
@@ -304,7 +304,7 @@ SPEOF
 EXTRA=""; if [ ! -x /usr/local/bin/k3s ] && { port_used 80 || port_used 443; }; then EXTRA="--disable traefik --disable servicelb"; info "80/443 are in use: Traefik and the service load balancer are disabled"; fi
 stage installing
 info "installing K3s channel $V from the China mirror (this takes a few minutes)"
-export INSTALL_K3S_MIRROR=cn INSTALL_K3S_CHANNEL="$V" INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true INSTALL_K3S_EXEC="server --write-kubeconfig-mode 644 --system-default-registry=registry.cn-hangzhou.aliyuncs.com $EXTRA"
+export INSTALL_K3S_MIRROR=cn INSTALL_K3S_CHANNEL="$V" INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true INSTALL_K3S_EXEC="server --write-kubeconfig-mode 600 --system-default-registry=registry.cn-hangzhou.aliyuncs.com $EXTRA"
 quiet sh "$PREFIX/k3s-install.sh"
 step "等待节点就绪 / waiting for the node"
 info "waiting for the node to become Ready (up to 5 minutes)"
@@ -317,7 +317,8 @@ if ! command -v helm >/dev/null 2>&1; then
   HV=3.21.4; HF="helm-v$HV-linux-$A.tar.gz"
   if fetch "$WORK/$HF" "https://mirrors.huaweicloud.com/helm/v$HV/$HF"; then tar -xzf "$WORK/$HF" -C "$WORK" && install -m 755 "$WORK/linux-$A/helm" /usr/local/bin/helm && info "helm $HV installed"; else warn "Helm 下载失败，可稍后在软件市场单独安装 / Helm download failed"; fi
 fi
-grep -q KUBECONFIG /etc/profile.d/sp-k3s.sh 2>/dev/null || echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' > /etc/profile.d/sp-k3s.sh
+chmod 600 /etc/rancher/k3s/k3s.yaml 2>/dev/null || true
+echo 'if [ "$(id -u)" = 0 ]; then export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; fi' > /etc/profile.d/sp-k3s.sh
 SERVICES=k3s; PORT=6443`,
 			Uninstall: `[ -x /usr/local/bin/k3s-uninstall.sh ] && { info "running k3s-uninstall.sh"; /usr/local/bin/k3s-uninstall.sh >>"$WORK/uninstall.log" 2>&1 || warn "k3s-uninstall.sh reported an error"; }
 rm -f /etc/profile.d/sp-k3s.sh`,

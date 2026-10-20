@@ -627,9 +627,12 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 	}
 	if err == nil {
 		var progressed Task
-		progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StagePreflight), 10, s.now())
-		if err == nil {
-			err = s.syncLifecycle(context.Background(), progressed)
+		// A resumed task keeps the stage it had reached.
+		if _, resuming := marketResume(ctx); !resuming {
+			progressed, err = s.Store.UpdateProgress(context.Background(), task.ID, string(StagePreflight), 10, s.now())
+			if err == nil {
+				err = s.syncLifecycle(context.Background(), progressed)
+			}
 		}
 		if err == nil {
 			var logErr error
@@ -732,11 +735,41 @@ func (s *Service) executeWithContext(ctx context.Context, user hosts.User, task 
 	}
 }
 
+// RecoverInterrupted runs once at startup. Market tasks whose host job may
+// still be running are taken over again; every other running task is marked
+// interrupted because its remote state cannot be confirmed.
 func (s *Service) RecoverInterrupted(ctx context.Context) (int, error) {
 	if s == nil || s.Store == nil {
 		return 0, ErrUnavailable
 	}
-	return s.Store.RecoverInterrupted(ctx, s.now())
+	var running []Task
+	for offset := 0; ; offset += 100 {
+		items, total, err := s.Store.List(ctx, Filter{Status: Running, Limit: 100, Offset: offset})
+		if err != nil {
+			return 0, err
+		}
+		running = append(running, items...)
+		if offset+len(items) >= total || len(items) == 0 {
+			break
+		}
+	}
+	resumed := s.resumeMarketTasks(ctx, running)
+	if len(resumed) == 0 {
+		return s.Store.RecoverInterrupted(ctx, s.now())
+	}
+	count := 0
+	for _, task := range running {
+		if resumed[task.ID] {
+			continue
+		}
+		finished, err := s.Store.Finish(ctx, task.ID, Failed, "interrupted", "TASK_INTERRUPTED", "服务进程重启，无法确认远程最终状态", "任务已标记为中断", nil, s.now())
+		if err != nil {
+			return count, err
+		}
+		_ = s.syncLifecycle(ctx, finished)
+		count++
+	}
+	return count, nil
 }
 
 // ReconcileLifecycle imports the durable checkpoints created before Task
@@ -773,13 +806,9 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
+// redact masks secret values in a log line and keeps the rest of it.
 func redact(value string) string {
-	value = strings.ReplaceAll(value, "\r", "")
-	for _, key := range []string{"password", "token", "credential", "private key", "secret", "authorization"} {
-		if strings.Contains(strings.ToLower(value), key) {
-			return "[REDACTED]"
-		}
-	}
+	value = audit.Redact(strings.ReplaceAll(value, "\r", ""))
 	if len(value) > 16<<10 {
 		return value[:16<<10]
 	}

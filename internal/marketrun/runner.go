@@ -41,10 +41,6 @@ type Runner struct {
 func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.Host, task software.Task, log func(stream, message string) error, stage func(stage string) error) (string, error) {
 	appID := strings.TrimPrefix(task.Software, market.SoftwarePrefix)
 	entry, _ := market.Get(appID)
-	poll := r.Poll
-	if poll <= 0 {
-		poll = 1500 * time.Millisecond
-	}
 	limit := r.MaxDuration
 	if limit <= 0 {
 		limit = 90 * time.Minute
@@ -65,6 +61,22 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 		return "", fmt.Errorf("无法在主机上启动任务：%v", err)
 	}
 	_ = log("system", "host job started ("+strings.TrimSpace(strings.TrimPrefix(firstLine(started.Output), "@@STARTED"))+")")
+	return r.follow(ctx, user, host, task, entry, 0, log, stage)
+}
+
+// ResumeMarket follows a host job again after a panel restart. The host keeps
+// the whole job log, so it is read from the start; the first replay output
+// lines are already in the task log and are not written twice.
+func (r *Runner) ResumeMarket(ctx context.Context, user hosts.User, host hosts.Host, task software.Task, replay int, log func(stream, message string) error, stage func(stage string) error) (string, error) {
+	entry, _ := market.Get(strings.TrimPrefix(task.Software, market.SoftwarePrefix))
+	return r.follow(ctx, user, host, task, entry, replay, log, stage)
+}
+
+func (r *Runner) follow(ctx context.Context, user hosts.User, host hosts.Host, task software.Task, entry market.Entry, replay int, log func(stream, message string) error, stage func(stage string) error) (string, error) {
+	poll := r.Poll
+	if poll <= 0 {
+		poll = 1500 * time.Millisecond
+	}
 	var (
 		offset   int64
 		partial  string
@@ -73,6 +85,14 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 		lastErr  string
 		failures int
 	)
+	// output writes one line of host output unless it is being replayed.
+	output := func(stream, message string) {
+		if replay > 0 {
+			replay--
+			return
+		}
+		_ = log(stream, message)
+	}
 	handle := func(line string) {
 		line = strings.TrimRight(line, "\r")
 		switch {
@@ -80,7 +100,7 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 			name := strings.TrimSpace(strings.TrimPrefix(line, "@@STAGE "))
 			_ = stage(name)
 			// Recorded in the log too, so the output can be shown per step.
-			_ = log("stage", name)
+			output("stage", name)
 		case strings.HasPrefix(line, "@@RESULT "):
 			key, value, _ := strings.Cut(strings.TrimPrefix(line, "@@RESULT "), "=")
 			value = strings.ReplaceAll(value, "{host}", host.Address)
@@ -90,7 +110,7 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 			results[key] = value
 		case strings.HasPrefix(line, "@@ERROR "):
 			lastErr = strings.TrimSpace(strings.TrimPrefix(line, "@@ERROR "))
-			_ = log("stderr", lastErr)
+			output("stderr", lastErr)
 		default:
 			if len(line) > 2000 {
 				line = line[:2000] + "…"
@@ -99,7 +119,7 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 			if strings.HasPrefix(line, "WARN:") {
 				stream = "warning"
 			}
-			_ = log(stream, line)
+			output(stream, line)
 		}
 	}
 	for {
@@ -118,7 +138,7 @@ func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.
 			}
 			failures++
 			if failures == 1 || failures%10 == 0 {
-				_ = log("warning", "status poll failed, retrying: "+err.Error())
+				_ = log("system", "status poll failed, retrying: "+err.Error())
 			}
 			if failures > 60 {
 				return "", fmt.Errorf("与主机的连接中断，无法读取任务状态：%v", err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/market"
@@ -16,6 +17,29 @@ import (
 type MarketExecutor interface {
 	ExecuteMarket(ctx context.Context, user hosts.User, host hosts.Host, task Task, log func(stream, message string) error, stage func(stage string) error) (string, error)
 }
+
+// MarketResumer re-attaches to a market job that kept running on its host
+// while the panel restarted. Replay is the number of host output lines the
+// task log already holds; they are read again but not logged twice.
+type MarketResumer interface {
+	ResumeMarket(ctx context.Context, user hosts.User, host hosts.Host, task Task, replay int, log func(stream, message string) error, stage func(stage string) error) (string, error)
+}
+
+type marketResumeKey struct{}
+
+// withMarketResume marks an execution as a resume of a running host job.
+func withMarketResume(ctx context.Context, replay int) context.Context {
+	return context.WithValue(ctx, marketResumeKey{}, replay)
+}
+
+func marketResume(ctx context.Context) (int, bool) {
+	replay, ok := ctx.Value(marketResumeKey{}).(int)
+	return replay, ok
+}
+
+// MarketHostStreams are the log streams that carry host job output; the
+// resume replay counts them.
+var MarketHostStreams = map[string]bool{"stdout": true, "stderr": true, "warning": true, "stage": true}
 
 // IsMarketTask reports tasks that belong to the software market.
 func IsMarketTask(softwareID string) bool {
@@ -64,7 +88,7 @@ func (s *Service) executeMarket(ctx context.Context, user hosts.User, host hosts
 	if s.Market == nil {
 		return "", fmt.Errorf("%w: software market executor is not configured", ErrUnavailable)
 	}
-	return s.Market.ExecuteMarket(ctx, user, host, task, appendLog, func(stage string) error {
+	stage := func(stage string) error {
 		progress, ok := stageProgress[stage]
 		if !ok {
 			return nil
@@ -74,5 +98,90 @@ func (s *Service) executeMarket(ctx context.Context, user hosts.User, host hosts
 			return err
 		}
 		return s.syncLifecycle(context.Background(), updated)
-	})
+	}
+	if replay, ok := marketResume(ctx); ok {
+		resumer, can := s.Market.(MarketResumer)
+		if !can {
+			return "", fmt.Errorf("%w: market tasks cannot be resumed", ErrUnavailable)
+		}
+		return resumer.ResumeMarket(ctx, user, host, task, replay, appendLog, stage)
+	}
+	return s.Market.ExecuteMarket(ctx, user, host, task, appendLog, stage)
+}
+
+// resumeMarketTasks re-attaches to running market tasks after a restart:
+// their host jobs run detached and usually outlive the panel process. It
+// returns the IDs it took over; the caller marks the rest interrupted.
+func (s *Service) resumeMarketTasks(ctx context.Context, running []Task) map[string]bool {
+	resumed := map[string]bool{}
+	if _, ok := s.Market.(MarketResumer); !ok || s.Hosts == nil {
+		return resumed
+	}
+	for _, task := range running {
+		if !IsMarketTask(task.Software) || task.CancelRequested {
+			continue
+		}
+		replay, err := s.countHostLines(ctx, task.ID)
+		if err != nil {
+			continue
+		}
+		user := hosts.User{ID: task.UserID, Role: "admin"}
+		if _, err := s.Hosts.AuthorizeHost(user, task.HostID); err != nil {
+			continue
+		}
+		timeout := s.Timeout
+		if timeout <= 0 {
+			timeout = 30 * time.Minute
+		}
+		left := timeout - s.now().Sub(task.StartedAt)
+		if task.StartedAt.IsZero() || left < time.Minute {
+			left = time.Minute
+		}
+		worker, cancel := context.WithTimeout(withMarketResume(context.Background(), replay), left)
+		s.mu.Lock()
+		s.running[task.ID] = cancel
+		s.mu.Unlock()
+		resumed[task.ID] = true
+		_ = s.Store.AppendLog(context.Background(), task.ID, "system", "面板已重启，继续跟踪主机上的任务 / the panel restarted; following the host job again", s.now())
+		go func(task Task) {
+			defer func() {
+				cancel()
+				s.mu.Lock()
+				delete(s.running, task.ID)
+				s.mu.Unlock()
+			}()
+			s.executeWithContext(worker, user, task)
+		}(task)
+	}
+	return resumed
+}
+
+func (s *Service) countHostLines(ctx context.Context, id string) (int, error) {
+	count, after := 0, 0
+	for {
+		logs, err := s.Store.Logs(ctx, id, after, 500)
+		if err != nil {
+			return 0, err
+		}
+		for _, item := range logs {
+			if MarketHostStreams[item.Stream] {
+				count++
+			}
+			after = item.Sequence
+		}
+		if len(logs) < 500 {
+			return count, nil
+		}
+	}
+}
+
+// Resuming reports a task that this process is executing (fresh or resumed),
+// so Task Center recovery leaves its mirror alone.
+func (s *Service) Resuming(id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[id] != nil
 }

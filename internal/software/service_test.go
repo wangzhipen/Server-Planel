@@ -538,3 +538,73 @@ func TestServiceRejectsExecutorUnsupportedCapabilitiesBeforePersisting(t *testin
 		t.Fatalf("unsupported target err=%v", err)
 	}
 }
+
+type resumingMarket struct{ replay chan int }
+
+func (resumingMarket) ExecuteMarket(context.Context, hosts.User, hosts.Host, Task, func(string, string) error, func(string) error) (string, error) {
+	return "", errors.New("must not launch again")
+}
+
+func (m resumingMarket) ResumeMarket(_ context.Context, _ hosts.User, _ hosts.Host, _ Task, replay int, log func(string, string) error, _ func(string) error) (string, error) {
+	_ = log("stdout", "after restart")
+	m.replay <- replay
+	return "resumed", nil
+}
+
+func TestRecoverInterruptedResumesMarketTasks(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "h", Name: "Linux", OS: "linux", ConnectionMode: "agent", Enabled: true})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "resume.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	store := NewSQLiteStore(migrations.Database())
+	now := time.Now().UTC()
+	market, err := store.Create(context.Background(), Task{UserID: "u", HostID: "h", Operation: "install", Software: "market:redis", Version: "7", TargetDir: "/opt/server-panel/apps", CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := store.Create(context.Background(), Task{UserID: "u", HostID: "h", Operation: "install", Software: "redis", Version: "system", TargetDir: "/opt/server-panel/software", CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{market.ID, other.ID} {
+		if _, err := store.MarkRunning(context.Background(), id, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, line := range []struct{ stream, message string }{{"system", "start"}, {"stage", "downloading"}, {"stdout", "a"}, {"system", "poll failed"}, {"warning", "WARN: b"}} {
+		if err := store.AppendLog(context.Background(), market.ID, line.stream, line.message, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replay := make(chan int, 1)
+	service := NewService(hosts.NewAccessResolver(repository, nil), store, preflightExecutor{})
+	service.Market = resumingMarket{replay: replay}
+	count, err := service.RecoverInterrupted(context.Background())
+	if err != nil || count != 1 {
+		t.Fatalf("interrupted=%d err=%v", count, err)
+	}
+	select {
+	case got := <-replay:
+		if got != 3 {
+			t.Fatalf("replay=%d, want 3", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("market task was not resumed")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		current, _ := store.Get(context.Background(), market.ID)
+		if current.Status == Success && current.Message == "resumed" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("resumed task = %+v", current)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if stopped, _ := store.Get(context.Background(), other.ID); stopped.Status != Failed || stopped.Phase != "interrupted" {
+		t.Fatalf("other task = %+v", stopped)
+	}
+}

@@ -136,6 +136,9 @@ type Service struct {
 	// durable reservation created by Task Center before any source side effect.
 	CancelSource func(context.Context, Task) (Task, error)
 	RetrySource  func(context.Context, Task, Task) (Task, error)
+	// SourceActive reports a task its source has taken over again after a
+	// restart; recovery leaves such a task as it is.
+	SourceActive func(Task) bool
 	mu           sync.Mutex
 	adapters     map[Source]SourceAdapter
 	running      map[string]context.CancelFunc
@@ -841,6 +844,9 @@ func (s *Service) RecoverInterruptedAs(ctx context.Context, actor hosts.User) ([
 	}
 	result := []Task{}
 	for _, item := range pending {
+		if s.SourceActive != nil && s.SourceActive(item) {
+			continue
+		}
 		var err error
 		s.mu.Lock()
 		adapter := s.adapters[item.Source]

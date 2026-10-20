@@ -246,10 +246,7 @@ func main() {
 	}
 	agentArtifactFiles := &deployment.AgentFileWorkspace{Sessions: agentSessions, Tunnel: agentTunnel}
 	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
-	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
-		log.Fatalf("recover V4 software tasks: %v", err)
-	}
-	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
+	transferService :=transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
 	transferService.TaskCenter = taskCenterService
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
@@ -275,7 +272,15 @@ func main() {
 		_ = taskCenterService.AddLog(ctx, item.UserID, "admin", item.ID, stream, message)
 		_ = logCenterService.Record(ctx, logcenter.Entry{Source: "task", Level: "info", UserID: item.UserID, HostID: item.HostID, TaskID: item.ID, Message: message})
 	}
-	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
+	// Runs after the market runner, Task Center and log forwarding are wired:
+	// market tasks still running on their hosts are followed again.
+	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
+		log.Fatalf("recover V4 software tasks: %v", err)
+	}
+	taskCenterService.SourceActive = func(item taskcenter.Task) bool {
+		return item.Source == taskcenter.SourceSoftware && softwareService.Resuming(item.SourceID)
+	}
+	transferCoordinator :=transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	// Task Center actions delegate to the source executor and return the
 	// mirrored record produced by the existing lifecycle callbacks. This keeps
 	// cancel/retry from becoming a metadata-only operation.
