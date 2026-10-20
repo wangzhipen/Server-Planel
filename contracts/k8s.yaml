@@ -297,6 +297,17 @@ routes:
     request: V8K8sHelmUninstall
     response: V8K8sHelmUninstallResult
     permission: authenticated
+  - name: k8s.convert.apps
+    method: GET
+    path: /api/v8/k8s/convert/apps
+    response: V8K8sConvertApps
+    permission: authenticated
+  - name: k8s.convert
+    method: POST
+    path: /api/v8/k8s/convert
+    request: V8K8sConvertInput
+    response: V8K8sConvertResult
+    permission: authenticated
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -454,6 +465,20 @@ schema:
     fields:
       success: boolean
       results: object[]?
+      message: string?
+  V8K8sConvertApps:
+    fields:
+      success: boolean
+      apps: object[]
+  V8K8sConvertInput:
+    fields:
+      app: string
+      namespace: string?
+      mirror: boolean?
+  V8K8sConvertResult:
+    fields:
+      success: boolean
+      result: object?
       message: string?
   V8K8sRegistryList:
     fields:

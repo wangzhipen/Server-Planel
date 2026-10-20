@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Copy, FileCode2, Lock, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Copy, FileCode2, Lock, Plus, Search, Store, X } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { ErrorNotice } from "@/components/error-notice";
@@ -12,6 +12,7 @@ import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
+import { ImportApp } from "./k8s-import";
 import { K8sLogs } from "./k8s-logs";
 import { NetworkOverview, RegistryList } from "./k8s-network";
 import { ConfigEditor } from "./k8s-config";
@@ -61,6 +62,8 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   const nodes = useK8sLive(cluster.id, "nodes", "");
   const session = useSession();
   const readOnly = session.data?.user?.role === "readonly" || !session.data;
+  // "Deploy to K8s" from the software market arrives as ?import=<app>.
+  const [importing, setImporting] = useState(() => new URLSearchParams(window.location.search).get("import") || "");
   const [creating, setCreating] = useState<null | "app" | "yaml" | "ConfigMap" | "Secret">(null);
   if (!active) return null;
   return (
@@ -101,6 +104,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
           <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
+        {!readOnly && category === "workloads" && <Button size="sm" variant="outline" onClick={() => setImporting("-")}><Store className="h-4 w-4" />{localize("从软件市场部署", "From the market")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" onClick={() => setCreating("ConfigMap")}><Plus className="h-4 w-4" />{localize("新建配置", "New ConfigMap")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" variant="outline" onClick={() => setCreating("Secret")}><Plus className="h-4 w-4" />{localize("新建密钥", "New secret")}</Button>}
         {!readOnly && <Button size="sm" variant="outline" onClick={() => setCreating("yaml")}><FileCode2 className="h-4 w-4" />{localize("导入 YAML", "Apply YAML")}</Button>}
@@ -110,6 +114,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
       {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} readOnly={readOnly} nodes={nodes.items.length} onClose={() => setSelected(null)} />}
       {creating === "app" && <CreateWorkload cluster={cluster} namespace={namespace || "default"} nodes={nodes.items.length} onClose={() => setCreating(null)} />}
       {creating === "yaml" && <YamlEdit cluster={cluster} onClose={() => setCreating(null)} />}
+      {importing && !readOnly && <ImportApp cluster={cluster} initial={importing === "-" ? "" : importing} onClose={() => { setImporting(""); if (window.location.search.includes("import=")) window.history.replaceState(null, "", window.location.pathname); }} />}
       {(creating === "ConfigMap" || creating === "Secret") && <ConfigEditor cluster={cluster} kind={creating} namespace={namespace || "default"} admin={session.data?.user?.role === "admin"} onClose={() => setCreating(null)} />}
     </div>
   );

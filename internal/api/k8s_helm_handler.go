@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/base64"
 	"net/http"
+	"regexp"
 	"strings"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
+	"github.com/dapenginfo/server-panel-v4/internal/market"
 	"github.com/gin-gonic/gin"
 )
 
@@ -188,3 +190,31 @@ func (h *K8sHandler) HelmUninstall(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
 }
+
+// Converting market Docker apps to Kubernetes objects.
+
+func RegisterK8sConvertRoutes(group *gin.RouterGroup) {
+	group.GET(generated.GinPath("k8s.convert.apps"), func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"success": true, "apps": k8s.ConvertibleApps()})
+	})
+	group.POST(generated.GinPath("k8s.convert"), func(c *gin.Context) {
+		var input generated.V8K8sConvertInput
+		if err := c.ShouldBindJSON(&input); err != nil {
+			badRequest(c, "invalid request")
+			return
+		}
+		app, ok := market.ComposeAppByID(input.App)
+		if !ok {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "unknown app"})
+			return
+		}
+		namespace := strings.TrimSpace(input.Namespace)
+		if namespace != "" && !k8sNamespace.MatchString(namespace) {
+			badRequest(c, "invalid namespace")
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "result": k8s.ConvertApp(app, namespace, input.Mirror, nil)})
+	})
+}
+
+var k8sNamespace = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)

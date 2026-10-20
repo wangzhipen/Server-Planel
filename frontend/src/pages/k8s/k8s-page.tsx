@@ -49,6 +49,14 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [editing, setEditing] = useState<K8sCluster | null>(null);
   const list = clusters.data?.clusters || [];
   const refresh = () => { invalidateAsyncCache("k8s-clusters"); clusters.reload(); };
+  // "Deploy to K8s" from the software market: pick the cluster, then the
+  // import opens on its workloads page.
+  const importing = new URLSearchParams(window.location.search).get("import") || "";
+  const target = (id: string) => importing ? `/k8s/${encodeURIComponent(id)}/workloads?import=${encodeURIComponent(importing)}` : `/k8s/${encodeURIComponent(id)}`;
+  useEffect(() => {
+    if (importing && list.length === 1) onNavigate(target(list[0].id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importing, list.length]);
   return (
     <main className="space-y-5">
       <PageHeader
@@ -59,6 +67,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
           <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
         </>}
       />
+      {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{localize("选择要把 {app} 部署到的集群。", "Choose the cluster to deploy {app} to.", { app: importing })}</p>}
       {clusters.error && <ErrorNotice error={clusters.error} onRetry={refresh} />}
       {!clusters.loading && !clusters.error && list.length === 0 && (
         <Card><CardContent className="space-y-3 py-8 text-center">
@@ -78,7 +87,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
             <Card key={cluster.id} className="transition-shadow hover:shadow-elev2">
               <CardContent className="space-y-3 pt-5">
                 <div className="flex items-start justify-between gap-2">
-                  <button type="button" className="min-w-0 text-left" onClick={() => onNavigate(`/k8s/${encodeURIComponent(cluster.id)}`)}>
+                  <button type="button" className="min-w-0 text-left" onClick={() => onNavigate(target(cluster.id))}>
                     <p className="truncate font-semibold">{cluster.name}</p>
                     <p className="truncate text-xs text-muted-foreground">{[cluster.platform, cluster.version].filter(Boolean).join(" · ") || cluster.server}</p>
                   </button>
@@ -93,7 +102,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
                   <span className="text-xs text-muted-foreground">{cluster.checkedAt ? localize("{age} 前检查", "checked {age} ago", { age: age(cluster.checkedAt) }) : ""}</span>
                   <div className="flex gap-1.5">
                     {admin && <Button size="sm" variant="ghost" aria-label={localize("集群设置", "Cluster settings")} onClick={() => setEditing(cluster)}><Settings2 className="h-4 w-4" /></Button>}
-                    <Button size="sm" variant="outline" onClick={() => onNavigate(`/k8s/${encodeURIComponent(cluster.id)}`)}>{localize("进入", "Open")}</Button>
+                    <Button size="sm" variant="outline" onClick={() => onNavigate(target(cluster.id))}>{localize("进入", "Open")}</Button>
                   </div>
                 </div>
               </CardContent>
