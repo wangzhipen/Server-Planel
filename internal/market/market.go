@@ -35,7 +35,33 @@ const (
 	KindSource    Kind = "source"    // official source, compiled on the host
 	KindPackage   Kind = "package"   // distribution or vendor repository
 	KindInstaller Kind = "installer" // official installer script
+	KindCompose   Kind = "compose"   // Docker Compose app (needs Docker)
+	KindStack     Kind = "stack"     // several market apps wired together
 )
+
+// ProbeVersion is what the current ProbeScript reports as "probe". Hosts
+// whose Agent predates it do not know the newer kinds and apps.
+const ProbeVersion = 2
+
+// Need is another market app that must be on the host first.
+type Need struct {
+	App  string `json:"app"`
+	Line string `json:"line"`
+	// Name and Why explain the need in the install dialog.
+	Name  string `json:"name"`
+	Zh    string `json:"zh"`
+	En    string `json:"en"`
+	Ready bool   `json:"ready"`
+}
+
+// Component is one app a stack installs, in order.
+type Component struct {
+	App  string `json:"app"`
+	Line string `json:"line"`
+	Role string `json:"role"`
+	// RoleEn is Role in English.
+	RoleEn string `json:"roleEn"`
+}
 
 // Req is a host requirement. Zero values mean "no requirement".
 type Req struct {
@@ -52,6 +78,9 @@ type Req struct {
 	// Glibc217 marks lines whose official build needs a newer glibc but that
 	// ship a separate glibc 2.17 build (Node.js unofficial builds, x64 only).
 	Glibc217 bool `json:"glibc217,omitempty"`
+	MinCPUs  int  `json:"minCpus,omitempty"`
+	// AVX: the build needs the AVX instruction set (MongoDB 5+).
+	AVX bool `json:"avx,omitempty"`
 }
 
 func (r Req) merge(o Req) Req {
@@ -87,6 +116,12 @@ func (r Req) merge(o Req) Req {
 	}
 	if o.Glibc217 {
 		r.Glibc217 = true
+	}
+	if o.MinCPUs != 0 {
+		r.MinCPUs = o.MinCPUs
+	}
+	if o.AVX {
+		r.AVX = true
 	}
 	return r
 }
@@ -143,6 +178,15 @@ type recipe struct {
 	// Wait is how long the health check waits for $PORT (default 60s).
 	AfterStart string
 	Wait       int
+	// Uninstall runs before the generic removal (installer kinds that
+	// ship their own uninstaller).
+	Uninstall string
+	// compose apps
+	compose *composeSpec
+	// stacks: the shell that wires installed components together, and how
+	// it is undone.
+	Glue   string
+	Unglue string
 }
 
 type discovery struct {
@@ -180,6 +224,18 @@ type Entry struct {
 	Tags      []string `json:"tags,omitempty"`
 	Verified  string   `json:"checksum"` // publisher checksum, or "none"
 	Services  []string `json:"services,omitempty"`
+	// Components are what a stack installs; Notes explain what the user
+	// gets and does next; Docker lists a compose app's images.
+	Components []Component `json:"components,omitempty"`
+	NotesZh    []string    `json:"notesZh,omitempty"`
+	NotesEn    []string    `json:"notesEn,omitempty"`
+	Images     []string    `json:"images,omitempty"`
+	// Since is the probe version that knows this app; hosts reporting an
+	// older probe run an Agent that cannot install it yet.
+	Since int `json:"since,omitempty"`
+	// Web apps are opened at http://host:port + URLPath once installed.
+	Web       bool   `json:"web,omitempty"`
+	URLPath   string `json:"urlPath,omitempty"`
 	recipe    recipe
 	discover  discovery
 	versionRE *regexp.Regexp
@@ -192,6 +248,9 @@ type Category struct {
 }
 
 var Categories = []Category{
+	{"docker", "Docker 应用", "Docker apps"},
+	{"stack", "一键部署环境", "Stacks"},
+	{"cloud", "容器与云原生", "Containers & cloud native"},
 	{"language", "编程语言", "Languages"},
 	{"web", "Web 服务器", "Web servers"},
 	{"database", "数据库", "Databases"},

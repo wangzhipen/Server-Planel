@@ -40,7 +40,7 @@ func (h *MarketHandler) Catalog(c *gin.Context) {
 		return
 	}
 	state := h.service.Catalog.Catalog(c.Query("refresh") == "1")
-	c.JSON(http.StatusOK, gin.H{"success": true, "categories": market.Categories, "apps": state.Entries, "updatedAt": state.Updated, "refreshing": state.Refreshing, "discoveryFailures": state.Failures})
+	c.JSON(http.StatusOK, gin.H{"success": true, "categories": market.Categories, "dockerGroups": market.DockerGroups, "apps": state.Entries, "updatedAt": state.Updated, "refreshing": state.Refreshing, "discoveryFailures": state.Failures})
 }
 
 func (h *MarketHandler) Check(c *gin.Context) {

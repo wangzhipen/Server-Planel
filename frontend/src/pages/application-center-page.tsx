@@ -114,7 +114,23 @@ export function ApplicationCenterPage({
     return (
       <main className="space-y-5">
         <AppsSwitch active="software" onNavigate={onNavigate} />
-        <SoftwareManagementPage />
+        <SoftwareManagementPage scope="software" />
+      </main>
+    );
+  if (relative.startsWith("/apps/stacks"))
+    return (
+      <main className="space-y-5">
+        <AppsSwitch active="stacks" onNavigate={onNavigate} />
+        <SoftwareManagementPage scope="stacks" />
+      </main>
+    );
+  // The original managed templates stay reachable at their own address.
+  if (relative.startsWith("/apps/managed")) return <CatalogView onNavigate={onNavigate} />;
+  if (relative === "/apps" || relative === "/apps/" || relative === "")
+    return (
+      <main className="space-y-5">
+        <AppsSwitch active="apps" onNavigate={onNavigate} />
+        <SoftwareManagementPage scope="docker" />
       </main>
     );
   const templateMatch = relative.match(/^\/apps\/([^/]+)\/?$/);
@@ -129,17 +145,23 @@ export function ApplicationCenterPage({
 }
 
 /** One place to install things: Docker apps or software directly on a server. */
-function AppsSwitch({ active, onNavigate }: { active: "apps" | "software"; onNavigate: (path: string) => void }) {
-  const tab = (key: "apps" | "software", path: string, label: string) => (
-    <button type="button" role="tab" aria-selected={active === key} onClick={() => onNavigate(path)} className={`h-9 rounded-md px-4 text-sm ${active === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
+function AppsSwitch({ active, onNavigate }: { active: "apps" | "stacks" | "software"; onNavigate: (path: string) => void }) {
+  const tab = (key: "apps" | "stacks" | "software", path: string, label: string) => (
+    <button type="button" role="tab" aria-selected={active === key} onClick={() => onNavigate(path)} className={`h-9 shrink-0 rounded-md px-3 text-sm sm:px-4 ${active === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>
   );
+  const hint = active === "apps"
+    ? localize("以 Docker 容器一键部署：建站、数据库、开发运维、AI 等应用，互不影响、删除干净。", "One-click Docker apps for sites, databases, dev-ops and AI: isolated and removed cleanly.")
+    : active === "stacks"
+      ? localize("一键部署整套运行环境（LNMP、LNTP、LNMG 等）和单节点 Kubernetes，装好即可访问。", "Deploy whole stacks (LNMP, LNTP, LNMG…) and single-node Kubernetes, ready to open.")
+      : localize("直接安装在服务器上的软件：语言环境、Nginx、MySQL、Redis 等，多版本可共存。", "Software installed directly on a server: runtimes, Nginx, MySQL, Redis and more; versions coexist.");
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+      <div role="tablist" className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5">
         {tab("apps", "/apps", localize("Docker 应用", "Docker apps"))}
+        {tab("stacks", "/apps/stacks", localize("一键部署环境", "Stacks & K8s"))}
         {tab("software", "/apps/software", localize("服务器软件", "Server software"))}
       </div>
-      <p className="text-xs text-muted-foreground">{active === "apps" ? localize("以容器方式一键部署的应用，互不影响、删除干净。", "Apps deployed as containers: isolated and removed cleanly.") : localize("直接安装在服务器上的软件：语言环境、Nginx、MySQL、Redis 等。", "Software installed directly on a server: runtimes, Nginx, MySQL, Redis and more.")}</p>
+      <p className="text-xs text-muted-foreground">{hint}</p>
     </div>
   );
 }

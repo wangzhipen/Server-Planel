@@ -39,6 +39,14 @@ type Facts struct {
 	Installed   []string          `json:"installed"`
 	System      []string          `json:"system,omitempty"`
 	Network     map[string]bool   `json:"network"`
+	Probe       int               `json:"probe"`
+	AVX         bool              `json:"avx"`
+	AVXKnown    bool              `json:"-"`
+	Docker      string            `json:"docker,omitempty"`
+	Compose     string            `json:"compose,omitempty"`
+	DockerUp    bool              `json:"dockerRunning,omitempty"`
+	K3s         string            `json:"k3s,omitempty"`
+	Cgroup      string            `json:"cgroup,omitempty"`
 	Raw         map[string]string `json:"-"`
 }
 
@@ -99,6 +107,12 @@ func ParseFacts(output string) Facts {
 		}
 	}
 	f.Tools = strings.Fields(r["tools"])
+	f.Probe = atoi(r["probe"])
+	if v, ok := r["cpu.avx"]; ok {
+		f.AVXKnown, f.AVX = true, v == "1"
+	}
+	f.Cgroup = r["cgroup"]
+	f.Docker, f.Compose, f.DockerUp, f.K3s = r["docker.version"], r["compose.version"], r["docker.running"] == "1", r["k3s"]
 	return f
 }
 
@@ -153,11 +167,13 @@ type Reason struct {
 }
 
 type LineCheck struct {
-	Line        string   `json:"line"`
-	Status      string   `json:"status"` // ok | warn | blocked
-	Reasons     []Reason `json:"reasons"`
-	Recommended bool     `json:"recommended,omitempty"`
-	JavaHome    int      `json:"javaMajor,omitempty"`
+	Line    string   `json:"line"`
+	Status  string   `json:"status"` // ok | warn | deps | blocked
+	Reasons []Reason `json:"reasons"`
+	// Needs are market apps to install first (status "deps").
+	Needs       []Need `json:"needs,omitempty"`
+	Recommended bool   `json:"recommended,omitempty"`
+	JavaHome    int    `json:"javaMajor,omitempty"`
 }
 
 type AppCheck struct {
@@ -182,7 +198,7 @@ func Evaluate(e Entry, facts Facts, mode string) AppCheck {
 			result.System = append(result.System, version)
 		}
 	}
-	rank := map[string]int{"ok": 0, "warn": 1, "blocked": 2}
+	rank := map[string]int{"ok": 0, "warn": 1, "deps": 2, "blocked": 3}
 	best := ""
 	recommended := -1
 	for i, line := range e.Lines {
@@ -223,6 +239,42 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 	req := e.Effective(line)
 	c := LineCheck{Line: line.ID, Reasons: []Reason{}}
 	add := func(level, code, zh, en string) { c.Reasons = append(c.Reasons, Reason{level, code, zh, en}) }
+	if e.Since > 0 && mode == "agent" && f.Probe < e.Since {
+		add("block", "AGENT_OLD", "这台主机的 Agent 版本较旧，还不支持该应用：请先在主机详情里升级 Agent", "This host's Agent is too old for this app: upgrade the Agent first")
+	}
+	if e.Kind == KindStack {
+		evaluateStack(e, f, mode, &c)
+		c.Status = statusOf(c)
+		return c
+	}
+	if req.MinCPUs > 0 && f.CPUs > 0 && f.CPUs < req.MinCPUs {
+		add("block", "CPUS", "CPU 核数不足：需要 "+itoa(req.MinCPUs)+" 核，主机 "+itoa(f.CPUs)+" 核", "Needs "+itoa(req.MinCPUs)+" CPUs, the host has "+itoa(f.CPUs))
+	}
+	if req.AVX && f.AVXKnown && !f.AVX {
+		add("block", "AVX", "CPU 不支持 AVX 指令集（MongoDB 5 及以上版本需要）", "The CPU lacks AVX, which MongoDB 5+ requires")
+	}
+	if e.Kind == KindCompose {
+		dockerNeeds(f, mode, &c)
+	}
+	if e.ID == "k3s" {
+		if f.K3s != "" {
+			add("info", "K3S_PRESENT", "已安装 K3s "+f.K3s+"，将按所选版本升级或重新配置", "K3s "+f.K3s+" is installed; it will be upgraded or reconfigured")
+		} else if containsInt(f.Ports, 6443) {
+			add("block", "PORT_6443", "6443 端口已被占用（可能已经运行着其他 Kubernetes）", "Port 6443 is in use (another Kubernetes?)")
+		}
+		if compareVersion(strings.TrimPrefix(line.ID, "v"), "1.35") >= 0 && f.Cgroup != "" && f.Cgroup != "cgroup2fs" {
+			add("block", "CGROUP_V1", "Kubernetes 1.35 起不再支持 cgroup v1，而这台主机使用的是 cgroup v1（如 CentOS 7）：请选择 1.34", "Kubernetes 1.35+ no longer runs on cgroup v1, which this host uses: pick 1.34")
+		}
+		if f.CPUs > 0 && f.CPUs < 2 {
+			add("warn", "K8S_CPU", "建议至少 2 核 CPU，1 核可以运行但会比较慢", "2+ CPUs are recommended")
+		}
+		if f.MemTotalMB > 0 && f.MemTotalMB < 3800 {
+			add("warn", "K8S_MEMORY", "建议 4 GB 以上内存；当前 "+itoa(f.MemTotalMB)+" MB 只适合运行少量工作负载", "4 GB+ memory is recommended; "+itoa(f.MemTotalMB)+" MB fits only a few workloads")
+		}
+		if containsInt(f.Ports, 80) || containsInt(f.Ports, 443) {
+			add("info", "K8S_INGRESS", "80/443 已被占用：将不启用内置的 Traefik 入口，避免与现有网站冲突", "80/443 are taken: the bundled Traefik ingress stays off")
+		}
+	}
 	if f.Libc == "musl" && e.Kind != KindPackage && e.Kind != KindSource {
 		add("block", "MUSL", "Alpine/musl 系统不支持该官方二进制构建", "Official glibc builds do not run on musl (Alpine)")
 	}
@@ -266,7 +318,7 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 			}
 		}
 		if best == 0 {
-			add("block", "JAVA", "需要 Java "+itoa(req.Java)+"+：请先在软件市场安装 OpenJDK "+itoa(req.Java)+" 或更高版本", "Needs Java "+itoa(req.Java)+"+: install OpenJDK "+itoa(req.Java)+" or newer from the market first")
+			javaNeed(req.Java, f, mode, &c)
 		} else {
 			c.JavaHome = best
 			add("info", "JAVA_OK", "将使用 Java "+itoa(best), "Will use Java "+itoa(best))
@@ -331,16 +383,7 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 	if line.EOL {
 		add("warn", "EOL", "该版本线已停止维护，仅用于兼容旧应用", "This release line is end-of-life")
 	}
-	c.Status = "ok"
-	for _, r := range c.Reasons {
-		if r.Level == "block" {
-			c.Status = "blocked"
-			break
-		}
-		if r.Level == "warn" {
-			c.Status = "warn"
-		}
-	}
+	c.Status = statusOf(c)
 	return c
 }
 

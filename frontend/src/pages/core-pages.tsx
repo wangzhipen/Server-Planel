@@ -1263,7 +1263,7 @@ function GlobalMonitoringPage() {
 }
 
 type ChartSeries = { key: string; name: string; color: string };
-type ChartSpec = { id: string; label: string; kind: "percent" | "rate"; series: ChartSeries[] };
+type ChartSpec = { id: string; label: string; kind: "percent" | "rate" | "number"; series: ChartSeries[] };
 
 function HistoryCharts({
   points,
@@ -1283,15 +1283,17 @@ function HistoryCharts({
       { key: "networkReceive", name: tx("接收", "In"), color: "#5b8fb9" },
       { key: "networkTransmit", name: tx("发送", "Out"), color: "#c27c5a" },
     ] },
-    { id: "load", label: t("core.systemLoad"), kind: "percent", series: [{ key: "load", name: t("core.systemLoad"), color: "#c46a5a" }] },
+    { id: "load", label: t("core.systemLoad"), kind: "number", series: [{ key: "load", name: t("core.systemLoad"), color: "#c46a5a" }] },
   ];
+  // One hovered time point is shared, so every chart marks the same moment.
+  const [hover, setHover] = useState<number | null>(null);
   // Only metrics the history store actually has are drawn.
   const shown = charts.filter((chart) => chart.series.some((series) => points.some((point) => metricValue(point, series.key) !== undefined)));
   return (
     <div className="space-y-4">
       {loading ? <Loading /> : error ? <ErrorCard error={error} /> : !points.length || !shown.length ? <Card><CardContent><Empty label={t("core.historyUnavailable")} /></CardContent></Card> : <>
         <div className="grid gap-4 lg:grid-cols-2">
-          {shown.map((chart) => <MetricChart key={chart.id} chart={chart} points={points} />)}
+          {shown.map((chart) => <MetricChart key={chart.id} chart={chart} charts={shown} points={points} hover={hover} onHover={setHover} />)}
         </div>
         <details className="group rounded-xl border bg-card">
           <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">{tx("查看数据明细（{count} 个时间点）", "Show the data ({count} points)", { count: points.length })}</summary>
@@ -1349,6 +1351,7 @@ function metricValue(point: JsonRecord, key: string) {
 
 function chartValue(value: number | undefined, kind: ChartSpec["kind"]) {
   if (value === undefined) return "—";
+  if (kind === "number") return value.toFixed(2);
   return kind === "percent" ? `${value.toFixed(1)}%` : formatRate(value);
 }
 
@@ -1369,11 +1372,36 @@ function axisTime(value: unknown, long: boolean) {
   return long ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}` : clock;
 }
 
-function MetricChart({ chart, points }: { chart: ChartSpec; points: Array<Record<string, unknown>> }) {
+/** The hovered moment: its time and every metric recorded then, this chart's first. */
+function ChartTooltip({ point, charts, active, side, at }: { point: Record<string, unknown>; charts: ChartSpec[]; active: string; side: "left" | "right"; at: number }) {
+  const ordered = [...charts].sort((a, b) => (a.id === active ? -1 : b.id === active ? 1 : 0));
+  return (
+    <div
+      className="pointer-events-none absolute top-1 z-10 w-48 rounded-lg border bg-card/95 p-2.5 text-xs shadow-lg backdrop-blur"
+      style={side === "right" ? { left: `calc(${at}% + 12px)` } : { right: `calc(${100 - at}% + 12px)` }}
+    >
+      <p className="mb-1.5 font-medium tabular-nums">{formatTimestamp(point.capturedAt)}</p>
+      <div className="space-y-1">
+        {ordered.flatMap((chart) => chart.series.map((item) => {
+          const value = metricValue(point, item.key);
+          return (
+            <div key={item.key} className={`flex items-center justify-between gap-3 ${chart.id === active ? "font-semibold" : "text-muted-foreground"}`}>
+              <span className="flex min-w-0 items-center gap-1.5"><i className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} /><span className="truncate">{chart.series.length > 1 ? `${chart.label} · ${item.name}` : item.name}</span></span>
+              <span className="tabular-nums text-foreground">{chartValue(value, chart.kind)}</span>
+            </div>
+          );
+        }))}
+      </div>
+    </div>
+  );
+}
+
+function MetricChart({ chart, charts, points, hover, onHover }: { chart: ChartSpec; charts: ChartSpec[]; points: Array<Record<string, unknown>>; hover: number | null; onHover: (index: number | null) => void }) {
   const { tx } = useI18n();
   const series = chart.series.map((item) => ({ ...item, values: points.map((point) => metricValue(point, item.key)) }));
   const all = series.flatMap((item) => item.values.filter((value): value is number => value !== undefined));
-  const top = chart.kind === "percent" ? 100 : niceCeiling(Math.max(...all, 0) * 1.15);
+  const peak = Math.max(...all, 0);
+  const top = chart.kind === "percent" ? 100 : chart.kind === "number" ? Math.max(1, Math.ceil(peak * 1.2)) : niceCeiling(peak * 1.15);
   const width = 600;
   const height = 210;
   const left = 52;
@@ -1422,25 +1450,38 @@ function MetricChart({ chart, points }: { chart: ChartSpec; points: Array<Record
         </div>
       </CardHeader>
       <CardContent>
-        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chart.label} className="h-auto w-full text-muted-foreground">
-          {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
-            const value = top * fraction;
-            return (
-              <g key={fraction}>
-                <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="currentColor" strokeOpacity={fraction === 0 ? 0.35 : 0.12} />
-                <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="11" fill="currentColor">{chart.kind === "percent" ? `${Math.round(value)}%` : formatRate(value).replace(/\.\d+/, "")}</text>
-              </g>
-            );
-          })}
-          {ticks.map((index) => <text key={index} x={x(index)} y={height - 6} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fontSize="11" fill="currentColor">{axisTime(points[index]?.capturedAt, long)}</text>)}
-          {single && area && <path d={area} fill={single.color} fillOpacity="0.12" />}
-          {series.map((item) => <path key={item.key} d={pathFor(item.values)} fill="none" stroke={item.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
-          {series.map((item) => item.values.map((value, index) => value === undefined ? null : (
-            <circle key={`${item.key}-${index}`} cx={x(index)} cy={y(value)} r={points.length <= 40 ? 2.5 : 0} fill={item.color}>
-              <title>{`${formatTimestamp(points[index].capturedAt)} · ${item.name} ${chartValue(value, chart.kind)}`}</title>
-            </circle>
-          )))}
-        </svg>
+        <div
+          className="relative cursor-crosshair touch-pan-y select-none"
+          onPointerMove={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const position = ((event.clientX - rect.left) / rect.width) * width;
+            const index = points.length <= 1 ? 0 : Math.round(((position - left) / plotW) * (points.length - 1));
+            onHover(Math.max(0, Math.min(points.length - 1, index)));
+          }}
+          onPointerLeave={() => onHover(null)}
+        >
+          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chart.label} className="h-auto w-full text-muted-foreground">
+            {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+              const value = top * fraction;
+              return (
+                <g key={fraction}>
+                  <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="currentColor" strokeOpacity={fraction === 0 ? 0.35 : 0.12} />
+                  <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="11" fill="currentColor">{chart.kind === "percent" ? `${Math.round(value)}%` : chart.kind === "number" ? (Number.isInteger(value) ? String(value) : value.toFixed(1)) : formatRate(value).replace(/\.\d+/, "")}</text>
+                </g>
+              );
+            })}
+            {ticks.map((index) => <text key={index} x={x(index)} y={height - 6} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fontSize="11" fill="currentColor">{axisTime(points[index]?.capturedAt, long)}</text>)}
+            {single && area && <path d={area} fill={single.color} fillOpacity="0.12" />}
+            {series.map((item) => <path key={item.key} d={pathFor(item.values)} fill="none" stroke={item.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
+            {points.length <= 40 ? series.map((item) => item.values.map((value, index) => value === undefined ? null : <circle key={`${item.key}-${index}`} cx={x(index)} cy={y(value)} r={2.5} fill={item.color} />)) : null}
+            {hover !== null && points[hover] ? <line x1={x(hover)} x2={x(hover)} y1={topPad} y2={topPad + plotH} stroke="currentColor" strokeOpacity={0.45} strokeDasharray="4 4" /> : null}
+            {hover !== null ? series.map((item) => {
+              const value = item.values[hover];
+              return value === undefined ? null : <circle key={item.key} cx={x(hover)} cy={y(value)} r={4.5} fill={item.color} stroke="hsl(var(--card))" strokeWidth={2} />;
+            }) : null}
+          </svg>
+          {hover !== null && points[hover] ? <ChartTooltip point={points[hover]} charts={charts} active={chart.id} side={x(hover) > width / 2 ? "left" : "right"} at={(x(hover) / width) * 100} /> : null}
+        </div>
       </CardContent>
     </Card>
   );

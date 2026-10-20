@@ -37,6 +37,7 @@ schema:
       updatedAt: string?
       refreshing: boolean
       discoveryFailures: object?
+      dockerGroups: object[]?
   V8MarketCheck:
     fields:
       success: boolean

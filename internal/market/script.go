@@ -263,6 +263,12 @@ func InstallScript(appID, version, job string) (string, error) {
 	if !ValidJob(job) {
 		return "", ErrInvalidJob
 	}
+	switch e.Kind {
+	case KindCompose:
+		return composeInstallScript(e, line, version, job), nil
+	case KindStack:
+		return stackInstallScript(e, line, version, job)
+	}
 	req := e.Effective(line)
 	r := e.recipe
 	var b strings.Builder
@@ -435,6 +441,12 @@ func UninstallScript(appID, version, job string, purge bool) (string, error) {
 	if !ValidJob(job) {
 		return "", ErrInvalidJob
 	}
+	switch e.Kind {
+	case KindCompose:
+		return composeUninstallScript(e, line, version, job, purge), nil
+	case KindStack:
+		return stackUninstallScript(e, line, version, job, purge), nil
+	}
 	r := e.recipe
 	var b strings.Builder
 	b.WriteString(scriptHeader(e, version, line.ID, job, "uninstall"))
@@ -450,6 +462,9 @@ for u in $(echo "$SERVICES" | tr , ' '); do [ $HAS_SYSTEMD = 1 ] || break; syste
   case "$u" in sp-*) rm -f "/etc/systemd/system/$u.service";; esac; done
 [ $HAS_SYSTEMD = 1 ] && systemctl daemon-reload
 `)
+	if r.Uninstall != "" {
+		b.WriteString(r.Uninstall + "\n")
+	}
 	if e.Kind == KindPackage {
 		if r.Select != "" {
 			b.WriteString(r.Select + "\n")
@@ -502,6 +517,15 @@ echo "uid=$(id -u)"; if sudo -n true >/dev/null 2>&1; then echo sudo=1; else ech
 echo "ports=$( { ss -ltn 2>/dev/null || netstat -ltn 2>/dev/null; } | awk '{print $4}' | grep -oE '[0-9]+$' | sort -un | tr '\n' ' ')"
 echo "tools=$(for t in curl wget tar xz bzip2 unzip make perl git systemctl; do command -v $t >/dev/null 2>&1 && printf '%s ' $t; done)"
 command -v rpm >/dev/null 2>&1 && { v=$(rpm -q docker 2>/dev/null) && echo "docker.distro=$v"; }
+echo "probe=` + itoa(ProbeVersion) + `"
+echo "cgroup=$(stat -fc %T /sys/fs/cgroup 2>/dev/null)"
+grep -qw avx /proc/cpuinfo 2>/dev/null && echo "cpu.avx=1" || echo "cpu.avx=0"
+if command -v docker >/dev/null 2>&1; then echo "docker.version=$(docker --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+  if docker compose version >/dev/null 2>&1; then echo "compose.version=$(docker compose version --short 2>/dev/null || docker compose version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+  elif command -v docker-compose >/dev/null 2>&1; then echo "compose.version=$(docker-compose version --short 2>/dev/null)"; fi
+  if systemctl is-active docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then echo docker.running=1; else echo docker.running=0; fi
+fi
+[ -x /usr/local/bin/k3s ] && echo "k3s=$(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')"
 command -v getenforce >/dev/null 2>&1 && echo "selinux=$(getenforce 2>/dev/null)"
 for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] && echo "installed=$(basename "$f")"; done 2>/dev/null
 sv() { v=$("$@" 2>&1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1); [ -n "$v" ] && echo "$v"; }
@@ -516,7 +540,9 @@ for h in ` + hosts + `; do ( c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "ht
 // ListScript prints every install record with its live service state.
 func ListScript() string {
 	return `for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] || continue; echo "## $(basename "$f")"; cat "$f"
-s=$(sed -n 's/^service=//p' "$f"); for u in $(echo "$s" | tr , ' '); do echo "status.$u=$(systemctl is-active "$u" 2>/dev/null)"; done; done 2>/dev/null; true
+s=$(sed -n 's/^service=//p' "$f"); for u in $(echo "$s" | tr , ' '); do echo "status.$u=$(systemctl is-active "$u" 2>/dev/null)"; done
+p=$(sed -n 's/^compose=//p' "$f"); [ -n "$p" ] && command -v docker >/dev/null 2>&1 && docker ps -a --filter "label=com.docker.compose.project=$p" --format '{{.Names}} {{.State}}' 2>/dev/null | while read -r n st; do [ "$st" = running ] && st=active; echo "status.$n=$st"; done
+done 2>/dev/null; true
 `
 }
 

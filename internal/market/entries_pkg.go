@@ -109,7 +109,7 @@ var packageApps = []pkgApp{
 	{id: "frr", name: "FRRouting", cat: "network", zh: "BGP/OSPF 等动态路由协议套件。", en: "Routing suite for BGP, OSPF and more.", site: "https://frrouting.org/", rhel: "frr", debian: "frr", alpine: "frr", unit: map[string]string{"rhel": "frr", "debian": "frr", "alpine": "frr"}, noStart: true, config: "/etc/frr"},
 	{id: "node-exporter", name: "Node Exporter", cat: "monitoring", zh: "Prometheus 主机指标采集器（发行版 / EPEL）。", en: "Prometheus host metrics exporter (distribution or EPEL).", site: "https://prometheus.io/", rhel: "golang-github-prometheus-node-exporter", debian: "prometheus-node-exporter", alpine: "prometheus-node-exporter", epel: true, unit: map[string]string{"rhel": "node_exporter", "debian": "prometheus-node-exporter", "alpine": "node-exporter"}, port: 9100},
 	{id: "zabbix-agent", name: "Zabbix Agent", cat: "monitoring", zh: "Zabbix 监控客户端（发行版 / EPEL）。", en: "Zabbix monitoring agent (distribution or EPEL).", site: "https://www.zabbix.com/", rhel: "zabbix-agent", debian: "zabbix-agent", alpine: "zabbix-agent", epel: true, unit: map[string]string{"rhel": "zabbix-agent", "debian": "zabbix-agent", "alpine": "zabbix-agentd"}, port: 10050, config: "/etc/zabbix/zabbix_agentd.conf"},
-	{id: "docker-ce", name: "Docker CE", cat: "devops", zh: "Docker 官方社区版（阿里云 docker-ce 仓库），含 Compose 插件；已安装发行版旧 Docker 时需先卸载。", en: "Official Docker CE (Aliyun docker-ce repository) with the Compose plugin; remove an old distribution Docker first.", site: "https://www.docker.com/", rhel: "docker-ce docker-ce-cli containerd.io docker-compose-plugin", unit: map[string]string{"rhel": "docker"}, bin: "docker", req: Req{Arch: amdArm, MinKernel: "3.10", MinMemoryMB: 1024}},
+	{id: "docker-ce", name: "Docker CE", cat: "cloud", zh: "Docker 官方社区版（阿里云 docker-ce 仓库），含 Compose 插件，并自动配置国内镜像加速；Docker 应用都依赖它。", en: "Official Docker CE (Aliyun docker-ce repository) with the Compose plugin and China registry mirrors; every Docker app needs it.", site: "https://www.docker.com/", rhel: "docker-ce docker-ce-cli containerd.io docker-compose-plugin", debian: "docker-ce docker-ce-cli containerd.io docker-compose-plugin", unit: map[string]string{"rhel": "docker", "debian": "docker"}, bin: "docker", req: Req{Arch: amdArm, MinKernel: "3.10", MinMemoryMB: 1024}},
 	{id: "git", name: "Git", cat: "tools", zh: "分布式版本控制。", en: "Distributed version control.", site: "https://git-scm.com/", rhel: "git", debian: "git", alpine: "git", bin: "git"},
 	{id: "htop", name: "htop", cat: "tools", zh: "交互式进程查看器。", en: "Interactive process viewer.", rhel: "htop", debian: "htop", alpine: "htop", epel: true, bin: "htop"},
 	{id: "tmux", name: "tmux", cat: "tools", zh: "终端复用器，断线后会话不丢失。", en: "Terminal multiplexer that survives disconnects.", rhel: "tmux", debian: "tmux", alpine: "tmux", bin: "tmux -V"},
@@ -140,7 +140,26 @@ func packageEntries() []Entry {
   if rpm -q docker >/dev/null 2>&1 || rpm -q docker-common >/dev/null 2>&1; then fail "已安装发行版 Docker（$(rpm -q docker 2>/dev/null)），请先卸载后再安装 Docker CE / remove the distribution docker package first"; fi
   fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
   sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo ;;
+debian)
+  if dpkg -l docker.io 2>/dev/null | grep -q '^ii'; then fail "已安装发行版 docker.io，请先卸载后再安装 Docker CE / remove the docker.io package first"; fi
+  pkg_install ca-certificates curl gnupg
+  install -m 0755 -d /etc/apt/keyrings
+  fetch /etc/apt/keyrings/docker.asc "https://mirrors.aliyun.com/docker-ce/linux/$OSID/gpg" || fail "无法下载 Docker 仓库密钥 / cannot download the Docker repository key"
+  chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://mirrors.aliyun.com/docker-ce/linux/$OSID ${VERSION_CODENAME:-stable} stable" > /etc/apt/sources.list.d/docker.list
+  APT_UPDATED=0 ;;
 esac`
+			// Docker Hub is often unreachable from mainland China: add the
+			// registry mirrors that answer from this host, unless the
+			// administrator already configured Docker.
+			e.recipe.Post = `if [ ! -s /etc/docker/daemon.json ]; then MIRRORS=""
+  for m in https://docker.m.daocloud.io https://mirror.ccs.tencentyun.com https://dockerproxy.net; do c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "$m/v2/" 2>/dev/null); case "$c" in 200|401) MIRRORS="${MIRRORS:+$MIRRORS, }\"$m\"";; esac; done
+  if [ -n "$MIRRORS" ]; then mkdir -p /etc/docker; printf '{\n  "registry-mirrors": [%s],\n  "log-driver": "json-file",\n  "log-opts": {"max-size": "20m", "max-file": "3"}\n}\n' "$MIRRORS" > /etc/docker/daemon.json; info "registry mirrors: $MIRRORS"
+    [ $HAS_SYSTEMD = 1 ] && systemctl is-active docker >/dev/null 2>&1 && systemctl restart docker; fi
+else info "keeping the existing /etc/docker/daemon.json"; fi
+docker compose version >/dev/null 2>&1 && info "$(docker compose version | head -n1)"`
+			e.recipe.Results = append(e.recipe.Results, `result config "/etc/docker/daemon.json"`, `docker compose version >/dev/null 2>&1 && result compose "$(docker compose version --short 2>/dev/null)"`)
+			e.Req.MinMemoryMB = 512
 			e.Sources = []string{"mirrors.aliyun.com"}
 		}
 		out = append(out, e)
@@ -151,5 +170,8 @@ esac`
 var catalog = func() []Entry {
 	all := append([]Entry{}, languageEntries...)
 	all = append(all, serverEntries...)
-	return append(all, packageEntries()...)
+	all = append(all, packageEntries()...)
+	all = append(all, cloudEntries...)
+	all = append(all, stackEntries...)
+	return append(all, dockerEntries()...)
 }()

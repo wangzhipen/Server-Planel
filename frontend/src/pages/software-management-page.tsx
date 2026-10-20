@@ -193,7 +193,8 @@ export function SoftwareManagementPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
   hostReadyMessage: requestedMessage,
-}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string } = {}) {
+  scope = "software",
+}: { hostId?: string; hostReady?: boolean; hostReadyMessage?: string; scope?: "docker" | "stacks" | "software" } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
   const host = useSoftwareHost(preferredHostId);
@@ -349,10 +350,10 @@ export function SoftwareManagementPage({
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
-            {t("software.title")}
+            {scope === "docker" ? localize("Docker 应用商店", "Docker app store") : scope === "stacks" ? localize("一键部署环境", "One-click stacks") : t("software.title")}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            {t("core.softwareDescription")}
+            {scope === "docker" ? localize("选择主机后，会先检查它是否满足应用要求；缺少 Docker 等依赖时可以一键补齐，再一键安装应用。", "Pick a host: it is checked against each app first, missing dependencies such as Docker can be installed in one click, then the app.") : scope === "stacks" ? localize("一次装好整套环境并自动完成组件之间的配置；缺什么、为什么不能装都会逐项说明。", "Install a whole stack and wire its parts together; anything missing or blocking is explained item by item.") : t("core.softwareDescription")}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -384,7 +385,7 @@ export function SoftwareManagementPage({
           </Button>
         </div>
       </div>
-      <Tabs defaultValue="market">
+      {scope !== "software" ? <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope={scope} /> : <Tabs defaultValue="market">
         <TabsList>
           <TabsTrigger value="market"><Store className="h-4 w-4" />{localize("软件市场", "Software market")}</TabsTrigger>
           <TabsTrigger value="classic"><Package className="h-4 w-4" />{localize("系统软件包", "System packages")}</TabsTrigger>
@@ -392,7 +393,7 @@ export function SoftwareManagementPage({
         <TabsContent value="market">
           {/* The market runs its own per-host compatibility check, so the
               classic package-manager capability does not gate it. */}
-          <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} />
+          <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope="software" />
         </TabsContent>
         <TabsContent value="classic" className="space-y-6">
           {!ready && (
@@ -652,7 +653,7 @@ export function SoftwareManagementPage({
         </DialogContent>
       </Dialog>
         </TabsContent>
-      </Tabs>
+      </Tabs>}
     </div>
   );
 }

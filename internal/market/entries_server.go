@@ -255,7 +255,7 @@ SPEOF`,
 	{
 		ID: "mongodb", Name: "MongoDB", Category: "database", Kind: KindPackage, Website: "https://www.mongodb.com/",
 		Summary: "MongoDB 社区版官方仓库（阿里云镜像）；8.0 起需要 RHEL 8+。", SummaryEn: "MongoDB Community from the official repository (Aliyun mirror); 8.0+ needs RHEL 8+.",
-		Sources: []string{"mirrors.aliyun.com"}, Verified: "repository", Req: Req{Arch: []string{"amd64", "arm64"}, Families: []string{"rhel"}, MinMemoryMB: 1024, MinDiskMB: 1500}, Ports: []int{27017},
+		Sources: []string{"mirrors.aliyun.com"}, Verified: "repository", Req: Req{Arch: []string{"amd64", "arm64"}, Families: []string{"rhel"}, MinMemoryMB: 1024, MinDiskMB: 1500, AVX: true}, Ports: []int{27017},
 		Lines: []Line{
 			{ID: "6.0", EOL: true, Fallback: []string{"6.0"}},
 			{ID: "7.0", Fallback: []string{"7.0"}},

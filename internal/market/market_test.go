@@ -168,7 +168,7 @@ func TestCentOS7Compatibility(t *testing.T) {
 		{"nodejs", "24", "blocked", "GLIBC"},
 		{"bun", "1", "blocked", "KERNEL"},
 		{"redis", "7.4", "ok", "GCC_TOOLSET"},
-		{"kafka", "4.3", "blocked", "JAVA"},
+		{"kafka", "4.3", "deps", "JAVA"},
 		{"tomcat", "9", "ok", "JAVA_OK"},
 		{"mongodb", "8.0", "blocked", "EL_VERSION"},
 		{"mongodb", "7.0", "ok", ""},

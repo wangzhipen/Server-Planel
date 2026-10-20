@@ -395,10 +395,10 @@ func (s *Service) Start(ctx context.Context, user hosts.User, hostID, operation,
 		}
 		check := market.Evaluate(entry, facts, mode(host))
 		for _, l := range check.Lines {
-			if l.Line == line.ID && l.Status == "blocked" {
+			if l.Line == line.ID && (l.Status == "blocked" || l.Status == "deps") {
 				var blocking []market.Reason
 				for _, r := range l.Reasons {
-					if r.Level == "block" {
+					if r.Level == "block" || r.Level == "dep" {
 						blocking = append(blocking, r)
 					}
 				}
