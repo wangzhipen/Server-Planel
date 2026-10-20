@@ -7,7 +7,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
-import { useI18n } from "@/i18n";
+import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { MarketTaskView } from "@/pages/market-task-view";
 import { AppAvatar } from "@/pages/market-avatar";
@@ -106,8 +106,8 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
 
   async function installDependencies() {
     if (!hostId || !needs.length) return;
-    const list = needs.map((need) => `${need.name}${need.line && need.line !== "repo" ? ` ${need.line}` : ""}`).join("、");
-    const ok = await confirm(tx("将在 {host} 上依次安装：{list}。{after}", "Installs on {host}, in order: {list}. {after}", { host: hostName || hostId, list, after: autoContinue ? tx("全部成功后自动继续安装 {name}。", "Then {name} is installed automatically.", { name: app.name }) : tx("完成后可以继续安装 {name}。", "Then you can install {name}.", { name: app.name }) }), { title: tx("一键安装依赖", "Install dependencies"), confirmLabel: tx("开始安装依赖", "Install dependencies") });
+    const list = needs.map((need) => `${needLabel(need)}`).join("、");
+    const ok = await confirm(tx("将在 {host} 上依次安装：{list}。{after}", "Installs on {host}, in order: {list}. {after}", { host: hostName || hostId, list, after: (needs.some((need) => need.line === "replace") ? tx("注意：会先停止并卸载系统自带的旧版 Docker，期间这台主机上现有的容器会停止。", "Note: the old distribution Docker is stopped and removed first; existing containers on this host stop meanwhile.") : "") + (autoContinue ? tx("全部成功后自动继续安装 {name}。", "Then {name} is installed automatically.", { name: app.name }) : tx("完成后可以继续安装 {name}。", "Then you can install {name}.", { name: app.name })) }), { title: tx("一键安装依赖", "Install dependencies"), confirmLabel: tx("开始安装依赖", "Install dependencies") });
     if (!ok) return;
     setError("");
     for (const need of needs) {
@@ -224,7 +224,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
                 const state = depStates[need.app] || "pending";
                 return <li key={need.app} className="flex items-start gap-2.5 rounded-lg border bg-card p-2.5 text-sm">
                   {state === "done" ? <CheckCircle2 className="mt-0.5 h-4 w-4 text-success" /> : state === "running" ? <Loader2 className="mt-0.5 h-4 w-4 animate-spin text-primary" /> : state === "failed" ? <XCircle className="mt-0.5 h-4 w-4 text-destructive" /> : <Package className="mt-0.5 h-4 w-4 text-muted-foreground" />}
-                  <span className="min-w-0 flex-1"><span className="block font-medium">{need.name}{need.line && need.line !== "repo" ? ` ${need.line}` : ""}</span><span className="block text-xs text-muted-foreground">{zh ? need.zh : need.en}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-medium">{needLabel(need)}</span><span className="block text-xs text-muted-foreground">{zh ? need.zh : need.en}</span></span>
                   <Badge variant={state === "done" ? "success" : state === "failed" ? "danger" : state === "running" ? "default" : "secondary"}>{state === "done" ? tx("已安装", "Installed") : state === "failed" ? tx("失败", "Failed") : state === "running" ? tx("安装中", "Installing") : tx("待安装", "To install")}</Badge>
                 </li>;
               })}
@@ -259,6 +259,11 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
       </DialogContent>
     </Dialog>
   );
+}
+
+function needLabel(need: Need) {
+  if (need.line === "replace") return localize("{name}（替换旧版 Docker）", "{name} (replacing the old Docker)", { name: need.name });
+  return need.line && need.line !== "repo" ? `${need.name} ${need.line}` : need.name;
 }
 
 function order(reason: Reason) {

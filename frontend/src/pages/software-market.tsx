@@ -94,7 +94,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
       <HostFactsCard check={checkData} loading={check.loading || check.refreshing} error={check.error} onRefresh={() => void recheck()} statusCounts={statusCounts} scope={scope} />
       <Tabs value={tab} onValueChange={setTab}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList className="max-w-full overflow-x-auto">
+          <TabsList className="no-scrollbar max-w-full overflow-x-auto">
             <TabsTrigger value="market"><Package className="h-4 w-4" />{scope === "docker" ? tx("应用", "Apps") : scope === "stacks" ? tx("环境", "Stacks") : tx("软件市场", "Market")} <span className="text-xs text-muted-foreground">{apps.length}</span></TabsTrigger>
             <TabsTrigger value="installed"><CheckCircle2 className="h-4 w-4" />{tx("已安装", "Installed")} <span className="text-xs text-muted-foreground">{installedItems.length + detected.length}</span></TabsTrigger>
             <TabsTrigger value="tasks"><Terminal className="h-4 w-4" />{tx("安装任务", "Jobs")} <span className="text-xs text-muted-foreground">{marketTasks.length}</span></TabsTrigger>
@@ -112,7 +112,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyInstallable} onChange={(event) => setOnlyInstallable(event.target.checked)} />{tx("隐藏不满足条件的", "Hide blocked")}</label>
           </div>
-          {categories.length > 1 && <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap" role="tablist" aria-label={tx("分类", "Categories")}>
+          {categories.length > 1 && <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 sm:flex-wrap" role="tablist" aria-label={tx("分类", "Categories")}>
             {[{ id: "all", zh: "全部", en: "All" }, ...categories].map((item) => {
               const Icon = icons[item.id] || Package;
               const active = category === item.id;

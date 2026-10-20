@@ -67,6 +67,9 @@ function defaultTimeoutMs(key?: string) {
   // direct mode (2-4s on a cold connection). A shorter budget aborted them and
   // made supported sections report "capability not declared" at random.
   if (/(capabilit|workspace)/.test(value)) return 12_000;
+  // The market probes the host (Docker, network reachability of every
+  // download source) and lists its installs; both take several seconds.
+  if (value.startsWith("market-")) return 30_000;
   if (/(runtime|permission|catalog|compatibility|hosts-list)/.test(value))
     return 4_000;
   return 10_000;

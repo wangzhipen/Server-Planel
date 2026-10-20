@@ -156,7 +156,7 @@ function AppsSwitch({ active, onNavigate }: { active: "apps" | "stacks" | "softw
       : localize("直接安装在服务器上的软件：语言环境、Nginx、MySQL、Redis 等，多版本可共存。", "Software installed directly on a server: runtimes, Nginx, MySQL, Redis and more; versions coexist.");
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div role="tablist" className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5">
+      <div role="tablist" className="no-scrollbar inline-flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5">
         {tab("apps", "/apps", localize("Docker 应用", "Docker apps"))}
         {tab("stacks", "/apps/stacks", localize("一键部署环境", "Stacks & K8s"))}
         {tab("software", "/apps/software", localize("服务器软件", "Server software"))}

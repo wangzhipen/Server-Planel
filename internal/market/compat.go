@@ -355,8 +355,15 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 	if mode != "agent" && !f.Root && !f.Sudo {
 		add("block", "PRIVILEGE", "SSH 账号既不是 root 也没有免密 sudo，无法安装", "The SSH account is neither root nor has passwordless sudo")
 	}
-	if e.ID == "docker-ce" && f.DockerDist != "" {
-		add("block", "DOCKER_DISTRO", "已安装发行版 Docker（"+f.DockerDist+"），需先卸载才能安装 Docker CE", "A distribution Docker ("+f.DockerDist+") is installed; remove it first")
+	if e.ID == "docker-ce" && f.DockerDist != "" && line.ID != "replace" {
+		add("block", "DOCKER_DISTRO", "已安装发行版 Docker（"+f.DockerDist+"），请选择「替换旧版 Docker」安装", "A distribution Docker ("+f.DockerDist+") is installed; pick \"replace the old Docker\"")
+	}
+	if e.ID == "docker-ce" && line.ID == "replace" {
+		if f.DockerDist == "" {
+			add("block", "NOTHING_TO_REPLACE", "主机上没有需要替换的系统自带 Docker，请选择普通安装", "There is no distribution Docker to replace; use the normal install")
+		} else {
+			add("warn", "DOCKER_REPLACE", "将停止并卸载系统自带的 Docker（"+f.DockerDist+"）后安装 Docker CE；镜像、容器数据保留在 /var/lib/docker，旧配置备份到 /etc/docker.distro-backup", "The distribution Docker ("+f.DockerDist+") is stopped and removed before Docker CE is installed; data stays in /var/lib/docker and the old config is backed up to /etc/docker.distro-backup")
+		}
 	}
 	if e.ID == "wireguard" && compareVersion(kernelBase(f.Kernel), "5.6") < 0 {
 		add("warn", "WG_KMOD", "内核 < 5.6 不含 WireGuard 模块，只安装用户态工具，需另装 kmod", "Kernels before 5.6 lack the WireGuard module; only the tools are installed")

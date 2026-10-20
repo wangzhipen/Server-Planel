@@ -64,8 +64,12 @@ func dockerNeeds(f Facts, mode string, c *LineCheck) {
 	switch {
 	case f.Docker == "" && f.DockerDist == "":
 		needOn("docker-ce", "repo", "NEED_DOCKER", "需要 Docker（含 Compose）：主机还没有安装", "Needs Docker with Compose, which is not installed", f, mode, c)
-	case f.Compose == "" && f.DockerDist != "":
-		c.Reasons = append(c.Reasons, Reason{"block", "DOCKER_DISTRO_OLD", "主机装的是系统自带的旧版 Docker（" + f.DockerDist + "），不支持 Compose：请先卸载它（yum remove docker docker-common），再一键安装 Docker CE", "The distribution Docker (" + f.DockerDist + ") has no Compose: remove it (yum remove docker docker-common), then install Docker CE"})
+	case f.DockerDist != "" && (f.Docker == "" || compareVersion(f.Docker, "20.10") < 0 || f.Compose == ""):
+		// The distribution's own Docker (CentOS 7 ships 1.13) cannot pull
+		// current images; Docker CE's "replace" line swaps it out.
+		needOn("docker-ce", "replace", "DOCKER_DISTRO_OLD", "主机上是系统自带的旧版 Docker "+nonEmpty(f.Docker, f.DockerDist)+"，无法运行现在的镜像：需要替换为 Docker CE（会卸载旧版 Docker 软件包，镜像和容器数据保留在 /var/lib/docker）", "The distribution Docker "+nonEmpty(f.Docker, f.DockerDist)+" cannot run current images: it is replaced by Docker CE (its packages are removed; data stays in /var/lib/docker)", f, mode, c)
+	case f.Docker != "" && compareVersion(f.Docker, "20.10") < 0:
+		c.Reasons = append(c.Reasons, Reason{"block", "DOCKER_OLD", "Docker " + f.Docker + " 版本太旧（需要 20.10 以上），请先升级 Docker", "Docker " + f.Docker + " is too old (20.10+ is needed); upgrade it first"})
 	case f.Compose == "":
 		needOn("docker-ce", "repo", "NEED_COMPOSE", "Docker "+f.Docker+" 已安装，但缺少 Compose 插件", "Docker "+f.Docker+" is installed but the Compose plugin is missing", f, mode, c)
 	default:

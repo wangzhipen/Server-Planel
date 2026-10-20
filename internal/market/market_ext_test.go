@@ -49,8 +49,8 @@ func TestDockerAppNeedsDockerFirst(t *testing.T) {
 	if got := check(t, "uptime-kuma", withDocker, "agent"); got.Status != "ok" || len(got.Needs) != 0 {
 		t.Fatalf("with docker: %+v", got)
 	}
-	// CentOS 7's own docker 1.13 has no Compose and blocks Docker CE.
-	if got := check(t, "uptime-kuma", centos7Probe+"probe=2\n", "direct"); got.Status != "blocked" {
+	// CentOS 7's own docker 1.13 is replaced by Docker CE.
+	if got := check(t, "uptime-kuma", centos7Probe+"probe=2\n", "direct"); got.Status != "deps" || got.Needs[0].Line != "replace" {
 		t.Fatalf("distro docker: %+v", got)
 	}
 }

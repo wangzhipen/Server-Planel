@@ -82,6 +82,8 @@ SP_DATA="$DATA"; SP_HUB=${SP_HUB:-}; SP_GHCR=${SP_GHCR:-ghcr.io/}
 		fmt.Fprintf(&b, "mkdir -p \"$DATA/%s\"; chown -R %s \"$DATA/%s\"\n", dir, c.Owners[dir], dir)
 	}
 	b.WriteString("cat > \"$PREFIX/docker-compose.yml\" <<'SPCOMPOSE'\n" + c.YAML + "SPCOMPOSE\n")
+	// Compose v1 reads a file without "version" as the legacy format.
+	b.WriteString(`[ "$DC" = docker-compose ] && sed -i '1i version: "2.4"' "$PREFIX/docker-compose.yml"` + "\n")
 	b.WriteString(`rm -f "$DATA/credentials.txt"` + "\n")
 	if len(c.Creds) > 0 {
 		b.WriteString("umask 077; cat > \"$DATA/credentials.txt\" <<SPCRED\n" + strings.Join(c.Creds, "\n") + "\nSPCRED\numask 022\n")

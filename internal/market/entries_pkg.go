@@ -137,11 +137,25 @@ func packageEntries() []Entry {
 		e := p.entry()
 		if p.id == "docker-ce" {
 			e.recipe.Repo = `case "$FAMILY" in rhel)
-  if rpm -q docker >/dev/null 2>&1 || rpm -q docker-common >/dev/null 2>&1; then fail "已安装发行版 Docker（$(rpm -q docker 2>/dev/null)），请先卸载后再安装 Docker CE / remove the distribution docker package first"; fi
+  if rpm -q docker >/dev/null 2>&1 || rpm -q docker-common >/dev/null 2>&1; then
+    [ "$LINE" = replace ] || fail "已安装发行版 Docker（$(rpm -q docker 2>/dev/null)），请选择「替换旧版 Docker」 / a distribution docker is installed: use the replace option"
+    step "替换系统自带的旧版 Docker / replacing the distribution Docker"
+    docker ps --format '{{.Names}} {{.Image}} {{.Status}}' > "$STATE/docker-before-replace.txt" 2>/dev/null && info "containers before the replacement are listed in $STATE/docker-before-replace.txt"
+    [ -d /etc/docker.distro-backup ] || cp -a /etc/docker /etc/docker.distro-backup 2>/dev/null
+    systemctl stop docker docker.socket >/dev/null 2>&1
+    yum remove -y -q docker docker-client docker-common docker-rhel-push-plugin >>"$WORK/packages.log" 2>&1 || { tail -n 20 "$WORK/packages.log"; fail "无法卸载旧版 Docker / cannot remove the old docker"; }
+    info "removed the distribution Docker packages; /var/lib/docker is kept"
+    tr -d ' \n\t' < /etc/docker/daemon.json 2>/dev/null | grep -qx '{}' && rm -f /etc/docker/daemon.json
+  fi
   fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
   sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo ;;
 debian)
-  if dpkg -l docker.io 2>/dev/null | grep -q '^ii'; then fail "已安装发行版 docker.io，请先卸载后再安装 Docker CE / remove the docker.io package first"; fi
+  if dpkg -l docker.io 2>/dev/null | grep -q '^ii'; then
+    [ "$LINE" = replace ] || fail "已安装发行版 docker.io，请选择「替换旧版 Docker」 / docker.io is installed: use the replace option"
+    step "替换系统自带的旧版 Docker / replacing docker.io"
+    systemctl stop docker docker.socket >/dev/null 2>&1
+    DEBIAN_FRONTEND=noninteractive apt-get remove -y -q docker.io docker-compose >>"$WORK/packages.log" 2>&1 || fail "无法卸载 docker.io / cannot remove docker.io"
+  fi
   pkg_install ca-certificates curl gnupg
   install -m 0755 -d /etc/apt/keyrings
   fetch /etc/apt/keyrings/docker.asc "https://mirrors.aliyun.com/docker-ce/linux/$OSID/gpg" || fail "无法下载 Docker 仓库密钥 / cannot download the Docker repository key"
@@ -149,10 +163,14 @@ debian)
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://mirrors.aliyun.com/docker-ce/linux/$OSID ${VERSION_CODENAME:-stable} stable" > /etc/apt/sources.list.d/docker.list
   APT_UPDATED=0 ;;
 esac`
+			// The "replace" line swaps out a distribution Docker that is too
+			// old for current images (CentOS 7's 1.13).
+			e.Lines = append(e.Lines, Line{ID: "replace", Label: "替换旧版 Docker / replace an old Docker", Fallback: []string{"replace"}})
 			// Docker Hub is often unreachable from mainland China: add the
 			// registry mirrors that answer from this host, unless the
 			// administrator already configured Docker.
-			e.recipe.Post = `if [ ! -s /etc/docker/daemon.json ]; then MIRRORS=""
+			e.recipe.Post = `tr -d ' \n\t' < /etc/docker/daemon.json 2>/dev/null | grep -qx '{}' && rm -f /etc/docker/daemon.json
+if [ ! -s /etc/docker/daemon.json ]; then MIRRORS=""
   for m in https://docker.m.daocloud.io https://mirror.ccs.tencentyun.com https://dockerproxy.net; do c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "$m/v2/" 2>/dev/null); case "$c" in 200|401) MIRRORS="${MIRRORS:+$MIRRORS, }\"$m\"";; esac; done
   if [ -n "$MIRRORS" ]; then mkdir -p /etc/docker; printf '{\n  "registry-mirrors": [%s],\n  "log-driver": "json-file",\n  "log-opts": {"max-size": "20m", "max-file": "3"}\n}\n' "$MIRRORS" > /etc/docker/daemon.json; info "registry mirrors: $MIRRORS"
     [ $HAS_SYSTEMD = 1 ] && systemctl is-active docker >/dev/null 2>&1 && systemctl restart docker; fi
