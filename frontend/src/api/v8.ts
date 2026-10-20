@@ -279,3 +279,10 @@ export function selectAIProvider(data: V8AIProviderList | undefined): V8AIProvid
   const candidates = [...(data?.providers || []), ...(data?.managed || [])] as V8AIProviderRecord[];
   return candidates.find(providerIsEnabled);
 }
+
+/** Server-sent events for a live K8s list (see k8s.watch). */
+export function v8K8sWatchURL(clusterId: string, resource: string, namespace = "") {
+  const query = new URLSearchParams({ resource });
+  if (namespace) query.set("namespace", namespace);
+  return `/api/v8/k8s/clusters/${encodeURIComponent(clusterId)}/watch?${query}`;
+}

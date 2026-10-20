@@ -46,6 +46,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
@@ -817,6 +818,28 @@ func main() {
 	alertService.Start(context.Background(), monitorService.Collector, time.Minute)
 	dashboardService := &dashboard.Service{Hosts: hostResolver, Agents: agents, Monitor: monitorService, Transfers: transferService, Desktop: remoteDesktop, Inventory: inventoryService, Docker: dockerService}
 	hostConnections := hostconnection.New(connectionPool, agentSessions, agentTunnel)
+	// Kubernetes: clusters are reached through the Agent on their node (or
+	// directly for imported ones) with the server-panel account, acting as
+	// the panel user by impersonation.
+	var k8sService *k8s.Service
+	if err := k8s.EnsureSchema(context.Background(), database); err != nil {
+		log.Printf("kubernetes module disabled: %v", err)
+	} else {
+		k8sService = &k8s.Service{
+			Store: k8s.Store{DB: database}, Hosts: hostResolver, Exec: hostExecutor, Audit: auditService,
+			Seal: credentialResolver.EncryptSecret, Open: credentialResolver.DecryptSecret,
+			DialAgent: func(ctx context.Context, hostID, target string, lan bool) (net.Conn, error) {
+				return agenttunnel.DialTCP(ctx, hostConnections, hosts.User{ID: "system", Role: "admin"}, hostID, target, lan)
+			},
+			UserName: func(ctx context.Context, id string) string {
+				if user, err := authService.User(ctx, id); err == nil {
+					return user.Username
+				}
+				return ""
+			},
+		}
+		go k8sService.RunHealth(context.Background(), time.Minute)
+	}
 	// Intranet port forwarding: Panel listeners relay to host services over
 	// the Agent tunnel (Agent hosts) or SSH direct-tcpip (Direct SSH hosts).
 	portMapService := &portmap.Service{
@@ -858,7 +881,7 @@ func main() {
 	directFileHandler := &directfile.Handler{Auth: authService, HostConnections: hostConnections, Direct: directResolver, SSH: hostConnections, HostKey: hostKeyCallback, Roots: directFileRoots, Audit: auditService}
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
-	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, DockerStats: dockerStatsService, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
+	services := web.Services{Database: database, DatabasePath: databasePath, Auth: authService, Credentials: credentialResolver, SSH: sshClient, HostKey: hostKeyCallback, DirectFileRoots: directFileRoots, DirectDesktopDial: directDesktop.Dial, Hosts: hostResolver, HostManager: hostManager, Dashboard: dashboardService, Operations: operationService, Audit: auditService, Alerts: alertService, Settings: settingsService, AI: aiService, AIKnowledge: aiKnowledge, TaskCenter: taskCenterService, Notifications: notificationService, LogCenter: logCenterService, HealthChecks: healthCheckService, Backups: backupService, License: licenseService, Inventory: inventoryService, Docker: dockerService, DockerController: dockerController, DockerComposeRoots: dockerComposeRoots, DatabaseService: databaseService, DatabaseBackups: databaseBackups, HostMeta: hostMetaService, Plugins: pluginService, StaticDir: staticDir, StaticFS: embeddedStaticFS, ProxyPolicy: proxyPolicy, Monitor: monitorService, Metrics: metricsRegistry, Prometheus: prometheusManager, Terminal: terminalHandler, DirectFiles: directFileHandler, DirectFileAccess: directFileHandler, Agents: agents, AgentTunnel: agentTunnel, AgentSessions: agentSessions, HostConnections: hostConnections, Transfers: transferService, TransferCoordinator: transferCoordinator, RemoteDesktop: remoteDesktop, BrowserRDP: browserRDP, Software: softwareService, Market: marketService, K8s: k8sService, PortMap: portMapService, Security: securityService, Probe: probeService, SiteSSL: siteSSLService, CronLogs: cronLogService, DockerStats: dockerStatsService, DesktopAccounts: desktopAccountService, AIAutomation: aiAutomation, MCPClient: mcpClient, MCPServer: mcpServer, RelayRegisterURL: relayRegisterURL, RelayPanelCredential: strings.TrimSpace(os.Getenv("PANEL_V8_RELAY_CREDENTIAL")), RelayTrustedCAPEM: relayTrustedCAPEM, V8Only: true}
 	address := env("PANEL_V4_BIND", "127.0.0.1:8084")
 	// HTTPS: the panel serves TLS itself on PANEL_HTTPS_PORT (8443) unless
 	// PANEL_HTTPS=off (TLS terminated by an upstream proxy).

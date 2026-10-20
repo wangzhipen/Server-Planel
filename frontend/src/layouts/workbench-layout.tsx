@@ -42,7 +42,7 @@ const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "backups", route: "backups" },
   { section: "remote-desktop", route: "desktop" },
 ];
-const globalRouteKeys: RouteKey[] = ["ai", "search", "notifications", "deployments", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
+const globalRouteKeys: RouteKey[] = ["ai", "search", "notifications", "deployments", "k8s", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
 export interface WorkbenchTab {

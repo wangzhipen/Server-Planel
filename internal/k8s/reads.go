@@ -1,0 +1,268 @@
+package k8s
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/goccy/go-yaml"
+)
+
+// ListOptions narrows a list.
+type ListOptions struct {
+	Namespace     string
+	LabelSelector string
+	FieldSelector string
+	Limit         int
+	Continue      string
+}
+
+// ListResult is one page of a list, redacted.
+type ListResult struct {
+	Resource        Resource         `json:"resource"`
+	Items           []map[string]any `json:"items"`
+	Continue        string           `json:"continue,omitempty"`
+	ResourceVersion string           `json:"resourceVersion,omitempty"`
+}
+
+var nameOrSelector = func(value string) bool {
+	return len(value) <= 512 && !strings.ContainsAny(value, "\n\r\x00")
+}
+
+func (s *Service) resolve(ctx context.Context, user hosts.User, clusterID, resourceName string) (Cluster, Resource, *Client, error) {
+	cluster, err := s.Cluster(ctx, user, clusterID)
+	if err != nil {
+		return Cluster{}, Resource{}, nil, err
+	}
+	resource, ok := LookupResource(resourceName)
+	if !ok {
+		return Cluster{}, Resource{}, nil, fmt.Errorf("%w: unknown resource %q", ErrInvalid, resourceName)
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return Cluster{}, Resource{}, nil, err
+	}
+	return cluster, resource, client, nil
+}
+
+// List reads one page as the user; the cluster's RBAC decides.
+func (s *Service) List(ctx context.Context, user hosts.User, clusterID, resourceName string, options ListOptions) (ListResult, error) {
+	_, resource, client, err := s.resolve(ctx, user, clusterID, resourceName)
+	if err != nil {
+		return ListResult{}, err
+	}
+	if !nameOrSelector(options.LabelSelector) || !nameOrSelector(options.FieldSelector) || !nameOrSelector(options.Continue) {
+		return ListResult{}, ErrInvalid
+	}
+	query := url.Values{}
+	limit := options.Limit
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	query.Set("limit", fmt.Sprint(limit))
+	for key, value := range map[string]string{"labelSelector": options.LabelSelector, "fieldSelector": options.FieldSelector, "continue": options.Continue} {
+		if value != "" {
+			query.Set(key, value)
+		}
+	}
+	var list struct {
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+			Continue        string `json:"continue"`
+		} `json:"metadata"`
+		Items []map[string]any `json:"items"`
+	}
+	namespace := ""
+	if resource.Namespaced {
+		namespace = options.Namespace
+	}
+	if err := client.Do(ctx, Request{Path: resource.Path(namespace, ""), Query: query, As: s.Identity(ctx, user)}, &list); err != nil {
+		return ListResult{}, translate(err)
+	}
+	out := ListResult{Resource: resource, Items: make([]map[string]any, 0, len(list.Items)), Continue: list.Metadata.Continue, ResourceVersion: list.Metadata.ResourceVersion}
+	for _, item := range list.Items {
+		item["kind"], item["apiVersion"] = resource.Kind, resource.APIVersion()
+		out.Items = append(out.Items, Redact(item))
+	}
+	return out, nil
+}
+
+// Detail is one object with what explains it.
+type Detail struct {
+	Resource Resource         `json:"resource"`
+	Object   map[string]any   `json:"object"`
+	YAML     string           `json:"yaml"`
+	Events   []map[string]any `json:"events"`
+	// Pods selected by a workload or service.
+	Pods []map[string]any `json:"pods,omitempty"`
+	// ManagedBy names Helm, Argo CD or Flux when they own the object.
+	ManagedBy string `json:"managedBy,omitempty"`
+}
+
+// Get reads one object as the user.
+func (s *Service) Get(ctx context.Context, user hosts.User, clusterID, resourceName, namespace, name string) (Detail, error) {
+	_, resource, client, err := s.resolve(ctx, user, clusterID, resourceName)
+	if err != nil {
+		return Detail{}, err
+	}
+	if !segment.MatchString(name) || (namespace != "" && !segment.MatchString(namespace)) || (resource.Namespaced && namespace == "") {
+		return Detail{}, ErrInvalid
+	}
+	if !resource.Namespaced {
+		namespace = ""
+	}
+	as := s.Identity(ctx, user)
+	var object map[string]any
+	if err := client.Do(ctx, Request{Path: resource.Path(namespace, name), As: as}, &object); err != nil {
+		return Detail{}, translate(err)
+	}
+	object["kind"], object["apiVersion"] = resource.Kind, resource.APIVersion()
+	detail := Detail{Resource: resource, Object: Redact(object), ManagedBy: ManagedBy(object), Events: []map[string]any{}}
+	detail.YAML = ToYAML(detail.Object)
+	if resource.Name != "events" {
+		detail.Events = s.eventsFor(ctx, client, as, resource.Kind, namespace, name)
+	}
+	if selector := podSelector(object); selector != "" {
+		pods, _ := LookupResource("pods")
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		if err := client.Do(ctx, Request{Path: pods.Path(namespace, ""), Query: url.Values{"labelSelector": {selector}, "limit": {"200"}}, As: as}, &list); err == nil {
+			for _, pod := range list.Items {
+				pod["kind"], pod["apiVersion"] = "Pod", "v1"
+				detail.Pods = append(detail.Pods, Redact(pod))
+			}
+		}
+	}
+	return detail, nil
+}
+
+func (s *Service) eventsFor(ctx context.Context, client *Client, as *Identity, kind, namespace, name string) []map[string]any {
+	events, _ := LookupResource("events")
+	selector := "involvedObject.kind=" + kind + ",involvedObject.name=" + name
+	var list struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := client.Do(ctx, Request{Path: events.Path(namespace, ""), Query: url.Values{"fieldSelector": {selector}, "limit": {"100"}}, As: as}, &list); err != nil {
+		return []map[string]any{}
+	}
+	sort.Slice(list.Items, func(i, j int) bool { return eventTime(list.Items[i]) > eventTime(list.Items[j]) })
+	out := make([]map[string]any, 0, len(list.Items))
+	for _, item := range list.Items {
+		out = append(out, Redact(item))
+	}
+	return out
+}
+
+func eventTime(event map[string]any) string {
+	for _, key := range []string{"lastTimestamp", "eventTime", "firstTimestamp"} {
+		if value, _ := event[key].(string); value != "" {
+			return value
+		}
+	}
+	metadata, _ := event["metadata"].(map[string]any)
+	value, _ := metadata["creationTimestamp"].(string)
+	return value
+}
+
+// podSelector turns a workload's or service's selector into a label selector.
+func podSelector(object map[string]any) string {
+	kind, _ := object["kind"].(string)
+	spec, _ := object["spec"].(map[string]any)
+	var labels map[string]any
+	switch kind {
+	case "Service":
+		labels, _ = spec["selector"].(map[string]any)
+	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job":
+		selector, _ := spec["selector"].(map[string]any)
+		labels, _ = selector["matchLabels"].(map[string]any)
+	}
+	if len(labels) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(labels))
+	for key, value := range labels {
+		parts = append(parts, fmt.Sprintf("%s=%v", key, value))
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, ",")
+}
+
+// ToYAML renders an object for display, with the usual top-level order.
+func ToYAML(object map[string]any) string {
+	var out strings.Builder
+	order := []string{"apiVersion", "kind", "metadata", "type", "spec", "data", "stringData", "binaryData", "status"}
+	seen := map[string]bool{}
+	write := func(key string) {
+		value, ok := object[key]
+		if !ok || seen[key] {
+			return
+		}
+		seen[key] = true
+		data, err := yaml.MarshalWithOptions(map[string]any{key: value}, yaml.IndentSequence(true))
+		if err == nil {
+			out.Write(data)
+		}
+	}
+	for _, key := range order {
+		write(key)
+	}
+	rest := make([]string, 0)
+	for key := range object {
+		if !seen[key] {
+			rest = append(rest, key)
+		}
+	}
+	sort.Strings(rest)
+	for _, key := range rest {
+		write(key)
+	}
+	return out.String()
+}
+
+// Subscribe checks that the user may watch the list (as the cluster decides)
+// and subscribes it to the shared watch.
+func (s *Service) Subscribe(ctx context.Context, user hosts.User, clusterID, resourceName, namespace string) (<-chan Event, func(), error) {
+	cluster, resource, _, err := s.resolve(ctx, user, clusterID, resourceName)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !Watchable(resource) {
+		return nil, nil, fmt.Errorf("%w: %s cannot be watched", ErrInvalid, resource.Name)
+	}
+	if !resource.Namespaced {
+		namespace = ""
+	}
+	if namespace != "" && !segment.MatchString(namespace) {
+		return nil, nil, ErrInvalid
+	}
+	allowed, err := s.Can(ctx, user, cluster, "watch", resource, namespace)
+	if err != nil {
+		return nil, nil, translate(err)
+	}
+	if !allowed {
+		return nil, nil, ErrDenied
+	}
+	events, cancel := s.watchHub().subscribe(cluster, resource, namespace)
+	return events, cancel, nil
+}
+
+// translate maps API answers to the module's errors.
+func translate(err error) error {
+	var status *StatusError
+	if errors.As(err, &status) {
+		switch status.Code {
+		case 401:
+			return fmt.Errorf("%w: 面板账号的令牌已失效，请在集群设置里重新接入 / the panel token was rejected", ErrNotReady)
+		case 403:
+			return fmt.Errorf("%w: %s", ErrDenied, status.Message)
+		case 404:
+			return fmt.Errorf("%w: %s", ErrNotFound, status.Message)
+		}
+	}
+	return err
+}

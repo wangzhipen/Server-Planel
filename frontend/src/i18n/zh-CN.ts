@@ -26,6 +26,7 @@ export const zhCN = {
     plugins: { label: "插件中心", description: "插件运行时与扩展能力" },
     deployments: { label: "部署中心", description: "声明式应用部署与回滚" },
     apps: { label: "应用与软件", description: "部署 Docker 应用，或在服务器上安装软件" },
+    k8s: { label: "Kubernetes", description: "集群、负载、存储与监控" },
     vmlab: { label: "虚拟机实验室", description: "官方云镜像与单机虚拟机" },
     monitor: { label: "监控", description: "实时与历史主机指标" },
     terminal: { label: "终端", description: "安全 WebSSH 会话" },

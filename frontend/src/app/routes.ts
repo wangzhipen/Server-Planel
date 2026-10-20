@@ -29,6 +29,7 @@ import {
   Users,
   Wrench,
   Workflow,
+  ShipWheel,
 } from "lucide-react";
 
 export type RouteKey =
@@ -54,6 +55,7 @@ export type RouteKey =
   | "backups"
   | "deployments"
   | "apps"
+  | "k8s"
   | "vmlab"
   | "plugins"
   | "ai"
@@ -250,6 +252,13 @@ export const APP_ROUTES: AppRoute[] = [
     icon: Boxes,
   },
   {
+    key: "k8s",
+    labelKey: "nav.k8s.label",
+    descriptionKey: "nav.k8s.description",
+    path: "/k8s",
+    icon: ShipWheel,
+  },
+  {
     key: "vmlab",
     labelKey: "nav.vmlab.label",
     descriptionKey: "nav.vmlab.description",
@@ -409,6 +418,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/plugins")) return "plugins";
   if (pathname.startsWith("/deployments")) return "deployments";
   if (pathname.startsWith("/apps")) return "apps";
+  if (pathname.startsWith("/k8s")) return "k8s";
   if (pathname.startsWith("/vmlab")) return "vmlab";
   return "dashboard";
 }

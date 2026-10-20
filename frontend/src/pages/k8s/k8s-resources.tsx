@@ -1,0 +1,299 @@
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Lock, Search, X } from "lucide-react";
+
+import { v8Api } from "@/api/v8";
+import { ErrorNotice } from "@/components/error-notice";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { useToast } from "@/components/ui/toast";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { localize } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { useK8sLive } from "./k8s-data";
+import {
+  age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
+  type Column, type K8sCluster, type K8sObject, type K8sResource, type Status,
+} from "./k8s-format";
+
+const control = "h-9 rounded-md border bg-background px-2 text-sm outline-none focus:ring-2 focus:ring-ring";
+const storageKey = (clusterId: string) => `k8s-namespace:${clusterId}`;
+
+function readNamespace(clusterId: string) {
+  try { return window.localStorage.getItem(storageKey(clusterId)) || ""; } catch { return ""; }
+}
+
+function Cell({ value }: { value: string | number | Status }) {
+  if (value && typeof value === "object") return <Badge variant={value.tone}>{value.text}</Badge>;
+  return <>{value}</>;
+}
+
+/** The kinds of one category, a namespace filter, a search box and a live table. */
+export function K8sResources({ cluster, category, resources, resource, onResource }: {
+  cluster: K8sCluster; category: string; resources: K8sResource[]; resource?: string; onResource: (name: string) => void;
+}) {
+  const kinds = resources.filter((item) => item.category === category);
+  const active = kinds.find((item) => item.name === resource) || kinds[0];
+  const [namespace, setNamespace] = useState(() => readNamespace(cluster.id));
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<K8sObject | null>(null);
+  useEffect(() => {
+    try { window.localStorage.setItem(storageKey(cluster.id), namespace); } catch { /* per-viewer convenience only */ }
+  }, [cluster.id, namespace]);
+  useEffect(() => { setQuery(""); setSelected(null); }, [active?.name]);
+  const namespaces = useK8sLive(cluster.id, "namespaces", "");
+  if (!active) return null;
+  return (
+    <div className="space-y-3">
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+        {kinds.map((kind) => (
+          <button key={kind.name} type="button" onClick={() => onResource(kind.name)}
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {localize(kind.zh, kind.en)}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {active.namespaced && (
+          <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
+            <option value="">{localize("全部命名空间", "All namespaces")}</option>
+            {sortObjects(namespaces.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
+            {namespace && !namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
+          </select>
+        )}
+        <label className="relative min-w-[12rem] flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
+        </label>
+      </div>
+      <ResourceTable key={`${active.name}:${namespace}`} cluster={cluster} resource={active} namespace={active.namespaced ? namespace : ""} query={query} onSelect={setSelected} />
+      {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+function ResourceTable({ cluster, resource, namespace, query, onSelect }: { cluster: K8sCluster; resource: K8sResource; namespace: string; query: string; onSelect: (object: K8sObject) => void }) {
+  // Secrets are never watched: they are listed on request, as the user.
+  const watchable = resource.name !== "secrets";
+  const live = useK8sLive(cluster.id, resource.name, namespace, watchable);
+  const listed = useV8Query(`k8s-list:${cluster.id}:${resource.name}:${namespace}`, async (signal) => {
+    const response = await v8Api.listK8sResources(cluster.id, resource.name, { signal, query: namespace ? { namespace } : {} });
+    return (response.items || []) as K8sObject[];
+  }, [cluster.id, resource.name, namespace], { enabled: !watchable || Boolean(live.error && !live.synced), timeoutMs: 30_000 });
+  const fromLive = watchable && live.synced;
+  // A watch that cannot start (e.g. no permission to watch) falls back to
+  // a plain list read with the user's permissions.
+  const fallback = !watchable || Boolean(live.error && !live.synced);
+  const items = fromLive ? live.items : listed.data || [];
+  const loading = fromLive ? false : fallback ? listed.loading : true;
+  const error = fallback ? listed.error : null;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer); }, []);
+  const columns = useMemo(() => columnsFor(resource).filter((column) => !(column.key === "namespace" && namespace)), [resource, namespace]);
+  const rows = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return sortObjects(items).filter((item) => !text || searchText(item).includes(text));
+  }, [items, query]);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        {watchable ? (
+          <span className="flex items-center gap-1.5"><span className={cn("h-2 w-2 rounded-full", live.live && live.synced ? "bg-success" : live.paused ? "bg-muted-foreground" : "bg-warning")} />
+            {live.paused ? localize("页面在后台，实时更新已暂停", "Paused while the page is hidden") : live.live && live.synced ? localize("实时", "Live") : localize("正在连接…", "Connecting…")}</span>
+        ) : <span className="flex items-center gap-1"><Lock className="h-3.5 w-3.5" />{localize("密钥的值已隐藏", "Secret values are hidden")}</span>}
+        <span>· {localize("{n} 项", "{n} items", { n: rows.length })}</span>
+        {live.error && <span className="truncate text-warning">· {live.error}</span>}
+      </div>
+      {error && !items.length ? <ErrorNotice error={error} onRetry={listed.reload} /> : null}
+      {loading && !items.length ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : null}
+      {!loading && !error && rows.length === 0 ? <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">{query ? localize("没有匹配的结果", "No matches") : localize("这里还没有{kind}", "No {kind} here", { kind: localize(resource.zh, resource.en) })}</p> : null}
+      {rows.length > 0 && (
+        <>
+          <div className="hidden overflow-x-auto rounded-lg border md:block">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                <tr>{columns.map((column) => <th key={column.key} className="whitespace-nowrap px-3 py-2 font-medium">{localize(column.zh, column.en)}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y">
+                {rows.slice(0, 500).map((item) => (
+                  <tr key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} className="cursor-pointer hover:bg-muted/40" onClick={() => onSelect(item)}>
+                    {columns.map((column, index) => (
+                      <td key={column.key} className={cn("max-w-[22rem] truncate px-3 py-2", index === 0 && "font-medium")} title={typeof column.value(item, now) === "string" ? String(column.value(item, now)) : undefined}>
+                        <Cell value={column.value(item, now)} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="space-y-2 md:hidden">
+            {rows.slice(0, 300).map((item) => <MobileRow key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} item={item} columns={columns} now={now} onClick={() => onSelect(item)} />)}
+          </ul>
+          {rows.length > 500 && <p className="text-xs text-muted-foreground">{localize("只显示前 500 项，请用搜索或命名空间缩小范围。", "Showing the first 500; narrow it with search or a namespace.")}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: Column[]; now: number; onClick: () => void }) {
+  const primary = columns.filter((column) => column.mobile && column.key !== "name");
+  return (
+    <li>
+      <button type="button" onClick={onClick} className="w-full rounded-lg border bg-card p-3 text-left active:bg-muted/50">
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-sm font-medium">{meta(item).name}</p>
+          <span className="shrink-0 text-xs text-muted-foreground">{age(meta(item).creationTimestamp, now)}</span>
+        </div>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {meta(item).namespace && <span>{meta(item).namespace}</span>}
+          {primary.map((column) => <span key={column.key}><Cell value={column.value(item, now)} /></span>)}
+        </div>
+      </button>
+    </li>
+  );
+}
+
+type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string };
+
+function DetailDrawer({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
+  const { toast } = useToast();
+  const [tab, setTab] = useState<"summary" | "yaml" | "events">("summary");
+  const name = meta(object).name || "";
+  const namespace = meta(object).namespace || "";
+  const detail = useV8Query(`k8s-detail:${cluster.id}:${resource.name}:${namespace}:${name}`, async (signal) => {
+    const response = await v8Api.getK8sResource(cluster.id, resource.name, name, { signal, query: namespace ? { namespace } : {} });
+    return response.detail as Detail;
+  }, [cluster.id, resource.name, namespace, name], { timeoutMs: 30_000 });
+  const current = detail.data?.object || object;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
+  };
+  const tabButton = (key: typeof tab, label: string) => (
+    <button type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={cn("h-8 rounded-md px-3 text-sm", tab === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
+  );
+  return (
+    <Drawer open onOpenChange={(open) => !open && onClose()}>
+      <DrawerContent className="w-[min(46rem,100%)] space-y-4 p-4 sm:p-6" aria-describedby={undefined}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">{resource.kind}{namespace ? ` · ${namespace}` : ""}</p>
+            <h3 className="truncate text-lg font-semibold">{name}</h3>
+          </div>
+          <Button size="sm" variant="ghost" onClick={onClose} aria-label={localize("关闭", "Close")}><X className="h-4 w-4" /></Button>
+        </div>
+        {detail.data?.managedBy && <p className="rounded-md bg-muted px-3 py-2 text-xs">{localize("这个对象由 {tool} 管理，面板里只读；请在 {tool} 里修改。", "Managed by {tool}: read-only here; change it in {tool}.", { tool: detail.data.managedBy })}</p>}
+        <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+          {tabButton("summary", localize("概要", "Summary"))}
+          {tabButton("yaml", "YAML")}
+          {tabButton("events", localize("事件 {n}", "Events {n}", { n: detail.data?.events.length ?? "" }))}
+        </div>
+        {detail.error && !detail.data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : null}
+        {tab === "summary" && <Summary object={current} pods={detail.data?.pods} />}
+        {tab === "yaml" && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>{localize("只读；密钥的值和 managedFields 已移除", "Read-only; secret values and managedFields removed")}</span>
+              <Button size="sm" variant="ghost" onClick={copy} disabled={!detail.data}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
+            </div>
+            <pre className="max-h-[65vh] overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-xs leading-5">{detail.data?.yaml || localize("加载中…", "Loading…")}</pre>
+          </div>
+        )}
+        {tab === "events" && <Events events={detail.data?.events || []} />}
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-[7rem_1fr] gap-2 py-1.5 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="min-w-0 break-words">{children}</span>
+    </div>
+  );
+}
+
+function Chips({ values }: { values?: Record<string, string> }) {
+  const entries = Object.entries(values || {});
+  if (!entries.length) return <span className="text-muted-foreground">—</span>;
+  return <span className="flex flex-wrap gap-1">{entries.map(([key, value]) => <span key={key} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={`${key}=${value}`}>{key}={value}</span>)}</span>;
+}
+
+function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
+  const m = meta(object);
+  const spec = object.kind === "Pod" ? object.spec : object.spec?.template?.spec;
+  const statuses: any[] = object.status?.containerStatuses || [];
+  return (
+    <div className="space-y-4">
+      <div className="divide-y rounded-lg border px-3">
+        <Row label={localize("创建时间", "Created")}>{m.creationTimestamp ? `${new Date(m.creationTimestamp).toLocaleString()}（${age(m.creationTimestamp)}）` : "—"}</Row>
+        {m.ownerReferences?.length ? <Row label={localize("所属", "Owner")}>{m.ownerReferences.map((owner) => `${owner.kind}/${owner.name}`).join(", ")}</Row> : null}
+        {object.kind === "Pod" && <>
+          <Row label={localize("状态", "Status")}><Cell value={podStatus(object)} /> <span className="text-xs text-muted-foreground">{localize("就绪 {r} · 重启 {n} 次", "ready {r} · {n} restarts", { r: readyCount(object), n: restarts(object) })}</span></Row>
+          <Row label={localize("节点", "Node")}>{object.spec?.nodeName || "—"} {object.status?.podIP ? `· ${object.status.podIP}` : ""}</Row>
+        </>}
+        {images(object).length > 0 && <Row label={localize("镜像", "Images")}>{images(object).map((image) => <span key={image} className="block font-mono text-xs">{image}</span>)}</Row>}
+        <Row label={localize("标签", "Labels")}><Chips values={m.labels} /></Row>
+        <Row label={localize("注解", "Annotations")}><Chips values={m.annotations} /></Row>
+        {(object.kind === "ConfigMap" || object.kind === "Secret") && <Row label={localize("键", "Keys")}>{Object.keys({ ...(object.data || {}), ...(object.binaryData || {}) }).join(", ") || "—"}</Row>}
+      </div>
+      {spec?.containers?.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">{localize("容器", "Containers")}</p>
+          {spec.containers.map((container: any) => {
+            const status = statuses.find((item) => item.name === container.name);
+            const state = status?.state ? Object.keys(status.state)[0] : "";
+            const reason = status?.state?.[state]?.reason;
+            return (
+              <div key={container.name} className="rounded-lg border p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">{container.name}</span>
+                  {status && <Badge variant={status.ready ? "success" : "warning"}>{reason || state}</Badge>}
+                </div>
+                <p className="mt-1 break-all font-mono text-muted-foreground">{container.image}</p>
+                <p className="mt-1 text-muted-foreground">
+                  {(container.ports || []).map((port: any) => `${port.containerPort}/${port.protocol || "TCP"}`).join(", ") || localize("无端口", "no ports")}
+                  {container.resources?.limits ? ` · ${localize("上限", "limits")} ${Object.entries(container.resources.limits).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""}
+                  {status ? ` · ${localize("重启 {n} 次", "{n} restarts", { n: status.restartCount || 0 })}` : ""}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {pods && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">{localize("Pod（{n}）", "Pods ({n})", { n: pods.length })}</p>
+          <ul className="divide-y rounded-lg border">
+            {pods.map((pod) => (
+              <li key={meta(pod).uid} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="min-w-0 truncate font-medium">{meta(pod).name}</span>
+                <span className="flex shrink-0 items-center gap-2 text-muted-foreground"><Cell value={podStatus(pod)} />{readyCount(pod)} · {pod.spec?.nodeName}</span>
+              </li>
+            ))}
+            {pods.length === 0 && <li className="px-3 py-2 text-xs text-muted-foreground">{localize("没有匹配的 Pod", "No matching pods")}</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Events({ events }: { events: K8sObject[] }) {
+  if (!events.length) return <p className="text-sm text-muted-foreground">{localize("最近没有事件（集群只保留约 1 小时）", "No recent events (the cluster keeps about an hour)")}</p>;
+  return (
+    <ul className="divide-y rounded-lg border">
+      {events.map((event, index) => (
+        <li key={meta(event).uid || index} className="space-y-0.5 px-3 py-2 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={event.type === "Warning" ? "warning" : "secondary"}>{event.reason}</Badge>
+            <span className="ml-auto text-xs text-muted-foreground">{age(event.lastTimestamp || event.eventTime || meta(event).creationTimestamp)}{event.count > 1 ? ` · ×${event.count}` : ""}</span>
+          </div>
+          <p className="break-words text-xs">{event.message}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}

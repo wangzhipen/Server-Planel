@@ -63,6 +63,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
@@ -141,6 +142,7 @@ type Services struct {
 	BrowserRDP *agenttunnel.RDPBridge
 	Software   *software.Service
 	Market     *marketrun.Service
+	K8s        *k8s.Service
 	PortMap    *portmap.Service
 	Security   *security.Service
 	Probe      *probe.Service
@@ -1162,6 +1164,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
+	v8api.RegisterK8sRoutes(gateway.API(), v8api.NewK8sHandler(s.services.K8s))
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1349,6 +1352,31 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if path == "/api/v8/market/catalog" && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/k8s/clusters" {
+		switch method {
+		case http.MethodGet:
+			return "authenticated", true
+		case http.MethodPost:
+			return "admin", true
+		}
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/k8s/clusters/"); ok {
+		// Reads are checked per cluster by the K8s service and then by the
+		// cluster's own RBAC; cluster management is administrator-only.
+		parts := strings.Split(rest, "/")
+		if parts[0] != "" {
+			switch {
+			case len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete):
+				return "admin", true
+			case len(parts) == 2 && parts[1] == "reconnect" && method == http.MethodPost:
+				return "admin", true
+			case method == http.MethodGet && len(parts) == 2 && (parts[1] == "overview" || parts[1] == "watch"):
+				return "authenticated", true
+			case method == http.MethodGet && (len(parts) == 3 || len(parts) == 4) && parts[1] == "resources" && parts[2] != "" && parts[len(parts)-1] != "":
+				return "authenticated", true
+			}
+		}
 	}
 	if path == "/api/v8/port-mappings" {
 		switch method {

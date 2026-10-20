@@ -1,0 +1,92 @@
+version: v8
+name: k8s
+routes:
+  - name: k8s.clusters.list
+    method: GET
+    path: /api/v8/k8s/clusters
+    response: V8K8sClusterList
+    permission: authenticated
+  - name: k8s.clusters.create
+    method: POST
+    path: /api/v8/k8s/clusters
+    request: V8K8sClusterInput
+    response: V8K8sClusterResult
+    permission: admin
+  - name: k8s.clusters.update
+    method: PATCH
+    path: /api/v8/k8s/clusters/{clusterId}
+    request: V8K8sClusterRename
+    response: V8K8sClusterResult
+    permission: admin
+  - name: k8s.clusters.delete
+    method: DELETE
+    path: /api/v8/k8s/clusters/{clusterId}
+    response: V8Result
+    permission: admin
+  - name: k8s.clusters.reconnect
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/reconnect
+    request: V8K8sReconnectInput
+    response: V8K8sClusterResult
+    permission: admin
+  - name: k8s.overview
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/overview
+    response: V8K8sOverview
+    permission: authenticated
+  - name: k8s.resources.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/resources/{resource}
+    response: V8K8sResourceList
+    permission: authenticated
+  - name: k8s.resources.get
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/resources/{resource}/{name}
+    response: V8K8sResourceDetail
+    permission: authenticated
+  - name: k8s.watch
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/watch
+    response: text/event-stream
+    permission: authenticated
+schema:
+  V8K8sClusterList:
+    fields:
+      success: boolean
+      clusters: object[]
+      resources: object[]
+  V8K8sClusterInput:
+    fields:
+      name: string?
+      mode: string
+      hostId: string?
+      kubeconfig: string?
+      context: string?
+      relayHostId: string?
+  V8K8sClusterRename:
+    fields:
+      name: string
+  V8K8sReconnectInput:
+    fields:
+      kubeconfig: string?
+      context: string?
+  V8K8sClusterResult:
+    fields:
+      success: boolean
+      cluster: object?
+      message: string?
+  V8K8sOverview:
+    fields:
+      success: boolean
+      overview: object
+  V8K8sResourceList:
+    fields:
+      success: boolean
+      resource: object
+      items: object[]
+      continue: string?
+      resourceVersion: string?
+  V8K8sResourceDetail:
+    fields:
+      success: boolean
+      detail: object

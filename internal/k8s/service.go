@@ -1,0 +1,582 @@
+package k8s
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/google/uuid"
+)
+
+var (
+	ErrDenied   = errors.New("kubernetes access denied")
+	ErrInvalid  = errors.New("invalid kubernetes request")
+	ErrNotReady = errors.New("the cluster is not reachable")
+)
+
+// HostAccess authorizes a panel user for a host.
+type HostAccess interface {
+	AuthorizeHost(hosts.User, string) (hosts.Host, error)
+}
+
+// HostExec runs a shell script as root on a host (hostexec.Executor).
+type HostExec interface {
+	Run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
+}
+
+// AgentDialer opens a TCP stream from an Agent host to target. lan allows a
+// private address on the host's network.
+type AgentDialer func(ctx context.Context, hostID, target string, lan bool) (net.Conn, error)
+
+type Service struct {
+	Store     Store
+	Hosts     HostAccess
+	Exec      HostExec
+	DialAgent AgentDialer
+	// Seal and Open encrypt the server-panel token with the panel key.
+	Seal, Open func(string) (string, error)
+	// UserName resolves a panel user ID to its login name for the
+	// impersonated identity; the ID is used when it fails.
+	UserName func(ctx context.Context, id string) string
+	Audit    audit.Recorder
+	Now      func() time.Time
+
+	mu      sync.Mutex
+	clients map[string]*Client
+	hub     *Hub
+	reviews sync.Map // access review cache
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// Identity is the cluster identity of a panel user.
+func (s *Service) Identity(ctx context.Context, user hosts.User) *Identity {
+	name := user.ID
+	if s.UserName != nil {
+		if resolved := strings.TrimSpace(s.UserName(ctx, user.ID)); resolved != "" {
+			name = resolved
+		}
+	}
+	return IdentityFor(name, user.Role)
+}
+
+// Clusters returns the clusters the user may see.
+func (s *Service) Clusters(ctx context.Context, user hosts.User) ([]Cluster, error) {
+	all, err := s.Store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []Cluster{}
+	for _, cluster := range all {
+		if s.allowed(user, cluster) {
+			out = append(out, cluster)
+		}
+	}
+	return out, nil
+}
+
+// allowed: administrators see every cluster; others see the clusters that
+// run on hosts granted to them. Imported clusters are administrator-only
+// until projects are granted (step 5).
+func (s *Service) allowed(user hosts.User, cluster Cluster) bool {
+	if user.Role == RoleAdmin {
+		return true
+	}
+	if cluster.Mode != "agent" || cluster.HostID == "" || s.Hosts == nil {
+		return false
+	}
+	_, err := s.Hosts.AuthorizeHost(user, cluster.HostID)
+	return err == nil
+}
+
+// Cluster returns one cluster the user may see.
+func (s *Service) Cluster(ctx context.Context, user hosts.User, id string) (Cluster, error) {
+	cluster, _, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return Cluster{}, err
+	}
+	if !s.allowed(user, cluster) {
+		return Cluster{}, ErrDenied
+	}
+	return cluster, nil
+}
+
+// AddAgentInput registers the cluster running on an Agent (or Direct) host.
+type AddAgentInput struct {
+	Name   string
+	HostID string
+}
+
+// AddAgent bootstraps the cluster on a host: the admin kubeconfig stays on
+// the node and only the server-panel token comes back.
+func (s *Service) AddAgent(ctx context.Context, user hosts.User, input AddAgentInput) (Cluster, error) {
+	if user.Role != RoleAdmin {
+		return Cluster{}, ErrDenied
+	}
+	host, err := s.Hosts.AuthorizeHost(user, input.HostID)
+	if err != nil {
+		return Cluster{}, ErrDenied
+	}
+	if hostexec.IsWindows(host.OS) {
+		return Cluster{}, fmt.Errorf("%w: K8s 集群需要 Linux 主机 / a Linux host is required", ErrInvalid)
+	}
+	all, err := s.Store.List(ctx)
+	if err != nil {
+		return Cluster{}, err
+	}
+	for _, existing := range all {
+		if existing.Mode == "agent" && existing.HostID == host.ID {
+			return Cluster{}, fmt.Errorf("%w: 这台主机上的集群已经接入（%s） / already registered", ErrInvalid, existing.Name)
+		}
+	}
+	credentials, err := s.bootstrapOnHost(ctx, user, host.ID)
+	if err != nil {
+		return Cluster{}, err
+	}
+	now := s.now()
+	cluster := Cluster{ID: uuid.NewString(), Name: nonEmpty(input.Name, host.Name), Mode: "agent", HostID: host.ID, Server: credentials.Server, CA: string(credentials.CA), CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now}
+	return s.register(ctx, user, cluster, credentials.Token)
+}
+
+func (s *Service) bootstrapOnHost(ctx context.Context, user hosts.User, hostID string) (Credentials, error) {
+	if s.Exec == nil {
+		return Credentials{}, ErrUnavailable
+	}
+	script, err := AgentBootstrapScript()
+	if err != nil {
+		return Credentials{}, err
+	}
+	result, err := s.Exec.Run(ctx, user, hostID, script, 3*time.Minute)
+	if err != nil {
+		return Credentials{}, fmt.Errorf("无法在主机上执行初始化：%w", err)
+	}
+	credentials, err := ParseAgentBootstrap(result.Output)
+	if err != nil {
+		return Credentials{}, err
+	}
+	if _, err := agentTarget(credentials.Server); err != nil {
+		return Credentials{}, err
+	}
+	return credentials, nil
+}
+
+// agentTarget is the host:port the Agent may dial for this cluster: the
+// local API server only.
+func agentTarget(server string) (string, error) {
+	parsed, err := url.Parse(server)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return "", fmt.Errorf("%w: invalid API server address %q", ErrInvalid, server)
+	}
+	host, port := parsed.Hostname(), parsed.Port()
+	if port == "" {
+		port = "443"
+	}
+	if host == "localhost" {
+		host = "127.0.0.1"
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil || !(address.IsLoopback() || address.IsPrivate()) {
+		return "", fmt.Errorf("%w: the API server %s is not local to the node", ErrInvalid, server)
+	}
+	return net.JoinHostPort(host, port), nil
+}
+
+// AddDirectInput imports a cluster from a kubeconfig.
+type AddDirectInput struct {
+	Name        string
+	Kubeconfig  string
+	Context     string
+	RelayHostID string
+}
+
+// AddDirect uses the imported credentials once to create the server-panel
+// account and keeps only that account's token.
+func (s *Service) AddDirect(ctx context.Context, user hosts.User, input AddDirectInput) (Cluster, error) {
+	if user.Role != RoleAdmin {
+		return Cluster{}, ErrDenied
+	}
+	if input.RelayHostID != "" {
+		if _, err := s.Hosts.AuthorizeHost(user, input.RelayHostID); err != nil {
+			return Cluster{}, ErrDenied
+		}
+	}
+	now := s.now()
+	cluster := Cluster{ID: uuid.NewString(), Name: strings.TrimSpace(input.Name), Mode: "direct", RelayHostID: input.RelayHostID, CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now}
+	cluster, token, err := s.bootstrapImported(ctx, cluster, input.Kubeconfig, input.Context)
+	if err != nil {
+		return Cluster{}, err
+	}
+	return s.register(ctx, user, cluster, token)
+}
+
+// bootstrapImported connects with an imported administrator kubeconfig and
+// creates the server-panel account; it returns the cluster with its address
+// filled in and the account's token.
+func (s *Service) bootstrapImported(ctx context.Context, cluster Cluster, kubeconfig, contextName string) (Cluster, string, error) {
+	config, _, err := ParseKubeconfig(kubeconfig, contextName)
+	if err != nil {
+		return cluster, "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	cluster.Name = nonEmpty(cluster.Name, config.Context)
+	cluster.Server, cluster.CA = config.Server, string(config.CA)
+	dial, err := s.dialer(cluster)
+	if err != nil {
+		return cluster, "", err
+	}
+	admin, err := NewClient(Endpoint{Server: config.Server, CA: config.CA, Token: config.Token, CertPEM: config.CertPEM, KeyPEM: config.KeyPEM, Dial: dial})
+	if err != nil {
+		return cluster, "", fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	defer admin.Close()
+	bootCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := admin.Do(bootCtx, Request{Path: "/version"}, nil); err != nil {
+		return cluster, "", fmt.Errorf("无法连接集群：%w", err)
+	}
+	credentials, err := BootstrapDirect(bootCtx, admin, config.Server, config.CA)
+	if err != nil {
+		return cluster, "", err
+	}
+	cluster.CA = string(credentials.CA)
+	return cluster, credentials.Token, nil
+}
+
+// register verifies the server-panel credentials and stores the cluster.
+func (s *Service) register(ctx context.Context, user hosts.User, cluster Cluster, token string) (Cluster, error) {
+	client, err := s.newClient(cluster, token)
+	if err != nil {
+		return Cluster{}, err
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	var version struct {
+		GitVersion string `json:"gitVersion"`
+	}
+	if err := client.Do(checkCtx, Request{Path: "/version"}, &version); err != nil {
+		client.Close()
+		return Cluster{}, fmt.Errorf("面板账号无法访问集群：%w", err)
+	}
+	// The account must really be able to impersonate: a broken binding
+	// would otherwise only show up as "forbidden" on every page.
+	if allowed, err := s.review(checkCtx, client, IdentityFor("bootstrap-check", RoleReadOnly), "list", "", "namespaces", ""); err != nil || !allowed {
+		client.Close()
+		return Cluster{}, fmt.Errorf("面板账号的身份代理没有生效：%v", err)
+	}
+	cluster.Version, cluster.Platform = version.GitVersion, platformOf(version.GitVersion)
+	cluster.Status, cluster.CheckedAt = StatusOnline, s.now()
+	sealed, err := s.seal(token)
+	if err != nil {
+		client.Close()
+		return Cluster{}, err
+	}
+	if err := s.Store.Save(ctx, cluster, sealed); err != nil {
+		client.Close()
+		return Cluster{}, err
+	}
+	s.mu.Lock()
+	if s.clients == nil {
+		s.clients = map[string]*Client{}
+	}
+	if old := s.clients[cluster.ID]; old != nil {
+		old.Close()
+	}
+	s.clients[cluster.ID] = client
+	s.mu.Unlock()
+	s.audit(ctx, user, "k8s.cluster.register", cluster, "success", cluster.Mode+" "+cluster.Server)
+	return cluster, nil
+}
+
+// Reconnect re-runs the bootstrap (a new token, repaired roles). Imported
+// clusters need an administrator kubeconfig again.
+func (s *Service) Reconnect(ctx context.Context, user hosts.User, id, kubeconfig, contextName string) (Cluster, error) {
+	if user.Role != RoleAdmin {
+		return Cluster{}, ErrDenied
+	}
+	cluster, _, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return Cluster{}, err
+	}
+	if cluster.Mode == "agent" {
+		credentials, err := s.bootstrapOnHost(ctx, user, cluster.HostID)
+		if err != nil {
+			return Cluster{}, err
+		}
+		cluster.Server, cluster.CA, cluster.UpdatedAt = credentials.Server, string(credentials.CA), s.now()
+		return s.register(ctx, user, cluster, credentials.Token)
+	}
+	if strings.TrimSpace(kubeconfig) == "" {
+		return Cluster{}, fmt.Errorf("%w: 重新接入导入的集群需要再次提供管理员 kubeconfig / an administrator kubeconfig is required", ErrInvalid)
+	}
+	cluster.UpdatedAt = s.now()
+	cluster, token, err := s.bootstrapImported(ctx, cluster, kubeconfig, contextName)
+	if err != nil {
+		return Cluster{}, err
+	}
+	return s.register(ctx, user, cluster, token)
+}
+
+// Rename changes the display name.
+func (s *Service) Rename(ctx context.Context, user hosts.User, id, name string) (Cluster, error) {
+	if user.Role != RoleAdmin {
+		return Cluster{}, ErrDenied
+	}
+	cluster, _, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return Cluster{}, err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 64 {
+		return Cluster{}, ErrInvalid
+	}
+	cluster.Name, cluster.UpdatedAt = name, s.now()
+	if err := s.Store.Save(ctx, cluster, ""); err != nil {
+		return Cluster{}, err
+	}
+	s.audit(ctx, user, "k8s.cluster.rename", cluster, "success", name)
+	return cluster, nil
+}
+
+// Remove forgets a cluster. With cleanup, the panel first deletes what it
+// created in the cluster (its namespace, roles and bindings).
+func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanup bool) error {
+	if user.Role != RoleAdmin {
+		return ErrDenied
+	}
+	cluster, _, err := s.Store.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	message := "forgotten"
+	if cleanup {
+		client, err := s.client(ctx, cluster)
+		if err != nil {
+			return err
+		}
+		as := s.Identity(ctx, user)
+		var failed []string
+		for _, object := range BootstrapObjects() {
+			kind, _ := object["kind"].(string)
+			if kind == "ServiceAccount" || kind == "Secret" || kind == "RoleBinding" {
+				continue // removed with the namespace
+			}
+			apiVersion, _ := object["apiVersion"].(string)
+			resource, _ := ResourceForKind(apiVersion, kind)
+			metadata, _ := object["metadata"].(map[string]any)
+			name, _ := metadata["name"].(string)
+			if kind == "Namespace" || name == impersonator {
+				continue // last: they are what lets the panel act
+			}
+			if err := client.Do(ctx, Request{Method: "DELETE", Path: resource.Path("", name), As: as}, nil); err != nil && !IsStatus(err, 404) {
+				failed = append(failed, name)
+			}
+		}
+		namespaces, _ := LookupResource("namespaces")
+		if err := client.Do(ctx, Request{Method: "DELETE", Path: namespaces.Path("", SystemNamespace), As: as}, nil); err != nil && !IsStatus(err, 404) {
+			failed = append(failed, SystemNamespace)
+		}
+		roles, _ := LookupResource("clusterrolebindings")
+		_ = client.Do(ctx, Request{Method: "DELETE", Path: roles.Path("", impersonator), As: as}, nil)
+		roles, _ = LookupResource("clusterroles")
+		_ = client.Do(ctx, Request{Method: "DELETE", Path: roles.Path("", impersonator), As: as}, nil)
+		if len(failed) > 0 {
+			return fmt.Errorf("清理集群里的面板对象失败：%s", strings.Join(failed, ", "))
+		}
+		message = "cleaned up and forgotten"
+	}
+	if err := s.Store.Delete(ctx, id); err != nil {
+		return err
+	}
+	s.drop(id)
+	s.audit(ctx, user, "k8s.cluster.remove", cluster, "success", message)
+	return nil
+}
+
+func (s *Service) drop(id string) {
+	s.mu.Lock()
+	if client := s.clients[id]; client != nil {
+		client.Close()
+		delete(s.clients, id)
+	}
+	s.mu.Unlock()
+	if s.hub != nil {
+		s.hub.dropCluster(id)
+	}
+}
+
+// client returns the cached server-panel client for a cluster.
+func (s *Service) client(ctx context.Context, cluster Cluster) (*Client, error) {
+	s.mu.Lock()
+	client := s.clients[cluster.ID]
+	s.mu.Unlock()
+	if client != nil {
+		return client, nil
+	}
+	_, sealed, err := s.Store.Get(ctx, cluster.ID)
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.open(sealed)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the stored credential cannot be decrypted", ErrNotReady)
+	}
+	client, err = s.newClient(cluster, token)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.clients == nil {
+		s.clients = map[string]*Client{}
+	}
+	if existing := s.clients[cluster.ID]; existing != nil {
+		client.Close()
+		client = existing
+	} else {
+		s.clients[cluster.ID] = client
+	}
+	s.mu.Unlock()
+	return client, nil
+}
+
+func (s *Service) newClient(cluster Cluster, token string) (*Client, error) {
+	dial, err := s.dialer(cluster)
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(Endpoint{Server: cluster.Server, CA: []byte(cluster.CA), Token: token, Dial: dial})
+}
+
+// dialer pins the connection to the registered API server: through the
+// Agent it can reach that one address and port and nothing else.
+func (s *Service) dialer(cluster Cluster) (func(context.Context, string, string) (net.Conn, error), error) {
+	hostID, lan := "", false
+	switch {
+	case cluster.Mode == "agent":
+		hostID = cluster.HostID
+	case cluster.RelayHostID != "":
+		hostID, lan = cluster.RelayHostID, true
+	default:
+		return nil, nil
+	}
+	if s.DialAgent == nil {
+		return nil, ErrUnavailable
+	}
+	parsed, err := url.Parse(cluster.Server)
+	if err != nil || parsed.Host == "" {
+		return nil, ErrInvalid
+	}
+	port := parsed.Port()
+	if port == "" {
+		port = "443"
+	}
+	target := net.JoinHostPort(parsed.Hostname(), port)
+	if cluster.Mode == "agent" {
+		if target, err = agentTarget(cluster.Server); err != nil {
+			return nil, err
+		}
+		lan = !strings.HasPrefix(target, "127.") && !strings.HasPrefix(target, "[::1]")
+	}
+	return func(ctx context.Context, _ string, address string) (net.Conn, error) {
+		if address != target && address != net.JoinHostPort(parsed.Hostname(), port) {
+			return nil, ErrPathDenied
+		}
+		return s.DialAgent(ctx, hostID, target, lan)
+	}, nil
+}
+
+func (s *Service) seal(token string) (string, error) {
+	if s.Seal == nil {
+		return "", errors.New("credential encryption is not configured")
+	}
+	return s.Seal(token)
+}
+
+func (s *Service) open(sealed string) (string, error) {
+	if s.Open == nil {
+		return "", errors.New("credential encryption is not configured")
+	}
+	return s.Open(sealed)
+}
+
+func (s *Service) audit(ctx context.Context, user hosts.User, action string, cluster Cluster, outcome, message string) {
+	if s.Audit == nil {
+		return
+	}
+	audit.RecordBestEffort(ctx, s.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: action, HostID: cluster.HostID, Target: "k8s:" + cluster.Name, Outcome: outcome, Message: message})
+}
+
+// review asks the cluster whether an identity may do something
+// (SelfSubjectAccessReview, sent as that identity).
+func (s *Service) review(ctx context.Context, client *Client, as *Identity, verb, group, resource, namespace string) (bool, error) {
+	body := fmt.Sprintf(`{"apiVersion":"authorization.k8s.io/v1","kind":"SelfSubjectAccessReview","spec":{"resourceAttributes":{"verb":%q,"group":%q,"resource":%q,"namespace":%q}}}`, verb, group, resource, namespace)
+	var out struct {
+		Status struct {
+			Allowed bool `json:"allowed"`
+		} `json:"status"`
+	}
+	if err := client.Do(ctx, Request{Method: "POST", Path: "/apis/authorization.k8s.io/v1/selfsubjectaccessreviews", Body: []byte(body), As: as}, &out); err != nil {
+		return false, err
+	}
+	return out.Status.Allowed, nil
+}
+
+// Can reports (cached for a minute) whether a panel user may do verb on a
+// resource in a namespace, as the cluster's RBAC decides.
+func (s *Service) Can(ctx context.Context, user hosts.User, cluster Cluster, verb string, resource Resource, namespace string) (bool, error) {
+	key := strings.Join([]string{cluster.ID, user.ID, user.Role, verb, resource.Group, resource.Name, namespace}, "\x00")
+	type cached struct {
+		allowed bool
+		at      time.Time
+	}
+	if value, ok := s.reviews.Load(key); ok {
+		entry := value.(cached)
+		if time.Since(entry.at) < time.Minute {
+			return entry.allowed, nil
+		}
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return false, err
+	}
+	allowed, err := s.review(ctx, client, s.Identity(ctx, user), verb, resource.Group, resource.Name, namespace)
+	if err != nil {
+		return false, err
+	}
+	s.reviews.Store(key, cached{allowed, time.Now()})
+	return allowed, nil
+}
+
+func platformOf(version string) string {
+	switch {
+	case strings.Contains(version, "k3s"):
+		return "K3s"
+	case strings.Contains(version, "rke2"):
+		return "RKE2"
+	case strings.Contains(version, "-eks-"):
+		return "EKS"
+	case strings.Contains(version, "-gke."):
+		return "GKE"
+	default:
+		return "Kubernetes"
+	}
+}
+
+func nonEmpty(value, fallback string) string {
+	if value = strings.TrimSpace(value); value != "" {
+		return value
+	}
+	return fallback
+}

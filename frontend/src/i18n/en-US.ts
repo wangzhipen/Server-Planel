@@ -46,6 +46,7 @@ export const enUS: TranslationTree = {
       description: "Declarative deployment and rollback",
     },
     apps: { label: "Apps & software", description: "Deploy Docker apps or install software on a server" },
+    k8s: { label: "Kubernetes", description: "Clusters, workloads, storage and monitoring" },
     vmlab: { label: "VM Lab", description: "Official cloud images and single-host VMs" },
     monitor: {
       label: "Monitoring",

@@ -83,6 +83,11 @@ const ApplicationCenterPage = lazyPage(() =>
     default: module.ApplicationCenterPage,
   })),
 );
+const K8sPage = lazyPage(() =>
+  import("@/pages/k8s/k8s-page").then((module) => ({
+    default: module.K8sPage,
+  })),
+);
 const HostWorkspacePage = lazyPage(() =>
   import("@/pages/core-pages").then((module) => ({
     default: module.HostWorkspacePage,
@@ -251,6 +256,7 @@ function pageFor(
     return (
       <ApplicationCenterPage pathname={pathname} onNavigate={onNavigate} />
     );
+  if (route === "k8s") return <K8sPage pathname={pathname} onNavigate={onNavigate} />;
   if (route === "vmlab") return <VMLabPage onNavigate={onNavigate} />;
   if (route === "monitor") {
     const hostId = hostIdFromPath(pathname);
