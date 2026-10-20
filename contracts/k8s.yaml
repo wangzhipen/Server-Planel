@@ -308,6 +308,53 @@ routes:
     request: V8K8sConvertInput
     response: V8K8sConvertResult
     permission: authenticated
+  - name: k8s.backups.list
+    method: GET
+    path: /api/v8/k8s/backups
+    response: V8K8sBackups
+    permission: admin
+  - name: k8s.backups.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/backups
+    request: V8K8sBackupInput
+    response: V8K8sBackupStarted
+    permission: admin
+  - name: k8s.backups.delete
+    method: POST
+    path: /api/v8/k8s/backups/delete
+    request: V8K8sIDInput
+    response: V8Result
+    permission: admin
+  - name: k8s.backups.restore
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/restore
+    request: V8K8sRestoreInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.backups.schedule
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/backup-schedules
+    request: V8K8sScheduleInput
+    response: V8K8sScheduleResult
+    permission: admin
+  - name: k8s.backups.schedule.delete
+    method: POST
+    path: /api/v8/k8s/backup-schedules/delete
+    request: V8K8sIDInput
+    response: V8Result
+    permission: admin
+  - name: k8s.backups.target
+    method: POST
+    path: /api/v8/k8s/backup-targets
+    request: V8K8sTargetInput
+    response: V8K8sTargetResult
+    permission: admin
+  - name: k8s.backups.target.delete
+    method: POST
+    path: /api/v8/k8s/backup-targets/delete
+    request: V8K8sIDInput
+    response: V8Result
+    permission: admin
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -479,6 +526,63 @@ schema:
     fields:
       success: boolean
       result: object?
+      message: string?
+  V8K8sBackups:
+    fields:
+      success: boolean
+      backups: object[]
+      schedules: object[]
+      targets: object[]
+      local: boolean
+  V8K8sBackupInput:
+    fields:
+      namespace: string
+      target: string?
+      quiesce: boolean?
+  V8K8sBackupStarted:
+    fields:
+      success: boolean
+      backup: object?
+      task: object?
+      message: string?
+  V8K8sIDInput:
+    fields:
+      id: string
+  V8K8sRestoreInput:
+    fields:
+      backupId: string
+      namespace: string?
+      storageMap: object?
+  V8K8sScheduleInput:
+    fields:
+      id: string?
+      namespace: string
+      target: string?
+      everyHours: integer
+      at: string?
+      keep: integer
+      quiesce: boolean?
+      enabled: boolean?
+  V8K8sScheduleResult:
+    fields:
+      success: boolean
+      schedule: object?
+      message: string?
+  V8K8sTargetInput:
+    fields:
+      id: string?
+      name: string
+      endpoint: string
+      region: string?
+      bucket: string
+      prefix: string?
+      accessKey: string
+      secretKey: string?
+      pathStyle: boolean?
+  V8K8sTargetResult:
+    fields:
+      success: boolean
+      target: object?
       message: string?
   V8K8sRegistryList:
     fields:

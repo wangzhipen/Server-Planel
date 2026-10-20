@@ -618,6 +618,10 @@ func NewServer(services Services) *Server {
 		allowedRoots := []string{backupRoot, filepath.Join("data")}
 		services.BackupCenter = backupcenter.NewService(backupRepository, backupRoot, allowedRoots, services.TaskCenter)
 	}
+	// Local K8s backups live next to the backup center's artifacts.
+	if services.K8s != nil && services.BackupCenter != nil && services.K8s.BackupRoot == "" && services.BackupCenter.StorageRoot != "" {
+		services.K8s.BackupRoot = filepath.Join(services.BackupCenter.StorageRoot, "k8s")
+	}
 	// Backup resources are host-scoped even when the browser route only
 	// requires authentication. Keep the authorization check in the service so
 	// downloads, retries and background restore workers cannot bypass it.
@@ -1212,6 +1216,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sNetworkRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sHelmRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sConvertRoutes(gateway.API())
+	v8api.RegisterK8sBackupRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1415,6 +1420,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if (path == "/api/v8/k8s/convert/apps" && method == http.MethodGet) || (path == "/api/v8/k8s/convert" && method == http.MethodPost) {
 		return "authenticated", true
 	}
+	// Backups hold Secrets: administrators only.
+	if (path == "/api/v8/k8s/backups" && method == http.MethodGet) || (method == http.MethodPost && (path == "/api/v8/k8s/backups/delete" || path == "/api/v8/k8s/backup-schedules/delete" || path == "/api/v8/k8s/backup-targets" || path == "/api/v8/k8s/backup-targets/delete")) {
+		return "admin", true
+	}
 	if path == "/api/v8/k8s/clusters" {
 		switch method {
 		case http.MethodGet:
@@ -1458,6 +1467,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "registries" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
 				return "authenticated", true
+			case len(parts) == 2 && (parts[1] == "backups" || parts[1] == "restore" || parts[1] == "backup-schedules") && method == http.MethodPost:
+				return "admin", true
 			// Add-ons write cluster-wide objects; routes change the panel's Nginx.
 			case len(parts) == 2 && (parts[1] == "addons" || parts[1] == "routes") && method == http.MethodPost:
 				return "admin", true

@@ -59,7 +59,10 @@ type Service struct {
 	// HTTP fetches Helm charts (nil: a direct client that refuses local
 	// and metadata addresses).
 	HTTP *http.Client
-	Now         func() time.Time
+	// BackupRoot is the folder for local K8s backups (under the backup
+	// center's storage).
+	BackupRoot string
+	Now        func() time.Time
 
 	mu      sync.Mutex
 	clients map[string]*Client

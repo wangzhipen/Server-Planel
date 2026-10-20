@@ -4,20 +4,27 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/gorilla/websocket"
 )
 
 // memoryStore is a generic object store behind the fake API server: reads,
 // lists with label selectors, server-side apply (dry run too) and deletes.
 type memoryStore struct {
-	mu      sync.Mutex
-	objects map[string]map[string]any // path -> object
-	deletes []string
+	mu       sync.Mutex
+	objects  map[string]map[string]any // path -> object
+	deletes  []string
+	received map[string][]byte
 }
 
-func newMemoryStore() *memoryStore { return &memoryStore{objects: map[string]map[string]any{}} }
+func newMemoryStore() *memoryStore {
+	return &memoryStore{objects: map[string]map[string]any{}, received: map[string][]byte{}}
+}
 
 func (m *memoryStore) get(path string) map[string]any {
 	m.mu.Lock()
@@ -38,7 +45,44 @@ func matches(object map[string]any, selector string) bool {
 	return true
 }
 
+var headBytes = regexp.MustCompile(`head -c ([0-9]+)`)
+
+// exec answers a non-terminal exec: stdout "DATA:<pod>", or with stdin the
+// "head -c N" bytes are read and kept in received[pod].
+func (m *memoryStore) exec(w http.ResponseWriter, r *http.Request) {
+	pod := strings.Split(r.URL.Path, "/")[6]
+	upgrader := websocket.Upgrader{Subprotocols: []string{"v4.channel.k8s.io"}}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	command := strings.Join(r.URL.Query()["command"], " ")
+	if r.URL.Query().Get("stdin") == "true" {
+		want, _ := strconv.Atoi(headBytes.FindStringSubmatch(command)[1])
+		var got []byte
+		for len(got) < want {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			got = append(got, data[1:]...)
+		}
+		m.mu.Lock()
+		m.received[pod] = got
+		m.mu.Unlock()
+	} else {
+		_ = conn.WriteMessage(websocket.BinaryMessage, append([]byte{1}, []byte("DATA:"+pod)...))
+	}
+	_ = conn.WriteMessage(websocket.BinaryMessage, append([]byte{3}, []byte(`{"status":"Success"}`)...))
+	_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+}
+
 func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
+	if strings.HasSuffix(r.URL.Path, "/exec") {
+		m.exec(w, r)
+		return
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	path := r.URL.Path
@@ -81,6 +125,9 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPatch:
 		var object map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&object)
+		if str(object, "kind") == "Pod" {
+			object["status"] = map[string]any{"phase": "Running"}
+		}
 		if str(object, "kind") == "Job" {
 			object["status"] = map[string]any{"succeeded": 1}
 		}
