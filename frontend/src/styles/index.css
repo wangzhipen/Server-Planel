@@ -504,3 +504,30 @@ kbd {
   .ai-streaming .ai-markdown > div > p:last-child::after, .ai-shimmer { animation: none; }
   .ai-shimmer { color: hsl(var(--muted-foreground)); }
 }
+
+/* ------------------------------------------------------------------ phones */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes sheet-fade { from { opacity: 0; } to { opacity: 1; } }
+@layer utilities {
+  .mobile-sheet { animation: sheet-up 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+}
+.sheet-backdrop { animation: sheet-fade 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .mobile-sheet, .sheet-backdrop { animation: none; }
+}
+@media (max-width: 767px) {
+  /* iOS zooms into inputs whose text is under 16px. */
+  .mobile-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .mobile-shell select,
+  .mobile-shell textarea { font-size: 16px; }
+  /* Touch targets: buttons and tabs at least 40px tall. */
+  .mobile-shell button:not(.mobile-tabbar button) { min-height: 2.25rem; }
+  /* Wide tables scroll inside their card instead of stretching the page. */
+  .mobile-page table { font-size: 13px; }
+  .mobile-page th, .mobile-page td { white-space: nowrap; }
+  .mobile-page .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+  /* Page headers stack their actions under the title. */
+  .mobile-page h1, .mobile-page .text-2xl { font-size: 1.25rem; line-height: 1.75rem; }
+}

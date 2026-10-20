@@ -546,6 +546,13 @@ interface TabState {
 
 let tabSeed = 0;
 
+// Keys a phone keyboard lacks, as the bytes a terminal sends for them.
+const touchKeys: Array<[string, string]> = [
+  ["Esc", "\x1b"], ["Tab", "\t"], ["↑", "\x1b[A"], ["↓", "\x1b[B"], ["←", "\x1b[D"], ["→", "\x1b[C"],
+  ["^C", "\x03"], ["^D", "\x04"], ["^Z", "\x1a"], ["^L", "\x0c"], ["^R", "\x12"],
+  ["|", "|"], ["/", "/"], ["-", "-"], ["~", "~"], ["Home", "\x1b[H"], ["End", "\x1b[F"], ["PgUp", "\x1b[5~"], ["PgDn", "\x1b[6~"],
+];
+
 export function TerminalPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
@@ -828,6 +835,11 @@ export function TerminalPage({
               </div>
             </aside>
           )}
+        </div>
+        {/* Phones have no Esc, Tab, Ctrl or arrow keys: tap them here. The
+            buttons never take focus, so the soft keyboard stays open. */}
+        <div className="no-scrollbar flex gap-1 overflow-x-auto border-t bg-muted/40 px-2 py-1.5 md:hidden" aria-label={tx("快捷按键", "Special keys")}>
+          {touchKeys.map(([label, sequence]) => <button key={label} type="button" disabled={!connected} onPointerDown={(event) => event.preventDefault()} onClick={() => current?.send(sequence)} className="h-9 min-w-[2.75rem] shrink-0 rounded-lg border bg-card px-2 font-mono text-xs active:bg-primary active:text-primary-foreground disabled:opacity-40">{label}</button>)}
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-3 py-1 text-[11px] text-muted-foreground">
           <Badge data-testid="terminal-connection-status" variant={connected ? "success" : "secondary"}>{activeState?.label || tx("未连接", "Not connected")}</Badge>

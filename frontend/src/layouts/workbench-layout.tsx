@@ -15,6 +15,7 @@ import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { readHostStatus } from "@/lib/host-availability";
 import { statusLabel } from "@/i18n/status";
 import { onAskAI } from "@/lib/ask-ai";
+import { MobileShell } from "@/layouts/mobile-shell";
 
 // The task and transfer lists open on demand in the bottom panel.
 const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
@@ -325,6 +326,25 @@ export function WorkbenchLayout({
   // The host resource tree only matters inside host workspaces; global pages
   // (overview, apps, users, ...) get the full width.
   const showTree = hostScoped;
+
+  // Phones get their own shell: a top bar, the host's modules as chips and a
+  // bottom tab bar, with every page full width.
+  if (viewportWidth < 768) {
+    return <MobileShell
+      header={<Header title={hostScoped ? activeTab?.title || title : activeLabel} description="" onNavigate={onNavigate} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
+      tabs={tabs}
+      activePath={activePath}
+      activeRoute={activeRoute}
+      hosts={hosts}
+      hostStatuses={hostStatuses}
+      activeHostId={activeHostId}
+      activeHostStatus={activeHostStatus}
+      hostScoped={hostScoped}
+      modules={workspaceModules}
+      onNavigate={onNavigate}
+      floating={<AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />}
+    />;
+  }
 
   return (
     <div data-testid="workbench-shell" className="workbench-frame flex h-dvh min-h-[520px] w-full overflow-hidden bg-background text-foreground">
