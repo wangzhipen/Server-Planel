@@ -50,6 +50,8 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
     if (from && mode === "copy") return copyForm(from, `${meta(from).name}-copy`) || emptyForm(namespace || "default");
     return emptyForm(namespace || "default");
   });
+  // Registry credentials of the target namespace, offered for the pull secret.
+  const pullSecrets = useV8Query(`k8s-registries:${cluster.id}:${form.namespace}`, async (signal) => ((await v8Api.listK8sRegistries(cluster.id, { signal, query: { namespace: form.namespace } })).registries || []) as Array<{ name: string; servers: string[] }>, [cluster.id, form.namespace], { enabled: Boolean(form.namespace), staleWhileRevalidate: true });
   const [sidecar, setSidecar] = useState<ContainerForm>(() => emptyContainer("sidecar"));
   const [view, setView] = useState<"form" | "yaml">("form");
   const [yaml, setYaml] = useState("");
@@ -215,7 +217,10 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                               </select>
                             </Label>
                           )}
-                          <Label text={localize("镜像拉取凭据（可选）", "Image pull secret (optional)")} hint={localize("私有仓库时填写已存在的密钥名", "an existing secret for a private registry")}><input className={field} value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} /></Label>
+                          <Label text={localize("镜像拉取凭据（可选）", "Image pull secret (optional)")} hint={localize("私有仓库时选择或填写凭据名（在“配置 → 镜像仓库凭据”里管理）", "pick or type credentials for a private registry (managed under Config → Registry credentials)")}>
+                            <input className={field} list="k8s-pull-secrets" value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} />
+                            <datalist id="k8s-pull-secrets">{(pullSecrets.data || []).map((item) => <option key={item.name} value={item.name}>{item.servers.join(", ")}</option>)}</datalist>
+                          </Label>
                         </div>
                       </Section>
                     </>

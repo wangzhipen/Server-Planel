@@ -49,10 +49,21 @@ var Resources = []Resource{
 	{"customresourcedefinitions", "CustomResourceDefinition", "apiextensions.k8s.io", "v1", false, "cluster", "自定义资源", "Custom resources"},
 }
 
+// extraResources are kinds the panel writes or reads for add-ons (webhooks
+// of an ingress controller, cert-manager objects) without listing them as
+// browsable kinds: they exist only once the add-on is installed.
+var extraResources = []Resource{
+	{"validatingwebhookconfigurations", "ValidatingWebhookConfiguration", "admissionregistration.k8s.io", "v1", false, "cluster", "校验钩子", "Validating webhooks"},
+	{"mutatingwebhookconfigurations", "MutatingWebhookConfiguration", "admissionregistration.k8s.io", "v1", false, "cluster", "修改钩子", "Mutating webhooks"},
+	{"clusterissuers", "ClusterIssuer", "cert-manager.io", "v1", false, "network", "证书签发方", "Cluster issuers"},
+	{"issuers", "Issuer", "cert-manager.io", "v1", true, "network", "证书签发方", "Issuers"},
+	{"certificates", "Certificate", "cert-manager.io", "v1", true, "network", "证书", "Certificates"},
+}
+
 // LookupResource finds a kind by its plural name.
 func LookupResource(name string) (Resource, bool) {
 	name = strings.ToLower(strings.TrimSpace(name))
-	for _, resource := range Resources {
+	for _, resource := range append(Resources[:len(Resources):len(Resources)], extraResources...) {
 		if resource.Name == name {
 			return resource, true
 		}
@@ -63,7 +74,7 @@ func LookupResource(name string) (Resource, bool) {
 // ResourceForKind finds a kind by Kind (and apiVersion when given).
 func ResourceForKind(apiVersion, kind string) (Resource, bool) {
 	group, version := splitAPIVersion(apiVersion)
-	for _, resource := range Resources {
+	for _, resource := range append(Resources[:len(Resources):len(Resources)], extraResources...) {
 		if resource.Kind == kind && (apiVersion == "" || resource.Group == group && resource.Version == version) {
 			return resource, true
 		}

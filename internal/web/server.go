@@ -442,6 +442,35 @@ func NewServer(services Services) *Server {
 			channels.Notify(notification.Message{Kind: kind, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
 		}
 	}
+	// Sites the K8s module publishes through the panel's Nginx get their
+	// certificates from the website module (callers are administrators).
+	if services.K8s != nil && services.SiteSSL != nil && services.K8s.RequestCert == nil {
+		siteSSL := services.SiteSSL
+		services.K8s.RequestCert = func(ctx context.Context, _ hosts.User, hostID, domain string, forceHTTPS bool) error {
+			_, err := siteSSL.Request(ctx, hostID, domain, sitessl.Options{ForceHTTPS: forceHTTPS, AutoRenew: true})
+			return err
+		}
+		services.K8s.RemoveCert = func(ctx context.Context, _ hosts.User, hostID, domain string) error {
+			certs, err := siteSSL.List(ctx, hostID)
+			if err != nil {
+				return err
+			}
+			for _, cert := range certs {
+				if cert.Domain == domain {
+					return siteSSL.Remove(ctx, cert.ID)
+				}
+			}
+			return nil
+		}
+		services.K8s.CertStates = func(ctx context.Context, hostID string) map[string]string {
+			out := map[string]string{}
+			certs, _ := siteSSL.List(ctx, hostID)
+			for _, cert := range certs {
+				out[cert.Domain] = cert.State
+			}
+			return out
+		}
+	}
 	if services.SiteSSL != nil && services.NotifyChannels != nil && services.SiteSSL.Notify == nil {
 		channels := services.NotifyChannels
 		services.SiteSSL.Notify = func(level, title, text string) {
@@ -1180,6 +1209,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sStreamRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sMonitoringRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sOpsRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sNetworkRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1411,6 +1441,15 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 3 && parts[1] == "config" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
 				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "projects" && (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "delete") && method == http.MethodPost:
+				return "admin", true
+			case len(parts) == 2 && (parts[1] == "network" || parts[1] == "registries") && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "registries" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
+				return "authenticated", true
+			// Add-ons write cluster-wide objects; routes change the panel's Nginx.
+			case len(parts) == 2 && (parts[1] == "addons" || parts[1] == "routes") && method == http.MethodPost:
+				return "admin", true
+			case len(parts) == 3 && parts[1] == "routes" && parts[2] == "remove" && method == http.MethodPost:
 				return "admin", true
 			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodGet:
 				return "authenticated", true

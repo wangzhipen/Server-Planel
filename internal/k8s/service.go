@@ -50,7 +50,12 @@ type Service struct {
 	Audit    audit.Recorder
 	// Notify delivers K8s alerts to the panel's notification channels.
 	Notify Notifier
-	Now      func() time.Time
+	// RequestCert, RemoveCert and CertStates reach the website module's
+	// certificates for sites published through the panel's Nginx.
+	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error
+	RemoveCert  func(ctx context.Context, user hosts.User, hostID, domain string) error
+	CertStates  func(ctx context.Context, hostID string) map[string]string
+	Now         func() time.Time
 
 	mu      sync.Mutex
 	clients map[string]*Client

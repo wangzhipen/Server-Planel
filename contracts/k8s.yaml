@@ -211,6 +211,46 @@ routes:
     request: V8K8sProjectDelete
     response: V8Result
     permission: admin
+  - name: k8s.network
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/network
+    response: V8K8sNetwork
+    permission: authenticated
+  - name: k8s.addons
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/addons
+    request: V8K8sAddonInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.routes.publish
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/routes
+    request: V8K8sRouteInput
+    response: V8K8sRouteResult
+    permission: admin
+  - name: k8s.routes.remove
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/routes/remove
+    request: V8K8sRouteRemove
+    response: V8Result
+    permission: admin
+  - name: k8s.registries.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/registries
+    response: V8K8sRegistryList
+    permission: authenticated
+  - name: k8s.registries.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/registries/plan
+    request: V8K8sRegistryInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.registries.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/registries/apply
+    request: V8K8sRegistryInput
+    response: V8K8sApplyResult
+    permission: authenticated
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -289,6 +329,45 @@ schema:
     fields:
       name: string
       confirmName: string
+  V8K8sNetwork:
+    fields:
+      success: boolean
+      network: object?
+      message: string?
+  V8K8sAddonInput:
+    fields:
+      addon: string
+      remove: boolean?
+      email: string?
+  V8K8sRouteInput:
+    fields:
+      domain: string
+      namespace: string
+      ingress: string
+      https: boolean?
+      forceHttps: boolean?
+  V8K8sRouteResult:
+    fields:
+      success: boolean
+      route: object?
+      message: string?
+  V8K8sRouteRemove:
+    fields:
+      domain: string
+  V8K8sRegistryList:
+    fields:
+      success: boolean
+      registries: object[]
+  V8K8sRegistryInput:
+    fields:
+      name: string
+      namespaces: string[]
+      server: string
+      username: string
+      password: string
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
   V8K8sMonitoring:
     fields:
       success: boolean

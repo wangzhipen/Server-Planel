@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
 import { K8sLogs } from "./k8s-logs";
+import { NetworkOverview, RegistryList } from "./k8s-network";
 import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
 import { TaskList } from "./k8s-storage-ops";
@@ -42,8 +43,12 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   const kinds = resources.filter((item) => item.category === category);
   const active = kinds.find((item) => item.name === resource) || kinds[0];
   // The storage tab opens on its overview (usage and what mounts what).
-  const showMap = category === "storage" && (!resource || resource === "map");
-  const showTasks = category === "storage" && resource === "tasks";
+  // Some categories open on an overview chip and end with an extra view.
+  const lead = category === "storage" ? { id: "map", zh: "总览与用量", en: "Overview & usage" } : category === "network" ? { id: "overview", zh: "总览与发布", en: "Overview & publishing" } : null;
+  const trail = category === "storage" ? { id: "tasks", zh: "任务", en: "Tasks" } : category === "config" ? { id: "registries", zh: "镜像仓库凭据", en: "Registry credentials" } : null;
+  const view = lead && (!resource || resource === lead.id) ? lead.id : trail && resource === trail.id ? trail.id : "";
+  const showMap = view === "map";
+  const showTasks = view === "tasks";
   const [namespace, setNamespace] = useState(() => readNamespace(cluster.id));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<K8sObject | null>(null);
@@ -51,7 +56,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
     try { window.localStorage.setItem(storageKey(cluster.id), namespace); } catch { /* per-viewer convenience only */ }
   }, [cluster.id, namespace]);
   const pendingQuery = useRef("");
-  useEffect(() => { setQuery(pendingQuery.current); pendingQuery.current = ""; setSelected(null); }, [active?.name, showMap, showTasks]);
+  useEffect(() => { setQuery(pendingQuery.current); pendingQuery.current = ""; setSelected(null); }, [active?.name, view]);
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
   const nodes = useK8sLive(cluster.id, "nodes", "");
   const session = useSession();
@@ -61,26 +66,28 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   return (
     <div className="space-y-3">
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-        {category === "storage" && (
-          <button type="button" onClick={() => onResource("map")}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", showMap ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            {localize("总览与用量", "Overview & usage")}
+        {lead && (
+          <button type="button" onClick={() => onResource(lead.id)}
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", view === lead.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {localize(lead.zh, lead.en)}
           </button>
         )}
         {kinds.map((kind) => (
           <button key={kind.name} type="button" onClick={() => onResource(kind.name)}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !showMap && !showTasks && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !view && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(kind.zh, kind.en)}
           </button>
         ))}
-        {category === "storage" && (
-          <button type="button" onClick={() => onResource("tasks")}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", showTasks ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
-            {localize("任务", "Tasks")}
+        {trail && (
+          <button type="button" onClick={() => onResource(trail.id)}
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", view === trail.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {localize(trail.zh, trail.en)}
           </button>
         )}
       </div>
-      {showTasks ? <TaskList cluster={cluster} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
+      {view === "overview" ? <NetworkOverview cluster={cluster} admin={session.data?.user?.role === "admin"} readOnly={readOnly} />
+        : view === "registries" ? <RegistryList cluster={cluster} readOnly={readOnly} />
+        : showTasks ? <TaskList cluster={cluster} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         {active.namespaced && (
           <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>

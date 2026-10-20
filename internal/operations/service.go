@@ -619,7 +619,8 @@ const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/n
   port=$(sed -n 's/^[[:space:]]*listen[[:space:]][[:space:]]*\([0-9][0-9]*\).*/\1/p' "$f" | head -n 1)
   root=$(sed -n 's/^[[:space:]]*root[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
   proxy=$(sed -n 's/.*proxy_pass[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
-  printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name"
+  k8s=$(sed -n 's/^# server-panel-k8s: *//p' "$f" | head -n 1)
+  printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name" "$k8s"
 done
 if command -v nginx >/dev/null 2>&1; then installed=installed; else installed=missing; fi
 state=$(systemctl is-active nginx 2>/dev/null); [ -n "$state" ] || state=unknown

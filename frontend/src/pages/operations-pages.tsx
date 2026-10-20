@@ -1714,6 +1714,8 @@ export type ManagedSite = {
   root: string;
   proxy: string;
   file: string;
+  /** "<cluster id> <namespace>/<ingress>" when the K8s module published it. */
+  k8s?: string;
 };
 
 /** Parses the website "list" operation: tab-separated "site" rows plus one
@@ -1726,7 +1728,7 @@ export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?
     const fields = line.split("\t");
     if (fields[0] === "site" && fields.length >= 7) {
       const domain = fields[1].trim().split(/\s+/)[0] || fields[6].replace(/^server-panel-|\.conf(\.disabled)?$/g, "");
-      sites.push({ domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim() });
+      sites.push({ domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim(), k8s: (fields[7] || "").trim() || undefined });
     } else if (fields[0] === "nginx" && fields.length >= 3) {
       // "foreign": an nginx another tool (e.g. BaoTa) runs and manages.
       nginx = fields[1] === "foreign" ? { installed: false, state: fields[2].trim(), foreign: (fields[3] || "").trim() || "nginx" } : { installed: fields[1] === "installed", state: fields[2].trim() };
@@ -1955,13 +1957,14 @@ export function ProductWebsitePage({
                             <span className="truncate font-medium">{site.domain}</span>
                             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>
                             <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</Badge>
+                            {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
                             <span className="num text-xs text-muted-foreground">:{site.port}</span>
                             <SiteCertBadge cert={certFor(site)} />
                           </div>
                           <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={site.proxy || site.root}>{site.proxy ? `→ ${site.proxy}` : site.root || "—"}</p>
                         </div>
                         <div className="flex flex-wrap justify-end gap-1">
-                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready}>{tx("编辑", "Edit")}</Button>
+                          <Button size="sm" variant="ghost" onClick={() => setEditing({ site, draft: draftFor(site, rootBase) })} disabled={!state.ready || Boolean(site.k8s)} title={site.k8s ? tx("这个站点由 K8s 模块管理，请在 K8s 的网络页修改", "Managed by the K8s module; change it on the K8s network page") : undefined}>{tx("编辑", "Edit")}</Button>
                           {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSslSite(site)}>HTTPS</Button> : null}
                           {state.hostId && !windowsHost ? <Button size="sm" variant="ghost" onClick={() => setSettingsSite(site)} disabled={!site.enabled} title={!site.enabled ? tx("请先启用网站", "Enable the site first") : undefined}>{tx("设置", "Settings")}</Button> : null}
                           {state.hostId && !site.proxy && site.root ? <Button size="sm" variant="ghost" onClick={() => setBackupSite(site)}>{tx("备份", "Backup")}</Button> : null}
@@ -1976,7 +1979,7 @@ export function ProductWebsitePage({
                             <MenuItem icon={<Radar />} onSelect={() => { setMenuSite(""); const port = Number(site.port); const url = port === 443 || certFor(site)?.notAfter ? `https://${site.domain}/` : port === 80 || !port ? `http://${site.domain}/` : `http://${site.domain}:${port}/`; window.dispatchEvent(new CustomEvent("server-panel:navigate", { detail: { path: `/probe?add=${encodeURIComponent(url)}&site=${encodeURIComponent(site.domain)}` } })); }}>{tx("添加拨测", "Add a probe")}</MenuItem>
                             <MenuSeparator />
                             <MenuItem icon={<Power />} onSelect={() => { setMenuSite(""); setPending({ site, action: site.enabled ? "disable" : "enable" }); }}>{site.enabled ? tx("停用网站", "Disable site") : tx("启用网站", "Enable site")}</MenuItem>
-                            <MenuItem icon={<Trash2 />} destructive onSelect={() => { setMenuSite(""); setPending({ site, action: "delete" }); }}>{tx("删除网站", "Delete site")}</MenuItem>
+                            {!site.k8s && <MenuItem icon={<Trash2 />} destructive onSelect={() => { setMenuSite(""); setPending({ site, action: "delete" }); }}>{tx("删除网站", "Delete site")}</MenuItem>}
                           </Popover>
                         </div>
                       </li>
