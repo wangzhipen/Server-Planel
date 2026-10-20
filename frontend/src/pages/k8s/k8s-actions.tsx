@@ -1,0 +1,257 @@
+import { useState } from "react";
+import { Copy, History, Layers, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container } from "lucide-react";
+
+import { v8Api } from "@/api/v8";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/components/ui/toast";
+import { errorMessage } from "@/errors";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { localize, useI18n } from "@/i18n";
+import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
+import { CreateWorkload } from "./k8s-create";
+import { age, meta, type K8sCluster, type K8sObject, type K8sResource } from "./k8s-format";
+
+const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
+
+type ActionPayload = { action: string; replicas?: number; container?: string; image?: string; revision?: number };
+
+/** Runs a quick action through preview → review → apply. */
+function useAction(cluster: K8sCluster, resource: K8sResource, object: K8sObject) {
+  const target = { resource: resource.name, namespace: meta(object).namespace || "", name: meta(object).name || "" };
+  return {
+    preview: async (payload: ActionPayload): Promise<Plan> => {
+      const response = await v8Api.runK8sAction(cluster.id, { ...target, ...payload, preview: true });
+      if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
+      return response.plan as Plan;
+    },
+    apply: async (payload: ActionPayload, options: ApplyOptions): Promise<ApplyResult[]> => {
+      const response = await v8Api.runK8sAction(cluster.id, { ...target, ...payload, ...options });
+      if (!response.success) throw new Error(response.message || "apply failed");
+      return (response.results || []) as ApplyResult[];
+    },
+  };
+}
+
+type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume";
+
+/** The edit actions for one object, as allowed by its kind. */
+export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, onDeleted }: {
+  cluster: K8sCluster; resource: K8sResource; object: K8sObject; managedBy?: string; readOnly: boolean; nodes?: number; onDeleted: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [open, setOpen] = useState<Open>(null);
+  if (readOnly) return null;
+  const kind = resource.kind;
+  const scalable = kind === "Deployment" || kind === "StatefulSet" || kind === "ReplicaSet";
+  const templated = scalable || kind === "DaemonSet";
+  const historic = kind === "Deployment" || kind === "StatefulSet" || kind === "DaemonSet";
+  const workload = templated || kind === "CronJob" || kind === "Job";
+  const remove = async (dataLoss = false) => {
+    const isClaim = kind === "PersistentVolumeClaim";
+    const ok = await confirm(
+      isClaim && dataLoss
+        ? localize("这个存储申请的回收策略是 Delete：删除后存储卷和其中的数据会一起删除，无法恢复。", "This claim's volume is reclaimed with Delete: its data is deleted too and cannot be recovered.")
+        : localize("删除 {kind} {name}。由它创建的对象（如 Pod）也会一起删除。", "Delete {kind} {name}. Objects it created (such as pods) are deleted too.", { kind, name: meta(object).name || "" }),
+      { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true },
+    );
+    if (!ok) return;
+    try {
+      const response = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace: meta(object).namespace || "", name: meta(object).name || "", confirmDataLoss: dataLoss });
+      if (!response.success) throw new Error((response as { message?: string }).message || "delete failed");
+      toast(localize("已删除", "Deleted"));
+      onDeleted();
+    } catch (reason) {
+      const message = errorMessage(reason, t);
+      if (isClaim && !dataLoss && /confirm the data loss/.test(message)) return remove(true);
+      toast(localize("删除失败", "Delete failed"), message);
+    }
+  };
+  if (managedBy) return null;
+  const button = (key: Open, icon: React.ReactNode, label: string) => <Button size="sm" variant="outline" onClick={() => setOpen(key)}>{icon}{label}</Button>;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {scalable && button("scale", <Scale className="h-4 w-4" />, localize("调整副本", "Scale"))}
+      {(templated || kind === "CronJob") && button("image", <Layers className="h-4 w-4" />, localize("更新镜像", "Update image"))}
+      {templated && button("restart", <RotateCcw className="h-4 w-4" />, localize("重启", "Restart"))}
+      {historic && button("history", <History className="h-4 w-4" />, localize("历史与回滚", "History"))}
+      {kind === "CronJob" && (object.spec?.suspend ? button("resume", <Play className="h-4 w-4" />, localize("恢复", "Resume")) : button("suspend", <Pause className="h-4 w-4" />, localize("暂停", "Suspend")))}
+      {workload && kind !== "Job" && button("sidecar", <Container className="h-4 w-4" />, localize("加一个容器", "Add container"))}
+      {workload && button("copy", <Copy className="h-4 w-4" />, localize("以它为模板复制", "Copy as new"))}
+      {button("yaml", <SquarePen className="h-4 w-4" />, localize("编辑 YAML", "Edit YAML"))}
+      <Button size="sm" variant="outline" className="text-destructive" onClick={() => remove()}><Trash2 className="h-4 w-4" />{localize("删除", "Delete")}</Button>
+      {confirmDialog}
+      {open === "scale" && <ScaleDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
+      {open === "image" && <ImageDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
+      {open === "restart" && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "restart" }} title={localize("重启 {name}", "Restart {name}", { name: meta(object).name || "" })} onClose={() => setOpen(null)} />}
+      {(open === "suspend" || open === "resume") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "suspend" ? localize("暂停定时任务", "Suspend") : localize("恢复定时任务", "Resume")} onClose={() => setOpen(null)} />}
+      {open === "history" && <HistoryDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
+      {open === "yaml" && <YamlEdit cluster={cluster} object={object} onClose={() => setOpen(null)} />}
+      {(open === "copy" || open === "sidecar") && <CreateWorkload cluster={cluster} namespace={meta(object).namespace || "default"} from={object} mode={open} nodes={nodes} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function QuickReview({ cluster, resource, object, payload, title, description, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; payload: ActionPayload; title: string; description?: string; onClose: () => void }) {
+  const action = useAction(cluster, resource, object);
+  return <ChangeReview title={title} description={description} preview={() => action.preview(payload)} apply={(options) => action.apply(payload, options)} onClose={onClose} />;
+}
+
+function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
+  const [replicas, setReplicas] = useState<number>(object.spec?.replicas ?? 1);
+  const [review, setReview] = useState(false);
+  if (review) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "scale", replicas }} title={localize("副本数 {from} → {to}", "Replicas {from} → {to}", { from: object.spec?.replicas ?? 1, to: replicas })} description={localize("只修改副本数，不会重新部署已有的 Pod。", "Only the replica count changes; existing pods are not redeployed.")} onClose={onClose} />;
+  return (
+    <SmallDialog title={localize("调整副本数", "Scale")} onClose={onClose} onNext={() => setReview(true)} disabled={replicas === (object.spec?.replicas ?? 1)}>
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">{localize("副本数", "Replicas")}</span>
+        <input type="number" min={0} max={1000} className={field} value={replicas} onChange={(event) => setReplicas(Math.max(0, Number(event.target.value) || 0))} />
+      </label>
+      {resource.kind === "StatefulSet" && <p className="text-xs text-muted-foreground">{localize("有状态负载缩容后，多出来的副本的存储申请会保留，可以在存储页清理。", "Claims of removed StatefulSet replicas are kept; clean them up on the storage page.")}</p>}
+    </SmallDialog>
+  );
+}
+
+function ImageDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
+  const spec = resource.kind === "CronJob" ? object.spec?.jobTemplate?.spec?.template?.spec : object.spec?.template?.spec;
+  const containers: K8sObject[] = spec?.containers || [];
+  const [container, setContainer] = useState(containers[0]?.name || "");
+  const current = containers.find((item) => item.name === container)?.image || "";
+  const [image, setImage] = useState(current);
+  const [review, setReview] = useState(false);
+  if (review) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "image", container, image: image.trim() }} title={localize("更新镜像", "Update image")} description={localize("会按负载的更新方式逐步替换 Pod，失败时可以在「历史与回滚」里一键回到上一个版本。", "Pods are replaced per the update strategy; roll back from History if it fails.")} onClose={onClose} />;
+  return (
+    <SmallDialog title={localize("更新镜像", "Update image")} onClose={onClose} onNext={() => setReview(true)} disabled={!image.trim() || image.trim() === current}>
+      {containers.length > 1 && (
+        <label className="block space-y-1 text-sm">
+          <span className="font-medium">{localize("容器", "Container")}</span>
+          <select className={field} value={container} onChange={(event) => { setContainer(event.target.value); setImage(containers.find((item) => item.name === event.target.value)?.image || ""); }}>
+            {containers.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+          </select>
+        </label>
+      )}
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">{localize("新镜像", "New image")}</span>
+        <input className={field} value={image} onChange={(event) => setImage(event.target.value)} />
+        <span className="block text-xs text-muted-foreground">{localize("当前：", "Current: ")}{current}</span>
+      </label>
+    </SmallDialog>
+  );
+}
+
+function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
+  const history = useV8Query(`k8s-history:${cluster.id}:${resource.name}:${meta(object).namespace}:${meta(object).name}`, async (signal) => {
+    const response = await v8Api.getK8sHistory(cluster.id, { signal, query: { resource: resource.name, namespace: meta(object).namespace || "", name: meta(object).name || "" } });
+    return (response.revisions || []) as Array<{ revision: number; created: string; images: string[]; current: boolean; cause?: string; replicas: number }>;
+  }, [cluster.id, resource.name, meta(object).name]);
+  const [target, setTarget] = useState<number | null>(null);
+  if (target !== null) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "rollback", revision: target }} title={localize("回滚到版本 {n}", "Roll back to revision {n}", { n: target })} onClose={onClose} />;
+  return (
+    <Dialog open onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{localize("版本历史", "Revision history")}</DialogTitle>
+          <DialogDescription>{localize("来自集群自己保存的版本记录（默认保留最近 10 个）。回滚同样会先预览变化。", "From the cluster's own records (the last 10 by default). Rollbacks are previewed too.")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {history.loading && !history.data && <p className="text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>}
+          {history.error && <p className="text-sm text-destructive">{String(history.error)}</p>}
+          <ul className="divide-y rounded-lg border">
+            {(history.data || []).map((item) => (
+              <li key={item.revision} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 font-medium">#{item.revision} {item.current && <Badge variant="success">{localize("当前", "current")}</Badge>}</p>
+                  <p className="truncate font-mono text-xs text-muted-foreground">{item.images.join(", ")}</p>
+                  <p className="text-xs text-muted-foreground">{age(item.created)}{item.cause ? ` · ${item.cause}` : ""}</p>
+                </div>
+                {!item.current && <Button size="sm" variant="outline" onClick={() => setTarget(item.revision)}>{localize("回滚到此版本", "Roll back")}</Button>}
+              </li>
+            ))}
+          </ul>
+        </DialogBody>
+        <DialogFooter><Button variant="outline" onClick={onClose}>{localize("关闭", "Close")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Editable YAML of one object (status and server fields removed). */
+export function editableObject(object: K8sObject) {
+  const copy = structuredClone(object);
+  delete copy.status;
+  for (const key of ["uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "selfLink"]) delete copy.metadata?.[key];
+  if (copy.metadata?.annotations) {
+    delete copy.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"];
+    delete copy.metadata.annotations["deployment.kubernetes.io/revision"];
+    if (!Object.keys(copy.metadata.annotations).length) delete copy.metadata.annotations;
+  }
+  return copy;
+}
+
+export function YamlEdit({ cluster, object, initial, title, onClose }: { cluster: K8sCluster; object?: K8sObject; initial?: string; title?: string; onClose: () => void }) {
+  const loaded = useV8Query(`k8s-edit-yaml:${cluster.id}:${meta(object || {}).uid || "new"}`, async () => {
+    if (!object) return initial || "";
+    const response = await v8Api.convertK8sYAML({ objects: [editableObject(object)] });
+    return response.yaml || "";
+  }, [cluster.id, meta(object || {}).uid]);
+  const [text, setText] = useState<string | null>(null);
+  const [review, setReview] = useState(false);
+  const value = text ?? loaded.data ?? "";
+  const hidden = value.includes("[REDACTED]");
+  if (review) return (
+    <ChangeReview
+      title={title || localize("提交 YAML", "Apply YAML")}
+      preview={async () => {
+        const response = await v8Api.planK8sChange(cluster.id, { yaml: value });
+        if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
+        return response.plan as Plan;
+      }}
+      apply={async (options) => {
+        const response = await v8Api.applyK8sChange(cluster.id, { yaml: value, ...options });
+        if (!response.success) throw new Error(response.message || "apply failed");
+        return (response.results || []) as ApplyResult[];
+      }}
+      onClose={() => setReview(false)}
+      onApplied={() => window.setTimeout(onClose, 1500)}
+    />
+  );
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{title || (object ? localize("编辑 {name}", "Edit {name}", { name: meta(object).name || "" }) : localize("导入 YAML", "Apply YAML"))}</DialogTitle>
+          <DialogDescription>{localize("提交前会先试运行并显示差异。面板只修改你写出的字段，别处（如 kubectl）管理的字段需要确认接管。", "Dry-run and diff come first. Only the fields you write are changed; fields managed elsewhere need your consent to take over.")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-2">
+          <Textarea rows={22} className="font-mono text-xs" value={value} onChange={(event) => setText(event.target.value)} spellCheck={false} placeholder={"apiVersion: v1\nkind: ConfigMap\n…"} />
+          {hidden && <p className="text-xs text-warning">{localize("YAML 里有被隐藏的值 [REDACTED]：请填入真实值，或删掉那一行（删掉的字段保持集群里的原值不变）。", "The YAML has hidden values ([REDACTED]): enter real values or delete those lines.")}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
+          <Button disabled={!value.trim() || hidden} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SmallDialog({ title, onClose, onNext, disabled, children }: { title: string; onClose: () => void; onNext: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <DialogBody className="space-y-3">{children}</DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
+          <Button disabled={disabled} onClick={onNext}>{localize("预览变更", "Preview")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+

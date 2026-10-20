@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Copy, Lock, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Copy, FileCode2, Lock, Plus, Search, X } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { ErrorNotice } from "@/components/error-notice";
@@ -10,7 +10,10 @@ import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useK8sLive } from "./k8s-data";
+import { ObjectActions, YamlEdit } from "./k8s-actions";
+import { CreateWorkload } from "./k8s-create";
+import { StorageMap } from "./k8s-storage";
+import { useK8sLive, useSession } from "./k8s-data";
 import {
   age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
   type Column, type K8sCluster, type K8sObject, type K8sResource, type Status,
@@ -34,25 +37,39 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
 }) {
   const kinds = resources.filter((item) => item.category === category);
   const active = kinds.find((item) => item.name === resource) || kinds[0];
+  // The storage tab opens on its overview (usage and what mounts what).
+  const showMap = category === "storage" && (!resource || resource === "map");
   const [namespace, setNamespace] = useState(() => readNamespace(cluster.id));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<K8sObject | null>(null);
   useEffect(() => {
     try { window.localStorage.setItem(storageKey(cluster.id), namespace); } catch { /* per-viewer convenience only */ }
   }, [cluster.id, namespace]);
-  useEffect(() => { setQuery(""); setSelected(null); }, [active?.name]);
+  const pendingQuery = useRef("");
+  useEffect(() => { setQuery(pendingQuery.current); pendingQuery.current = ""; setSelected(null); }, [active?.name, showMap]);
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
+  const nodes = useK8sLive(cluster.id, "nodes", "");
+  const session = useSession();
+  const readOnly = session.data?.user?.role === "readonly" || !session.data;
+  const [creating, setCreating] = useState<null | "app" | "yaml">(null);
   if (!active) return null;
   return (
     <div className="space-y-3">
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+        {category === "storage" && (
+          <button type="button" onClick={() => onResource("map")}
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", showMap ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {localize("总览与用量", "Overview & usage")}
+          </button>
+        )}
         {kinds.map((kind) => (
           <button key={kind.name} type="button" onClick={() => onResource(kind.name)}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !showMap && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(kind.zh, kind.en)}
           </button>
         ))}
       </div>
+      {showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         {active.namespaced && (
           <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
@@ -65,9 +82,14 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
+        {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
+        {!readOnly && <Button size="sm" variant="outline" onClick={() => setCreating("yaml")}><FileCode2 className="h-4 w-4" />{localize("导入 YAML", "Apply YAML")}</Button>}
       </div>
       <ResourceTable key={`${active.name}:${namespace}`} cluster={cluster} resource={active} namespace={active.namespaced ? namespace : ""} query={query} onSelect={setSelected} />
-      {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} onClose={() => setSelected(null)} />}
+      </>}
+      {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} readOnly={readOnly} nodes={nodes.items.length} onClose={() => setSelected(null)} />}
+      {creating === "app" && <CreateWorkload cluster={cluster} namespace={namespace || "default"} nodes={nodes.items.length} onClose={() => setCreating(null)} />}
+      {creating === "yaml" && <YamlEdit cluster={cluster} onClose={() => setCreating(null)} />}
     </div>
   );
 }
@@ -157,7 +179,7 @@ function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: 
 
 type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string };
 
-function DetailDrawer({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
+function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; readOnly: boolean; nodes: number; onClose: () => void }) {
   const { toast } = useToast();
   const [tab, setTab] = useState<"summary" | "yaml" | "events">("summary");
   const name = meta(object).name || "";
@@ -184,6 +206,7 @@ function DetailDrawer({ cluster, resource, object, onClose }: { cluster: K8sClus
           <Button size="sm" variant="ghost" onClick={onClose} aria-label={localize("关闭", "Close")}><X className="h-4 w-4" /></Button>
         </div>
         {detail.data?.managedBy && <p className="rounded-md bg-muted px-3 py-2 text-xs">{localize("这个对象由 {tool} 管理，面板里只读；请在 {tool} 里修改。", "Managed by {tool}: read-only here; change it in {tool}.", { tool: detail.data.managedBy })}</p>}
+        {detail.data && <ObjectActions cluster={cluster} resource={resource} object={current} managedBy={detail.data.managedBy} readOnly={readOnly || resource.kind === "Event"} nodes={nodes} onDeleted={onClose} />}
         <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
           {tabButton("summary", localize("概要", "Summary"))}
           {tabButton("yaml", "YAML")}

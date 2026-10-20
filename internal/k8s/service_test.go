@@ -26,6 +26,9 @@ type fakeAPI struct {
 	watches   int
 	expireRV  bool
 	listCalls int
+	applied   []map[string]any
+	// kubectlOwnsReplicas makes applies without force conflict.
+	kubectlOwnsReplicas bool
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +78,33 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.listCalls++
 		f.mu.Unlock()
 		fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[{"metadata":{"name":"web-1","namespace":"default","uid":"u1","labels":{"app":"web"}},"spec":{"containers":[{"name":"c","env":[{"name":"DB_PASSWORD","value":"s3cr3t"}]}]},"status":{"phase":"Running"}}]}`)
+	case r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/web" && r.Method == "PATCH":
+		if r.Header.Get("Content-Type") != "application/apply-patch+yaml" || r.URL.Query().Get("fieldManager") != FieldManager {
+			http.Error(w, `{"message":"not an apply"}`, 400)
+			return
+		}
+		if readonly {
+			http.Error(w, `{"message":"forbidden"}`, 403)
+			return
+		}
+		var object map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&object)
+		f.mu.Lock()
+		owned := f.kubectlOwnsReplicas
+		if r.URL.Query().Get("dryRun") == "" {
+			f.applied = append(f.applied, object)
+		}
+		f.mu.Unlock()
+		if owned && r.URL.Query().Get("force") != "true" {
+			http.Error(w, `{"message":"Apply failed with 1 conflict: conflict with \"kubectl-edit\" using apps/v1:\n- .spec.replicas","reason":"Conflict"}`, 409)
+			return
+		}
+		object["status"] = map[string]any{"readyReplicas": 1}
+		_ = json.NewEncoder(w).Encode(object)
+	case r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/web":
+		fmt.Fprint(w, `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web","namespace":"default","resourceVersion":"5"},"spec":{"replicas":3,"template":{"spec":{"containers":[{"name":"web","image":"nginx:1.25"}]}}}}`)
+	case r.URL.Path == "/apis/autoscaling/v2/namespaces/default/horizontalpodautoscalers":
+		fmt.Fprint(w, `{"items":[]}`)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/default/events"):
 		fmt.Fprint(w, `{"items":[]}`)
 	default:

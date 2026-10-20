@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -241,3 +242,206 @@ func (h *K8sHandler) Watch(c *gin.Context) {
 	}
 }
 
+
+func RegisterK8sChangeRoutes(group *gin.RouterGroup, handler *K8sHandler) {
+	group.POST(generated.GinPath("k8s.plan"), handler.Plan)
+	group.POST(generated.GinPath("k8s.apply"), handler.Apply)
+	group.POST(generated.GinPath("k8s.action"), handler.Action)
+	group.POST(generated.GinPath("k8s.delete"), handler.DeleteObject)
+	group.GET(generated.GinPath("k8s.history"), handler.History)
+	group.GET(generated.GinPath("k8s.storage"), handler.Storage)
+	group.POST(generated.GinPath("k8s.unlock"), handler.Unlock)
+	group.POST(generated.GinPath("k8s.yaml"), handler.YAML)
+}
+
+// changeObjects reads the submitted objects, from YAML when given.
+func changeObjects(input generated.V8K8sChangeInput) ([]map[string]any, error) {
+	if strings.TrimSpace(input.Yaml) != "" {
+		return k8s.ParseYAML(input.Yaml)
+	}
+	if len(input.Objects) == 0 {
+		return nil, fmt.Errorf("%w: objects or yaml is required", k8s.ErrInvalid)
+	}
+	return input.Objects, nil
+}
+
+func (h *K8sHandler) Plan(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sChangeInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	objects, err := changeObjects(input)
+	if err == nil {
+		var plan k8s.Plan
+		plan, err = h.service.Plan(c.Request.Context(), actor, c.Param("clusterId"), objects)
+		if err == nil {
+			// The objects come back so a YAML submission can be applied
+			// exactly as it was previewed.
+			c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan, "objects": objects})
+			return
+		}
+	}
+	writeK8sError(c, err)
+}
+
+func (h *K8sHandler) Apply(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sChangeInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	objects, err := changeObjects(input)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	if input.Digest == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "preview the change first (digest is required)"})
+		return
+	}
+	results, err := h.service.Apply(c.Request.Context(), actor, c.Param("clusterId"), k8s.ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver})
+	if err != nil {
+		status := http.StatusBadGateway
+		switch {
+		case errors.Is(err, k8s.ErrConflict):
+			status = http.StatusConflict
+		case errors.Is(err, k8s.ErrDenied):
+			status = http.StatusForbidden
+		case errors.Is(err, k8s.ErrInvalid):
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"success": false, "message": err.Error(), "results": results})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
+}
+
+func (h *K8sHandler) Action(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sActionInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if !input.Preview && input.Digest == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "preview the change first (digest is required)"})
+		return
+	}
+	result, err := h.service.Act(c.Request.Context(), actor, c.Param("clusterId"), k8s.ActionInput{
+		Target: k8s.Target{Resource: input.Resource, Namespace: input.Namespace, Name: input.Name}, Action: input.Action,
+		Replicas: input.Replicas, Container: input.Container, Image: strings.TrimSpace(input.Image), Revision: int64(input.Revision),
+		Preview: input.Preview, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver,
+	})
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, k8s.ErrConflict) {
+			status = http.StatusConflict
+		} else if errors.Is(err, k8s.ErrDenied) {
+			status = http.StatusForbidden
+		} else if errors.Is(err, k8s.ErrInvalid) || errors.Is(err, k8s.ErrNotFound) {
+			status = http.StatusBadRequest
+		}
+		c.JSON(status, gin.H{"success": false, "message": err.Error(), "results": result.Results})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": result.Plan, "results": result.Results})
+}
+
+func (h *K8sHandler) DeleteObject(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sDeleteInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if err := h.service.Delete(c.Request.Context(), actor, c.Param("clusterId"), k8s.Target{Resource: input.Resource, Namespace: input.Namespace, Name: input.Name}, input.ConfirmDataLoss); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *K8sHandler) History(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	revisions, err := h.service.History(c.Request.Context(), actor, c.Param("clusterId"), k8s.Target{Resource: c.Query("resource"), Namespace: c.Query("namespace"), Name: c.Query("name")})
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "revisions": revisions})
+}
+
+func (h *K8sHandler) Storage(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	storage, err := h.service.Storage(c.Request.Context(), actor, c.Param("clusterId"), c.Query("refresh") == "1")
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "storage": storage})
+}
+
+func (h *K8sHandler) Unlock(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sUnlockInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	until, err := h.service.UnlockNamespace(c.Request.Context(), actor, c.Param("clusterId"), input.Namespace, time.Duration(input.Minutes)*time.Minute)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "until": until.Format(time.RFC3339)})
+}
+
+// YAML converts between YAML and objects for the editor (no cluster access).
+func (h *K8sHandler) YAML(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	var input generated.V8K8sYAMLInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if strings.TrimSpace(input.Yaml) != "" {
+		objects, err := k8s.ParseYAML(input.Yaml)
+		if err != nil {
+			c.JSON(http.StatusOK, gin.H{"success": false, "message": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "objects": objects})
+		return
+	}
+	if len(input.Objects) > 50 {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "too many objects"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "yaml": k8s.RenderYAML(input.Objects)})
+}

@@ -1,0 +1,517 @@
+package k8s
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"sort"
+	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// Every write — forms, YAML, edits, rollbacks, confirmed AI/MCP changes and
+// the steps of long tasks — goes through Plan and then Apply:
+//
+//	1 parse      typed input or YAML → objects
+//	2 panel role the route's permission (gateway)
+//	3 policy     kinds, projects, system namespaces, managed objects, Pod risks
+//	4 build      done by the caller (builder) before Plan
+//	5 checks     storage access modes vs replicas, HPA, etc.
+//	6 dry-run    server-side apply as the user, dryRun=All
+//	7 diff       current vs dry-run result, redacted
+//	8 apply      server-side apply as the user, field manager server-panel
+//	9 track      the watch hub shows the rollout
+//	10 audit     redacted summary + the cluster's answer
+
+var ErrConflict = errors.New("kubernetes field conflict")
+
+// ObjectPlan is what one object will become.
+type ObjectPlan struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	Action    string `json:"action"` // create | update | unchanged
+	Diff      string `json:"diff,omitempty"`
+	// ChangedSecretKeys lists Secret keys whose values change (values are
+	// never shown).
+	ChangedSecretKeys []string `json:"changedSecretKeys,omitempty"`
+	// Conflicts names fields owned by another manager (kubectl, a
+	// controller); applying would take them over.
+	Conflicts []string `json:"conflicts,omitempty"`
+}
+
+// Plan is the result of a dry run. Applying requires the same objects
+// (Digest) and every confirmation the plan lists.
+type Plan struct {
+	Decision Decision     `json:"decision"`
+	Checks   []Finding    `json:"checks,omitempty"`
+	Objects  []ObjectPlan `json:"objects"`
+	Digest   string       `json:"digest"`
+	// Blocked is true when a denial or a blocking check stops the change.
+	Blocked bool `json:"blocked"`
+}
+
+// ApplyInput is a confirmed change.
+type ApplyInput struct {
+	Objects []map[string]any
+	Digest  string
+	// Confirmed lists "index:code" for each confirmation the user accepted.
+	Confirmed []string
+	// TakeOver applies even when another manager owns some fields.
+	TakeOver bool
+	// Action names the change for the audit log ("k8s.apply", "k8s.scale" …).
+	Action string
+}
+
+// Result is what the cluster answered for one object.
+type Result struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	Action    string `json:"action"`
+	Error     string `json:"error,omitempty"`
+}
+
+func digest(objects []map[string]any) string {
+	data, _ := json.Marshal(objects)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// PolicyFor builds the policy context of a user in a cluster.
+func (s *Service) PolicyFor(ctx context.Context, user hosts.User, cluster Cluster, client *Client) PolicyContext {
+	return PolicyContext{
+		Role:     user.Role,
+		Projects: s.projectsOf(ctx, user, cluster),
+		Unlocked: s.unlocked(cluster.ID),
+		Now:      s.now(),
+		Current: func(object map[string]any) map[string]any {
+			current, _ := s.current(ctx, client, object)
+			return current
+		},
+	}
+}
+
+// projectsOf lists the namespaces a member may change. Until project grants
+// exist (step 5) this is answered by the cluster: namespaces where the
+// member's identity may update deployments.
+func (s *Service) projectsOf(ctx context.Context, user hosts.User, cluster Cluster) []string {
+	if user.Role != RoleMember {
+		return nil
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return nil
+	}
+	namespaces, _ := LookupResource("namespaces")
+	var list struct {
+		Items []map[string]any `json:"items"`
+	}
+	if client.Do(ctx, Request{Path: namespaces.Path("", "")}, &list) != nil {
+		return nil
+	}
+	deployments, _ := LookupResource("deployments")
+	var out []string
+	for _, item := range list.Items {
+		name := str(item, "metadata", "name")
+		if SystemNamespaces[name] {
+			continue
+		}
+		if allowed, err := s.Can(ctx, user, cluster, "update", deployments, name); err == nil && allowed {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// current reads an object as the panel account (nil when it does not exist).
+func (s *Service) current(ctx context.Context, client *Client, object map[string]any) (map[string]any, error) {
+	resource, namespace, name, err := locate(object)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := client.Do(ctx, Request{Path: resource.Path(namespace, name)}, &out); err != nil {
+		if IsStatus(err, 404) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
+	return out, nil
+}
+
+func locate(object map[string]any) (Resource, string, string, error) {
+	apiVersion, _ := object["apiVersion"].(string)
+	kind, _ := object["kind"].(string)
+	resource, ok := ResourceForKind(apiVersion, kind)
+	if !ok {
+		return Resource{}, "", "", fmt.Errorf("%w: unsupported kind %s %s", ErrInvalid, apiVersion, kind)
+	}
+	name := str(object, "metadata", "name")
+	namespace := str(object, "metadata", "namespace")
+	if !segment.MatchString(name) || (resource.Namespaced && !segment.MatchString(namespace)) {
+		return Resource{}, "", "", fmt.Errorf("%w: %s needs a valid name and namespace", ErrInvalid, kind)
+	}
+	if !resource.Namespaced {
+		namespace = ""
+	}
+	return resource, namespace, name, nil
+}
+
+// Plan runs steps 3 to 7 without changing anything.
+func (s *Service) Plan(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any) (Plan, error) {
+	cluster, err := s.Cluster(ctx, user, clusterID)
+	if err != nil {
+		return Plan{}, err
+	}
+	if len(objects) == 0 || len(objects) > 50 {
+		return Plan{}, fmt.Errorf("%w: submit between 1 and 50 objects", ErrInvalid)
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return Plan{}, err
+	}
+	for _, object := range objects {
+		if _, _, _, err := locate(object); err != nil {
+			return Plan{}, err
+		}
+		// YAML copied from the panel shows hidden values as a placeholder;
+		// writing it back would replace the real value with the text.
+		if path := placeholderPath(object, ""); path != "" {
+			return Plan{}, fmt.Errorf("%w: %s %s still contains the hidden-value placeholder %s at %s; enter the real value or remove that field", ErrInvalid, str(object, "kind"), str(object, "metadata", "name"), Hidden, path)
+		}
+	}
+	plan := Plan{Digest: digest(objects), Objects: []ObjectPlan{}}
+	plan.Decision = Evaluate(s.PolicyFor(ctx, user, cluster, client), objects)
+	currents := make([]map[string]any, len(objects))
+	for i, object := range objects {
+		currents[i], _ = s.current(ctx, client, object)
+	}
+	plan.Checks = s.businessChecks(ctx, client, cluster, objects, currents)
+	for _, check := range plan.Checks {
+		if strings.HasPrefix(check.Code, "BLOCK_") {
+			plan.Blocked = true
+		}
+	}
+	if !plan.Decision.Allowed {
+		plan.Blocked = true
+		return plan, nil
+	}
+	as := s.Identity(ctx, user)
+	for i, object := range objects {
+		item := ObjectPlan{Kind: str(object, "kind"), Namespace: str(object, "metadata", "namespace"), Name: str(object, "metadata", "name"), Action: "create"}
+		if currents[i] != nil {
+			item.Action = "update"
+		}
+		result, err := applyObject(ctx, client, as, object, true, false)
+		if err != nil {
+			if conflicts := conflictFields(err); len(conflicts) > 0 {
+				item.Conflicts = conflicts
+				result, err = applyObject(ctx, client, as, object, true, true)
+			}
+		}
+		if err != nil {
+			return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+		}
+		item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
+		if currents[i] != nil && item.Diff == "" && len(item.ChangedSecretKeys) == 0 {
+			item.Action = "unchanged"
+		}
+		plan.Objects = append(plan.Objects, item)
+	}
+	return plan, nil
+}
+
+// Apply re-checks everything and then writes (steps 3 to 10).
+func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, input ApplyInput) ([]Result, error) {
+	plan, err := s.Plan(ctx, user, clusterID, input.Objects)
+	if err != nil {
+		return nil, err
+	}
+	if input.Digest != "" && input.Digest != plan.Digest {
+		return nil, fmt.Errorf("%w: the change differs from the one that was previewed", ErrInvalid)
+	}
+	if plan.Blocked {
+		return nil, fmt.Errorf("%w: %s", ErrDenied, blockedReason(plan))
+	}
+	confirmed := map[string]bool{}
+	for _, item := range input.Confirmed {
+		confirmed[item] = true
+	}
+	for _, need := range plan.Decision.Confirmations {
+		if !confirmed[fmt.Sprintf("%d:%s", need.Index, need.Code)] {
+			return nil, fmt.Errorf("%w: confirm %s on %s %s first", ErrInvalid, need.Code, need.Kind, need.Name)
+		}
+	}
+	for _, item := range plan.Objects {
+		if len(item.Conflicts) > 0 && !input.TakeOver {
+			return nil, fmt.Errorf("%w: %s %s has fields managed elsewhere (%s)", ErrConflict, item.Kind, item.Name, strings.Join(item.Conflicts, ", "))
+		}
+	}
+	cluster, _ := s.Cluster(ctx, user, clusterID)
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	as := s.Identity(ctx, user)
+	action := input.Action
+	if action == "" {
+		action = "k8s.apply"
+	}
+	var results []Result
+	var failed error
+	for i, object := range input.Objects {
+		item := plan.Objects[i]
+		result := Result{Kind: item.Kind, Namespace: item.Namespace, Name: item.Name, Action: item.Action}
+		if item.Action != "unchanged" {
+			if _, err := applyObject(ctx, client, as, object, false, input.TakeOver); err != nil {
+				result.Error = translate(err).Error()
+				failed = err
+			}
+		}
+		results = append(results, result)
+		outcome, message := "success", fmt.Sprintf("%s %s/%s %s", item.Action, item.Namespace, item.Name, item.Kind)
+		if result.Error != "" {
+			outcome, message = "failed", message+": "+result.Error
+		} else if len(item.ChangedSecretKeys) > 0 {
+			message += " (secret keys changed: " + strings.Join(item.ChangedSecretKeys, ", ") + ")"
+		}
+		s.audit(ctx, user, action, cluster, outcome, message)
+		if failed != nil {
+			break // later objects may depend on this one
+		}
+	}
+	if failed != nil {
+		return results, translate(failed)
+	}
+	return results, nil
+}
+
+func blockedReason(plan Plan) string {
+	var parts []string
+	for _, denial := range plan.Decision.Denials {
+		parts = append(parts, fmt.Sprintf("%s %s: %s", denial.Kind, denial.Name, denial.En))
+	}
+	for _, check := range plan.Checks {
+		if strings.HasPrefix(check.Code, "BLOCK_") {
+			parts = append(parts, fmt.Sprintf("%s %s: %s", check.Kind, check.Name, check.En))
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+// applyObject server-side-applies one object as the user. Without force a
+// field owned by another manager is a 409 conflict.
+func applyObject(ctx context.Context, client *Client, as *Identity, object map[string]any, dryRun, force bool) (map[string]any, error) {
+	resource, namespace, name, err := locate(object)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(object)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"fieldManager": {FieldManager}}
+	if force {
+		query.Set("force", "true")
+	}
+	if dryRun {
+		query.Set("dryRun", "All")
+	}
+	var out map[string]any
+	err = client.Do(ctx, Request{Method: "PATCH", Path: resource.Path(namespace, name), Query: query, Body: body, ContentType: "application/apply-patch+yaml", As: as}, &out)
+	if out != nil {
+		out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
+	}
+	return out, err
+}
+
+// conflictFields reads the fields named in a 409 apply conflict.
+func conflictFields(err error) []string {
+	var status *StatusError
+	if !errors.As(err, &status) || status.Code != 409 {
+		return nil
+	}
+	// "Apply failed with 2 conflicts: conflicts with \"kubectl\" using apps/v1:\n- .spec.replicas\n- …"
+	var fields []string
+	for _, line := range strings.Split(status.Message, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "- .") {
+			fields = append(fields, strings.TrimPrefix(line, "- "))
+		} else if strings.Contains(line, "conflict with") || strings.Contains(line, "conflicts with") {
+			fields = append(fields, line)
+		}
+	}
+	if len(fields) == 0 {
+		fields = []string{status.Message}
+	}
+	return fields
+}
+
+// volatile fields never shown in a diff.
+func cleanForDiff(object map[string]any) map[string]any {
+	if object == nil {
+		return nil
+	}
+	out := Redact(object)
+	delete(out, "status")
+	if metadata, ok := out["metadata"].(map[string]any); ok {
+		for _, key := range []string{"resourceVersion", "generation", "uid", "creationTimestamp", "selfLink"} {
+			delete(metadata, key)
+		}
+		if annotations, ok := metadata["annotations"].(map[string]any); ok {
+			delete(annotations, "deployment.kubernetes.io/revision")
+			if len(annotations) == 0 {
+				delete(metadata, "annotations")
+			}
+		}
+	}
+	return out
+}
+
+// diffObjects returns a unified line diff of the redacted YAML and, for
+// Secrets, which keys change (compared before redaction, never shown).
+func diffObjects(before, after map[string]any) (string, []string) {
+	var secretKeys []string
+	if str(after, "kind") == "Secret" {
+		old := secretValues(before)
+		next := secretValues(after)
+		for key, value := range next {
+			if old[key] != value {
+				secretKeys = append(secretKeys, key)
+			}
+		}
+		for key := range old {
+			if _, ok := next[key]; !ok {
+				secretKeys = append(secretKeys, key)
+			}
+		}
+		sort.Strings(secretKeys)
+	}
+	left, right := "", ToYAML(cleanForDiff(after))
+	if before != nil {
+		left = ToYAML(cleanForDiff(before))
+	}
+	if left == right {
+		return "", secretKeys
+	}
+	return lineDiff(left, right), secretKeys
+}
+
+func secretValues(object map[string]any) map[string]string {
+	out := map[string]string{}
+	for _, field := range []string{"data", "stringData"} {
+		values, _ := object[field].(map[string]any)
+		for key, value := range values {
+			sum := sha256.Sum256([]byte(fmt.Sprint(value)))
+			out[key] = hex.EncodeToString(sum[:8])
+		}
+	}
+	return out
+}
+
+// lineDiff is a small LCS diff with three lines of context.
+func lineDiff(a, b string) string {
+	x, y := strings.Split(strings.TrimRight(a, "\n"), "\n"), strings.Split(strings.TrimRight(b, "\n"), "\n")
+	if a == "" {
+		x = nil
+	}
+	if len(x)*len(y) > 4_000_000 {
+		return "- (previous version)\n+ (new version, too large to compare)"
+	}
+	lcs := make([][]int, len(x)+1)
+	for i := range lcs {
+		lcs[i] = make([]int, len(y)+1)
+	}
+	for i := len(x) - 1; i >= 0; i-- {
+		for j := len(y) - 1; j >= 0; j-- {
+			if x[i] == y[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else if lcs[i+1][j] >= lcs[i][j+1] {
+				lcs[i][j] = lcs[i+1][j]
+			} else {
+				lcs[i][j] = lcs[i][j+1]
+			}
+		}
+	}
+	type line struct {
+		op   byte
+		text string
+	}
+	var lines []line
+	i, j := 0, 0
+	for i < len(x) || j < len(y) {
+		switch {
+		case i < len(x) && j < len(y) && x[i] == y[j]:
+			lines = append(lines, line{' ', x[i]})
+			i++
+			j++
+		case i < len(x) && (j == len(y) || lcs[i+1][j] >= lcs[i][j+1]):
+			lines = append(lines, line{'-', x[i]})
+			i++
+		default:
+			lines = append(lines, line{'+', y[j]})
+			j++
+		}
+	}
+	const context = 3
+	keep := make([]bool, len(lines))
+	for index, l := range lines {
+		if l.op != ' ' {
+			for k := max(0, index-context); k <= min(len(lines)-1, index+context); k++ {
+				keep[k] = true
+			}
+		}
+	}
+	var out strings.Builder
+	skipped := false
+	for index, l := range lines {
+		if !keep[index] {
+			skipped = true
+			continue
+		}
+		if skipped {
+			out.WriteString("@@\n")
+			skipped = false
+		}
+		out.WriteByte(l.op)
+		out.WriteByte(' ')
+		out.WriteString(l.text)
+		out.WriteByte('\n')
+	}
+	return out.String()
+}
+
+// placeholderPath finds a value equal to the redaction placeholder.
+func placeholderPath(node any, path string) string {
+	switch value := node.(type) {
+	case string:
+		if value == Hidden {
+			return path
+		}
+	case map[string]any:
+		keys := make([]string, 0, len(value))
+		for key := range value {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			if found := placeholderPath(value[key], path+"."+key); found != "" {
+				return found
+			}
+		}
+	case []any:
+		for index, child := range value {
+			if found := placeholderPath(child, fmt.Sprintf("%s[%d]", path, index)); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}

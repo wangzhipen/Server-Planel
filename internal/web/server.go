@@ -1164,7 +1164,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
 	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
 	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
-	v8api.RegisterK8sRoutes(gateway.API(), v8api.NewK8sHandler(s.services.K8s))
+	k8sHandler := v8api.NewK8sHandler(s.services.K8s)
+	v8api.RegisterK8sRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sChangeRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1353,6 +1355,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/market/catalog" && method == http.MethodGet {
 		return "authenticated", true
 	}
+	if path == "/api/v8/k8s/yaml" && method == http.MethodPost {
+		return "authenticated", true
+	}
 	if path == "/api/v8/k8s/clusters" {
 		switch method {
 		case http.MethodGet:
@@ -1369,8 +1374,14 @@ func v8RoutePermission(path, method string) (string, bool) {
 			switch {
 			case len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete):
 				return "admin", true
-			case len(parts) == 2 && parts[1] == "reconnect" && method == http.MethodPost:
+			case len(parts) == 2 && (parts[1] == "reconnect" || parts[1] == "unlock") && method == http.MethodPost:
 				return "admin", true
+			// Writes are open to every signed-in user here: the K8s policy
+			// layer and then the cluster's RBAC decide per object.
+			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete") && method == http.MethodPost:
+				return "authenticated", true
+			case len(parts) == 2 && (parts[1] == "history" || parts[1] == "storage") && method == http.MethodGet:
+				return "authenticated", true
 			case method == http.MethodGet && len(parts) == 2 && (parts[1] == "overview" || parts[1] == "watch"):
 				return "authenticated", true
 			case method == http.MethodGet && (len(parts) == 3 || len(parts) == 4) && parts[1] == "resources" && parts[2] != "" && parts[len(parts)-1] != "":

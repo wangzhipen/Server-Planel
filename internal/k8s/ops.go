@@ -1,0 +1,357 @@
+package k8s
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/goccy/go-yaml"
+)
+
+// ParseYAML reads one or more YAML (or JSON) documents into objects. A
+// "List" document is expanded into its items.
+func ParseYAML(text string) ([]map[string]any, error) {
+	if len(text) > 1<<20 {
+		return nil, fmt.Errorf("%w: YAML is larger than 1 MB", ErrInvalid)
+	}
+	var out []map[string]any
+	for index, part := range splitDocuments(text) {
+		var document any
+		if err := yaml.Unmarshal([]byte(part), &document); err != nil {
+			return nil, fmt.Errorf("%w: document %d: %v", ErrInvalid, index+1, err)
+		}
+		if document == nil {
+			continue
+		}
+		data, err := json.Marshal(document)
+		if err != nil {
+			return nil, fmt.Errorf("%w: document %d cannot be read", ErrInvalid, index+1)
+		}
+		var object map[string]any
+		if err := json.Unmarshal(data, &object); err != nil {
+			return nil, fmt.Errorf("%w: document %d is not an object", ErrInvalid, index+1)
+		}
+		if object["kind"] == "List" {
+			items, _ := object["items"].([]any)
+			for _, item := range items {
+				if child, ok := item.(map[string]any); ok {
+					out = append(out, child)
+				}
+			}
+			continue
+		}
+		if str(object, "kind") == "" || str(object, "apiVersion") == "" {
+			return nil, fmt.Errorf("%w: document %d needs apiVersion and kind", ErrInvalid, index+1)
+		}
+		out = append(out, object)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: no objects in the YAML", ErrInvalid)
+	}
+	return out, nil
+}
+
+// splitDocuments splits on "---" separator lines (a document may be empty
+// or hold only comments).
+func splitDocuments(text string) []string {
+	var parts []string
+	var current strings.Builder
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "---" || strings.HasPrefix(trimmed, "--- ") {
+			parts = append(parts, current.String())
+			current.Reset()
+			continue
+		}
+		current.WriteString(line)
+		current.WriteByte('\n')
+	}
+	return append(parts, current.String())
+}
+
+// RenderYAML renders objects as one multi-document YAML.
+func RenderYAML(objects []map[string]any) string {
+	var out bytes.Buffer
+	for index, object := range objects {
+		if index > 0 {
+			out.WriteString("---\n")
+		}
+		out.WriteString(ToYAML(object))
+	}
+	return out.String()
+}
+
+// Target names one object.
+type Target struct {
+	Resource  string
+	Namespace string
+	Name      string
+}
+
+// ActionInput is a quick edit: scale, set image, restart, rollback, suspend.
+type ActionInput struct {
+	Target
+	Action    string // scale | image | restart | rollback | suspend | resume
+	Replicas  int
+	Container string
+	Image     string
+	Revision  int64
+	// Preview returns the plan instead of applying it.
+	Preview   bool
+	Digest    string
+	Confirmed []string
+	TakeOver  bool
+}
+
+// ActionResult is a plan (preview) or the applied result.
+type ActionResult struct {
+	Plan    *Plan    `json:"plan,omitempty"`
+	Results []Result `json:"results,omitempty"`
+}
+
+// Act turns a quick edit into the smallest apply patch and runs it through
+// the pipeline: only the fields the panel sets are owned by it.
+func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, input ActionInput) (ActionResult, error) {
+	cluster, resource, client, err := s.resolve(ctx, user, clusterID, input.Resource)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	if !segment.MatchString(input.Name) || (resource.Namespaced && !segment.MatchString(input.Namespace)) {
+		return ActionResult{}, ErrInvalid
+	}
+	patch := map[string]any{"apiVersion": resource.APIVersion(), "kind": resource.Kind, "metadata": map[string]any{"name": input.Name, "namespace": input.Namespace}}
+	if !resource.Namespaced {
+		patch["metadata"] = map[string]any{"name": input.Name}
+	}
+	scalable := resource.Kind == "Deployment" || resource.Kind == "StatefulSet" || resource.Kind == "ReplicaSet"
+	templated := scalable || resource.Kind == "DaemonSet"
+	switch input.Action {
+	case "scale":
+		if !scalable || input.Replicas < 0 || input.Replicas > 1000 {
+			return ActionResult{}, fmt.Errorf("%w: cannot scale %s to %d", ErrInvalid, resource.Kind, input.Replicas)
+		}
+		patch["spec"] = map[string]any{"replicas": input.Replicas}
+	case "image":
+		if !templated && resource.Kind != "CronJob" || !segment.MatchString(input.Container) || !validImage(input.Image) {
+			return ActionResult{}, fmt.Errorf("%w: invalid container or image", ErrInvalid)
+		}
+		container := map[string]any{"name": input.Container, "image": input.Image}
+		template := map[string]any{"spec": map[string]any{"containers": []any{container}}}
+		if resource.Kind == "CronJob" {
+			patch["spec"] = map[string]any{"jobTemplate": map[string]any{"spec": map[string]any{"template": template}}}
+		} else {
+			patch["spec"] = map[string]any{"template": template}
+		}
+	case "restart":
+		if !templated {
+			return ActionResult{}, fmt.Errorf("%w: %s cannot be restarted", ErrInvalid, resource.Kind)
+		}
+		// The same annotation kubectl rollout restart sets.
+		patch["spec"] = map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{"kubectl.kubernetes.io/restartedAt": s.now().Format(time.RFC3339)}}}}
+	case "suspend", "resume":
+		if resource.Kind != "CronJob" {
+			return ActionResult{}, fmt.Errorf("%w: only CronJobs can be suspended", ErrInvalid)
+		}
+		patch["spec"] = map[string]any{"suspend": input.Action == "suspend"}
+	case "rollback":
+		template, err := s.revisionTemplate(ctx, client, resource, input.Namespace, input.Name, input.Revision)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		patch["spec"] = map[string]any{"template": template}
+	default:
+		return ActionResult{}, fmt.Errorf("%w: unknown action %q", ErrInvalid, input.Action)
+	}
+	objects := []map[string]any{patch}
+	if input.Preview {
+		plan, err := s.Plan(ctx, user, cluster.ID, objects)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		return ActionResult{Plan: &plan}, nil
+	}
+	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action})
+	return ActionResult{Results: results}, err
+}
+
+func validImage(image string) bool {
+	return image != "" && len(image) <= 512 && !strings.ContainsAny(image, " \t\n\r\"'`$;")
+}
+
+// Revision is one entry of a workload's history.
+type Revision struct {
+	Revision int64     `json:"revision"`
+	Created  time.Time `json:"created"`
+	Images   []string  `json:"images"`
+	Current  bool      `json:"current"`
+	Cause    string    `json:"cause,omitempty"`
+	Replicas int       `json:"replicas"`
+}
+
+// History lists a workload's revisions from the cluster's own records:
+// ReplicaSets for Deployments, ControllerRevisions for StatefulSets and
+// DaemonSets.
+func (s *Service) History(ctx context.Context, user hosts.User, clusterID string, target Target) ([]Revision, error) {
+	_, resource, client, err := s.resolve(ctx, user, clusterID, target.Resource)
+	if err != nil {
+		return nil, err
+	}
+	items, current, err := s.revisions(ctx, client, s.Identity(ctx, user), resource, target.Namespace, target.Name)
+	if err != nil {
+		return nil, translate(err)
+	}
+	out := []Revision{}
+	for number, item := range items {
+		revision := Revision{Revision: number, Current: number == current, Cause: str(item.object, "metadata", "annotations", "kubernetes.io/change-cause"), Replicas: intOf(dig(item.object, "status", "replicas"), 0)}
+		revision.Created, _ = time.Parse(time.RFC3339, str(item.object, "metadata", "creationTimestamp"))
+		containers, _ := dig(item.template, "spec", "containers").([]any)
+		for _, entry := range containers {
+			container, _ := entry.(map[string]any)
+			revision.Images = append(revision.Images, str(container, "image"))
+		}
+		out = append(out, revision)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Revision > out[j].Revision })
+	return out, nil
+}
+
+type revisionRecord struct {
+	object   map[string]any
+	template map[string]any
+}
+
+func (s *Service) revisions(ctx context.Context, client *Client, as *Identity, resource Resource, namespace, name string) (map[int64]revisionRecord, int64, error) {
+	var owner map[string]any
+	if err := client.Do(ctx, Request{Path: resource.Path(namespace, name), As: as}, &owner); err != nil {
+		return nil, 0, err
+	}
+	uid := str(owner, "metadata", "uid")
+	out := map[int64]revisionRecord{}
+	var current int64
+	switch resource.Kind {
+	case "Deployment":
+		replicasets, _ := LookupResource("replicasets")
+		var l list
+		if err := client.Do(ctx, Request{Path: replicasets.Path(namespace, ""), Query: url.Values{"limit": {"500"}}, As: as}, &l); err != nil {
+			return nil, 0, err
+		}
+		current, _ = strconv.ParseInt(str(owner, "metadata", "annotations", "deployment.kubernetes.io/revision"), 10, 64)
+		for _, item := range l.Items {
+			if !ownedBy(item, uid) {
+				continue
+			}
+			number, err := strconv.ParseInt(str(item, "metadata", "annotations", "deployment.kubernetes.io/revision"), 10, 64)
+			if err != nil {
+				continue
+			}
+			template, _ := dig(item, "spec", "template").(map[string]any)
+			out[number] = revisionRecord{object: item, template: template}
+		}
+	case "StatefulSet", "DaemonSet":
+		var l list
+		if err := client.Do(ctx, Request{Path: "/apis/apps/v1/namespaces/" + namespace + "/controllerrevisions", Query: url.Values{"limit": {"500"}}, As: as}, &l); err != nil {
+			return nil, 0, err
+		}
+		currentName := str(owner, "status", "currentRevision")
+		if resource.Kind == "DaemonSet" {
+			currentName = ""
+		}
+		var newest int64
+		for _, item := range l.Items {
+			if !ownedBy(item, uid) {
+				continue
+			}
+			number := int64(intOf(item["revision"], 0))
+			template, _ := dig(item, "data", "spec", "template").(map[string]any)
+			out[number] = revisionRecord{object: item, template: template}
+			if str(item, "metadata", "name") == currentName || (currentName == "" && number > newest) {
+				current = number
+			}
+			if number > newest {
+				newest = number
+			}
+		}
+	default:
+		return nil, 0, fmt.Errorf("%w: %s has no revision history", ErrInvalid, resource.Kind)
+	}
+	return out, current, nil
+}
+
+func ownedBy(object map[string]any, uid string) bool {
+	owners, _ := dig(object, "metadata", "ownerReferences").([]any)
+	for _, entry := range owners {
+		owner, _ := entry.(map[string]any)
+		if owner["uid"] == uid {
+			return true
+		}
+	}
+	return false
+}
+
+// revisionTemplate is the pod template of an earlier revision, without the
+// hash label the controller adds.
+func (s *Service) revisionTemplate(ctx context.Context, client *Client, resource Resource, namespace, name string, revision int64) (map[string]any, error) {
+	items, current, err := s.revisions(ctx, client, nil, resource, namespace, name)
+	if err != nil {
+		return nil, translate(err)
+	}
+	if revision == current {
+		return nil, fmt.Errorf("%w: revision %d is already running", ErrInvalid, revision)
+	}
+	record, ok := items[revision]
+	if !ok || record.template == nil {
+		return nil, fmt.Errorf("%w: revision %d not found", ErrNotFound, revision)
+	}
+	template := deepCopy(record.template).(map[string]any)
+	if labels, ok := dig(template, "metadata", "labels").(map[string]any); ok {
+		delete(labels, "pod-template-hash")
+		delete(labels, "controller-revision-hash")
+	}
+	return template, nil
+}
+
+// Delete removes one object as the user after the policy check. Deleting a
+// claim whose volume is reclaimed with "Delete" deletes the data: the
+// caller must confirm with DataLoss.
+func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string, target Target, confirmDataLoss bool) error {
+	cluster, resource, client, err := s.resolve(ctx, user, clusterID, target.Resource)
+	if err != nil {
+		return err
+	}
+	if !resource.Namespaced {
+		target.Namespace = ""
+	}
+	object := map[string]any{"apiVersion": resource.APIVersion(), "kind": resource.Kind, "metadata": map[string]any{"name": target.Name, "namespace": target.Namespace}}
+	if _, _, _, err := locate(object); err != nil {
+		return err
+	}
+	decision := Evaluate(s.PolicyFor(ctx, user, cluster, client), []map[string]any{object})
+	if !decision.Allowed {
+		return fmt.Errorf("%w: %s", ErrDenied, decision.Denials[0].En)
+	}
+	if resource.Kind == "PersistentVolumeClaim" && !confirmDataLoss {
+		if claim := s.readClaim(ctx, client, target.Namespace, target.Name); claim != nil {
+			if volume := str(claim, "spec", "volumeName"); volume != "" {
+				pvs, _ := LookupResource("persistentvolumes")
+				var pv map[string]any
+				if client.Do(ctx, Request{Path: pvs.Path("", volume)}, &pv) == nil && str(pv, "spec", "persistentVolumeReclaimPolicy") != "Retain" {
+					return fmt.Errorf("%w: deleting this claim also deletes its data (reclaim policy %s); confirm the data loss", ErrInvalid, str(pv, "spec", "persistentVolumeReclaimPolicy"))
+				}
+			}
+		}
+	}
+	err = client.Do(ctx, Request{Method: "DELETE", Path: resource.Path(target.Namespace, target.Name), Query: url.Values{"propagationPolicy": {"Background"}}, As: s.Identity(ctx, user)}, nil)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	s.audit(ctx, user, "k8s.delete", cluster, outcome, fmt.Sprintf("%s %s/%s", resource.Kind, target.Namespace, target.Name))
+	return translate(err)
+}

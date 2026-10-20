@@ -49,7 +49,123 @@ routes:
     path: /api/v8/k8s/clusters/{clusterId}/watch
     response: text/event-stream
     permission: authenticated
+  - name: k8s.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/plan
+    request: V8K8sChangeInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/apply
+    request: V8K8sChangeInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.action
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/action
+    request: V8K8sActionInput
+    response: V8K8sActionResult
+    permission: authenticated
+  - name: k8s.delete
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/delete
+    request: V8K8sDeleteInput
+    response: V8Result
+    permission: authenticated
+  - name: k8s.history
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/history
+    response: V8K8sHistory
+    permission: authenticated
+  - name: k8s.storage
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/storage
+    response: V8K8sStorage
+    permission: authenticated
+  - name: k8s.unlock
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/unlock
+    request: V8K8sUnlockInput
+    response: V8K8sUnlockResult
+    permission: admin
+  - name: k8s.yaml
+    method: POST
+    path: /api/v8/k8s/yaml
+    request: V8K8sYAMLInput
+    response: V8K8sYAMLResult
+    permission: authenticated
 schema:
+  V8K8sChangeInput:
+    fields:
+      objects: object[]?
+      yaml: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sPlanResult:
+    fields:
+      success: boolean
+      plan: object?
+      objects: object[]?
+      message: string?
+  V8K8sApplyResult:
+    fields:
+      success: boolean
+      results: object[]?
+      message: string?
+  V8K8sActionInput:
+    fields:
+      resource: string
+      namespace: string?
+      name: string
+      action: string
+      replicas: integer?
+      container: string?
+      image: string?
+      revision: integer?
+      preview: boolean?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sActionResult:
+    fields:
+      success: boolean
+      plan: object?
+      results: object[]?
+      message: string?
+  V8K8sDeleteInput:
+    fields:
+      resource: string
+      namespace: string?
+      name: string
+      confirmDataLoss: boolean?
+  V8K8sHistory:
+    fields:
+      success: boolean
+      revisions: object[]
+  V8K8sStorage:
+    fields:
+      success: boolean
+      storage: object
+  V8K8sUnlockInput:
+    fields:
+      namespace: string
+      minutes: integer?
+  V8K8sUnlockResult:
+    fields:
+      success: boolean
+      until: string?
+  V8K8sYAMLInput:
+    fields:
+      yaml: string?
+      objects: object[]?
+  V8K8sYAMLResult:
+    fields:
+      success: boolean
+      yaml: string?
+      objects: object[]?
+      message: string?
   V8K8sClusterList:
     fields:
       success: boolean
