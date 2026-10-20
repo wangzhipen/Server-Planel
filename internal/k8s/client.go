@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 var (
@@ -53,6 +55,8 @@ type Client struct {
 	http      *http.Client
 	stream    *http.Client
 	transport *http.Transport
+	tls       *tls.Config
+	dial      func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 func NewClient(endpoint Endpoint) (*Client, error) {
@@ -94,6 +98,8 @@ func NewClient(endpoint Endpoint) (*Client, error) {
 		server:    server,
 		token:     endpoint.Token,
 		transport: transport,
+		tls:       tlsConfig,
+		dial:      dial,
 		http:      &http.Client{Transport: transport, Timeout: 30 * time.Second},
 		stream:    &http.Client{Transport: transport},
 	}, nil
@@ -235,4 +241,46 @@ func statusError(code int, data []byte) error {
 		}
 	}
 	return &StatusError{Code: code, Reason: status.Reason, Message: status.Message}
+}
+
+// WebSocket opens a streaming subresource (exec, attach) over WebSocket
+// with the given subprotocols, through the same pinned dialer, TLS settings
+// and impersonated identity as every other request.
+func (c *Client) WebSocket(ctx context.Context, request Request, protocols []string) (*websocket.Conn, error) {
+	httpRequest, err := c.build(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	target := *httpRequest.URL
+	target.Scheme = "wss"
+	header := http.Header{}
+	for _, key := range []string{"Authorization", "Impersonate-User", "User-Agent"} {
+		if value := httpRequest.Header.Get(key); value != "" {
+			header.Set(key, value)
+		}
+	}
+	for _, group := range httpRequest.Header.Values("Impersonate-Group") {
+		header.Add("Impersonate-Group", group)
+	}
+	tlsConfig := c.tls.Clone()
+	// The HTTP/2 transport may have added "h2"; WebSocket needs HTTP/1.1.
+	tlsConfig.NextProtos = []string{"http/1.1"}
+	dialer := websocket.Dialer{
+		NetDialContext:   c.dial,
+		TLSClientConfig:  tlsConfig,
+		Subprotocols:     protocols,
+		HandshakeTimeout: 20 * time.Second,
+		ReadBufferSize:   32 << 10,
+		WriteBufferSize:  32 << 10,
+	}
+	connection, response, err := dialer.DialContext(ctx, target.String(), header)
+	if err != nil {
+		if response != nil {
+			data, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+			response.Body.Close()
+			return nil, statusError(response.StatusCode, data)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	return connection, nil
 }

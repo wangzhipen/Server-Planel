@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, FileCode2, Lock, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Copy, FileCode2, Lock, Plus, Search, X } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { ErrorNotice } from "@/components/error-notice";
@@ -12,7 +12,9 @@ import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
+import { K8sLogs } from "./k8s-logs";
 import { StorageMap } from "./k8s-storage";
+import { K8sTerminal } from "./k8s-terminal";
 import { useK8sLive, useSession } from "./k8s-data";
 import {
   age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
@@ -177,11 +179,14 @@ function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: 
   );
 }
 
-type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string };
+type Diagnosis = { code: string; severity: "error" | "warning"; subject: string; zh: string; en: string; fixZh: string; fixEn: string; action?: string; detail?: string };
+type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string; diagnoses?: Diagnosis[] };
 
 function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; readOnly: boolean; nodes: number; onClose: () => void }) {
   const { toast } = useToast();
-  const [tab, setTab] = useState<"summary" | "yaml" | "events">("summary");
+  const [tab, setTab] = useState<"summary" | "yaml" | "events" | "logs" | "terminal">("summary");
+  const [logPod, setLogPod] = useState("");
+  const [previousLogs, setPreviousLogs] = useState(false);
   const name = meta(object).name || "";
   const namespace = meta(object).namespace || "";
   const detail = useV8Query(`k8s-detail:${cluster.id}:${resource.name}:${namespace}:${name}`, async (signal) => {
@@ -189,6 +194,10 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
     return response.detail as Detail;
   }, [cluster.id, resource.name, namespace, name], { timeoutMs: 30_000 });
   const current = detail.data?.object || object;
+  const [logContainer, setLogContainer] = useState("");
+  // Logs and terminals belong to pods: the pod itself, or a workload's pods.
+  const logPods: K8sObject[] = resource.kind === "Pod" ? [current] : detail.data?.pods || [];
+  const selectedPod = logPods.find((pod) => meta(pod).name === logPod) || logPods[0];
   const copy = async () => {
     try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
   };
@@ -197,7 +206,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
-      <DrawerContent className="w-[min(46rem,100%)] space-y-4 p-4 sm:p-6" aria-describedby={undefined}>
+      <DrawerContent className={cn("space-y-4 p-4 sm:p-6", tab === "logs" || tab === "terminal" ? "w-[min(64rem,100%)]" : "w-[min(46rem,100%)]")} aria-describedby={undefined}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{resource.kind}{namespace ? ` · ${namespace}` : ""}</p>
@@ -211,8 +220,38 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
           {tabButton("summary", localize("概要", "Summary"))}
           {tabButton("yaml", "YAML")}
           {tabButton("events", localize("事件 {n}", "Events {n}", { n: detail.data?.events.length ?? "" }))}
+          {logPods.length > 0 && tabButton("logs", localize("日志", "Logs"))}
+          {logPods.length > 0 && !readOnly && tabButton("terminal", localize("终端", "Terminal"))}
         </div>
         {detail.error && !detail.data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : null}
+        {tab === "summary" && detail.data?.diagnoses?.length ? (
+          <div className="space-y-2">
+            {detail.data.diagnoses.map((item, index) => (
+              <div key={index} className={cn("rounded-md border p-3 text-sm", item.severity === "error" ? "border-destructive/30 bg-destructive/5" : "border-warning/30 bg-warning/5")}>
+                <p className="flex items-start gap-1.5 font-medium"><AlertTriangle className={cn("mt-0.5 h-4 w-4 shrink-0", item.severity === "error" ? "text-destructive" : "text-warning")} />{localize(item.zh, item.en)}<span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground">{item.subject}</span></p>
+                <p className="mt-1 text-xs">{localize("建议：", "Fix: ")}{localize(item.fixZh, item.fixEn)}</p>
+                {item.detail && <p className="mt-1 break-words text-xs text-muted-foreground">{item.detail}</p>}
+                {item.action === "logs-previous" && logPods.length > 0 && (
+                  <Button size="sm" variant="outline" className="mt-2" onClick={() => { const pod = item.subject.split("/")[0]; setLogPod(logPods.some((p) => meta(p).name === pod) ? pod : ""); setLogContainer(item.subject.split("/")[1] || ""); setPreviousLogs(true); setTab("logs"); }}>
+                    {localize("查看上次崩溃时的日志", "Log of the last crash")}
+                  </Button>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {(tab === "logs" || tab === "terminal") && selectedPod && (
+          <div className="space-y-2">
+            {logPods.length > 1 && (
+              <select className="h-8 rounded-md border bg-background px-2 text-xs" value={meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
+                {logPods.map((pod) => <option key={meta(pod).name} value={meta(pod).name}>{meta(pod).name}</option>)}
+              </select>
+            )}
+            {tab === "logs"
+              ? <K8sLogs key={`${meta(selectedPod).name}:${previousLogs}:${logContainer}`} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} initialContainer={logContainer || undefined} initialPrevious={previousLogs} />
+              : <K8sTerminal key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} canDebug={!readOnly} />}
+          </div>
+        )}
         {tab === "summary" && <Summary object={current} pods={detail.data?.pods} />}
         {tab === "yaml" && (
           <div className="space-y-2">
@@ -319,4 +358,8 @@ function Events({ events }: { events: K8sObject[] }) {
       ))}
     </ul>
   );
+}
+
+function containersOf(pod: K8sObject): string[] {
+  return [...(pod.spec?.containers || []), ...(pod.spec?.initContainers || [])].map((container: K8sObject) => container.name).filter(Boolean);
 }

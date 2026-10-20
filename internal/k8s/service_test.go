@@ -17,6 +17,7 @@ import (
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/migration"
+	"github.com/gorilla/websocket"
 )
 
 // fakeAPI is a tiny API server: one namespace with one pod and a Secret.
@@ -78,6 +79,33 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.listCalls++
 		f.mu.Unlock()
 		fmt.Fprint(w, `{"metadata":{"resourceVersion":"10"},"items":[{"metadata":{"name":"web-1","namespace":"default","uid":"u1","labels":{"app":"web"}},"spec":{"containers":[{"name":"c","env":[{"name":"DB_PASSWORD","value":"s3cr3t"}]}]},"status":{"phase":"Running"}}]}`)
+	case r.URL.Path == "/api/v1/namespaces/default/pods/web-1/exec":
+		if readonly || r.URL.Query()["command"][0] != "/bin/sh" {
+			http.Error(w, `{"message":"forbidden"}`, 403)
+			return
+		}
+		upgrader := websocket.Upgrader{Subprotocols: []string{"v4.channel.k8s.io"}}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			switch data[0] {
+			case 0: // stdin: echo, and end on "exit"
+				if string(data[1:]) == "exit\r" {
+					_ = conn.WriteMessage(websocket.BinaryMessage, append([]byte{3}, []byte(`{"status":"Failure","reason":"NonZeroExitCode","details":{"causes":[{"reason":"ExitCode","message":"3"}]}}`)...))
+					return
+				}
+				_ = conn.WriteMessage(websocket.BinaryMessage, append([]byte{1}, data[1:]...))
+			case 4: // resize
+				_ = conn.WriteMessage(websocket.BinaryMessage, append([]byte{2}, []byte("resized:"+string(data[1:]))...))
+			}
+		}
 	case r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/web" && r.Method == "PATCH":
 		if r.Header.Get("Content-Type") != "application/apply-patch+yaml" || r.URL.Query().Get("fieldManager") != FieldManager {
 			http.Error(w, `{"message":"not an apply"}`, 400)

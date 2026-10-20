@@ -1,9 +1,11 @@
 package api
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -444,4 +446,127 @@ func (h *K8sHandler) YAML(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "yaml": k8s.RenderYAML(input.Objects)})
+}
+
+func RegisterK8sStreamRoutes(group *gin.RouterGroup, handler *K8sHandler) {
+	group.GET(generated.GinPath("k8s.logs"), handler.Logs)
+}
+
+// logRateLimit caps how much log text one stream sends per second, so a
+// chatty container cannot fill the Agent channel shared with terminals and
+// file transfers.
+const logRateLimit = 256 << 10
+
+// Logs streams a container log as server-sent events (one event per batch
+// of lines), or as a plain-text download with download=1.
+func (h *K8sHandler) Logs(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	tail, _ := strconv.Atoi(c.DefaultQuery("tail", "500"))
+	download := c.Query("download") == "1"
+	options := k8s.LogOptions{
+		Namespace: c.Query("namespace"), Pod: c.Query("pod"), Container: c.Query("container"),
+		Previous: c.Query("previous") == "1", Timestamps: c.Query("timestamps") == "1",
+		Follow: c.Query("follow") == "1" && !download, TailLines: tail,
+	}
+	if download {
+		options.TailLines, options.LimitBytes = 0, 50<<20
+	}
+	body, err := h.service.Logs(c.Request.Context(), actor, c.Param("clusterId"), options)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	defer body.Close()
+	if download {
+		name := strings.NewReplacer("/", "_", "\\", "_", "\"", "_").Replace(options.Pod + "-" + options.Container)
+		c.Header("Content-Type", "text/plain; charset=utf-8")
+		c.Header("Content-Disposition", `attachment; filename="`+name+`.log"`)
+		c.Status(http.StatusOK)
+		_, _ = io.Copy(c.Writer, body)
+		return
+	}
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	flusher, _ := c.Writer.(http.Flusher)
+	lines := make(chan string, 1024)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(body)
+		scanner.Buffer(make([]byte, 64<<10), 256<<10)
+		for scanner.Scan() {
+			select {
+			case lines <- scanner.Text():
+			case <-c.Request.Context().Done():
+				return
+			}
+		}
+	}()
+	send := func(event any) bool {
+		data, _ := json.Marshal(event)
+		if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", data); err != nil {
+			return false
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+		return true
+	}
+	ticker := time.NewTicker(150 * time.Millisecond)
+	defer ticker.Stop()
+	heartbeat := time.NewTicker(25 * time.Second)
+	defer heartbeat.Stop()
+	var batch []string
+	sentThisSecond, skipped := 0, 0
+	window := time.Now()
+	flush := func() bool {
+		if len(batch) == 0 && skipped == 0 {
+			return true
+		}
+		event := gin.H{"lines": batch}
+		if skipped > 0 {
+			event["skipped"] = skipped
+		}
+		batch, skipped = nil, 0
+		return send(event)
+	}
+	for {
+		select {
+		case <-c.Request.Context().Done():
+			return
+		case line, open := <-lines:
+			if !open {
+				flush()
+				send(gin.H{"end": true})
+				return
+			}
+			if time.Since(window) >= time.Second {
+				window, sentThisSecond = time.Now(), 0
+			}
+			if sentThisSecond+len(line) > logRateLimit {
+				skipped++
+				continue
+			}
+			sentThisSecond += len(line)
+			batch = append(batch, line)
+			if len(batch) >= 500 && !flush() {
+				return
+			}
+		case <-ticker.C:
+			if !flush() {
+				return
+			}
+		case <-heartbeat.C:
+			if _, err := fmt.Fprint(c.Writer, ": ping\n\n"); err != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}
 }

@@ -1167,6 +1167,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	k8sHandler := v8api.NewK8sHandler(s.services.K8s)
 	v8api.RegisterK8sRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sChangeRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sStreamRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1201,6 +1202,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// authorized against the VM record itself so Host workspace unlinking does
 	// not change instance ownership.
 	gateway.WebSocket("/vmlab/instances/:instanceId/console", s.v8WebSocketGuard(&vmlabConsoleHandler{Service: s.services.VMLab, Audit: s.services.Audit, Sessions: newVMLabConsoleLimiter(4, 32)}))
+	// Container terminals are authorized per cluster by the K8s service and
+	// the cluster's RBAC, not by host.
+	gateway.WebSocket("/k8s/clusters/:clusterId/terminal", s.v8WebSocketGuard(&k8sTerminalHandler{Service: s.services.K8s}))
 	if s.services.Terminal != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
 		gateway.WebSocket("/terminal", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.Terminal, Agent: browserHandler, Purpose: string(agentsession.Shell)}))
 	} else if s.services.Terminal != nil {
@@ -1284,6 +1288,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		return "authenticated", true
 	}
 	if strings.HasPrefix(path, "/ws/v8/desktop/") && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if strings.HasPrefix(path, "/ws/v8/k8s/clusters/") && strings.HasSuffix(path, "/terminal") && method == http.MethodGet {
 		return "authenticated", true
 	}
 	if strings.HasPrefix(path, "/ws/v8/vmlab/instances/") && method == http.MethodGet {
@@ -1380,7 +1387,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			// layer and then the cluster's RBAC decide per object.
 			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete") && method == http.MethodPost:
 				return "authenticated", true
-			case len(parts) == 2 && (parts[1] == "history" || parts[1] == "storage") && method == http.MethodGet:
+			case len(parts) == 2 && (parts[1] == "history" || parts[1] == "storage" || parts[1] == "logs") && method == http.MethodGet:
 				return "authenticated", true
 			case method == http.MethodGet && len(parts) == 2 && (parts[1] == "overview" || parts[1] == "watch"):
 				return "authenticated", true
@@ -2152,6 +2159,7 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
 		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
 		vmConsolePath := strings.HasPrefix(request.URL.Path, "/ws/v8/vmlab/instances/")
+		k8sPath := strings.HasPrefix(request.URL.Path, "/ws/v8/k8s/")
 		if desktopPath {
 			if s.services.RemoteDesktop == nil {
 				writeAPIError(writer, http.StatusServiceUnavailable, "desktop gateway unavailable")
@@ -2187,16 +2195,16 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			}
 			hostID = consoleInstance.HostID
 		}
-		if hostID == "" && !desktopPath && !vmConsolePath {
+		if hostID == "" && !desktopPath && !vmConsolePath && !k8sPath {
 			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host id is required")
 			writeAPIError(writer, http.StatusBadRequest, "host id is required")
 			return
 		}
-		if s.services.Hosts == nil && !vmConsolePath {
+		if s.services.Hosts == nil && !vmConsolePath && !k8sPath {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
-		if !vmConsolePath {
+		if !vmConsolePath && !k8sPath {
 			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
 				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
 				writeAPIError(writer, http.StatusForbidden, "host access denied")

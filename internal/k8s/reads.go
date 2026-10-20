@@ -101,6 +101,8 @@ type Detail struct {
 	Pods []map[string]any `json:"pods,omitempty"`
 	// ManagedBy names Helm, Argo CD or Flux when they own the object.
 	ManagedBy string `json:"managedBy,omitempty"`
+	// Diagnoses explain failures found in the object, its pods and events.
+	Diagnoses []Diagnosis `json:"diagnoses"`
 }
 
 // Get reads one object as the user.
@@ -137,6 +139,27 @@ func (s *Service) Get(ctx context.Context, user hosts.User, clusterID, resourceN
 				detail.Pods = append(detail.Pods, Redact(pod))
 			}
 		}
+	}
+	events := detail.Events
+	if len(detail.Pods) > 0 {
+		// Scheduling and mount failures are reported on the pods.
+		names := map[string]bool{}
+		for _, pod := range detail.Pods {
+			names[str(pod, "metadata", "name")] = true
+		}
+		eventsResource, _ := LookupResource("events")
+		var all list
+		if client.Do(ctx, Request{Path: eventsResource.Path(namespace, ""), Query: url.Values{"fieldSelector": {"type=Warning"}, "limit": {"300"}}, As: as}, &all) == nil {
+			for _, event := range all.Items {
+				if names[str(event, "involvedObject", "name")] || strings.HasPrefix(str(event, "involvedObject", "name"), name+"-") {
+					events = append(events, event)
+				}
+			}
+		}
+	}
+	detail.Diagnoses = Diagnose(detail.Object, detail.Pods, events)
+	if detail.Diagnoses == nil {
+		detail.Diagnoses = []Diagnosis{}
 	}
 	return detail, nil
 }

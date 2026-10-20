@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from "react";
+import { Terminal as XTerm } from "@xterm/xterm";
+import "@xterm/xterm/css/xterm.css";
+import { Bug, RefreshCw } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { localize } from "@/i18n";
+import type { K8sCluster } from "./k8s-format";
+
+function terminalURL(clusterId: string, params: Record<string, string>) {
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${window.location.host}/ws/v8/k8s/clusters/${encodeURIComponent(clusterId)}/terminal?${new URLSearchParams(params)}`;
+}
+
+/** Images without a shell fail to exec; a debug container is the way in. */
+const NO_SHELL = /no such file|executable file not found|not found in \$PATH|exec: "\/bin\/sh"|OCI runtime exec failed/i;
+
+/** A shell in a container, or in a temporary debug container next to it. */
+export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: { cluster: K8sCluster; namespace: string; pod: string; containers: string[]; canDebug: boolean }) {
+  const [container, setContainer] = useState(containers[0] || "");
+  const [debug, setDebug] = useState(false);
+  const [session, setSession] = useState(0);
+  const [status, setStatus] = useState<{ state: "connecting" | "open" | "closed"; message?: string; noShell?: boolean }>({ state: "connecting" });
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!host.current) return;
+    const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", theme: { background: "#0d1117", foreground: "#c9d1d9" }, scrollback: 5000 });
+    term.open(host.current);
+    let fit: { fit: () => void; proposeDimensions: () => { cols: number; rows: number } | undefined } | null = null;
+    const params: Record<string, string> = { namespace, pod, container };
+    if (debug) params.debug = "1";
+    setStatus({ state: "connecting" });
+    term.writeln(debug ? localize("正在创建临时调试容器（busybox），首次需要拉取镜像…", "Starting a debug container (busybox)…") : localize("正在连接…", "Connecting…"));
+    const socket = new WebSocket(terminalURL(cluster.id, params));
+    socket.binaryType = "arraybuffer";
+    const decoder = new TextDecoder();
+    const sendResize = () => {
+      const size = fit?.proposeDimensions();
+      if (size && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "resize", cols: size.cols, rows: size.rows }));
+    };
+    void import("@xterm/addon-fit").then(({ FitAddon }) => {
+      const addon = new FitAddon();
+      term.loadAddon(addon);
+      fit = addon;
+      addon.fit();
+      sendResize();
+    });
+    socket.onmessage = (message) => {
+      if (message.data instanceof ArrayBuffer) {
+        term.write(decoder.decode(new Uint8Array(message.data), { stream: true }));
+        return;
+      }
+      let event: { type: string; message?: string; container?: string };
+      try { event = JSON.parse(message.data); } catch { return; }
+      if (event.type === "ready") {
+        term.clear();
+        setStatus({ state: "open" });
+        fit?.fit();
+        sendResize();
+        term.focus();
+      } else if (event.type === "exit" || event.type === "error") {
+        const text = event.message || "";
+        term.writeln(`\r\n\x1b[90m${localize("会话已结束", "Session ended")}${text ? `：${text}` : ""}\x1b[0m`);
+        setStatus({ state: "closed", message: text, noShell: NO_SHELL.test(text) });
+      }
+    };
+    socket.onclose = () => setStatus((current) => current.state === "closed" ? current : { state: "closed" });
+    const input = term.onData((data) => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "input", data })); });
+    const observer = new ResizeObserver(() => { fit?.fit(); sendResize(); });
+    observer.observe(host.current);
+    return () => { observer.disconnect(); input.dispose(); socket.close(); term.dispose(); };
+  }, [cluster.id, namespace, pod, container, debug, session]);
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {containers.length > 1 && (
+          <select className="h-8 rounded-md border bg-background px-2 text-xs" value={container} onChange={(event) => setContainer(event.target.value)} aria-label={localize("容器", "Container")}>
+            {containers.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        )}
+        <span className="text-muted-foreground">{debug ? localize("临时调试容器（共享目标容器的进程，可以看到它的文件：/proc/1/root）", "Debug container (shares the target's processes; its files are under /proc/1/root)") : localize("容器内的 shell", "Shell in the container")}</span>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSession((n) => n + 1)}><RefreshCw className="h-4 w-4" />{localize("重新连接", "Reconnect")}</Button>
+        {canDebug && !debug && <Button size="sm" variant="outline" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{localize("用调试容器进入", "Debug container")}</Button>}
+      </div>
+      <div ref={host} className="h-[55vh] overflow-hidden rounded-lg bg-[#0d1117] p-2" />
+      {status.state === "closed" && status.noShell && !debug && canDebug && (
+        <p className="rounded-md bg-warning/10 px-3 py-2 text-xs">
+          {localize("这个镜像里没有 shell。可以改用临时调试容器：它和目标容器共享进程，用完 Pod 重建时会消失。", "This image has no shell. Use a debug container: it shares the target's processes and disappears when the pod is recreated.")}
+          <Button size="sm" variant="outline" className="ml-2" onClick={() => setDebug(true)}><Bug className="h-4 w-4" />{localize("用调试容器进入", "Debug container")}</Button>
+        </p>
+      )}
+    </div>
+  );
+}

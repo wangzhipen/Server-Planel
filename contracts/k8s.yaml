@@ -89,6 +89,11 @@ routes:
     request: V8K8sUnlockInput
     response: V8K8sUnlockResult
     permission: admin
+  - name: k8s.logs
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/logs
+    response: text/event-stream
+    permission: authenticated
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml

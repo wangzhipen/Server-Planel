@@ -134,3 +134,34 @@ func TestPlanRefusesThePlaceholder(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestTerminalBridge(t *testing.T) {
+	service, _, _ := newTestService(t)
+	admin := hosts.User{ID: "u-admin", Role: RoleAdmin}
+	reader := hosts.User{ID: "u-ro", Role: RoleReadOnly}
+	if _, err := service.OpenTerminal(context.Background(), reader, "c1", TerminalInput{Namespace: "default", Pod: "web-1"}); !errors.Is(err, ErrDenied) {
+		t.Fatalf("readonly terminal: %v", err)
+	}
+	terminal, err := service.OpenTerminal(context.Background(), admin, "c1", TerminalInput{Namespace: "default", Pod: "web-1", Container: "app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	if err := terminal.Write([]byte("ls\r")); err != nil {
+		t.Fatal(err)
+	}
+	output, done, _, err := terminal.Read()
+	if err != nil || done || string(output) != "ls\r" {
+		t.Fatalf("output=%q done=%v err=%v", output, done, err)
+	}
+	_ = terminal.Resize(120, 40)
+	output, _, _, _ = terminal.Read()
+	if !strings.Contains(string(output), `"Width":120`) {
+		t.Fatalf("resize: %q", output)
+	}
+	_ = terminal.Write([]byte("exit\r"))
+	_, done, message, _ := terminal.Read()
+	if !done || message != "exit 3" {
+		t.Fatalf("done=%v message=%q", done, message)
+	}
+}
