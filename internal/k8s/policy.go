@@ -56,6 +56,9 @@ type PolicyContext struct {
 	// Current returns the object as it is in the cluster (nil when new), so
 	// a submission cannot drop the Helm labels to escape the managed check.
 	Current func(object map[string]any) map[string]any
+	// PanelSystem lets an administrator's panel-built change write the
+	// panel's own namespace (and only that one).
+	PanelSystem bool
 }
 
 // Evaluate applies the panel policy, the first line of defense in front of
@@ -100,7 +103,7 @@ func Evaluate(ctx PolicyContext, objects []map[string]any) Decision {
 			deny(with("READ_ONLY", "只读用户不能修改", "read-only users cannot make changes"))
 			continue
 		}
-		if SystemNamespaces[namespace] {
+		if SystemNamespaces[namespace] && !(ctx.PanelSystem && ctx.Role == RoleAdmin && namespace == SystemNamespace) {
 			if until, ok := ctx.Unlocked[namespace]; !ok || !now.Before(until) || ctx.Role != RoleAdmin {
 				deny(with("SYSTEM_NAMESPACE", fmt.Sprintf("系统命名空间 %s 只读；管理员可以临时解锁", namespace), fmt.Sprintf("system namespace %s is read-only; an administrator can unlock it for a while", namespace)))
 				continue

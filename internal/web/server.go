@@ -432,6 +432,16 @@ func NewServer(services Services) *Server {
 	if services.SiteSSL != nil && services.Credentials != nil && services.SiteSSL.Seal == nil {
 		services.SiteSSL.Seal, services.SiteSSL.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
 	}
+	if services.K8s != nil && services.NotifyChannels != nil && services.K8s.Notify == nil {
+		channels := services.NotifyChannels
+		services.K8s.Notify = func(level, title, text string, resolved bool) {
+			kind := notification.EventAlertFiring
+			if resolved {
+				kind = notification.EventAlertResolved
+			}
+			channels.Notify(notification.Message{Kind: kind, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+		}
+	}
 	if services.SiteSSL != nil && services.NotifyChannels != nil && services.SiteSSL.Notify == nil {
 		channels := services.NotifyChannels
 		services.SiteSSL.Notify = func(level, title, text string) {
@@ -1168,6 +1178,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sChangeRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sStreamRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sMonitoringRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1362,6 +1373,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/market/catalog" && method == http.MethodGet {
 		return "authenticated", true
 	}
+	if path == "/api/v8/k8s/monitoring/grafana" && method == http.MethodGet {
+		return "authenticated", true
+	}
 	if path == "/api/v8/k8s/yaml" && method == http.MethodPost {
 		return "authenticated", true
 	}
@@ -1387,6 +1401,14 @@ func v8RoutePermission(path, method string) (string, bool) {
 			// layer and then the cluster's RBAC decide per object.
 			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete") && method == http.MethodPost:
 				return "authenticated", true
+			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodDelete:
+				return "admin", true
+			case len(parts) == 3 && parts[1] == "monitoring" && (parts[2] == "query" && method == http.MethodGet):
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "monitoring" && (parts[2] == "preflight" && method == http.MethodGet || (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "connect") && method == http.MethodPost || parts[2] == "rules" && method == http.MethodPut):
+				return "admin", true
 			case len(parts) == 2 && (parts[1] == "history" || parts[1] == "storage" || parts[1] == "logs") && method == http.MethodGet:
 				return "authenticated", true
 			case method == http.MethodGet && len(parts) == 2 && (parts[1] == "overview" || parts[1] == "watch"):

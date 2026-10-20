@@ -66,6 +66,15 @@ func AllowPath(method, path string, query url.Values) error {
 	if rest[0] == "namespaces" && len(rest) >= 3 && !(len(rest) == 3 && (rest[2] == "status" || rest[2] == "finalize")) {
 		namespace, rest = rest[1], rest[2:]
 	}
+	// The Prometheus HTTP API through the service proxy: a few read-only
+	// endpoints of the panel's own Prometheus. An imported one is allowed by
+	// the client that registered it (Client.allowProxy).
+	if rest[0] == "services" && len(rest) > 3 && rest[2] == "proxy" {
+		if namespace == SystemNamespace && strings.HasPrefix(rest[1], "prometheus") && read && prometheusAPI[strings.Join(rest[3:], "/")] {
+			return nil
+		}
+		return ErrPathDenied
+	}
 	resource, name, sub := rest[0], "", ""
 	if len(rest) >= 2 {
 		name = rest[1]
@@ -103,4 +112,21 @@ func AllowPath(method, path string, query url.Values) error {
 		return ErrPathDenied
 	}
 	return nil
+}
+
+// prometheusAPI are the Prometheus endpoints the panel reads.
+var prometheusAPI = map[string]bool{
+	"api/v1/query": true, "api/v1/query_range": true, "api/v1/status/buildinfo": true, "api/v1/targets": true, "-/ready": true,
+}
+
+// proxyAllowed checks a path against an extra allowed Prometheus service
+// ("namespace/name:port"), registered when an existing Prometheus is used.
+func proxyAllowed(path, allowed string) bool {
+	if allowed == "" {
+		return false
+	}
+	namespace, service, _ := strings.Cut(allowed, "/")
+	prefix := "/api/v1/namespaces/" + namespace + "/services/" + service + "/proxy/"
+	rest, ok := strings.CutPrefix(path, prefix)
+	return ok && prometheusAPI[rest]
 }

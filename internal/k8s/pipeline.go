@@ -66,6 +66,9 @@ type ApplyInput struct {
 	TakeOver bool
 	// Action names the change for the audit log ("k8s.apply", "k8s.scale" …).
 	Action string
+	// PanelSystem marks a change the panel itself builds for its own
+	// components (monitoring): it may write server-panel-system.
+	PanelSystem bool
 }
 
 // Result is what the cluster answered for one object.
@@ -166,6 +169,10 @@ func locate(object map[string]any) (Resource, string, string, error) {
 
 // Plan runs steps 3 to 7 without changing anything.
 func (s *Service) Plan(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any) (Plan, error) {
+	return s.plan(ctx, user, clusterID, objects, false)
+}
+
+func (s *Service) plan(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any, panelSystem bool) (Plan, error) {
 	cluster, err := s.Cluster(ctx, user, clusterID)
 	if err != nil {
 		return Plan{}, err
@@ -188,7 +195,9 @@ func (s *Service) Plan(ctx context.Context, user hosts.User, clusterID string, o
 		}
 	}
 	plan := Plan{Digest: digest(objects), Objects: []ObjectPlan{}}
-	plan.Decision = Evaluate(s.PolicyFor(ctx, user, cluster, client), objects)
+	policy := s.PolicyFor(ctx, user, cluster, client)
+	policy.PanelSystem = panelSystem
+	plan.Decision = Evaluate(policy, objects)
 	currents := make([]map[string]any, len(objects))
 	for i, object := range objects {
 		currents[i], _ = s.current(ctx, client, object)
@@ -230,7 +239,7 @@ func (s *Service) Plan(ctx context.Context, user hosts.User, clusterID string, o
 
 // Apply re-checks everything and then writes (steps 3 to 10).
 func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, input ApplyInput) ([]Result, error) {
-	plan, err := s.Plan(ctx, user, clusterID, input.Objects)
+	plan, err := s.plan(ctx, user, clusterID, input.Objects, input.PanelSystem)
 	if err != nil {
 		return nil, err
 	}

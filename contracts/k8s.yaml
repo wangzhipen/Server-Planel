@@ -94,6 +94,55 @@ routes:
     path: /api/v8/k8s/clusters/{clusterId}/logs
     response: text/event-stream
     permission: authenticated
+  - name: k8s.monitoring.status
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring
+    response: V8K8sMonitoring
+    permission: authenticated
+  - name: k8s.monitoring.preflight
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/preflight
+    response: V8K8sMonitoringPreflight
+    permission: admin
+  - name: k8s.monitoring.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/plan
+    request: V8K8sMonitoringDeploy
+    response: V8K8sPlanResult
+    permission: admin
+  - name: k8s.monitoring.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/apply
+    request: V8K8sMonitoringDeploy
+    response: V8K8sApplyResult
+    permission: admin
+  - name: k8s.monitoring.connect
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/connect
+    request: V8K8sMonitoringConnect
+    response: V8K8sMonitoring
+    permission: admin
+  - name: k8s.monitoring.remove
+    method: DELETE
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring
+    response: V8Result
+    permission: admin
+  - name: k8s.monitoring.query
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/query
+    response: V8K8sMonitoringQuery
+    permission: authenticated
+  - name: k8s.monitoring.rule
+    method: PUT
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/rules
+    request: V8K8sMonitoringRule
+    response: V8Result
+    permission: admin
+  - name: k8s.monitoring.grafana
+    method: GET
+    path: /api/v8/k8s/monitoring/grafana
+    response: V8K8sGrafana
+    permission: authenticated
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -101,6 +150,39 @@ routes:
     response: V8K8sYAMLResult
     permission: authenticated
 schema:
+  V8K8sMonitoring:
+    fields:
+      success: boolean
+      status: object?
+      message: string?
+  V8K8sMonitoringPreflight:
+    fields:
+      success: boolean
+      preflight: object
+  V8K8sMonitoringDeploy:
+    fields:
+      tier: string
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sMonitoringConnect:
+    fields:
+      namespace: string
+      service: string
+      port: integer
+  V8K8sMonitoringQuery:
+    fields:
+      success: boolean
+      charts: object[]
+  V8K8sMonitoringRule:
+    fields:
+      code: string
+      enabled: boolean
+      threshold: integer?
+  V8K8sGrafana:
+    fields:
+      success: boolean
+      dashboard: object
   V8K8sChangeInput:
     fields:
       objects: object[]?

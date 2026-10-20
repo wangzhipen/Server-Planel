@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -57,6 +58,9 @@ type Client struct {
 	transport *http.Transport
 	tls       *tls.Config
 	dial      func(ctx context.Context, network, address string) (net.Conn, error)
+	// allowProxy is an imported Prometheus ("namespace/service:port") the
+	// panel may query through the service proxy.
+	allowProxy atomicString
 }
 
 func NewClient(endpoint Endpoint) (*Client, error) {
@@ -150,7 +154,7 @@ func (c *Client) build(ctx context.Context, request Request) (*http.Request, err
 	if method == "" {
 		method = http.MethodGet
 	}
-	if err := AllowPath(method, request.Path, request.Query); err != nil {
+	if err := AllowPath(method, request.Path, request.Query); err != nil && !(method == http.MethodGet && proxyAllowed(request.Path, c.allowProxy.Load())) {
 		return nil, err
 	}
 	target := *c.server
@@ -283,4 +287,20 @@ func (c *Client) WebSocket(ctx context.Context, request Request, protocols []str
 		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	return connection, nil
+}
+
+type atomicString struct{ value atomic.Value }
+
+func (a *atomicString) Load() string {
+	value, _ := a.value.Load().(string)
+	return value
+}
+
+func (a *atomicString) Store(value string) { a.value.Store(value) }
+
+// AllowPrometheus lets the client query one imported Prometheus service.
+func (c *Client) AllowPrometheus(namespaceService string) {
+	if c != nil {
+		c.allowProxy.Store(namespaceService)
+	}
 }

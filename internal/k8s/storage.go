@@ -296,3 +296,24 @@ func quantityBytes(quantity string) int64 {
 	value, _ := strconv.ParseFloat(quantity, 64)
 	return int64(value)
 }
+
+// nodeDiskFreeMB is the free space where local volumes live on an Agent
+// cluster's node (-1 when unknown).
+func (s *Service) nodeDiskFreeMB(ctx context.Context, user hosts.User, cluster Cluster) int {
+	if cluster.Mode != "agent" || s.Exec == nil {
+		return -1
+	}
+	script := `for d in /var/lib/rancher/k3s/storage /opt/local-path-provisioner /var/lib/rancher /var/lib /; do if [ -d "$d" ]; then df -B1 -P -- "$d" | awk 'NR==2{print "@@FREE "$4}'; break; fi; done`
+	result, err := s.Exec.Run(ctx, hosts.User{ID: user.ID, Role: RoleAdmin}, cluster.HostID, script, 30*time.Second)
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(result.Output, "\n") {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "@@FREE "); ok {
+			if free, err := strconv.ParseInt(value, 10, 64); err == nil {
+				return int(free >> 20)
+			}
+		}
+	}
+	return -1
+}

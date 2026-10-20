@@ -1,0 +1,106 @@
+package k8s
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestMonitorStackPolicy(t *testing.T) {
+	tier, _ := TierByID("mini")
+	objects := monitorObjects(tier, true, 0)
+	member := Evaluate(PolicyContext{Role: RoleMember, Projects: []string{SystemNamespace}}, objects)
+	if member.Allowed {
+		t.Fatal("members cannot deploy the monitoring stack")
+	}
+	plain := Evaluate(PolicyContext{Role: RoleAdmin}, objects)
+	if plain.Allowed {
+		t.Fatal("server-panel-system stays locked without the panel flag")
+	}
+	panel := Evaluate(PolicyContext{Role: RoleAdmin, PanelSystem: true}, objects)
+	if !panel.Allowed {
+		t.Fatalf("admin panel change: %+v", panel.Denials)
+	}
+	codes := map[string]bool{}
+	for _, item := range panel.Confirmations {
+		codes[item.Code] = true
+	}
+	for _, want := range []string{"HOST_NETWORK", "HOST_PID", "HOST_PATH", "CLUSTER_SCOPED"} {
+		if !codes[want] {
+			t.Errorf("the admin must confirm %s", want)
+		}
+	}
+	for _, object := range objects {
+		if _, _, _, err := locate(object); err != nil {
+			t.Errorf("%v", err)
+		}
+	}
+	if next := nextMirror("quay.m.daocloud.io/prometheus/prometheus:v2.55.1"); next != "quay.nju.edu.cn/prometheus/prometheus:v2.55.1" {
+		t.Fatalf("next mirror %q", next)
+	}
+	if nextMirror("registry.k8s.io/x:1") != "" {
+		t.Fatal("the last mirror has no successor")
+	}
+}
+
+func TestPrometheusProxyGuard(t *testing.T) {
+	ok := "/api/v1/namespaces/server-panel-system/services/prometheus-server:9090/proxy/api/v1/query_range"
+	if err := AllowPath("GET", ok, nil); err != nil {
+		t.Fatalf("own Prometheus: %v", err)
+	}
+	for _, bad := range []string{
+		"/api/v1/namespaces/server-panel-system/services/prometheus-server:9090/proxy/api/v1/admin/tsdb/delete_series",
+		"/api/v1/namespaces/default/services/prometheus:9090/proxy/api/v1/query",
+		"/api/v1/namespaces/server-panel-system/services/grafana:3000/proxy/api/v1/query",
+	} {
+		if err := AllowPath("GET", bad, nil); !errors.Is(err, ErrPathDenied) {
+			t.Errorf("%s allowed", bad)
+		}
+	}
+	if AllowPath("POST", ok, nil) == nil {
+		t.Error("only reads go to Prometheus")
+	}
+	if !proxyAllowed("/api/v1/namespaces/monitoring/services/prometheus-k8s:9090/proxy/api/v1/query", "monitoring/prometheus-k8s:9090") {
+		t.Error("the registered external Prometheus must be allowed")
+	}
+	if proxyAllowed("/api/v1/namespaces/monitoring/services/other:9090/proxy/api/v1/query", "monitoring/prometheus-k8s:9090") {
+		t.Error("only the registered service")
+	}
+}
+
+func TestAlertTransitions(t *testing.T) {
+	service, _, cluster := newTestService(t)
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	service.Now = func() time.Time { return now }
+	var sent []string
+	service.Notify = func(level, title, text string, resolved bool) { sent = append(sent, title) }
+	ctx := context.Background()
+	step := func(active bool) {
+		service.transition(ctx, cluster, "POD_PENDING", "Pod 长时间等待调度", "Pod pending", "default/web-1", "warning", 1, active, 10*time.Minute)
+	}
+	step(true)
+	if len(sent) != 0 {
+		t.Fatal("pending alerts do not notify")
+	}
+	now = now.Add(11 * time.Minute)
+	step(true)
+	step(true)
+	if len(sent) != 1 || !strings.Contains(sent[0], "等待调度") {
+		t.Fatalf("one notification when firing: %v", sent)
+	}
+	now = now.Add(time.Minute)
+	step(false)
+	step(false)
+	if len(sent) != 2 || !strings.Contains(sent[1], "已恢复") {
+		t.Fatalf("one notification on recovery: %v", sent)
+	}
+	alerts, _ := service.Store.alerts(ctx, cluster.ID, true)
+	if len(alerts) != 1 || alerts[0].State != "resolved" {
+		t.Fatalf("alerts=%+v", alerts)
+	}
+	if got := subjectOf("{{namespace}}/{{deployment}}{{statefulset}}", map[string]string{"namespace": "dev", "statefulset": "db"}); got != "dev/db" {
+		t.Fatalf("subject %q", got)
+	}
+}

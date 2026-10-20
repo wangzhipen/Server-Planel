@@ -570,3 +570,164 @@ func (h *K8sHandler) Logs(c *gin.Context) {
 		}
 	}
 }
+
+func RegisterK8sMonitoringRoutes(group *gin.RouterGroup, handler *K8sHandler) {
+	group.GET(generated.GinPath("k8s.monitoring.status"), handler.MonitorStatus)
+	group.GET(generated.GinPath("k8s.monitoring.preflight"), handler.MonitorPreflight)
+	group.POST(generated.GinPath("k8s.monitoring.plan"), handler.MonitorPlan)
+	group.POST(generated.GinPath("k8s.monitoring.apply"), handler.MonitorApply)
+	group.POST(generated.GinPath("k8s.monitoring.connect"), handler.MonitorConnect)
+	group.DELETE(generated.GinPath("k8s.monitoring.remove"), handler.MonitorRemove)
+	group.GET(generated.GinPath("k8s.monitoring.query"), handler.MonitorQuery)
+	group.PUT(generated.GinPath("k8s.monitoring.rule"), handler.MonitorRule)
+	group.GET(generated.GinPath("k8s.monitoring.grafana"), handler.MonitorGrafana)
+}
+
+func (h *K8sHandler) MonitorStatus(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	status, err := h.service.MonitorStatus(c.Request.Context(), actor, c.Param("clusterId"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "status": status})
+}
+
+func (h *K8sHandler) MonitorPreflight(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	preflight, err := h.service.MonitorPreflight(c.Request.Context(), actor, c.Param("clusterId"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "preflight": preflight})
+}
+
+func (h *K8sHandler) MonitorPlan(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sMonitoringDeploy
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	plan, _, err := h.service.MonitorPlan(c.Request.Context(), actor, c.Param("clusterId"), input.Tier)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
+}
+
+func (h *K8sHandler) MonitorApply(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sMonitoringDeploy
+	if err := c.ShouldBindJSON(&input); err != nil || input.Digest == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "preview the deployment first"})
+		return
+	}
+	results, err := h.service.MonitorApply(c.Request.Context(), actor, c.Param("clusterId"), input.Tier, k8s.ApplyInput{Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver})
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, k8s.ErrInvalid) {
+			status = http.StatusBadRequest
+		} else if errors.Is(err, k8s.ErrDenied) {
+			status = http.StatusForbidden
+		} else if errors.Is(err, k8s.ErrConflict) {
+			status = http.StatusConflict
+		}
+		c.JSON(status, gin.H{"success": false, "message": err.Error(), "results": results})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "results": results})
+}
+
+func (h *K8sHandler) MonitorConnect(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sMonitoringConnect
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if _, err := h.service.ConnectPrometheus(c.Request.Context(), actor, c.Param("clusterId"), input.Namespace, input.Service, input.Port); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	h.MonitorStatus(c)
+}
+
+func (h *K8sHandler) MonitorRemove(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if err := h.service.RemoveMonitoring(c.Request.Context(), actor, c.Param("clusterId")); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *K8sHandler) MonitorQuery(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	params := map[string]string{}
+	for _, key := range []string{"node", "namespace", "workload", "pod", "claim"} {
+		if value := c.Query(key); value != "" {
+			params[key] = value
+		}
+	}
+	charts, err := h.service.MonitorQuery(c.Request.Context(), actor, c.Param("clusterId"), c.Query("template"), c.DefaultQuery("range", "1h"), params)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "charts": charts})
+}
+
+func (h *K8sHandler) MonitorRule(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sMonitoringRule
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
+		return
+	}
+	if err := h.service.SetRule(c.Request.Context(), actor, c.Param("clusterId"), input.Code, k8s.RuleSetting{Enabled: input.Enabled, Threshold: float64(input.Threshold)}); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *K8sHandler) MonitorGrafana(c *gin.Context) {
+	if _, ok := h.actor(c); !ok {
+		return
+	}
+	data, err := k8s.GrafanaDashboard(c.Query("template"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	var dashboard any
+	_ = json.Unmarshal(data, &dashboard)
+	c.JSON(http.StatusOK, gin.H{"success": true, "dashboard": dashboard})
+}

@@ -48,6 +48,8 @@ type Service struct {
 	// impersonated identity; the ID is used when it fails.
 	UserName func(ctx context.Context, id string) string
 	Audit    audit.Recorder
+	// Notify delivers K8s alerts to the panel's notification channels.
+	Notify Notifier
 	Now      func() time.Time
 
 	mu      sync.Mutex
