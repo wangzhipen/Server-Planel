@@ -107,7 +107,7 @@ export function requirementRows(app: MarketApp, line: MarketLine | undefined, fa
   if (req.avx) rows.push({ key: "avx", label: localize("AVX 指令集", "AVX instructions"), need: localize("需要", "required"), have: f.avx === undefined ? "?" : f.avx ? localize("支持", "yes") : localize("不支持", "no"), ok: f.avx });
   if (app.kind === "compose") rows.push({ key: "docker", label: "Docker + Compose", need: localize("需要", "required"), have: f.docker ? `Docker ${f.docker}${f.compose ? ` · Compose ${f.compose}` : localize(" · 缺少 Compose", " · no Compose")}` : localize("未安装", "not installed"), ok: facts ? Boolean(f.docker && f.compose) : undefined, hint: !f.docker || !f.compose ? localize("可一键安装", "one-click install") : undefined });
   if (req.java) {
-    const have = [f.java, ...(f.marketJava || [])].filter((value): value is number => Boolean(value));
+    const have = [...new Set([f.java, ...(f.marketJava || [])].filter((value): value is number => Boolean(value)))];
     rows.push({ key: "java", label: "Java", need: `≥ ${req.java}`, have: have.length ? have.map((value) => `Java ${value}`).join(", ") : localize("未安装", "not installed"), ok: facts ? have.some((value) => value >= req.java!) : undefined, hint: have.some((value) => value >= req.java!) ? undefined : localize("可一键安装", "one-click install") });
   }
   return rows;
