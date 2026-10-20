@@ -1210,6 +1210,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sMonitoringRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sOpsRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sNetworkRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sHelmRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1443,6 +1444,13 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 3 && parts[1] == "projects" && (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "delete") && method == http.MethodPost:
 				return "admin", true
 			case len(parts) == 2 && (parts[1] == "network" || parts[1] == "registries") && method == http.MethodGet:
+				return "authenticated", true
+			// Helm: the K8s policy layer and the cluster's RBAC decide per object.
+			case len(parts) == 3 && parts[1] == "helm" && (parts[2] == "releases" || parts[2] == "release") && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "helm" && (parts[2] == "chart" || parts[2] == "plan" || parts[2] == "apply" || parts[2] == "uninstall") && method == http.MethodPost:
+				return "authenticated", true
+			case len(parts) == 4 && parts[1] == "helm" && parts[2] == "rollback" && (parts[3] == "plan" || parts[3] == "apply") && method == http.MethodPost:
 				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "registries" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
 				return "authenticated", true

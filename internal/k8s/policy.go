@@ -59,6 +59,19 @@ type PolicyContext struct {
 	// PanelSystem lets an administrator's panel-built change write the
 	// panel's own namespace (and only that one).
 	PanelSystem bool
+	// HelmRelease ("namespace/name") is set when the panel's Helm module
+	// writes a release: objects of that release are not read-only for it.
+	HelmRelease string
+}
+
+// helmReleaseOf names the Helm release an object belongs to ("ns/name").
+func helmReleaseOf(object map[string]any) string {
+	name := str(object, "metadata", "annotations", "meta.helm.sh/release-name")
+	namespace := str(object, "metadata", "annotations", "meta.helm.sh/release-namespace")
+	if name == "" {
+		return ""
+	}
+	return namespace + "/" + name
 }
 
 // Evaluate applies the panel policy, the first line of defense in front of
@@ -115,7 +128,7 @@ func Evaluate(ctx PolicyContext, objects []map[string]any) Decision {
 				check = current
 			}
 		}
-		if tool := ManagedBy(check); tool != "" {
+		if tool := ManagedBy(check); tool != "" && !(tool == "Helm" && ctx.HelmRelease != "" && helmReleaseOf(check) == ctx.HelmRelease) {
 			deny(with("MANAGED", fmt.Sprintf("该对象由 %s 管理，请在 %s 里修改", tool, tool), fmt.Sprintf("this object is managed by %s; change it there", tool)))
 			continue
 		}

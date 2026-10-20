@@ -69,6 +69,9 @@ type ApplyInput struct {
 	// PanelSystem marks a change the panel itself builds for its own
 	// components (monitoring): it may write server-panel-system.
 	PanelSystem bool
+	// HelmRelease and MaxObjects are set by the Helm module only.
+	HelmRelease string
+	MaxObjects  int
 }
 
 // Result is what the cluster answered for one object.
@@ -173,17 +176,36 @@ func (s *Service) Plan(ctx context.Context, user hosts.User, clusterID string, o
 }
 
 func (s *Service) plan(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any, panelSystem bool) (Plan, error) {
+	return s.planWith(ctx, user, clusterID, objects, planOptions{PanelSystem: panelSystem})
+}
+
+// planOptions widen a plan for changes the panel builds itself.
+type planOptions struct {
+	PanelSystem bool
+	// HelmRelease ("namespace/name") lets a Helm change write the objects
+	// of that release, which are otherwise read-only.
+	HelmRelease string
+	// Max objects in one change (50 when zero).
+	Max int
+}
+
+func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any, options planOptions) (Plan, error) {
 	cluster, err := s.Cluster(ctx, user, clusterID)
 	if err != nil {
 		return Plan{}, err
 	}
-	if len(objects) == 0 || len(objects) > 50 {
-		return Plan{}, fmt.Errorf("%w: submit between 1 and 50 objects", ErrInvalid)
+	limit := options.Max
+	if limit <= 0 {
+		limit = 50
+	}
+	if len(objects) == 0 || len(objects) > limit {
+		return Plan{}, fmt.Errorf("%w: submit between 1 and %d objects", ErrInvalid, limit)
 	}
 	client, err := s.client(ctx, cluster)
 	if err != nil {
 		return Plan{}, err
 	}
+	discoverKinds(ctx, client, objects)
 	for _, object := range objects {
 		if _, _, _, err := locate(object); err != nil {
 			return Plan{}, err
@@ -196,7 +218,7 @@ func (s *Service) plan(ctx context.Context, user hosts.User, clusterID string, o
 	}
 	plan := Plan{Digest: digest(objects), Objects: []ObjectPlan{}}
 	policy := s.PolicyFor(ctx, user, cluster, client)
-	policy.PanelSystem = panelSystem
+	policy.PanelSystem, policy.HelmRelease = options.PanelSystem, options.HelmRelease
 	plan.Decision = Evaluate(policy, objects)
 	currents := make([]map[string]any, len(objects))
 	for i, object := range objects {
@@ -239,15 +261,30 @@ func (s *Service) plan(ctx context.Context, user hosts.User, clusterID string, o
 
 // Apply re-checks everything and then writes (steps 3 to 10).
 func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, input ApplyInput) ([]Result, error) {
-	plan, err := s.plan(ctx, user, clusterID, input.Objects, input.PanelSystem)
+	plan, err := s.planWith(ctx, user, clusterID, input.Objects, planOptions{PanelSystem: input.PanelSystem, HelmRelease: input.HelmRelease, Max: input.MaxObjects})
 	if err != nil {
 		return nil, err
 	}
+	if err := checkApply(plan, input); err != nil {
+		return nil, err
+	}
+	cluster, _ := s.Cluster(ctx, user, clusterID)
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	return s.write(ctx, user, cluster, client, plan, input, 0, len(input.Objects))
+}
+
+// checkApply verifies a confirmed change against its fresh plan: the same
+// objects as previewed, nothing blocked, every confirmation given and no
+// field conflict unless taking over.
+func checkApply(plan Plan, input ApplyInput) error {
 	if input.Digest != "" && input.Digest != plan.Digest {
-		return nil, fmt.Errorf("%w: the change differs from the one that was previewed", ErrInvalid)
+		return fmt.Errorf("%w: the change differs from the one that was previewed", ErrInvalid)
 	}
 	if plan.Blocked {
-		return nil, fmt.Errorf("%w: %s", ErrDenied, blockedReason(plan))
+		return fmt.Errorf("%w: %s", ErrDenied, blockedReason(plan))
 	}
 	confirmed := map[string]bool{}
 	for _, item := range input.Confirmed {
@@ -255,19 +292,20 @@ func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, 
 	}
 	for _, need := range plan.Decision.Confirmations {
 		if !confirmed[fmt.Sprintf("%d:%s", need.Index, need.Code)] {
-			return nil, fmt.Errorf("%w: confirm %s on %s %s first", ErrInvalid, need.Code, need.Kind, need.Name)
+			return fmt.Errorf("%w: confirm %s on %s %s first", ErrInvalid, need.Code, need.Kind, need.Name)
 		}
 	}
 	for _, item := range plan.Objects {
 		if len(item.Conflicts) > 0 && !input.TakeOver {
-			return nil, fmt.Errorf("%w: %s %s has fields managed elsewhere (%s)", ErrConflict, item.Kind, item.Name, strings.Join(item.Conflicts, ", "))
+			return fmt.Errorf("%w: %s %s has fields managed elsewhere (%s)", ErrConflict, item.Kind, item.Name, strings.Join(item.Conflicts, ", "))
 		}
 	}
-	cluster, _ := s.Cluster(ctx, user, clusterID)
-	client, err := s.client(ctx, cluster)
-	if err != nil {
-		return nil, err
-	}
+	return nil
+}
+
+// write applies input.Objects[from:to] of a checked plan as the user, one
+// audit entry per object, stopping at the first failure.
+func (s *Service) write(ctx context.Context, user hosts.User, cluster Cluster, client *Client, plan Plan, input ApplyInput, from, to int) ([]Result, error) {
 	as := s.Identity(ctx, user)
 	action := input.Action
 	if action == "" {
@@ -275,7 +313,8 @@ func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, 
 	}
 	var results []Result
 	var failed error
-	for i, object := range input.Objects {
+	for i := from; i < to; i++ {
+		object := input.Objects[i]
 		item := plan.Objects[i]
 		result := Result{Kind: item.Kind, Namespace: item.Namespace, Name: item.Name, Action: item.Action}
 		if item.Action != "unchanged" {

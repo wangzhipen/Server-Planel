@@ -19,6 +19,7 @@ import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useK8sClusters, useSession } from "./k8s-data";
 import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
+import { HelmApps } from "./k8s-helm";
 import { K8sMonitoring } from "./k8s-monitoring";
 import { K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
@@ -274,7 +275,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
   const cluster = clusters.data?.clusters.find((item) => item.id === clusterId);
   const resources = clusters.data?.resources || [];
   const base = `/k8s/${encodeURIComponent(clusterId)}`;
-  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, ...CATEGORIES], []);
+  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, { id: "helm", zh: "应用（Helm）", en: "Apps (Helm)" }, ...CATEGORIES], []);
   useEffect(() => {
     if (!clusters.loading && clusters.data && !cluster) onNavigate("/k8s");
   }, [clusters.loading, clusters.data, cluster, onNavigate]);
@@ -297,7 +298,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
           </button>
         ))}
       </div>
-      {category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "overview"
+      {category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "overview"
         ? <K8sOverview cluster={cluster} onOpen={(path) => onNavigate(`${base}/${path}`)} />
         : <K8sResources cluster={cluster} category={category} resources={resources} resource={resource} onResource={(name) => onNavigate(`${base}/${category}/${encodeURIComponent(name)}`)} />}
     </main>

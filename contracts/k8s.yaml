@@ -251,6 +251,52 @@ routes:
     request: V8K8sRegistryInput
     response: V8K8sApplyResult
     permission: authenticated
+  - name: k8s.helm.releases
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/helm/releases
+    response: V8K8sHelmReleases
+    permission: authenticated
+  - name: k8s.helm.release
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/helm/release
+    response: V8K8sHelmRelease
+    permission: authenticated
+  - name: k8s.helm.chart
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/chart
+    request: V8K8sHelmInput
+    response: V8K8sHelmChart
+    permission: authenticated
+  - name: k8s.helm.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/plan
+    request: V8K8sHelmInput
+    response: V8K8sHelmPlan
+    permission: authenticated
+  - name: k8s.helm.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/apply
+    request: V8K8sHelmInput
+    response: V8K8sHelmApply
+    permission: authenticated
+  - name: k8s.helm.rollback.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/rollback/plan
+    request: V8K8sHelmRollback
+    response: V8K8sHelmPlan
+    permission: authenticated
+  - name: k8s.helm.rollback.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/rollback/apply
+    request: V8K8sHelmRollback
+    response: V8K8sHelmApply
+    permission: authenticated
+  - name: k8s.helm.uninstall
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/helm/uninstall
+    request: V8K8sHelmUninstall
+    response: V8K8sHelmUninstallResult
+    permission: authenticated
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -354,6 +400,61 @@ schema:
   V8K8sRouteRemove:
     fields:
       domain: string
+  V8K8sHelmReleases:
+    fields:
+      success: boolean
+      releases: object[]
+      message: string?
+  V8K8sHelmRelease:
+    fields:
+      success: boolean
+      release: object?
+      message: string?
+  V8K8sHelmInput:
+    fields:
+      namespace: string?
+      release: string?
+      repo: string?
+      chart: string?
+      version: string?
+      upload: string?
+      values: string?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sHelmChart:
+    fields:
+      success: boolean
+      chart: object?
+      message: string?
+  V8K8sHelmPlan:
+    fields:
+      success: boolean
+      result: object?
+      message: string?
+  V8K8sHelmApply:
+    fields:
+      success: boolean
+      result: object?
+      message: string?
+  V8K8sHelmRollback:
+    fields:
+      namespace: string
+      release: string
+      revision: integer
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sHelmUninstall:
+    fields:
+      namespace: string
+      release: string
+      confirmName: string
+  V8K8sHelmUninstallResult:
+    fields:
+      success: boolean
+      results: object[]?
+      message: string?
   V8K8sRegistryList:
     fields:
       success: boolean

@@ -30,6 +30,8 @@ type fakeAPI struct {
 	applied   []map[string]any
 	// kubectlOwnsReplicas makes applies without force conflict.
 	kubectlOwnsReplicas bool
+	// memory, when set, stores every other object (see memory_test.go).
+	memory *memoryStore
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +138,10 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/v1/namespaces/default/events"):
 		fmt.Fprint(w, `{"items":[]}`)
 	default:
+		if f.memory != nil {
+			f.memory.serve(w, r)
+			return
+		}
 		http.Error(w, `{"message":"not found"}`, 404)
 	}
 }

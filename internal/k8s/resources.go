@@ -1,6 +1,10 @@
 package k8s
 
-import "strings"
+import (
+	"context"
+	"strings"
+	"sync"
+)
 
 // Resource is one kind the panel knows how to read (and, from step 2 on,
 // write). Only these are reachable through the typed API.
@@ -79,7 +83,54 @@ func ResourceForKind(apiVersion, kind string) (Resource, bool) {
 			return resource, true
 		}
 	}
+	if apiVersion != "" {
+		if resource, ok := discovered.Load(apiVersion + "|" + kind); ok {
+			return resource.(Resource), true
+		}
+	}
 	return Resource{}, false
+}
+
+// discovered holds kinds learned from a cluster's API discovery (custom
+// resources of charts and add-ons), keyed "apiVersion|kind".
+var discovered sync.Map
+
+// discoverKinds looks up kinds the panel does not know in the cluster's
+// API discovery, so their objects can be planned and applied.
+func discoverKinds(ctx context.Context, client *Client, objects []map[string]any) {
+	asked := map[string]bool{}
+	for _, object := range objects {
+		apiVersion, _ := object["apiVersion"].(string)
+		kind, _ := object["kind"].(string)
+		if apiVersion == "" || kind == "" || asked[apiVersion] {
+			continue
+		}
+		if _, ok := ResourceForKind(apiVersion, kind); ok {
+			continue
+		}
+		asked[apiVersion] = true
+		group, version := splitAPIVersion(apiVersion)
+		path := "/apis/" + apiVersion
+		if group == "" {
+			path = "/api/" + version
+		}
+		var list struct {
+			Resources []struct {
+				Name       string `json:"name"`
+				Kind       string `json:"kind"`
+				Namespaced bool   `json:"namespaced"`
+			} `json:"resources"`
+		}
+		if client.Do(ctx, Request{Path: path}, &list) != nil {
+			continue
+		}
+		for _, item := range list.Resources {
+			if strings.Contains(item.Name, "/") || !segment.MatchString(item.Name) {
+				continue
+			}
+			discovered.Store(apiVersion+"|"+item.Kind, Resource{Name: item.Name, Kind: item.Kind, Group: group, Version: version, Namespaced: item.Namespaced, Category: "custom", Zh: item.Kind, En: item.Kind})
+		}
+	}
 }
 
 func splitAPIVersion(apiVersion string) (string, string) {

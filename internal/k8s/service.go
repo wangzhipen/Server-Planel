@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -55,6 +56,9 @@ type Service struct {
 	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error
 	RemoveCert  func(ctx context.Context, user hosts.User, hostID, domain string) error
 	CertStates  func(ctx context.Context, hostID string) map[string]string
+	// HTTP fetches Helm charts (nil: a direct client that refuses local
+	// and metadata addresses).
+	HTTP *http.Client
 	Now         func() time.Time
 
 	mu      sync.Mutex
