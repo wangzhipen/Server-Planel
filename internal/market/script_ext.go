@@ -17,7 +17,7 @@ step "预检 / preflight: $APP $V ($KIND) — $(uname -sr), ${PRETTY_NAME:-$OSID
 	if len(req.Arch) > 0 {
 		b.WriteString(`case "$A" in ` + strings.Join(req.Arch, "|") + `) ;; *) fail "不支持的 CPU 架构 $(uname -m) / unsupported architecture";; esac` + "\n")
 	}
-	b.WriteString(`MEM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); [ "$MEM" -ge "$MIN_MEM" ] || fail "内存不足：需要 ${MIN_MEM} MB，当前 ${MEM} MB / not enough memory"
+	b.WriteString(`MEM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); [ $((MEM * 10)) -ge $((MIN_MEM * 9)) ] || fail "内存不足：需要 ${MIN_MEM} MB，当前 ${MEM} MB / not enough memory"
 mkdir -p "$BASE" "$DATAROOT"; FREE=$(df -Pm "$DATAROOT" | awk 'NR==2{print $4}'); [ "$FREE" -ge "$MIN_DISK" ] || fail "磁盘空间不足：需要 ${MIN_DISK} MB，剩余 ${FREE} MB / not enough disk space"
 info "memory ${MEM} MB, free disk ${FREE} MB, ${NPROC} CPU"
 `)

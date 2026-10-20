@@ -301,7 +301,7 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 		add("block", "KERNEL", "需要 Linux 内核 ≥ "+req.MinKernel+"（当前 "+kernelBase(f.Kernel)+"）", "Needs Linux kernel ≥ "+req.MinKernel+" (found "+kernelBase(f.Kernel)+")")
 	}
 	if req.MinMemoryMB > 0 && f.MemTotalMB > 0 {
-		if f.MemTotalMB < req.MinMemoryMB {
+		if memoryShort(f.MemTotalMB, req.MinMemoryMB) {
 			add("block", "MEMORY", "内存不足：需要 "+itoa(req.MinMemoryMB)+" MB，主机共 "+itoa(f.MemTotalMB)+" MB", "Not enough memory: needs "+itoa(req.MinMemoryMB)+" MB, host has "+itoa(f.MemTotalMB)+" MB")
 		} else if f.MemAvailMB > 0 && f.MemAvailMB < req.MinMemoryMB {
 			add("warn", "MEMORY_AVAILABLE", "当前可用内存 "+itoa(f.MemAvailMB)+" MB 低于建议的 "+itoa(req.MinMemoryMB)+" MB", "Only "+itoa(f.MemAvailMB)+" MB available, below the recommended "+itoa(req.MinMemoryMB)+" MB")

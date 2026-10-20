@@ -225,15 +225,15 @@ MDBD="$PREFIX/bin/mariadbd"; [ -x "$MDBD" ] || MDBD="$PREFIX/bin/mysqld"`,
 	{
 		ID: "postgresql", Name: "PostgreSQL", Category: "database", Kind: KindSource, Website: "https://www.postgresql.org/",
 		Summary: "从官方源码编译的 PostgreSQL，独立数据目录与服务，可与其他版本并存。", SummaryEn: "PostgreSQL built from official source with its own data directory and service; versions coexist.",
-		Sources: []string{"ftp.postgresql.org"}, Verified: "PostgreSQL SHA-256", Req: Req{MinMemoryMB: 512, MinDiskMB: 1500}, Ports: []int{5432},
+		Sources: []string{"mirrors.aliyun.com", "ftp.postgresql.org"}, Verified: "PostgreSQL SHA-256", Req: Req{MinMemoryMB: 512, MinDiskMB: 1500}, Ports: []int{5432},
 		Lines: []Line{
 			{ID: "14"}, {ID: "15"}, {ID: "16"},
 			{ID: "17", Fallback: []string{"17.6"}},
 			{ID: "18", Fallback: []string{"18.6"}},
 		},
-		discover: discovery{URL: "https://ftp.postgresql.org/pub/source/", Pattern: `"v(\d+\.\d+)/"`, Keep: 1},
+		discover: discovery{URL: "https://mirrors.aliyun.com/postgresql/source/", Pattern: `"v(\d+\.\d+)/"`, Keep: 1},
 		recipe: recipe{
-			Select: `FILE=postgresql-$V.tar.bz2; URLS="https://ftp.postgresql.org/pub/source/v$V/$FILE"; SUMS="$URLS.sha256"; SUMKIND=file; FORMAT=tbz; STRIP=1`,
+			Select: `FILE=postgresql-$V.tar.bz2; URLS="https://mirrors.aliyun.com/postgresql/source/v$V/$FILE https://ftp.postgresql.org/pub/source/v$V/$FILE"; SUMS="https://mirrors.aliyun.com/postgresql/source/v$V/$FILE.sha256 https://ftp.postgresql.org/pub/source/v$V/$FILE.sha256"; SUMKIND=file; FORMAT=tbz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "gcc make readline-devel zlib-devel libicu-devel bison flex perl bzip2 pkgconfig", "debian": "build-essential libreadline-dev zlib1g-dev libicu-dev bison flex perl pkg-config bzip2"},
 			Build: `quiet ./configure --prefix="$PREFIX"
 quiet make -j"$NPROC"

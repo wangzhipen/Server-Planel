@@ -121,7 +121,7 @@ func evaluateStack(e Entry, f Facts, mode string, c *LineCheck) {
 		}
 	}
 	req := e.Req
-	if req.MinMemoryMB > 0 && f.MemTotalMB > 0 && f.MemTotalMB < req.MinMemoryMB {
+	if req.MinMemoryMB > 0 && f.MemTotalMB > 0 && memoryShort(f.MemTotalMB, req.MinMemoryMB) {
 		c.Reasons = append(c.Reasons, Reason{"block", "MEMORY", "内存不足：整套环境需要 " + itoa(req.MinMemoryMB) + " MB，主机共 " + itoa(f.MemTotalMB) + " MB", "Not enough memory: the stack needs " + itoa(req.MinMemoryMB) + " MB, the host has " + itoa(f.MemTotalMB) + " MB"})
 	}
 	if req.MinDiskMB > 0 && f.DiskFreeMB > 0 && f.DiskFreeMB < req.MinDiskMB {
@@ -168,4 +168,10 @@ func evaluateStack(e Entry, f Facts, mode string, c *LineCheck) {
 			c.Reasons = append(c.Reasons, Reason{"info", "PORT_BUSY", "默认站点端口 " + itoa(p) + " 已被占用，将自动选择下一个空闲端口", "Site port " + itoa(p) + " is in use; the next free port is chosen"})
 		}
 	}
+}
+
+// memoryShort: a "2 GB" cloud server reports about 1.9 GB after the kernel's
+// reservations, so totals within 10% of the need still count as enough.
+func memoryShort(total, need int) bool {
+	return need > 0 && total > 0 && total*10 < need*9
 }

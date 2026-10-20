@@ -284,7 +284,7 @@ step "预检 / preflight: $APP $V ($KIND) — $(uname -sr), glibc ${GLIBC:-?}, $
 	}
 	b.WriteString(`if [ -n "$MIN_GLIBC" ] && [ "$GLIBC217" != true ] && [ "$KIND" != package ]; then ver_ge "${GLIBC:-0}" "$MIN_GLIBC" || fail "需要 glibc >= $MIN_GLIBC（当前 ${GLIBC:-未知}） / glibc >= $MIN_GLIBC required"; fi
 if [ -n "$MIN_KERNEL" ]; then ver_ge "$KVER" "$MIN_KERNEL" || fail "需要 Linux 内核 >= $MIN_KERNEL（当前 $KVER） / kernel >= $MIN_KERNEL required"; fi
-MEM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); [ "$MEM" -ge "$MIN_MEM" ] || fail "内存不足：需要 ${MIN_MEM} MB，当前 ${MEM} MB / not enough memory"
+MEM=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo); [ $((MEM * 10)) -ge $((MIN_MEM * 9)) ] || fail "内存不足：需要 ${MIN_MEM} MB，当前 ${MEM} MB / not enough memory"
 mkdir -p "$BASE"; FREE=$(df -Pm "$BASE" | awk 'NR==2{print $4}'); [ "$FREE" -ge "$MIN_DISK" ] || fail "磁盘空间不足：需要 ${MIN_DISK} MB，$BASE 剩余 ${FREE} MB / not enough disk space"
 info "memory ${MEM} MB, free disk ${FREE} MB on $BASE, ${NPROC} CPU"
 `)
