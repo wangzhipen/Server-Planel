@@ -90,7 +90,7 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		ID: "jdk", Name: "OpenJDK (Temurin)", Category: "language", Kind: KindBinary, Website: "https://adoptium.net/",
 		Summary:   "Eclipse Temurin JDK 长期支持版本；最后安装的版本成为默认 java，Tomcat/Kafka 等会自动选用满足要求的 JDK。",
 		SummaryEn: "Eclipse Temurin LTS JDKs; the last one installed becomes the default java, and Java apps pick a JDK that meets their requirement.",
-		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn", "api.adoptium.net"}, Verified: "Adoptium API (sha256)", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinDiskMB: 400},
+		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.nju.edu.cn", "mirrors.huaweicloud.com", "api.adoptium.net"}, Verified: "Adoptium API (sha256)", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinDiskMB: 400},
 		Lines: []Line{
 			{ID: "8", LTS: true, Fallback: []string{"8u504b01"}},
 			{ID: "11", LTS: true},
@@ -100,7 +100,7 @@ info "linked /usr/local/bin/python$LINE and pip$LINE (the system python3 is unch
 		},
 		discover: discovery{URL: "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/x64/linux/", PerLine: true, Pattern: `OpenJDK\d+U-jdk_x64_linux_hotspot_([0-9][0-9a-z._]*?)\.tar\.gz`, Keep: 1},
 		recipe: recipe{
-			Select:  `FILE="OpenJDK${LINE}U-jdk_${JX}_linux_hotspot_$V.tar.gz"; URLS="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/$JX/linux/$FILE"; SUMKIND=adoptium; FORMAT=tgz; STRIP=1`,
+			Select:  `FILE="OpenJDK${LINE}U-jdk_${JX}_linux_hotspot_$V.tar.gz"; URLS="https://mirrors.tuna.tsinghua.edu.cn/Adoptium/$LINE/jdk/$JX/linux/$FILE https://mirrors.nju.edu.cn/adoptium/$LINE/jdk/$JX/linux/$FILE https://mirrors.huaweicloud.com/adoptium/$LINE/jdk/$JX/linux/$FILE"; SUMKIND=adoptium; FORMAT=tgz; STRIP=1`,
 			Bins:    []string{"bin/java", "bin/javac", "bin/jar", "bin/keytool"},
 			Profile: []string{`export JAVA_HOME="` + AppsRoot + `/jdk/current"`},
 			Version: `"$PREFIX/bin/java" -version 2>&1 | head -n1`,
@@ -212,7 +212,7 @@ quiet bash "$WORK/dotnet-install.sh" --channel "$LINE" --install-dir "$PREFIX" -
 		ID: "php", Name: "PHP", Category: "language", Kind: KindPackage, Website: "https://www.php.net/",
 		Summary:   "PHP CLI + FPM 与常用扩展；RHEL/CentOS 使用 Remi 仓库（清华镜像），Ubuntu 使用 ondrej PPA，多版本可共存。",
 		SummaryEn: "PHP CLI + FPM with common extensions; Remi (TUNA mirror) on RHEL/CentOS and the ondrej PPA on Ubuntu; versions coexist.",
-		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn"}, Verified: "repository GPG", Req: Req{Families: []string{"rhel", "ubuntu"}},
+		Sources:   []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.aliyun.com"}, Verified: "repository GPG", Req: Req{Families: []string{"rhel", "ubuntu"}},
 		Lines: []Line{
 			{ID: "7.4", EOL: true, Fallback: []string{"7.4"}},
 			{ID: "8.1", EOL: true, Fallback: []string{"8.1"}},
@@ -224,8 +224,9 @@ quiet bash "$WORK/dotnet-install.sh" --channel "$LINE" --install-dir "$PREFIX" -
 			Select: `LN=$(printf %s "$LINE" | tr -d .)`,
 			Repo: `case "$FAMILY" in
 rhel) enable_epel
-  rpm -q remi-release >/dev/null 2>&1 || rpm -Uvh --quiet "https://mirrors.tuna.tsinghua.edu.cn/remi/enterprise/remi-release-$ELV.rpm" || fail "无法安装 Remi 仓库 / cannot install the Remi repository"
-  for f in /etc/yum.repos.d/remi*.repo; do sed -i -e 's|^#\{0,1\}baseurl=https\{0,1\}://rpms.remirepo.net|baseurl=https://mirrors.tuna.tsinghua.edu.cn/remi|' -e 's|^mirrorlist=|#mirrorlist=|' "$f"; done ;;
+  REMI=https://mirrors.tuna.tsinghua.edu.cn/remi; curl -fsI -m 8 "$REMI/enterprise/remi-release-$ELV.rpm" >/dev/null 2>&1 || REMI=https://mirrors.aliyun.com/remi; info "Remi mirror: $REMI"
+  rpm -q remi-release >/dev/null 2>&1 || rpm -Uvh --quiet "$REMI/enterprise/remi-release-$ELV.rpm" || fail "无法安装 Remi 仓库 / cannot install the Remi repository"
+  for f in /etc/yum.repos.d/remi*.repo; do sed -i -e "s|^#\{0,1\}baseurl=https\{0,1\}://rpms.remirepo.net|baseurl=$REMI|" -e 's|^mirrorlist=|#mirrorlist=|' "$f"; done ;;
 debian) if [ "$OSID" = ubuntu ]; then pkg_install software-properties-common; add-apt-repository -y ppa:ondrej/php >/dev/null || fail "无法添加 ondrej/php PPA / cannot add the ondrej/php PPA"; fi ;;
 esac`,
 			Packages: map[string]string{

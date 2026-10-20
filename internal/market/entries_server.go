@@ -186,7 +186,7 @@ if [ -z "$(ls -A "$DATA" 2>/dev/null)" ]; then quiet "$PREFIX/bin/mysqld" --defa
 	{
 		ID: "mariadb", Name: "MariaDB", Category: "database", Kind: KindBinary, Website: "https://mariadb.org/",
 		Summary: "MariaDB 官方二进制（清华镜像），root 通过本机 socket 认证。", SummaryEn: "Official MariaDB binaries (TUNA mirror); root authenticates over the local socket.",
-		Sources: []string{"mirrors.tuna.tsinghua.edu.cn"}, Verified: "sha256sums.txt", Req: Req{Arch: []string{"amd64", "arm64"}, MinMemoryMB: 1024, MinDiskMB: 2000}, Ports: []int{3306},
+		Sources: []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.aliyun.com"}, Verified: "sha256sums.txt", Req: Req{Arch: []string{"amd64", "arm64"}, MinMemoryMB: 1024, MinDiskMB: 2000}, Ports: []int{3306},
 		Lines: []Line{
 			{ID: "10.6", LTS: true, Fallback: []string{"10.6.28"}},
 			{ID: "10.11", LTS: true, Fallback: []string{"10.11.19"}},
@@ -195,7 +195,7 @@ if [ -z "$(ls -A "$DATA" 2>/dev/null)" ]; then quiet "$PREFIX/bin/mysqld" --defa
 		},
 		discover: discovery{URL: "https://mirrors.tuna.tsinghua.edu.cn/mariadb/", Pattern: `"mariadb-(\d+\.\d+\.\d+)/"`, Keep: 1, AutoLine: 2, MaxLines: 2},
 		recipe: recipe{
-			Select: `B=https://mirrors.tuna.tsinghua.edu.cn/mariadb/mariadb-$V/bintar-linux-systemd-$M; FILE=mariadb-$V-linux-systemd-$M.tar.gz; URLS="$B/$FILE"; SUMS="$B/sha256sums.txt"; SUMKIND=sums; FORMAT=tgz; STRIP=1`,
+			Select: `B=https://mirrors.tuna.tsinghua.edu.cn/mariadb/mariadb-$V/bintar-linux-systemd-$M; FILE=mariadb-$V-linux-systemd-$M.tar.gz; A=https://mirrors.aliyun.com/mariadb/mariadb-$V/bintar-linux-systemd-$M; URLS="$B/$FILE $A/$FILE"; SUMS="$B/sha256sums.txt $A/sha256sums.txt"; SUMKIND=sums; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "libaio numactl-libs", "debian": "libnuma1"},
 			Post: `[ "$FAMILY" = rhel ] && [ "${ELV:-7}" -ge 8 ] && pkg_try ncurses-compat-libs
 [ "$FAMILY" = debian ] && { pkg_try libaio1 || pkg_try libaio1t64; }
@@ -479,7 +479,7 @@ chown -R elasticsearch "$PREFIX" "$DATA"`,
 	{
 		ID: "prometheus", Name: "Prometheus", Category: "monitoring", Kind: KindBinary, Website: "https://prometheus.io/",
 		Summary: "时序数据库与指标采集（清华镜像最新版），仅监听本机。", SummaryEn: "Metrics collection and TSDB (latest release from the TUNA mirror), localhost only.",
-		Sources: []string{"mirrors.tuna.tsinghua.edu.cn"}, Verified: "sha256sums.txt", Req: Req{Arch: amdArm, MinMemoryMB: 512, MinDiskMB: 500}, Ports: []int{9090},
+		Sources: []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.aliyun.com"}, Verified: "sha256sums.txt", Req: Req{Arch: amdArm, MinMemoryMB: 512, MinDiskMB: 500}, Ports: []int{9090},
 		Lines:    []Line{{ID: "3", Fallback: []string{"3.13.4"}}},
 		discover: discovery{URL: "https://mirrors.tuna.tsinghua.edu.cn/github-release/prometheus/prometheus/LatestRelease/", Pattern: `prometheus-(\d+\.\d+\.\d+)\.linux-amd64\.tar\.gz`, Keep: 1, AutoLine: 1, MaxLines: 1},
 		recipe: recipe{
