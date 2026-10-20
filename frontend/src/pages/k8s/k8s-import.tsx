@@ -45,7 +45,7 @@ export function ImportApp({ cluster, initial, onClose }: { cluster: K8sCluster; 
   if (editing && result?.yaml) return <YamlEdit cluster={cluster} initial={result.yaml} title={localize("部署 {name} 到 K8s", "Deploy {name} to K8s", { name: result.name })} onClose={onClose} />;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{localize("从软件市场部署", "Deploy from the software market")}</DialogTitle>
           <DialogDescription>{localize("把 Docker 应用转换成 K8s 对象：密码放进密钥，数据目录变成存储申请，端口变成服务，依赖关系改为启动等待。转换后可以检查和修改 YAML 再部署。", "Converts a Docker app: passwords into a secret, data directories into claims, ports into services, depends_on into start-up waits. Review and edit the YAML before it is applied.")}</DialogDescription>

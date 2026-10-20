@@ -91,7 +91,7 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
   };
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{localize("更换存储 / 迁移数据", "Move to other storage")}</DialogTitle>
           <DialogDescription>{localize("负载会暂停（副本数调为 0），复制并校验数据后切换到新存储，再恢复副本数。旧存储默认保留，确认无误后再删除。", "The workload is paused, data is copied and verified, the workload switches to the new storage and is resumed. The old claim is kept.")}</DialogDescription>

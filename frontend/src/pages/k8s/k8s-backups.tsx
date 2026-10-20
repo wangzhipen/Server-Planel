@@ -133,7 +133,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
       {starting && <StartDialog cluster={cluster} targets={targets} onClose={() => setStarting(false)} onStarted={(id) => { setStarting(false); setTask(id); reload(); }} />}
       {task && (
         <Dialog open onOpenChange={(open) => { if (!open) { setTask(null); reload(); } }}>
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-2xl [&>*]:min-w-0">
             <DialogHeader><DialogTitle>{localize("任务进度", "Task progress")}</DialogTitle><DialogDescription>{localize("可以关闭这个窗口，任务在后台继续；面板重启后也会接着做。", "You can close this; the task continues in the background, even across panel restarts.")}</DialogDescription></DialogHeader>
             <DialogBody><TaskView cluster={cluster} taskId={task} /></DialogBody>
             <DialogFooter><Button variant="outline" onClick={() => { setTask(null); reload(); }}>{localize("关闭", "Close")}</Button></DialogFooter>

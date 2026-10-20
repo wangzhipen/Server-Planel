@@ -233,7 +233,7 @@ export function YamlEdit({ cluster, object, initial, title, onClose }: { cluster
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{title || (object ? localize("编辑 {name}", "Edit {name}", { name: meta(object).name || "" }) : localize("导入 YAML", "Apply YAML"))}</DialogTitle>
           <DialogDescription>{localize("提交前会先试运行并显示差异。面板只修改你写出的字段，别处（如 kubectl）管理的字段需要确认接管。", "Dry-run and diff come first. Only the fields you write are changed; fields managed elsewhere need your consent to take over.")}</DialogDescription>

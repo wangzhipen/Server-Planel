@@ -428,7 +428,7 @@ func (h *AIExtraHandler) CreateToken(c *gin.Context) {
 	if input.Days > 0 {
 		ttl = time.Duration(input.Days) * 24 * time.Hour
 	}
-	policy := core.MCPTokenPolicy{Hosts: input.Hosts, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval}
+	policy := core.MCPTokenPolicy{Hosts: input.Hosts, Clusters: input.Clusters, Projects: input.Projects, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval}
 	token, secret, err := h.Core.CreateMCPToken(c.Request.Context(), principal.ID, principal.Username, input.Name, input.Scope, ttl, policy)
 	h.record(c, principal, "mcp.token.create", token.Name+" ("+token.Scope+")", err)
 	if err != nil {
@@ -464,7 +464,7 @@ func (h *AIExtraHandler) UpdateToken(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "令牌限制无效"})
 		return
 	}
-	token, err := h.Core.UpdateMCPTokenPolicy(c.Request.Context(), c.Param("tokenId"), core.MCPTokenPolicy{Hosts: input.Hosts, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval})
+	token, err := h.Core.UpdateMCPTokenPolicy(c.Request.Context(), c.Param("tokenId"), core.MCPTokenPolicy{Hosts: input.Hosts, Clusters: input.Clusters, Projects: input.Projects, Tools: input.Tools, AllowedIPs: input.AllowedIps, RatePerMinute: input.RatePerMinute, Approval: input.Approval})
 	h.record(c, principal, "mcp.token.update", c.Param("tokenId"), err)
 	if errors.Is(err, core.ErrInvalid) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "地址格式不对（填 IP 或 CIDR，如 10.0.0.0/8），或频率超出 1～1000"})

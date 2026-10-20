@@ -218,7 +218,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
   const ready = /^[a-z0-9]([-a-z0-9]{0,51}[a-z0-9])?$/.test(name) && namespace !== "" && (Boolean(source.upload) || source.repo.startsWith("oci://") || (source.repo !== "" && source.chart !== ""));
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{upgrade ? localize("升级或修改参数：{name}", "Upgrade or change {name}", { name: upgrade.name }) : localize("安装应用", "Install an app")}</DialogTitle>
           <DialogDescription>{localize("密码类的值在之后的查看中会隐藏；保持“[REDACTED]”不变即沿用原值。", "Secret-looking values are hidden afterwards; leave \"[REDACTED]\" to keep the stored value.")}</DialogDescription>

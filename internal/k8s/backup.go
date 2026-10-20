@@ -1321,6 +1321,13 @@ func (s *Service) RunBackups(ctx context.Context, interval time.Duration) {
 			schedule.LastRun = now
 			_ = s.Store.saveSchedule(ctx, schedule)
 			user := hosts.User{ID: schedule.CreatedBy, Role: RoleAdmin}
+			if s.UserRole != nil && s.UserRole(ctx, schedule.CreatedBy) != RoleAdmin {
+				// The administrator who set it up is gone or no longer one.
+				if s.Notify != nil {
+					s.Notify("warning", "K8s 定时备份没有开始 / Scheduled K8s backup did not start", schedule.Namespace+": 创建这个计划的管理员已不可用，请重新保存计划 / the administrator who created this schedule is no longer available; save the schedule again", false)
+				}
+				continue
+			}
 			if _, _, err := s.StartBackup(ctx, user, schedule.ClusterID, BackupInput{Namespace: schedule.Namespace, Target: schedule.Target, Quiesce: schedule.Quiesce, schedule: schedule.ID}); err != nil && s.Notify != nil {
 				s.Notify("warning", "K8s 定时备份没有开始 / Scheduled K8s backup did not start", schedule.Namespace+": "+err.Error(), false)
 			}

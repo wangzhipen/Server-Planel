@@ -48,6 +48,9 @@ type Service struct {
 	// UserName resolves a panel user ID to its login name for the
 	// impersonated identity; the ID is used when it fails.
 	UserName func(ctx context.Context, id string) string
+	// UserRole is a user's current panel role ("" when the user is gone or
+	// disabled); scheduled work re-checks it before acting for the user.
+	UserRole func(ctx context.Context, id string) string
 	Audit    audit.Recorder
 	// Notify delivers K8s alerts to the panel's notification channels.
 	Notify Notifier

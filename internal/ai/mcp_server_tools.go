@@ -46,6 +46,9 @@ func (s *Service) ServerToolsFor(ctx context.Context, token MCPToken, role strin
 		if len(token.Hosts) > 0 && !hostParameter(tool.Parameters) {
 			continue
 		}
+		if token.k8sScope(operate).bound() && !clusterParameter(tool.Parameters) {
+			continue
+		}
 		readOnly := tool.ReadOnly
 		if !readOnly && !operate && tool.NeedsConfirm == nil {
 			continue
@@ -87,6 +90,11 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if len(token.Hosts) > 0 && (!hostParameter(tool.Parameters) || !token.allowsHosts(hosts)) {
 			return nil, ErrHostNotAllowed
 		}
+		scope := token.k8sScope(token.Scope == "operate")
+		if scope.bound() && (!clusterParameter(tool.Parameters) || !scope.AllowsCluster(stringArgument(arguments, "clusterId"))) {
+			return nil, ErrClusterNotAllowed
+		}
+		ctx = WithK8sScope(ctx, scope)
 		needsConfirm := !tool.ReadOnly
 		if tool.NeedsConfirm != nil {
 			needsConfirm = tool.NeedsConfirm(arguments)
@@ -122,7 +130,7 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 				arguments = normalized
 			}
 		}
-		approval, err := s.queueMCPApproval(ctx, MCPApproval{TokenID: token.ID, TokenName: token.Name, UserID: token.UserID, Username: username, Role: role, Tool: name, Arguments: arguments, Summary: summary, Risk: firstNonEmpty(risk, "L2"), HostIDs: hosts})
+		approval, err := s.queueMCPApproval(ctx, MCPApproval{TokenID: token.ID, TokenName: token.Name, UserID: token.UserID, Username: username, Role: role, Tool: name, Arguments: arguments, Summary: summary, Risk: firstNonEmpty(risk, "L2"), HostIDs: hosts, K8sScope: &scope})
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +153,8 @@ type MCPApproval struct {
 	Summary    string         `json:"summary,omitempty"`
 	Risk       string         `json:"risk"`
 	HostIDs    []string       `json:"hostIds,omitempty"`
-	Status     string         `json:"status"` // pending | running | done | failed | rejected | expired
+	K8sScope   *K8sScope      `json:"k8sScope,omitempty"`
+	Status    string         `json:"status"` // pending | running | done | failed | rejected | expired
 	Result     any            `json:"result,omitempty"`
 	Error      string         `json:"error,omitempty"`
 	CreatedAt  time.Time      `json:"createdAt"`
@@ -288,6 +297,9 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		if tool.RiskFor != nil && tool.RiskFor(approval.Arguments) == "L3" {
 			finish(nil, ErrToolTooRisky)
 			return
+		}
+		if approval.K8sScope != nil {
+			ctx = WithK8sScope(ctx, *approval.K8sScope)
 		}
 		finish(tool.Run(ctx, LocalCall{UserID: approval.UserID, Role: approval.Role, HostID: stringArgument(approval.Arguments, "hostId"), Arguments: approval.Arguments}))
 		return

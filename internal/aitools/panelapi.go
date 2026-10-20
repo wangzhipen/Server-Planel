@@ -57,6 +57,14 @@ var excludedModules = map[string]bool{"account": true, "session": true, "credent
 // manage panel users.
 var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/password|enrollment-token|/tokens|/settings/export|^/api/v8/users|/auth/)`)
 
+// Routes that reveal or take credentials: Secret values, kubeconfigs,
+// registry passwords and S3 keys. The watch stream is excluded too; the K8s
+// tools cover reads with redaction.
+var excludedRoutes = map[string]bool{
+	"k8s.secret.reveal": true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true,
+	"k8s.registries.plan": true, "k8s.registries.apply": true, "k8s.backups.target": true, "k8s.backups.target.delete": true,
+}
+
 func panelCatalog() apiCatalog {
 	catalogOnce.Do(func() {
 		catalogValue = apiCatalog{modules: map[string][]apiOperation{}, operations: map[string]apiOperation{}}
@@ -91,7 +99,7 @@ func panelCatalog() apiCatalog {
 			}
 			for _, route := range item.Routes {
 				method := strings.ToUpper(strings.TrimSpace(route.Method))
-				if route.Name == "" || route.Path == "" || excludedPath.MatchString(route.Path) {
+				if route.Name == "" || route.Path == "" || excludedPath.MatchString(route.Path) || excludedRoutes[route.Name] {
 					continue
 				}
 				switch method {

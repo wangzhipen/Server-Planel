@@ -24,6 +24,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/docker"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/operations"
@@ -66,6 +67,8 @@ type Deps struct {
 	// PanelAPI reaches every contract route as the calling user (see
 	// panelapi.go); the web server sets it once it exists.
 	PanelAPI PanelAPI
+	// K8s backs the k8s_* tools (k8s.go).
+	K8s *k8s.Service
 }
 
 var (
@@ -163,6 +166,7 @@ func (d *Deps) Toolset() ai.LocalToolset {
 		tools = append(tools, d.jobTools(admin)...)
 		tools = append(tools, d.changeTools()...)
 		tools = append(tools, d.scheduleTools(admin)...)
+		tools = append(tools, d.k8sTools(admin)...)
 		if d.Alerts != nil && d.Monitor != nil {
 			tools = append(tools, d.tuningTool())
 		}

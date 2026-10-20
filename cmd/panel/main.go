@@ -837,6 +837,12 @@ func main() {
 				}
 				return ""
 			},
+			UserRole: func(ctx context.Context, id string) string {
+				if user, err := authService.User(ctx, id); err == nil {
+					return user.Role
+				}
+				return ""
+			},
 		}
 		go k8sService.RunHealth(context.Background(), time.Minute)
 		go k8sService.RunAlerts(context.Background(), time.Minute)
@@ -911,6 +917,7 @@ func main() {
 	panelHandler := web.NewServer(services)
 	aiTools.Backups = panelHandler.BackupCenter()
 	aiTools.PanelAPI = panelHandler.CallAPIAs
+	aiTools.K8s = k8sService
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)

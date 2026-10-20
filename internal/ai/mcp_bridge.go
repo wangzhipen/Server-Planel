@@ -33,6 +33,10 @@ type MCPTokenPolicy struct {
 	// Hosts the token may touch; with any set, tools that are not about one
 	// host (fleet-wide views) are hidden too.
 	Hosts []string `json:"hosts,omitempty"`
+	// Clusters and Projects (namespaces) bind the token to K8s: with any
+	// set, only the K8s tools are listed, for those clusters and projects.
+	Clusters []string `json:"clusters,omitempty"`
+	Projects []string `json:"projects,omitempty"`
 	// Tools the token may list and call.
 	Tools []string `json:"tools,omitempty"`
 	// AllowedIPs are addresses or CIDR ranges the token may be used from.
@@ -71,6 +75,8 @@ func cleanList(values []string, limit int) []string {
 func normalizePolicy(policy MCPTokenPolicy) (MCPTokenPolicy, error) {
 	policy.Hosts = cleanList(policy.Hosts, 200)
 	policy.Tools = cleanList(policy.Tools, 200)
+	policy.Clusters = cleanList(policy.Clusters, 50)
+	policy.Projects = cleanList(policy.Projects, 200)
 	policy.AllowedIPs = cleanList(policy.AllowedIPs, 50)
 	for _, entry := range policy.AllowedIPs {
 		if _, _, err := net.ParseCIDR(entry); err != nil && net.ParseIP(entry) == nil {

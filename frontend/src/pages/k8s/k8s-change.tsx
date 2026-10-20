@@ -77,7 +77,7 @@ export function ChangeReview({ title, description, preview, apply, onClose, onAp
   const checks = plan?.checks || [];
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description || localize("集群已按你的权限试运行了这次修改，下面是将要发生的变化。", "The cluster dry-ran this change with your permissions; this is what will change.")}</DialogDescription>

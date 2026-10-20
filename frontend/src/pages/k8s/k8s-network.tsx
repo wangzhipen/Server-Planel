@@ -232,7 +232,7 @@ function AddonDialog({ cluster, addon, remove, onClose }: { cluster: K8sCluster;
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{remove ? localize("卸载 {name}", "Remove {name}", { name: addon.name }) : localize("安装 {name} {version}", "Install {name} {version}", { name: addon.name, version: addon.version })}</DialogTitle>
           <DialogDescription>{remove

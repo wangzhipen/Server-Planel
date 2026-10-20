@@ -71,7 +71,7 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
   );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{object ? localize("编辑 {name}", "Edit {name}", { name }) : secret ? localize("新建密钥", "New secret") : localize("新建配置", "New ConfigMap")}</DialogTitle>
           <DialogDescription>{secret ? localize("密钥的值默认隐藏。没有改动的键保持原值；管理员可以逐个显示原值（会记入审计）。", "Values stay hidden; untouched keys keep their value. Administrators can reveal one at a time (audited).") : localize("修改后可以让使用它的负载重新部署，以读取新值。", "Workloads using it can be redeployed to read the new values.")}</DialogDescription>

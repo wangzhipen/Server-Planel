@@ -13,11 +13,12 @@ import { formatTimestamp } from "@/lib/formatters";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
-type Policy = { hosts?: string[]; tools?: string[]; allowedIps?: string[]; ratePerMinute?: number; approval?: boolean };
+type Policy = { hosts?: string[]; clusters?: string[]; projects?: string[]; tools?: string[]; allowedIps?: string[]; ratePerMinute?: number; approval?: boolean };
 type Token = Policy & { id: string; name: string; username?: string; scope: string; prefix: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
 type Server = { id: string; name: string; url: string; enabled: boolean; allowChanges: boolean; headerNames: string[]; toolCount: number; lastError?: string; serverName?: string; toolNames?: string[]; checkedAt?: string };
 type Draft = { id?: string; name: string; url: string; enabled: boolean; allowChanges: boolean; headers: Array<{ name: string; value: string; stored: boolean }> };
 type HostRow = { id: string; name?: string; address?: string };
+type ClusterRow = { id: string; name: string };
 type Call = { id: string; action: string; tool: string; hostId?: string; outcome: string; message?: string; elapsedMs?: number; createdAt: string };
 type Approval = { id: string; tokenName: string; username?: string; tool: string; arguments: Record<string, unknown>; summary?: string; risk: string; hostIds?: string[]; status: string; result?: unknown; error?: string; createdAt: string; decidedBy?: string };
 
@@ -34,11 +35,13 @@ function daysLeft(token: Token) {
 }
 
 /** The restrictions of a token: hosts, tools, addresses, rate, approval. */
-function PolicyEditor({ value, onChange, hosts, operate }: { value: Policy; onChange: (value: Policy) => void; hosts: HostRow[]; operate: boolean }) {
+function PolicyEditor({ value, onChange, hosts, clusters, operate }: { value: Policy; onChange: (value: Policy) => void; hosts: HostRow[]; clusters: ClusterRow[]; operate: boolean }) {
   const { tx } = useI18n();
   const [tools, setTools] = useState((value.tools || []).join(", "));
   const [ips, setIps] = useState((value.allowedIps || []).join(", "));
+  const [projects, setProjects] = useState((value.projects || []).join(", "));
   const chosen = new Set(value.hosts || []);
+  const chosenClusters = new Set(value.clusters || []);
   return (
     <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
       <div>
@@ -53,6 +56,21 @@ function PolicyEditor({ value, onChange, hosts, operate }: { value: Policy; onCh
           ))}
         </div>
       </div>
+      {clusters.length > 0 && (
+        <div>
+          <p className="font-medium">{tx("K8s 集群与项目", "K8s clusters and projects")}</p>
+          <p className="text-xs text-muted-foreground">{tx("选了集群或填了项目后，令牌只能使用 K8s 工具，且只能访问这些集群和项目（命名空间）；只读令牌在集群里以只读身份访问。", "With clusters ticked or projects set, the token may use only the K8s tools, for those clusters and projects (namespaces); a read-only token acts as read-only in the cluster.")}</p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {clusters.map((cluster) => (
+              <label key={cluster.id} className={cn("inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs", chosenClusters.has(cluster.id) ? "border-primary/40 bg-primary/10" : "border-border/70 text-muted-foreground")}>
+                <input type="checkbox" className="h-3 w-3" checked={chosenClusters.has(cluster.id)} onChange={() => { const next = new Set(chosenClusters); if (next.has(cluster.id)) next.delete(cluster.id); else next.add(cluster.id); onChange({ ...value, clusters: [...next] }); }} />
+                {cluster.name || cluster.id}
+              </label>
+            ))}
+          </div>
+          <input className={cn(field, "mt-1.5 w-full font-mono text-xs")} value={projects} onChange={(event) => { setProjects(event.target.value); onChange({ ...value, projects: splitList(event.target.value) }); }} placeholder={tx("项目（命名空间），逗号分隔，留空表示全部", "Projects (namespaces), comma-separated; empty means all")} />
+        </div>
+      )}
       <label className="block">
         <span className="font-medium">{tx("可用的工具", "Tools")}</span>
         <span className="block text-xs text-muted-foreground">{tx("工具名，用逗号或空格分隔；留空表示全部（例如只给 host_metrics, host_service_logs）。", "Tool names separated by commas or spaces; empty means all (e.g. host_metrics, host_service_logs).")}</span>
@@ -84,6 +102,7 @@ function PolicyEditor({ value, onChange, hosts, operate }: { value: Policy; onCh
 function policyBadges(token: Token, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
   const badges: string[] = [];
   if (token.hosts?.length) badges.push(tx("{n} 台主机", "{n} hosts", { n: token.hosts.length }));
+  if (token.clusters?.length || token.projects?.length) badges.push(tx("限 K8s：{n} 个集群", "K8s only: {n} clusters", { n: token.clusters?.length || 0 }));
   if (token.tools?.length) badges.push(tx("{n} 个工具", "{n} tools", { n: token.tools.length }));
   if (token.allowedIps?.length) badges.push(tx("限来源地址", "Address-limited"));
   badges.push(tx("{n} 次/分", "{n}/min", { n: token.ratePerMinute || 60 }));
@@ -197,6 +216,7 @@ export function MCPAccessTokens() {
   const [confirm, confirmDialog] = useConfirm();
   const tokens = useV8Query("mcp-tokens", () => v8Api.call<{ tokens: Token[]; endpoint: string }>("GET", "/api/v8/mcp/tokens"), [], { retry: 0 });
   const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
+  const clusters = useV8Query("mcp-clusters", () => v8Api.call<{ clusters: ClusterRow[] }>("GET", "/api/v8/k8s/clusters"), [], { retry: 0 });
   const [name, setName] = useState("");
   const [scope, setScope] = useState("read");
   const [days, setDays] = useState("90");
@@ -208,6 +228,7 @@ export function MCPAccessTokens() {
   const [history, setHistory] = useState<Token | null>(null);
   const endpoint = `${window.location.origin}${tokens.data?.endpoint || "/mcp"}`;
   const hostRows = hosts.data?.hosts || [];
+  const clusterRows = clusters.data?.clusters || [];
   async function create() {
     try {
       const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/mcp/tokens", { name: name.trim(), scope, days: Number(days || 0), ...policy, approval: scope === "operate" && Boolean(policy.approval) });
@@ -276,7 +297,7 @@ export function MCPAccessTokens() {
             <Button variant="outline" onClick={() => setAdvanced((value) => !value)}><SlidersHorizontal className="h-4 w-4" />{tx("限制", "Restrictions")}<ChevronDown className={cn("h-3.5 w-3.5 transition-transform", advanced && "rotate-180")} /></Button>
             <Button onClick={() => void create()} disabled={!name.trim()}><Plus className="h-4 w-4" />{tx("创建令牌", "Create token")}</Button>
           </div>
-          {advanced && <PolicyEditor value={policy} onChange={setPolicy} hosts={hostRows} operate={scope === "operate"} />}
+          {advanced && <PolicyEditor value={policy} onChange={setPolicy} hosts={hostRows} clusters={clusterRows} operate={scope === "operate"} />}
         </div>
         {secret && (
           <div className="space-y-2 rounded-lg border border-warning/50 bg-warning/5 p-3 text-sm">
@@ -306,14 +327,14 @@ export function MCPAccessTokens() {
                   <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
                   <span className="ml-auto flex gap-1">
                     <Button size="sm" variant="ghost" onClick={() => setHistory(token)}><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(editing?.id === token.id ? null : { id: token.id, policy: { hosts: token.hosts, tools: token.tools, allowedIps: token.allowedIps, ratePerMinute: token.ratePerMinute, approval: token.approval } })}><SlidersHorizontal className="h-3.5 w-3.5" />{tx("限制", "Restrictions")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setEditing(editing?.id === token.id ? null : { id: token.id, policy: { hosts: token.hosts, clusters: token.clusters, projects: token.projects, tools: token.tools, allowedIps: token.allowedIps, ratePerMinute: token.ratePerMinute, approval: token.approval } })}><SlidersHorizontal className="h-3.5 w-3.5" />{tx("限制", "Restrictions")}</Button>
                     <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(token)}><Trash2 className="h-3.5 w-3.5" />{tx("吊销", "Revoke")}</Button>
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">{token.username} · {tx("最近使用", "Last used")} {token.lastUsedAt ? formatTimestamp(token.lastUsedAt) : tx("从未", "never")}{token.expiresAt ? ` · ${tx("到期", "Expires")} ${formatTimestamp(token.expiresAt)}` : ` · ${tx("不过期", "No expiry")}`}</p>
                 {editing?.id === token.id && (
                   <div className="space-y-2">
-                    <PolicyEditor value={editing.policy} onChange={(next) => setEditing({ id: token.id, policy: next })} hosts={hostRows} operate={token.scope === "operate"} />
+                    <PolicyEditor value={editing.policy} onChange={(next) => setEditing({ id: token.id, policy: next })} hosts={hostRows} clusters={clusterRows} operate={token.scope === "operate"} />
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(null)}>{tx("取消", "Cancel")}</Button>
                       <Button size="sm" onClick={() => void savePolicy()}><Save className="h-3.5 w-3.5" />{tx("保存限制", "Save restrictions")}</Button>
