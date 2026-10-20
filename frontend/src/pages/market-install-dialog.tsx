@@ -152,7 +152,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
             </div>
           </div>
         </DialogHeader>
-        <DialogBody className="space-y-5">
+        <DialogBody className="space-y-5 overflow-x-hidden">
           <div className="flex flex-wrap gap-1.5 text-xs">
             <Badge variant="outline">{kindLabel(app.kind)}</Badge>
             {app.kind !== "stack" && <Badge variant="outline"><ShieldCheck className="h-3 w-3" />{app.checksum === "none" ? tx("HTTPS 下载", "HTTPS download") : app.checksum}</Badge>}
