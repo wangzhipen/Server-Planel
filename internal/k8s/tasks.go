@@ -1,0 +1,271 @@
+package k8s
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/google/uuid"
+)
+
+// Task is a long operation (storage migration, later backup and restore)
+// made of idempotent steps. Its progress is saved after every step, so a
+// panel restart continues it — or rolls it back while that is still safe.
+type Task struct {
+	ID        string          `json:"id"`
+	ClusterID string          `json:"clusterId"`
+	Kind      string          `json:"kind"` // migrate
+	Title     string          `json:"title"`
+	UserID    string          `json:"userId"`
+	Role      string          `json:"role"`
+	State     string          `json:"state"` // running | succeeded | failed | rolledBack | cancelled
+	Step      int             `json:"step"`  // index of the next step to run
+	Steps     []string        `json:"steps"`
+	Log       []string        `json:"log"`
+	Error     string          `json:"error,omitempty"`
+	Params    json.RawMessage `json:"params"`
+	// Data is what earlier steps learned (original replicas, claim names).
+	Data      map[string]string `json:"data"`
+	Cancel    bool              `json:"cancel,omitempty"`
+	CreatedAt time.Time         `json:"createdAt"`
+	UpdatedAt time.Time         `json:"updatedAt"`
+}
+
+func init() {
+	schema = append(schema, `CREATE TABLE IF NOT EXISTS k8s_tasks (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+}
+
+func (s Store) saveTask(ctx context.Context, task Task) error {
+	if len(task.Log) > 200 {
+		task.Log = task.Log[len(task.Log)-200:]
+	}
+	data, _ := json.Marshal(task)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO k8s_tasks (id,cluster_id,state,data,updated_at) VALUES (?,?,?,?,?) ON CONFLICT (id) DO UPDATE SET state=excluded.state, data=excluded.data, updated_at=excluded.updated_at`,
+		task.ID, task.ClusterID, task.State, string(data), task.UpdatedAt.UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s Store) tasks(ctx context.Context, clusterID, state string) ([]Task, error) {
+	query, args := `SELECT data FROM k8s_tasks WHERE 1=1`, []any{}
+	if clusterID != "" {
+		query, args = query+` AND cluster_id=?`, append(args, clusterID)
+	}
+	if state != "" {
+		query, args = query+` AND state=?`, append(args, state)
+	}
+	rows, err := s.DB.QueryContext(ctx, query+` ORDER BY updated_at DESC LIMIT 100`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Task{}
+	for rows.Next() {
+		var data string
+		if rows.Scan(&data) != nil {
+			continue
+		}
+		var task Task
+		if json.Unmarshal([]byte(data), &task) == nil {
+			out = append(out, task)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s Store) task(ctx context.Context, id string) (Task, error) {
+	var data string
+	if err := s.DB.QueryRowContext(ctx, `SELECT data FROM k8s_tasks WHERE id=?`, id).Scan(&data); err != nil {
+		return Task{}, ErrNotFound
+	}
+	var task Task
+	return task, json.Unmarshal([]byte(data), &task)
+}
+
+// step is one idempotent unit of a task: running it again after an
+// interruption must be harmless. rollback undoes everything up to (and not
+// including) a point of no return.
+type taskRunner interface {
+	steps() []string
+	run(ctx context.Context, t *taskContext, step int) error
+	// pointOfNoReturn is the first step after which the task can only go
+	// forward.
+	pointOfNoReturn() int
+	rollback(ctx context.Context, t *taskContext) error
+}
+
+type taskContext struct {
+	service *Service
+	task    *Task
+	user    hosts.User
+	cluster Cluster
+	client  *Client
+	as      *Identity
+}
+
+func (t *taskContext) logf(format string, args ...any) {
+	t.task.Log = append(t.task.Log, time.Now().Format("15:04:05")+" "+fmt.Sprintf(format, args...))
+	t.task.UpdatedAt = time.Now()
+	_ = t.service.Store.saveTask(context.Background(), *t.task)
+}
+
+var (
+	runningTasks sync.Map // task ID -> context.CancelFunc
+	runners      = map[string]func(json.RawMessage) (taskRunner, error){}
+)
+
+// startTask stores a new task and runs it in the background.
+func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluster, kind, title string, params any) (Task, error) {
+	data, _ := json.Marshal(params)
+	factory, ok := runners[kind]
+	if !ok {
+		return Task{}, ErrInvalid
+	}
+	runner, err := factory(data)
+	if err != nil {
+		return Task{}, err
+	}
+	for _, task := range mustTasks(s.Store.tasks(ctx, cluster.ID, "running")) {
+		if task.Title == title {
+			return Task{}, fmt.Errorf("%w: the same task is already running", ErrInvalid)
+		}
+	}
+	now := s.now()
+	task := Task{ID: uuid.NewString(), ClusterID: cluster.ID, Kind: kind, Title: title, UserID: user.ID, Role: user.Role, State: "running", Steps: runner.steps(), Params: data, Data: map[string]string{}, CreatedAt: now, UpdatedAt: now}
+	if err := s.Store.saveTask(ctx, task); err != nil {
+		return Task{}, err
+	}
+	s.audit(ctx, user, "k8s.task."+kind, cluster, "success", title)
+	go s.runTask(task)
+	return task, nil
+}
+
+func mustTasks(tasks []Task, _ error) []Task { return tasks }
+
+// runTask executes the remaining steps; a failure before the point of no
+// return rolls back, after it the task stops and waits to be resumed.
+func (s *Service) runTask(task Task) {
+	if _, running := runningTasks.Load(task.ID); running {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	runningTasks.Store(task.ID, cancel)
+	defer func() { cancel(); runningTasks.Delete(task.ID) }()
+	user := hosts.User{ID: task.UserID, Role: task.Role}
+	t := &taskContext{service: s, task: &task, user: user}
+	fail := func(err error) {
+		task.State, task.Error = "failed", err.Error()
+		t.logf("失败：%v", err)
+	}
+	factory := runners[task.Kind]
+	runner, err := factory(task.Params)
+	if err != nil {
+		fail(err)
+		return
+	}
+	cluster, err := s.Cluster(ctx, user, task.ClusterID)
+	if err == nil {
+		t.cluster = cluster
+		t.client, err = s.client(ctx, cluster)
+	}
+	if err != nil {
+		fail(err)
+		return
+	}
+	t.as = s.Identity(ctx, user)
+	steps := runner.steps()
+	for task.Step < len(steps) {
+		if current, err := s.Store.task(ctx, task.ID); err == nil && current.Cancel {
+			task.Cancel = true
+		}
+		if task.Cancel && task.Step < runner.pointOfNoReturn() {
+			t.logf("已取消，正在回退")
+			if err := runner.rollback(ctx, t); err != nil {
+				fail(fmt.Errorf("回退失败：%w", err))
+				return
+			}
+			task.State = "cancelled"
+			t.logf("已回退到开始前的状态")
+			return
+		}
+		t.logf("▶ %s", steps[task.Step])
+		if err := runner.run(ctx, t, task.Step); err != nil {
+			if task.Step < runner.pointOfNoReturn() {
+				t.logf("步骤失败：%v；正在回退", err)
+				if rollbackErr := runner.rollback(ctx, t); rollbackErr != nil {
+					fail(fmt.Errorf("%v；回退也失败：%w", err, rollbackErr))
+					return
+				}
+				task.State, task.Error = "rolledBack", err.Error()
+				t.logf("已回退，原来的负载和数据没有改动")
+				return
+			}
+			fail(fmt.Errorf("%v（已过不可回退的步骤，修复问题后可以继续）", err))
+			return
+		}
+		task.Step++
+		task.UpdatedAt = s.now()
+		_ = s.Store.saveTask(ctx, task)
+	}
+	task.State = "succeeded"
+	t.logf("完成")
+}
+
+// ResumeTasks continues tasks that were running when the panel stopped.
+func (s *Service) ResumeTasks(ctx context.Context) {
+	tasks, err := s.Store.tasks(ctx, "", "running")
+	if err != nil {
+		return
+	}
+	for _, task := range tasks {
+		task.Log = append(task.Log, time.Now().Format("15:04:05")+" 面板重启后继续执行")
+		go s.runTask(task)
+	}
+}
+
+// Tasks lists a cluster's tasks.
+func (s *Service) Tasks(ctx context.Context, user hosts.User, clusterID string) ([]Task, error) {
+	if _, err := s.Cluster(ctx, user, clusterID); err != nil {
+		return nil, err
+	}
+	return s.Store.tasks(ctx, clusterID, "")
+}
+
+// TaskAction cancels a running task (rolled back while still safe) or
+// resumes a failed one.
+func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id, action string) (Task, error) {
+	if user.Role == RoleReadOnly {
+		return Task{}, ErrDenied
+	}
+	task, err := s.Store.task(ctx, id)
+	if err != nil || task.ClusterID != clusterID {
+		return Task{}, ErrNotFound
+	}
+	if user.Role != RoleAdmin && task.UserID != user.ID {
+		return Task{}, ErrDenied
+	}
+	switch action {
+	case "cancel":
+		if task.State != "running" {
+			return task, fmt.Errorf("%w: the task is not running", ErrInvalid)
+		}
+		task.Cancel = true
+	case "resume":
+		if task.State != "failed" {
+			return task, fmt.Errorf("%w: only failed tasks can be resumed", ErrInvalid)
+		}
+		task.State, task.Error = "running", ""
+		task.Log = append(task.Log, time.Now().Format("15:04:05")+" 继续执行")
+		defer func() { go s.runTask(task) }()
+	default:
+		return task, ErrInvalid
+	}
+	task.UpdatedAt = s.now()
+	if err := s.Store.saveTask(ctx, task); err != nil {
+		return task, err
+	}
+	return task, nil
+}
+

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, History, Layers, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container } from "lucide-react";
+import { Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -12,8 +12,11 @@ import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { ChangeReview, type ApplyOptions, type ApplyResult, type Plan } from "./k8s-change";
+import { ConfigEditor } from "./k8s-config";
 import { CreateWorkload } from "./k8s-create";
+import { useSession } from "./k8s-data";
 import { age, meta, type K8sCluster, type K8sObject, type K8sResource } from "./k8s-format";
+import { ExpandDialog, MigrateDialog } from "./k8s-storage-ops";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -36,7 +39,7 @@ function useAction(cluster: K8sCluster, resource: K8sResource, object: K8sObject
   };
 }
 
-type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume";
+type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "expand" | "migrate" | "config";
 
 /** The edit actions for one object, as allowed by its kind. */
 export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, onDeleted }: {
@@ -46,7 +49,9 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [open, setOpen] = useState<Open>(null);
+  const session = useSession();
   if (readOnly) return null;
+  const admin = session.data?.user?.role === "admin";
   const kind = resource.kind;
   const scalable = kind === "Deployment" || kind === "StatefulSet" || kind === "ReplicaSet";
   const templated = scalable || kind === "DaemonSet";
@@ -83,6 +88,9 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {kind === "CronJob" && (object.spec?.suspend ? button("resume", <Play className="h-4 w-4" />, localize("恢复", "Resume")) : button("suspend", <Pause className="h-4 w-4" />, localize("暂停", "Suspend")))}
       {workload && kind !== "Job" && button("sidecar", <Container className="h-4 w-4" />, localize("加一个容器", "Add container"))}
       {workload && button("copy", <Copy className="h-4 w-4" />, localize("以它为模板复制", "Copy as new"))}
+      {kind === "PersistentVolumeClaim" && button("expand", <Maximize2 className="h-4 w-4" />, localize("扩容", "Expand"))}
+      {(kind === "Deployment" || kind === "StatefulSet") && button("migrate", <HardDrive className="h-4 w-4" />, localize("更换存储", "Move storage"))}
+      {(kind === "ConfigMap" || kind === "Secret") && button("config", <KeyRound className="h-4 w-4" />, localize("编辑键值", "Edit keys"))}
       {button("yaml", <SquarePen className="h-4 w-4" />, localize("编辑 YAML", "Edit YAML"))}
       <Button size="sm" variant="outline" className="text-destructive" onClick={() => remove()}><Trash2 className="h-4 w-4" />{localize("删除", "Delete")}</Button>
       {confirmDialog}
@@ -92,6 +100,9 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {(open === "suspend" || open === "resume") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "suspend" ? localize("暂停定时任务", "Suspend") : localize("恢复定时任务", "Resume")} onClose={() => setOpen(null)} />}
       {open === "history" && <HistoryDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "yaml" && <YamlEdit cluster={cluster} object={object} onClose={() => setOpen(null)} />}
+      {open === "expand" && <ExpandDialog cluster={cluster} claim={object} onClose={() => setOpen(null)} />}
+      {open === "migrate" && <MigrateDialog cluster={cluster} workload={{ ...object, kind }} onClose={() => setOpen(null)} />}
+      {open === "config" && <ConfigEditor cluster={cluster} kind={kind as "ConfigMap" | "Secret"} object={object} namespace={meta(object).namespace || "default"} admin={admin} onClose={() => setOpen(null)} />}
       {(open === "copy" || open === "sidecar") && <CreateWorkload cluster={cluster} namespace={meta(object).namespace || "default"} from={object} mode={open} nodes={nodes} onClose={() => setOpen(null)} />}
     </div>
   );

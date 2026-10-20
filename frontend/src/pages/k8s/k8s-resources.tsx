@@ -13,7 +13,9 @@ import { cn } from "@/lib/utils";
 import { ObjectActions, YamlEdit } from "./k8s-actions";
 import { CreateWorkload } from "./k8s-create";
 import { K8sLogs } from "./k8s-logs";
+import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
+import { TaskList } from "./k8s-storage-ops";
 import { K8sTerminal } from "./k8s-terminal";
 import { useK8sLive, useSession } from "./k8s-data";
 import {
@@ -41,6 +43,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   const active = kinds.find((item) => item.name === resource) || kinds[0];
   // The storage tab opens on its overview (usage and what mounts what).
   const showMap = category === "storage" && (!resource || resource === "map");
+  const showTasks = category === "storage" && resource === "tasks";
   const [namespace, setNamespace] = useState(() => readNamespace(cluster.id));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<K8sObject | null>(null);
@@ -48,12 +51,12 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
     try { window.localStorage.setItem(storageKey(cluster.id), namespace); } catch { /* per-viewer convenience only */ }
   }, [cluster.id, namespace]);
   const pendingQuery = useRef("");
-  useEffect(() => { setQuery(pendingQuery.current); pendingQuery.current = ""; setSelected(null); }, [active?.name, showMap]);
+  useEffect(() => { setQuery(pendingQuery.current); pendingQuery.current = ""; setSelected(null); }, [active?.name, showMap, showTasks]);
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
   const nodes = useK8sLive(cluster.id, "nodes", "");
   const session = useSession();
   const readOnly = session.data?.user?.role === "readonly" || !session.data;
-  const [creating, setCreating] = useState<null | "app" | "yaml">(null);
+  const [creating, setCreating] = useState<null | "app" | "yaml" | "ConfigMap" | "Secret">(null);
   if (!active) return null;
   return (
     <div className="space-y-3">
@@ -66,12 +69,18 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
         )}
         {kinds.map((kind) => (
           <button key={kind.name} type="button" onClick={() => onResource(kind.name)}
-            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !showMap && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", !showMap && !showTasks && kind.name === active.name ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
             {localize(kind.zh, kind.en)}
           </button>
         ))}
+        {category === "storage" && (
+          <button type="button" onClick={() => onResource("tasks")}
+            className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", showTasks ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
+            {localize("任务", "Tasks")}
+          </button>
+        )}
       </div>
-      {showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
+      {showTasks ? <TaskList cluster={cluster} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         {active.namespaced && (
           <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
@@ -85,6 +94,8 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
           <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
+        {!readOnly && category === "config" && <Button size="sm" onClick={() => setCreating("ConfigMap")}><Plus className="h-4 w-4" />{localize("新建配置", "New ConfigMap")}</Button>}
+        {!readOnly && category === "config" && <Button size="sm" variant="outline" onClick={() => setCreating("Secret")}><Plus className="h-4 w-4" />{localize("新建密钥", "New secret")}</Button>}
         {!readOnly && <Button size="sm" variant="outline" onClick={() => setCreating("yaml")}><FileCode2 className="h-4 w-4" />{localize("导入 YAML", "Apply YAML")}</Button>}
       </div>
       <ResourceTable key={`${active.name}:${namespace}`} cluster={cluster} resource={active} namespace={active.namespaced ? namespace : ""} query={query} onSelect={setSelected} />
@@ -92,6 +103,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
       {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} readOnly={readOnly} nodes={nodes.items.length} onClose={() => setSelected(null)} />}
       {creating === "app" && <CreateWorkload cluster={cluster} namespace={namespace || "default"} nodes={nodes.items.length} onClose={() => setCreating(null)} />}
       {creating === "yaml" && <YamlEdit cluster={cluster} onClose={() => setCreating(null)} />}
+      {(creating === "ConfigMap" || creating === "Secret") && <ConfigEditor cluster={cluster} kind={creating} namespace={namespace || "default"} admin={session.data?.user?.role === "admin"} onClose={() => setCreating(null)} />}
     </div>
   );
 }

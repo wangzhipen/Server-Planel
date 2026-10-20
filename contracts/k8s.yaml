@@ -143,6 +143,74 @@ routes:
     path: /api/v8/k8s/monitoring/grafana
     response: V8K8sGrafana
     permission: authenticated
+  - name: k8s.expand
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/expand
+    request: V8K8sExpandInput
+    response: V8K8sActionResult
+    permission: authenticated
+  - name: k8s.migrate
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/migrate
+    request: V8K8sMigrateInput
+    response: V8K8sTaskResult
+    permission: authenticated
+  - name: k8s.tasks.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/tasks
+    response: V8K8sTaskList
+    permission: authenticated
+  - name: k8s.tasks.action
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/tasks/{taskId}/{action}
+    response: V8K8sTaskResult
+    permission: authenticated
+  - name: k8s.secret.reveal
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/secret-value
+    request: V8K8sRevealInput
+    response: V8K8sRevealResult
+    permission: admin
+  - name: k8s.config.users
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/config-users
+    response: V8K8sConfigUsers
+    permission: authenticated
+  - name: k8s.config.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/config/plan
+    request: V8K8sConfigInput
+    response: V8K8sPlanResult
+    permission: authenticated
+  - name: k8s.config.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/config/apply
+    request: V8K8sConfigInput
+    response: V8K8sApplyResult
+    permission: authenticated
+  - name: k8s.projects.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/projects
+    response: V8K8sProjectList
+    permission: authenticated
+  - name: k8s.projects.plan
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/projects/plan
+    request: V8K8sProjectInput
+    response: V8K8sPlanResult
+    permission: admin
+  - name: k8s.projects.apply
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/projects/apply
+    request: V8K8sProjectInput
+    response: V8K8sApplyResult
+    permission: admin
+  - name: k8s.projects.delete
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/projects/delete
+    request: V8K8sProjectDelete
+    response: V8Result
+    permission: admin
   - name: k8s.yaml
     method: POST
     path: /api/v8/k8s/yaml
@@ -150,6 +218,77 @@ routes:
     response: V8K8sYAMLResult
     permission: authenticated
 schema:
+  V8K8sExpandInput:
+    fields:
+      namespace: string
+      name: string
+      size: string
+      preview: boolean?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sMigrateInput:
+    fields:
+      kind: string
+      namespace: string
+      workload: string
+      volume: string
+      targetClass: string?
+      targetSize: string
+      checksum: boolean?
+      copyData: boolean?
+  V8K8sTaskResult:
+    fields:
+      success: boolean
+      task: object?
+      message: string?
+  V8K8sTaskList:
+    fields:
+      success: boolean
+      tasks: object[]
+  V8K8sRevealInput:
+    fields:
+      namespace: string
+      name: string
+      key: string
+  V8K8sRevealResult:
+    fields:
+      success: boolean
+      value: string?
+      message: string?
+  V8K8sConfigUsers:
+    fields:
+      success: boolean
+      users: object[]
+  V8K8sConfigInput:
+    fields:
+      kind: string
+      namespace: string
+      name: string
+      type: string?
+      set: object?
+      remove: string[]?
+      redeploy: boolean?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sProjectList:
+    fields:
+      success: boolean
+      projects: object[]
+  V8K8sProjectInput:
+    fields:
+      name: string
+      quota: object?
+      defaults: object?
+      members: object[]?
+      digest: string?
+      confirmed: string[]?
+      takeOver: boolean?
+  V8K8sProjectDelete:
+    fields:
+      name: string
+      confirmName: string
   V8K8sMonitoring:
     fields:
       success: boolean

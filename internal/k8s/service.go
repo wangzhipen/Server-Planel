@@ -84,7 +84,7 @@ func (s *Service) Clusters(ctx context.Context, user hosts.User) ([]Cluster, err
 	}
 	out := []Cluster{}
 	for _, cluster := range all {
-		if s.allowed(user, cluster) {
+		if s.allowed(ctx, user, cluster) {
 			out = append(out, cluster)
 		}
 	}
@@ -92,17 +92,19 @@ func (s *Service) Clusters(ctx context.Context, user hosts.User) ([]Cluster, err
 }
 
 // allowed: administrators see every cluster; others see the clusters that
-// run on hosts granted to them. Imported clusters are administrator-only
-// until projects are granted (step 5).
-func (s *Service) allowed(user hosts.User, cluster Cluster) bool {
+// run on hosts granted to them, and clusters where they are a member of a
+// project.
+func (s *Service) allowed(ctx context.Context, user hosts.User, cluster Cluster) bool {
 	if user.Role == RoleAdmin {
 		return true
 	}
-	if cluster.Mode != "agent" || cluster.HostID == "" || s.Hosts == nil {
-		return false
+	if cluster.Mode == "agent" && cluster.HostID != "" && s.Hosts != nil {
+		if _, err := s.Hosts.AuthorizeHost(user, cluster.HostID); err == nil {
+			return true
+		}
 	}
-	_, err := s.Hosts.AuthorizeHost(user, cluster.HostID)
-	return err == nil
+	// A member of any project in the cluster may open it.
+	return s.isMember(ctx, user, cluster)
 }
 
 // Cluster returns one cluster the user may see.
@@ -111,7 +113,7 @@ func (s *Service) Cluster(ctx context.Context, user hosts.User, id string) (Clus
 	if err != nil {
 		return Cluster{}, err
 	}
-	if !s.allowed(user, cluster) {
+	if !s.allowed(ctx, user, cluster) {
 		return Cluster{}, ErrDenied
 	}
 	return cluster, nil

@@ -1179,6 +1179,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterK8sChangeRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sStreamRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterK8sMonitoringRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sOpsRoutes(gateway.API(), k8sHandler)
 	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
 	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
 	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
@@ -1399,8 +1400,18 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "admin", true
 			// Writes are open to every signed-in user here: the K8s policy
 			// layer and then the cluster's RBAC decide per object.
-			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete") && method == http.MethodPost:
+			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete" || parts[1] == "expand" || parts[1] == "migrate") && method == http.MethodPost:
 				return "authenticated", true
+			case len(parts) == 2 && (parts[1] == "tasks" || parts[1] == "config-users" || parts[1] == "projects") && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 4 && parts[1] == "tasks" && parts[2] != "" && parts[3] != "" && method == http.MethodPost:
+				return "authenticated", true
+			case len(parts) == 2 && parts[1] == "secret-value" && method == http.MethodPost:
+				return "admin", true
+			case len(parts) == 3 && parts[1] == "config" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "projects" && (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "delete") && method == http.MethodPost:
+				return "admin", true
 			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodGet:
 				return "authenticated", true
 			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodDelete:

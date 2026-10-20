@@ -1,0 +1,335 @@
+package k8s
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// A project is a namespace with a resource quota, default limits and
+// members. Membership is a RoleBinding to the member's cluster identity
+// (sp:<username>), so the cluster itself enforces it.
+
+const (
+	projectQuota    = "sp-quota"
+	projectDefaults = "sp-defaults"
+	memberLabel     = "server-panel.io/member"
+)
+
+// Quota limits a project (empty fields mean no limit).
+type Quota struct {
+	CPU     string `json:"cpu"`
+	Memory  string `json:"memory"`
+	Pods    string `json:"pods"`
+	Storage string `json:"storage"`
+}
+
+// Defaults apply to containers that set no requests/limits.
+type Defaults struct {
+	CPURequest    string `json:"cpuRequest"`
+	MemoryRequest string `json:"memoryRequest"`
+	CPULimit      string `json:"cpuLimit"`
+	MemoryLimit   string `json:"memoryLimit"`
+}
+
+// Member is a panel user with a role in the project.
+type Member struct {
+	Username string `json:"username"`
+	Role     string `json:"role"` // operator | viewer
+}
+
+// Project is a namespace as the projects page shows it.
+type Project struct {
+	Name     string            `json:"name"`
+	Phase    string            `json:"phase"`
+	System   bool              `json:"system"`
+	Quota    Quota             `json:"quota"`
+	Used     map[string]string `json:"used"`
+	Hard     map[string]string `json:"hard"`
+	Defaults Defaults          `json:"defaults"`
+	Members  []Member          `json:"members"`
+	Created  string            `json:"created"`
+}
+
+// Projects lists namespaces with their quota usage and members.
+func (s *Service) Projects(ctx context.Context, user hosts.User, clusterID string) ([]Project, error) {
+	cluster, err := s.Cluster(ctx, user, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return nil, err
+	}
+	as := s.Identity(ctx, user)
+	var namespaces, quotas, limits, bindings list
+	if err := client.Do(ctx, Request{Path: "/api/v1/namespaces", As: as}, &namespaces); err != nil {
+		return nil, translate(err)
+	}
+	_ = client.Do(ctx, Request{Path: "/api/v1/resourcequotas", Query: url.Values{"limit": {"1000"}}, As: as}, &quotas)
+	_ = client.Do(ctx, Request{Path: "/api/v1/limitranges", Query: url.Values{"limit": {"1000"}}, As: as}, &limits)
+	_ = client.Do(ctx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}, As: as}, &bindings)
+	byName := map[string]*Project{}
+	var out []Project
+	for _, item := range namespaces.Items {
+		name := str(item, "metadata", "name")
+		out = append(out, Project{Name: name, Phase: str(item, "status", "phase"), System: SystemNamespaces[name], Used: map[string]string{}, Hard: map[string]string{}, Members: []Member{}, Created: str(item, "metadata", "creationTimestamp")})
+	}
+	for index := range out {
+		byName[out[index].Name] = &out[index]
+	}
+	for _, quota := range quotas.Items {
+		project := byName[str(quota, "metadata", "namespace")]
+		if project == nil {
+			continue
+		}
+		for _, field := range []string{"hard", "used"} {
+			values, _ := dig(quota, "status", field).(map[string]any)
+			for key, value := range values {
+				if field == "hard" {
+					project.Hard[key] = fmt.Sprint(value)
+				} else {
+					project.Used[key] = fmt.Sprint(value)
+				}
+			}
+		}
+		if str(quota, "metadata", "name") == projectQuota {
+			project.Quota = Quota{CPU: str(quota, "spec", "hard", "limits.cpu"), Memory: str(quota, "spec", "hard", "limits.memory"), Pods: str(quota, "spec", "hard", "pods"), Storage: str(quota, "spec", "hard", "requests.storage")}
+		}
+	}
+	for _, limit := range limits.Items {
+		project := byName[str(limit, "metadata", "namespace")]
+		if project == nil || str(limit, "metadata", "name") != projectDefaults {
+			continue
+		}
+		for _, entry := range anyList(dig(limit, "spec", "limits")) {
+			item := entry.(map[string]any)
+			if str(item, "type") == "Container" {
+				project.Defaults = Defaults{CPURequest: str(item, "defaultRequest", "cpu"), MemoryRequest: str(item, "defaultRequest", "memory"), CPULimit: str(item, "default", "cpu"), MemoryLimit: str(item, "default", "memory")}
+			}
+		}
+	}
+	for _, binding := range bindings.Items {
+		project := byName[str(binding, "metadata", "namespace")]
+		if project == nil {
+			continue
+		}
+		role := "viewer"
+		if str(binding, "roleRef", "name") == "edit" {
+			role = "operator"
+		}
+		for _, entry := range anyList(binding["subjects"]) {
+			subject := entry.(map[string]any)
+			if username, ok := strings.CutPrefix(str(subject, "name"), "sp:"); ok && str(subject, "kind") == "User" {
+				project.Members = append(project.Members, Member{Username: username, Role: role})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].System != out[j].System {
+			return !out[i].System
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
+// ProjectInput creates or updates a project.
+type ProjectInput struct {
+	Name     string
+	Quota    Quota
+	Defaults Defaults
+	Members  []Member
+}
+
+func validQuantity(value string) bool {
+	return value == "" || quantityBytes(value) > 0 || value == "0"
+}
+
+// ProjectObjects builds the namespace, quota, defaults and member bindings;
+// they go through the normal pipeline (administrators only).
+func (s *Service) ProjectObjects(ctx context.Context, user hosts.User, clusterID string, input ProjectInput) ([]map[string]any, []string, error) {
+	if user.Role != RoleAdmin {
+		return nil, nil, ErrDenied
+	}
+	if _, err := s.Cluster(ctx, user, clusterID); err != nil {
+		return nil, nil, err
+	}
+	if !namespaceName.MatchString(input.Name) || SystemNamespaces[input.Name] {
+		return nil, nil, fmt.Errorf("%w: invalid project name", ErrInvalid)
+	}
+	for _, value := range []string{input.Quota.CPU, input.Quota.Memory, input.Quota.Pods, input.Quota.Storage, input.Defaults.CPURequest, input.Defaults.MemoryRequest, input.Defaults.CPULimit, input.Defaults.MemoryLimit} {
+		if !validQuantity(value) {
+			return nil, nil, fmt.Errorf("%w: invalid quantity %q", ErrInvalid, value)
+		}
+	}
+	labels := map[string]any{"app.kubernetes.io/managed-by": "server-panel"}
+	objects := []map[string]any{{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": input.Name, "labels": labels}}}
+	hard := map[string]any{}
+	for key, value := range map[string]string{"limits.cpu": input.Quota.CPU, "limits.memory": input.Quota.Memory, "pods": input.Quota.Pods, "requests.storage": input.Quota.Storage} {
+		if value != "" {
+			hard[key] = value
+		}
+	}
+	// Removing a quota or default is a delete, listed for the caller.
+	var removals []string
+	if len(hard) > 0 {
+		objects = append(objects, map[string]any{"apiVersion": "v1", "kind": "ResourceQuota", "metadata": map[string]any{"name": projectQuota, "namespace": input.Name, "labels": labels}, "spec": map[string]any{"hard": hard}})
+	} else {
+		removals = append(removals, "resourcequotas/"+projectQuota)
+	}
+	defaults := map[string]any{"type": "Container"}
+	if input.Defaults.CPURequest != "" || input.Defaults.MemoryRequest != "" {
+		request := map[string]any{}
+		if input.Defaults.CPURequest != "" {
+			request["cpu"] = input.Defaults.CPURequest
+		}
+		if input.Defaults.MemoryRequest != "" {
+			request["memory"] = input.Defaults.MemoryRequest
+		}
+		defaults["defaultRequest"] = request
+	}
+	if input.Defaults.CPULimit != "" || input.Defaults.MemoryLimit != "" {
+		limit := map[string]any{}
+		if input.Defaults.CPULimit != "" {
+			limit["cpu"] = input.Defaults.CPULimit
+		}
+		if input.Defaults.MemoryLimit != "" {
+			limit["memory"] = input.Defaults.MemoryLimit
+		}
+		defaults["default"] = limit
+	}
+	if len(defaults) > 1 {
+		objects = append(objects, map[string]any{"apiVersion": "v1", "kind": "LimitRange", "metadata": map[string]any{"name": projectDefaults, "namespace": input.Name, "labels": labels}, "spec": map[string]any{"limits": []any{defaults}}})
+	} else {
+		removals = append(removals, "limitranges/"+projectDefaults)
+	}
+	seen := map[string]bool{}
+	for _, member := range input.Members {
+		if !memberName.MatchString(member.Username) || seen[member.Username] {
+			return nil, nil, fmt.Errorf("%w: invalid member %q", ErrInvalid, member.Username)
+		}
+		seen[member.Username] = true
+		role := "view"
+		if member.Role == "operator" {
+			role = "edit"
+		}
+		objects = append(objects, map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+			"metadata": map[string]any{"name": memberBinding(member.Username), "namespace": input.Name, "labels": map[string]any{"app.kubernetes.io/managed-by": "server-panel", memberLabel: "true"}},
+			"roleRef":  map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": role},
+			"subjects": []any{map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "sp:" + member.Username}}})
+	}
+	return objects, removals, nil
+}
+
+// SyncProjectRemovals deletes what a saved project no longer has: the
+// quota or defaults that were cleared, and members that were removed.
+func (s *Service) SyncProjectRemovals(ctx context.Context, user hosts.User, clusterID, namespace string, removals []string, members []Member) error {
+	cluster, err := s.Cluster(ctx, user, clusterID)
+	if err != nil {
+		return err
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return err
+	}
+	as := s.Identity(ctx, user)
+	for _, removal := range removals {
+		kind, name, _ := strings.Cut(removal, "/")
+		resource, _ := LookupResource(kind)
+		if err := client.Do(ctx, Request{Method: "DELETE", Path: resource.Path(namespace, name), As: as}, nil); err != nil && !IsStatus(err, 404) {
+			return translate(err)
+		}
+	}
+	keep := map[string]bool{}
+	for _, member := range members {
+		keep[memberBinding(member.Username)] = true
+	}
+	bindings, _ := LookupResource("rolebindings")
+	var existing list
+	if err := client.Do(ctx, Request{Path: bindings.Path(namespace, ""), Query: url.Values{"labelSelector": {memberLabel}}, As: as}, &existing); err != nil {
+		return translate(err)
+	}
+	for _, binding := range existing.Items {
+		name := str(binding, "metadata", "name")
+		if !keep[name] {
+			if err := client.Do(ctx, Request{Method: "DELETE", Path: bindings.Path(namespace, name), As: as}, nil); err != nil && !IsStatus(err, 404) {
+				return translate(err)
+			}
+			s.audit(ctx, user, "k8s.project.member.remove", cluster, "success", namespace+"/"+name)
+		}
+	}
+	return nil
+}
+
+// DeleteProject deletes a namespace and everything in it; the caller
+// must repeat the name.
+func (s *Service) DeleteProject(ctx context.Context, user hosts.User, clusterID, name, confirmName string) error {
+	if user.Role != RoleAdmin {
+		return ErrDenied
+	}
+	if name != confirmName || SystemNamespaces[name] || name == "default" {
+		return fmt.Errorf("%w: type the project name to confirm (system projects and default cannot be deleted)", ErrInvalid)
+	}
+	return s.Delete(ctx, user, clusterID, Target{Resource: "namespaces", Name: name}, true)
+}
+
+func memberBinding(username string) string {
+	return trimName("sp-member-"+strings.ToLower(strings.NewReplacer("_", "-", ".", "-", "@", "-").Replace(username)), 63)
+}
+
+var (
+	namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	memberName    = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
+)
+
+type membership struct {
+	members map[string]bool
+	at      time.Time
+}
+
+var memberships sync.Map // cluster ID -> membership
+
+// isMember reports whether the user is bound to any project of the cluster
+// (read as the panel account, cached for two minutes).
+func (s *Service) isMember(ctx context.Context, user hosts.User, cluster Cluster) bool {
+	name := user.ID
+	if s.UserName != nil {
+		if resolved := s.UserName(ctx, user.ID); resolved != "" {
+			name = resolved
+		}
+	}
+	if cached, ok := memberships.Load(cluster.ID); ok && time.Since(cached.(membership).at) < 2*time.Minute {
+		return cached.(membership).members[name]
+	}
+	if cluster.Status == StatusOffline {
+		return false
+	}
+	client, err := s.client(ctx, cluster)
+	if err != nil {
+		return false
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var bindings list
+	if client.Do(checkCtx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}}, &bindings) != nil {
+		return false
+	}
+	members := map[string]bool{}
+	for _, binding := range bindings.Items {
+		for _, entry := range anyList(binding["subjects"]) {
+			if username, ok := strings.CutPrefix(str(entry.(map[string]any), "name"), "sp:"); ok {
+				members[username] = true
+			}
+		}
+	}
+	memberships.Store(cluster.ID, membership{members: members, at: time.Now()})
+	return members[name]
+}

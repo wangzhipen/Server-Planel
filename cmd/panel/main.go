@@ -840,6 +840,8 @@ func main() {
 		}
 		go k8sService.RunHealth(context.Background(), time.Minute)
 		go k8sService.RunAlerts(context.Background(), time.Minute)
+		// Long tasks (storage migrations) that were running continue.
+		go k8sService.ResumeTasks(context.Background())
 	}
 	// Intranet port forwarding: Panel listeners relay to host services over
 	// the Agent tunnel (Agent hosts) or SSH direct-tcpip (Direct SSH hosts).
