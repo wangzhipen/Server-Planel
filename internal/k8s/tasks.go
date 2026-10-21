@@ -108,12 +108,29 @@ type taskContext struct {
 func (t *taskContext) logf(format string, args ...any) {
 	t.task.Log = append(t.task.Log, time.Now().Format("15:04:05")+" "+fmt.Sprintf(format, args...))
 	t.task.UpdatedAt = time.Now()
+	t.save()
+}
+
+// save stores the running task. The runner owns the stored copy while it
+// runs, so a cancel request is kept in memory (cancelRequests) and folded
+// in here instead of being overwritten by the runner's next save.
+func (t *taskContext) save() {
+	if _, cancelled := cancelRequests.Load(t.task.ID); cancelled {
+		t.task.Cancel = true
+	}
 	_ = t.service.Store.saveTask(context.Background(), *t.task)
 }
 
+func (t *taskContext) cancelled() bool {
+	_, requested := cancelRequests.Load(t.task.ID)
+	return requested || t.task.Cancel
+}
+
 var (
-	runningTasks sync.Map // task ID -> context.CancelFunc
-	runners      = map[string]func(json.RawMessage) (taskRunner, error){}
+	runningTasks   sync.Map // task ID -> context.CancelFunc
+	cancelRequests sync.Map // task ID -> struct{}: cancel asked while running
+	stepCancels    sync.Map // task ID -> context.CancelFunc of the running step
+	runners        = map[string]func(json.RawMessage) (taskRunner, error){}
 )
 
 // startTask stores a new task and runs it in the background.
@@ -152,9 +169,29 @@ func (s *Service) runTask(task Task) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	runningTasks.Store(task.ID, cancel)
-	defer func() { cancel(); runningTasks.Delete(task.ID) }()
+	defer func() { cancel(); runningTasks.Delete(task.ID); cancelRequests.Delete(task.ID) }()
 	user := hosts.User{ID: task.UserID, Role: task.Role}
 	t := &taskContext{service: s, task: &task, user: user}
+	// The task acts with its owner's current role, not the role it had when
+	// it started: a demoted or deleted owner's task must not keep acting as
+	// an administrator (after a restart or a resume).
+	if s.UserRole != nil {
+		switch role := s.UserRole(ctx, task.UserID); role {
+		case "":
+			task.State, task.Error = "failed", "创建任务的用户已不存在；管理员可以接手继续执行"
+			t.logf("失败：%s", task.Error)
+			return
+		case RoleReadOnly:
+			task.State, task.Error = "failed", "创建任务的用户已改为只读；管理员可以接手继续执行"
+			t.logf("失败：%s", task.Error)
+			return
+		default:
+			if role != task.Role {
+				t.logf("任务所有者的角色已从 %s 改为 %s，按新角色继续", task.Role, role)
+				task.Role, user.Role, t.user.Role = role, role, role
+			}
+		}
+	}
 	fail := func(err error) {
 		task.State, task.Error = "failed", err.Error()
 		t.logf("失败：%v", err)
@@ -176,22 +213,42 @@ func (s *Service) runTask(task Task) {
 	}
 	t.as = s.Identity(ctx, user)
 	steps := runner.steps()
-	for task.Step < len(steps) {
-		if current, err := s.Store.task(ctx, task.ID); err == nil && current.Cancel {
-			task.Cancel = true
-		}
-		if task.Cancel && task.Step < runner.pointOfNoReturn() {
-			t.logf("已取消，正在回退")
-			if err := runner.rollback(ctx, t); err != nil {
-				fail(fmt.Errorf("回退失败：%w", err))
-				return
-			}
-			task.State = "cancelled"
-			t.logf("已回退到开始前的状态")
+	rollBackCancelled := func() {
+		t.logf("已取消，正在回退")
+		if err := runner.rollback(ctx, t); err != nil {
+			fail(fmt.Errorf("回退失败：%w", err))
 			return
 		}
+		task.State = "cancelled"
+		t.logf("已回退到开始前的状态")
+	}
+	ignoredCancel := false
+	for task.Step < len(steps) {
+		if t.cancelled() {
+			if task.Step < runner.pointOfNoReturn() {
+				rollBackCancelled()
+				return
+			}
+			if !ignoredCancel {
+				ignoredCancel = true
+				t.logf("已过不可回退的步骤，取消无效，继续完成剩余步骤")
+			}
+		}
 		t.logf("▶ %s", steps[task.Step])
-		if err := runner.run(ctx, t, task.Step); err != nil {
+		// A cancel interrupts a step before the point of no return (a long
+		// copy, a wait) instead of waiting for it to finish.
+		stepCtx, stopStep := context.WithCancel(ctx)
+		if task.Step < runner.pointOfNoReturn() {
+			stepCancels.Store(task.ID, stopStep)
+		}
+		err := runner.run(stepCtx, t, task.Step)
+		stepCancels.Delete(task.ID)
+		stopStep()
+		if err != nil && t.cancelled() && task.Step < runner.pointOfNoReturn() {
+			rollBackCancelled()
+			return
+		}
+		if err != nil {
 			if task.Step < runner.pointOfNoReturn() {
 				t.logf("步骤失败：%v；正在回退", err)
 				if rollbackErr := runner.rollback(ctx, t); rollbackErr != nil {
@@ -207,7 +264,7 @@ func (s *Service) runTask(task Task) {
 		}
 		task.Step++
 		task.UpdatedAt = s.now()
-		_ = s.Store.saveTask(ctx, task)
+		t.save()
 	}
 	task.State = "succeeded"
 	t.logf("完成")
@@ -252,12 +309,27 @@ func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id
 			return task, fmt.Errorf("%w: the task is not running", ErrInvalid)
 		}
 		task.Cancel = true
+		if _, running := runningTasks.Load(task.ID); running {
+			// The runner owns the stored task: tell it in memory, and stop
+			// the step it is in (only before the point of no return).
+			cancelRequests.Store(task.ID, struct{}{})
+			if stop, ok := stepCancels.Load(task.ID); ok {
+				stop.(context.CancelFunc)()
+			}
+			return task, nil
+		}
 	case "resume":
 		if task.State != "failed" {
 			return task, fmt.Errorf("%w: only failed tasks can be resumed", ErrInvalid)
 		}
 		task.State, task.Error = "running", ""
 		task.Log = append(task.Log, time.Now().Format("15:04:05")+" 继续执行")
+		if task.UserID != user.ID {
+			// An administrator takes over: the rest runs as them.
+			task.Log = append(task.Log, time.Now().Format("15:04:05")+" 由管理员接手")
+			task.UserID = user.ID
+		}
+		task.Role = user.Role
 		defer func() { go s.runTask(task) }()
 	default:
 		return task, ErrInvalid
@@ -268,4 +340,3 @@ func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id
 	}
 	return task, nil
 }
-

@@ -172,9 +172,11 @@ func newTestService(t *testing.T) (*Service, *fakeAPI, Cluster) {
 			dialed = append(dialed, address)
 			return (&net.Dialer{}).DialContext(ctx, "tcp", address)
 		},
-		Seal:     func(v string) (string, error) { return "sealed:" + v, nil },
-		Open:     func(v string) (string, error) { return strings.TrimPrefix(v, "sealed:"), nil },
-		UserName: func(_ context.Context, id string) string { return map[string]string{"u-admin": "alice", "u-ro": "bob"}[id] },
+		Seal: func(v string) (string, error) { return "sealed:" + v, nil },
+		Open: func(v string) (string, error) { return strings.TrimPrefix(v, "sealed:"), nil },
+		UserName: func(_ context.Context, id string) string {
+			return map[string]string{"u-admin": "alice", "u-ro": "bob"}[id]
+		},
 	}
 	cluster, err := service.register(context.Background(), hosts.User{ID: "u-admin", Role: RoleAdmin}, Cluster{ID: "c1", Name: "lab", Mode: "agent", HostID: "node-1", Server: server.URL, CA: string(ca), CreatedAt: time.Now()}, "sa-token")
 	if err != nil {

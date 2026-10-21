@@ -99,9 +99,12 @@ type ChartData struct {
 
 // MonitorQuery renders a template for a time range.
 func (s *Service) MonitorQuery(ctx context.Context, user hosts.User, clusterID, templateID, rangeID string, params map[string]string) ([]ChartData, error) {
-	_, client, config, err := s.monitoringClient(ctx, user, clusterID)
+	cluster, client, config, err := s.monitoringClient(ctx, user, clusterID)
 	if err != nil {
 		return nil, err
+	}
+	if all, projects := s.visibleNamespaces(ctx, user, cluster); !all && !contains(projects, params["namespace"]) {
+		return nil, fmt.Errorf("%w: members see the charts of their own projects only", ErrDenied)
 	}
 	if config.Mode == "" {
 		return nil, fmt.Errorf("%w: monitoring is not set up", ErrInvalid)
@@ -125,9 +128,7 @@ func (s *Service) MonitorQuery(ctx context.Context, user hosts.User, clusterID, 
 		values[name] = value
 	}
 	if workload := values["workload"]; workload != "" {
-		// Pods of a Deployment are <name>-<hash>-<id>, of a StatefulSet
-		// <name>-<n>, of a DaemonSet <name>-<id>.
-		values["workload"] = regexp.QuoteMeta(workload) + `-[a-z0-9]+(-[a-z0-9]+)?`
+		values["workload"] = podPattern(ctx, client, s.Identity(ctx, user), values["namespace"], workload)
 	}
 	end := s.now()
 	start := end.Add(-window[0])
@@ -155,6 +156,29 @@ func (s *Service) MonitorQuery(ctx context.Context, user hosts.User, clusterID, 
 	}
 	wg.Wait()
 	return out, nil
+}
+
+// podPattern matches the pods of a workload by its kind's naming, so that
+// "web" does not also match the pods of "web-api": a Deployment's pods are
+// <name>-<template hash>-<5>, a StatefulSet's <name>-<ordinal>, a
+// DaemonSet's and a Job's <name>-<5>, a CronJob's <name>-<time>-<5>.
+func podPattern(ctx context.Context, client *Client, as *Identity, namespace, name string) string {
+	quoted := regexp.QuoteMeta(name)
+	patterns := map[string]string{
+		"deployments":  quoted + `-[a-z0-9]{6,10}-[a-z0-9]{5}`,
+		"statefulsets": quoted + `-[0-9]+`,
+		"daemonsets":   quoted + `-[a-z0-9]{5}`,
+		"jobs":         quoted + `-[a-z0-9]{5}`,
+		"cronjobs":     quoted + `-[0-9]+-[a-z0-9]{5}`,
+	}
+	for _, kind := range []string{"deployments", "statefulsets", "daemonsets", "cronjobs", "jobs"} {
+		resource, _ := LookupResource(kind)
+		if client.Do(ctx, Request{Path: resource.Path(namespace, name), As: as}, nil) == nil {
+			return patterns[kind]
+		}
+	}
+	// Unknown (deleted, or a kind the panel does not know): any of them.
+	return quoted + `-([a-z0-9]{6,10}-[a-z0-9]{5}|[0-9]+|[a-z0-9]{5}|[0-9]+-[a-z0-9]{5})`
 }
 
 // GrafanaDashboard exports a template as a Grafana dashboard JSON.

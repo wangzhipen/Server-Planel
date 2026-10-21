@@ -1,10 +1,10 @@
 package k8s
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/rand"
-
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -77,6 +77,9 @@ type VolumeBackup struct {
 	Pod          string   `json:"pod,omitempty"`
 	Container    string   `json:"container,omitempty"`
 	Mount        string   `json:"mount,omitempty"`
+	// Node runs Pod: a helper that must share a single-node volume with it
+	// is placed there.
+	Node string `json:"node,omitempty"`
 }
 
 // Backup is one backup.
@@ -207,7 +210,34 @@ func (l localStore) create(_ context.Context, name string) (io.WriteCloser, erro
 	if err := os.MkdirAll(l.dir, 0o700); err != nil {
 		return nil, err
 	}
-	return os.OpenFile(filepath.Join(l.dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(filepath.Join(l.dir, name), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	return &guardedFile{File: file, dir: l.dir}, nil
+}
+
+// backupReserve is the free space a backup always leaves on the panel host:
+// the panel's own database lives on the same disk.
+const backupReserve = 512 << 20
+
+// guardedFile stops a backup before it fills the disk, checking the free
+// space every 64 MB written.
+type guardedFile struct {
+	*os.File
+	dir     string
+	written int64
+}
+
+func (g *guardedFile) Write(p []byte) (int, error) {
+	if g.written/(64<<20) != (g.written+int64(len(p)))/(64<<20) {
+		if free := freeBytes(g.dir); free >= 0 && free < backupReserve {
+			return 0, fmt.Errorf("备份目录剩余空间不足 %d MB，已停止备份 / the backup folder is almost full", backupReserve>>20)
+		}
+	}
+	n, err := g.File.Write(p)
+	g.written += int64(n)
+	return n, err
 }
 
 func (l localStore) open(_ context.Context, name string) (io.ReadCloser, error) {
@@ -619,6 +649,29 @@ func claimUsers(ctx context.Context, client *Client, as *Identity, namespace str
 	return out
 }
 
+// volumeUsage measures a mounted volume with du in the pod using it
+// (-1 when the image has no du or the exec fails).
+func volumeUsage(ctx context.Context, t *taskContext, namespace, pod, container, mount string) int64 {
+	if mount == "" || strings.ContainsAny(mount, "'\n") {
+		return -1
+	}
+	measureCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	var out bytes.Buffer
+	if execStream(measureCtx, t.client, t.as, namespace, pod, container, []string{"du", "-sk", mount}, nil, &out) != nil {
+		return -1
+	}
+	fields := strings.Fields(out.String())
+	if len(fields) == 0 {
+		return -1
+	}
+	kilobytes, err := strconv.ParseInt(fields[0], 10, 64)
+	if err != nil {
+		return -1
+	}
+	return kilobytes << 10
+}
+
 // databaseMethod tells how to export a volume used by a database image.
 func databaseMethod(image, mount string) string {
 	image = strings.ToLower(image)
@@ -646,6 +699,7 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 		}
 		users := claimUsers(ctx, t.client, t.as, namespace)
 		var estimate int64
+		allMeasured := true
 		backup.Volumes = []VolumeBackup{}
 		for _, claim := range claims.Items {
 			name := str(claim, "metadata", "name")
@@ -657,6 +711,7 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 				volume.Pod, volume.Container, volume.Mount = user[0], user[1], user[2]
 				var pod map[string]any
 				if t.client.Do(ctx, Request{Path: "/api/v1/namespaces/" + namespace + "/pods/" + user[0], As: t.as}, &pod) == nil {
+					volume.Node = str(pod, "spec", "nodeName")
 					for _, entry := range anyList(dig(pod, "spec", "containers")) {
 						container, _ := entry.(map[string]any)
 						if str(container, "name") == user[1] {
@@ -667,16 +722,31 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 					}
 				}
 			}
-			estimate += quantityBytes(volume.Capacity)
+			// What the volume really holds, measured in the pod using it;
+			// the claim's size when it cannot be measured.
+			size, measured := int64(-1), false
+			if volume.Pod != "" {
+				size = volumeUsage(ctx, t, namespace, volume.Pod, volume.Container, volume.Mount)
+			}
+			if size >= 0 {
+				measured = true
+			} else {
+				size = quantityBytes(volume.Capacity)
+			}
+			estimate += size
+			allMeasured = allMeasured && measured
 			backup.Volumes = append(backup.Volumes, volume)
 		}
 		if local, ok := store.(localStore); ok {
 			free := freeBytes(filepath.Dir(filepath.Dir(local.dir)))
-			if free >= 0 && free < 512<<20 {
-				return fmt.Errorf("the backup folder has only %d MB free", free>>20)
+			if free >= 0 && free < backupReserve {
+				return fmt.Errorf("备份目录只剩 %d MB，至少需要保留 %d MB / the backup folder has only %d MB free", free>>20, backupReserve>>20, free>>20)
 			}
-			if free >= 0 && estimate > free {
-				t.logf("提醒：存储申请合计 %d MB，备份目录剩余 %d MB（实际占用通常更小）", estimate>>20, free>>20)
+			if free >= 0 && estimate > free-backupReserve {
+				if allMeasured {
+					return fmt.Errorf("数据约 %d MB，备份目录剩余 %d MB（需保留 %d MB）：空间不够，请清理或改用对象存储 / not enough space for about %d MB", estimate>>20, free>>20, backupReserve>>20, estimate>>20)
+				}
+				t.logf("提醒：存储申请合计 %d MB，备份目录剩余 %d MB（实际占用通常更小；剩余不足 %d MB 时会自动停止）", estimate>>20, free>>20, backupReserve>>20)
 			}
 		}
 		t.logf("%d 个存储申请：%s", len(backup.Volumes), describeVolumes(backup.Volumes))
@@ -726,7 +796,20 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 			pod, container, mount := volume.Pod, volume.Container, volume.Mount
 			var helper string
 			if pod == "" || backup.Quiesce {
-				helper, err = startHelper(ctx, t, namespace, volume.Claim, true)
+				helper, err = startHelper(ctx, t, namespace, volume.Claim, true, "")
+				if err != nil {
+					return err
+				}
+				pod, container, mount = helper, "helper", "/data"
+			} else if volume.Method == "tar" && !hasTar(ctx, t, namespace, pod, container) {
+				// The app's image has no tar: read the volume from a helper
+				// on the app's node, where a single-node volume can be
+				// mounted a second time (not a ReadWriteOncePod one).
+				if contains(volume.AccessModes, "ReadWriteOncePod") {
+					return fmt.Errorf("存储 %s 只允许一个 Pod 挂载，而 %s 的镜像里没有 tar：请勾选“备份时暂停负载”后重试 / the image has no tar and the volume allows one pod only: back up with the workload paused", volume.Claim, pod)
+				}
+				t.logf("%s 的镜像里没有 tar，改用同一节点（%s）上的辅助 Pod 读取", pod, nonEmpty(volume.Node, "?"))
+				helper, err = startHelper(ctx, t, namespace, volume.Claim, true, volume.Node)
 				if err != nil {
 					return err
 				}
@@ -914,21 +997,32 @@ func (b *backupRun) rollback(ctx context.Context, t *taskContext) error {
 	return resumeErr
 }
 
+// hasTar reports whether a container can run tar.
+func hasTar(ctx context.Context, t *taskContext, namespace, pod, container string) bool {
+	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return execStream(checkCtx, t.client, t.as, namespace, pod, container, []string{"sh", "-c", "command -v tar"}, nil, io.Discard) == nil
+}
+
 // startHelper runs a small pod that mounts a claim (read-only for backups)
-// and waits until it runs. Volumes bound to a node schedule it there.
-func startHelper(ctx context.Context, t *taskContext, namespace, claim string, readOnly bool) (string, error) {
+// and waits until it runs. Volumes bound to a node schedule it there; node
+// pins it next to the pod already using a single-node volume.
+func startHelper(ctx context.Context, t *taskContext, namespace, claim string, readOnly bool, node string) (string, error) {
 	name := trimName("sp-volume-"+claim, 50) + "-" + strconv.FormatInt(time.Now().Unix()%100000, 10)
+	container := helperContainer("helper", []any{"sleep", "21600"})
+	container["volumeMounts"] = []any{map[string]any{"name": "data", "mountPath": "/data", "readOnly": readOnly}}
+	spec := map[string]any{
+		"restartPolicy": "Never",
+		"containers":    []any{container},
+		"volumes":       []any{map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": claim, "readOnly": readOnly}}},
+	}
+	if node != "" {
+		spec["nodeName"] = node
+	}
 	pod := map[string]any{
 		"apiVersion": "v1", "kind": "Pod",
 		"metadata": map[string]any{"name": name, "namespace": namespace, "labels": map[string]any{"server-panel.io/helper": "volume"}},
-		"spec": map[string]any{
-			"restartPolicy": "Never",
-			"containers": []any{map[string]any{
-				"name": "helper", "image": "docker.m.daocloud.io/library/busybox:1.36", "command": []any{"sleep", "21600"},
-				"volumeMounts": []any{map[string]any{"name": "data", "mountPath": "/data", "readOnly": readOnly}},
-			}},
-			"volumes": []any{map[string]any{"name": "data", "persistentVolumeClaim": map[string]any{"claimName": claim, "readOnly": readOnly}}},
-		},
+		"spec":     spec,
 	}
 	if _, err := applyObject(ctx, t.client, t.as, pod, false, true); err != nil {
 		return "", translate(err)
@@ -945,7 +1039,7 @@ func startHelper(ctx context.Context, t *taskContext, namespace, claim string, r
 			return false, fmt.Errorf("the helper pod for %s stopped", claim)
 		}
 		return false, nil
-	}, "the helper pod for "+claim+" did not start (is the volume attached to another node?)")
+	}, "辅助 Pod 没有在 5 分钟内启动（存储可能正被其他节点上的 Pod 独占挂载）：请勾选“备份时暂停负载”后重试 / the helper pod for "+claim+" did not start (the volume may be attached to another node); back up with the workload paused")
 	if err != nil {
 		deleteHelper(t, namespace, name)
 	}
@@ -1192,7 +1286,7 @@ func (r *restoreRun) feed(ctx context.Context, t *taskContext, store backupStore
 	}
 	defer file.Close()
 	if command == nil {
-		helper, err := startHelper(ctx, t, namespace, volume.Claim, false)
+		helper, err := startHelper(ctx, t, namespace, volume.Claim, false, "")
 		if err != nil {
 			return err
 		}

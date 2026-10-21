@@ -162,7 +162,9 @@ func (f *fakeExec) Run(_ context.Context, _ hosts.User, _ string, command string
 
 func TestPanelNginxRoutes(t *testing.T) {
 	exec := &fakeExec{output: "nginx installed\nnginx owns80\nroute shop.example.com 1 http://10.0.0.5:30080 c1 shop/web\nroute other.example.com 0 http://10.0.0.5:30080 c9 x/y\n"}
-	service := &Service{Exec: exec, CertStates: func(context.Context, string) map[string]string { return map[string]string{"shop.example.com": "active"} }}
+	service := &Service{Exec: exec, CertStates: func(context.Context, string) map[string]string {
+		return map[string]string{"shop.example.com": "active"}
+	}}
 	panel := service.panelNginx(context.Background(), hosts.User{ID: "u-admin", Role: RoleAdmin}, Cluster{ID: "c1", HostID: "node-1", Mode: "agent"})
 	if panel == nil || !panel.Installed || !panel.Owns80 || len(panel.Routes) != 1 {
 		t.Fatalf("panel=%+v", panel)

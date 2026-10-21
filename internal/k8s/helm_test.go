@@ -38,9 +38,9 @@ spec:
       - name: web
         image: nginx:1.27
 `,
-		"shop/templates/secret.yaml": "apiVersion: v1\nkind: Secret\nmetadata:\n  name: {{ .Release.Name }}-auth\nstringData:\n  password: {{ required \"auth.password is required\" .Values.auth.password | quote }}\n",
+		"shop/templates/secret.yaml":  "apiVersion: v1\nkind: Secret\nmetadata:\n  name: {{ .Release.Name }}-auth\nstringData:\n  password: {{ required \"auth.password is required\" .Values.auth.password | quote }}\n",
 		"shop/templates/migrate.yaml": "apiVersion: batch/v1\nkind: Job\nmetadata:\n  name: {{ .Release.Name }}-migrate\n  annotations:\n    helm.sh/hook: pre-install,pre-upgrade\n    helm.sh/hook-delete-policy: hook-succeeded\nspec:\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n      - name: m\n        image: busybox\n",
-		"shop/templates/NOTES.txt": "Shop {{ .Release.Name }} revision {{ .Release.Revision }}",
+		"shop/templates/NOTES.txt":    "Shop {{ .Release.Name }} revision {{ .Release.Revision }}",
 	}
 	if withService {
 		files["shop/templates/svc.yaml"] = "apiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-web\nspec:\n  ports:\n  - port: 80\n"

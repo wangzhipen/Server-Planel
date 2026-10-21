@@ -75,11 +75,20 @@ func (s *Service) Projects(ctx context.Context, user hosts.User, clusterID strin
 	}
 	_ = client.Do(ctx, Request{Path: "/api/v1/resourcequotas", Query: url.Values{"limit": {"1000"}}, As: as}, &quotas)
 	_ = client.Do(ctx, Request{Path: "/api/v1/limitranges", Query: url.Values{"limit": {"1000"}}, As: as}, &limits)
-	_ = client.Do(ctx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}, As: as}, &bindings)
+	// Member bindings are read as the panel account: members cannot read
+	// RoleBindings, but may see who else works in their projects.
+	_ = client.Do(ctx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}}, &bindings)
+	var visible []string
+	if user.Role == RoleMember {
+		visible = s.memberNamespaces(ctx, cluster, s.username(ctx, user))
+	}
 	byName := map[string]*Project{}
 	var out []Project
 	for _, item := range namespaces.Items {
 		name := str(item, "metadata", "name")
+		if user.Role == RoleMember && !contains(visible, name) {
+			continue // members see only their own projects
+		}
 		out = append(out, Project{Name: name, Phase: str(item, "status", "phase"), System: SystemNamespaces[name], Used: map[string]string{}, Hard: map[string]string{}, Members: []Member{}, Created: str(item, "metadata", "creationTimestamp")})
 	}
 	for index := range out {
@@ -266,6 +275,7 @@ func (s *Service) SyncProjectRemovals(ctx context.Context, user hosts.User, clus
 			s.audit(ctx, user, "k8s.project.member.remove", cluster, "success", namespace+"/"+name)
 		}
 	}
+	forgetMembers(cluster.ID)
 	return nil
 }
 
@@ -278,7 +288,8 @@ func (s *Service) DeleteProject(ctx context.Context, user hosts.User, clusterID,
 	if name != confirmName || SystemNamespaces[name] || name == "default" {
 		return fmt.Errorf("%w: type the project name to confirm (system projects and default cannot be deleted)", ErrInvalid)
 	}
-	return s.Delete(ctx, user, clusterID, Target{Resource: "namespaces", Name: name}, true)
+	defer forgetMembers(clusterID)
+	return s.Delete(ctx, user, clusterID, Target{Resource: "namespaces", Name: name}, DeleteConfirm{DataLoss: true, Name: confirmName})
 }
 
 func memberBinding(username string) string {
@@ -291,45 +302,84 @@ var (
 )
 
 type membership struct {
-	members map[string]bool
-	at      time.Time
+	// namespaces of each member (username -> projects it is bound to).
+	namespaces map[string][]string
+	at         time.Time
 }
 
 var memberships sync.Map // cluster ID -> membership
 
-// isMember reports whether the user is bound to any project of the cluster
-// (read as the panel account, cached for two minutes).
-func (s *Service) isMember(ctx context.Context, user hosts.User, cluster Cluster) bool {
-	name := user.ID
-	if s.UserName != nil {
-		if resolved := s.UserName(ctx, user.ID); resolved != "" {
-			name = resolved
-		}
-	}
+// forgetMembers drops a cluster's cached memberships after a project's
+// members changed.
+func forgetMembers(clusterID string) { memberships.Delete(clusterID) }
+
+// memberNamespaces lists the projects a panel user is bound to in the
+// cluster (read as the panel account, cached for two minutes).
+func (s *Service) memberNamespaces(ctx context.Context, cluster Cluster, username string) []string {
 	if cached, ok := memberships.Load(cluster.ID); ok && time.Since(cached.(membership).at) < 2*time.Minute {
-		return cached.(membership).members[name]
+		return cached.(membership).namespaces[username]
 	}
 	if cluster.Status == StatusOffline {
-		return false
+		return nil
 	}
 	client, err := s.client(ctx, cluster)
 	if err != nil {
-		return false
+		return nil
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var bindings list
 	if client.Do(checkCtx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}}, &bindings) != nil {
-		return false
+		return nil
 	}
-	members := map[string]bool{}
+	namespaces := map[string][]string{}
 	for _, binding := range bindings.Items {
+		namespace := str(binding, "metadata", "namespace")
 		for _, entry := range anyList(binding["subjects"]) {
-			if username, ok := strings.CutPrefix(str(entry.(map[string]any), "name"), "sp:"); ok {
-				members[username] = true
+			if username, ok := strings.CutPrefix(str(entry.(map[string]any), "name"), "sp:"); ok && !contains(namespaces[username], namespace) {
+				namespaces[username] = append(namespaces[username], namespace)
 			}
 		}
 	}
-	memberships.Store(cluster.ID, membership{members: members, at: time.Now()})
-	return members[name]
+	for username := range namespaces {
+		sort.Strings(namespaces[username])
+	}
+	memberships.Store(cluster.ID, membership{namespaces: namespaces, at: time.Now()})
+	return namespaces[username]
+}
+
+// isMember reports whether the user is bound to any project of the cluster.
+func (s *Service) isMember(ctx context.Context, user hosts.User, cluster Cluster) bool {
+	return len(s.memberNamespaces(ctx, cluster, s.username(ctx, user))) > 0
+}
+
+// username is the panel user's name (its cluster identity is sp:<name>).
+func (s *Service) username(ctx context.Context, user hosts.User) string {
+	if s.UserName != nil {
+		if resolved := strings.TrimSpace(s.UserName(ctx, user.ID)); resolved != "" {
+			return resolved
+		}
+	}
+	return user.ID
+}
+
+// visibleNamespaces is what a user may see of the data the panel reads as
+// its own account (monitoring, alerts, volumes): everything (all) for
+// administrators and read-only users, a member's projects otherwise.
+func (s *Service) visibleNamespaces(ctx context.Context, user hosts.User, cluster Cluster) (all bool, namespaces []string) {
+	if user.Role != RoleMember {
+		return true, nil
+	}
+	return false, s.memberNamespaces(ctx, cluster, s.username(ctx, user))
+}
+
+// scopeFor tells the cluster's client which namespaces a member may read:
+// members have no cluster-wide read, only their projects.
+func (s *Service) scopeFor(cluster Cluster) func(context.Context, *Identity) ([]string, bool) {
+	return func(ctx context.Context, as *Identity) ([]string, bool) {
+		if !contains(as.Groups, GroupOperator) {
+			return nil, false
+		}
+		return s.memberNamespaces(ctx, cluster, strings.TrimPrefix(as.User, "sp:")), true
+	}
 }

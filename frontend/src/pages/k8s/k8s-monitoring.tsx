@@ -145,11 +145,12 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
   const current = status.templates.find((item) => item.id === template) || status.templates[0];
   const ready = (current?.params || []).every((name) => params[name]);
-  const charts = useV8Query(`k8s-monitoring-query:${cluster.id}:${template}:${range}:${JSON.stringify(params)}`, async (signal) => {
-    const query: Record<string, string> = { template, range };
+  const shown = current?.id || template;
+  const charts = useV8Query(`k8s-monitoring-query:${cluster.id}:${shown}:${range}:${JSON.stringify(params)}`, async (signal) => {
+    const query: Record<string, string> = { template: shown, range };
     for (const name of current?.params || []) query[name] = params[name];
     return ((await v8Api.queryK8sMonitoring(cluster.id, { signal, query })).charts || []) as Array<{ id: string; zh: string; en: string; unit: string; series: Series[]; error?: string }>;
-  }, [cluster.id, template, range, JSON.stringify(params)], { enabled: ready && status.reachable, timeoutMs: 60_000, staleWhileRevalidate: true });
+  }, [cluster.id, shown, range, JSON.stringify(params)], { enabled: ready && status.reachable, timeoutMs: 60_000, staleWhileRevalidate: true });
   const setRule = async (rule: Rule, patch: Partial<Rule>) => {
     try {
       const next = { ...rule, ...patch };
@@ -218,7 +219,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
         <div className="flex flex-wrap items-center gap-2">
           <div className="no-scrollbar flex gap-1 overflow-x-auto">
             {status.templates.map((item) => (
-              <button key={item.id} type="button" onClick={() => setTemplate(item.id)} className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", template === item.id ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{localize(item.zh, item.en)}</button>
+              <button key={item.id} type="button" onClick={() => setTemplate(item.id)} className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", shown === item.id ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{localize(item.zh, item.en)}</button>
             ))}
           </div>
           {(current?.params || []).map(param)}

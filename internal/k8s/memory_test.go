@@ -123,6 +123,28 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
 	case http.MethodPatch:
+		if r.Header.Get("Content-Type") == "application/json-patch+json" {
+			// Only "replace" at a top-level-relative path, as the panel sends.
+			var ops []struct {
+				Op, Path string
+				Value    any
+			}
+			_ = json.NewDecoder(r.Body).Decode(&ops)
+			object := deepCopy(m.objects[path]).(map[string]any)
+			for _, op := range ops {
+				keys := strings.Split(strings.TrimPrefix(op.Path, "/"), "/")
+				parent := object
+				for _, key := range keys[:len(keys)-1] {
+					parent = parent[key].(map[string]any)
+				}
+				parent[keys[len(keys)-1]] = op.Value
+			}
+			if r.URL.Query().Get("dryRun") == "" {
+				m.objects[path] = object
+			}
+			_ = json.NewEncoder(w).Encode(object)
+			return
+		}
 		var object map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&object)
 		if str(object, "kind") == "Pod" {

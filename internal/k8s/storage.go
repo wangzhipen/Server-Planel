@@ -86,6 +86,8 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 	if err != nil {
 		return StorageMap{}, err
 	}
+	// Volumes are cluster-wide: a member sees those of its projects' claims.
+	all, projects := s.visibleNamespaces(ctx, user, cluster)
 	as := s.Identity(ctx, user)
 	out := StorageMap{Classes: []StorageClass{}, Volumes: []Volume{}, Claims: []Claim{}}
 	read := func(name string, target *list) {
@@ -140,7 +142,9 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 		if volume.Path != "" && safePath.MatchString(volume.Path) {
 			paths[volume.Name] = volume.Path
 		}
-		out.Volumes = append(out.Volumes, volume)
+		if claimNamespace, _, _ := strings.Cut(volume.Claim, "/"); all || contains(projects, claimNamespace) {
+			out.Volumes = append(out.Volumes, volume)
+		}
 	}
 	mounts := map[string][]string{}
 	for _, pod := range pods.Items {

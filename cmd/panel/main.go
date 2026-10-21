@@ -46,8 +46,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
-	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/market"
@@ -247,7 +247,7 @@ func main() {
 	}
 	agentArtifactFiles := &deployment.AgentFileWorkspace{Sessions: agentSessions, Tunnel: agentTunnel}
 	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
-	transferService :=transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
+	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
 	transferService.TaskCenter = taskCenterService
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Fatalf("recover V4 transfers: %v", err)
@@ -281,7 +281,7 @@ func main() {
 	taskCenterService.SourceActive = func(item taskcenter.Task) bool {
 		return item.Source == taskcenter.SourceSoftware && softwareService.Resuming(item.SourceID)
 	}
-	transferCoordinator :=transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
+	transferCoordinator := transfer.NewCoordinator(transferService, agentSessions, agentTunnel)
 	// Task Center actions delegate to the source executor and return the
 	// mirrored record produced by the existing lifecycle callbacks. This keeps
 	// cancel/retry from becoming a metadata-only operation.
@@ -843,6 +843,21 @@ func main() {
 				}
 				return ""
 			},
+		}
+		// Only when the account list can be read: without it the role
+		// keeps allowing any user rather than locking everyone out.
+		if _, err := authService.ListUsers(context.Background()); err == nil {
+			k8sService.UserNames = func(ctx context.Context) []string {
+				users, err := authService.ListUsers(ctx)
+				if err != nil {
+					return nil
+				}
+				names := make([]string, 0, len(users))
+				for _, user := range users {
+					names = append(names, user.Username)
+				}
+				return names
+			}
 		}
 		go k8sService.RunHealth(context.Background(), time.Minute)
 		go k8sService.RunAlerts(context.Background(), time.Minute)

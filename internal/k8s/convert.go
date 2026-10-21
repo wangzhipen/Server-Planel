@@ -352,7 +352,7 @@ func ConvertApp(app market.ComposeApp, namespace string, mirror bool, secret fun
 			if owner := app.Owners[strings.Split(sub, "/")[0]]; owner != "" && regexp.MustCompile(`^[0-9]+:[0-9]+$`).MatchString(owner) {
 				initContainers = append(initContainers, map[string]any{
 					"name": "owner-" + strconv.Itoa(index), "image": mirrorHub(mirror) + "library/busybox:1.36",
-					"command": []any{"sh", "-c", "chown -R " + owner + " /target"},
+					"command":      []any{"sh", "-c", "chown -R " + owner + " /target"},
 					"volumeMounts": []any{map[string]any{"name": volume, "mountPath": "/target"}},
 				})
 			}

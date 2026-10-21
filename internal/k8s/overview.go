@@ -341,6 +341,10 @@ func (s *Service) checkAll(ctx context.Context) {
 				version = info.GitVersion
 			}
 		}
+		if err == nil {
+			s.upgradeRBAC(ctx, cluster, client)
+			s.syncImpersonation(ctx, cluster, client, false)
+		}
 		if err != nil {
 			status, message = StatusOffline, translate(err).Error()
 			if IsStatus(err, 401) || IsStatus(err, 403) {

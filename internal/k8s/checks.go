@@ -197,4 +197,3 @@ func (s *Service) UnlockNamespace(ctx context.Context, user hosts.User, clusterI
 	s.audit(ctx, user, "k8s.namespace.unlock", cluster, "success", fmt.Sprintf("%s until %s", namespace, until.Format(time.RFC3339)))
 	return until, nil
 }
-

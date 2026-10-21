@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 // Panel roles (internal/auth).
@@ -12,6 +14,10 @@ const (
 	RoleMember   = "member"
 	RoleReadOnly = "readonly"
 )
+
+// systemUser is the panel itself, for background checks no user started
+// (it acts as sp:server-panel in the administrators' group).
+var systemUser = hosts.User{ID: ServiceAccount, Role: RoleAdmin}
 
 // SystemNamespaces are read-only until an administrator unlocks one for a
 // limited time.

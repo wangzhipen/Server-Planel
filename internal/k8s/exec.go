@@ -107,7 +107,7 @@ func (s *Service) OpenTerminal(ctx context.Context, user hosts.User, clusterID s
 func (s *Service) addDebugContainer(ctx context.Context, client *Client, as *Identity, input TerminalInput) (string, error) {
 	image := strings.TrimSpace(input.Image)
 	if image == "" {
-		image = "busybox:1.36"
+		image = helperImage
 	}
 	if !validImage(image) {
 		return "", ErrInvalid

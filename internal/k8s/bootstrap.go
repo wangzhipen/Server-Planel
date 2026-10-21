@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -22,7 +24,11 @@ const (
 	GroupOperator  = "sp:operator"
 	GroupReadOnly  = "sp:readonly"
 	clusterReader  = "sp:cluster-reader"
+	memberReader   = "sp:member-reader"
 	impersonator   = "server-panel:impersonator"
+	// RBACRevision changes whenever BootstrapObjects' roles or bindings do;
+	// the health check re-applies them to clusters set up earlier.
+	RBACRevision = "2"
 )
 
 // GroupForRole maps a panel role to its group in the cluster.
@@ -70,9 +76,12 @@ var panelAccount = map[string]any{"kind": "ServiceAccount", "name": ServiceAccou
 // BootstrapObjects are the account, roles and bindings the panel needs:
 //   - server-panel may impersonate panel users and the three sp: groups, read
 //     the cluster for the watch hub, and manage server-panel-system;
-//   - sp:admin is cluster-admin; sp:readonly and sp:operator can read
-//     everything except Secret values (built-in "view" plus cluster-scoped
-//     reads). Members get write access per project later, by RoleBinding.
+//   - sp:admin is cluster-admin; sp:readonly can read everything except
+//     Secret values (built-in "view" plus cluster-scoped reads);
+//   - sp:operator (members) reads only the shared cluster objects pages need
+//     (nodes, namespaces, storage, ingress classes, CRDs). Everything inside a
+//     project comes from that project's RoleBinding (edit or view), so a
+//     member sees only the projects it was added to.
 //
 // The account can reach cluster-admin through sp:admin, so its token is a
 // cluster-admin credential: it is stored encrypted and never leaves the panel.
@@ -84,10 +93,7 @@ func BootstrapObjects() []map[string]any {
 		{"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/service-account-token", "metadata": map[string]any{
 			"name": TokenSecret, "namespace": SystemNamespace, "labels": panelLabels,
 			"annotations": map[string]any{"kubernetes.io/service-account.name": ServiceAccount}}},
-		{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": meta(impersonator, ""), "rules": []any{
-			map[string]any{"apiGroups": []any{""}, "resources": []any{"users"}, "verbs": []any{"impersonate"}},
-			map[string]any{"apiGroups": []any{""}, "resources": []any{"groups"}, "verbs": []any{"impersonate"}, "resourceNames": []any{GroupAdmin, GroupOperator, GroupReadOnly}},
-		}},
+		impersonatorRole(nil),
 		{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": meta(clusterReader, ""), "rules": []any{
 			map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes", "namespaces", "persistentvolumes", "events"}, "verbs": read},
 			map[string]any{"apiGroups": []any{"storage.k8s.io"}, "resources": []any{"storageclasses", "csidrivers", "volumeattachments"}, "verbs": read},
@@ -100,12 +106,148 @@ func BootstrapObjects() []map[string]any {
 		clusterRoleBinding("server-panel:view", "view", panelAccount),
 		clusterRoleBinding("server-panel:cluster-reader", clusterReader, panelAccount),
 		clusterRoleBinding("sp:admin", "cluster-admin", group(GroupAdmin)),
-		clusterRoleBinding("sp:view", "view", group(GroupOperator), group(GroupReadOnly)),
-		clusterRoleBinding("sp:cluster-reader", clusterReader, group(GroupOperator), group(GroupReadOnly)),
+		{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": meta(memberReader, ""), "rules": []any{
+			map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes", "namespaces", "persistentvolumes"}, "verbs": read},
+			map[string]any{"apiGroups": []any{"storage.k8s.io"}, "resources": []any{"storageclasses", "csidrivers"}, "verbs": read},
+			map[string]any{"apiGroups": []any{"networking.k8s.io"}, "resources": []any{"ingressclasses"}, "verbs": read},
+			map[string]any{"apiGroups": []any{"apiextensions.k8s.io"}, "resources": []any{"customresourcedefinitions"}, "verbs": read},
+			map[string]any{"apiGroups": []any{"metrics.k8s.io"}, "resources": []any{"nodes"}, "verbs": read},
+		}},
+		clusterRoleBinding("sp:view", "view", group(GroupReadOnly)),
+		clusterRoleBinding("sp:cluster-reader", clusterReader, group(GroupReadOnly)),
+		clusterRoleBinding(memberReader, memberReader, group(GroupOperator)),
 		{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": meta("server-panel", SystemNamespace),
 			"roleRef":  map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "admin"},
 			"subjects": []any{panelAccount}},
 	}
+}
+
+const rbacRevisionKey = "server-panel.io/rbac-revision"
+
+// impersonatorRole lets server-panel act as panel users and the three sp:
+// groups. RBAC cannot match a "sp:" prefix, so the users are listed one by
+// one (syncImpersonation keeps the list equal to the panel's accounts);
+// nil, only while a cluster is being set up, allows any user.
+func impersonatorRole(users []string) map[string]any {
+	usersRule := map[string]any{"apiGroups": []any{""}, "resources": []any{"users"}, "verbs": []any{"impersonate"}}
+	if users != nil {
+		names := make([]any, len(users))
+		for index, name := range users {
+			names[index] = name
+		}
+		usersRule["resourceNames"] = names
+	}
+	return map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+		"metadata": map[string]any{"name": impersonator, "labels": panelLabels, "annotations": map[string]any{rbacRevisionKey: RBACRevision}},
+		"rules": []any{usersRule,
+			map[string]any{"apiGroups": []any{""}, "resources": []any{"groups"}, "verbs": []any{"impersonate"}, "resourceNames": []any{GroupAdmin, GroupOperator, GroupReadOnly}},
+		}}
+}
+
+// panelIdentity is the panel's own identity for its maintenance writes.
+var panelIdentity = &Identity{User: "sp:" + ServiceAccount, Groups: []string{GroupAdmin}}
+
+// impersonationUsers are the cluster identities of the panel's accounts,
+// plus the panel's own and the registration check's; nil when the account
+// list cannot be read (the role is then left as it is, never emptied).
+func (s *Service) impersonationUsers(ctx context.Context) []string {
+	accounts := s.UserNames(ctx)
+	if len(accounts) == 0 {
+		return nil
+	}
+	names := []string{"sp:" + ServiceAccount, "sp:bootstrap-check"}
+	for _, name := range accounts {
+		if name = strings.TrimSpace(name); name != "" && !contains(names, "sp:"+name) {
+			names = append(names, "sp:"+name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// impersonationSynced remembers the last list written per cluster.
+var impersonationSynced sync.Map
+
+// syncImpersonation narrows the impersonator role to the panel's accounts,
+// so a deleted account's identity can no longer be used at all. It reports
+// whether the role changed.
+func (s *Service) syncImpersonation(ctx context.Context, cluster Cluster, client *Client, force bool) bool {
+	if s.UserNames == nil {
+		return false
+	}
+	want := s.impersonationUsers(ctx)
+	if want == nil {
+		return false
+	}
+	key := strings.Join(want, ",")
+	if last, ok := impersonationSynced.Load(cluster.ID); ok && last == key && !force {
+		return false
+	}
+	roles, _ := LookupResource("clusterroles")
+	var role map[string]any
+	if err := client.Do(ctx, Request{Path: roles.Path("", impersonator)}, &role); err != nil {
+		return false
+	}
+	var current []string
+	for _, entry := range anyList(role["rules"]) {
+		rule, _ := entry.(map[string]any)
+		if contains(stringList(rule["resources"]), "users") {
+			current = stringList(rule["resourceNames"])
+		}
+	}
+	sort.Strings(current)
+	if current != nil && strings.Join(current, ",") == key {
+		impersonationSynced.Store(cluster.ID, key)
+		return false
+	}
+	if err := ApplyAs(ctx, client, panelIdentity, impersonatorRole(want), false); err != nil {
+		return false
+	}
+	impersonationSynced.Store(cluster.ID, key)
+	return true
+}
+
+func stringList(value any) []string {
+	var out []string
+	for _, item := range anyList(value) {
+		if text, ok := item.(string); ok {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// rbacUpgraded remembers the clusters whose roles were checked in this run.
+var rbacUpgraded sync.Map
+
+// upgradeRBAC re-applies the panel's roles and bindings to a cluster set up
+// by an older version (its impersonator role carries an older revision).
+// The server-panel account does it as an administrator identity.
+func (s *Service) upgradeRBAC(ctx context.Context, cluster Cluster, client *Client) {
+	if _, done := rbacUpgraded.Load(cluster.ID); done {
+		return
+	}
+	roles, _ := LookupResource("clusterroles")
+	var role map[string]any
+	if err := client.Do(ctx, Request{Path: roles.Path("", impersonator)}, &role); err != nil {
+		return
+	}
+	if str(role, "metadata", "annotations", rbacRevisionKey) == RBACRevision {
+		rbacUpgraded.Store(cluster.ID, true)
+		return
+	}
+	for _, object := range BootstrapObjects() {
+		switch object["kind"] {
+		case "ClusterRole", "ClusterRoleBinding", "RoleBinding":
+			if err := ApplyAs(ctx, client, panelIdentity, object, false); err != nil {
+				return
+			}
+		}
+	}
+	forgetMembers(cluster.ID)
+	s.reviews.Range(func(key, _ any) bool { s.reviews.Delete(key); return true })
+	impersonationSynced.Delete(cluster.ID) // the users rule was widened again
+	rbacUpgraded.Store(cluster.ID, true)
 }
 
 // AgentBootstrapScript runs as root on a cluster node. It finds the local

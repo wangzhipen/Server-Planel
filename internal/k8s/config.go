@@ -55,7 +55,7 @@ func (s *Service) RevealSecret(ctx context.Context, user hosts.User, clusterID, 
 // ConfigInput changes a ConfigMap or Secret. Secret values are only ever
 // sent for keys that change; untouched keys keep their stored value.
 type ConfigInput struct {
-	Kind      string            // ConfigMap | Secret
+	Kind      string // ConfigMap | Secret
 	Namespace string
 	Name      string
 	Type      string            // Secret type for new secrets

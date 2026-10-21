@@ -449,12 +449,29 @@ func (s *Service) monitoringClient(ctx context.Context, user hosts.User, cluster
 // MonitorStatus reads the configuration, the stack's health and whether
 // Prometheus answers.
 func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID string) (MonitorStatus, error) {
-	_, client, config, err := s.monitoringClient(ctx, user, clusterID)
+	cluster, client, config, err := s.monitoringClient(ctx, user, clusterID)
 	if err != nil {
 		return MonitorStatus{}, err
 	}
 	out := MonitorStatus{Config: config, Templates: Templates, Rules: s.rulesFor(config), Alerts: []Alert{}}
-	out.Alerts, _ = s.Store.alerts(ctx, clusterID, true)
+	alerts, _ := s.Store.alerts(ctx, clusterID, true)
+	all, projects := s.visibleNamespaces(ctx, user, cluster)
+	if !all {
+		// Members chart their own projects: the project-level templates.
+		out.Templates = nil
+		for _, template := range Templates {
+			if contains(template.Params, "namespace") {
+				out.Templates = append(out.Templates, template)
+			}
+		}
+	}
+	for _, alert := range alerts {
+		// A member sees the alerts of its projects ("namespace/…").
+		namespace, _, scoped := strings.Cut(alert.Subject, "/")
+		if all || scoped && contains(projects, namespace) {
+			out.Alerts = append(out.Alerts, alert)
+		}
+	}
 	if config.Mode == "" {
 		return out, nil
 	}

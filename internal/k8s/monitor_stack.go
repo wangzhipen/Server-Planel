@@ -21,12 +21,12 @@ const (
 // Tier sizes the stack.
 type Tier struct {
 	ID        string `json:"id"`
-	Retention string `json:"retention"`  // Prometheus retention time
-	Storage   string `json:"storage"`    // volume size
-	SizeLimit string `json:"sizeLimit"`  // retention.size, below the volume
-	MemoryMB  int    `json:"memoryMb"`   // Prometheus memory limit
-	TotalMB   int    `json:"totalMb"`    // whole stack, for the preflight
-	DiskMB    int    `json:"diskMb"`     // volume, for the preflight
+	Retention string `json:"retention"` // Prometheus retention time
+	Storage   string `json:"storage"`   // volume size
+	SizeLimit string `json:"sizeLimit"` // retention.size, below the volume
+	MemoryMB  int    `json:"memoryMb"`  // Prometheus memory limit
+	TotalMB   int    `json:"totalMb"`   // whole stack, for the preflight
+	DiskMB    int    `json:"diskMb"`    // volume, for the preflight
 	Zh        string `json:"zh"`
 	En        string `json:"en"`
 }
@@ -185,7 +185,7 @@ func MonitorObjects(tier Tier, persistent bool, mirror int) []map[string]any {
 				}},
 				"containers": []any{map[string]any{
 					"name": "prometheus", "image": imagePrometheus.at(mirror),
-					"args": []any{"--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=" + tier.Retention, "--storage.tsdb.retention.size=" + tier.SizeLimit, "--web.enable-lifecycle", "--storage.tsdb.wal-compression"},
+					"args":           []any{"--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=" + tier.Retention, "--storage.tsdb.retention.size=" + tier.SizeLimit, "--web.enable-lifecycle", "--storage.tsdb.wal-compression"},
 					"ports":          []any{map[string]any{"name": "web", "containerPort": PrometheusPort}},
 					"readinessProbe": map[string]any{"httpGet": map[string]any{"path": "/-/ready", "port": PrometheusPort}, "initialDelaySeconds": 10, "periodSeconds": 10},
 					"resources":      map[string]any{"limits": map[string]any{"memory": fmt.Sprintf("%dMi", tier.MemoryMB)}, "requests": map[string]any{"memory": fmt.Sprintf("%dMi", tier.MemoryMB/2), "cpu": "50m"}},
@@ -211,8 +211,8 @@ func MonitorObjects(tier Tier, persistent bool, mirror int) []map[string]any {
 				"securityContext":    map[string]any{"runAsUser": 65534, "runAsNonRoot": true},
 				"containers": []any{map[string]any{
 					"name": "kube-state-metrics", "image": imageStateMetrics.at(mirror),
-					"args":  []any{"--resources=" + stateResources, "--port=8080", "--telemetry-port=8081"},
-					"ports": []any{map[string]any{"name": "http", "containerPort": 8080}},
+					"args":      []any{"--resources=" + stateResources, "--port=8080", "--telemetry-port=8081"},
+					"ports":     []any{map[string]any{"name": "http", "containerPort": 8080}},
 					"resources": limit(stateMemory),
 				}},
 			}},

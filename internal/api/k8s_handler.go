@@ -244,7 +244,6 @@ func (h *K8sHandler) Watch(c *gin.Context) {
 	}
 }
 
-
 func RegisterK8sChangeRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.POST(generated.GinPath("k8s.plan"), handler.Plan)
 	group.POST(generated.GinPath("k8s.apply"), handler.Apply)
@@ -371,7 +370,7 @@ func (h *K8sHandler) DeleteObject(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
 		return
 	}
-	if err := h.service.Delete(c.Request.Context(), actor, c.Param("clusterId"), k8s.Target{Resource: input.Resource, Namespace: input.Namespace, Name: input.Name}, input.ConfirmDataLoss); err != nil {
+	if err := h.service.Delete(c.Request.Context(), actor, c.Param("clusterId"), k8s.Target{Resource: input.Resource, Namespace: input.Namespace, Name: input.Name}, k8s.DeleteConfirm{DataLoss: input.ConfirmDataLoss, Name: input.ConfirmName}); err != nil {
 		writeK8sError(c, err)
 		return
 	}
@@ -452,10 +451,13 @@ func RegisterK8sStreamRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.GET(generated.GinPath("k8s.logs"), handler.Logs)
 }
 
-// logRateLimit caps how much log text one stream sends per second, so a
-// chatty container cannot fill the Agent channel shared with terminals and
-// file transfers.
-const logRateLimit = 256 << 10
+// logRateLimit and logDownloadRate cap how fast a log is read from the
+// cluster, so a chatty container or a large download cannot fill the Agent
+// channel shared with terminals and file transfers.
+const (
+	logRateLimit    = 256 << 10
+	logDownloadRate = 1 << 20
+)
 
 // Logs streams a container log as server-sent events (one event per batch
 // of lines), or as a plain-text download with download=1.
@@ -480,6 +482,11 @@ func (h *K8sHandler) Logs(c *gin.Context) {
 		return
 	}
 	defer body.Close()
+	rate := logRateLimit
+	if download {
+		rate = logDownloadRate
+	}
+	body = k8s.Throttle(body, rate)
 	if download {
 		name := strings.NewReplacer("/", "_", "\\", "_", "\"", "_").Replace(options.Pod + "-" + options.Container)
 		c.Header("Content-Type", "text/plain; charset=utf-8")
@@ -521,17 +528,12 @@ func (h *K8sHandler) Logs(c *gin.Context) {
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 	var batch []string
-	sentThisSecond, skipped := 0, 0
-	window := time.Now()
 	flush := func() bool {
-		if len(batch) == 0 && skipped == 0 {
+		if len(batch) == 0 {
 			return true
 		}
 		event := gin.H{"lines": batch}
-		if skipped > 0 {
-			event["skipped"] = skipped
-		}
-		batch, skipped = nil, 0
+		batch = nil
 		return send(event)
 	}
 	for {
@@ -544,14 +546,6 @@ func (h *K8sHandler) Logs(c *gin.Context) {
 				send(gin.H{"end": true})
 				return
 			}
-			if time.Since(window) >= time.Second {
-				window, sentThisSecond = time.Now(), 0
-			}
-			if sentThisSecond+len(line) > logRateLimit {
-				skipped++
-				continue
-			}
-			sentThisSecond += len(line)
 			batch = append(batch, line)
 			if len(batch) >= 500 && !flush() {
 				return

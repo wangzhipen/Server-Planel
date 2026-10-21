@@ -21,7 +21,7 @@ var (
 	fakeFailed = map[int]bool{}
 )
 
-func (f *fakeRun) steps() []string     { return []string{"a", "b", "c", "d"} }
+func (f *fakeRun) steps() []string      { return []string{"a", "b", "c", "d"} }
 func (f *fakeRun) pointOfNoReturn() int { return 2 }
 func (f *fakeRun) run(_ context.Context, _ *taskContext, step int) error {
 	f.ran = append(f.ran, step)
@@ -87,3 +87,89 @@ func TestTaskRollbackAndResume(t *testing.T) {
 		t.Fatalf("resume continues from the failed step: %+v ran=%v", finished, lastFake.ran)
 	}
 }
+
+// blockingRun waits in its second step until its context ends, logging on
+// the way (the runner saves the task while the cancel arrives).
+type blockingRun struct {
+	started    chan struct{}
+	rolledBack bool
+}
+
+func (b *blockingRun) steps() []string      { return []string{"a", "copy", "c"} }
+func (b *blockingRun) pointOfNoReturn() int { return 2 }
+func (b *blockingRun) run(ctx context.Context, t *taskContext, step int) error {
+	if step != 1 {
+		return nil
+	}
+	close(b.started)
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Millisecond):
+			t.logf("copying")
+		}
+	}
+}
+func (b *blockingRun) rollback(context.Context, *taskContext) error { b.rolledBack = true; return nil }
+
+func TestTaskCancelInterruptsAStep(t *testing.T) {
+	service, _, cluster := newTestService(t)
+	admin := hosts.User{ID: "u-admin", Role: RoleAdmin}
+	run := &blockingRun{started: make(chan struct{})}
+	runners["blocking"] = func(json.RawMessage) (taskRunner, error) { return run, nil }
+	ctx := context.Background()
+	task, err := service.startTask(ctx, admin, cluster, "blocking", "blocking", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-run.started
+	if _, err := service.TaskAction(ctx, admin, cluster.ID, task.ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	done := waitState(t, service, task.ID, "cancelled")
+	if !run.rolledBack || done.Step != 1 {
+		t.Fatalf("a cancel during a long step stops it and rolls back: %+v", done)
+	}
+}
+
+func TestTaskActsWithTheOwnersCurrentRole(t *testing.T) {
+	service, _, cluster := newTestService(t)
+	roles := map[string]string{"u-admin": RoleAdmin}
+	service.UserRole = func(_ context.Context, id string) string { return roles[id] }
+	var seen []string
+	runners["role"] = func(json.RawMessage) (taskRunner, error) { return &roleRun{seen: &seen}, nil }
+	ctx := context.Background()
+	admin := hosts.User{ID: "u-admin", Role: RoleAdmin}
+
+	roles["u-admin"] = RoleMember // demoted before the task (re)starts
+	task, _ := service.startTask(ctx, admin, cluster, "role", "demoted", nil)
+	done := waitState(t, service, task.ID, "succeeded")
+	if done.Role != RoleMember || len(seen) == 0 || seen[0] != GroupOperator {
+		t.Fatalf("a demoted owner's task acts as a member: %+v %v", done, seen)
+	}
+
+	delete(roles, "u-admin") // the owner is gone
+	task, _ = service.startTask(ctx, admin, cluster, "role", "gone", nil)
+	if failed := waitState(t, service, task.ID, "failed"); failed.Step != 0 {
+		t.Fatalf("a deleted owner's task stops before any step: %+v", failed)
+	}
+	other := hosts.User{ID: "u-other", Role: RoleAdmin}
+	roles["u-other"] = RoleAdmin
+	if _, err := service.TaskAction(ctx, other, cluster.ID, task.ID, "resume"); err != nil {
+		t.Fatal(err)
+	}
+	if resumed := waitState(t, service, task.ID, "succeeded"); resumed.UserID != "u-other" {
+		t.Fatalf("an administrator takes the task over: %+v", resumed)
+	}
+}
+
+type roleRun struct{ seen *[]string }
+
+func (r *roleRun) steps() []string      { return []string{"a"} }
+func (r *roleRun) pointOfNoReturn() int { return 0 }
+func (r *roleRun) run(_ context.Context, t *taskContext, _ int) error {
+	*r.seen = append(*r.seen, t.as.Groups[0])
+	return nil
+}
+func (r *roleRun) rollback(context.Context, *taskContext) error { return nil }

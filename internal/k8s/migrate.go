@@ -26,7 +26,23 @@ type MigrateParams struct {
 	CopyData bool `json:"copyData"`
 }
 
-const copyImage = "busybox:1.36"
+// helperImage is busybox from a Docker Hub mirror reachable in China, for
+// every pod the panel starts itself (copies, backups, debugging).
+const helperImage = "docker.m.daocloud.io/library/busybox:1.36"
+
+// helperContainer is a panel helper with small resource bounds (a project
+// quota rejects pods without them unless defaults apply) and no privilege
+// escalation. It runs as root to read files of any owner.
+func helperContainer(name string, command []any) map[string]any {
+	return map[string]any{
+		"name": name, "image": helperImage, "command": command,
+		"resources": map[string]any{
+			"requests": map[string]any{"cpu": "50m", "memory": "32Mi"},
+			"limits":   map[string]any{"cpu": "1", "memory": "256Mi"},
+		},
+		"securityContext": map[string]any{"allowPrivilegeEscalation": false, "seccompProfile": map[string]any{"type": "RuntimeDefault"}},
+	}
+}
 
 func init() {
 	runners["migrate"] = func(raw json.RawMessage) (taskRunner, error) {
@@ -108,11 +124,17 @@ func (m *storageMove) run(ctx context.Context, t *taskContext, step int) error {
 			}
 			t.task.Data["source"] = claim
 			t.task.Data["target"] = trimName(claim, 50) + "-m" + suffix
+			var source map[string]any
+			if err := t.client.Do(ctx, Request{Path: "/api/v1/namespaces/" + p.Namespace + "/persistentvolumeclaims/" + claim, As: t.as}, &source); err != nil {
+				return translate(err)
+			}
+			t.task.Data["accessModes"] = joinModes(dig(source, "spec", "accessModes"))
 		} else {
 			found := false
 			for _, entry := range anyList(dig(workload, "spec", "volumeClaimTemplates")) {
-				if str(entry.(map[string]any), "metadata", "name") == p.Volume {
+				if template := entry.(map[string]any); str(template, "metadata", "name") == p.Volume {
 					found = true
+					t.task.Data["accessModes"] = joinModes(dig(template, "spec", "accessModes"))
 				}
 			}
 			if !found {
@@ -126,7 +148,7 @@ func (m *storageMove) run(ctx context.Context, t *taskContext, step int) error {
 	case 1:
 		for _, pair := range m.claimPairs(t) {
 			claim := map[string]any{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": map[string]any{"name": pair[1], "namespace": p.Namespace, "labels": map[string]any{"server-panel.io/migration": t.task.ID[:8]}},
-				"spec": map[string]any{"accessModes": []any{"ReadWriteOnce"}, "resources": map[string]any{"requests": map[string]any{"storage": p.TargetSize}}}}
+				"spec": map[string]any{"accessModes": m.accessModes(t), "resources": map[string]any{"requests": map[string]any{"storage": p.TargetSize}}}}
 			if p.TargetClass != "" {
 				claim["spec"].(map[string]any)["storageClassName"] = p.TargetClass
 			}
@@ -173,6 +195,29 @@ func (m *storageMove) run(ctx context.Context, t *taskContext, step int) error {
 		t.logf("旧存储申请保留：%s。确认新数据无误后，可以在存储页删除。", strings.Join(old, ", "))
 	}
 	return nil
+}
+
+// accessModes keeps the source's access modes on the new claim (a shared
+// volume stays shared); ReadWriteOnce when unknown.
+func (m *storageMove) accessModes(t *taskContext) []any {
+	var out []any
+	for _, mode := range strings.Split(t.task.Data["accessModes"], ",") {
+		if mode != "" {
+			out = append(out, mode)
+		}
+	}
+	if len(out) == 0 {
+		out = []any{"ReadWriteOnce"}
+	}
+	return out
+}
+
+func joinModes(value any) string {
+	var modes []string
+	for _, mode := range anyList(value) {
+		modes = append(modes, fmt.Sprint(mode))
+	}
+	return strings.Join(modes, ",")
 }
 
 // claimPairs lists (source, target) claims.
@@ -232,8 +277,8 @@ func (m *storageMove) copy(ctx context.Context, t *taskContext, source, target s
 	job := map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": name, "namespace": m.params.Namespace, "labels": map[string]any{"server-panel.io/migration": t.task.ID[:8]}},
 		"spec": map[string]any{"backoffLimit": 0, "ttlSecondsAfterFinished": 3600, "template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"server-panel.io/migration": t.task.ID[:8]}}, "spec": map[string]any{
 			"restartPolicy": "Never",
-			"containers": []any{map[string]any{"name": "copy", "image": copyImage, "command": []any{"sh", "-c", script},
-				"volumeMounts": []any{map[string]any{"name": "src", "mountPath": "/src", "readOnly": true}, map[string]any{"name": "dst", "mountPath": "/dst"}}}},
+			"containers": []any{withMounts(helperContainer("copy", []any{"sh", "-c", script}),
+				map[string]any{"name": "src", "mountPath": "/src", "readOnly": true}, map[string]any{"name": "dst", "mountPath": "/dst"})},
 			"volumes": []any{map[string]any{"name": "src", "persistentVolumeClaim": map[string]any{"claimName": source, "readOnly": true}}, map[string]any{"name": "dst", "persistentVolumeClaim": map[string]any{"claimName": target}}},
 		}}}}
 	jobs, _ := LookupResource("jobs")
@@ -354,6 +399,11 @@ func (m *storageMove) recreateStatefulSet(ctx context.Context, t *taskContext) e
 	}
 	t.logf("已用新存储模板 %s 重建", newName)
 	return nil
+}
+
+func withMounts(container map[string]any, mounts ...any) map[string]any {
+	container["volumeMounts"] = mounts
+	return container
 }
 
 func hasTemplate(object map[string]any, name string) bool {

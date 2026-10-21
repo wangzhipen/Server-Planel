@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/goccy/go-yaml"
@@ -51,7 +52,7 @@ func (s *Service) resolve(ctx context.Context, user hosts.User, clusterID, resou
 
 // List reads one page as the user; the cluster's RBAC decides.
 func (s *Service) List(ctx context.Context, user hosts.User, clusterID, resourceName string, options ListOptions) (ListResult, error) {
-	_, resource, client, err := s.resolve(ctx, user, clusterID, resourceName)
+	cluster, resource, client, err := s.resolve(ctx, user, clusterID, resourceName)
 	if err != nil {
 		return ListResult{}, err
 	}
@@ -84,7 +85,16 @@ func (s *Service) List(ctx context.Context, user hosts.User, clusterID, resource
 		return ListResult{}, translate(err)
 	}
 	out := ListResult{Resource: resource, Items: make([]map[string]any, 0, len(list.Items)), Continue: list.Metadata.Continue, ResourceVersion: list.Metadata.ResourceVersion}
+	// A member's namespace list holds its own projects only.
+	onlyProjects := user.Role == RoleMember && resource.Name == "namespaces"
+	var visible []string
+	if onlyProjects {
+		visible = s.memberNamespaces(ctx, cluster, s.username(ctx, user))
+	}
 	for _, item := range list.Items {
+		if onlyProjects && !contains(visible, str(item, "metadata", "name")) {
+			continue
+		}
 		item["kind"], item["apiVersion"] = resource.Kind, resource.APIVersion()
 		out.Items = append(out.Items, Redact(item))
 	}
@@ -263,6 +273,28 @@ func (s *Service) Subscribe(ctx context.Context, user hosts.User, clusterID, res
 	if namespace != "" && !segment.MatchString(namespace) {
 		return nil, nil, ErrInvalid
 	}
+	if user.Role == RoleMember && resource.Name == "namespaces" {
+		// The namespace list holds a member's own projects only.
+		events, cancel := s.watchHub().subscribe(cluster, resource, "")
+		filtered, stop := filterEvents(events, s.memberNamespaces(ctx, cluster, s.username(ctx, user)), "name")
+		return filtered, func() { stop(); cancel() }, nil
+	}
+	if user.Role == RoleMember && namespace == "" && resource.Namespaced {
+		// Members have no cluster-wide read: they share the cluster-wide
+		// watch, filtered to the projects they may watch (design §6).
+		var allowed []string
+		for _, project := range s.memberNamespaces(ctx, cluster, s.username(ctx, user)) {
+			if ok, err := s.Can(ctx, user, cluster, "watch", resource, project); err == nil && ok {
+				allowed = append(allowed, project)
+			}
+		}
+		if len(allowed) == 0 {
+			return nil, nil, ErrDenied
+		}
+		events, cancel := s.watchHub().subscribe(cluster, resource, "")
+		filtered, stop := filterEvents(events, allowed, "namespace")
+		return filtered, func() { stop(); cancel() }, nil
+	}
 	allowed, err := s.Can(ctx, user, cluster, "watch", resource, namespace)
 	if err != nil {
 		return nil, nil, translate(err)
@@ -272,6 +304,49 @@ func (s *Service) Subscribe(ctx context.Context, user hosts.User, clusterID, res
 	}
 	events, cancel := s.watchHub().subscribe(cluster, resource, namespace)
 	return events, cancel, nil
+}
+
+// filterEvents passes on only the objects whose metadata field ("namespace",
+// or "name" for namespaces themselves) is one of the given namespaces. The
+// output closes when the input does (a slow subscriber) or after stop.
+func filterEvents(in <-chan Event, namespaces []string, field string) (<-chan Event, func()) {
+	keep := func(object map[string]any) bool { return contains(namespaces, str(object, "metadata", field)) }
+	out := make(chan Event, subscriberBuffer)
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		defer close(out)
+		for {
+			var event Event
+			select {
+			case next, open := <-in:
+				if !open {
+					return
+				}
+				event = next
+			case <-done:
+				return
+			}
+			switch {
+			case event.Type == "RESET":
+				items := make([]map[string]any, 0, len(event.Items))
+				for _, item := range event.Items {
+					if keep(item) {
+						items = append(items, item)
+					}
+				}
+				event.Items = items
+			case event.Object != nil && !keep(event.Object):
+				continue
+			}
+			select {
+			case out <- event:
+			case <-done:
+				return
+			}
+		}
+	}()
+	return out, func() { once.Do(func() { close(done) }) }
 }
 
 // translate maps API answers to the module's errors.

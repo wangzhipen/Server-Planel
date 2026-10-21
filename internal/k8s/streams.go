@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -107,4 +108,37 @@ func execStream(ctx context.Context, client *Client, as *Identity, namespace, po
 		return fmt.Errorf("%s in %s/%s: %s", status, namespace, pod, message)
 	}
 	return nil
+}
+
+// throttled reads at most rate bytes per second (bursting up to one
+// second's worth after a quiet spell). Reading slower is what limits a
+// stream: the cluster keeps what is not read yet, so a chatty container
+// cannot fill the connection, often an Agent tunnel shared with terminals
+// and file transfers.
+type throttled struct {
+	io.ReadCloser
+	rate   float64
+	tokens float64
+	last   time.Time
+}
+
+// Throttle limits how fast body is read.
+func Throttle(body io.ReadCloser, rate int) io.ReadCloser {
+	return &throttled{ReadCloser: body, rate: float64(rate), tokens: float64(rate), last: time.Now()}
+}
+
+func (t *throttled) Read(p []byte) (int, error) {
+	now := time.Now()
+	t.tokens = min(t.tokens+now.Sub(t.last).Seconds()*t.rate, t.rate)
+	t.last = now
+	if t.tokens < 0 {
+		time.Sleep(time.Duration(-t.tokens / t.rate * float64(time.Second)))
+		t.tokens, t.last = 0, time.Now()
+	}
+	if len(p) > int(t.rate) {
+		p = p[:int(t.rate)]
+	}
+	n, err := t.ReadCloser.Read(p)
+	t.tokens -= float64(n)
+	return n, err
 }

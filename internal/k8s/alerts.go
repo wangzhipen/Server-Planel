@@ -50,12 +50,59 @@ const (
 	alertClusterLost    = "CLUSTER_LOST"
 	alertMonitoringDown = "MONITORING_DOWN"
 	alertCredential     = "CREDENTIAL_REJECTED"
+	// alertLocalUsage covers node-local volumes (local-path, hostPath):
+	// kubelet reports no usage for them, so the cluster's Prometheus cannot
+	// see them filling up. The Agent measures them; the threshold is the
+	// CLAIM_USAGE rule's.
+	alertLocalUsage = "CLAIM_USAGE_LOCAL"
 )
 
 var panelAlertText = map[string][2]string{
 	alertClusterLost:    {"集群失联", "Cluster unreachable"},
 	alertMonitoringDown: {"集群监控离线", "Cluster monitoring offline"},
 	alertCredential:     {"面板账号的令牌被集群拒绝", "Panel credential rejected"},
+	alertLocalUsage:     {"节点本地存储使用率过高", "Node-local volume almost full"},
+}
+
+// localUsageChecked limits the node-local usage check to every five
+// minutes per cluster (the Agent's measurement is cached as long).
+var localUsageChecked sync.Map
+
+// evaluateLocalUsage raises CLAIM_USAGE_LOCAL from the Agent's measurement.
+func (s *Service) evaluateLocalUsage(ctx context.Context, cluster Cluster, config MonitorConfig) {
+	if cluster.Mode != "agent" || s.Exec == nil {
+		return
+	}
+	if last, ok := localUsageChecked.Load(cluster.ID); ok && time.Since(last.(time.Time)) < 5*time.Minute {
+		return
+	}
+	localUsageChecked.Store(cluster.ID, time.Now())
+	threshold, enabled := 85.0, true
+	for _, rule := range s.rulesFor(config) {
+		if rule.Code == "CLAIM_USAGE" {
+			threshold, enabled = rule.Threshold, rule.Enabled
+		}
+	}
+	storage, err := s.Storage(ctx, systemUser, cluster.ID, false)
+	if err != nil {
+		return
+	}
+	zh, en := panelAlertText[alertLocalUsage][0], panelAlertText[alertLocalUsage][1]
+	active := map[string]float64{}
+	for _, claim := range storage.Claims {
+		if enabled && claim.UsageSource == "agent" && claim.UsagePercent > threshold {
+			active[claim.Namespace+"/"+claim.Name] = claim.UsagePercent
+		}
+	}
+	for subject, value := range active {
+		s.transition(ctx, cluster, alertLocalUsage, zh, en, subject, "warning", value, true, 0)
+	}
+	existing, _ := s.Store.alerts(ctx, cluster.ID, false)
+	for _, alert := range existing {
+		if _, still := active[alert.Subject]; alert.Code == alertLocalUsage && !still {
+			s.transition(ctx, cluster, alertLocalUsage, zh, en, alert.Subject, "warning", 0, false, 0)
+		}
+	}
 }
 
 func (s *Service) rulesFor(config MonitorConfig) []AlertRule {
@@ -266,6 +313,9 @@ func (s *Service) evaluateCluster(ctx context.Context, cluster Cluster) {
 	zh, en = text(alertCredential)
 	s.transition(ctx, cluster, alertCredential, zh, en, cluster.Name, "critical", 0, cluster.Status == StatusFailed, 0)
 	config, err := s.Store.monitorConfig(ctx, cluster.ID)
+	if cluster.Status == StatusOnline {
+		s.evaluateLocalUsage(ctx, cluster, config)
+	}
 	if err != nil || config.Mode == "" || cluster.Status != StatusOnline {
 		return
 	}

@@ -48,6 +48,9 @@ type Service struct {
 	// UserName resolves a panel user ID to its login name for the
 	// impersonated identity; the ID is used when it fails.
 	UserName func(ctx context.Context, id string) string
+	// UserNames lists the panel's account names (the impersonator role
+	// allows exactly their sp: identities).
+	UserNames func(ctx context.Context) []string
 	// UserRole is a user's current panel role ("" when the user is gone or
 	// disabled); scheduled work re-checks it before acting for the user.
 	UserRole func(ctx context.Context, id string) string
@@ -82,13 +85,7 @@ func (s *Service) now() time.Time {
 
 // Identity is the cluster identity of a panel user.
 func (s *Service) Identity(ctx context.Context, user hosts.User) *Identity {
-	name := user.ID
-	if s.UserName != nil {
-		if resolved := strings.TrimSpace(s.UserName(ctx, user.ID)); resolved != "" {
-			name = resolved
-		}
-	}
-	return IdentityFor(name, user.Role)
+	return IdentityFor(s.username(ctx, user), user.Role)
 }
 
 // Clusters returns the clusters the user may see.
@@ -315,6 +312,8 @@ func (s *Service) register(ctx context.Context, user hosts.User, cluster Cluster
 	}
 	s.clients[cluster.ID] = client
 	s.mu.Unlock()
+	impersonationSynced.Delete(cluster.ID)
+	s.syncImpersonation(ctx, cluster, client, true)
 	s.audit(ctx, user, "k8s.cluster.register", cluster, "success", cluster.Mode+" "+cluster.Server)
 	return cluster, nil
 }
@@ -416,12 +415,62 @@ func (s *Service) Remove(ctx context.Context, user hosts.User, id string, cleanu
 		}
 		message = "cleaned up and forgotten"
 	}
+	message += s.forgetCluster(ctx, user, cluster)
 	if err := s.Store.Delete(ctx, id); err != nil {
 		return err
 	}
 	s.drop(id)
 	s.audit(ctx, user, "k8s.cluster.remove", cluster, "success", message)
 	return nil
+}
+
+// forgetCluster removes what the panel keeps for a cluster besides its
+// record: sites it published on the panel's Nginx, running tasks (stopped
+// without rollback, the cluster is going away), backup schedules, the
+// monitoring setup, alerts and task history. Backups are kept: they can be
+// restored into another cluster. It returns a note for the audit entry.
+func (s *Service) forgetCluster(ctx context.Context, user hosts.User, cluster Cluster) string {
+	note := ""
+	if cluster.Mode == "agent" && cluster.HostID != "" && s.Exec != nil {
+		if panel := s.panelNginx(ctx, user, cluster); panel != nil {
+			for _, route := range panel.Routes {
+				if err := s.UnpublishRoute(ctx, user, cluster.ID, route.Domain); err != nil {
+					note += "; site " + route.Domain + " left on the panel Nginx: " + err.Error()
+				}
+			}
+		}
+	}
+	tasks, _ := s.Store.tasks(ctx, cluster.ID, "running")
+	for _, task := range tasks {
+		if stop, ok := runningTasks.Load(task.ID); ok {
+			stop.(context.CancelFunc)()
+		}
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		busy := false
+		for _, task := range tasks {
+			if _, ok := runningTasks.Load(task.ID); ok {
+				busy = true
+			}
+		}
+		if !busy {
+			break
+		}
+	}
+	for _, statement := range []string{
+		"DELETE FROM k8s_backup_schedules WHERE cluster_id=?",
+		"DELETE FROM k8s_monitoring WHERE cluster_id=?",
+		"DELETE FROM k8s_alerts WHERE cluster_id=?",
+		"DELETE FROM k8s_tasks WHERE cluster_id=?",
+	} {
+		if _, err := s.Store.DB.ExecContext(ctx, statement, cluster.ID); err != nil {
+			note += "; " + err.Error()
+		}
+	}
+	forgetMembers(cluster.ID)
+	rbacUpgraded.Delete(cluster.ID)
+	usageCache.Delete(cluster.ID)
+	return note
 }
 
 func (s *Service) drop(id string) {
@@ -475,7 +524,15 @@ func (s *Service) newClient(cluster Cluster, token string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return NewClient(Endpoint{Server: cluster.Server, CA: []byte(cluster.CA), Token: token, Dial: dial})
+	client, err := NewClient(Endpoint{Server: cluster.Server, CA: []byte(cluster.CA), Token: token, Dial: dial})
+	if err != nil {
+		return nil, err
+	}
+	client.scope = s.scopeFor(cluster)
+	// A panel account created since the last sync is not in the
+	// impersonator role yet: sync once and retry.
+	client.impersonationDenied = func(ctx context.Context) bool { return s.syncImpersonation(ctx, cluster, client, true) }
+	return client, nil
 }
 
 // dialer pins the connection to the registered API server: through the

@@ -675,6 +675,7 @@ schema:
       namespace: string?
       name: string
       confirmDataLoss: boolean?
+      confirmName: string?
   V8K8sHistory:
     fields:
       success: boolean

@@ -72,6 +72,9 @@ type ApplyInput struct {
 	// HelmRelease and MaxObjects are set by the Helm module only.
 	HelmRelease string
 	MaxObjects  int
+	// ReplaceTemplate writes the workload's whole pod template instead of
+	// merging it (a rollback): fields other tools added since are dropped.
+	ReplaceTemplate bool
 }
 
 // Result is what the cluster answered for one object.
@@ -103,28 +106,16 @@ func (s *Service) PolicyFor(ctx context.Context, user hosts.User, cluster Cluste
 	}
 }
 
-// projectsOf lists the namespaces a member may change. Until project grants
-// exist (step 5) this is answered by the cluster: namespaces where the
-// member's identity may update deployments.
+// projectsOf lists the namespaces a member may change: of the projects it
+// was added to, those where the cluster lets it update deployments (an
+// operator member, not a viewer).
 func (s *Service) projectsOf(ctx context.Context, user hosts.User, cluster Cluster) []string {
 	if user.Role != RoleMember {
 		return nil
 	}
-	client, err := s.client(ctx, cluster)
-	if err != nil {
-		return nil
-	}
-	namespaces, _ := LookupResource("namespaces")
-	var list struct {
-		Items []map[string]any `json:"items"`
-	}
-	if client.Do(ctx, Request{Path: namespaces.Path("", "")}, &list) != nil {
-		return nil
-	}
 	deployments, _ := LookupResource("deployments")
 	var out []string
-	for _, item := range list.Items {
-		name := str(item, "metadata", "name")
+	for _, name := range s.memberNamespaces(ctx, cluster, s.username(ctx, user)) {
 		if SystemNamespaces[name] {
 			continue
 		}
@@ -187,6 +178,8 @@ type planOptions struct {
 	HelmRelease string
 	// Max objects in one change (50 when zero).
 	Max int
+	// ReplaceTemplate: see ApplyInput.
+	ReplaceTemplate bool
 }
 
 func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any, options planOptions) (Plan, error) {
@@ -240,6 +233,18 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 		if currents[i] != nil {
 			item.Action = "update"
 		}
+		if options.ReplaceTemplate {
+			result, err := replaceTemplate(ctx, client, as, object, true)
+			if err != nil {
+				return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+			}
+			item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
+			if item.Diff == "" {
+				item.Action = "unchanged"
+			}
+			plan.Objects = append(plan.Objects, item)
+			continue
+		}
 		result, err := applyObject(ctx, client, as, object, true, false)
 		if err != nil {
 			if conflicts := conflictFields(err); len(conflicts) > 0 {
@@ -261,7 +266,7 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 
 // Apply re-checks everything and then writes (steps 3 to 10).
 func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, input ApplyInput) ([]Result, error) {
-	plan, err := s.planWith(ctx, user, clusterID, input.Objects, planOptions{PanelSystem: input.PanelSystem, HelmRelease: input.HelmRelease, Max: input.MaxObjects})
+	plan, err := s.planWith(ctx, user, clusterID, input.Objects, planOptions{PanelSystem: input.PanelSystem, HelmRelease: input.HelmRelease, Max: input.MaxObjects, ReplaceTemplate: input.ReplaceTemplate})
 	if err != nil {
 		return nil, err
 	}
@@ -318,9 +323,16 @@ func (s *Service) write(ctx context.Context, user hosts.User, cluster Cluster, c
 		item := plan.Objects[i]
 		result := Result{Kind: item.Kind, Namespace: item.Namespace, Name: item.Name, Action: item.Action}
 		if item.Action != "unchanged" {
-			if _, err := applyObject(ctx, client, as, object, false, input.TakeOver); err != nil {
+			write := func() error { _, err := applyObject(ctx, client, as, object, false, input.TakeOver); return err }
+			if input.ReplaceTemplate {
+				write = func() error { _, err := replaceTemplate(ctx, client, as, object, false); return err }
+			}
+			if err := write(); err != nil {
 				result.Error = translate(err).Error()
 				failed = err
+			}
+			if item.Kind == "RoleBinding" {
+				forgetMembers(cluster.ID) // a project's members may have changed
 			}
 		}
 		results = append(results, result)
@@ -374,6 +386,34 @@ func applyObject(ctx context.Context, client *Client, as *Identity, object map[s
 	}
 	var out map[string]any
 	err = client.Do(ctx, Request{Method: "PATCH", Path: resource.Path(namespace, name), Query: query, Body: body, ContentType: "application/apply-patch+yaml", As: as}, &out)
+	if out != nil {
+		out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
+	}
+	return out, err
+}
+
+// replaceTemplate replaces a workload's spec.template as a whole (JSON
+// patch), the way "kubectl rollout undo" does: unlike an apply, it also
+// drops fields other managers added after that revision.
+func replaceTemplate(ctx context.Context, client *Client, as *Identity, object map[string]any, dryRun bool) (map[string]any, error) {
+	resource, namespace, name, err := locate(object)
+	if err != nil {
+		return nil, err
+	}
+	template := dig(object, "spec", "template")
+	if template == nil {
+		return nil, fmt.Errorf("%w: no pod template to restore", ErrInvalid)
+	}
+	body, err := json.Marshal([]any{map[string]any{"op": "replace", "path": "/spec/template", "value": template}})
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"fieldManager": {FieldManager}}
+	if dryRun {
+		query.Set("dryRun", "All")
+	}
+	var out map[string]any
+	err = client.Do(ctx, Request{Method: "PATCH", Path: resource.Path(namespace, name), Query: query, Body: body, ContentType: "application/json-patch+json", As: as}, &out)
 	if out != nil {
 		out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
 	}

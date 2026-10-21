@@ -108,6 +108,14 @@ func (s *Service) Network(ctx context.Context, user hosts.User, clusterID string
 	var services list
 	_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}, As: as}, &services)
 	info.Controllers = controllersOf(services.Items)
+	if user.Role == RoleMember {
+		// Ingress controllers run outside a member's projects; finding them
+		// (as the panel) only reports which controller and node ports exist.
+		var all list
+		if client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}}, &all) == nil {
+			info.Controllers = controllersOf(all.Items)
+		}
+	}
 	for _, item := range services.Items {
 		kind := str(item, "spec", "type")
 		if kind != "NodePort" && kind != "LoadBalancer" {

@@ -170,14 +170,15 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 		return ActionResult{}, fmt.Errorf("%w: unknown action %q", ErrInvalid, input.Action)
 	}
 	objects := []map[string]any{patch}
+	replace := input.Action == "rollback"
 	if input.Preview {
-		plan, err := s.Plan(ctx, user, cluster.ID, objects)
+		plan, err := s.planWith(ctx, user, cluster.ID, objects, planOptions{ReplaceTemplate: replace})
 		if err != nil {
 			return ActionResult{}, err
 		}
 		return ActionResult{Plan: &plan}, nil
 	}
-	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action})
+	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action, ReplaceTemplate: replace})
 	return ActionResult{Results: results}, err
 }
 
@@ -317,10 +318,19 @@ func (s *Service) revisionTemplate(ctx context.Context, client *Client, resource
 	return template, nil
 }
 
+// DeleteConfirm is what the user confirmed for a delete.
+type DeleteConfirm struct {
+	// DataLoss: volumes reclaimed with "Delete" lose their data.
+	DataLoss bool
+	// Name is the object's name typed again, required for cluster-wide
+	// objects and namespaces (the policy's "confirm separately").
+	Name string
+}
+
 // Delete removes one object as the user after the policy check. Deleting a
-// claim whose volume is reclaimed with "Delete" deletes the data: the
-// caller must confirm with DataLoss.
-func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string, target Target, confirmDataLoss bool) error {
+// claim whose volume is reclaimed with "Delete" (or a namespace holding
+// one) deletes the data: the caller must confirm with DataLoss.
+func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string, target Target, confirm DeleteConfirm) error {
 	cluster, resource, client, err := s.resolve(ctx, user, clusterID, target.Resource)
 	if err != nil {
 		return err
@@ -336,14 +346,27 @@ func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string,
 	if !decision.Allowed {
 		return fmt.Errorf("%w: %s", ErrDenied, decision.Denials[0].En)
 	}
-	if resource.Kind == "PersistentVolumeClaim" && !confirmDataLoss {
-		if claim := s.readClaim(ctx, client, target.Namespace, target.Name); claim != nil {
-			if volume := str(claim, "spec", "volumeName"); volume != "" {
-				pvs, _ := LookupResource("persistentvolumes")
-				var pv map[string]any
-				if client.Do(ctx, Request{Path: pvs.Path("", volume)}, &pv) == nil && str(pv, "spec", "persistentVolumeReclaimPolicy") != "Retain" {
-					return fmt.Errorf("%w: deleting this claim also deletes its data (reclaim policy %s); confirm the data loss", ErrInvalid, str(pv, "spec", "persistentVolumeReclaimPolicy"))
-				}
+	if (len(decision.Confirmations) > 0 || resource.Kind == "Namespace") && confirm.Name != target.Name {
+		return fmt.Errorf("%w: %s is cluster-wide; type its name to confirm the delete", ErrInvalid, resource.Kind)
+	}
+	if !confirm.DataLoss {
+		var claims []map[string]any
+		switch resource.Kind {
+		case "PersistentVolumeClaim":
+			if claim := s.readClaim(ctx, client, target.Namespace, target.Name); claim != nil {
+				claims = append(claims, claim)
+			}
+		case "Namespace":
+			var all list
+			_ = client.Do(ctx, Request{Path: "/api/v1/namespaces/" + target.Name + "/persistentvolumeclaims"}, &all)
+			claims = all.Items
+		}
+		pvs, _ := LookupResource("persistentvolumes")
+		for _, claim := range claims {
+			volume := str(claim, "spec", "volumeName")
+			var pv map[string]any
+			if volume != "" && client.Do(ctx, Request{Path: pvs.Path("", volume)}, &pv) == nil && str(pv, "spec", "persistentVolumeReclaimPolicy") != "Retain" {
+				return fmt.Errorf("%w: deleting this also deletes the data of claim %s (reclaim policy %s); confirm the data loss", ErrInvalid, str(claim, "metadata", "name"), str(pv, "spec", "persistentVolumeReclaimPolicy"))
 			}
 		}
 	}

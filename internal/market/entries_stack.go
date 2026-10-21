@@ -300,6 +300,9 @@ mirrors:
   registry.k8s.io:
     endpoint:
       - "https://k8s.m.daocloud.io"
+  quay.io:
+    endpoint:
+      - "https://quay.m.daocloud.io"
 SPEOF
 EXTRA=""; if [ ! -x /usr/local/bin/k3s ] && { port_used 80 || port_used 443; }; then EXTRA="--disable traefik --disable servicelb"; info "80/443 are in use: Traefik and the service load balancer are disabled"; fi
 stage installing

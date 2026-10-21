@@ -61,6 +61,14 @@ type Client struct {
 	// allowProxy is an imported Prometheus ("namespace/service:port") the
 	// panel may query through the service proxy.
 	allowProxy atomicString
+	// scope lists the namespaces a project-scoped identity (a member) may
+	// read. Such an identity has no cluster-wide read, so Do answers its
+	// cluster-wide list of a namespaced kind by reading each of those
+	// namespaces as that identity and merging the items.
+	scope func(ctx context.Context, as *Identity) (namespaces []string, scoped bool)
+	// impersonationDenied refreshes the impersonator role after the cluster
+	// refused an identity; it reports whether a retry may succeed.
+	impersonationDenied func(ctx context.Context) bool
 }
 
 func NewClient(endpoint Endpoint) (*Client, error) {
@@ -191,6 +199,19 @@ func (c *Client) build(ctx context.Context, request Request) (*http.Request, err
 
 // Do runs a request and decodes a JSON answer into out (when out is not nil).
 func (c *Client) Do(ctx context.Context, request Request, out any) error {
+	if c != nil && c.scope != nil && request.As != nil && (request.Method == "" || request.Method == http.MethodGet) {
+		if resource, ok := namespacedList(request.Path); ok {
+			if namespaces, scoped := c.scope(ctx, request.As); scoped {
+				return c.fanOut(ctx, request, resource, namespaces, out)
+			}
+		}
+	}
+	return c.do(ctx, request, out, true)
+}
+
+// do runs one request. With retry, an identity the impersonator role does
+// not list yet (a new panel account) gets one more try after a refresh.
+func (c *Client) do(ctx context.Context, request Request, out any, retry bool) error {
 	httpRequest, err := c.build(ctx, request)
 	if err != nil {
 		return err
@@ -205,12 +226,79 @@ func (c *Client) Do(ctx context.Context, request Request, out any) error {
 		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return statusError(response.StatusCode, data)
+		failure := statusError(response.StatusCode, data)
+		if retry && response.StatusCode == http.StatusForbidden && request.As != nil && request.As != panelIdentity &&
+			c.impersonationDenied != nil && strings.Contains(failure.Error(), "cannot impersonate") && c.impersonationDenied(ctx) {
+			return c.do(ctx, request, out, false)
+		}
+		return failure
 	}
 	if out == nil || len(data) == 0 {
 		return nil
 	}
 	return json.Unmarshal(data, out)
+}
+
+// namespacedList finds the namespaced kind a cluster-wide list path reads.
+func namespacedList(path string) (Resource, bool) {
+	for _, resource := range append(Resources[:len(Resources):len(Resources)], extraResources...) {
+		if resource.Namespaced && resource.Path("", "") == path {
+			return resource, true
+		}
+	}
+	return Resource{}, false
+}
+
+// fanOut reads a list namespace by namespace as the scoped identity, so
+// the cluster still decides every read. A namespace the identity lost
+// access to (a stale membership) is skipped. Pages do not span namespaces:
+// each namespace is read up to the requested limit.
+func (c *Client) fanOut(ctx context.Context, request Request, resource Resource, namespaces []string, out any) error {
+	query := url.Values{}
+	for key, values := range request.Query {
+		if key != "continue" {
+			query[key] = values
+		}
+	}
+	items := []json.RawMessage{}
+	for _, namespace := range namespaces {
+		var page struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		inner := request
+		inner.Path, inner.Query = resource.Path(namespace, ""), query
+		httpRequest, err := c.build(ctx, inner)
+		if err != nil {
+			return err
+		}
+		response, err := c.http.Do(httpRequest)
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		data, err := io.ReadAll(io.LimitReader(response.Body, 64<<20))
+		response.Body.Close()
+		if err != nil {
+			return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		}
+		if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusNotFound {
+			continue
+		}
+		if response.StatusCode < 200 || response.StatusCode > 299 {
+			return statusError(response.StatusCode, data)
+		}
+		if err := json.Unmarshal(data, &page); err != nil {
+			return err
+		}
+		items = append(items, page.Items...)
+	}
+	if out == nil {
+		return nil
+	}
+	merged, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "List", "metadata": map[string]any{}, "items": items})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(merged, out)
 }
 
 // Stream runs a request whose body is read incrementally (watch, logs). The

@@ -58,22 +58,27 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
   const historic = kind === "Deployment" || kind === "StatefulSet" || kind === "DaemonSet";
   const workload = templated || kind === "CronJob" || kind === "Job";
   const remove = async (dataLoss = false) => {
-    const isClaim = kind === "PersistentVolumeClaim";
+    const name = meta(object).name || "";
+    const holdsData = kind === "PersistentVolumeClaim" || kind === "Namespace";
+    // Cluster-wide objects and namespaces are confirmed by typing the name.
+    const typedName = !resource.namespaced ? name : "";
     const ok = await confirm(
-      isClaim && dataLoss
-        ? localize("这个存储申请的回收策略是 Delete：删除后存储卷和其中的数据会一起删除，无法恢复。", "This claim's volume is reclaimed with Delete: its data is deleted too and cannot be recovered.")
-        : localize("删除 {kind} {name}。由它创建的对象（如 Pod）也会一起删除。", "Delete {kind} {name}. Objects it created (such as pods) are deleted too.", { kind, name: meta(object).name || "" }),
-      { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true },
+      holdsData && dataLoss
+        ? localize("其中有回收策略为 Delete 的存储：删除后存储卷和数据会一起删除，无法恢复。", "It holds volumes reclaimed with Delete: their data is deleted too and cannot be recovered.")
+        : !resource.namespaced
+          ? localize("删除集群级对象 {kind} {name}，会影响整个集群。", "Delete the cluster-wide {kind} {name}; this affects the whole cluster.", { kind, name })
+          : localize("删除 {kind} {name}。由它创建的对象（如 Pod）也会一起删除。", "Delete {kind} {name}. Objects it created (such as pods) are deleted too.", { kind, name }),
+      { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true, requireText: typedName || undefined },
     );
     if (!ok) return;
     try {
-      const response = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace: meta(object).namespace || "", name: meta(object).name || "", confirmDataLoss: dataLoss });
+      const response = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace: meta(object).namespace || "", name, confirmDataLoss: dataLoss, confirmName: typedName });
       if (!response.success) throw new Error((response as { message?: string }).message || "delete failed");
       toast(localize("已删除", "Deleted"));
       onDeleted();
     } catch (reason) {
       const message = errorMessage(reason, t);
-      if (isClaim && !dataLoss && /confirm the data loss/.test(message)) return remove(true);
+      if (holdsData && !dataLoss && /confirm the data loss/.test(message)) return remove(true);
       toast(localize("删除失败", "Delete failed"), message);
     }
   };
