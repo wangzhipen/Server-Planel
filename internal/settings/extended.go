@@ -172,6 +172,7 @@ type Export struct {
 	Security auth.Policy    `json:"security"`
 	System   System         `json:"system"`
 	AI       AI             `json:"ai"`
+	Login    *LoginPage     `json:"login,omitempty"`
 	Extra    map[string]any `json:"extra,omitempty"`
 }
 
@@ -195,7 +196,11 @@ func (s *Service) ExportAll(ctx context.Context, version string) (Export, error)
 	if err != nil {
 		return Export{}, err
 	}
-	return Export{Format: ExportFormat, Exported: time.Now().UTC().Format(time.RFC3339), Version: version, Panel: panel, Security: security, System: system, AI: ai}, nil
+	login, err := s.LoginPageSettings(ctx)
+	if err != nil {
+		return Export{}, err
+	}
+	return Export{Format: ExportFormat, Exported: time.Now().UTC().Format(time.RFC3339), Version: version, Panel: panel, Security: security, System: system, AI: ai, Login: &login}, nil
 }
 
 // ImportAll validates every section first and only then writes, so a bad
@@ -213,12 +218,20 @@ func (s *Service) ImportAll(ctx context.Context, document Export, includeSecurit
 	if _, err := normalizeAI(document.AI); err != nil {
 		return nil, err
 	}
+	if document.Login != nil {
+		if _, err := normalizeLoginPage(*document.Login); err != nil {
+			return nil, err
+		}
+	}
 	if includeSecurity {
 		if err := auth.ValidateNetworks(document.Security.AllowedNetworks); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 	}
 	applied := []string{"panel", "system", "ai"}
+	if document.Login != nil {
+		applied = append(applied, "login")
+	}
 	if includeSecurity {
 		applied = append(applied, "security")
 	}
@@ -233,6 +246,11 @@ func (s *Service) ImportAll(ctx context.Context, document Export, includeSecurit
 	}
 	if _, err := s.SaveAISettings(ctx, document.AI); err != nil {
 		return nil, err
+	}
+	if document.Login != nil {
+		if _, err := s.SaveLoginPageSettings(ctx, *document.Login); err != nil {
+			return nil, err
+		}
 	}
 	if includeSecurity {
 		if _, err := s.SaveSecurityPolicy(ctx, document.Security); err != nil {

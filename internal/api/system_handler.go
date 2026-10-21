@@ -42,6 +42,8 @@ func RegisterSystemRoutes(group *gin.RouterGroup, h *SystemHandler) {
 	group.GET(generated.GinPath("settings.system"), h.System)
 	group.PUT(generated.GinPath("settings.system.update"), h.SaveSystem)
 	group.POST(generated.GinPath("settings.system.update-check"), h.UpdateCheck)
+	group.GET(generated.GinPath("settings.system.login"), h.LoginPage)
+	group.PUT(generated.GinPath("settings.system.login.update"), h.SaveLoginPage)
 	group.GET(generated.GinPath("settings.ai"), h.AI)
 	group.PUT(generated.GinPath("settings.ai.update"), h.SaveAI)
 	group.GET(generated.GinPath("settings.export"), h.Export)
@@ -129,6 +131,40 @@ func (h *SystemHandler) SaveSystem(c *gin.Context) {
 	h.ApplySystem(value)
 	h.record(c, p, "settings.system.update", "system settings saved")
 	c.JSON(http.StatusOK, gin.H{"success": true, "system": value, "runtime": h.runtimeInfo()})
+}
+
+// LoginPage returns what the sign-in page shows besides the form.
+func (h *SystemHandler) LoginPage(c *gin.Context) {
+	if _, ok := h.principal(c); !ok {
+		return
+	}
+	value, err := h.settings.LoginPageSettings(c.Request.Context())
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "login": value})
+}
+
+func (h *SystemHandler) SaveLoginPage(c *gin.Context) {
+	p, ok := h.principal(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Login settings.LoginPage `json:"login"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid sign-in page settings"})
+		return
+	}
+	value, err := h.settings.SaveLoginPageSettings(c.Request.Context(), input.Login)
+	if err != nil {
+		writeSettingsError(c, err)
+		return
+	}
+	h.record(c, p, "settings.system.login.update", "sign-in page settings saved")
+	c.JSON(http.StatusOK, gin.H{"success": true, "login": value})
 }
 
 // UpdateCheck reads the configured update manifest: JSON with version and

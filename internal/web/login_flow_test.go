@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -178,14 +179,22 @@ func TestLoginPageHasAccessibleResponsiveFormWithoutCaptchaOrCredentialPersisten
 	server.ServeHTTP(response, request)
 	body, _ := io.ReadAll(response.Result().Body)
 	page := string(body)
-	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme: dark`, `@media(max-width:680px)`, `id="login-submit"`} {
+	for _, expected := range []string{`autocomplete="username"`, `autocomplete="current-password"`, `id="password-toggle"`, `prefers-color-scheme: dark`, `@media(max-width:880px)`, `id="login-submit"`, `CapsLock`, `name="remember"`, `id="tab-qr"`, `/login/qrcode.js`} {
 		if !strings.Contains(page, expected) {
 			t.Errorf("login page missing %q", expected)
 		}
 	}
-	for _, forbidden := range []string{"captcha", "验证码", "localStorage.setItem", "sessionStorage", "password.value"} {
+	for _, forbidden := range []string{"captcha", "验证码", "sessionStorage", "password.value"} {
 		if strings.Contains(strings.ToLower(page), strings.ToLower(forbidden)) {
 			t.Errorf("login page contains removed challenge or credential persistence marker %q", forbidden)
+		}
+	}
+	// The page remembers preferences and, on request, the username - never
+	// a password: every storage key it names is one of these.
+	allowed := map[string]bool{"server-panel-theme": true, "server-panel-language": true, "server-panel-preferences": true, "server-panel-last-username": true, "server-panel-keep-signed-in": true}
+	for _, key := range regexp.MustCompile(`server-panel-[a-z-]+`).FindAllString(page, -1) {
+		if !allowed[key] {
+			t.Errorf("login page stores %q", key)
 		}
 	}
 	if !strings.Contains(page, "if(sending){event.preventDefault();return}") || !strings.Contains(page, "submit.disabled=true") {

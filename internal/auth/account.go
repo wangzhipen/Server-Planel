@@ -737,3 +737,28 @@ func (s *Service) BatchUsers(ctx context.Context, actorID, action string, ids []
 	}
 	return results, nil
 }
+
+// SignInApproved signs a user in on another device after they approved the
+// request from a session they already hold (QR sign-in). The new session is
+// held to the same address allowlist and account state as a password
+// sign-in; the approving session already passed the password and any second
+// factor.
+func (s *Service) SignInApproved(ctx context.Context, userID, clientAddress, userAgent string) (Session, User, error) {
+	policy := s.Policy(ctx)
+	if !policy.AddressAllowed(clientAddress) {
+		return Session{}, User{}, ErrAddressDenied
+	}
+	user, err := s.store.User(ctx, userID)
+	if err != nil || !user.Enabled {
+		return Session{}, User{}, ErrUnauthorized
+	}
+	if accounts, accErr := s.accounts(); accErr == nil {
+		if _, lockedUntil, found, stateErr := accounts.loginState(ctx, user.Username); stateErr != nil {
+			return Session{}, User{}, stateErr
+		} else if found && lockedUntil.After(s.now()) {
+			return Session{}, User{}, ErrLocked
+		}
+	}
+	session, err := s.issueSession(ctx, user, policy, clientAddress, userAgent)
+	return session, user, err
+}

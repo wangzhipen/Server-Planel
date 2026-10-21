@@ -13,7 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"io/fs"
 	"log"
@@ -303,6 +302,7 @@ type Server struct {
 	moduleReadiness     *aireadiness.Registry
 	agentCapabilities   *agentv8service.Service
 	notificationSlots   chan struct{}
+	qrLogins            qrLoginStore
 }
 
 func newAgentCapabilitiesService(services Services) *agentv8service.Service {
@@ -2438,6 +2438,10 @@ func (s *Server) routes() {
 		s.mux.Handle("/metrics", metricsAccessGuard(s.services.Metrics.Handler(), os.Getenv("PANEL_V8_METRICS_TOKEN")))
 	}
 	s.mux.HandleFunc("/login", s.login)
+	s.mux.HandleFunc("/login/qrcode.js", s.qrLoginScript)
+	s.mux.HandleFunc("/login/qr/start", s.qrLoginStart)
+	s.mux.HandleFunc("/login/qr/status", s.qrLoginStatus)
+	s.mux.HandleFunc("/login/qr/approve", s.qrLoginApprove)
 	s.mux.HandleFunc("/logout", s.logout)
 	s.mux.HandleFunc("/api/v8/agent/enrollment-token", s.agentEnrollmentToken)
 	s.mux.HandleFunc("/api/v8/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
@@ -3201,7 +3205,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 				return
 			}
 		}
-		s.renderLoginPage(writer, http.StatusOK, "", "")
+		s.renderLoginPage(writer, request, http.StatusOK, "", "")
 		return
 	}
 	if request.Method != http.MethodPost {
@@ -3216,7 +3220,7 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	username := request.FormValue("username")
 	clientAddress := s.services.ProxyPolicy.ClientAddress(request)
 	if s.loginRateLimit != nil && !s.loginRateLimit.AllowKey(request, "login:"+clientAddress) {
-		s.renderLoginPage(writer, http.StatusTooManyRequests, username, "登录请求过于频繁，请稍后重试。")
+		s.renderLoginPage(writer, request, http.StatusTooManyRequests, username, "登录请求过于频繁，请稍后重试。")
 		return
 	}
 	unknown := auth.User{ID: "unknown", Username: username, Role: "unknown"}
@@ -3231,16 +3235,16 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 		case errors.Is(err, auth.ErrInvalidCode):
 			s.recordAudit(request.Context(), unknown, "auth.mfa", "", clientAddress, "failed", "invalid one-time code")
 			observe("", false, "mfa")
-			renderLogin(writer, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, CredentialError: "验证码不正确，请重新输入当前显示的 6 位数字。"})
+			s.renderLogin(writer, request, http.StatusUnauthorized, loginPageData{Username: username, MFAToken: pending, Remember: request.FormValue("remember") == "1", CredentialError: "验证码不正确，请重新输入当前显示的 6 位数字。"})
 			return
 		case errors.Is(err, auth.ErrLocked):
 			s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
 			observe("", false, "locked")
 			s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
-			s.renderLoginPage(writer, http.StatusForbidden, username, "多次验证失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
+			s.renderLoginPage(writer, request, http.StatusForbidden, username, "多次验证失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
 			return
 		case err != nil:
-			s.renderLoginPage(writer, http.StatusUnauthorized, username, "两步验证已过期，请重新输入账号和密码。")
+			s.renderLoginPage(writer, request, http.StatusUnauthorized, username, "两步验证已过期，请重新输入账号和密码。")
 			return
 		}
 		s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded (two-factor)")
@@ -3251,23 +3255,23 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	session, user, pending, err := s.services.Auth.SignIn(request.Context(), auth.LoginInput{Username: username, Password: request.FormValue("password"), ClientAddress: clientAddress, UserAgent: request.UserAgent()})
 	switch {
 	case errors.Is(err, auth.ErrMFARequired):
-		renderLogin(writer, http.StatusOK, loginPageData{Username: user.Username, MFAToken: pending})
+		s.renderLogin(writer, request, http.StatusOK, loginPageData{Username: user.Username, MFAToken: pending, Remember: request.FormValue("remember") == "1"})
 		return
 	case errors.Is(err, auth.ErrLocked):
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "account locked")
 		observe("", false, "locked")
 		s.notifySecurity("账号已锁定 / Account locked", "用户 "+username+" 因多次登录失败被临时锁定，来源地址 "+clientAddress)
-		s.renderLoginPage(writer, http.StatusForbidden, username, "多次登录失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
+		s.renderLoginPage(writer, request, http.StatusForbidden, username, "多次登录失败，账号已被临时锁定，请稍后再试或联系管理员解锁。")
 		return
 	case errors.Is(err, auth.ErrAddressDenied):
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "address not allowed")
 		observe("", false, "denied")
-		s.renderLoginPage(writer, http.StatusForbidden, username, "当前网络地址不在允许登录的范围内，请联系管理员。")
+		s.renderLoginPage(writer, request, http.StatusForbidden, username, "当前网络地址不在允许登录的范围内，请联系管理员。")
 		return
 	case err != nil:
 		s.recordAudit(request.Context(), unknown, "auth.login", "", clientAddress, "failed", "authentication failed")
 		observe("", false, "failed")
-		s.renderLoginPage(writer, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。")
+		s.renderLoginPage(writer, request, http.StatusUnauthorized, username, "用户名或密码错误，请检查账号和密码。")
 		return
 	}
 	s.recordAudit(request.Context(), user, "auth.login", "", clientAddress, "success", "login succeeded")
@@ -3276,21 +3280,13 @@ func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 }
 
 func (s *Server) finishLogin(writer http.ResponseWriter, request *http.Request, session auth.Session) {
-	// The server enforces the idle timeout and extends active sessions, so the
-	// cookie only needs the policy's longest lifetime (30 days); tying it to
-	// the first expiry made browsers drop sessions that were still in use.
-	http.SetCookie(writer, &http.Cookie{Name: s.sessionCookieName(request), Value: session.Token, Path: "/", HttpOnly: true, Secure: s.secureCookie(request), SameSite: http.SameSiteStrictMode, Expires: time.Now().Add(30 * 24 * time.Hour)})
+	// The server enforces the idle timeout and extends active sessions, so a
+	// remembered cookie only needs the policy's longest lifetime (30 days);
+	// tying it to the first expiry made browsers drop sessions still in use.
+	// Without "keep me signed in" it lasts until the browser closes.
+	remember := request.FormValue("remember") == "1" && !s.loginSettings(request).RememberDisabled
+	s.setSessionCookie(writer, request, session, remember)
 	http.Redirect(writer, request, "/servers", http.StatusFound)
-}
-
-type loginPageData struct {
-	Username        string
-	CredentialError string
-	MFAToken        string
-}
-
-func (s *Server) renderLoginPage(writer http.ResponseWriter, status int, username, credentialError string) {
-	renderLogin(writer, status, loginPageData{Username: username, CredentialError: credentialError})
 }
 func (s *Server) logout(writer http.ResponseWriter, request *http.Request) {
 	if cookie, err := request.Cookie(sessionCookie); err == nil {
@@ -3364,16 +3360,6 @@ func metricsAccessGuard(next http.Handler, token string) http.Handler {
 		writer.Header().Set("WWW-Authenticate", `Bearer realm="server-panel-metrics"`)
 		http.Error(writer, "metrics require a local scraper or PANEL_V8_METRICS_TOKEN", http.StatusUnauthorized)
 	})
-}
-
-func renderLogin(writer http.ResponseWriter, status int, page loginPageData) {
-	writer.Header().Set("Content-Type", "text/html; charset=utf-8")
-	writer.Header().Set("Cache-Control", "no-store")
-	writer.Header().Set("X-Content-Type-Options", "nosniff")
-	writer.Header().Set("Referrer-Policy", "same-origin")
-	writer.Header().Set("X-Frame-Options", "DENY")
-	writer.WriteHeader(status)
-	_ = template.Must(template.New("v8-login").Parse(v8LoginTemplate)).Execute(writer, page)
 }
 
 // addRelayEnrollment tells a newly registered Agent which Relay to fall back

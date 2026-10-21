@@ -17,6 +17,17 @@ routes:
     path: /api/v8/settings/system/update-check
     response: V8UpdateCheck
     permission: admin
+  - name: settings.system.login
+    method: GET
+    path: /api/v8/settings/login-page
+    response: V8LoginPageSettings
+    permission: admin
+  - name: settings.system.login.update
+    method: PUT
+    path: /api/v8/settings/login-page
+    request: V8LoginPageSettingsInput
+    response: V8LoginPageSettings
+    permission: admin
   - name: settings.ai
     method: GET
     path: /api/v8/settings/ai
@@ -65,6 +76,13 @@ schema:
   V8SystemSettingsInput:
     fields:
       system: object
+  V8LoginPageSettings:
+    fields:
+      success: boolean
+      login: object
+  V8LoginPageSettingsInput:
+    fields:
+      login: object
   V8UpdateCheck:
     fields:
       success: boolean
