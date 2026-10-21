@@ -3199,7 +3199,9 @@ func (s *Server) home(writer http.ResponseWriter, request *http.Request) {
 }
 func (s *Server) login(writer http.ResponseWriter, request *http.Request) {
 	if request.Method == http.MethodGet {
-		if cookie, err := request.Cookie(sessionCookie); err == nil {
+		// ?preview=1 shows the page to a signed-in administrator checking the
+		// Settings → Security sign-in page options.
+		if cookie, err := request.Cookie(sessionCookie); err == nil && request.URL.Query().Get("preview") != "1" {
 			if _, userErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value); userErr == nil {
 				http.Redirect(writer, request, "/servers", http.StatusFound)
 				return

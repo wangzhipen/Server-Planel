@@ -26,7 +26,7 @@ import {
 import { v8Api, v8TerminalURL } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { terminalOutputFromFrame } from "@/api/terminal";
-import { Terminal as XTerm, type ITheme } from "@xterm/xterm";
+import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
@@ -41,6 +41,7 @@ import { useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-co
 import { v8WebSocketURL } from "@/lib/network";
 import { copyText } from "@/lib/clipboard";
 import { peekTerminalRun, takeTerminalRun, terminalRunEvent } from "@/lib/terminal-run";
+import { loadTerminalPrefs, terminalFonts, terminalPrefsEvent, terminalThemes, type TerminalPrefs } from "@/lib/terminal-prefs";
 export { copyText };
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -53,62 +54,9 @@ function requireSuccess<T extends { success?: boolean }>(response: T, message: s
   return response;
 }
 
-export const terminalThemes: Record<string, { label: [string, string]; theme: ITheme; background: string }> = {
-  // Warm stone: the panel's own palette (warm charcoal ground, sage cursor).
-  stone: {
-    label: ["暖石深色（默认）", "Warm stone dark (default)"],
-    background: "#22201c",
-    theme: { background: "#22201c", foreground: "#e6e1d6", cursor: "#9cc0aa", cursorAccent: "#22201c", selectionBackground: "#86ab9540", black: "#2f2c27", red: "#e08a7e", green: "#9cc0aa", yellow: "#dcb67a", blue: "#8fb0c8", magenta: "#c7a0b8", cyan: "#8cc4bd", white: "#d9d3c6", brightBlack: "#7c766a", brightRed: "#eba79c", brightGreen: "#b7d4c1", brightYellow: "#e8cb98", brightBlue: "#aac6da", brightMagenta: "#d8b8cc", brightCyan: "#a9d6cf", brightWhite: "#f6f2ea" },
-  },
-  stoneLight: {
-    label: ["暖石浅色", "Warm stone light"],
-    background: "#fbfaf7",
-    theme: { background: "#fbfaf7", foreground: "#2b2a26", cursor: "#5b7f6a", cursorAccent: "#fbfaf7", selectionBackground: "#5b7f6a33", black: "#2b2a26", red: "#b5483b", green: "#4f7a5f", yellow: "#9a6a1f", blue: "#3f6a8a", magenta: "#8a5a7a", cyan: "#3f7f78", white: "#7c786e", brightBlack: "#5f5b52", brightRed: "#9c3a2e", brightGreen: "#3d6a4e", brightYellow: "#7d5617", brightBlue: "#305a7a", brightMagenta: "#734b66", brightCyan: "#2f6d66", brightWhite: "#a29c90" },
-  },
-  midnight: {
-    label: ["午夜蓝", "Midnight"],
-    background: "#0b1020",
-    theme: { background: "#0b1020", foreground: "#d7dcf2", cursor: "#a5b4ff", cursorAccent: "#0b1020", selectionBackground: "#4f5bea55", black: "#1b2135", red: "#ff6b81", green: "#4ade80", yellow: "#fbbf24", blue: "#7c9cff", magenta: "#c084fc", cyan: "#22d3ee", white: "#d7dcf2", brightBlack: "#5b6485", brightRed: "#ff8fa0", brightGreen: "#86efac", brightYellow: "#fcd34d", brightBlue: "#a5b4ff", brightMagenta: "#d8b4fe", brightCyan: "#67e8f9", brightWhite: "#ffffff" },
-  },
-  light: {
-    label: ["浅色", "Light"],
-    background: "#fbfbfd",
-    theme: { background: "#fbfbfd", foreground: "#1f2328", cursor: "#3b5bdb", cursorAccent: "#ffffff", selectionBackground: "#3b5bdb33", black: "#24292f", red: "#cf222e", green: "#116329", yellow: "#9a6700", blue: "#0550ae", magenta: "#8250df", cyan: "#1b7c83", white: "#6e7781", brightBlack: "#57606a", brightRed: "#a40e26", brightGreen: "#1a7f37", brightYellow: "#633c01", brightBlue: "#218bff", brightMagenta: "#a475f9", brightCyan: "#3192aa", brightWhite: "#8c959f" },
-  },
-  solarized: {
-    label: ["Solarized 暗色", "Solarized dark"],
-    background: "#002b36",
-    theme: { background: "#002b36", foreground: "#93a1a1", cursor: "#93a1a1", cursorAccent: "#002b36", selectionBackground: "#073642", black: "#073642", red: "#dc322f", green: "#859900", yellow: "#b58900", blue: "#268bd2", magenta: "#d33682", cyan: "#2aa198", white: "#eee8d5", brightBlack: "#586e75", brightRed: "#cb4b16", brightGreen: "#586e75", brightYellow: "#657b83", brightBlue: "#839496", brightMagenta: "#6c71c4", brightCyan: "#93a1a1", brightWhite: "#fdf6e3" },
-  },
-  matrix: {
-    label: ["经典黑绿", "Classic green"],
-    background: "#000000",
-    theme: { background: "#000000", foreground: "#33ff66", cursor: "#33ff66", cursorAccent: "#000000", selectionBackground: "#33ff6640" },
-  },
-};
+export { terminalThemes, loadTerminalPrefs, type TerminalPrefs } from "@/lib/terminal-prefs";
 
-export interface TerminalPrefs {
-  fontSize: number;
-  theme: string;
-  copyOnSelect: boolean;
-  autoReconnect: boolean;
-}
-
-const prefsKey = "server-panel-terminal-prefs-v1";
 const snippetsKey = "server-panel-terminal-snippets-v1";
-
-export function loadTerminalPrefs(): TerminalPrefs {
-  const defaults: TerminalPrefs = { fontSize: 13, theme: "stone", copyOnSelect: false, autoReconnect: true };
-  try {
-    const stored = JSON.parse(window.localStorage.getItem(prefsKey) || "{}") as Partial<TerminalPrefs>;
-    const fontSize = typeof stored.fontSize === "number" ? Math.min(28, Math.max(9, stored.fontSize)) : defaults.fontSize;
-    // "midnight" was the old default rather than a choice; move it to the panel palette.
-    const theme = stored.theme && stored.theme !== "midnight" && terminalThemes[stored.theme] ? stored.theme : defaults.theme;
-    return { ...defaults, ...stored, fontSize, theme };
-  } catch {
-    return defaults;
-  }
-}
 
 type Snippet = { name: string; command: string };
 const defaultSnippets = (tx: Tx): Snippet[] => [
@@ -314,13 +262,14 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     if (!container) return;
     const initial = prefsRef.current;
     const terminal = new XTerm({
-      cursorBlink: true,
+      cursorBlink: initial.cursorBlink,
+      cursorStyle: initial.cursorStyle,
       convertEol: true,
-      scrollback: 10000,
+      scrollback: initial.scrollback,
       allowProposedApi: true,
-      fontFamily: "\"JetBrains Mono\", \"Cascadia Mono\", \"Cascadia Code\", Consolas, \"Sarasa Mono SC\", ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: terminalFonts[initial.font]?.family || terminalFonts.default.family,
       fontSize: initial.fontSize,
-      lineHeight: 1.2,
+      lineHeight: initial.lineHeight,
       theme: terminalThemes[initial.theme]?.theme,
       rightClickSelectsWord: false,
     });
@@ -414,8 +363,13 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     if (!terminal) return;
     terminal.options.fontSize = prefs.fontSize;
     terminal.options.theme = terminalThemes[prefs.theme]?.theme;
+    terminal.options.cursorStyle = prefs.cursorStyle;
+    terminal.options.cursorBlink = prefs.cursorBlink;
+    terminal.options.scrollback = prefs.scrollback;
+    terminal.options.lineHeight = prefs.lineHeight;
+    terminal.options.fontFamily = terminalFonts[prefs.font]?.family || terminalFonts.default.family;
     window.setTimeout(resize, 30);
-  }, [prefs.fontSize, prefs.theme, resize]);
+  }, [prefs.fontSize, prefs.theme, prefs.cursorStyle, prefs.cursorBlink, prefs.scrollback, prefs.lineHeight, prefs.font, resize]);
 
   useEffect(() => {
     if (active && visible) {
@@ -611,11 +565,17 @@ export function TerminalPage({
   }, [hosts.data, preferredHostId, selectedHostId, setSelectedHostId]);
   useEffect(() => {
     try {
-      window.localStorage.setItem(prefsKey, JSON.stringify(prefs));
+      window.localStorage.setItem("server-panel-terminal-prefs-v1", JSON.stringify(prefs));
     } catch {
       /* preferences are optional */
     }
   }, [prefs]);
+  // Changes made under Settings → Terminal apply to open terminals too.
+  useEffect(() => {
+    const onChange = (event: Event) => setPrefs((event as CustomEvent<TerminalPrefs>).detail || loadTerminalPrefs());
+    window.addEventListener(terminalPrefsEvent, onChange);
+    return () => window.removeEventListener(terminalPrefsEvent, onChange);
+  }, []);
   useEffect(() => {
     try {
       window.localStorage.setItem(snippetsKey, JSON.stringify(snippets));

@@ -442,7 +442,7 @@ export function settingsSectionFromPath(pathname: string) {
   const relative = appRelativePath(pathname).split(/[?#]/, 1)[0];
   const match = relative.match(/^\/settings(?:\/([^/]+))?/);
   const section = match?.[1];
-  return section === "account" || section === "system" || section === "appearance" || section === "runtime" || section === "agent" || section === "ai" || section === "members" || section === "credentials" || section === "notifications" || section === "security" || section === "advanced" || section === "about" ? section : "general";
+  return section === "account" || section === "system" || section === "appearance" || section === "terminal" || section === "runtime" || section === "agent" || section === "ai" || section === "members" || section === "credentials" || section === "notifications" || section === "security" || section === "advanced" || section === "about" ? section : "general";
 }
 
 export function routeMetadata(route: AppRoute, pathname = "") {

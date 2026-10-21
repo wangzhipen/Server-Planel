@@ -1,6 +1,7 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
+import { AppearancePreferences, GeneralPreferences, LoginPageSettings, NotificationPreferences, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
@@ -2019,7 +2020,7 @@ export function UsersPage() {
   );
 }
 
-export type SettingsSection = "account" | "system" | "general" | "appearance" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
+export type SettingsSection = "account" | "system" | "general" | "appearance" | "terminal" | "members" | "credentials" | "notifications" | "security" | "advanced" | "about" | "runtime" | "agent" | "ai";
 
 export function SettingsPage({ section = "general" }: { section?: SettingsSection } = {}) {
   const { t, tx, language, setLanguage } = useI18n();
@@ -2190,7 +2191,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     );
   });
   const visibleFields = currentSection === "general"
-    ? settingFields.filter((field) => ["defaultDir", "toastDuration", "terminalFontSize"].includes(field.key))
+    ? settingFields.filter((field) => ["defaultDir", "toastDuration"].includes(field.key))
     : currentSection === "agent"
       ? settingFields.filter((field) => ["softwareTaskMaxConcurrency", "softwareTaskTimeoutSeconds", "softwareTaskRetentionDays", "softwareTaskLogRetentionDays"].includes(field.key))
       : currentSection === "runtime"
@@ -2200,6 +2201,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
     { key: "account", label: tx("我的账号", "My account") },
     { key: "general", label: t("settings.sections.general") },
     { key: "appearance", label: t("settings.sections.appearance") },
+    { key: "terminal", label: tx("终端", "Terminal") },
     { key: "members", label: t("settings.sections.members") },
     { key: "credentials", label: t("settings.sections.credentials") },
     { key: "notifications", label: t("settings.sections.notifications") },
@@ -2282,8 +2284,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
   return (
     <div className="space-y-6">
       <PageHeader
-        title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : t(`settings.sections.${currentSection}`)}
-        description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
+        title={currentSection === "account" ? tx("我的账号", "My account") : currentSection === "system" ? tx("系统", "System") : currentSection === "terminal" ? tx("终端", "Terminal") : t(`settings.sections.${currentSection}`)}
+        description={currentSection === "account" ? tx("个人资料、密码、两步验证和登录设备。", "Profile, password, two-factor authentication and signed-in devices.") : currentSection === "terminal" ? tx("Web 终端的字体、配色、光标、滚动缓冲和复制粘贴行为。", "Font, colours, cursor, scrollback and copy/paste of the web terminal.") : currentSection === "system" ? tx("对外地址、Relay、端口映射范围、更新检查和配置导入导出。", "Public address, Relay, port-mapping range, update check and configuration import/export.") : t(`settings.sectionDescriptions.${currentSection}`)}
         actions={
           ["general", "runtime", "agent"].includes(currentSection) && <Button onClick={save} disabled={settings.loading || !settings.data}>
             <CheckCircle2 className="h-4 w-4" />
@@ -2311,6 +2313,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           ))}
         </CardContent>
       </Card>}
+      {currentSection === "general" && <GeneralPreferences />}
+      {currentSection === "terminal" && <TerminalPreferences />}
       {currentSection === "appearance" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.appearanceSettings")}</CardTitle>
@@ -2346,6 +2350,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </label>
         </CardContent>
       </Card>}
+      {currentSection === "appearance" && <AppearancePreferences />}
       {currentSection === "members" && <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.members")}</CardTitle>
@@ -2373,6 +2378,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           <div className="flex flex-wrap gap-2">
             <a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={appPath("/notifications")}>{t("settings.openNotifications")}</a>
           </div>
+          <NotificationPreferences />
           {isAdmin && <div className="space-y-4 rounded-lg border p-4">
             <div>
               <h3 className="font-medium">{t("settings.webhookTitle")}</h3>
@@ -2400,6 +2406,8 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           {isAdmin && <ChannelsSection />}
         </CardContent>
       </Card>}
+      {currentSection === "security" && isAdmin && <LoginPageSettings />}
+      {currentSection === "security" && <SessionPreferences />}
       {currentSection === "security" && (isAdmin ? <SecuritySection /> : <Card>
         <CardHeader>
           <CardTitle>{t("settings.sections.security")}</CardTitle>
