@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
@@ -20,6 +21,7 @@ func RegisterK8sOpsRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.GET(generated.GinPath("k8s.tasks.list"), handler.Tasks)
 	group.POST(generated.GinPath("k8s.tasks.action"), handler.TaskAction)
 	group.POST(generated.GinPath("k8s.secret.reveal"), handler.RevealSecret)
+	group.POST(generated.GinPath("k8s.migrate.check"), handler.CheckMigration)
 	group.GET(generated.GinPath("k8s.config.users"), handler.ConfigUsers)
 	group.POST(generated.GinPath("k8s.config.plan"), handler.ConfigPlan)
 	group.POST(generated.GinPath("k8s.config.apply"), handler.ConfigApply)
@@ -72,20 +74,55 @@ func (h *K8sHandler) Migrate(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input generated.V8K8sMigrateInput
-	if err := c.ShouldBindJSON(&input); err != nil {
-		badRequest(c, "invalid request")
+	params, ok := migrateParams(c)
+	if !ok {
 		return
 	}
-	task, err := h.service.StartMigration(c.Request.Context(), actor, c.Param("clusterId"), k8s.MigrateParams{
-		Kind: input.Kind, Namespace: input.Namespace, Workload: input.Workload, Volume: input.Volume,
-		TargetClass: input.TargetClass, TargetSize: strings.TrimSpace(input.TargetSize), Checksum: input.Checksum, CopyData: input.CopyData,
-	})
+	task, err := h.service.StartMigration(c.Request.Context(), actor, c.Param("clusterId"), params)
 	if err != nil {
 		writeK8sError(c, err)
 		return
 	}
 	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
+}
+
+func migrateParams(c *gin.Context) (k8s.MigrateParams, bool) {
+	var input generated.V8K8sMigrateInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, "invalid request")
+		return k8s.MigrateParams{}, false
+	}
+	params := k8s.MigrateParams{
+		Kind: input.Kind, Namespace: input.Namespace, Workload: input.Workload, Volume: input.Volume,
+		TargetClass: input.TargetClass, TargetSize: strings.TrimSpace(input.TargetSize), Checksum: input.Checksum, CopyData: input.CopyData,
+		TargetNode: strings.TrimSpace(input.TargetNode),
+	}
+	if text := strings.TrimSpace(input.StartAt); text != "" {
+		at, err := time.Parse(time.RFC3339, text)
+		if err != nil {
+			badRequest(c, "startAt must be an RFC 3339 time")
+			return params, false
+		}
+		params.StartAt = at
+	}
+	return params, true
+}
+
+func (h *K8sHandler) CheckMigration(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	params, ok := migrateParams(c)
+	if !ok {
+		return
+	}
+	check, err := h.service.CheckMigration(c.Request.Context(), actor, c.Param("clusterId"), params)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "check": check})
 }
 
 func (h *K8sHandler) Tasks(c *gin.Context) {

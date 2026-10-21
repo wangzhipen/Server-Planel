@@ -15,6 +15,8 @@ import { age, meta, type K8sCluster, type K8sObject } from "./k8s-format";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
+type MigrationCheck = { sourceBytes: number; measured: boolean; copySeconds: number; downtimeSeconds: number; network: boolean; targetClass: string; nodes: string[]; findings: Array<{ code: string; zh: string; en: string }>; blocked: boolean };
+
 export type Task = { id: string; kind: string; title: string; state: string; step: number; steps: string[]; log: string[]; error?: string; createdAt: string; updatedAt: string };
 
 /** Grow a claim in place (when its storage class allows it). */
@@ -70,16 +72,28 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [task, setTask] = useState<Task | null>(null);
-  const claimName = statefulSet ? `${volume}-${meta(workload).name}-0` : (workload.spec?.template?.spec?.volumes || []).find((item: K8sObject) => item.name === volume)?.persistentVolumeClaim?.claimName;
-  const sourceClaim = storage.data?.claims.find((item) => item.namespace === meta(workload).namespace && item.name === claimName);
-  const used = sourceClaim?.usedBytes || 0;
-  // Rough copy time at ~50 MB/s on a local disk.
-  const minutes = Math.max(1, Math.round(used / (50 * 1024 * 1024) / 60));
+  const [targetNode, setTargetNode] = useState("");
+  const [startAt, setStartAt] = useState("");
+  const payload = { kind: workload.kind, namespace: meta(workload).namespace || "", workload: meta(workload).name || "", volume, targetClass, targetSize: size, copyData, checksum, targetNode, startAt: startAt ? new Date(startAt).toISOString() : "" };
+  const [check, setCheck] = useState<MigrationCheck | null>(null);
+  const checkKey = JSON.stringify(payload);
+  useEffect(() => {
+    if (!volume || !size) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      v8Api.checkK8sMigration(cluster.id, payload, { signal: controller.signal })
+        .then((response) => setCheck(response.success ? response.check as MigrationCheck : null))
+        .catch(() => undefined);
+    }, 400);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cluster.id, checkKey]);
+  const minutes = check ? Math.max(1, Math.round(check.downtimeSeconds / 60)) : 0;
   const start = async () => {
     setBusy(true);
     setError("");
     try {
-      const response = await v8Api.migrateK8sStorage(cluster.id, { kind: workload.kind, namespace: meta(workload).namespace || "", workload: meta(workload).name || "", volume, targetClass, targetSize: size, copyData, checksum });
+      const response = await v8Api.migrateK8sStorage(cluster.id, payload);
       if (!response.success || !response.task) throw new Error(response.message || "failed");
       setTask(response.task as Task);
       invalidateAsyncCache(`k8s-tasks:${cluster.id}`);
@@ -109,14 +123,26 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
                       {(storage.data?.classes || []).map((item) => <option key={item.name} value={item.name}>{item.name} · {item.provisioner}</option>)}
                     </select></label>
                   <label className="block space-y-1"><span className="font-medium">{localize("新容量", "New size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} /></label>
+                  <label className="block space-y-1"><span className="font-medium">{localize("目标节点", "Target node")}</span>
+                    <select className={field} value={targetNode} onChange={(event) => setTargetNode(event.target.value)}>
+                      <option value="">{localize("不指定", "Any")}</option>
+                      {(check?.nodes || []).map((node) => <option key={node} value={node}>{node}</option>)}
+                    </select></label>
+                  <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("开始时间（留空立即开始）", "Start at (empty: now)")}</span>
+                    <input type="datetime-local" className={field} value={startAt} onChange={(event) => setStartAt(event.target.value)} /></label>
                 </div>
               )}
               <div className="space-y-1.5">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={copyData} onChange={(event) => setCopyData(event.target.checked)} />{localize("复制现有数据（取消则换成一块空存储）", "Copy the existing data (otherwise the new storage starts empty)")}</label>
                 {copyData && <label className="flex items-center gap-2"><input type="checkbox" checked={checksum} onChange={(event) => setChecksum(event.target.checked)} />{localize("逐文件校验和（更慢，更可靠；默认核对文件数和大小）", "Compare file checksums (slower; file count and size are always checked)")}</label>}
               </div>
-              <div className="rounded-md bg-muted px-3 py-2 text-xs">
-                {used ? localize("当前数据约 {size}，预计停机 {m} 分钟左右（视磁盘速度）。", "About {size} of data; expect roughly {m} minutes of downtime.", { size: `${Math.round(used / 1024 / 1024)} MB`, m: minutes }) : localize("无法获取实际用量；停机时间取决于数据量。", "Data size unknown; downtime depends on the amount of data.")}
+              <div className="space-y-1 rounded-md bg-muted px-3 py-2 text-xs">
+                {check && check.sourceBytes > 0
+                  ? localize("当前数据约 {size}，预计停机 {m} 分钟左右{how}。", "About {size} of data; expect roughly {m} minutes of downtime{how}.", { size: `${Math.round(check.sourceBytes / 1024 / 1024)} MB`, m: minutes, how: check.network ? localize("（跨节点网络复制）", " (copied over the network)") : "" })
+                  : localize("无法获取实际用量；停机时间取决于数据量。", "Data size unknown; downtime depends on the amount of data.")}
+                {check?.findings.map((finding, index) => (
+                  <p key={index} className={finding.code.startsWith("BLOCK_") ? "text-destructive" : "text-amber-700 dark:text-amber-400"}>{localize(finding.zh, finding.en)}</p>
+                ))}
                 {statefulSet ? localize(" 每个副本单独复制；旧的有状态负载会以保留 Pod 的方式删除，再用新存储模板重建。", " Each replica is copied; the StatefulSet is recreated with the new claim template.") : ""}
                 {localize(" 数据库建议先在应用里导出一份备份。", " For databases, take an application-level export first.")}
               </div>
@@ -126,7 +152,7 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>{task ? localize("在后台继续", "Keep running in background") : localize("取消", "Cancel")}</Button>
-          {!task && <Button disabled={!volume || !size || busy} onClick={start}>{busy ? localize("正在开始…", "Starting…") : localize("开始迁移", "Start")}</Button>}
+          {!task && <Button disabled={!volume || !size || busy || Boolean(check?.blocked)} onClick={start}>{busy ? localize("正在开始…", "Starting…") : startAt ? localize("预约迁移", "Schedule") : localize("开始迁移", "Start")}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

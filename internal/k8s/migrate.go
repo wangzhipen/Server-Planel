@@ -24,7 +24,14 @@ type MigrateParams struct {
 	Checksum    bool   `json:"checksum"`
 	// CopyData false switches to an empty claim without copying.
 	CopyData bool `json:"copyData"`
+	// TargetNode places the new storage (and the workload) on that node;
+	// node-local data then travels over the network.
+	TargetNode string `json:"targetNode,omitempty"`
+	// StartAt schedules the start (the workload keeps running until then).
+	StartAt time.Time `json:"startAt,omitempty"`
 }
+
+func (p MigrateParams) startAt() time.Time { return p.StartAt }
 
 // helperImage is busybox from a Docker Hub mirror reachable in China, for
 // every pod the panel starts itself (copies, backups, debugging).
@@ -77,8 +84,20 @@ func (s *Service) StartMigration(ctx context.Context, user hosts.User, clusterID
 	if (params.Kind != "Deployment" && params.Kind != "StatefulSet") || !segment.MatchString(params.Namespace) || !segment.MatchString(params.Workload) || !segment.MatchString(params.Volume) || quantityBytes(params.TargetSize) <= 0 {
 		return Task{}, ErrInvalid
 	}
-	if params.TargetClass != "" && !segment.MatchString(params.TargetClass) {
+	if params.TargetClass != "" && !segment.MatchString(params.TargetClass) || params.TargetNode != "" && !nodeName.MatchString(params.TargetNode) {
 		return Task{}, ErrInvalid
+	}
+	// The same checks the dialog showed: anything blocking stops it here.
+	check, err := s.CheckMigration(ctx, user, clusterID, params)
+	if err != nil {
+		return Task{}, err
+	}
+	if check.Blocked {
+		for _, finding := range check.Findings {
+			if strings.HasPrefix(finding.Code, "BLOCK_") {
+				return Task{}, fmt.Errorf("%w: %s", ErrInvalid, finding.En)
+			}
+		}
 	}
 	client, err := s.client(ctx, cluster)
 	if err != nil {
@@ -90,6 +109,9 @@ func (s *Service) StartMigration(ctx context.Context, user hosts.User, clusterID
 		return Task{}, fmt.Errorf("%w: %s", ErrDenied, decision.Denials[0].En)
 	}
 	title := fmt.Sprintf("迁移存储 %s/%s %s", params.Namespace, params.Workload, params.Volume)
+	if params.TargetNode != "" {
+		title += " → " + params.TargetNode
+	}
 	return s.startTask(ctx, user, cluster, "migrate", title, params, true, objectLock(params.Namespace, params.Kind, params.Workload))
 }
 
@@ -268,6 +290,11 @@ func (m *storageMove) waitReady(ctx context.Context, t *taskContext, replicas in
 
 // copy runs a Job that mounts both claims, copies and verifies.
 func (m *storageMove) copy(ctx context.Context, t *taskContext, source, target string) error {
+	if m.params.TargetNode != "" {
+		if node := claimNode(ctx, t.client, t.as, m.params.Namespace, source); node != "" && node != m.params.TargetNode {
+			return m.networkCopy(ctx, t, source, target, node)
+		}
+	}
 	name := trimName("sp-copy-"+target, 60)
 	verify := `S=$(find /src -type f | wc -l); D=$(find /dst -type f | wc -l); SB=$(du -sb /src | cut -f1); DB=$(du -sb /dst | cut -f1); echo "@@COUNT $S $D $SB $DB"; [ "$S" = "$D" ] || { echo "@@FAIL count"; exit 3; }`
 	if m.params.Checksum {
@@ -276,7 +303,7 @@ func (m *storageMove) copy(ctx context.Context, t *taskContext, source, target s
 	script := `set -e; cp -a /src/. /dst/; sync; ` + verify + `; echo "@@DONE"`
 	job := map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": name, "namespace": m.params.Namespace, "labels": map[string]any{"server-panel.io/migration": t.task.ID[:8]}},
 		"spec": map[string]any{"backoffLimit": 0, "ttlSecondsAfterFinished": 3600, "template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"server-panel.io/migration": t.task.ID[:8]}}, "spec": map[string]any{
-			"restartPolicy": "Never",
+			"restartPolicy": "Never", "nodeSelector": m.nodeSelector(),
 			"containers": []any{withMounts(helperContainer("copy", []any{"sh", "-c", script}),
 				map[string]any{"name": "src", "mountPath": "/src", "readOnly": true}, map[string]any{"name": "dst", "mountPath": "/dst"})},
 			"volumes": []any{map[string]any{"name": "src", "persistentVolumeClaim": map[string]any{"claimName": source, "readOnly": true}}, map[string]any{"name": "dst", "persistentVolumeClaim": map[string]any{"claimName": target}}},
@@ -399,6 +426,15 @@ func (m *storageMove) recreateStatefulSet(ctx context.Context, t *taskContext) e
 	}
 	t.logf("已用新存储模板 %s 重建", newName)
 	return nil
+}
+
+// nodeSelector pins the copy (and with it a new node-local claim) to the
+// target node, when one was chosen.
+func (m *storageMove) nodeSelector() map[string]any {
+	if m.params.TargetNode == "" {
+		return nil
+	}
+	return map[string]any{hostnameLabel: m.params.TargetNode}
 }
 
 func withMounts(container map[string]any, mounts ...any) map[string]any {

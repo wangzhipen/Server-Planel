@@ -160,6 +160,12 @@ routes:
     request: V8K8sMigrateInput
     response: V8K8sTaskResult
     permission: authenticated
+  - name: k8s.migrate.check
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/migrate/check
+    request: V8K8sMigrateInput
+    response: V8K8sMigrateCheck
+    permission: authenticated
   - name: k8s.tasks.list
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/tasks
@@ -401,6 +407,12 @@ schema:
       targetSize: string
       checksum: boolean?
       copyData: boolean?
+      targetNode: string?
+      startAt: string?
+  V8K8sMigrateCheck:
+    fields:
+      success: boolean
+      check: object
   V8K8sTaskResult:
     fields:
       success: boolean

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // Task locks keep long operations apart: a lock is "ns/<namespace>" (the
@@ -30,7 +31,7 @@ func locksOverlap(a, b string) bool {
 // one of locks (frozen only: tasks that freeze their objects).
 func lockedBy(tasks []Task, locks []string, frozenOnly bool) *Task {
 	for i := range tasks {
-		if frozenOnly && !tasks[i].Freeze {
+		if frozenOnly && (!tasks[i].Freeze || time.Now().Before(tasks[i].StartAt)) {
 			continue
 		}
 		for _, held := range tasks[i].Locks {

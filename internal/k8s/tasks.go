@@ -31,8 +31,10 @@ type Task struct {
 	Data   map[string]string `json:"data"`
 	Cancel bool              `json:"cancel,omitempty"`
 	// Locks and Freeze: see tasklocks.go.
-	Locks     []string  `json:"locks,omitempty"`
-	Freeze    bool      `json:"freeze,omitempty"`
+	Locks  []string `json:"locks,omitempty"`
+	Freeze bool     `json:"freeze,omitempty"`
+	// StartAt: the task waits until then (objects are not frozen yet).
+	StartAt   time.Time `json:"startAt,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -161,6 +163,9 @@ func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluste
 	}
 	now := s.now()
 	task := Task{ID: uuid.NewString(), ClusterID: cluster.ID, Kind: kind, Title: title, UserID: user.ID, Role: user.Role, State: "running", Steps: runner.steps(), Params: data, Data: map[string]string{}, Locks: locks, Freeze: freeze, CreatedAt: now, UpdatedAt: now}
+	if scheduled, ok := params.(interface{ startAt() time.Time }); ok {
+		task.StartAt = scheduled.startAt()
+	}
 	if err := s.Store.saveTask(ctx, task); err != nil {
 		return Task{}, err
 	}
@@ -222,6 +227,22 @@ func (s *Service) runTask(task Task) {
 		return
 	}
 	t.as = s.Identity(ctx, user)
+	if wait := time.Until(task.StartAt); wait > 0 && task.Step == 0 {
+		t.logf("计划于 %s 开始", task.StartAt.Local().Format("2006-01-02 15:04"))
+		for time.Now().Before(task.StartAt) {
+			if t.cancelled() {
+				task.State = "cancelled"
+				t.logf("已取消（尚未开始）")
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(min(time.Until(task.StartAt), time.Second)):
+			}
+		}
+		t.logf("到达计划时间，开始执行")
+	}
 	t.markTask(ctx, task.ID)
 	defer func() {
 		if task.State != "running" {
