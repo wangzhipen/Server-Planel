@@ -231,6 +231,20 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
       setBusy("");
     }
   };
+  const credentials = [
+    { zh: "集群 CA 证书", en: "Cluster CA certificate", at: cluster.caExpires },
+    { zh: "集群接口证书", en: "API server certificate", at: cluster.serverCertExpires },
+    { zh: "面板账号令牌", en: "Panel account token", at: cluster.tokenExpires },
+  ].filter((item) => item.at && !item.at.startsWith("0001"));
+  const daysLeft = (at: string) => Math.floor((new Date(at).getTime() - Date.now()) / 86400000);
+  const renewable = cluster.mode === "agent" && cluster.platform === "K3s";
+  const renew = async () => {
+    const ok = await confirm(
+      localize("K3s 启动时会续期 90 天内到期的证书。重启期间集群接口会中断片刻，运行中的业务不受影响。", "K3s renews certificates that expire within 90 days when it starts. The API server is away for a moment; running workloads are not affected."),
+      { title: localize("重启 K3s 续期证书？", "Restart K3s to renew certificates?"), confirmLabel: localize("重启并续期", "Restart and renew") },
+    );
+    if (ok) await run("renew", () => v8Api.renewK8sCertificates(cluster.id), localize("已重启 K3s，新到期时间稍后刷新", "K3s restarted; the new expiry shows shortly"));
+  };
   const remove = async () => {
     const ok = await confirm(
       cleanup
@@ -262,6 +276,32 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
             <Button variant="outline" disabled={Boolean(busy) || (cluster.mode === "direct" && !kubeconfig.trim())} onClick={() => run("reconnect", () => v8Api.reconnectK8sCluster(cluster.id, { kubeconfig, context: "" }), localize("已重新接入", "Reconnected"))}>
               {busy === "reconnect" ? localize("正在重新接入…", "Reconnecting…") : localize("重新接入", "Reconnect")}
             </Button>
+          </section>
+          <section className="space-y-2">
+            <p className="font-medium">{localize("证书与令牌", "Certificates and token")}</p>
+            {credentials.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{localize("尚未读取到期时间（每小时检查一次）；令牌不过期时不列出。", "Expiry not read yet (checked hourly); a token that does not expire is not listed.")}</p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {credentials.map((item) => {
+                  const days = daysLeft(item.at!);
+                  return (
+                    <li key={item.en} className="flex justify-between gap-3">
+                      <span>{localize(item.zh, item.en)}</span>
+                      <span className={days < 7 ? "text-destructive" : days < 30 ? "text-amber-600" : "text-muted-foreground"}>
+                        {new Date(item.at!).toLocaleDateString()} · {days < 0 ? localize("已过期", "expired") : localize("剩 {days} 天", "{days} days left", { days })}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="text-xs text-muted-foreground">{localize("面板账号令牌每 90 天自动更换。", "The panel account's token is renewed automatically every 90 days.")}</p>
+            {renewable ? (
+              <Button variant="outline" disabled={Boolean(busy)} onClick={renew}>{busy === "renew" ? localize("正在重启 K3s…", "Restarting K3s…") : localize("续期证书（重启 K3s）", "Renew certificates (restart K3s)")}</Button>
+            ) : (
+              <p className="text-xs text-muted-foreground">{localize("非 Agent 接入的 K3s 集群请用发行版自带工具续期（如 kubeadm certs renew）。", "For other clusters renew with the distribution's own tool (such as kubeadm certs renew).")}</p>
+            )}
           </section>
           <section className="space-y-2 rounded-md border border-destructive/30 p-3">
             <p className="font-medium text-destructive">{localize("移除集群", "Remove cluster")}</p>

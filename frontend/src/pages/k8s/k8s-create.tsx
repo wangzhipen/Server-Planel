@@ -9,9 +9,11 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
-  buildObjects, copyForm, emptyContainer, emptyForm, emptyVolume, formFromObjects, singleNodeStorage, validate,
-  type AppForm, type ContainerForm, type VolumeForm, type WorkloadKind,
+  autoscalable, buildObjects, copyForm, emptyContainer, emptyForm, emptyVolume, formFromObjects, HOSTNAME_LABEL, singleNodeStorage, validate,
+  type AppForm, type ContainerForm, type Toleration, type VolumeForm, type WorkloadKind,
 } from "./k8s-builder";
+import { ImageInput, rememberImages } from "./k8s-images";
+import { QuantityInput } from "./k8s-quantity";
 import { ChangeReview, type Plan } from "./k8s-change";
 import { useK8sLive } from "./k8s-data";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
@@ -59,6 +61,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
   const [preview, setPreview] = useState("");
   const [review, setReview] = useState(false);
   const namespaces = useK8sLive(cluster.id, "namespaces", "");
+  const nodeList = useK8sLive(cluster.id, "nodes", "");
   const storage = useV8Query(`k8s-storage:${cluster.id}`, async (signal) => (await v8Api.getK8sStorage(cluster.id, { signal })).storage as StorageInfo, [cluster.id], { timeoutMs: 30_000 });
   const set = (patch: Partial<AppForm>) => setForm((current) => ({ ...current, ...patch }));
   const sidecarObjects = useMemo(() => {
@@ -131,7 +134,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
               <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
                 <div className="space-y-5">
                   {mode === "sidecar" ? (
-                    <ContainerEditor value={sidecar} onChange={setSidecar} />
+                    <ContainerEditor cluster={cluster} namespace={meta(from || {}).namespace || namespace} pullSecret="" value={sidecar} onChange={setSidecar} />
                   ) : (
                     <>
                       <Section title={localize("1. 运行方式", "1. How it runs")}>
@@ -157,7 +160,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                       <Section title={localize("2. 镜像与容器", "2. Image and containers")}>
                         {form.containers.map((container, index) => (
                           <div key={index} className="space-y-2 rounded-lg border p-3">
-                            <ContainerEditor value={container} onChange={(next) => set({ containers: form.containers.map((item, i) => i === index ? next : item) })} />
+                            <ContainerEditor cluster={cluster} namespace={form.namespace} pullSecret={form.imagePullSecret} value={container} onChange={(next) => set({ containers: form.containers.map((item, i) => i === index ? next : item) })} />
                             {form.containers.length > 1 && <Button size="sm" variant="ghost" onClick={() => set({ containers: form.containers.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" />{localize("删除这个容器", "Remove container")}</Button>}
                           </div>
                         ))}
@@ -165,7 +168,22 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                       </Section>
                       {(form.kind === "Deployment" || form.kind === "StatefulSet") && (
                         <Section title={localize("3. 副本数", "3. Replicas")}>
-                          <input type="number" min={0} max={1000} className={cn(field, "w-32")} value={form.replicas} onChange={(event) => set({ replicas: Math.max(0, Number(event.target.value) || 0) })} />
+                          {autoscalable(form.kind) && (
+                            <label className="flex items-center gap-2 text-sm">
+                              <input type="checkbox" checked={form.autoscale.enabled} onChange={(event) => set({ autoscale: { ...form.autoscale, enabled: event.target.checked } })} />
+                              {localize("按 CPU 使用率自动伸缩", "Scale automatically by CPU usage")}
+                            </label>
+                          )}
+                          {form.autoscale.enabled && autoscalable(form.kind) ? (
+                            <div className="grid grid-cols-3 gap-3">
+                              <Label text={localize("最少副本", "Minimum")}><input type="number" min={1} className={field} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={localize("最多副本", "Maximum")}><input type="number" min={1} className={field} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
+                              <Label text={localize("目标 CPU 使用率 %", "Target CPU %")} hint={localize("按容器的 CPU 预留计算，需要填写 CPU 预留", "of the CPU request; set a CPU request")}><input type="number" min={1} max={100} className={field} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>
+                            </div>
+                          ) : (
+                            <input type="number" min={0} max={1000} className={cn(field, "w-32")} value={form.replicas} onChange={(event) => set({ replicas: Math.max(0, Number(event.target.value) || 0) })} />
+                          )}
+                          {form.autoscale.enabled && autoscalable(form.kind) && form.containers.some((container) => !container.cpuRequest) && <p className="text-xs text-warning">{localize("有容器没有填 CPU 预留，自动伸缩算不出使用率。", "A container has no CPU request; the autoscaler cannot compute usage.")}</p>}
                         </Section>
                       )}
                       <Section title={localize("4. 存储", "4. Storage")}>
@@ -217,6 +235,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                               </select>
                             </Label>
                           )}
+                          <SchedulingEditor nodes={sortObjects(nodeList.items).map((item) => meta(item).name || "")} value={form} onChange={set} />
                           <Label text={localize("镜像拉取凭据（可选）", "Image pull secret (optional)")} hint={localize("私有仓库时选择或填写凭据名（在“配置 → 镜像仓库凭据”里管理）", "pick or type credentials for a private registry (managed under Config → Registry credentials)")}>
                             <input className={field} list="k8s-pull-secrets" value={form.imagePullSecret} onChange={(event) => set({ imagePullSecret: event.target.value.trim() })} />
                             <datalist id="k8s-pull-secrets">{(pullSecrets.data || []).map((item) => <option key={item.name} value={item.name}>{item.servers.join(", ")}</option>)}</datalist>
@@ -249,6 +268,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
           apply={async ({ digest, confirmed, takeOver }) => {
             const response = await v8Api.applyK8sChange(cluster.id, { objects: submitted.current, digest, confirmed, takeOver });
             if (!response.success) throw new Error(response.message || "apply failed");
+            rememberImages((mode === "sidecar" ? [sidecar] : form.containers).map((container) => container.image.trim()));
             return (response.results || []) as never;
           }}
           onClose={() => setReview(false)}
@@ -263,16 +283,61 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   return <section className="space-y-3"><p className="text-sm font-semibold">{title}</p>{children}</section>;
 }
 
-function ContainerEditor({ value, onChange }: { value: ContainerForm; onChange: (value: ContainerForm) => void }) {
+/** Node labels a pod needs (or one node it is pinned to) and taints it tolerates. */
+function SchedulingEditor({ nodes, value, onChange }: { nodes: string[]; value: AppForm; onChange: (patch: Partial<AppForm>) => void }) {
+  const pinned = value.nodeSelector.find((entry) => entry.key === HOSTNAME_LABEL)?.value || "";
+  const others = value.nodeSelector.filter((entry) => entry.key !== HOSTNAME_LABEL);
+  const setSelector = (pin: string, rest: AppForm["nodeSelector"]) => onChange({ nodeSelector: [...(pin ? [{ key: HOSTNAME_LABEL, value: pin }] : []), ...rest] });
+  const setTolerations = (tolerations: Toleration[]) => onChange({ tolerations });
+  return (
+    <div className="space-y-3 sm:col-span-2">
+      <Label text={localize("运行在哪个节点", "Node")} hint={localize("一般交给集群自动安排；挂了节点目录的应用可以固定到那个节点", "usually left to the cluster; pin apps that use a node directory")}>
+        <select className={field} value={pinned} onChange={(event) => setSelector(event.target.value, others)}>
+          <option value="">{localize("自动安排", "Automatic")}</option>
+          {nodes.map((node) => <option key={node} value={node}>{node}</option>)}
+          {pinned && !nodes.includes(pinned) && <option value={pinned}>{pinned}</option>}
+        </select>
+      </Label>
+      <div className="space-y-1.5">
+        <p className="text-sm font-medium">{localize("节点标签要求（可选）", "Node labels (optional)")}</p>
+        {others.map((entry, index) => (
+          <div key={index} className="flex gap-2">
+            <input className={field} value={entry.key} placeholder="disktype" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
+            <input className={field} value={entry.value} placeholder="ssd" onChange={(event) => setSelector(pinned, others.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
+            <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setSelector(pinned, others.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+          </div>
+        ))}
+        <Button size="sm" variant="ghost" onClick={() => setSelector(pinned, [...others, { key: "", value: "" }])}><Plus className="h-4 w-4" />{localize("添加标签要求", "Add a label")}</Button>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-sm font-medium">{localize("容忍的节点污点（可选）", "Tolerated taints (optional)")}</p>
+        {value.tolerations.map((entry, index) => (
+          <div key={index} className="flex gap-2">
+            <input className={field} value={entry.key} placeholder="dedicated" onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, key: event.target.value.trim() } : item))} />
+            <input className={field} value={entry.value} placeholder={localize("值（空表示任意）", "value (any if empty)")} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, value: event.target.value.trim() } : item))} />
+            <select className={cn(field, "w-40")} value={entry.effect} onChange={(event) => setTolerations(value.tolerations.map((item, i) => i === index ? { ...item, effect: event.target.value as Toleration["effect"] } : item))}>
+              <option value="">{localize("任意效果", "Any effect")}</option>
+              <option value="NoSchedule">NoSchedule</option>
+              <option value="PreferNoSchedule">PreferNoSchedule</option>
+              <option value="NoExecute">NoExecute</option>
+            </select>
+            <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => setTolerations(value.tolerations.filter((_, i) => i !== index))}><Trash2 className="h-4 w-4" /></Button>
+          </div>
+        ))}
+        <Button size="sm" variant="ghost" onClick={() => setTolerations([...value.tolerations, { key: "", value: "", effect: "" }])}><Plus className="h-4 w-4" />{localize("添加容忍", "Add a toleration")}</Button>
+      </div>
+    </div>
+  );
+}
+
+function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { cluster: K8sCluster; namespace: string; pullSecret: string; value: ContainerForm; onChange: (value: ContainerForm) => void }) {
   const set = (patch: Partial<ContainerForm>) => onChange({ ...value, ...patch });
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
         <Label text={localize("容器名", "Container")}><input className={field} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
-        <Label text={localize("镜像", "Image")} hint={localize("例如 nginx:1.27；没写仓库地址的从 Docker Hub 拉取（K3s 已配置国内加速）", "e.g. nginx:1.27; images without a registry come from Docker Hub")}>
-          <input className={field} value={value.image} onChange={(event) => set({ image: event.target.value })} placeholder="nginx:1.27" />
-        </Label>
+        <ImageInput cluster={cluster} namespace={namespace} pullSecret={pullSecret} value={value.image} onChange={(image) => set({ image })} />
       </div>
       <Label text={localize("容器端口（多个用逗号分隔）", "Ports (comma separated)")}>
         <input className={field} value={value.ports.join(", ")} onChange={(event) => set({ ports: event.target.value.split(/[ ,，]+/).map(Number).filter((port) => port > 0) })} placeholder="80" />
@@ -298,11 +363,11 @@ function ContainerEditor({ value, onChange }: { value: ContainerForm; onChange: 
             <Label text={localize("启动命令（可选）", "Command (optional)")}><input className={field} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
             <Label text={localize("参数（可选）", "Args (optional)")}><input className={field} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Label text={localize("CPU 预留", "CPU request")} hint="0.5 / 500m"><input className={field} value={value.cpuRequest} onChange={(event) => set({ cpuRequest: event.target.value.trim() })} /></Label>
-            <Label text={localize("CPU 上限", "CPU limit")}><input className={field} value={value.cpuLimit} onChange={(event) => set({ cpuLimit: event.target.value.trim() })} /></Label>
-            <Label text={localize("内存预留", "Memory request")} hint="256Mi / 1Gi"><input className={field} value={value.memoryRequest} onChange={(event) => set({ memoryRequest: event.target.value.trim() })} /></Label>
-            <Label text={localize("内存上限", "Memory limit")}><input className={field} value={value.memoryLimit} onChange={(event) => set({ memoryLimit: event.target.value.trim() })} /></Label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Label text={localize("CPU 预留", "CPU request")}><QuantityInput kind="cpu" value={value.cpuRequest} onChange={(cpuRequest) => set({ cpuRequest })} /></Label>
+            <Label text={localize("CPU 上限", "CPU limit")}><QuantityInput kind="cpu" value={value.cpuLimit} onChange={(cpuLimit) => set({ cpuLimit })} /></Label>
+            <Label text={localize("内存预留", "Memory request")}><QuantityInput kind="memory" value={value.memoryRequest} onChange={(memoryRequest) => set({ memoryRequest })} /></Label>
+            <Label text={localize("内存上限", "Memory limit")}><QuantityInput kind="memory" value={value.memoryLimit} onChange={(memoryLimit) => set({ memoryLimit })} /></Label>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Label text={localize("健康检查", "Health check")}>
@@ -371,7 +436,7 @@ function VolumeEditor({ value, kind, replicas, multiNode, claims, classes, onCha
               {classes.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
             </select>
           </Label>
-          <Label text={localize("大小", "Size")} hint="1Gi / 500Mi"><input className={field} value={value.size} onChange={(event) => set({ size: event.target.value.trim() })} /></Label>
+          <Label text={localize("大小", "Size")}><QuantityInput kind="memory" value={value.size} onChange={(size) => set({ size })} /></Label>
           <Label text={localize("访问模式", "Access mode")}>
             <select className={field} value={value.accessMode} onChange={(event) => set({ accessMode: event.target.value as VolumeForm["accessMode"] })}>
               <option value="ReadWriteOnce">{localize("单节点读写", "Single node")}</option>

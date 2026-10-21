@@ -12,6 +12,7 @@ import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { meta, type K8sCluster, type K8sObject } from "./k8s-format";
+import { useSession } from "./k8s-data";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -35,6 +36,11 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
     return { key, value: text, original: text, known: !secret, changed: false, removed: false, isNew: false, multiline: text.includes("\n") };
   }));
   const [redeploy, setRedeploy] = useState(false);
+  // Operators may reveal values when their project grants it.
+  const session = useSession();
+  const username = String(session.data?.user?.username || "");
+  const grants = useV8Query(`k8s-projects:${cluster.id}`, async (signal) => ((await v8Api.listK8sProjects(cluster.id, { signal })).projects || []) as Array<{ name: string; members: Array<{ username: string; secrets?: boolean }> }>, [cluster.id], { enabled: secret && !admin && Boolean(object) && session.data?.user?.role === "member", staleWhileRevalidate: true });
+  const canReveal = admin || Boolean(grants.data?.find((project) => project.name === namespace)?.members.some((member) => member.username === username && member.secrets));
   const [review, setReview] = useState(false);
   const users = useV8Query(`k8s-config-users:${cluster.id}:${kind}:${namespace}:${name}`, async (signal) => ((await v8Api.getK8sConfigUsers(cluster.id, { signal, query: { kind, namespace, name } })).users || []) as Array<{ kind: string; name: string; how: string }>, [cluster.id, kind, namespace, name], { enabled: Boolean(object && name) });
   const update = (index: number, patch: Partial<Row>) => setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
@@ -74,7 +80,7 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
       <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{object ? localize("编辑 {name}", "Edit {name}", { name }) : secret ? localize("新建密钥", "New secret") : localize("新建配置", "New ConfigMap")}</DialogTitle>
-          <DialogDescription>{secret ? localize("密钥的值默认隐藏。没有改动的键保持原值；管理员可以逐个显示原值（会记入审计）。", "Values stay hidden; untouched keys keep their value. Administrators can reveal one at a time (audited).") : localize("修改后可以让使用它的负载重新部署，以读取新值。", "Workloads using it can be redeployed to read the new values.")}</DialogDescription>
+          <DialogDescription>{secret ? localize("密钥的值默认隐藏。没有改动的键保持原值；管理员和项目允许的运维成员可以逐个显示原值（会记入审计）。", "Values stay hidden; untouched keys keep their value. Administrators, and operators the project allows, can reveal one at a time (audited).") : localize("修改后可以让使用它的负载重新部署，以读取新值。", "Workloads using it can be redeployed to read the new values.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -94,7 +100,7 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
               <div key={index} className={cn("space-y-1.5 rounded-lg border p-2", row.removed && "opacity-50")}>
                 <div className="flex gap-2">
                   <input className={cn(field, "font-mono")} value={row.key} disabled={!row.isNew} onChange={(event) => update(index, { key: event.target.value })} placeholder="KEY" />
-                  {secret && !row.known && !row.isNew && admin && <Button size="sm" variant="ghost" onClick={() => reveal(index)} aria-label={localize("显示原值", "Reveal")}><Eye className="h-4 w-4" /></Button>}
+                  {secret && !row.known && !row.isNew && canReveal && <Button size="sm" variant="ghost" onClick={() => reveal(index)} aria-label={localize("显示原值", "Reveal")}><Eye className="h-4 w-4" /></Button>}
                   <Button size="sm" variant="ghost" onClick={() => row.isNew ? setRows(rows.filter((_, i) => i !== index)) : update(index, { removed: !row.removed })} aria-label={row.removed ? localize("撤销删除", "Undo") : localize("删除", "Delete")}>{row.removed ? <Undo2 className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}</Button>
                 </div>
                 {!row.removed && (row.multiline

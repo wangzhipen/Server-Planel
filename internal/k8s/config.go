@@ -16,10 +16,11 @@ import (
 
 var configKey = regexp.MustCompile(`^[-._a-zA-Z0-9]{1,253}$`)
 
-// RevealSecret returns one Secret value in clear text: administrators only,
-// read with their own cluster identity, and every reveal is audited.
+// RevealSecret returns one Secret value in clear text: administrators, and
+// operators the project granted it to; read with the user's own cluster
+// identity, and every reveal is audited.
 func (s *Service) RevealSecret(ctx context.Context, user hosts.User, clusterID, namespace, name, key string) (string, error) {
-	if user.Role != RoleAdmin {
+	if user.Role != RoleAdmin && user.Role != RoleMember {
 		return "", fmt.Errorf("%w: only administrators can reveal secret values", ErrDenied)
 	}
 	cluster, err := s.Cluster(ctx, user, clusterID)
@@ -32,6 +33,10 @@ func (s *Service) RevealSecret(ctx context.Context, user hosts.User, clusterID, 
 	client, err := s.client(ctx, cluster)
 	if err != nil {
 		return "", err
+	}
+	if user.Role != RoleAdmin && !s.mayRevealSecrets(ctx, client, s.username(ctx, user), namespace) {
+		s.audit(ctx, user, "k8s.secret.reveal", cluster, "denied", fmt.Sprintf("%s/%s key %s", namespace, name, key))
+		return "", fmt.Errorf("%w: the project does not let you view secret values; ask an administrator", ErrDenied)
 	}
 	var secret struct {
 		Data map[string]string `json:"data"`
@@ -50,6 +55,23 @@ func (s *Service) RevealSecret(ctx context.Context, user hosts.User, clusterID, 
 	}
 	s.audit(ctx, user, "k8s.secret.reveal", cluster, "success", fmt.Sprintf("%s/%s key %s", namespace, name, key))
 	return string(value), nil
+}
+
+// mayRevealSecrets reads the member's binding in the project (as the panel
+// account, fresh each time): an operator with the reveal grant.
+func (s *Service) mayRevealSecrets(ctx context.Context, client *Client, username, namespace string) bool {
+	bindings, _ := LookupResource("rolebindings")
+	var binding map[string]any
+	if client.Do(ctx, Request{Path: bindings.Path(namespace, memberBinding(username))}, &binding) != nil {
+		return false
+	}
+	subjectMatches := false
+	for _, entry := range anyList(binding["subjects"]) {
+		subject := entry.(map[string]any)
+		subjectMatches = subjectMatches || str(subject, "kind") == "User" && str(subject, "name") == "sp:"+username
+	}
+	return subjectMatches && str(binding, "roleRef", "name") == "edit" && str(binding, "metadata", "labels", memberLabel) == "true" &&
+		str(binding, "metadata", "annotations", revealSecrets) == "true"
 }
 
 // ConfigInput changes a ConfigMap or Secret. Secret values are only ever

@@ -523,7 +523,9 @@ func (s *Service) StartBackup(ctx context.Context, user hosts.User, clusterID st
 	if err := s.Store.saveBackup(ctx, backup); err != nil {
 		return Backup{}, Task{}, err
 	}
-	task, err := s.startTask(ctx, user, cluster, "backup", "备份 "+input.Namespace+" "+backup.CreatedAt.Local().Format("01-02 15:04"), backupParams{BackupID: backup.ID})
+	// A quiesced backup stops the project's workloads: nothing else may
+	// change them meanwhile.
+	task, err := s.startTask(ctx, user, cluster, "backup", "备份 "+input.Namespace+" "+backup.CreatedAt.Local().Format("01-02 15:04"), backupParams{BackupID: backup.ID}, input.Quiesce, namespaceLock(input.Namespace))
 	if err != nil {
 		backup.State, backup.Error = "failed", err.Error()
 		_ = s.Store.saveBackup(ctx, backup)
@@ -1082,7 +1084,7 @@ func (s *Service) StartRestore(ctx context.Context, user hosts.User, clusterID s
 	if err != nil {
 		return Task{}, err
 	}
-	return s.startTask(ctx, user, cluster, "restore", "恢复 "+backup.Namespace+" → "+params.Namespace, params)
+	return s.startTask(ctx, user, cluster, "restore", "恢复 "+backup.Namespace+" → "+params.Namespace, params, true, namespaceLock(params.Namespace))
 }
 
 type restoreRun struct{ params RestoreParams }

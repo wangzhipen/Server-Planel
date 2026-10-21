@@ -231,7 +231,7 @@ func projectInput(input generated.V8K8sProjectInput) k8s.ProjectInput {
 		Quota:    k8s.Quota{CPU: text(input.Quota, "cpu"), Memory: text(input.Quota, "memory"), Pods: text(input.Quota, "pods"), Storage: text(input.Quota, "storage")},
 		Defaults: k8s.Defaults{CPURequest: text(input.Defaults, "cpuRequest"), MemoryRequest: text(input.Defaults, "memoryRequest"), CPULimit: text(input.Defaults, "cpuLimit"), MemoryLimit: text(input.Defaults, "memoryLimit")}}
 	for _, member := range input.Members {
-		out.Members = append(out.Members, k8s.Member{Username: text(member, "username"), Role: text(member, "role")})
+		out.Members = append(out.Members, k8s.Member{Username: text(member, "username"), Role: text(member, "role"), Secrets: text(member, "secrets") == "true"})
 	}
 	return out
 }

@@ -104,3 +104,15 @@ func TestAlertTransitions(t *testing.T) {
 		t.Fatalf("subject %q", got)
 	}
 }
+
+func TestCustomMonitoringTier(t *testing.T) {
+	tier, ok := TierByID("custom:30:1024:20")
+	if !ok || tier.Retention != "30d" || tier.Storage != "20Gi" || tier.SizeLimit != "16384MB" || tier.MemoryMB != 1024 || tier.TotalMB != 1324 {
+		t.Fatalf("custom tier: %+v", tier)
+	}
+	for _, bad := range []string{"custom:0:1024:20", "custom:30:100:20", "custom:30:1024:600", "custom:30:1024", "large"} {
+		if _, ok := TierByID(bad); ok {
+			t.Fatalf("%s is not a tier", bad)
+		}
+	}
+}

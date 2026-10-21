@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { ArrowRight, HardDrive, RefreshCw } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
+import { useConfirm } from "@/components/confirm-dialog";
 import { ErrorNotice } from "@/components/error-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +14,7 @@ import { formatBytes, type K8sCluster } from "./k8s-format";
 
 type Claim = { namespace: string; name: string; phase: string; requested: string; capacity?: string; class?: string; accessModes: string[]; volume?: string; pods: string[]; owner?: string; leftover?: boolean; usedBytes?: number; usageSource?: string; usagePercent?: number; expandable: boolean };
 type Volume = { name: string; phase: string; capacity: string; class?: string; reclaimPolicy: string; claim?: string; driver: string; node?: string; path?: string };
-type Storage = { classes: Array<{ name: string; provisioner: string; default: boolean; expandable: boolean; reclaimPolicy: string; bindingMode: string }>; volumes: Volume[]; claims: Claim[]; disks?: Array<{ path: string; total: number; available: number }>; notes?: string[]; errors?: string[] };
+type Storage = { classes: Array<{ name: string; provisioner: string; default: boolean; expandable: boolean; reclaimPolicy: string; bindingMode: string }>; volumes: Volume[]; claims: Claim[]; disks?: Array<{ path: string; total: number; available: number }>; notes?: string[]; errors?: string[]; unmeasured?: number; canMeasure?: boolean };
 
 const accessLabel = (mode: string) => mode === "ReadWriteOnce" ? localize("单节点读写", "RWO") : mode === "ReadWriteMany" ? localize("多节点读写", "RWX") : mode === "ReadOnlyMany" ? localize("多节点只读", "ROX") : mode === "ReadWriteOncePod" ? localize("单 Pod 读写", "RWOP") : mode;
 
@@ -20,10 +22,27 @@ const accessLabel = (mode: string) => mode === "ReadWriteOnce" ? localize("单�
 export function StorageMap({ cluster, onOpenClaim }: { cluster: K8sCluster; onOpenClaim?: (namespace: string, name: string) => void }) {
   const key = `k8s-storage:${cluster.id}`;
   const storage = useV8Query(key, async (signal) => (await v8Api.getK8sStorage(cluster.id, { signal })).storage as Storage, [cluster.id], { timeoutMs: 90_000, staleWhileRevalidate: true });
+  const [measuring, setMeasuring] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
   const refresh = async () => {
     await v8Api.getK8sStorage(cluster.id, { query: { refresh: "1" } }).catch(() => undefined);
     invalidateAsyncCache(key);
     storage.reload();
+  };
+  const measure = async () => {
+    const ok = await confirm(
+      localize("会在存放这些本地存储的每个节点上启动一个只读的临时 Pod（busybox，统计完立即删除）来统计用量，结果保留 30 分钟。", "A short-lived read-only pod (busybox, removed right after) runs on each node holding these local volumes to measure them; the result is kept for 30 minutes."),
+      { title: localize("在节点上统计用量？", "Measure usage on the nodes?"), confirmLabel: localize("开始统计", "Measure") },
+    );
+    if (!ok) return;
+    setMeasuring(true);
+    try {
+      await v8Api.getK8sStorage(cluster.id, { query: { measure: "1" } }).catch(() => undefined);
+      invalidateAsyncCache(key);
+      storage.reload();
+    } finally {
+      setMeasuring(false);
+    }
   };
   const data = storage.data;
   if (storage.error && !data) return <ErrorNotice error={storage.error} onRetry={storage.reload} />;
@@ -40,6 +59,12 @@ export function StorageMap({ cluster, onOpenClaim }: { cluster: K8sCluster; onOp
         {leftovers.length > 0 && <Badge variant="warning">{localize("{n} 个缩容后遗留的存储申请", "{n} leftover claims", { n: leftovers.length })}</Badge>}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={refresh}><RefreshCw className={cn("h-4 w-4", storage.loading && "animate-spin")} />{localize("重新统计用量", "Measure again")}</Button>
       </div>
+      {data.unmeasured ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+          <span>{localize("{n} 个本地存储在面板 Agent 所在主机以外的节点上，还没有用量数据。", "{n} local volumes are on nodes other than the Agent's host and have no usage yet.", { n: data.unmeasured })}</span>
+          {data.canMeasure && <Button size="sm" variant="outline" className="ml-auto" disabled={measuring} onClick={measure}>{measuring ? localize("正在节点上统计…", "Measuring on the nodes…") : localize("在节点上统计", "Measure on the nodes")}</Button>}
+        </div>
+      ) : null}
       {data.disks?.length ? (
         <div className="grid gap-2 sm:grid-cols-2">
           {data.disks.map((disk) => {
@@ -80,6 +105,7 @@ export function StorageMap({ cluster, onOpenClaim }: { cluster: K8sCluster; onOp
         <p className="text-xs text-muted-foreground">{localize("未绑定的存储卷：", "Unbound volumes: ")}{data.volumes.filter((volume) => !volume.claim).map((volume) => `${volume.name} (${volume.capacity}, ${volume.phase})`).join("，")}</p>
       )}
       {data.errors?.length ? <p className="text-xs text-muted-foreground">{data.errors.join("；")}</p> : null}
+      {confirmDialog}
     </div>
   );
 }
@@ -102,10 +128,10 @@ function ClaimRow({ claim, volume, onOpen }: { claim: Claim; volume?: Volume; on
         <span>{claim.pods.length ? claim.pods.join(", ") : localize("没有 Pod 在用", "not mounted")}</span>
         {claim.owner && <span>· {claim.owner}</span>}
       </div>
-      {claim.usageSource === "agent" ? (
+      {claim.usageSource && claim.usageSource !== "none" ? (
         <div className="mt-2 space-y-1">
           <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", percent >= 85 ? "bg-destructive" : percent >= 70 ? "bg-warning" : "bg-primary")} style={{ width: `${Math.max(percent, 1)}%` }} /></div>
-          <p className="text-xs text-muted-foreground">{localize("已用 {used}（{p}%）", "{used} used ({p}%)", { used: formatBytes(claim.usedBytes || 0), p: percent })}{volume?.driver === "hostPath" || volume?.driver === "local" ? localize("；本地存储不强制限制大小，可能超过申请值", "; local storage is not size-limited") : ""}</p>
+          <p className="text-xs text-muted-foreground">{localize("已用 {used}（{p}%）", "{used} used ({p}%)", { used: formatBytes(claim.usedBytes || 0), p: percent })}{claim.usageSource === "prometheus" ? localize(" · 来自监控", " · from monitoring") : claim.usageSource === "node" ? localize(" · 节点统计", " · measured on the node") : ""}{volume?.driver === "hostPath" || volume?.driver === "local" ? localize("；本地存储不强制限制大小，可能超过申请值", "; local storage is not size-limited") : ""}</p>
         </div>
       ) : <p className="mt-1 text-xs text-muted-foreground">{localize("无法获取实际用量，只显示申请的大小", "Usage unavailable; requested size shown")}</p>}
     </li>

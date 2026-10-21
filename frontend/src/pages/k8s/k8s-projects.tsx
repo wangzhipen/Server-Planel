@@ -19,7 +19,7 @@ import { bytes, cores, formatBytes, formatCores, type K8sCluster } from "./k8s-f
 
 type Quota = { cpu: string; memory: string; pods: string; storage: string };
 type Defaults = { cpuRequest: string; memoryRequest: string; cpuLimit: string; memoryLimit: string };
-type Member = { username: string; role: "operator" | "viewer" };
+type Member = { username: string; role: "operator" | "viewer"; secrets?: boolean };
 type Project = { name: string; phase: string; system: boolean; quota: Quota; used: Record<string, string>; hard: Record<string, string>; defaults: Defaults; members: Member[]; created: string };
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
@@ -79,7 +79,7 @@ export function K8sProjects({ cluster }: { cluster: K8sCluster }) {
             ) : <p className="text-xs text-muted-foreground">{localize("没有资源上限", "No quota")}</p>}
             <p className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
               <Users className="h-3.5 w-3.5" />
-              {project.members.length ? project.members.map((member) => `${member.username}（${member.role === "operator" ? localize("运维", "operator") : localize("查看", "viewer")}）`).join("、") : localize("没有单独授权的成员（管理员可以管理所有项目）", "No members (administrators manage every project)")}
+              {project.members.length ? project.members.map((member) => `${member.username}（${member.role === "operator" ? localize("运维", "operator") : localize("查看", "viewer")}${member.secrets ? localize("·可看密钥", " · secrets") : ""}）`).join("、") : localize("没有单独授权的成员（管理员可以管理所有项目）", "No members (administrators manage every project)")}
             </p>
           </CardContent></Card>
         ))}
@@ -146,10 +146,16 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
             {members.map((member, index) => (
               <div key={member.username} className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{member.username}</span>
-                <select className={cn(field, "w-36")} value={member.role} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, role: event.target.value as Member["role"] } : item))}>
+                <select className={cn(field, "w-36")} value={member.role} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, role: event.target.value as Member["role"], secrets: event.target.value === "operator" && item.secrets } : item))}>
                   <option value="operator">{localize("运维（可修改）", "Operator")}</option>
                   <option value="viewer">{localize("查看（只读）", "Viewer")}</option>
                 </select>
+                {member.role === "operator" && (
+                  <label className="flex shrink-0 items-center gap-1 text-xs" title={localize("可以逐个显示本项目密钥的原值（记入审计）", "May reveal this project's secret values one at a time (audited)")}>
+                    <input type="checkbox" checked={Boolean(member.secrets)} onChange={(event) => setMembers(members.map((item, i) => i === index ? { ...item, secrets: event.target.checked } : item))} />
+                    {localize("可看密钥", "Secrets")}
+                  </label>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => setMembers(members.filter((_, i) => i !== index))} aria-label={localize("移除", "Remove")}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}

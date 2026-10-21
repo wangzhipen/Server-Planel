@@ -21,6 +21,7 @@ const (
 	projectQuota    = "sp-quota"
 	projectDefaults = "sp-defaults"
 	memberLabel     = "server-panel.io/member"
+	revealSecrets   = "server-panel.io/reveal-secrets"
 )
 
 // Quota limits a project (empty fields mean no limit).
@@ -43,6 +44,9 @@ type Defaults struct {
 type Member struct {
 	Username string `json:"username"`
 	Role     string `json:"role"` // operator | viewer
+	// Secrets lets an operator reveal Secret values in this project (each
+	// reveal is audited). Kept as an annotation on the member's binding.
+	Secrets bool `json:"secrets,omitempty"`
 }
 
 // Project is a namespace as the projects page shows it.
@@ -137,7 +141,7 @@ func (s *Service) Projects(ctx context.Context, user hosts.User, clusterID strin
 		for _, entry := range anyList(binding["subjects"]) {
 			subject := entry.(map[string]any)
 			if username, ok := strings.CutPrefix(str(subject, "name"), "sp:"); ok && str(subject, "kind") == "User" {
-				project.Members = append(project.Members, Member{Username: username, Role: role})
+				project.Members = append(project.Members, Member{Username: username, Role: role, Secrets: role == "operator" && str(binding, "metadata", "annotations", revealSecrets) == "true"})
 			}
 		}
 	}
@@ -230,8 +234,12 @@ func (s *Service) ProjectObjects(ctx context.Context, user hosts.User, clusterID
 		if member.Role == "operator" {
 			role = "edit"
 		}
+		metadata := map[string]any{"name": memberBinding(member.Username), "namespace": input.Name, "labels": map[string]any{"app.kubernetes.io/managed-by": "server-panel", memberLabel: "true"}}
+		if member.Secrets && role == "edit" {
+			metadata["annotations"] = map[string]any{revealSecrets: "true"}
+		}
 		objects = append(objects, map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
-			"metadata": map[string]any{"name": memberBinding(member.Username), "namespace": input.Name, "labels": map[string]any{"app.kubernetes.io/managed-by": "server-panel", memberLabel: "true"}},
+			"metadata": metadata,
 			"roleRef":  map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": role},
 			"subjects": []any{map[string]any{"apiGroup": "rbac.authorization.k8s.io", "kind": "User", "name": "sp:" + member.Username}}})
 	}

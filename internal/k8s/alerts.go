@@ -55,6 +55,9 @@ const (
 	// see them filling up. The Agent measures them; the threshold is the
 	// CLAIM_USAGE rule's.
 	alertLocalUsage = "CLAIM_USAGE_LOCAL"
+	// A certificate or token expires within 30 days, or within 7.
+	alertExpiring     = "CREDENTIAL_EXPIRING"
+	alertExpiringSoon = "CREDENTIAL_EXPIRING_SOON"
 )
 
 var panelAlertText = map[string][2]string{
@@ -62,6 +65,35 @@ var panelAlertText = map[string][2]string{
 	alertMonitoringDown: {"集群监控离线", "Cluster monitoring offline"},
 	alertCredential:     {"面板账号的令牌被集群拒绝", "Panel credential rejected"},
 	alertLocalUsage:     {"节点本地存储使用率过高", "Node-local volume almost full"},
+	alertExpiring:       {"凭据 30 天内到期", "Credential expires within 30 days"},
+	alertExpiringSoon:   {"凭据 7 天内到期", "Credential expires within 7 days"},
+}
+
+// evaluateExpiry reminds 30 and 7 days before a credential expires (each
+// reminder once); K3s certificates are renewed by restarting K3s, the
+// panel's own token is renewed automatically.
+func (s *Service) evaluateExpiry(ctx context.Context, cluster Cluster) {
+	now := s.now()
+	current := map[string]bool{}
+	for _, credential := range cluster.Credentials() {
+		// The subject names the credential (not its date), so a renewal
+		// resolves the reminder.
+		subject := credential.Zh + " / " + credential.En
+		current[subject] = true
+		left := credential.NotAfter.Sub(now)
+		days := left.Hours() / 24
+		zh, en := panelAlertText[alertExpiring][0], panelAlertText[alertExpiring][1]
+		s.transition(ctx, cluster, alertExpiring, zh, en, subject, "warning", days, left < 30*24*time.Hour, 0)
+		zh, en = panelAlertText[alertExpiringSoon][0], panelAlertText[alertExpiringSoon][1]
+		s.transition(ctx, cluster, alertExpiringSoon, zh, en, subject, "critical", days, left < 7*24*time.Hour, 0)
+	}
+	// A credential that no longer expires (a renewed token) clears too.
+	existing, _ := s.Store.alerts(ctx, cluster.ID, false)
+	for _, alert := range existing {
+		if (alert.Code == alertExpiring || alert.Code == alertExpiringSoon) && !current[alert.Subject] {
+			s.transition(ctx, cluster, alert.Code, alert.Zh, alert.En, alert.Subject, alert.Severity, 0, false, 0)
+		}
+	}
 }
 
 // localUsageChecked limits the node-local usage check to every five
@@ -70,7 +102,7 @@ var localUsageChecked sync.Map
 
 // evaluateLocalUsage raises CLAIM_USAGE_LOCAL from the Agent's measurement.
 func (s *Service) evaluateLocalUsage(ctx context.Context, cluster Cluster, config MonitorConfig) {
-	if cluster.Mode != "agent" || s.Exec == nil {
+	if (cluster.Mode != "agent" || s.Exec == nil) && cachedNodeUsage(cluster.ID) == nil {
 		return
 	}
 	if last, ok := localUsageChecked.Load(cluster.ID); ok && time.Since(last.(time.Time)) < 5*time.Minute {
@@ -83,14 +115,14 @@ func (s *Service) evaluateLocalUsage(ctx context.Context, cluster Cluster, confi
 			threshold, enabled = rule.Threshold, rule.Enabled
 		}
 	}
-	storage, err := s.Storage(ctx, systemUser, cluster.ID, false)
+	storage, err := s.Storage(ctx, systemUser, cluster.ID, false, false)
 	if err != nil {
 		return
 	}
 	zh, en := panelAlertText[alertLocalUsage][0], panelAlertText[alertLocalUsage][1]
 	active := map[string]float64{}
 	for _, claim := range storage.Claims {
-		if enabled && claim.UsageSource == "agent" && claim.UsagePercent > threshold {
+		if enabled && (claim.UsageSource == "agent" || claim.UsageSource == "node") && claim.UsagePercent > threshold {
 			active[claim.Namespace+"/"+claim.Name] = claim.UsagePercent
 		}
 	}
@@ -294,6 +326,7 @@ func (s *Service) RunAlerts(ctx context.Context, interval time.Duration) {
 		}
 		if time.Since(lastPrune) > time.Hour {
 			s.Store.pruneAlerts(ctx)
+			s.Store.pruneChanges(ctx)
 			lastPrune = time.Now()
 		}
 		clusters, err := s.Store.List(ctx)
@@ -312,6 +345,7 @@ func (s *Service) evaluateCluster(ctx context.Context, cluster Cluster) {
 	s.transition(ctx, cluster, alertClusterLost, zh, en, cluster.Name, "critical", 0, cluster.Status == StatusOffline, 3*time.Minute)
 	zh, en = text(alertCredential)
 	s.transition(ctx, cluster, alertCredential, zh, en, cluster.Name, "critical", 0, cluster.Status == StatusFailed, 0)
+	s.evaluateExpiry(ctx, cluster)
 	config, err := s.Store.monitorConfig(ctx, cluster.ID)
 	if cluster.Status == StatusOnline {
 		s.evaluateLocalUsage(ctx, cluster, config)

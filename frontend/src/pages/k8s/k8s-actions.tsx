@@ -121,6 +121,11 @@ function QuickReview({ cluster, resource, object, payload, title, description, o
 function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
   const [replicas, setReplicas] = useState<number>(object.spec?.replicas ?? 1);
   const [review, setReview] = useState(false);
+  // An autoscaler would undo a manual count: change its range instead.
+  const namespace = meta(object).namespace || "";
+  const autoscalers = useV8Query(`k8s-hpa:${cluster.id}:${namespace}`, async (signal) => ((await v8Api.listK8sResources(cluster.id, "horizontalpodautoscalers", { signal, query: { namespace } })).items || []) as K8sObject[], [cluster.id, namespace]);
+  const autoscaler = (autoscalers.data || []).find((item) => item.spec?.scaleTargetRef?.kind === resource.kind && item.spec?.scaleTargetRef?.name === meta(object).name);
+  if (autoscaler) return <AutoscalerDialog cluster={cluster} autoscaler={autoscaler} onClose={onClose} />;
   if (review) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "scale", replicas }} title={localize("副本数 {from} → {to}", "Replicas {from} → {to}", { from: object.spec?.replicas ?? 1, to: replicas })} description={localize("只修改副本数，不会重新部署已有的 Pod。", "Only the replica count changes; existing pods are not redeployed.")} onClose={onClose} />;
   return (
     <SmallDialog title={localize("调整副本数", "Scale")} onClose={onClose} onNext={() => setReview(true)} disabled={replicas === (object.spec?.replicas ?? 1)}>
@@ -129,6 +134,41 @@ function ScaleDialog({ cluster, resource, object, onClose }: { cluster: K8sClust
         <input type="number" min={0} max={1000} className={field} value={replicas} onChange={(event) => setReplicas(Math.max(0, Number(event.target.value) || 0))} />
       </label>
       {resource.kind === "StatefulSet" && <p className="text-xs text-muted-foreground">{localize("有状态负载缩容后，多出来的副本的存储申请会保留，可以在存储页清理。", "Claims of removed StatefulSet replicas are kept; clean them up on the storage page.")}</p>}
+    </SmallDialog>
+  );
+}
+
+function AutoscalerDialog({ cluster, autoscaler, onClose }: { cluster: K8sCluster; autoscaler: K8sObject; onClose: () => void }) {
+  const [min, setMin] = useState<number>(autoscaler.spec?.minReplicas ?? 1);
+  const [max, setMax] = useState<number>(autoscaler.spec?.maxReplicas ?? 1);
+  const [review, setReview] = useState(false);
+  const objects = [{ apiVersion: "autoscaling/v2", kind: "HorizontalPodAutoscaler", metadata: { name: meta(autoscaler).name, namespace: meta(autoscaler).namespace }, spec: { minReplicas: min, maxReplicas: max } }];
+  if (review) {
+    return (
+      <ChangeReview
+        title={localize("自动伸缩 {from} → {to}", "Autoscaling {from} → {to}", { from: String(autoscaler.spec?.minReplicas ?? 1) + "–" + String(autoscaler.spec?.maxReplicas), to: String(min) + "–" + String(max) })}
+        preview={async () => {
+          const response = await v8Api.planK8sChange(cluster.id, { objects });
+          if (!response.success || !response.plan) throw new Error(response.message || "preview failed");
+          return response.plan as Plan;
+        }}
+        apply={async ({ digest, confirmed, takeOver }) => {
+          const response = await v8Api.applyK8sChange(cluster.id, { objects, digest, confirmed, takeOver });
+          if (!response.success) throw new Error(response.message || "apply failed");
+          return (response.results || []) as ApplyResult[];
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+  const current = autoscaler.status?.currentReplicas;
+  return (
+    <SmallDialog title={localize("调整自动伸缩范围", "Autoscaling range")} onClose={onClose} onNext={() => setReview(true)} disabled={!(min >= 1 && max >= min) || (min === autoscaler.spec?.minReplicas && max === autoscaler.spec?.maxReplicas)}>
+      <p className="text-xs text-muted-foreground">{localize("副本数由自动伸缩 {name} 控制{current}，手动修改会被改回，这里改它的上下限。", "Replicas are controlled by autoscaler {name}{current}; change its range here.", { name: meta(autoscaler).name || "", current: current !== undefined ? localize("（当前 {n} 个）", " (now {n})", { n: current }) : "" })}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最少副本", "Minimum")}</span><input type="number" min={1} className={field} value={min} onChange={(event) => setMin(Math.max(1, Number(event.target.value) || 1))} /></label>
+        <label className="block space-y-1 text-sm"><span className="font-medium">{localize("最多副本", "Maximum")}</span><input type="number" min={1} className={field} value={max} onChange={(event) => setMax(Math.max(1, Number(event.target.value) || 1))} /></label>
+      </div>
     </SmallDialog>
   );
 }
@@ -163,9 +203,13 @@ function ImageDialog({ cluster, resource, object, onClose }: { cluster: K8sClust
 function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; onClose: () => void }) {
   const history = useV8Query(`k8s-history:${cluster.id}:${resource.name}:${meta(object).namespace}:${meta(object).name}`, async (signal) => {
     const response = await v8Api.getK8sHistory(cluster.id, { signal, query: { resource: resource.name, namespace: meta(object).namespace || "", name: meta(object).name || "" } });
-    return (response.revisions || []) as Array<{ revision: number; created: string; images: string[]; current: boolean; cause?: string; replicas: number }>;
+    return {
+      revisions: (response.revisions || []) as Array<{ revision: number; created: string; images: string[]; current: boolean; cause?: string; replicas: number }>,
+      changes: (response.changes || []) as Array<{ id: string; user: string; action: string; verb: string; summary: string; diff?: string; at: string }>,
+    };
   }, [cluster.id, resource.name, meta(object).name]);
   const [target, setTarget] = useState<number | null>(null);
+  const [opened, setOpened] = useState("");
   if (target !== null) return <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "rollback", revision: target }} title={localize("回滚到版本 {n}", "Roll back to revision {n}", { n: target })} onClose={onClose} />;
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>
@@ -178,7 +222,7 @@ function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sClu
           {history.loading && !history.data && <p className="text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p>}
           {history.error && <p className="text-sm text-destructive">{String(history.error)}</p>}
           <ul className="divide-y rounded-lg border">
-            {(history.data || []).map((item) => (
+            {(history.data?.revisions || []).map((item) => (
               <li key={item.revision} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 font-medium">#{item.revision} {item.current && <Badge variant="success">{localize("当前", "current")}</Badge>}</p>
@@ -189,6 +233,26 @@ function HistoryDialog({ cluster, resource, object, onClose }: { cluster: K8sClu
               </li>
             ))}
           </ul>
+          {Boolean(history.data?.changes.length) && (
+            <section className="mt-4 space-y-2">
+              <p className="text-sm font-medium">{localize("面板变更记录", "Changes made in the panel")}</p>
+              <ul className="divide-y rounded-lg border">
+                {history.data!.changes.map((change) => (
+                  <li key={change.id} className="px-3 py-2 text-sm">
+                    <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpened(opened === change.id ? "" : change.id)} disabled={!change.diff}>
+                      <span className="min-w-0">
+                        <span className="font-medium">{change.user}</span>
+                        <span className="text-muted-foreground"> · {change.verb === "create" ? localize("创建", "created") : localize("修改", "changed")} · {change.action.replace(/^k8s\./, "")}</span>
+                        {change.summary && <span className="block truncate font-mono text-xs text-muted-foreground">{change.summary}</span>}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{age(change.at)}</span>
+                    </button>
+                    {opened === change.id && change.diff && <pre className="mt-2 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-xs">{change.diff}</pre>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </DialogBody>
         <DialogFooter><Button variant="outline" onClick={onClose}>{localize("关闭", "Close")}</Button></DialogFooter>
       </DialogContent>
@@ -204,6 +268,7 @@ export function editableObject(object: K8sObject) {
   if (copy.metadata?.annotations) {
     delete copy.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"];
     delete copy.metadata.annotations["deployment.kubernetes.io/revision"];
+    delete copy.metadata.annotations["server-panel.io/task"];
     if (!Object.keys(copy.metadata.annotations).length) delete copy.metadata.annotations;
   }
   return copy;

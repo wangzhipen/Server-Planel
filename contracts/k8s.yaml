@@ -29,6 +29,11 @@ routes:
     request: V8K8sReconnectInput
     response: V8K8sClusterResult
     permission: admin
+  - name: k8s.clusters.certificates.renew
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/renew-certificates
+    response: V8Result
+    permission: admin
   - name: k8s.overview
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/overview
@@ -170,7 +175,7 @@ routes:
     path: /api/v8/k8s/clusters/{clusterId}/secret-value
     request: V8K8sRevealInput
     response: V8K8sRevealResult
-    permission: admin
+    permission: authenticated
   - name: k8s.config.users
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/config-users
@@ -238,6 +243,21 @@ routes:
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/registries
     response: V8K8sRegistryList
+    permission: authenticated
+  - name: k8s.images.search
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/images/search
+    response: V8K8sImageSearch
+    permission: authenticated
+  - name: k8s.images.tags
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/images/tags
+    response: V8K8sImageTags
+    permission: authenticated
+  - name: k8s.mirrors
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/mirrors
+    response: V8K8sMirrors
     permission: authenticated
   - name: k8s.registries.plan
     method: POST
@@ -588,6 +608,19 @@ schema:
     fields:
       success: boolean
       registries: object[]
+  V8K8sImageSearch:
+    fields:
+      success: boolean
+      images: object[]
+      notes: string[]?
+  V8K8sImageTags:
+    fields:
+      success: boolean
+      tags: string[]
+  V8K8sMirrors:
+    fields:
+      success: boolean
+      mirrors: object
   V8K8sRegistryInput:
     fields:
       name: string
@@ -680,6 +713,7 @@ schema:
     fields:
       success: boolean
       revisions: object[]
+      changes: object[]?
   V8K8sStorage:
     fields:
       success: boolean

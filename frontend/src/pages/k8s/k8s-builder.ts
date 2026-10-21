@@ -15,15 +15,25 @@ export type VolumeForm = {
   claimName: string; storageClass: string; size: string; accessMode: "ReadWriteOnce" | "ReadWriteMany" | "ReadWriteOncePod";
   hostPath: string; ref: string; readOnly: boolean;
 };
+export type Toleration = { key: string; value: string; effect: "" | "NoSchedule" | "PreferNoSchedule" | "NoExecute" };
+export type Autoscale = { enabled: boolean; min: number; max: number; cpu: number };
 export type AccessForm = { type: "none" | "ClusterIP" | "NodePort" | "Ingress"; port: number; nodePort: number; host: string; path: string; ingressClass: string };
 export type AppForm = {
   kind: WorkloadKind; name: string; namespace: string; replicas: number; schedule: string;
   containers: ContainerForm[]; volumes: VolumeForm[]; access: AccessForm;
   strategy: "RollingUpdate" | "Recreate" | "auto"; restartPolicy: "Always" | "OnFailure" | "Never";
   imagePullSecret: string; labels: Record<string, string>;
+  /** Scheduling: node labels a pod needs, and taints it tolerates. */
+  nodeSelector: Array<{ key: string; value: string }>;
+  tolerations: Toleration[];
+  /** A HorizontalPodAutoscaler instead of a fixed replica count. */
+  autoscale: Autoscale;
   /** The object this form was read from; fields the form does not manage are kept. */
   base?: K8sObject;
 };
+
+/** The node label that pins a pod to one node. */
+export const HOSTNAME_LABEL = "kubernetes.io/hostname";
 
 export const emptyContainer = (name = "app"): ContainerForm => ({
   name, image: "", command: "", args: "", ports: [], env: [],
@@ -42,11 +52,18 @@ export function emptyForm(namespace = "default"): AppForm {
     containers: [emptyContainer()], volumes: [],
     access: { type: "none", port: 80, nodePort: 0, host: "", path: "/", ingressClass: "" },
     strategy: "auto", restartPolicy: "Always", imagePullSecret: "", labels: {},
+    nodeSelector: [], tolerations: [], autoscale: { enabled: false, min: 1, max: 3, cpu: 80 },
   };
 }
 
 const NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const QUANTITY = /^[0-9]+(\.[0-9]+)?(m|Ki|Mi|Gi|Ti|k|M|G|T)?$/;
+
+const LABEL_KEY = /^([a-z0-9]([-a-z0-9.]*[a-z0-9])?\/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$/;
+const LABEL_VALUE = /^([A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?)?$/;
+
+/** Kinds an autoscaler can drive. */
+export const autoscalable = (kind: WorkloadKind) => kind === "Deployment" || kind === "StatefulSet";
 
 /** Problems that stop the form from being submitted. */
 export function validate(form: AppForm): string[] {
@@ -75,6 +92,12 @@ export function validate(form: AppForm): string[] {
   if ((form.kind === "Deployment" || form.kind === "StatefulSet") && !(form.replicas >= 0 && form.replicas <= 1000)) problems.push("replicas");
   if (form.kind === "CronJob" && form.schedule.trim().split(/\s+/).length !== 5) problems.push("schedule");
   if (form.access.type === "Ingress" && form.access.host && !/^[a-z0-9.*-]+$/.test(form.access.host)) problems.push("access.host");
+  form.nodeSelector.forEach((entry, index) => { if (!LABEL_KEY.test(entry.key) || !LABEL_VALUE.test(entry.value)) problems.push(`nodeSelector.${index}`); });
+  form.tolerations.forEach((entry, index) => { if (entry.key && !LABEL_KEY.test(entry.key)) problems.push(`tolerations.${index}`); });
+  if (form.autoscale.enabled && autoscalable(form.kind)) {
+    const { min, max, cpu } = form.autoscale;
+    if (!(min >= 1 && max >= min && max <= 1000 && cpu >= 1 && cpu <= 100)) problems.push("autoscale");
+  }
   return problems;
 }
 
@@ -167,6 +190,12 @@ export function buildObjects(form: AppForm): K8sObject[] {
   const podSpec: K8sObject = { ...(baseTemplate.spec || {}), containers };
   if (volumes.length) podSpec.volumes = volumes; else delete podSpec.volumes;
   if (form.imagePullSecret) podSpec.imagePullSecrets = [{ name: form.imagePullSecret }];
+  const nodeSelector = Object.fromEntries(form.nodeSelector.filter((entry) => entry.key).map((entry) => [entry.key, entry.value]));
+  if (Object.keys(nodeSelector).length) podSpec.nodeSelector = nodeSelector; else delete podSpec.nodeSelector;
+  const tolerations = form.tolerations.filter((entry) => entry.key).map((entry) => ({
+    key: entry.key, operator: entry.value ? "Equal" : "Exists", ...(entry.value ? { value: entry.value } : {}), ...(entry.effect ? { effect: entry.effect } : {}),
+  }));
+  if (tolerations.length) podSpec.tolerations = tolerations; else delete podSpec.tolerations;
   if (form.kind === "Job" || form.kind === "CronJob") podSpec.restartPolicy = form.restartPolicy === "Always" ? "OnFailure" : form.restartPolicy;
   else if (form.kind === "Pod") podSpec.restartPolicy = form.restartPolicy;
   else delete podSpec.restartPolicy;
@@ -184,7 +213,9 @@ export function buildObjects(form: AppForm): K8sObject[] {
       spec = { ...(base.spec || {}), selector: { matchLabels: base.spec?.selector?.matchLabels || selector }, template };
       // The copied selector must still match the template.
       template.metadata.labels = { ...template.metadata.labels, ...spec.selector.matchLabels };
-      if (form.kind !== "DaemonSet") spec.replicas = form.replicas;
+      // With an autoscaler a new workload starts at its minimum; an existing
+      // one keeps its current count (dropping the field would reset it to 1).
+      if (form.kind !== "DaemonSet") spec.replicas = form.autoscale.enabled && autoscalable(form.kind) ? (form.base ? form.base.spec?.replicas ?? form.autoscale.min : form.autoscale.min) : form.replicas;
       if (form.kind === "Deployment") {
         const strategy = form.strategy === "auto" ? (singleNodeStorage(form) ? "Recreate" : "RollingUpdate") : form.strategy;
         spec.strategy = { type: strategy };
@@ -197,6 +228,16 @@ export function buildObjects(form: AppForm): K8sObject[] {
   }
   const workload: K8sObject = { apiVersion, kind: form.kind, metadata, spec };
   const objects: K8sObject[] = [...claims, workload];
+  if (form.autoscale.enabled && autoscalable(form.kind)) {
+    objects.push({
+      apiVersion: "autoscaling/v2", kind: "HorizontalPodAutoscaler", metadata: { name: form.name, namespace: form.namespace, labels },
+      spec: {
+        scaleTargetRef: { apiVersion: "apps/v1", kind: form.kind, name: form.name },
+        minReplicas: form.autoscale.min, maxReplicas: form.autoscale.max,
+        metrics: [{ type: "Resource", resource: { name: "cpu", target: { type: "Utilization", averageUtilization: form.autoscale.cpu } } }],
+      },
+    });
+  }
   const ports = form.containers.flatMap((container) => container.ports);
   if (form.kind === "StatefulSet" && !base.spec?.serviceName) {
     objects.push({ apiVersion: "v1", kind: "Service", metadata: { name: `${form.name}-headless`, namespace: form.namespace, labels }, spec: { clusterIP: "None", selector, ports: (ports.length ? ports : [80]).map((port) => ({ name: `p${port}`, port })) } });
@@ -234,6 +275,13 @@ export function formFromObjects(objects: K8sObject[], fallbackNamespace = "defau
   form.strategy = strategy === "Recreate" || strategy === "RollingUpdate" ? strategy : "auto";
   if (spec?.restartPolicy) form.restartPolicy = spec.restartPolicy;
   form.imagePullSecret = spec?.imagePullSecrets?.[0]?.name || "";
+  form.nodeSelector = Object.entries((spec?.nodeSelector || {}) as Record<string, string>).map(([key, value]) => ({ key, value: String(value) }));
+  form.tolerations = (spec?.tolerations || []).filter((item: K8sObject) => item.key).map((item: K8sObject) => ({ key: item.key, value: item.value || "", effect: item.effect || "" }));
+  const autoscaler = objects.find((object) => object.kind === "HorizontalPodAutoscaler" && object.spec?.scaleTargetRef?.name === form.name);
+  if (autoscaler) {
+    const cpu = (autoscaler.spec?.metrics || []).find((metric: K8sObject) => metric.resource?.name === "cpu")?.resource?.target?.averageUtilization;
+    form.autoscale = { enabled: true, min: autoscaler.spec?.minReplicas ?? 1, max: autoscaler.spec?.maxReplicas ?? 3, cpu: cpu ?? 80 };
+  }
   form.containers = (spec?.containers || []).map((container: K8sObject) => {
     const check = container.readinessProbe || container.livenessProbe;
     return {

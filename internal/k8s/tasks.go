@@ -28,10 +28,13 @@ type Task struct {
 	Error     string          `json:"error,omitempty"`
 	Params    json.RawMessage `json:"params"`
 	// Data is what earlier steps learned (original replicas, claim names).
-	Data      map[string]string `json:"data"`
-	Cancel    bool              `json:"cancel,omitempty"`
-	CreatedAt time.Time         `json:"createdAt"`
-	UpdatedAt time.Time         `json:"updatedAt"`
+	Data   map[string]string `json:"data"`
+	Cancel bool              `json:"cancel,omitempty"`
+	// Locks and Freeze: see tasklocks.go.
+	Locks     []string  `json:"locks,omitempty"`
+	Freeze    bool      `json:"freeze,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func init() {
@@ -127,14 +130,15 @@ func (t *taskContext) cancelled() bool {
 }
 
 var (
-	runningTasks   sync.Map // task ID -> context.CancelFunc
-	cancelRequests sync.Map // task ID -> struct{}: cancel asked while running
-	stepCancels    sync.Map // task ID -> context.CancelFunc of the running step
+	taskMu         sync.Mutex // serializes starting tasks (lock checks)
+	runningTasks   sync.Map   // task ID -> context.CancelFunc
+	cancelRequests sync.Map   // task ID -> struct{}: cancel asked while running
+	stepCancels    sync.Map   // task ID -> context.CancelFunc of the running step
 	runners        = map[string]func(json.RawMessage) (taskRunner, error){}
 )
 
 // startTask stores a new task and runs it in the background.
-func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluster, kind, title string, params any) (Task, error) {
+func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluster, kind, title string, params any, freeze bool, locks ...string) (Task, error) {
 	data, _ := json.Marshal(params)
 	factory, ok := runners[kind]
 	if !ok {
@@ -144,13 +148,19 @@ func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluste
 	if err != nil {
 		return Task{}, err
 	}
-	for _, task := range mustTasks(s.Store.tasks(ctx, cluster.ID, "running")) {
+	taskMu.Lock()
+	defer taskMu.Unlock()
+	running := mustTasks(s.Store.tasks(ctx, cluster.ID, "running"))
+	for _, task := range running {
 		if task.Title == title {
 			return Task{}, fmt.Errorf("%w: the same task is already running", ErrInvalid)
 		}
 	}
+	if busy := lockedBy(running, locks, false); busy != nil {
+		return Task{}, fmt.Errorf("%w: the task %q is working on the same objects; start this one after it finishes", ErrConflict, busy.Title)
+	}
 	now := s.now()
-	task := Task{ID: uuid.NewString(), ClusterID: cluster.ID, Kind: kind, Title: title, UserID: user.ID, Role: user.Role, State: "running", Steps: runner.steps(), Params: data, Data: map[string]string{}, CreatedAt: now, UpdatedAt: now}
+	task := Task{ID: uuid.NewString(), ClusterID: cluster.ID, Kind: kind, Title: title, UserID: user.ID, Role: user.Role, State: "running", Steps: runner.steps(), Params: data, Data: map[string]string{}, Locks: locks, Freeze: freeze, CreatedAt: now, UpdatedAt: now}
 	if err := s.Store.saveTask(ctx, task); err != nil {
 		return Task{}, err
 	}
@@ -212,6 +222,12 @@ func (s *Service) runTask(task Task) {
 		return
 	}
 	t.as = s.Identity(ctx, user)
+	t.markTask(ctx, task.ID)
+	defer func() {
+		if task.State != "running" {
+			t.markTask(context.Background(), "")
+		}
+	}()
 	steps := runner.steps()
 	rollBackCancelled := func() {
 		t.logf("已取消，正在回退")

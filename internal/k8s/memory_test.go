@@ -20,10 +20,14 @@ type memoryStore struct {
 	objects  map[string]map[string]any // path -> object
 	deletes  []string
 	received map[string][]byte
+	// logs answers pod log reads (pod path -> output); created pods are
+	// recorded in created.
+	logs    map[string]string
+	created []map[string]any
 }
 
 func newMemoryStore() *memoryStore {
-	return &memoryStore{objects: map[string]map[string]any{}, received: map[string][]byte{}}
+	return &memoryStore{objects: map[string]map[string]any{}, received: map[string][]byte{}, logs: map[string]string{}}
 }
 
 func (m *memoryStore) get(path string) map[string]any {
@@ -96,6 +100,10 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(object)
 			return
 		}
+		if pod, ok := strings.CutSuffix(path, "/log"); ok {
+			fmt.Fprint(w, m.logs[pod])
+			return
+		}
 		parts := strings.Split(strings.Trim(path, "/"), "/")
 		rest := parts[2:]
 		if parts[0] == "apis" && len(parts) >= 3 {
@@ -153,9 +161,27 @@ func (m *memoryStore) serve(w http.ResponseWriter, r *http.Request) {
 		if str(object, "kind") == "Job" {
 			object["status"] = map[string]any{"succeeded": 1}
 		}
+		if str(object, "type") == "kubernetes.io/service-account-token" {
+			// The token controller fills in the token (the fake accepts this one).
+			object["data"] = map[string]any{"token": "c2EtdG9rZW4="}
+		}
 		if r.URL.Query().Get("dryRun") == "" {
 			m.objects[path] = object
 		}
+		_ = json.NewEncoder(w).Encode(object)
+	case http.MethodPost:
+		var object map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&object)
+		target := path + "/" + str(object, "metadata", "name")
+		if _, exists := m.objects[target]; exists {
+			http.Error(w, `{"message":"exists","code":409}`, 409)
+			return
+		}
+		if str(object, "kind") == "Pod" {
+			object["status"] = map[string]any{"phase": "Succeeded"}
+		}
+		m.objects[target] = object
+		m.created = append(m.created, object)
 		_ = json.NewEncoder(w).Encode(object)
 	case http.MethodDelete:
 		if _, ok := m.objects[path]; !ok {

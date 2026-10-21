@@ -61,7 +61,7 @@ var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/pas
 // registry passwords and S3 keys. The watch stream is excluded too; the K8s
 // tools cover reads with redaction.
 var excludedRoutes = map[string]bool{
-	"k8s.secret.reveal": true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true,
+	"k8s.secret.reveal": true, "k8s.clusters.create": true, "k8s.clusters.reconnect": true, "k8s.watch": true, "k8s.clusters.certificates.renew": true,
 	"k8s.registries.plan": true, "k8s.registries.apply": true, "k8s.backups.target": true, "k8s.backups.target.delete": true,
 }
 

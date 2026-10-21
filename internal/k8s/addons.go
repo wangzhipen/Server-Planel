@@ -229,7 +229,7 @@ func (s *Service) StartAddon(ctx context.Context, user hosts.User, clusterID str
 	} else if status.State == "foreign" {
 		return Task{}, fmt.Errorf("%w: %s is already installed (not by the panel)", ErrInvalid, addon.Name)
 	}
-	return s.startTask(ctx, user, cluster, "addon", title, params)
+	return s.startTask(ctx, user, cluster, "addon", title, params, false, "addon/"+addon.Name)
 }
 
 type addonTask struct {

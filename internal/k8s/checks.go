@@ -86,7 +86,8 @@ func (s *Service) businessChecks(ctx context.Context, client *Client, cluster Cl
 			}
 		}
 	}
-	return out
+	out = append(out, s.taskChecks(ctx, cluster, objects)...)
+	return append(out, s.capacityChecks(ctx, client, objects, currents)...)
 }
 
 func (s *Service) readClaim(ctx context.Context, client *Client, namespace, name string) map[string]any {

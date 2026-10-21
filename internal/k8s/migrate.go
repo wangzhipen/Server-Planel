@@ -90,7 +90,7 @@ func (s *Service) StartMigration(ctx context.Context, user hosts.User, clusterID
 		return Task{}, fmt.Errorf("%w: %s", ErrDenied, decision.Denials[0].En)
 	}
 	title := fmt.Sprintf("迁移存储 %s/%s %s", params.Namespace, params.Workload, params.Volume)
-	return s.startTask(ctx, user, cluster, "migrate", title, params)
+	return s.startTask(ctx, user, cluster, "migrate", title, params, true, objectLock(params.Namespace, params.Kind, params.Workload))
 }
 
 func (m *storageMove) workloadPath() string {

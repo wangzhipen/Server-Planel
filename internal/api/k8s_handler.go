@@ -27,6 +27,7 @@ func RegisterK8sRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.PATCH(generated.GinPath("k8s.clusters.update"), handler.Rename)
 	group.DELETE(generated.GinPath("k8s.clusters.delete"), handler.Delete)
 	group.POST(generated.GinPath("k8s.clusters.reconnect"), handler.Reconnect)
+	group.POST(generated.GinPath("k8s.clusters.certificates.renew"), handler.RenewCertificates)
 	group.GET(generated.GinPath("k8s.overview"), handler.Overview)
 	group.GET(generated.GinPath("k8s.resources.list"), handler.List)
 	group.GET(generated.GinPath("k8s.resources.get"), handler.Get)
@@ -143,6 +144,18 @@ func (h *K8sHandler) Reconnect(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "cluster": cluster})
+}
+
+func (h *K8sHandler) RenewCertificates(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if err := h.service.RenewCertificates(c.Request.Context(), actor, c.Param("clusterId")); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 
 func (h *K8sHandler) Overview(c *gin.Context) {
@@ -382,12 +395,14 @@ func (h *K8sHandler) History(c *gin.Context) {
 	if !ok {
 		return
 	}
-	revisions, err := h.service.History(c.Request.Context(), actor, c.Param("clusterId"), k8s.Target{Resource: c.Query("resource"), Namespace: c.Query("namespace"), Name: c.Query("name")})
+	target := k8s.Target{Resource: c.Query("resource"), Namespace: c.Query("namespace"), Name: c.Query("name")}
+	revisions, err := h.service.History(c.Request.Context(), actor, c.Param("clusterId"), target)
 	if err != nil {
 		writeK8sError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "revisions": revisions})
+	changes, _ := h.service.Changes(c.Request.Context(), actor, c.Param("clusterId"), target)
+	c.JSON(http.StatusOK, gin.H{"success": true, "revisions": revisions, "changes": changes})
 }
 
 func (h *K8sHandler) Storage(c *gin.Context) {
@@ -395,7 +410,7 @@ func (h *K8sHandler) Storage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	storage, err := h.service.Storage(c.Request.Context(), actor, c.Param("clusterId"), c.Query("refresh") == "1")
+	storage, err := h.service.Storage(c.Request.Context(), actor, c.Param("clusterId"), c.Query("refresh") == "1", c.Query("measure") == "1")
 	if err != nil {
 		writeK8sError(c, err)
 		return

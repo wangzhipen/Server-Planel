@@ -294,6 +294,9 @@ func (s *Service) register(ctx context.Context, user hosts.User, cluster Cluster
 	}
 	cluster.Version, cluster.Platform = version.GitVersion, platformOf(version.GitVersion)
 	cluster.Status, cluster.CheckedAt = StatusOnline, s.now()
+	// A (re)registration brings a freshly issued token in the bootstrap's
+	// Secret; lifetimes are read again on the next health check.
+	cluster.TokenSecret, cluster.TokenIssued, cluster.CredentialsCheckedAt = "", s.now(), time.Time{}
 	sealed, err := s.seal(token)
 	if err != nil {
 		client.Close()
@@ -462,6 +465,7 @@ func (s *Service) forgetCluster(ctx context.Context, user hosts.User, cluster Cl
 		"DELETE FROM k8s_monitoring WHERE cluster_id=?",
 		"DELETE FROM k8s_alerts WHERE cluster_id=?",
 		"DELETE FROM k8s_tasks WHERE cluster_id=?",
+		"DELETE FROM k8s_changes WHERE cluster_id=?",
 	} {
 		if _, err := s.Store.DB.ExecContext(ctx, statement, cluster.ID); err != nil {
 			note += "; " + err.Error()
@@ -470,6 +474,8 @@ func (s *Service) forgetCluster(ctx context.Context, user hosts.User, cluster Cl
 	forgetMembers(cluster.ID)
 	rbacUpgraded.Delete(cluster.ID)
 	usageCache.Delete(cluster.ID)
+	nodeUsageCache.Delete(cluster.ID)
+	promUsageCache.Delete(cluster.ID)
 	return note
 }
 

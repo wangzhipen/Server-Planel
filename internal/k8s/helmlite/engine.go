@@ -348,7 +348,7 @@ func funcMap(root *template.Template, options Options) template.FuncMap {
 		}
 		return out
 	}
-	functions["toToml"] = func(any) string { return "" }
+	functions["toToml"] = toTOML
 	functions["lookup"] = func(apiVersion, kind, namespace, name string) (map[string]any, error) {
 		if options.Lookup == nil {
 			return map[string]any{}, nil

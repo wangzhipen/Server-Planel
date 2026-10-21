@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 )
 
@@ -42,6 +43,11 @@ func (s *Server) CallAPIAs(ctx context.Context, userID, method, path string, que
 		principal.Restricted = "password"
 	} else if user.MFASetupRequired {
 		principal.Restricted = "mfa"
+	}
+	// A read-only MCP token reads the clusters as sp:readonly, like the
+	// dedicated K8s tools, whatever the user's panel role.
+	if scope, ok := ai.K8sScopeFrom(ctx); ok && scope.ReadOnly && strings.HasPrefix(path, "/api/v8/k8s/") {
+		principal.Role = "readonly"
 	}
 	target := path
 	if len(query) > 0 {

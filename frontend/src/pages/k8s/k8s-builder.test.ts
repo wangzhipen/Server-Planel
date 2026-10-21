@@ -82,4 +82,33 @@ describe("k8s builder", () => {
     form.containers[0].cpuLimit = "lots";
     expect(validate(form)).toEqual(expect.arrayContaining(["name", "containers.0.image", "containers.0.resources"]));
   });
+
+  it("builds scheduling and an autoscaler, and reads them back", () => {
+    const form = base();
+    form.containers[0].cpuRequest = "500m";
+    form.nodeSelector = [{ key: "kubernetes.io/hostname", value: "node-2" }, { key: "disktype", value: "ssd" }];
+    form.tolerations = [{ key: "dedicated", value: "", effect: "NoSchedule" }];
+    form.autoscale = { enabled: true, min: 2, max: 5, cpu: 70 };
+    const objects = buildObjects(form);
+    const workload = objects.find((object) => object.kind === "Deployment")!;
+    expect(workload.spec.replicas).toBe(2);
+    expect(workload.spec.template.spec.nodeSelector).toEqual({ "kubernetes.io/hostname": "node-2", disktype: "ssd" });
+    expect(workload.spec.template.spec.tolerations).toEqual([{ key: "dedicated", operator: "Exists", effect: "NoSchedule" }]);
+    const hpa = objects.find((object) => object.kind === "HorizontalPodAutoscaler")!;
+    expect(hpa.spec).toMatchObject({ minReplicas: 2, maxReplicas: 5, scaleTargetRef: { kind: "Deployment", name: "web" } });
+    const back = formFromObjects(objects)!;
+    expect(back.nodeSelector).toEqual(form.nodeSelector);
+    expect(back.tolerations).toEqual(form.tolerations);
+    expect(back.autoscale).toEqual(form.autoscale);
+    expect(validate(back)).toEqual([]);
+  });
+
+  it("keeps the current replica count when an existing workload gets an autoscaler", () => {
+    const form = base();
+    form.base = { apiVersion: "apps/v1", kind: "Deployment", metadata: { name: "web", namespace: "dev" }, spec: { replicas: 4 } };
+    form.autoscale = { enabled: true, min: 1, max: 6, cpu: 80 };
+    expect(buildObjects(form).find((object) => object.kind === "Deployment")!.spec.replicas).toBe(4);
+    form.autoscale.max = 0;
+    expect(validate(form)).toContain("autoscale");
+  });
 });

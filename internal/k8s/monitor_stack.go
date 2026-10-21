@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -42,7 +43,31 @@ func TierByID(id string) (Tier, bool) {
 			return tier, true
 		}
 	}
-	return Tier{}, false
+	return customTier(id)
+}
+
+// customTier reads "custom:<days>:<memory MB>:<storage GB>": retention 1–90
+// days, Prometheus memory 256–8192 MB, a 1–500 GB volume (the stored
+// configuration keeps the whole ID, so a redeploy sizes it the same way).
+func customTier(id string) (Tier, bool) {
+	parts := strings.Split(id, ":")
+	if len(parts) != 4 || parts[0] != "custom" {
+		return Tier{}, false
+	}
+	days, err1 := strconv.Atoi(parts[1])
+	memory, err2 := strconv.Atoi(parts[2])
+	storage, err3 := strconv.Atoi(parts[3])
+	if err1 != nil || err2 != nil || err3 != nil || days < 1 || days > 90 || memory < 256 || memory > 8192 || storage < 1 || storage > 500 {
+		return Tier{}, false
+	}
+	return Tier{
+		ID: id, Retention: fmt.Sprintf("%dd", days), Storage: fmt.Sprintf("%dGi", storage),
+		// Prometheus keeps below the volume: 80% of it.
+		SizeLimit: fmt.Sprintf("%dMB", storage*1024*8/10), MemoryMB: memory,
+		TotalMB: memory + 300, DiskMB: storage * 1024,
+		Zh: fmt.Sprintf("自定义：保留 %d 天，约 %d MB 内存、%d GB 存储", days, memory+300, storage),
+		En: fmt.Sprintf("Custom: %d days, about %d MB memory, %d GB storage", days, memory+300, storage),
+	}, true
 }
 
 // Mirrors tried in order for each upstream registry; pulls from China

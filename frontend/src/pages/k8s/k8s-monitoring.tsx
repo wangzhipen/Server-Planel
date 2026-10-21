@@ -52,6 +52,7 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
   const { t } = useI18n();
   const preflight = useV8Query(`k8s-monitoring-preflight:${cluster.id}`, async (signal) => (await v8Api.getK8sMonitoringPreflight(cluster.id, { signal })).preflight as Preflight, [cluster.id], { timeoutMs: 60_000 });
   const [tier, setTier] = useState("");
+  const [custom, setCustom] = useState({ days: 7, memory: 600, storage: 5 });
   const [review, setReview] = useState(false);
   const [target, setTarget] = useState<{ namespace: string; service: string; port: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,7 +60,11 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
   const data = preflight.data;
   if (preflight.error && !data) return <ErrorNotice error={preflight.error} onRetry={preflight.reload} />;
   if (!data) return <p className="p-4 text-sm text-muted-foreground">{localize("正在检查集群资源…", "Checking cluster resources…")}</p>;
-  const chosen = tier || data.recommended || "";
+  // A custom size travels as "custom:<days>:<memory MB>:<storage GB>".
+  const customID = `custom:${custom.days}:${custom.memory}:${custom.storage}`;
+  const customTier: Tier = { id: customID, zh: "", en: "", totalMb: custom.memory + 300, diskMb: custom.storage * 1024 };
+  const customValid = custom.days >= 1 && custom.days <= 90 && custom.memory >= 256 && custom.memory <= 8192 && custom.storage >= 1 && custom.storage <= 500;
+  const chosen = tier === "custom" ? customID : tier || data.recommended || "";
   const fits = (item: Tier) => data.freeMemoryMb >= item.totalMb && (data.freeDiskMb < 0 || !data.defaultStorage || data.freeDiskMb >= item.diskMb * 1.2);
   const existing = target || (data.existing ? { namespace: data.existing.split("/")[0], service: data.existing.split("/")[1], port: data.existingPort || 9090 } : null);
   const connect = async () => {
@@ -98,8 +103,21 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
               {!fits(item) && <span className="block text-xs text-destructive">{localize("资源不够", "not enough resources")}</span>}
             </button>
           ))}
+          <button type="button" onClick={() => setTier("custom")}
+            className={cn("rounded-lg border p-3 text-left text-sm", tier === "custom" ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
+            <span className="font-medium">{localize("自定义", "Custom")}</span>
+            <span className="block text-xs text-muted-foreground">{localize("自己设定保留天数、内存和存储", "Set retention, memory and storage yourself")}</span>
+          </button>
         </div>
-        <Button disabled={!chosen || !data.allowed} onClick={() => setReview(true)}>{localize("预览并部署", "Preview and deploy")}</Button>
+        {tier === "custom" && (
+          <div className="grid grid-cols-3 gap-3 text-sm">
+            <label className="space-y-1"><span className="block">{localize("保留天数（1–90）", "Days kept (1–90)")}</span><input type="number" className={field} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{localize("内存 MB（256–8192）", "Memory MB (256–8192)")}</span><input type="number" className={field} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
+            <label className="space-y-1"><span className="block">{localize("存储 GB（1–500）", "Storage GB (1–500)")}</span><input type="number" className={field} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
+            {customValid && !fits(customTier) && <p className="col-span-3 text-xs text-destructive">{localize("集群剩余资源放不下这个大小", "The cluster has no room for this size")}</p>}
+          </div>
+        )}
+        <Button disabled={!chosen || !data.allowed || (tier === "custom" && (!customValid || !fits(customTier)))} onClick={() => setReview(true)}>{localize("预览并部署", "Preview and deploy")}</Button>
       </CardContent></Card>
       <Card><CardContent className="space-y-3 pt-5">
         <p className="font-medium">{localize("或者接入集群里已有的 Prometheus", "Or connect an existing Prometheus")}</p>
@@ -195,7 +213,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant={status.reachable ? "success" : "danger"}>{status.reachable ? localize("监控在线", "Online") : localize("监控离线", "Offline")}</Badge>
         <span className="text-xs text-muted-foreground">
-          {status.config.mode === "deployed" ? localize("面板部署（{tier}）", "Panel stack ({tier})", { tier: status.config.tier || "" }) : localize("接入已有：{svc}", "Existing: {svc}", { svc: `${status.config.namespace}/${status.config.service}` })}
+          {status.config.mode === "deployed" ? localize("面板部署（{tier}）", "Panel stack ({tier})", { tier: status.config.tier?.startsWith("custom:") ? localize("自定义", "custom") : status.config.tier || "" }) : localize("接入已有：{svc}", "Existing: {svc}", { svc: `${status.config.namespace}/${status.config.service}` })}
           {status.version ? ` · Prometheus ${status.version}` : ""}
         </span>
         <Button size="sm" variant="ghost" className="ml-auto" onClick={onRefresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>

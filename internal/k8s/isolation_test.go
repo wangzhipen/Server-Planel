@@ -106,3 +106,43 @@ func TestImpersonationIsLimitedToPanelAccounts(t *testing.T) {
 		t.Fatal("an unchanged list is not written again")
 	}
 }
+
+// Operators reveal Secret values only where their project grants it.
+func TestMemberRevealNeedsTheProjectGrant(t *testing.T) {
+	service, api, cluster := newTestService(t)
+	api.memory = newMemoryStore()
+	service.UserName = func(_ context.Context, id string) string { return map[string]string{"u-m": "carol"}[id] }
+	put := func(path string, object map[string]any) { api.memory.objects[path] = object }
+	binding := map[string]any{
+		"metadata": map[string]any{"name": "sp-member-carol", "namespace": "dev", "labels": map[string]any{memberLabel: "true"}},
+		"roleRef":  map[string]any{"name": "edit"},
+		"subjects": []any{map[string]any{"kind": "User", "name": "sp:carol"}}}
+	put("/apis/rbac.authorization.k8s.io/v1/namespaces/dev/rolebindings/sp-member-carol", binding)
+	put("/api/v1/namespaces/dev/secrets/db", map[string]any{"metadata": map[string]any{"name": "db", "namespace": "dev"}, "data": map[string]any{"password": "czNjcjN0"}})
+	ctx := context.Background()
+	member := hosts.User{ID: "u-m", Role: RoleMember}
+	if _, err := service.RevealSecret(ctx, member, cluster.ID, "dev", "db", "password"); err == nil {
+		t.Fatal("an operator without the grant cannot reveal")
+	}
+	binding["metadata"].(map[string]any)["annotations"] = map[string]any{revealSecrets: "true"}
+	value, err := service.RevealSecret(ctx, member, cluster.ID, "dev", "db", "password")
+	if err != nil || value != "s3cr3t" {
+		t.Fatalf("granted reveal: %q %v", value, err)
+	}
+	if _, err := service.RevealSecret(ctx, hosts.User{ID: "u-ro", Role: RoleReadOnly}, cluster.ID, "dev", "db", "password"); err == nil {
+		t.Fatal("read-only users never reveal")
+	}
+	objects, _, err := service.ProjectObjects(ctx, hosts.User{ID: "u-admin", Role: RoleAdmin}, cluster.ID, ProjectInput{Name: "dev", Members: []Member{{Username: "carol", Role: "operator", Secrets: true}, {Username: "dave", Role: "viewer", Secrets: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := 0
+	for _, object := range objects {
+		if str(object, "kind") == "RoleBinding" && str(object, "metadata", "annotations", revealSecrets) == "true" {
+			granted++
+		}
+	}
+	if granted != 1 {
+		t.Fatalf("only operators carry the grant: %d", granted)
+	}
+}

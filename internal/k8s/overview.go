@@ -351,7 +351,11 @@ func (s *Service) checkAll(ctx context.Context) {
 				status = StatusFailed
 			}
 		}
-		if status != cluster.Status || message != cluster.Message || version != cluster.Version || time.Since(cluster.CheckedAt) > 10*time.Minute {
+		credentialsChanged := false
+		if err == nil {
+			credentialsChanged = s.checkCredentials(ctx, &cluster, client)
+		}
+		if credentialsChanged || status != cluster.Status || message != cluster.Message || version != cluster.Version || time.Since(cluster.CheckedAt) > 10*time.Minute {
 			cluster.Status, cluster.Message, cluster.Version, cluster.CheckedAt = status, message, version, s.now()
 			cluster.Platform = platformOf(version)
 			_ = s.Store.Save(ctx, cluster, "")

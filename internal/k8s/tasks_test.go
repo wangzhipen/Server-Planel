@@ -66,7 +66,7 @@ func TestTaskRollbackAndResume(t *testing.T) {
 		return lastFake, nil
 	}
 	ctx := context.Background()
-	early, err := service.startTask(ctx, admin, cluster, "fake", "early", 1)
+	early, err := service.startTask(ctx, admin, cluster, "fake", "early", 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestTaskRollbackAndResume(t *testing.T) {
 	if !lastFake.rolledBack || done.Error != "boom" {
 		t.Fatalf("a failure before the point of no return rolls back: %+v", done)
 	}
-	late, _ := service.startTask(ctx, admin, cluster, "fake", "late", 3)
+	late, _ := service.startTask(ctx, admin, cluster, "fake", "late", 3, false)
 	failed := waitState(t, service, late.ID, "failed")
 	if failed.Step != 3 {
 		t.Fatalf("stopped at step %d", failed.Step)
@@ -119,7 +119,7 @@ func TestTaskCancelInterruptsAStep(t *testing.T) {
 	run := &blockingRun{started: make(chan struct{})}
 	runners["blocking"] = func(json.RawMessage) (taskRunner, error) { return run, nil }
 	ctx := context.Background()
-	task, err := service.startTask(ctx, admin, cluster, "blocking", "blocking", nil)
+	task, err := service.startTask(ctx, admin, cluster, "blocking", "blocking", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,14 +143,14 @@ func TestTaskActsWithTheOwnersCurrentRole(t *testing.T) {
 	admin := hosts.User{ID: "u-admin", Role: RoleAdmin}
 
 	roles["u-admin"] = RoleMember // demoted before the task (re)starts
-	task, _ := service.startTask(ctx, admin, cluster, "role", "demoted", nil)
+	task, _ := service.startTask(ctx, admin, cluster, "role", "demoted", nil, false)
 	done := waitState(t, service, task.ID, "succeeded")
 	if done.Role != RoleMember || len(seen) == 0 || seen[0] != GroupOperator {
 		t.Fatalf("a demoted owner's task acts as a member: %+v %v", done, seen)
 	}
 
 	delete(roles, "u-admin") // the owner is gone
-	task, _ = service.startTask(ctx, admin, cluster, "role", "gone", nil)
+	task, _ = service.startTask(ctx, admin, cluster, "role", "gone", nil, false)
 	if failed := waitState(t, service, task.ID, "failed"); failed.Step != 0 {
 		t.Fatalf("a deleted owner's task stops before any step: %+v", failed)
 	}
@@ -173,3 +173,42 @@ func (r *roleRun) run(_ context.Context, t *taskContext, _ int) error {
 	return nil
 }
 func (r *roleRun) rollback(context.Context, *taskContext) error { return nil }
+
+// Tasks on the same objects do not run together, and while a task freezes
+// a workload the panel's changes to it are blocked.
+func TestTaskLocks(t *testing.T) {
+	service, api, cluster := newTestService(t)
+	api.memory = newMemoryStore()
+	api.memory.objects["/apis/apps/v1/namespaces/shop/deployments/api"] = map[string]any{"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": "api", "namespace": "shop", "uid": "d1"}, "spec": map[string]any{"replicas": 1}}
+	admin := hosts.User{ID: "u-admin", Role: RoleAdmin}
+	run := &blockingRun{started: make(chan struct{})}
+	runners["blocking"] = func(json.RawMessage) (taskRunner, error) { return run, nil }
+	ctx := context.Background()
+	task, err := service.startTask(ctx, admin, cluster, "blocking", "move api", nil, true, objectLock("shop", "Deployment", "api"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-run.started
+	if _, err := service.startTask(ctx, admin, cluster, "blocking", "restore shop", nil, true, namespaceLock("shop")); err == nil {
+		t.Fatal("a project-wide task waits for the workload's task")
+	}
+	if annotation := str(api.memory.objects["/apis/apps/v1/namespaces/shop/deployments/api"], "metadata", "annotations", taskAnnotation); annotation != "blocking:"+task.ID {
+		t.Fatalf("the workload is marked: %q", annotation)
+	}
+	scale := map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{"name": "api", "namespace": "shop"}, "spec": map[string]any{"replicas": 3}}
+	plan, err := service.Plan(ctx, admin, cluster.ID, []map[string]any{scale})
+	if err != nil || !plan.Blocked {
+		t.Fatalf("changes wait for the task: %+v %v", plan.Checks, err)
+	}
+	if _, err := service.TaskAction(ctx, admin, cluster.ID, task.ID, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, service, task.ID, "cancelled")
+	if annotation := str(api.memory.objects["/apis/apps/v1/namespaces/shop/deployments/api"], "metadata", "annotations", taskAnnotation); annotation != "" {
+		t.Fatalf("the mark is removed: %q", annotation)
+	}
+	if plan, _ := service.Plan(ctx, admin, cluster.ID, []map[string]any{scale}); plan.Blocked {
+		t.Fatalf("free again: %+v", plan.Checks)
+	}
+}

@@ -343,6 +343,9 @@ func (s *Service) write(ctx context.Context, user hosts.User, cluster Cluster, c
 			message += " (secret keys changed: " + strings.Join(item.ChangedSecretKeys, ", ") + ")"
 		}
 		s.audit(ctx, user, action, cluster, outcome, message)
+		if result.Error == "" {
+			s.recordChange(ctx, s.username(ctx, user), cluster, action, item)
+		}
 		if failed != nil {
 			break // later objects may depend on this one
 		}

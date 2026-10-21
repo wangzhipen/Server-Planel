@@ -5,6 +5,7 @@ export type K8sResource = { name: string; kind: string; group: string; version: 
 export type K8sCluster = {
   id: string; name: string; mode: "agent" | "direct"; hostId?: string; relayHostId?: string; server: string;
   version?: string; platform?: string; status: string; message?: string; checkedAt?: string; createdAt: string;
+  caExpires?: string; serverCertExpires?: string; tokenExpires?: string; tokenIssued?: string;
 };
 
 export const CATEGORIES: Array<{ id: string; zh: string; en: string }> = [

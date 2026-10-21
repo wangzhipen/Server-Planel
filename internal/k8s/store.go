@@ -32,6 +32,14 @@ type Cluster struct {
 	CreatedBy   string    `json:"createdBy"`
 	CreatedAt   time.Time `json:"createdAt"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	// Credential lifetimes (see credentials.go); zero when unknown or, for
+	// the token, when it does not expire.
+	CAExpires            time.Time `json:"caExpires,omitempty"`
+	ServerCertExpires    time.Time `json:"serverCertExpires,omitempty"`
+	TokenExpires         time.Time `json:"tokenExpires,omitempty"`
+	TokenIssued          time.Time `json:"tokenIssued,omitempty"`
+	TokenSecret          string    `json:"tokenSecret,omitempty"` // after a renewal
+	CredentialsCheckedAt time.Time `json:"credentialsCheckedAt,omitempty"`
 }
 
 // Status values.

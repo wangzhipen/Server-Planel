@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 )
 
@@ -37,6 +38,16 @@ func TestCallAPIAsActsAsTheUserThroughTheGateway(t *testing.T) {
 	}
 	if _, _, err = server.CallAPIAs(ctx, "admin-1", http.MethodGet, "/agent/v8/register", nil, nil); err == nil {
 		t.Fatal("a non-API path was allowed")
+	}
+
+	// A read-only MCP token reads clusters as a read-only user: routes
+	// reserved for administrators are refused even to an administrator.
+	scoped := ai.WithK8sScope(ctx, ai.K8sScope{ReadOnly: true})
+	if status, body, _ = server.CallAPIAs(scoped, "admin-1", http.MethodGet, "/api/v8/k8s/backups", nil, nil); status != http.StatusForbidden {
+		t.Fatalf("read-only scope on an admin K8s route: status=%d body=%s", status, body)
+	}
+	if status, body, _ = server.CallAPIAs(scoped, "admin-1", http.MethodGet, "/api/v8/hosts", nil, nil); status != http.StatusOK {
+		t.Fatalf("other modules keep the user's role: status=%d body=%s", status, body)
 	}
 
 	// Nothing a remote client sends can take the AI's path: without a

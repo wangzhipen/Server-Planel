@@ -28,7 +28,7 @@ type Claim struct {
 	Owner        string   `json:"owner,omitempty"` // StatefulSet/name when created from a claim template
 	Leftover     bool     `json:"leftover,omitempty"`
 	UsedBytes    int64    `json:"usedBytes,omitempty"`
-	UsageSource  string   `json:"usageSource,omitempty"` // agent | none
+	UsageSource  string   `json:"usageSource,omitempty"` // agent | node | prometheus | none
 	UsagePercent float64  `json:"usagePercent,omitempty"`
 	Expandable   bool     `json:"expandable"`
 }
@@ -55,6 +55,10 @@ type StorageMap struct {
 	Disks  []Disk   `json:"disks,omitempty"`
 	Notes  []string `json:"notes,omitempty"`
 	Errors []string `json:"errors,omitempty"`
+	// Unmeasured counts node-local claims without usage; CanMeasure: an
+	// administrator may measure them with a pod on each node.
+	Unmeasured int  `json:"unmeasured,omitempty"`
+	CanMeasure bool `json:"canMeasure,omitempty"`
 }
 
 // Disk is a filesystem on the cluster node.
@@ -77,7 +81,7 @@ var safePath = regexp.MustCompile(`^/[A-Za-z0-9/_.-]{1,250}$`)
 // Storage reads the storage map as the user and adds real usage for
 // node-local volumes, measured on the node through the Agent (kubelet does
 // not report usage for local-path or hostPath volumes).
-func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string, refresh bool) (StorageMap, error) {
+func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string, refresh, measure bool) (StorageMap, error) {
 	cluster, err := s.Cluster(ctx, user, clusterID)
 	if err != nil {
 		return StorageMap{}, err
@@ -112,6 +116,7 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 		out.Classes = append(out.Classes, class)
 	}
 	paths := map[string]string{} // PV name -> local path
+	nodes := map[string]string{} // PV name -> its node
 	for _, item := range volumes.Items {
 		volume := Volume{Name: str(item, "metadata", "name"), Phase: str(item, "status", "phase"), Capacity: str(item, "spec", "capacity", "storage"), Class: str(item, "spec", "storageClassName"), ReclaimPolicy: str(item, "spec", "persistentVolumeReclaimPolicy")}
 		if ref := str(item, "spec", "claimRef", "name"); ref != "" {
@@ -140,7 +145,7 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 			}
 		}
 		if volume.Path != "" && safePath.MatchString(volume.Path) {
-			paths[volume.Name] = volume.Path
+			paths[volume.Name], nodes[volume.Name] = volume.Path, volume.Node
 		}
 		if claimNamespace, _, _ := strings.Cut(volume.Claim, "/"); all || contains(projects, claimNamespace) {
 			out.Volumes = append(out.Volumes, volume)
@@ -172,6 +177,34 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 	if usage != nil {
 		out.Disks = usage.disks
 	}
+	// Node-local paths the Agent could not measure (other nodes, imported
+	// clusters): measured on request with a pod on their node.
+	unmeasured := map[string][]string{} // node -> paths
+	for name, path := range paths {
+		if usage != nil {
+			if _, ok := usage.used[path]; ok {
+				continue
+			}
+		}
+		if node := nodes[name]; node != "" && !contains(unmeasured[node], path) {
+			unmeasured[node] = append(unmeasured[node], path)
+		}
+	}
+	measured := cachedNodeUsage(cluster.ID)
+	if measure && user.Role == RoleAdmin && len(unmeasured) > 0 {
+		var problems []string
+		measured, problems = s.measureNodes(ctx, client, cluster.ID, unmeasured)
+		out.Errors = append(out.Errors, problems...)
+		outcome := "success"
+		if len(problems) > 0 {
+			outcome = "failed"
+		}
+		s.audit(ctx, user, "k8s.storage.measure", cluster, outcome, fmt.Sprintf("measuring pods on %d nodes", len(unmeasured)))
+	}
+	if measured != nil {
+		out.Disks = append(out.Disks, measured.disks...)
+	}
+	reported := s.promUsage(ctx, client, cluster)
 	byVolume := map[string]Volume{}
 	for _, volume := range out.Volumes {
 		byVolume[volume.Name] = volume
@@ -197,25 +230,40 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 		}
 		claim.Expandable = expandable[claim.Class]
 		claim.UsageSource = "none"
-		if usage != nil {
-			if used, ok := usage.used[byVolume[claim.Volume].Path]; ok && claim.Volume != "" {
-				claim.UsedBytes, claim.UsageSource = used, "agent"
-				size := quantityBytes(claim.Capacity)
-				if size == 0 {
-					size = quantityBytes(claim.Requested)
-				}
-				if size > 0 {
-					claim.UsagePercent = float64(used) * 100 / float64(size)
-				}
+		setUsage := func(used int64, source string, size int64) {
+			claim.UsedBytes, claim.UsageSource = used, source
+			if size == 0 {
+				size = quantityBytes(claim.Capacity)
 			}
+			if size == 0 {
+				size = quantityBytes(claim.Requested)
+			}
+			if size > 0 {
+				claim.UsagePercent = float64(used) * 100 / float64(size)
+			}
+		}
+		path := byVolume[claim.Volume].Path
+		if claim.Volume != "" && path != "" {
+			if used, ok := usage.lookup(path); ok {
+				setUsage(used, "agent", 0)
+			} else if used, ok := measured.lookup(path); ok {
+				setUsage(used, "node", 0)
+			}
+		}
+		if reportedUsage, ok := reported[key]; ok && claim.UsageSource == "none" {
+			setUsage(reportedUsage.used, "prometheus", reportedUsage.capacity)
+		}
+		if claim.UsageSource == "none" && claim.Volume != "" && path != "" {
+			out.Unmeasured++
+			out.CanMeasure = out.CanMeasure || user.Role == RoleAdmin && nodes[claim.Volume] != ""
 		}
 		out.Claims = append(out.Claims, claim)
 	}
 	sort.Slice(out.Claims, func(i, j int) bool {
 		return out.Claims[i].Namespace+"/"+out.Claims[i].Name < out.Claims[j].Namespace+"/"+out.Claims[j].Name
 	})
-	if len(paths) > 0 && usage == nil {
-		out.Notes = append(out.Notes, "node-local volume usage needs an Agent cluster; only requested sizes are shown")
+	if out.Unmeasured > 0 {
+		out.Notes = append(out.Notes, "some node-local volumes have no usage yet; an administrator can measure them on their nodes")
 	}
 	return out, nil
 }
@@ -269,6 +317,14 @@ func (s *Service) localUsage(ctx context.Context, user hosts.User, cluster Clust
 	}
 	usageCache.Store(cluster.ID, entry)
 	return &entry
+}
+
+func (e *usageEntry) lookup(path string) (int64, bool) {
+	if e == nil {
+		return 0, false
+	}
+	used, ok := e.used[path]
+	return used, ok
 }
 
 func parentDir(path string) string {
