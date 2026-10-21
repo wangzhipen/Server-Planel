@@ -36,6 +36,8 @@ type Addon struct {
 var Addons = []Addon{
 	{ID: "ingress-nginx", Name: "ingress-nginx", Version: "v1.11.3", Namespace: "ingress-nginx", file: "addons/ingress-nginx-v1.11.3.yaml.gz",
 		Zh: "Ingress 控制器，按域名把请求转给服务（节点端口方式，可由面板 Nginx 转发）", En: "Ingress controller routing requests by domain (node ports; the panel's Nginx can forward to it)"},
+	{ID: "traefik", Name: "Traefik", Version: "v3.1.6", Namespace: "traefik", file: "addons/traefik-v3.1.6.yaml.gz",
+		Zh: "Traefik Ingress 控制器（ingress-nginx 的替代，按域名转发；节点端口方式，可由面板 Nginx 转发）", En: "Traefik ingress controller (an alternative to ingress-nginx; node ports, the panel's Nginx can forward to it)"},
 	{ID: "cert-manager", Name: "cert-manager", Version: "v1.15.3", Namespace: "cert-manager", file: "addons/cert-manager-v1.15.3.yaml.gz",
 		Zh: "在集群里自动申请和续期 HTTPS 证书（Let's Encrypt）", En: "Issues and renews HTTPS certificates inside the cluster (Let's Encrypt)"},
 }
@@ -154,6 +156,13 @@ func (s *Service) addonStatus(ctx context.Context, client *Client, clusterID str
 	}
 	var namespace map[string]any
 	if client.Do(ctx, Request{Path: "/api/v1/namespaces/" + addon.Namespace}, &namespace) != nil {
+		// K3s ships Traefik in kube-system: one is enough.
+		if addon.ID == "traefik" && status.Task == "" {
+			var services list
+			if client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"labelSelector": {"app.kubernetes.io/name=traefik"}}}, &services) == nil && len(services.Items) > 0 {
+				status.State = "foreign"
+			}
+		}
 		return status
 	}
 	var deployments list

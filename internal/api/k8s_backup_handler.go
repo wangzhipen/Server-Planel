@@ -57,7 +57,7 @@ func (h *K8sHandler) StartBackup(c *gin.Context) {
 		badRequest(c, "invalid request")
 		return
 	}
-	backup, task, err := h.service.StartBackup(c.Request.Context(), actor, c.Param("clusterId"), k8s.BackupInput{Namespace: strings.TrimSpace(input.Namespace), Target: input.Target, Quiesce: input.Quiesce})
+	backup, task, err := h.service.StartBackup(c.Request.Context(), actor, c.Param("clusterId"), k8s.BackupInput{Namespace: strings.TrimSpace(input.Namespace), Target: input.Target, Quiesce: input.Quiesce, Snapshot: input.Snapshot})
 	if err != nil {
 		writeChangeError(c, err, nil)
 		return
@@ -115,7 +115,7 @@ func (h *K8sHandler) SaveSchedule(c *gin.Context) {
 		return
 	}
 	schedule, err := h.service.SaveSchedule(c.Request.Context(), actor, c.Param("clusterId"), k8s.BackupSchedule{ID: input.ID, Namespace: strings.TrimSpace(input.Namespace), Target: input.Target,
-		EveryHours: int(input.EveryHours), At: strings.TrimSpace(input.At), Keep: int(input.Keep), Quiesce: input.Quiesce, Enabled: input.Enabled})
+		EveryHours: int(input.EveryHours), At: strings.TrimSpace(input.At), Keep: int(input.Keep), Quiesce: input.Quiesce, Snapshot: input.Snapshot, Enabled: input.Enabled})
 	if err != nil {
 		writeChangeError(c, err, nil)
 		return

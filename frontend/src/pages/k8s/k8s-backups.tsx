@@ -19,13 +19,13 @@ const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline
 
 type Volume = { claim: string; method: string; size: number; raw: number; storageClass?: string; capacity?: string };
 type Backup = { id: string; clusterId: string; clusterName: string; namespace: string; target: string; state: string; error?: string; quiesce: boolean; objects: number; volumes: Volume[]; size: number; scheduleId?: string; taskId?: string; createdAt: string };
-type Schedule = { id: string; clusterId: string; namespace: string; target: string; everyHours: number; at?: string; keep: number; quiesce: boolean; enabled: boolean; lastRun?: string };
+type Schedule = { id: string; clusterId: string; namespace: string; target: string; everyHours: number; at?: string; keep: number; quiesce: boolean; snapshot?: boolean; enabled: boolean; lastRun?: string };
 type Target = { id: string; name: string; endpoint: string; region?: string; bucket: string; prefix?: string; accessKey: string; pathStyle: boolean };
 type Data = { backups: Backup[]; schedules: Schedule[]; targets: Target[]; local: boolean };
 
 const KEY = "k8s-backups";
 
-const methodText = (method: string) => method === "mysql" ? localize("MySQL 导出", "MySQL dump") : method === "postgres" ? localize("PostgreSQL 导出", "PostgreSQL dump") : localize("文件打包", "Files");
+const methodText = (method: string) => method === "mysql" ? localize("MySQL 导出", "MySQL dump") : method === "postgres" ? localize("PostgreSQL 导出", "PostgreSQL dump") : method === "mongodb" ? localize("MongoDB 导出", "MongoDB dump") : method === "redis" ? localize("Redis 导出", "Redis dump") : method === "snapshot" ? localize("存储快照", "Volume snapshot") : localize("文件打包", "Files");
 
 /** Backups of the cluster's namespaces, schedules and S3 targets (administrators). */
 export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
@@ -173,11 +173,12 @@ function StartDialog({ cluster, targets, onClose, onStarted }: { cluster: K8sClu
   const [namespace, setNamespace] = useState("");
   const [target, setTarget] = useState("local");
   const [quiesce, setQuiesce] = useState(false);
+  const [snapshot, setSnapshot] = useState(false);
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
     try {
-      const response = await v8Api.startK8sBackup(cluster.id, { namespace, target, quiesce });
+      const response = await v8Api.startK8sBackup(cluster.id, { namespace, target, quiesce, snapshot });
       if (!response.success || !response.task) throw new Error(response.message || "failed");
       onStarted((response.task as { id: string }).id);
     } catch (reason) {
@@ -198,6 +199,8 @@ function StartDialog({ cluster, targets, onClose, onStarted }: { cluster: K8sClu
           <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
           <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />
             <span>{localize("备份时暂停负载（短暂停机，数据最一致；数据库也按文件备份）", "Stop the workloads during the backup (short downtime, most consistent; databases are backed up as files)")}</span></label>
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />
+            <span>{localize("同时创建存储快照（存储驱动支持时；快照留在集群里，原位恢复更快，文件备份照常进行）", "Also take volume snapshots (where the storage driver supports them; they stay in the cluster for a fast in-place restore, the files are still backed up)")}</span></label>
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
@@ -279,12 +282,13 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
   const [keep, setKeep] = useState(schedule?.keep || 7);
   const [target, setTarget] = useState(schedule?.target || "local");
   const [quiesce, setQuiesce] = useState(schedule?.quiesce || false);
+  const [snapshot, setSnapshot] = useState(schedule?.snapshot || false);
   const [enabled, setEnabled] = useState(schedule?.enabled ?? true);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      const response = await v8Api.saveK8sBackupSchedule(cluster.id, { id: schedule?.id || "", namespace, everyHours, at: everyHours >= 24 ? at : "", keep, target, quiesce, enabled });
+      const response = await v8Api.saveK8sBackupSchedule(cluster.id, { id: schedule?.id || "", namespace, everyHours, at: everyHours >= 24 ? at : "", keep, target, quiesce, snapshot, enabled });
       if (!response.success) throw new Error(response.message || "failed");
       onClose();
     } catch (reason) {
@@ -319,6 +323,7 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
           <label className="block space-y-1"><span className="font-medium">{localize("保留份数", "Keep")}</span><input className={field} type="number" min={1} max={365} value={keep} onChange={(event) => setKeep(Number(event.target.value) || 1)} /></label>
           <label className="block space-y-1"><span className="font-medium">{localize("保存到", "Save to")}</span><TargetSelect targets={targets} value={target} onChange={setTarget} /></label>
           <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={quiesce} onChange={(event) => setQuiesce(event.target.checked)} />{localize("备份时暂停负载", "Stop the workloads during the backup")}</label>
+          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={snapshot} onChange={(event) => setSnapshot(event.target.checked)} />{localize("同时创建存储快照（存储驱动支持时）", "Also take volume snapshots (where supported)")}</label>
           <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />{localize("启用", "Enabled")}</label>
         </DialogBody>
         <DialogFooter>

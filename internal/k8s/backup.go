@@ -67,7 +67,7 @@ type BackupTarget struct {
 // VolumeBackup is one claim in a backup.
 type VolumeBackup struct {
 	Claim        string   `json:"claim"`
-	Method       string   `json:"method"` // tar | mysql | postgres
+	Method       string   `json:"method"` // tar | mysql | postgres | mongodb | redis
 	File         string   `json:"file"`
 	Size         int64    `json:"size"`
 	Raw          int64    `json:"raw"` // bytes before compression
@@ -80,6 +80,8 @@ type VolumeBackup struct {
 	// Node runs Pod: a helper that must share a single-node volume with it
 	// is placed there.
 	Node string `json:"node,omitempty"`
+	// Snapshot is the CSI VolumeSnapshot taken with it (see snapshots.go).
+	Snapshot string `json:"snapshot,omitempty"`
 }
 
 // Backup is one backup.
@@ -92,6 +94,7 @@ type Backup struct {
 	State       string         `json:"state"`  // running | done | failed
 	Error       string         `json:"error,omitempty"`
 	Quiesce     bool           `json:"quiesce"`
+	Snapshot    bool           `json:"snapshot,omitempty"`
 	Objects     int            `json:"objects"`
 	Volumes     []VolumeBackup `json:"volumes"`
 	Size        int64          `json:"size"`
@@ -113,6 +116,7 @@ type BackupSchedule struct {
 	At         string    `json:"at,omitempty"` // HH:MM for daily or longer intervals
 	Keep       int       `json:"keep"`
 	Quiesce    bool      `json:"quiesce"`
+	Snapshot   bool      `json:"snapshot,omitempty"`
 	Enabled    bool      `json:"enabled"`
 	LastRun    time.Time `json:"lastRun,omitempty"`
 	CreatedBy  string    `json:"createdBy"`
@@ -489,7 +493,9 @@ type BackupInput struct {
 	Namespace string
 	Target    string
 	Quiesce   bool
-	schedule  string
+	// Snapshot also takes CSI snapshots where the storage supports them.
+	Snapshot bool
+	schedule string
 }
 
 // StartBackup backs a namespace up as a task (administrators: the backup
@@ -518,7 +524,7 @@ func (s *Service) StartBackup(ctx context.Context, user hosts.User, clusterID st
 	if err != nil {
 		return Backup{}, Task{}, err
 	}
-	backup := Backup{ID: uuid.NewString(), ClusterID: cluster.ID, ClusterName: cluster.Name, Namespace: input.Namespace, Target: target, State: "running", Quiesce: input.Quiesce,
+	backup := Backup{ID: uuid.NewString(), ClusterID: cluster.ID, ClusterName: cluster.Name, Namespace: input.Namespace, Target: target, State: "running", Quiesce: input.Quiesce, Snapshot: input.Snapshot,
 		Volumes: []VolumeBackup{}, ScheduleID: input.schedule, Key: key, CreatedBy: user.ID, CreatedAt: s.now()}
 	if err := s.Store.saveBackup(ctx, backup); err != nil {
 		return Backup{}, Task{}, err
@@ -579,6 +585,7 @@ func backupFiles(backup Backup) []string {
 }
 
 func (s *Service) removeBackup(ctx context.Context, backup Backup) error {
+	s.deleteSnapshots(ctx, backup)
 	if store, err := s.storeFor(ctx, backup); err == nil {
 		if err := store.remove(ctx, backupFiles(backup)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -682,9 +689,54 @@ func databaseMethod(image, mount string) string {
 		return "mysql"
 	case strings.Contains(image, "postgres") && strings.Contains(mount, "postgres"):
 		return "postgres"
+	case strings.Contains(image, "mongo") && (strings.Contains(mount, "/data/db") || strings.Contains(mount, "mongodb")):
+		return "mongodb"
+	case strings.Contains(image, "redis") && !strings.Contains(image, "exporter") && strings.Contains(mount, "data"):
+		return "redis"
 	}
 	return ""
 }
+
+// Database exports and imports, run in the database's own container with
+// its tools and the credentials from its environment.
+const (
+	mongoAuth = `if [ -n "$MONGO_INITDB_ROOT_USERNAME" ]; then set -- -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin; elif [ -n "$MONGODB_ROOT_PASSWORD" ]; then set -- -u root -p "$MONGODB_ROOT_PASSWORD" --authenticationDatabase admin; fi; `
+	redisAuth = `if [ -n "$REDIS_PASSWORD" ]; then export REDISCLI_AUTH="$REDIS_PASSWORD"; fi; `
+	// Redis is exported as RESTORE commands (DUMP payloads with their TTL,
+	// every database), so it imports into a running server whatever its
+	// persistence settings.
+	redisExport = redisAuth + `for n in $(redis-cli INFO keyspace | sed -n 's/^db\([0-9]*\):.*/\1/p'); do echo "SELECT $n"; redis-cli -n "$n" --scan | while IFS= read -r k; do t=$(redis-cli -n "$n" PTTL "$k"); [ "$t" -gt 0 ] 2>/dev/null || t=0; printf 'RESTORE %s %s %s REPLACE\n' "$(redis-cli --no-raw ECHO "$k")" "$t" "$(redis-cli -n "$n" --no-raw DUMP "$k")"; done; done`
+)
+
+func exportCommand(method, mount string) []string {
+	switch method {
+	case "mysql":
+		return []string{"sh", "-c", `D=$(command -v mysqldump || command -v mariadb-dump); P="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}"; exec "$D" --all-databases --single-transaction --routines --events --triggers -uroot -p"$P"`}
+	case "postgres":
+		return []string{"sh", "-c", `exec pg_dumpall -U "${POSTGRES_USER:-postgres}"`}
+	case "mongodb":
+		return []string{"sh", "-c", mongoAuth + `exec mongodump --archive --quiet "$@"`}
+	case "redis":
+		return []string{"sh", "-c", redisExport}
+	}
+	return []string{"sh", "-c", "cd " + shellQuote(mount) + " && tar cf - ."}
+}
+
+// importCommand reads size bytes of an export from stdin.
+func importCommand(method string, size int64) []string {
+	command := `head -c %d | mysql -uroot -p"${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}"`
+	switch method {
+	case "postgres":
+		command = `head -c %d | psql -q -v ON_ERROR_STOP=0 -U "${POSTGRES_USER:-postgres}" -d postgres >/dev/null`
+	case "mongodb":
+		command = mongoAuth + `head -c %d | mongorestore --archive --drop --quiet "$@"`
+	case "redis":
+		command = redisAuth + `head -c %d | redis-cli >/dev/null`
+	}
+	return []string{"sh", "-c", fmt.Sprintf(command, size)}
+}
+
+var methodNames = map[string]string{"tar": "打包文件", "mysql": "MySQL 导出", "postgres": "PostgreSQL 导出", "mongodb": "MongoDB 导出", "redis": "Redis 导出"}
 
 func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 	backup, store, passphrase, err := b.load(ctx, t)
@@ -788,6 +840,12 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 		}
 		for index := range backup.Volumes {
 			volume := &backup.Volumes[index]
+			if backup.Snapshot && volume.Snapshot == "" {
+				b.takeSnapshot(ctx, t, backup, volume)
+				if err := save(); err != nil {
+					return err
+				}
+			}
 			if volume.File != "" && volume.Size > 0 {
 				continue // done before an interruption
 			}
@@ -817,14 +875,8 @@ func (b *backupRun) run(ctx context.Context, t *taskContext, step int) error {
 				}
 				pod, container, mount = helper, "helper", "/data"
 			}
-			command := []string{"sh", "-c", "cd " + shellQuote(mount) + " && tar cf - ."}
-			switch volume.Method {
-			case "mysql":
-				command = []string{"sh", "-c", `D=$(command -v mysqldump || command -v mariadb-dump); P="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}"; exec "$D" --all-databases --single-transaction --routines --events --triggers -uroot -p"$P"`}
-			case "postgres":
-				command = []string{"sh", "-c", `exec pg_dumpall -U "${POSTGRES_USER:-postgres}"`}
-			}
-			t.logf("备份 %s（%s）", volume.Claim, map[string]string{"tar": "打包文件", "mysql": "MySQL 导出", "postgres": "PostgreSQL 导出"}[volume.Method])
+			command := exportCommand(volume.Method, mount)
+			t.logf("备份 %s（%s）", volume.Claim, methodNames[volume.Method])
 			stored, raw, err := t.service.writeFile(ctx, store, volume.File, passphrase, func(w io.Writer) error {
 				return execStream(ctx, t.client, t.as, namespace, pod, container, command, nil, w)
 			})
@@ -1176,6 +1228,11 @@ func (r *restoreRun) run(ctx context.Context, t *taskContext, step int) error {
 			}
 			delete(spec, "dataSource")
 			delete(spec, "dataSourceRef")
+			if source := r.snapshotSource(ctx, t, backup, str(object, "metadata", "name")); source != nil {
+				spec["dataSource"] = source
+				t.task.Data["snap-"+str(object, "metadata", "name")] = "1"
+				t.logf("存储申请 %s 从快照 %s 恢复", str(object, "metadata", "name"), source["name"])
+			}
 			if current, _ := t.service.current(ctx, t.client, object); current != nil {
 				t.logf("存储申请 %s 已存在，沿用", str(object, "metadata", "name"))
 				continue
@@ -1190,7 +1247,7 @@ func (r *restoreRun) run(ctx context.Context, t *taskContext, step int) error {
 		return nil
 	case 2:
 		for index, volume := range backup.Volumes {
-			if volume.Method != "tar" || volume.File == "" || t.task.Data["files-"+strconv.Itoa(index)] != "" {
+			if volume.Method != "tar" || volume.File == "" || t.task.Data["files-"+strconv.Itoa(index)] != "" || t.task.Data["snap-"+volume.Claim] != "" {
 				continue
 			}
 			if err := r.feed(ctx, t, store, passphrase, volume, namespace, "", "", nil); err != nil {
@@ -1216,7 +1273,7 @@ func (r *restoreRun) run(ctx context.Context, t *taskContext, step int) error {
 		return nil
 	case 4:
 		for index, volume := range backup.Volumes {
-			if volume.Method == "tar" || t.task.Data["db-"+strconv.Itoa(index)] != "" {
+			if volume.Method == "tar" || t.task.Data["db-"+strconv.Itoa(index)] != "" || t.task.Data["snap-"+volume.Claim] != "" {
 				continue
 			}
 			pod, container := "", ""
@@ -1242,12 +1299,9 @@ func (r *restoreRun) run(ctx context.Context, t *taskContext, step int) error {
 			if err != nil {
 				return err
 			}
-			command := `head -c %d | mysql -uroot -p"${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}"`
-			if volume.Method == "postgres" {
-				command = `head -c %d | psql -q -v ON_ERROR_STOP=0 -U "${POSTGRES_USER:-postgres}" -d postgres >/dev/null`
-			}
+			method := volume.Method
 			if err := r.feed(ctx, t, store, passphrase, volume, namespace, pod, container, func(size int64) []string {
-				return []string{"sh", "-c", fmt.Sprintf(command, size)}
+				return importCommand(method, size)
 			}); err != nil {
 				return err
 			}
@@ -1424,7 +1478,7 @@ func (s *Service) RunBackups(ctx context.Context, interval time.Duration) {
 				}
 				continue
 			}
-			if _, _, err := s.StartBackup(ctx, user, schedule.ClusterID, BackupInput{Namespace: schedule.Namespace, Target: schedule.Target, Quiesce: schedule.Quiesce, schedule: schedule.ID}); err != nil && s.Notify != nil {
+			if _, _, err := s.StartBackup(ctx, user, schedule.ClusterID, BackupInput{Namespace: schedule.Namespace, Target: schedule.Target, Quiesce: schedule.Quiesce, Snapshot: schedule.Snapshot, schedule: schedule.ID}); err != nil && s.Notify != nil {
 				s.Notify("warning", "K8s 定时备份没有开始 / Scheduled K8s backup did not start", schedule.Namespace+": "+err.Error(), false)
 			}
 		}

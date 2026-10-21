@@ -83,3 +83,83 @@ func TestPodRisks(t *testing.T) {
 		t.Error("CronJob templates must be checked")
 	}
 }
+
+// The whole matrix: every role against every kind of change. "ok" is
+// allowed as is, "confirm:CODE" allowed after a confirmation, otherwise the
+// denial code.
+func TestPolicyMatrix(t *testing.T) {
+	now := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	objects := map[string]string{
+		"deploy-dev":   `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"w","namespace":"dev"},"spec":{"template":{"spec":{"containers":[{"name":"w","image":"nginx"}]}}}}`,
+		"deploy-prod":  `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"w","namespace":"prod"},"spec":{"template":{"spec":{"containers":[{"name":"w","image":"nginx"}]}}}}`,
+		"secret-dev":   `{"apiVersion":"v1","kind":"Secret","metadata":{"name":"s","namespace":"dev"}}`,
+		"binding-dev":  `{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding","metadata":{"name":"b","namespace":"dev"}}`,
+		"clusterrole":  `{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"ClusterRole","metadata":{"name":"r"}}`,
+		"namespace":    `{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"n"}}`,
+		"kube-system":  `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"c","namespace":"kube-system"}}`,
+		"panel-system": `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"c","namespace":"server-panel-system"}}`,
+		"privileged":   `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"p","namespace":"dev"},"spec":{"containers":[{"name":"c","securityContext":{"privileged":true}}]}}`,
+		"helm-managed": `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"h","namespace":"dev","labels":{"app.kubernetes.io/managed-by":"Helm"}}}`,
+		"unknown-kind": `{"apiVersion":"example.com/v1","kind":"Widget","metadata":{"name":"x","namespace":"dev"}}`,
+	}
+	admin := PolicyContext{Role: RoleAdmin, Now: now}
+	member := PolicyContext{Role: RoleMember, Projects: []string{"dev"}, Now: now}
+	reader := PolicyContext{Role: RoleReadOnly, Now: now}
+	expect := map[string][3]string{ // admin, member, read-only
+		"deploy-dev":   {"ok", "ok", "READ_ONLY"},
+		"deploy-prod":  {"ok", "PROJECT_DENIED", "READ_ONLY"},
+		"secret-dev":   {"ok", "ok", "READ_ONLY"},
+		"binding-dev":  {"ok", "KIND_DENIED", "READ_ONLY"},
+		"clusterrole":  {"confirm:CLUSTER_SCOPED", "KIND_DENIED", "READ_ONLY"},
+		"namespace":    {"confirm:CLUSTER_SCOPED", "KIND_DENIED", "READ_ONLY"},
+		"kube-system":  {"SYSTEM_NAMESPACE", "PROJECT_DENIED", "READ_ONLY"},
+		"panel-system": {"SYSTEM_NAMESPACE", "PROJECT_DENIED", "READ_ONLY"},
+		"privileged":   {"confirm:PRIVILEGED", "PRIVILEGED", "READ_ONLY"},
+		"helm-managed": {"MANAGED", "MANAGED", "READ_ONLY"},
+		"unknown-kind": {"confirm:UNKNOWN_KIND", "KIND_DENIED", "READ_ONLY"},
+	}
+	outcome := func(decision Decision) string {
+		switch {
+		case len(decision.Denials) > 0:
+			return decision.Denials[0].Code
+		case len(decision.Confirmations) > 0:
+			return "confirm:" + decision.Confirmations[0].Code
+		case decision.Allowed:
+			return "ok"
+		}
+		return "?"
+	}
+	for name, text := range objects {
+		for i, ctx := range []PolicyContext{admin, member, reader} {
+			got := outcome(Evaluate(ctx, []map[string]any{object(t, text)}))
+			if want := expect[name][i]; got != want {
+				t.Errorf("%s as %s: got %s, want %s", name, ctx.Role, got, want)
+			}
+		}
+	}
+	// Exceptions that widen the policy only for what they name.
+	panelBuilt := admin
+	panelBuilt.PanelSystem = true
+	if got := outcome(Evaluate(panelBuilt, []map[string]any{object(t, objects["panel-system"])})); got != "ok" {
+		t.Errorf("panel-built change in its namespace: %s", got)
+	}
+	if got := outcome(Evaluate(panelBuilt, []map[string]any{object(t, objects["kube-system"])})); got != "SYSTEM_NAMESPACE" {
+		t.Errorf("the panel exception does not open kube-system: %s", got)
+	}
+	unlocked := member
+	unlocked.Unlocked = map[string]time.Time{"kube-system": now.Add(time.Hour)}
+	unlocked.Projects = []string{"kube-system"}
+	if got := outcome(Evaluate(unlocked, []map[string]any{object(t, objects["kube-system"])})); got != "SYSTEM_NAMESPACE" {
+		t.Errorf("an unlock is for administrators only: %s", got)
+	}
+	release := admin
+	release.HelmRelease = "dev/h"
+	helm := object(t, `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"h","namespace":"dev","labels":{"app.kubernetes.io/managed-by":"Helm"},"annotations":{"meta.helm.sh/release-name":"h","meta.helm.sh/release-namespace":"dev"}}}`)
+	if got := outcome(Evaluate(release, []map[string]any{helm})); got != "ok" {
+		t.Errorf("the Helm module writes its own release: %s", got)
+	}
+	release.HelmRelease = "dev/other"
+	if got := outcome(Evaluate(release, []map[string]any{helm})); got != "MANAGED" {
+		t.Errorf("but not another release: %s", got)
+	}
+}

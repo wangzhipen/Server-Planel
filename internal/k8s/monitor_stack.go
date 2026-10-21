@@ -75,6 +75,7 @@ func customTier(id string) (Tier, bool) {
 var imageMirrors = map[string][]string{
 	"quay.io":         {"quay.m.daocloud.io", "quay.nju.edu.cn", "quay.io"},
 	"registry.k8s.io": {"k8s.m.daocloud.io", "registry.k8s.io"},
+	"docker.io":       {"docker.m.daocloud.io", "docker.io"},
 }
 
 type monitorImage struct{ registry, path string }

@@ -1440,8 +1440,14 @@ func v8RoutePermission(path, method string) (string, bool) {
 			switch {
 			case len(parts) == 1 && (method == http.MethodPatch || method == http.MethodDelete):
 				return "admin", true
-			case len(parts) == 2 && (parts[1] == "reconnect" || parts[1] == "unlock") && method == http.MethodPost:
+			case len(parts) == 2 && (parts[1] == "reconnect" || parts[1] == "unlock" || parts[1] == "renew-certificates") && method == http.MethodPost:
 				return "admin", true
+			case len(parts) == 3 && parts[1] == "migrate" && parts[2] == "check" && method == http.MethodPost:
+				return "authenticated", true
+			case len(parts) == 2 && parts[1] == "mirrors" && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "images" && (parts[2] == "search" || parts[2] == "tags") && method == http.MethodGet:
+				return "authenticated", true
 			// Writes are open to every signed-in user here: the K8s policy
 			// layer and then the cluster's RBAC decide per object.
 			case len(parts) == 2 && (parts[1] == "plan" || parts[1] == "apply" || parts[1] == "action" || parts[1] == "delete" || parts[1] == "expand" || parts[1] == "migrate") && method == http.MethodPost:
@@ -1451,7 +1457,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 4 && parts[1] == "tasks" && parts[2] != "" && parts[3] != "" && method == http.MethodPost:
 				return "authenticated", true
 			case len(parts) == 2 && parts[1] == "secret-value" && method == http.MethodPost:
-				return "admin", true
+				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "config" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
 				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "projects" && (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "delete") && method == http.MethodPost:

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 )
 
 func TestK8sPodProblem(t *testing.T) {
@@ -57,5 +58,23 @@ func TestK8sToolsScope(t *testing.T) {
 	_, _, err := d.k8sPlan(ctx, ai.LocalCall{Arguments: map[string]any{"clusterId": "c1", "yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n  namespace: other\n"}})
 	if !errors.Is(err, ai.ErrClusterNotAllowed) {
 		t.Fatalf("out-of-project YAML: %v", err)
+	}
+}
+
+// Container logs given to the model hide the usual secret shapes.
+func TestK8sLogRedaction(t *testing.T) {
+	log := strings.Join([]string{
+		"connecting to postgres://app:hunter2hunter2@db:5432/app",
+		"DB_PASSWORD=hunter2hunter2 starting",
+		"Authorization: Bearer hunter2hunter2token",
+		"-----BEGIN RSA PRIVATE KEY-----\nMIIhunter2\n-----END RSA PRIVATE KEY-----",
+		"listening on :8080",
+	}, "\n")
+	redacted := audit.Redact(log)
+	if strings.Contains(redacted, "hunter2") {
+		t.Fatalf("leaked: %s", redacted)
+	}
+	if !strings.Contains(redacted, "listening on :8080") {
+		t.Fatalf("ordinary lines stay: %s", redacted)
 	}
 }

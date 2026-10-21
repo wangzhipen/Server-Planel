@@ -571,6 +571,7 @@ schema:
       namespace: string
       target: string?
       quiesce: boolean?
+      snapshot: boolean?
   V8K8sBackupStarted:
     fields:
       success: boolean
@@ -594,6 +595,7 @@ schema:
       at: string?
       keep: integer
       quiesce: boolean?
+      snapshot: boolean?
       enabled: boolean?
   V8K8sScheduleResult:
     fields:

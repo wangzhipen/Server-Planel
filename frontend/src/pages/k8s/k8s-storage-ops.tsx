@@ -11,6 +11,7 @@ import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
+import { useSession } from "./k8s-data";
 import { age, meta, type K8sCluster, type K8sObject } from "./k8s-format";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
@@ -89,6 +90,24 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cluster.id, checkKey]);
   const minutes = check ? Math.max(1, Math.round(check.downtimeSeconds / 60)) : 0;
+  // Databases: offer an application-level export before moving the files.
+  const session = useSession();
+  const admin = session.data?.user?.role === "admin";
+  const database = (workload.spec?.template?.spec?.containers || []).some((container: K8sObject) => /mysql|mariadb|postgres|mongo|redis/i.test(String(container.image || "")));
+  const [exported, setExported] = useState("");
+  const exportFirst = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await v8Api.startK8sBackup(cluster.id, { namespace: meta(workload).namespace || "", target: "local", quiesce: false });
+      if (!response.success) throw new Error(response.message || "failed");
+      setExported(localize("备份已开始（数据库按导出方式备份）。备份完成后才能开始迁移，可以在“备份”页查看进度。", "The backup started (databases are exported). The migration can start once it finishes; see the Backups tab."));
+    } catch (reason) {
+      setError(errorMessage(reason, t));
+    } finally {
+      setBusy(false);
+    }
+  };
   const start = async () => {
     setBusy(true);
     setError("");
@@ -144,8 +163,13 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
                   <p key={index} className={finding.code.startsWith("BLOCK_") ? "text-destructive" : "text-amber-700 dark:text-amber-400"}>{localize(finding.zh, finding.en)}</p>
                 ))}
                 {statefulSet ? localize(" 每个副本单独复制；旧的有状态负载会以保留 Pod 的方式删除，再用新存储模板重建。", " Each replica is copied; the StatefulSet is recreated with the new claim template.") : ""}
-                {localize(" 数据库建议先在应用里导出一份备份。", " For databases, take an application-level export first.")}
               </div>
+              {database && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed px-3 py-2 text-xs">
+                  <span className="min-w-0 flex-1">{exported || localize("这是数据库，迁移前建议先备份整个项目（数据库会用自带工具导出，恢复更可靠）。", "This is a database: back up the project first (databases are exported with their own tools, which restores more reliably).")}</span>
+                  {admin && !exported && <Button size="sm" variant="outline" disabled={busy} onClick={exportFirst}>{localize("先备份项目", "Back up first")}</Button>}
+                </div>
+              )}
               {error && <p className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
             </>
           )}

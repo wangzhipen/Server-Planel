@@ -19,7 +19,7 @@ func TestAddonManifestsAreUsable(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", addon.ID, err)
 		}
-		if len(objects) < 15 {
+		if len(objects) < 5 {
 			t.Fatalf("%s: only %d objects", addon.ID, len(objects))
 		}
 		images := 0

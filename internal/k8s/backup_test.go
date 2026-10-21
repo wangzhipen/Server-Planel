@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -176,7 +177,8 @@ func TestBackupObjectsCleaned(t *testing.T) {
 	if service["status"] != nil || dig(service, "metadata", "uid") != nil || dig(service, "spec", "clusterIP") != nil {
 		t.Fatalf("cleaned=%v", service)
 	}
-	if databaseMethod("docker.m.daocloud.io/library/mysql:8.4", "/var/lib/mysql") != "mysql" || databaseMethod("postgres:16", "/var/lib/postgresql/data") != "postgres" || databaseMethod("nginx", "/data") != "" {
+	if databaseMethod("docker.m.daocloud.io/library/mysql:8.4", "/var/lib/mysql") != "mysql" || databaseMethod("postgres:16", "/var/lib/postgresql/data") != "postgres" || databaseMethod("nginx", "/data") != "" ||
+		databaseMethod("mongo:7", "/data/db") != "mongodb" || databaseMethod("bitnami/redis:7.2", "/bitnami/redis/data") != "redis" || databaseMethod("oliver006/redis_exporter", "/data") != "" {
 		t.Fatal("database detection")
 	}
 }
@@ -334,6 +336,21 @@ func TestBackupAndRestoreVolumes(t *testing.T) {
 	for path := range api.memory.objects {
 		if strings.Contains(path, "/pods/sp-volume-") {
 			t.Fatalf("helper pod %s was left behind", path)
+		}
+	}
+}
+
+// The export and import scripts parse as POSIX sh (when sh is around).
+func TestDatabaseScriptsParse(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	for _, method := range []string{"tar", "mysql", "postgres", "mongodb", "redis"} {
+		for _, command := range [][]string{exportCommand(method, "/data"), importCommand(method, 10)} {
+			if output, err := exec.Command(sh, "-n", "-c", command[2]).CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v %s\n%s", method, err, output, command[2])
+			}
 		}
 	}
 }
