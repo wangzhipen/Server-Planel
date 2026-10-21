@@ -11,6 +11,9 @@ func loginHead(title string) string {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="same-origin">
+  <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191816" media="(prefers-color-scheme: dark)">
+  <meta name="format-detection" content="telephone=no">
   <title>` + title + `</title>
   <script>(()=>{let mode='system';try{const stored=localStorage.getItem('server-panel-theme');if(['light','dark','system'].includes(stored))mode=stored}catch{};const apply=()=>document.documentElement.classList.toggle('dark',mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);window.__spTheme=(next)=>{mode=next;try{localStorage.setItem('server-panel-theme',next)}catch{};apply()};window.__spThemeMode=()=>mode;
     // The accent colour chosen under Settings → Appearance.
@@ -57,6 +60,33 @@ func loginHead(title string) string {
     .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     [hidden]{display:none!important}
     @media(max-width:880px){.layout{grid-template-columns:1fr}.intro{border-right:0;border-bottom:1px solid var(--line);padding:24px 22px;gap:16px}.features{display:none}.intro h1{font-size:19px}.login-column{padding:24px 22px 20px}.shell{justify-content:flex-start;padding-top:60px}}
+    .mobile-facts{display:none}
+    /* Phones: the form comes first and fills the screen; 16px text keeps iOS
+       from zooming into the fields; QR sign-in (meant for computers) hides. */
+    @media(max-width:600px){
+      body{-webkit-tap-highlight-color:transparent}
+      button,a,label,input{touch-action:manipulation}
+      .topbar{position:absolute;top:calc(env(safe-area-inset-top) + 12px);right:14px}
+      .shell{padding:0;gap:0;justify-content:flex-start;min-height:100dvh}
+      .layout{display:flex;flex-direction:column;border:0;border-radius:0;box-shadow:none;min-height:calc(100dvh - 46px);background:var(--surface)}
+      .intro{padding:calc(env(safe-area-inset-top) + 16px) 18px 6px;gap:0;background:var(--surface);border-bottom:0}
+      .intro > div:not(.brand),.intro .features,.intro .facts{display:none}
+      .login-column{flex:1;padding:14px 18px 18px}
+      .tabs,#qr-pane{display:none!important}
+      #password-pane{display:block!important}
+      .login-heading{font-size:24px}.login-subtitle{margin-bottom:12px}
+      .field{margin:12px 0}.field input{height:50px;font-size:16px;border-radius:14px}
+      .password-toggle{padding:10px 12px;font-size:13px}
+      .row{margin:8px 0 4px;font-size:14px}.row input{width:18px;height:18px}.link{font-size:14px;padding:6px 0}
+      .submit-button{height:52px;font-size:16px;border-radius:14px}
+      .notice{font-size:13.5px}
+      .card-footer{flex-direction:column;gap:4px}
+      .mobile-facts{display:flex;flex-wrap:wrap;gap:4px 10px}
+      .page-footer{padding:12px 16px calc(env(safe-area-inset-bottom) + 12px);background:var(--surface);width:100%}
+      .single{border:0;border-radius:0;box-shadow:none;min-height:100dvh;padding:calc(env(safe-area-inset-top) + 24px) 18px calc(env(safe-area-inset-bottom) + 24px)}
+      .choices span{width:84px;height:62px;font-size:24px}
+      .actions .submit-button{height:52px}
+    }
     @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
   </style>
 </head>`
@@ -106,7 +136,7 @@ const v8LoginBody = `
           <input type="hidden" name="username" value="{{.Username}}">
           <input type="hidden" name="remember" value="{{if .Remember}}1{{end}}">
           <input type="hidden" name="fp" value="">
-          <div class="field"><label for="mfa-code" data-t="code">验证码</label><input id="mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code" placeholder="123456"></div>
+          <div class="field"><label for="mfa-code" data-t="code">验证码</label><input id="mfa-code" name="code" type="text" inputmode="numeric" enterkeyhint="go" pattern="[0-9 ]{6,7}" maxlength="7" required autocomplete="one-time-code" placeholder="123456"></div>
           <button class="submit-button" id="login-submit" type="submit" data-t="verify">验证并登录</button>
           <p class="field-hint"><a href="/login" data-t="back">返回重新输入账号密码</a> · <span data-t="mfaHint">验证码 5 分钟内有效，丢失验证器请联系管理员重置。</span></p>
         </form>
@@ -117,8 +147,8 @@ const v8LoginBody = `
             <h2 class="login-heading" id="login-title" data-t="welcome">欢迎回来</h2>
             <p class="login-subtitle" data-t="welcomeLead">登录后管理你的服务器</p>
             {{if .CredentialError}}<p id="password-error" class="form-error" role="alert" aria-live="polite">{{.CredentialError}}</p>{{else}}<span id="password-error" hidden></span>{{end}}
-            <div class="field"><label for="username" data-t="user">用户名</label><input id="username" name="username" type="text" value="{{.Username}}" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名" aria-describedby="username-help"><span id="username-help" class="field-hint" data-t="userHelp">请输入已授权的面板账号</span></div>
-            <div class="field"><label for="password" data-t="pass">密码</label><div class="password-wrap"><input id="password" name="password" type="password" required autocomplete="current-password" placeholder="请输入密码" aria-describedby="password-error password-help"><button class="password-toggle" type="button" id="password-toggle" aria-label="显示密码" aria-pressed="false" data-t="show">显示</button></div><span id="password-help" class="field-hint" aria-live="polite"></span></div>
+            <div class="field"><label for="username" data-t="user">用户名</label><input id="username" name="username" type="text" value="{{.Username}}" required autocomplete="username" enterkeyhint="next" autocapitalize="none" spellcheck="false" placeholder="请输入用户名" aria-describedby="username-help"><span id="username-help" class="field-hint" data-t="userHelp">请输入已授权的面板账号</span></div>
+            <div class="field"><label for="password" data-t="pass">密码</label><div class="password-wrap"><input id="password" name="password" type="password" required autocomplete="current-password" enterkeyhint="go" placeholder="请输入密码" aria-describedby="password-error password-help"><button class="password-toggle" type="button" id="password-toggle" aria-label="显示密码" aria-pressed="false" data-t="show">显示</button></div><span id="password-help" class="field-hint" aria-live="polite"></span></div>
             <div class="row">
               <label><input type="checkbox" id="remember-user"><span data-t="rememberUser">记住用户名</span></label>
               <button class="link" type="button" id="forgot-toggle" aria-expanded="false" aria-controls="forgot-help" data-t="forgot">忘记密码？</button>
@@ -147,6 +177,7 @@ const v8LoginBody = `
         {{end}}
         {{end}}
         <div class="card-footer">
+          <span class="mobile-facts">{{if .Secure}}<span><span class="dot"></span><span data-t="secure">HTTPS 加密</span></span>{{else}}<span><span class="dot warn"></span><span data-t="insecure">HTTP 未加密</span></span>{{end}}{{if .ClientIP}}<span><span data-t="addr">你的地址</span> {{.ClientIP}}</span>{{end}}{{if .Version}}<span>{{.Version}}</span>{{end}}</span>
           <span data-t="tip">请勿在共享设备上保存密码</span>
           {{if .Contact}}<span><span data-t="contact">联系管理员</span>：{{.Contact}}</span>{{end}}
         </div>
