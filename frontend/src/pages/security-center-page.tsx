@@ -102,7 +102,7 @@ export function SecurityCenterPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const hostNames = useHostNames();
   const hostLabel = (id: string) => id === "" || id === "panel" ? tx("面板", "Panel") : hostNames.get(id) || id;
-  const overview = useV8Query((signal) => v8Api.getSecurityOverview({ signal }).then((value) => asRecord(requireOk(value).overview) as unknown as Overview), [refreshKey], { passSignal: true, dedupKey: `security-overview:${refreshKey}` });
+  const overview = useV8Query((signal) => v8Api.getSecurityOverview({ signal }).then((value) => asRecord(requireOk(value).overview) as unknown as Overview), [], { passSignal: true, refresh: refreshKey, dedupKey: `security-overview` });
   const refresh = () => setRefreshKey((value) => value + 1);
   return (
     <div className="space-y-6">
@@ -216,7 +216,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
   const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: queryString }).then((value) => {
     const record = requireOk(value);
     return { events: (Array.isArray(record.events) ? record.events : []) as SecurityEvent[], total: Number(record.total || 0) };
-  }), [queryString, refreshKey], { passSignal: true, dedupKey: `security-events:${queryString}:${refreshKey}` });
+  }), [queryString], { passSignal: true, refresh: refreshKey, dedupKey: `security-events:${queryString}` });
   const select = "h-9 rounded-lg border bg-background px-2 text-sm";
   const shown = events.data?.events || [];
   const allChecked = shown.length > 0 && shown.every((event) => checked.has(event.id));
@@ -454,7 +454,7 @@ function WhitelistPanel({ hostLabel, hostIds, refreshKey, onChanged }: { hostLab
   const [confirm, confirmDialog] = useConfirm();
   const [form, setForm] = useState({ kind: "ip", value: "", hostId: "", note: "" });
   const [saving, setSaving] = useState(false);
-  const list = useV8Query((signal) => v8Api.listSecurityWhitelist({ signal }).then((value) => (Array.isArray(requireOk(value).entries) ? requireOk(value).entries : []) as WhitelistEntry[]), [refreshKey], { passSignal: true, dedupKey: `security-whitelist:${refreshKey}` });
+  const list = useV8Query((signal) => v8Api.listSecurityWhitelist({ signal }).then((value) => (Array.isArray(requireOk(value).entries) ? requireOk(value).entries : []) as WhitelistEntry[]), [], { passSignal: true, refresh: refreshKey, dedupKey: `security-whitelist` });
   const add = async () => {
     setSaving(true);
     try {

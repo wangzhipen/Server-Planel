@@ -25,7 +25,7 @@ function record(value: unknown): JsonRecord {
 }
 
 function useReport<T>(hostId: string, tool: string, tick: number) {
-  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => { const item = record(value); return { report: item.report as T | null, createdAt: String(item.createdAt || "") }; }), [hostId, tool, tick], { passSignal: true, dedupKey: `security-${tool}:${hostId}:${tick}` });
+  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => { const item = record(value); return { report: item.report as T | null, createdAt: String(item.createdAt || "") }; }), [hostId, tool], { passSignal: true, refresh: tick, dedupKey: `security-${tool}:${hostId}` });
 }
 
 /** Checkbox list of hardening items for a policy version. */

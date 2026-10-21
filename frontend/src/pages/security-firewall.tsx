@@ -71,7 +71,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
   const { tx, language } = useI18n();
   const severityLabel = useSeverityLabel();
   const methodLabel = useMethodLabel();
-  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-firewall:${hostId}:${tick}` });
+  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "firewall", { signal }).then((value) => { const item = record(value); return { report: item.report as FirewallReport | null, createdAt: String(item.createdAt || "") }; }), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-firewall:${hostId}` });
   const data = report.data?.report;
   const exposed = [...new Set((data?.listening || []).filter((item) => item.public && item.allowed).map((item) => `${item.port}/${item.proto}`))];
   // Only ports the check flags as risky get a one-click close; web, DNS and

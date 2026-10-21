@@ -85,7 +85,7 @@ export function TaskProgress({ taskId, onFinished, onReplace }: { taskId: string
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [tick, setTick] = useState(0);
-  const task = useV8Query((signal) => v8Api.getTask(taskId, { signal }).then((value) => record(value)), [taskId, tick], { passSignal: true, dedupKey: `security-task:${taskId}:${tick}` });
+  const task = useV8Query((signal) => v8Api.getTask(taskId, { signal }).then((value) => record(value)), [taskId], { passSignal: true, refresh: tick, dedupKey: `security-task:${taskId}` });
   const item = (task.data?.task || {}) as JsonRecord;
   const stages = (task.data?.stages || []) as Array<JsonRecord>;
   const status = String(item.status || "");

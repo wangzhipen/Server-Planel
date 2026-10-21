@@ -144,7 +144,7 @@ function MCPApprovals() {
         {pending.length > 0 && <Badge variant="warning">{pending.length}</Badge>}
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => approvals.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
-      {!rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。令牌开启「修改需在面板批准」后，外部 AI 的修改会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. With \"Changes need approval\", changes from external AI wait here and expire after 30 minutes.")}</p> : (
+      {!rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。外部 AI 的高危（L3）操作，以及开启「修改需在面板批准」的令牌发起的修改，会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. L3 actions from external AI, and every change under tokens with \"Changes need approval\", wait here and expire after 30 minutes.")}</p> : (
         <div className="divide-y rounded-lg border">
           {rows.slice(0, 30).map((item) => {
             const [zh, en] = statusLabel[item.status] || [item.status, item.status];
@@ -154,6 +154,7 @@ function MCPApprovals() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={variant}>{tx(zh, en)}</Badge>
                   <code className="font-mono text-xs">{item.tool}</code>
+                  {item.risk === "L3" && <Badge variant="danger">{tx("L3 高危", "L3")}</Badge>}
                   <span className="text-xs text-muted-foreground">{tx("令牌", "Token")} {item.tokenName}{item.hostIds?.length ? ` · ${item.hostIds.join(", ")}` : ""} · {formatTimestamp(item.createdAt)}{item.decidedBy ? ` · ${tx("处理人", "by")} ${item.decidedBy}` : ""}</span>
                   {item.status === "pending" && (
                     <span className="ml-auto flex gap-1.5">
@@ -270,7 +271,7 @@ export function MCPAccessTokens() {
       {confirmDialog}
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="h-4 w-4 text-primary" />{tx("MCP 服务端：让外部 AI 使用面板", "MCP server: let external AI use the panel")}</CardTitle>
-        <CardDescription>{tx("Claude Desktop、Cursor 等 MCP 客户端可通过 Streamable HTTP 连接面板，使用工具、资源（主机、告警、报告、知识库、预案）和排障模板。令牌可以限定主机、工具、来源地址和调用频率；可操作令牌的修改可以要求先在面板批准；L3 高危操作一律拒绝；所有调用写入审计。", "MCP clients such as Claude Desktop or Cursor connect over Streamable HTTP and use the panel's tools, resources (hosts, alerts, reports, knowledge, runbooks) and troubleshooting prompts. Tokens can be limited to hosts, tools, addresses and a rate; an operate token's changes can wait for approval in the panel; L3 actions are always refused; every call is audited.")}</CardDescription>
+        <CardDescription>{tx("Claude Desktop、Cursor 等 MCP 客户端可通过 Streamable HTTP 连接面板，使用工具、资源（主机、告警、报告、知识库、预案）和排障模板。令牌可以限定主机、工具、来源地址和调用频率；可操作令牌的修改可以要求先在面板批准；L3 高危操作（删除、卸载、恢复、结束进程、改权限等）一律先进入「待批准」，管理员授权后才执行；所有调用写入审计。", "MCP clients such as Claude Desktop or Cursor connect over Streamable HTTP and use the panel's tools, resources (hosts, alerts, reports, knowledge, runbooks) and troubleshooting prompts. Tokens can be limited to hosts, tools, addresses and a rate; an operate token's changes can wait for approval in the panel; L3 (destructive) actions always wait for an administrator to approve them; every call is audited.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">

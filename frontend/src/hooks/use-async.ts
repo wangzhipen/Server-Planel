@@ -30,6 +30,12 @@ export interface UseAsyncOptions<T> {
   retry?: number;
   retryDelayMs?: number;
   isEmpty?: (data: T) => boolean;
+  /**
+   * Polling or "refresh after an action" counter: a change refetches the same
+   * query (bypassing the cache) while the current data stays on screen. Put it
+   * here, not in the dependencies or dedupKey, or every poll blanks the view.
+   */
+  refresh?: unknown;
 }
 
 type Factory<T> = (() => Promise<T>) | ((signal: AbortSignal) => Promise<T>);
@@ -250,6 +256,7 @@ export function useAsync<T>(
     setState(staleState(options) ?? { status: enabled ? "loading" : "idle", loading: enabled, refreshing: false });
   }
   const [reloadToken, setReloadToken] = useState(0);
+  const lastRefresh = useRef(options.refresh);
   const gateRef = useRef<RequestGate>();
   if (!gateRef.current) gateRef.current = createRequestGate();
 
@@ -277,7 +284,9 @@ export function useAsync<T>(
 
     const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 0);
     const dedupKey = scopedKey(options.dedupKey);
-    if (dedupKey && cacheTtlMs > 0 && reloadToken === 0) {
+    const refreshed = !Object.is(lastRefresh.current, options.refresh);
+    lastRefresh.current = options.refresh;
+    if (dedupKey && cacheTtlMs > 0 && reloadToken === 0 && !refreshed) {
       const cached = responseCache.get(dedupKey);
       if (cached && Date.now() - cached.cachedAt <= cacheTtlMs) {
         const empty = options.isEmpty?.(cached.data as T) === true;
@@ -386,6 +395,7 @@ export function useAsync<T>(
   }, [
     ...dependencies,
     reloadToken,
+    options.refresh,
     enabled,
     options.passSignal,
     options.dedupKey,

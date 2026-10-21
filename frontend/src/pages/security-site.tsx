@@ -142,7 +142,7 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tick, setTick] = useState(0);
-  const status = useV8Query((signal) => open ? v8Api.listSecurityTamper(hostId, { signal }).then((value) => record(value)) : Promise.resolve(null), [hostId, open, tick], { passSignal: true, dedupKey: `tamper:${hostId}:${open}:${tick}` });
+  const status = useV8Query((signal) => open ? v8Api.listSecurityTamper(hostId, { signal }).then((value) => record(value)) : Promise.resolve(null), [hostId, open], { passSignal: true, refresh: tick, dedupKey: `tamper:${hostId}:${open}` });
   const slug = site.domain.toLowerCase().replace(/\./g, "-");
   const current = ((status.data?.sites || []) as TamperSite[]).find((item) => item.slug === slug);
   const defaults = (status.data?.defaults || []) as string[];
@@ -206,7 +206,7 @@ export function SiteTamperDialog({ hostId, site, open, onOpenChange }: { hostId:
 /** Protected sites of a host, for the Security Center host view. */
 export function TamperOverviewCard({ hostId, tick }: { hostId: string; tick: number }) {
   const { tx } = useI18n();
-  const status = useV8Query((signal) => v8Api.listSecurityTamper(hostId, { signal }).then((value) => record(value)), [hostId, tick], { passSignal: true, dedupKey: `tamper-overview:${hostId}:${tick}` });
+  const status = useV8Query((signal) => v8Api.listSecurityTamper(hostId, { signal }).then((value) => record(value)), [hostId], { passSignal: true, refresh: tick, dedupKey: `tamper-overview:${hostId}` });
   const sites = (status.data?.sites || []) as TamperSite[];
   const modeLabel = (mode: string) => ({ watch: tx("监测", "Watch"), restore: tx("自动还原", "Auto-restore"), lock: tx("锁定", "Lock") } as Record<string, string>)[mode] || mode;
   return (

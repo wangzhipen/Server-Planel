@@ -36,7 +36,7 @@ export function GuardCard({ hostId, tick, onChanged }: { hostId: string; tick: n
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [local, setLocal] = useState(0);
-  const status = useV8Query((signal) => v8Api.call<JsonRecord>("GET", `/api/v8/security/hosts/${encodeURIComponent(hostId)}/guard`, undefined, { signal }).then((value) => record(value).guard as GuardStatus), [hostId, tick, local], { passSignal: true, dedupKey: `security-guard:${hostId}:${tick}:${local}` });
+  const status = useV8Query((signal) => v8Api.call<JsonRecord>("GET", `/api/v8/security/hosts/${encodeURIComponent(hostId)}/guard`, undefined, { signal }).then((value) => record(value).guard as GuardStatus), [hostId, local], { passSignal: true, refresh: tick, dedupKey: `security-guard:${hostId}:${local}` });
   const [busy, setBusy] = useState("");
   const [ip, setIp] = useState("");
   const [ports, setPorts] = useState("all");
@@ -158,7 +158,7 @@ interface RkReport { warnings: Array<{ text: string; severity: string }>; ignore
 interface ContainerReport { docker: boolean; trivy: boolean; containers: Array<{ name: string; image: string; problems: string[] }>; images: Array<{ image: string; critical: number; high: number; fixable: number }>; findings: unknown[] }
 
 function useReport<T>(hostId: string, tool: string, tick: number) {
-  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => ({ report: (record(value).report || null) as T | null, at: String(record(value).createdAt || "") })), [hostId, tool, tick], { passSignal: true, dedupKey: `security-report:${hostId}:${tool}:${tick}` });
+  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => ({ report: (record(value).report || null) as T | null, at: String(record(value).createdAt || "") })), [hostId, tool], { passSignal: true, refresh: tick, dedupKey: `security-report:${hostId}:${tool}` });
 }
 
 const severityVariant = (severity: string) => (severity === "critical" || severity === "high" ? "danger" : severity === "medium" ? "warning" : "outline");

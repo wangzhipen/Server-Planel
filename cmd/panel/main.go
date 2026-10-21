@@ -601,6 +601,7 @@ func main() {
 		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
 		fmt.Fprintf(&b, "panel database (the panel's own storage, not this host): healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
+		b.WriteString("Tool choice: prefer the dedicated tool over host_exec - file_browse/file_manage for files and folders, config_read/config_edit for file contents, host_query/host_change for websites, cron, firewall ports, processes, ports and network checks, host_service_action for services, market_* for software; panel_api_catalog then panel_api_read/panel_api_call for everything else in the panel (databases, Docker, backups, certificates, deployments, users, host groups, settings, VMs, remote desktop).\n")
 		b.WriteString("The assistant may use only the tools the server offers. L1 tools and read-only commands run directly; every L2 change and every non-read-only host_exec command stops at a confirmation card the user must approve; L3 destructive actions additionally need the user's second confirmation. Never expose credentials, and never claim a change succeeded without the returned task and verification result.")
 		return b.String(), nil
 	}})

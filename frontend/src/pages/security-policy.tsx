@@ -48,7 +48,7 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const [tick, setTick] = useState(0);
-  const data = useV8Query((signal) => v8Api.listSecurityPolicies(kind, { signal }).then((value) => record(value)), [tick], { passSignal: true, dedupKey: `security-policies:${kind}:${tick}` });
+  const data = useV8Query((signal) => v8Api.listSecurityPolicies(kind, { signal }).then((value) => record(value)), [], { passSignal: true, refresh: tick, dedupKey: `security-policies:${kind}` });
   const versions = (data.data?.versions || []) as PolicyVersion[];
   const states = (data.data?.hosts || []) as PolicyHost[];
   const [form, setForm] = useState<PolicyContent | null>(null);
@@ -188,7 +188,7 @@ interface SSHReport { settings: Record<string, string>; keys: Record<string, num
 /** SSH and login security for one host. */
 export function SSHCard({ hostId, tick, onCheck, running }: { hostId: string; tick: number; onCheck: () => void; running: boolean }) {
   const { tx } = useI18n();
-  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "ssh", { signal }).then((value) => { const item = record(value); return { report: item.report as SSHReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-ssh:${hostId}:${tick}` });
+  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "ssh", { signal }).then((value) => { const item = record(value); return { report: item.report as SSHReport | null, createdAt: String(item.createdAt || "") }; }), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-ssh:${hostId}` });
   const data = report.data?.report;
   const failures = data?.failures.reduce((sum, item) => sum + item.count, 0) || 0;
   return (

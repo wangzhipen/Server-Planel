@@ -31,7 +31,7 @@ export function IntegrityCard({ hostId, tick, onCheck, onAccept }: { hostId: str
   const { tx } = useI18n();
   const methodLabel = useMethodLabel();
   const severityLabel = useSeverityLabel();
-  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "integrity", { signal }).then((value) => { const item = record(value); return { report: item.report as IntegrityReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-integrity:${hostId}:${tick}` });
+  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "integrity", { signal }).then((value) => { const item = record(value); return { report: item.report as IntegrityReport | null, createdAt: String(item.createdAt || "") }; }), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-integrity:${hostId}` });
   const data = report.data?.report;
   const changeLabel = (change: string) => ({ added: tx("新增", "Added"), removed: tx("移除", "Removed"), changed: tx("变化", "Changed") } as Record<string, string>)[change] || change;
   const kindLabel = (kind: string) => ({ file: tx("文件", "File"), service: tx("自启服务", "Service"), cron: tx("定时任务", "Cron"), rc: "rc.local" } as Record<string, string>)[kind] || kind;

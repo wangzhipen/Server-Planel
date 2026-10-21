@@ -18,7 +18,9 @@ import (
 var (
 	ErrToolNotExposed = errors.New("tool is not available to this token")
 	ErrToolNeedsScope = errors.New("this call changes the host; it needs a token with the operate scope")
-	ErrToolTooRisky   = errors.New("L3 destructive actions are never run through MCP; use the panel and confirm them there")
+	// ErrToolTooRisky is kept for callers that still name it; L3 calls are
+	// now held for an administrator's approval instead of refused.
+	ErrToolTooRisky   = errors.New("L3 destructive actions need an administrator's approval in the panel")
 	ErrHostNotAllowed = errors.New("this token is not allowed to use that host")
 )
 
@@ -69,9 +71,9 @@ func (s *Service) CallServerTool(ctx context.Context, userID, role, name string,
 }
 
 // CallServerToolFor runs a panel tool for an external MCP client. The panel
-// refuses changes without the operate scope or outside the token's hosts,
-// never runs an L3 action this way, and with an approval policy holds a
-// change for an administrator instead of running it.
+// refuses changes without the operate scope or outside the token's hosts.
+// An L3 (destructive) action always waits for an administrator's approval
+// in the panel, and with an approval policy every change does.
 func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, username, role, name string, arguments map[string]any) (any, error) {
 	if s == nil || s.local == nil {
 		return nil, ErrUnavailable
@@ -113,10 +115,7 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if tool.RiskFor != nil {
 			risk = tool.RiskFor(arguments)
 		}
-		if risk == "L3" {
-			return nil, ErrToolTooRisky
-		}
-		if !token.Approval {
+		if risk != "L3" && !token.Approval {
 			return tool.Run(ctx, call)
 		}
 		summary := ""
@@ -134,7 +133,11 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"status": "pending_approval", "approvalId": approval.ID, "expiresAt": approval.CreatedAt.Add(mcpApprovalTTL), "message": "这个修改已提交到面板，等管理员在「MCP 访问 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"}, nil
+		message := "这个修改已提交到面板，等管理员在「MCP 访问 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"
+		if risk == "L3" {
+			message = "这是高危（L3）操作，已提交到面板等待管理员授权（「MCP 访问 → 待批准」），批准后才会执行。用 mcp_approval_status 查询结果。"
+		}
+		return map[string]any{"status": "pending_approval", "risk": risk, "approvalId": approval.ID, "expiresAt": approval.CreatedAt.Add(mcpApprovalTTL), "message": message}, nil
 	}
 	return nil, ErrToolNotExposed
 }
@@ -292,10 +295,6 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		}
 		if err := s.CheckHostAccess(ctx, approval.HostIDs, true); err != nil {
 			finish(nil, err)
-			return
-		}
-		if tool.RiskFor != nil && tool.RiskFor(approval.Arguments) == "L3" {
-			finish(nil, ErrToolTooRisky)
 			return
 		}
 		if approval.K8sScope != nil {

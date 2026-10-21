@@ -49,7 +49,7 @@ export function VulnCard({ hostId, tick, onCheck, onPatch }: { hostId: string; t
   const { tx } = useI18n();
   const methodLabel = useMethodLabel();
   const severityLabel = useSeverityLabel();
-  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "vuln", { signal }).then((value) => { const item = record(value); return { report: item.report as VulnReport | null, createdAt: String(item.createdAt || "") }; }), [hostId, tick], { passSignal: true, dedupKey: `security-vuln:${hostId}:${tick}` });
+  const report = useV8Query((signal) => v8Api.getSecurityReport(hostId, "vuln", { signal }).then((value) => { const item = record(value); return { report: item.report as VulnReport | null, createdAt: String(item.createdAt || "") }; }), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-vuln:${hostId}` });
   const data = report.data?.report;
   const advisories = new Map<string, { severity: string; packages: string[] }>();
   for (const item of data?.advisories || []) {

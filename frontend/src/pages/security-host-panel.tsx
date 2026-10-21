@@ -94,8 +94,8 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [tick, setTick] = useState(0);
-  const tools = useV8Query((signal) => v8Api.getSecurityTools(hostId, { signal, query: tick ? "?fresh=1" : "" }).then((value) => record(value).tools as Tools), [hostId, tick], { passSignal: true, dedupKey: `security-tools:${hostId}:${tick}` });
-  const jobs = useV8Query((signal) => v8Api.listSecurityJobs({ signal, query: `?hostId=${encodeURIComponent(hostId)}&limit=10` }).then((value) => (record(value).jobs || []) as Job[]), [hostId, tick], { passSignal: true, dedupKey: `security-jobs:${hostId}:${tick}` });
+  const tools = useV8Query((signal) => v8Api.getSecurityTools(hostId, { signal, query: tick ? "?fresh=1" : "" }).then((value) => record(value).tools as Tools), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-tools:${hostId}` });
+  const jobs = useV8Query((signal) => v8Api.listSecurityJobs({ signal, query: `?hostId=${encodeURIComponent(hostId)}&limit=10` }).then((value) => (record(value).jobs || []) as Job[]), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-jobs:${hostId}` });
   const running = (jobs.data || []).filter((job) => job.status === "running");
   // While a scan runs, refresh every 15 seconds; the panel collects results every 30.
   useEffect(() => {
@@ -228,7 +228,7 @@ function ToolHeader({ title, description, installed, version, onInstall, install
 }
 
 function useReport<T>(hostId: string, tool: string, tick: number) {
-  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => { const item = record(value); return { report: item.report as T | null, createdAt: String(item.createdAt || "") }; }), [hostId, tool, tick], { passSignal: true, dedupKey: `security-report:${hostId}:${tool}:${tick}` });
+  return useV8Query((signal) => v8Api.getSecurityReport(hostId, tool, { signal }).then((value) => { const item = record(value); return { report: item.report as T | null, createdAt: String(item.createdAt || "") }; }), [hostId, tool], { passSignal: true, refresh: tick, dedupKey: `security-report:${hostId}:${tool}` });
 }
 
 function LynisCard({ hostId, tick, installed, version, running, onScan, onInstall, installing }: { hostId: string; tick: number; installed?: boolean; version?: string; running: boolean; onScan: () => void; onInstall: () => void; installing: boolean }) {
@@ -262,7 +262,7 @@ function ClamCard({ hostId, tick, installed, version, running, onScan, onInstall
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const report = useReport<ClamReport>(hostId, "clamav", tick);
-  const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: `?hostId=${encodeURIComponent(hostId)}&category=malware&limit=50` }).then((value) => (record(value).events || []) as Array<{ id: string; status: string; evidence?: Record<string, string> }>), [hostId, tick], { passSignal: true, dedupKey: `security-malware:${hostId}:${tick}` });
+  const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: `?hostId=${encodeURIComponent(hostId)}&category=malware&limit=50` }).then((value) => (record(value).events || []) as Array<{ id: string; status: string; evidence?: Record<string, string> }>), [hostId], { passSignal: true, refresh: tick, dedupKey: `security-malware:${hostId}` });
   const data = report.data?.report;
   const act = async (eventId: string, action: string) => {
     const messages: Record<string, string> = {

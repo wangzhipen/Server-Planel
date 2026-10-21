@@ -318,8 +318,8 @@ export function ProbePage() {
   const [nodesTick, setNodesTick] = useState(0);
   const nodes = useV8Query((signal) => v8Api.getProbeNodes({ signal }).then((response) => (response.nodes || []) as ProbeNode[]), [nodesTick], { passSignal: true, dedupKey: `probe-nodes-${nodesTick}` });
   const [tick, setTick] = useState(0);
-  const checks = useV8Query((signal) => v8Api.listProbeChecks({ signal }).then((response) => { if (!response.success) throw responseError(response, t); return response; }), [tick], { passSignal: true, dedupKey: `probe-checks-${tick}` });
-  const alerts = useV8Query((signal) => (view === "alerts" ? v8Api.listProbeAlerts({ query: "?limit=100", signal }).then((response) => (response.alerts || []) as AlertRecord[]) : Promise.resolve([] as AlertRecord[])), [view, tick], { passSignal: true, dedupKey: `probe-alerts-${view}-${tick}` });
+  const checks = useV8Query((signal) => v8Api.listProbeChecks({ signal }).then((response) => { if (!response.success) throw responseError(response, t); return response; }), [], { passSignal: true, refresh: tick, dedupKey: `probe-checks` });
+  const alerts = useV8Query((signal) => (view === "alerts" ? v8Api.listProbeAlerts({ query: "?limit=100", signal }).then((response) => (response.alerts || []) as AlertRecord[]) : Promise.resolve([] as AlertRecord[])), [view], { passSignal: true, refresh: tick, dedupKey: `probe-alerts-${view}` });
   const [draft, setDraft] = useState<Draft | null>(null);
   const [detailId, setDetailId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);

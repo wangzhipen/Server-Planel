@@ -186,7 +186,8 @@ type caller struct {
 }
 
 const instructions = `Tools of a self-hosted server management panel: fleet overview, host metrics and diagnostics, logs, services, Docker, alerts, security center, synthetic monitoring, backups and the operations knowledge base.
-- Read-only tools run directly. Tools that change a host need a token with the operate scope; destructive (L3) actions are refused and must be done in the panel.
+- Read-only tools run directly. Tools that change anything need a token with the operate scope. Destructive (L3) actions always wait for an administrator's approval in the panel; tokens with an approval policy hold every change.
+- The panel is fully reachable: dedicated tools cover hosts, files, websites, cron, firewall, processes, services, Docker, databases, backups, security, monitoring, apps and Kubernetes; panel_api_catalog / panel_api_read / panel_api_call reach every other page (users, host groups, settings, certificates, deployments, workflows, remote desktop, VMs).
 - Results are JSON {ok, summary, data}; read summary first.
 - Any tool takes "async": true to run in the background; then poll mcp_task_status with the returned taskId (mcp_task_cancel stops it). Use it for long commands.
 - Under a token that needs approval, a change returns status pending_approval and an approvalId; an administrator approves it in the panel, then mcp_approval_status returns the result.
@@ -204,6 +205,7 @@ var helperTools = []map[string]any{
 func toolGroup(name string) string {
 	for _, rule := range [][2]string{
 		{"host_job", "主机 · 后台作业"}, {"host_service", "主机 · 服务"}, {"host_docker", "主机 · Docker"}, {"host_metrics", "主机 · 监控"},
+		{"host_query", "主机 · 网站/计划任务/防火墙/进程"}, {"host_change", "主机 · 网站/计划任务/防火墙/进程"}, {"file_", "主机 · 文件"}, {"k8s_", "Kubernetes"},
 		{"host_", "主机"}, {"config_", "主机 · 配置文件"}, {"security", "安全中心"}, {"probe", "拨测"}, {"backup", "备份"},
 		{"market", "应用市场"}, {"port_mapping", "端口映射"}, {"knowledge", "知识库"}, {"runbook", "预案"}, {"panel_api", "面板接口"},
 		{"alert", "告警"}, {"list_alerts", "告警"}, {"agent_", "Agent"}, {"schedule", "定时任务"}, {"list_", "面板"}, {"panel_", "面板"},

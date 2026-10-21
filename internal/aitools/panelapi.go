@@ -55,7 +55,7 @@ var excludedModules = map[string]bool{"account": true, "session": true, "credent
 
 // Routes that move binary payloads, stream, mint tokens, set passwords or
 // manage panel users.
-var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/password|enrollment-token|/tokens|/settings/export|^/api/v8/users|/auth/)`)
+var excludedPath = regexp.MustCompile(`(?i)(/download|/upload|/stream|^/ws/|/password|/mfa|enrollment-token|/tokens|/settings/export|/settings/import|/settings/ai|/auth/|/desktop/accounts/(create|password|test)|/site-ssl/upload|/https/certificate)`)
 
 // Routes that reveal or take credentials: Secret values, kubeconfigs,
 // registry passwords and S3 keys. The watch stream is excluded too; the K8s
@@ -94,7 +94,7 @@ func panelCatalog() apiCatalog {
 		}
 		for _, item := range parsed {
 			module := strings.TrimSpace(item.Name)
-			if module == "" || excludedModules[module] {
+			if module == "" {
 				continue
 			}
 			for _, route := range item.Routes {
@@ -102,6 +102,13 @@ func panelCatalog() apiCatalog {
 				if route.Name == "" || route.Path == "" || excludedPath.MatchString(route.Path) || excludedRoutes[route.Name] {
 					continue
 				}
+				// Users, host groups and the security policy live in
+				// modules (account, workflows) or under paths that are
+				// otherwise closed; reopen them by name.
+				if excludedModules[module] && !allowedRoute(route.Name) || strings.HasPrefix(route.Path, "/api/v8/users") && !allowedRoute(route.Name) {
+					continue
+				}
+				module := routeModule(route.Name, module)
 				switch method {
 				case "GET", "POST", "PUT", "PATCH", "DELETE":
 				default:
@@ -135,6 +142,10 @@ func operationRisk(operation apiOperation, body map[string]any) string {
 		return "L3"
 	}
 	if action, _ := body["action"].(string); destructiveOperation.MatchString(action) {
+		return "L3"
+	}
+	// A role change or the panel login policy can lock people out.
+	if operation.Name == "users.update" || operation.Name == "settings.security.update" {
 		return "L3"
 	}
 	return "L2"

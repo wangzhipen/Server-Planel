@@ -92,9 +92,10 @@ func TestServerScopesAndClientRoundTrip(t *testing.T) {
 	if ran["result"].(map[string]any)["isError"] != false {
 		t.Fatalf("operate token runs L2: %v", ran)
 	}
-	refused := rpcCall(t, server.URL, operateToken, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"host_exec","arguments":{"command":"rm -rf /srv"}}}`)
-	if refused["result"].(map[string]any)["isError"] != true {
-		t.Fatalf("L3 is never run over MCP: %v", refused)
+	// L3 never runs straight away: it waits for an administrator.
+	held3 := rpcCall(t, server.URL, operateToken, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"host_exec","arguments":{"command":"rm -rf /srv"}}}`)
+	if data := held3["result"].(map[string]any)["structuredContent"].(map[string]any)["data"].(map[string]any); data["status"] != "pending_approval" || data["risk"] != "L3" {
+		t.Fatalf("L3 must wait for approval: %v", held3)
 	}
 
 	// The panel's client talks to the panel's server like any MCP server.
