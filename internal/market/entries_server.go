@@ -20,7 +20,7 @@ var serverEntries = []Entry{
 		Lines:    []Line{{ID: "1.31", Fallback: []string{"1.31.6"}}},
 		discover: discovery{URL: "https://nginx.org/download/", Pattern: `nginx-(\d+\.\d+\.\d+)\.tar\.gz"`, Keep: 2, AutoLine: 2, MaxLines: 2},
 		recipe: recipe{
-			Select: `FILE=nginx-$V.tar.gz; URLS="https://nginx.org/download/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=nginx-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/nginx/$FILE https://nginx.org/download/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": nginxBuildDeps, "debian": nginxBuildDepsDeb},
 			Build: `quiet ./configure --prefix="$PREFIX" --with-threads --with-http_ssl_module --with-http_v2_module --with-http_realip_module --with-http_stub_status_module --with-http_gzip_static_module --with-stream --with-stream_ssl_module
 quiet make -j"$NPROC"
@@ -39,7 +39,7 @@ quiet make install`,
 		Lines:    []Line{{ID: "1.27", Fallback: []string{"1.27.1.2"}}, {ID: "1.29", Fallback: []string{"1.29.2.5"}}},
 		discover: discovery{URL: "https://openresty.org/en/download.html", Pattern: `openresty-(\d+\.\d+\.\d+\.\d+)\.tar\.gz`, Keep: 1, AutoLine: 2, MaxLines: 2},
 		recipe: recipe{
-			Select: `FILE=openresty-$V.tar.gz; URLS="https://openresty.org/download/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=openresty-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/openresty/v$V/$FILE https://openresty.org/download/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": nginxBuildDeps + " perl", "debian": nginxBuildDepsDeb + " perl"},
 			Build: `quiet ./configure --prefix="$PREFIX" -j"$NPROC" --with-http_v2_module --with-http_stub_status_module --with-stream
 quiet make -j"$NPROC"
@@ -81,7 +81,7 @@ quiet make install`,
 		},
 		discover: discovery{URL: "https://www.haproxy.org/download/$LINE/src/", PerLine: true, Pattern: `haproxy-(\d+\.\d+\.\d+)\.tar\.gz"`, Keep: 2},
 		recipe: recipe{
-			Select: `FILE=haproxy-$V.tar.gz; URLS="https://www.haproxy.org/download/$LINE/src/$FILE"; SUMS="$URLS.sha256"; SUMKIND=file; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=haproxy-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/haproxy/$LINE/src/$FILE https://www.haproxy.org/download/$LINE/src/$FILE"; SUMS="https://mirrors.huaweicloud.com/haproxy/$LINE/src/$FILE.sha256 https://www.haproxy.org/download/$LINE/src/$FILE.sha256"; SUMKIND=file; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "gcc make pcre-devel openssl-devel zlib-devel", "debian": "build-essential libpcre2-dev libssl-dev zlib1g-dev"},
 			Build: `PCRE=USE_PCRE=1; [ "$FAMILY" = debian ] && PCRE=USE_PCRE2=1
 quiet make -j"$NPROC" TARGET=linux-glibc USE_OPENSSL=1 USE_ZLIB=1 $PCRE
@@ -155,7 +155,7 @@ chown -R tomcat "$PREFIX/logs" "$PREFIX/temp" "$PREFIX/work" "$PREFIX/webapps" "
 			{ID: "9.4", Fallback: []string{"9.4.0"}},
 		},
 		recipe: recipe{
-			Select: `FILE=mysql-$V-linux-glibc2.17-$M.tar.xz; URLS="https://dev.mysql.com/get/Downloads/MySQL-$LINE/$FILE https://cdn.mysql.com/archives/mysql-$LINE/$FILE"; SUMKIND=none; FORMAT=txz; STRIP=1`,
+			Select: `FILE=mysql-$V-linux-glibc2.17-$M.tar.xz; URLS="https://dev.mysql.com/get/Downloads/MySQL-$LINE/$FILE https://cdn.mysql.com/archives/mysql-$LINE/$FILE https://mirrors.huaweicloud.com/mysql/Downloads/MySQL-$LINE/$FILE"; SUMKIND=none; FORMAT=txz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "libaio numactl-libs", "debian": "libnuma1"},
 			Post: `[ "$FAMILY" = rhel ] && [ "${ELV:-7}" -ge 8 ] && pkg_try ncurses-compat-libs
 [ "$FAMILY" = debian ] && { pkg_try libaio1 || pkg_try libaio1t64; }
@@ -293,7 +293,7 @@ SPEOF`,
 		},
 		discover: discovery{URL: "https://download.redis.io/releases/", Pattern: `redis-(\d+\.\d+\.\d+)\.tar\.gz"`, Keep: 1, AutoLine: 2, MaxLines: 1, MinLine: "7.2"},
 		recipe: recipe{
-			Select: `FILE=redis-$V.tar.gz; URLS="https://download.redis.io/releases/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=redis-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/redis/$FILE https://download.redis.io/releases/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "gcc make", "debian": "build-essential pkg-config"},
 			Build: `quiet make -j"$NPROC"
 quiet make PREFIX="$PREFIX" install
@@ -324,7 +324,7 @@ umask 077; printf '%s\n' "$PW" > "$PREFIX/.password"; umask 022`,
 		Lines:    []Line{{ID: "1.6", Fallback: []string{"1.6.45"}}},
 		discover: discovery{URL: "https://memcached.org/", Pattern: `memcached-(\d+\.\d+\.\d+)\.tar\.gz`, Keep: 2, AutoLine: 2, MaxLines: 1},
 		recipe: recipe{
-			Select: `FILE=memcached-$V.tar.gz; URLS="https://memcached.org/files/$FILE"; SUMS="$URLS.sha1"; SUMKIND=file; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=memcached-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/memcached/$FILE https://memcached.org/files/$FILE"; SUMS="https://memcached.org/files/$FILE.sha1"; SUMKIND=file; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "gcc make libevent-devel", "debian": "build-essential libevent-dev"},
 			Build: `quiet ./configure --prefix="$PREFIX"
 quiet make -j"$NPROC"
@@ -545,7 +545,7 @@ GEXEC="$PREFIX/bin/grafana server"; [ -x "$PREFIX/bin/grafana" ] || GEXEC="$PREF
 		Lines:    []Line{{ID: "1.27", Fallback: []string{"1.27.3"}}},
 		discover: discovery{URL: "https://dl.gitea.com/gitea/", Pattern: `(\d+\.\d+\.\d+)/"`, Keep: 1, AutoLine: 2, MaxLines: 2},
 		recipe: recipe{
-			Select: `B=https://dl.gitea.com/gitea/$V; FILE=gitea-$V-linux-$A.xz; URLS="$B/$FILE"; SUMS="$B/$FILE.sha256"; SUMKIND=file; FORMAT=xz; RAWNAME=gitea`,
+			Select: `B=https://dl.gitea.com/gitea/$V; H=https://mirrors.huaweicloud.com/gitea/$V; FILE=gitea-$V-linux-$A.xz; URLS="$H/$FILE $B/$FILE"; SUMS="$B/$FILE.sha256 $H/$FILE.sha256"; SUMKIND=file; FORMAT=xz; RAWNAME=gitea`,
 			Deps:   map[string]string{"rhel": "git", "debian": "git"},
 			Post: `id git >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /bin/bash git
 PORT=$(free_port 3000); mkdir -p "$DATA/custom/conf" "$DATA/data"
@@ -572,7 +572,7 @@ chown -R git "$DATA"`,
 		Lines:    []Line{{ID: "2.0", Fallback: []string{"2.0.4"}}},
 		discover: discovery{URL: "https://releases.hashicorp.com/consul/", Pattern: `consul_(\d+\.\d+\.\d+)<`, Keep: 1, AutoLine: 2, MaxLines: 3},
 		recipe: recipe{
-			Select:  `B=https://releases.hashicorp.com/consul/$V; FILE=consul_${V}_linux_$A.zip; URLS="$B/$FILE"; SUMS="$B/consul_${V}_SHA256SUMS"; SUMKIND=sums; FORMAT=zip; STRIP=0`,
+			Select:  `B=https://releases.hashicorp.com/consul/$V; H=https://mirrors.huaweicloud.com/hashicorp/consul/$V; FILE=consul_${V}_linux_$A.zip; URLS="$H/$FILE $B/$FILE"; SUMS="$B/consul_${V}_SHA256SUMS $H/consul_${V}_SHA256SUMS"; SUMKIND=sums; FORMAT=zip; STRIP=0`,
 			Post:    `mkdir -p "$PREFIX/bin"; mv "$PREFIX/consul" "$PREFIX/bin/consul"; ensure_user consul; PORT=$(free_port 8500); mkdir -p "$DATA"; chown consul "$DATA"`,
 			Units:   []Unit{{Exec: `$PREFIX/bin/consul agent -server -bootstrap-expect=1 -ui -data-dir=$DATA -bind=127.0.0.1 -client=127.0.0.1 -http-port=$PORT -dns-port=-1`, User: "consul", Extra: []string{"KillSignal=SIGINT"}}},
 			Bins:    []string{"bin/consul"},

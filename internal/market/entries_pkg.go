@@ -148,7 +148,19 @@ func packageEntries() []Entry {
     tr -d ' \n\t' < /etc/docker/daemon.json 2>/dev/null | grep -qx '{}' && rm -f /etc/docker/daemon.json
   fi
   fetch /etc/yum.repos.d/docker-ce.repo https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo || fail "无法下载 docker-ce.repo / cannot download docker-ce.repo"
-  sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo ;;
+  sed -i 's+download.docker.com+mirrors.aliyun.com/docker-ce+' /etc/yum.repos.d/docker-ce.repo
+  # Docker publishes CentOS 7/8/9 builds only: other RHEL-family systems
+  # (Alibaba Cloud Linux, Anolis, openEuler, Kylin, TencentOS…) use the
+  # matching CentOS release instead of their own version number.
+  case "$OSID" in
+  centos|rhel|rocky|almalinux|ol|fedora) DREL=$ELV ;;
+  alinux) if [ "$ELV" = 2 ]; then DREL=7; else DREL=8; fi ;;
+  anolis|opencloudos|tencentos) if [ "$ELV" -ge 23 ] 2>/dev/null; then DREL=9; else DREL=$ELV; fi ;;
+  *) DREL=8 ;;
+  esac
+  case "$DREL" in 7|8|9) ;; *) DREL=8 ;; esac
+  [ "$OSID" = fedora ] || sed -i "s/\\\$releasever/$DREL/g" /etc/yum.repos.d/docker-ce.repo
+  info "Docker CE repository: CentOS $DREL builds" ;;
 debian)
   if dpkg -l docker.io 2>/dev/null | grep -q '^ii'; then
     [ "$LINE" = replace ] || fail "已安装发行版 docker.io，请选择「替换旧版 Docker」 / docker.io is installed: use the replace option"
@@ -158,9 +170,16 @@ debian)
   fi
   pkg_install ca-certificates curl gnupg
   install -m 0755 -d /etc/apt/keyrings
-  fetch /etc/apt/keyrings/docker.asc "https://mirrors.aliyun.com/docker-ce/linux/$OSID/gpg" || fail "无法下载 Docker 仓库密钥 / cannot download the Docker repository key"
+  # Derivatives (UOS, Deepin, Kali, Mint…) use the Debian or Ubuntu builds
+  # of the release they are based on.
+  DOS=$OSID; DCODE=${VERSION_CODENAME:-}
+  case "$OSID" in debian|ubuntu|raspbian) ;; *) case " ${ID_LIKE:-} " in *" ubuntu "*) DOS=ubuntu; DCODE=${UBUNTU_CODENAME:-$DCODE};; *) DOS=debian;; esac;; esac
+  DB="https://mirrors.aliyun.com/docker-ce/linux/$DOS"
+  if [ -z "$DCODE" ] || ! curl -fsS -o /dev/null -m 20 "$DB/dists/$DCODE/Release" 2>/dev/null; then
+    case $DOS in ubuntu) DCODE=jammy;; *) DCODE=bookworm;; esac; info "using the $DOS $DCODE build of Docker CE"; fi
+  fetch /etc/apt/keyrings/docker.asc "$DB/gpg" || fail "无法下载 Docker 仓库密钥 / cannot download the Docker repository key"
   chmod a+r /etc/apt/keyrings/docker.asc
-  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://mirrors.aliyun.com/docker-ce/linux/$OSID ${VERSION_CODENAME:-stable} stable" > /etc/apt/sources.list.d/docker.list
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] $DB $DCODE stable" > /etc/apt/sources.list.d/docker.list
   APT_UPDATED=0 ;;
 esac`
 			// The "replace" line swaps out a distribution Docker that is too

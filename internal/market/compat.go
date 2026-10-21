@@ -368,16 +368,24 @@ func evaluateLine(e Entry, line Line, f Facts, mode string) LineCheck {
 	if e.ID == "wireguard" && compareVersion(kernelBase(f.Kernel), "5.6") < 0 {
 		add("warn", "WG_KMOD", "内核 < 5.6 不含 WireGuard 模块，只安装用户态工具，需另装 kmod", "Kernels before 5.6 lack the WireGuard module; only the tools are installed")
 	}
-	if e.Kind != KindPackage && len(e.Sources) > 0 && len(f.Network) > 0 {
+	if hosts := e.DownloadHosts(); e.Kind != KindPackage && len(hosts) > 0 && len(f.Network) > 0 {
+		// Any one of the official site and its mirrors is enough.
 		reachable := false
-		for _, s := range e.Sources {
+		for _, s := range hosts {
 			if ok, probed := f.Network[s]; ok || !probed {
 				reachable = true
 			}
 		}
-		if !reachable {
-			add("block", "NETWORK", "主机无法访问下载源 "+strings.Join(e.Sources, "、"), "The host cannot reach "+strings.Join(e.Sources, ", "))
+		switch {
+		case reachable:
+		case e.Relayable():
+			add("warn", "RELAY", "主机无法直接访问下载源（"+strings.Join(hosts, "、")+"），将由面板下载后传给主机", "The host cannot reach "+strings.Join(hosts, ", ")+"; the panel downloads it and sends it to the host")
+		default:
+			add("block", "NETWORK", "主机无法访问下载源 "+strings.Join(hosts, "、")+"（安装程序需要主机自己联网下载）", "The host cannot reach "+strings.Join(hosts, ", ")+" (the installer downloads by itself)")
 		}
+	}
+	if f.Family == "rhel" && f.OSID == "centos" && (f.EL == 7 || f.EL == 8) && (len(e.recipe.Deps) > 0 || e.Kind == KindPackage || e.Kind == KindSource) {
+		add("info", "REPO_VAULT", "CentOS "+itoa(f.EL)+" 已停止维护：系统软件源不可用时会自动改用阿里云归档源（原配置先备份）", "CentOS "+itoa(f.EL)+" is end-of-life: if its repositories fail, the Aliyun vault mirror is used (the old files are backed up)")
 	}
 	for _, p := range e.Ports {
 		if containsInt(f.Ports, p) {

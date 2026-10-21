@@ -394,23 +394,6 @@ func ValidJob(job string) bool { return jobRE.MatchString(job) }
 // Effective returns the merged requirement of an entry and line.
 func (e Entry) Effective(line Line) Req { return e.Req.merge(line.Req) }
 
-// AllSources is every download host the catalog uses, for the probe's
-// reachability check.
-func AllSources() []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, e := range catalog {
-		for _, s := range e.Sources {
-			if !seen[s] {
-				seen[s] = true
-				out = append(out, s)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
 func sortVersionsDesc(values []string) {
 	sort.SliceStable(values, func(i, j int) bool { return compareVersion(values[i], values[j]) > 0 })
 }

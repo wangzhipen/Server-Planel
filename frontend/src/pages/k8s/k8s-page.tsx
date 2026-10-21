@@ -5,7 +5,6 @@ import { v8Api } from "@/api/v8";
 import { appRelativePath } from "@/app/routes";
 import { useConfirm } from "@/components/confirm-dialog";
 import { ErrorNotice } from "@/components/error-notice";
-import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -60,14 +59,11 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
   }, [importing, list.length]);
   return (
     <main className="space-y-5">
-      <PageHeader
-        title="Kubernetes"
-        description={localize("管理已接入的集群：负载、存储、网络与监控。面板以专用账号访问集群，每个操作都按你在集群里的权限执行。", "Clusters the panel manages. The panel uses its own account in each cluster and acts with your permissions there.")}
-        actions={<>
-          {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("接入集群", "Add cluster")}</Button>}
-          <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
-        </>}
-      />
+      {/* The workbench header already shows the page title and description. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("接入集群", "Add cluster")}</Button>}
+        <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
+      </div>
       {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{localize("选择要把 {app} 部署到的集群。", "Choose the cluster to deploy {app} to.", { app: importing })}</p>}
       {clusters.error && <ErrorNotice error={clusters.error} onRetry={refresh} />}
       {!clusters.loading && !clusters.error && list.length === 0 && (

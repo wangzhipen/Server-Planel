@@ -164,25 +164,28 @@ B=https://registry.npmmirror.com/-/binary/bun/bun-v$V; FILE=bun-linux-$BX.zip; U
 	{
 		ID: "rust", Name: "Rust", Category: "language", Kind: KindInstaller, Website: "https://www.rust-lang.org/",
 		Summary: "rustup 安装的 Rust 稳定版工具链，使用 rsproxy.cn 镜像（含 crates.io 稀疏索引）。", SummaryEn: "Stable Rust via rustup using the rsproxy.cn mirror, including the sparse crates.io index.",
-		Sources: []string{"rsproxy.cn"}, Verified: "none", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinKernel: "3.2", MinDiskMB: 1200},
+		Sources: []string{"rsproxy.cn", "mirrors.ustc.edu.cn"}, Verified: "none", Req: Req{Arch: amdArm, MinGlibc: "2.17", MinKernel: "3.2", MinDiskMB: 1200},
 		Lines: []Line{{ID: "stable", Fallback: []string{"stable"}}},
 		recipe: recipe{
 			Deps: map[string]string{"rhel": "gcc", "debian": "gcc libc6-dev"},
 			Install: `stage downloading
-fetch "$WORK/rustup-init.sh" https://rsproxy.cn/rustup-init.sh || fail "下载 rustup 失败 / failed to download rustup"
+# rsproxy.cn first, the USTC mirror when it cannot be reached.
+if fetch "$WORK/rustup-init.sh" https://rsproxy.cn/rustup-init.sh; then RS=https://rsproxy.cn; RU=https://rsproxy.cn/rustup; IDX=sparse+https://rsproxy.cn/index/
+elif fetch "$WORK/rustup-init.sh" https://mirrors.ustc.edu.cn/rust-static/rustup/rustup-init.sh; then RS=https://mirrors.ustc.edu.cn/rust-static; RU=https://mirrors.ustc.edu.cn/rust-static/rustup; IDX=sparse+https://mirrors.ustc.edu.cn/crates.io-index/
+else fail "下载 rustup 失败 / failed to download rustup"; fi
 stage installing
-export RUSTUP_DIST_SERVER=https://rsproxy.cn RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup CARGO_HOME="$PREFIX/cargo" RUSTUP_HOME="$PREFIX/rustup"
+export RUSTUP_DIST_SERVER=$RS RUSTUP_UPDATE_ROOT=$RU CARGO_HOME="$PREFIX/cargo" RUSTUP_HOME="$PREFIX/rustup"
 quiet sh "$WORK/rustup-init.sh" -y --no-modify-path --profile minimal --default-toolchain stable`,
-			Post: `cat > "$PREFIX/cargo/config.toml" <<'SPEOF'
+			Post: `cat > "$PREFIX/cargo/config.toml" <<SPEOF
 [source.crates-io]
-replace-with = 'rsproxy-sparse'
-[source.rsproxy-sparse]
-registry = "sparse+https://rsproxy.cn/index/"
+replace-with = 'mirror-sparse'
+[source.mirror-sparse]
+registry = "$IDX"
 [net]
 git-fetch-with-cli = true
 SPEOF
 for b in cargo rustc rustup rustfmt; do [ -x "$PREFIX/cargo/bin/$b" ] || continue
-printf '#!/bin/sh\nexport RUSTUP_HOME="%s/rustup" CARGO_HOME="%s/cargo" RUSTUP_DIST_SERVER=https://rsproxy.cn RUSTUP_UPDATE_ROOT=https://rsproxy.cn/rustup\nexec "%s/cargo/bin/%s" "$@"\n' "$PREFIX" "$PREFIX" "$PREFIX" "$b" > "/usr/local/bin/$b"; chmod 755 "/usr/local/bin/$b"; done`,
+printf '#!/bin/sh\nexport RUSTUP_HOME="%s/rustup" CARGO_HOME="%s/cargo" RUSTUP_DIST_SERVER=%s RUSTUP_UPDATE_ROOT=%s\nexec "%s/cargo/bin/%s" "$@"\n' "$PREFIX" "$PREFIX" "$RS" "$RU" "$PREFIX" "$b" > "/usr/local/bin/$b"; chmod 755 "/usr/local/bin/$b"; done`,
 			Version: `/usr/local/bin/rustc -V`,
 			Results: []string{`result config "$PREFIX/cargo/config.toml"`, `result bin "/usr/local/bin/cargo"`},
 		},
@@ -253,7 +256,7 @@ else PHPBIN=/usr/bin/php$LINE; PHPCONF=/etc/php/$LINE; fi`,
 		},
 		discover: discovery{URL: "https://cache.ruby-lang.org/pub/ruby/$LINE/", PerLine: true, Pattern: `ruby-(\d+\.\d+\.\d+)\.tar\.gz"`, Keep: 2},
 		recipe: recipe{
-			Select: `FILE=ruby-$V.tar.gz; URLS="https://cache.ruby-lang.org/pub/ruby/$LINE/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
+			Select: `FILE=ruby-$V.tar.gz; URLS="https://mirrors.huaweicloud.com/ruby/ruby/$LINE/$FILE https://cache.ruby-lang.org/pub/ruby/$LINE/$FILE"; SUMKIND=none; FORMAT=tgz; STRIP=1`,
 			Deps:   map[string]string{"rhel": "gcc make openssl-devel libyaml-devel readline-devel zlib-devel libffi-devel", "debian": "build-essential libssl-dev libyaml-dev libreadline-dev zlib1g-dev libffi-dev"},
 			Build: `quiet ./configure --prefix="$PREFIX" --disable-install-doc
 quiet make -j"$NPROC"

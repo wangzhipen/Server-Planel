@@ -174,7 +174,7 @@ func TestCentOS7Compatibility(t *testing.T) {
 		{"mongodb", "7.0", "ok", ""},
 		{"php", "8.4", "blocked", "EL_VERSION"},
 		{"docker-ce", "repo", "blocked", "DOCKER_DISTRO"},
-		{"caddy", "latest", "blocked", "NETWORK"},
+		{"caddy", "latest", "warn", "RELAY"},
 		{"grafana", "12", "ok", "PORT_BUSY"},
 		{"dotnet", "8.0", "blocked", "GLIBC"},
 	}
@@ -238,4 +238,49 @@ func extractFunc(name string) string {
 	start := strings.Index(prelude, name+"(){")
 	end := strings.Index(prelude[start:], "\ndigest(){")
 	return prelude[start : start+end]
+}
+
+// Mirrors count: an app is reachable through any of its download hosts,
+// unreachable archives are relayed by the panel, and installers that
+// download by themselves still need the host online.
+func TestDownloadHostsAndRelay(t *testing.T) {
+	nginx, _ := Get("nginx")
+	hosts := strings.Join(nginx.DownloadHosts(), " ")
+	if !strings.Contains(hosts, "mirrors.huaweicloud.com") || !strings.Contains(hosts, "nginx.org") {
+		t.Fatalf("nginx hosts: %s", hosts)
+	}
+	if !RelayHost("mirrors.huaweicloud.com") || RelayHost("evil.example.com") {
+		t.Fatal("relays only from catalog hosts")
+	}
+	if !strings.Contains(ProbeScript(), "mirrors.huaweicloud.com") {
+		t.Fatal("the probe checks mirrors too")
+	}
+	facts := Facts{Family: "debian", OSID: "debian", Arch: "amd64", Libc: "glibc", Glibc: "2.36", Kernel: "6.1.0", CPUs: 2, MemTotalMB: 4096, DiskFreeMB: 50000, Systemd: true, Root: true, Probe: ProbeVersion,
+		Network: map[string]bool{"nginx.org": false, "mirrors.huaweicloud.com": true}}
+	line := nginx.Lines[len(nginx.Lines)-1]
+	if check := evaluateLine(nginx, line, facts, "agent"); check.Status == "blocked" {
+		t.Fatalf("a reachable mirror is enough: %+v", check.Reasons)
+	}
+	facts.Network["mirrors.huaweicloud.com"] = false
+	check := evaluateLine(nginx, line, facts, "agent")
+	if check.Status == "blocked" || !hasCode(check, "RELAY") {
+		t.Fatalf("relayed: %+v", check.Reasons)
+	}
+	k3s, _ := Get("k3s")
+	facts.Network = map[string]bool{}
+	for _, host := range k3s.DownloadHosts() {
+		facts.Network[host] = false
+	}
+	if check := evaluateLine(k3s, k3s.Lines[0], facts, "agent"); !hasCode(check, "NETWORK") {
+		t.Fatalf("installers need the host online: %+v", check.Reasons)
+	}
+}
+
+func hasCode(check LineCheck, code string) bool {
+	for _, reason := range check.Reasons {
+		if reason.Code == code {
+			return true
+		}
+	}
+	return false
 }

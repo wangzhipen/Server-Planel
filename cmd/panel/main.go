@@ -258,7 +258,9 @@ func main() {
 	// Market installs compile from source or download large archives; allow
 	// them more time than the 30-minute default.
 	softwareService.Timeout = 90 * time.Minute
-	softwareService.Market = &marketrun.Runner{Ops: operationService}
+	// Downloads a host cannot reach are fetched by the panel and sent over.
+	marketRelay := &software.MarketRelay{Agent: agentArtifactFiles, Direct: &software.DirectExecutor{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback}}
+	softwareService.Market = &marketrun.Runner{Ops: operationService, Relay: marketRelay}
 	marketService := &marketrun.Service{Ops: operationService, Hosts: hostResolver, Software: softwareService, Catalog: market.NewDiscoverer()}
 	marketService.Catalog.Catalog(false)
 	notificationService := notification.NewService(notification.NewPostgresStore(database))

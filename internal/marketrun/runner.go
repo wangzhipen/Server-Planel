@@ -36,6 +36,8 @@ type Runner struct {
 	Ops         Operations
 	Poll        time.Duration
 	MaxDuration time.Duration
+	// Relay sends downloads the host could not make itself (see relay.go).
+	Relay Relay
 }
 
 func (r *Runner) ExecuteMarket(ctx context.Context, user hosts.User, host hosts.Host, task software.Task, log func(stream, message string) error, stage func(stage string) error) (string, error) {
@@ -84,6 +86,9 @@ func (r *Runner) follow(ctx context.Context, user hosts.User, host hosts.Host, t
 		order    []string
 		lastErr  string
 		failures int
+		// pending is a relay request read while replaying the log after a
+		// restart: it is still open when nothing follows it.
+		pending string
 	)
 	// output writes one line of host output unless it is being replayed.
 	output := func(stream, message string) {
@@ -95,6 +100,21 @@ func (r *Runner) follow(ctx context.Context, user hosts.User, host hosts.Host, t
 	}
 	handle := func(line string) {
 		line = strings.TrimRight(line, "\r")
+		if strings.HasPrefix(line, "@@FETCH ") {
+			request := strings.TrimSpace(strings.TrimPrefix(line, "@@FETCH "))
+			if replay > 0 {
+				replay--
+				pending = request
+				return
+			}
+			pending = ""
+			_ = log("system", "主机请求面板代下载 / the host asked the panel to download a file")
+			r.relay(ctx, user, host, request, log)
+			return
+		}
+		if replay > 0 {
+			pending = "" // answered before the restart
+		}
 		switch {
 		case strings.HasPrefix(line, "@@STAGE "):
 			name := strings.TrimSpace(strings.TrimPrefix(line, "@@STAGE "))
@@ -165,6 +185,12 @@ func (r *Runner) follow(ctx context.Context, user hosts.User, host hosts.Host, t
 		partial = lines[len(lines)-1]
 		for _, line := range lines[:len(lines)-1] {
 			handle(line)
+		}
+		if pending != "" && replay == 0 {
+			request := pending
+			pending = ""
+			_ = log("system", "继续面板代下载 / resuming the panel download")
+			r.relay(ctx, user, host, request, log)
 		}
 		if exit == "" {
 			continue

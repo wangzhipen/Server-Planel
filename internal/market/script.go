@@ -14,7 +14,7 @@ umask 022
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BASE=` + AppsRoot + `; DATAROOT=` + DataRoot + `; STATE=` + StateRoot + `
 PREFIX="$BASE/$APP/$V"; DATA="$DATAROOT/$APP/$LINE"; WORK="$STATE/work/$JOB"
-CACHE="$STATE/cache"; CACHE_MB=${CACHE_MB:-1024}
+CACHE="$STATE/cache"; CACHE_MB=${CACHE_MB:-1024}; RELAY_DIR=/opt/server-panel/apps/.server-panel-software-artifacts/market-relay
 JAVA_HOME="${JAVA_HOME:-}"; PORT=""; SERVICES=""; VERIFIED=no; CHECKSUM=""; USED_URL=""
 stage(){ printf '@@STAGE %s\n' "$1"; }
 step(){ printf '\n==> %s\n' "$*"; }
@@ -33,15 +33,65 @@ case " $OSID ${ID_LIKE:-} " in *" rhel "*|*" centos "*|*" fedora "*|*" rocky "*|
 PM=none; for p in dnf yum apt-get apk; do command -v $p >/dev/null 2>&1 && { PM=$p; break; }; done
 NPROC=$(nproc 2>/dev/null || echo 2)
 HAS_SYSTEMD=0; [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && HAS_SYSTEMD=1
-APT_UPDATED=0
-pkg_install(){ [ -n "$*" ] || return 0; info "installing packages: $*"
-  case $PM in
+APT_UPDATED=0; REPO_FIXED=0
+pkg_run(){ case $PM in
   apt-get) [ $APT_UPDATED = 1 ] || { DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; APT_UPDATED=1; }; DEBIAN_FRONTEND=noninteractive apt-get install -y -q $* ;;
   dnf) dnf install -y -q $* ;;
   yum) yum install -y -q --setopt=skip_if_unavailable=true $* ;;
   apk) apk add --no-cache $* ;;
   *) fail "未找到受支持的包管理器 / no supported package manager" ;;
-  esac >>"$WORK/packages.log" 2>&1 || { tail -n 30 "$WORK/packages.log"; fail "软件包安装失败 / package installation failed: $*"; }; }
+  esac >>"$WORK/packages.log" 2>&1; }
+# A failed install is retried once after repo_fix points a system whose
+# repositories are gone (end-of-life releases) or unreachable at a mirror.
+pkg_install(){ [ -n "$*" ] || return 0; info "installing packages: $*"
+  pkg_run "$@" && return 0
+  if repo_fix; then APT_UPDATED=0; info "retrying: $*"; pkg_run "$@" && return 0; fi
+  tail -n 30 "$WORK/packages.log"; fail "软件包安装失败 / package installation failed: $*"; }
+REPO_BACKUP=/etc/server-panel-repo-backup
+repo_backup(){ d="$REPO_BACKUP/$(date +%Y%m%d%H%M%S)"; mkdir -p "$d"; cp -a "$@" "$d"/ 2>/dev/null; info "原软件源配置已备份到 $d / original repository files backed up to $d"; }
+repo_reachable(){ curl -fsS -o /dev/null --connect-timeout 8 -m 20 "$1" 2>/dev/null || wget -q -T 20 -O /dev/null "$1" 2>/dev/null; }
+repo_fix(){ [ "$REPO_FIXED" = 0 ] || return 1; REPO_FIXED=1
+  AL=https://mirrors.aliyun.com
+  case "$FAMILY:$OSID" in
+  rhel:centos)
+    case "$ELV" in
+    7) case "$A" in amd64) VB=$AL/centos-vault/7.9.2009;; *) VB=$AL/centos-vault/altarch/7.9.2009;; esac
+       repo_reachable "$VB/os/$M/repodata/repomd.xml" || return 1
+       warn "CentOS 7 已停止维护，官方软件源已下线：改用阿里云归档源 / CentOS 7 is end-of-life: switching to the vault mirror"
+       repo_backup /etc/yum.repos.d/CentOS-*.repo; rm -f /etc/yum.repos.d/CentOS-*.repo
+       { for r in os updates extras; do printf '[sp-%s]\nname=CentOS 7 %s (vault mirror)\nbaseurl=%s/%s/$basearch/\ngpgcheck=1\ngpgkey=%s/centos-vault/RPM-GPG-KEY-CentOS-7\nenabled=1\n\n' "$r" "$r" "$VB" "$r" "$AL"; done; } > /etc/yum.repos.d/sp-centos-vault.repo
+       [ -f /etc/yum.repos.d/epel.repo ] && grep -q 'mirrors.aliyun.com/epel/7' /etc/yum.repos.d/epel.repo && sed -i 's#mirrors.aliyun.com/epel/7#mirrors.aliyun.com/epel-archive/7#' /etc/yum.repos.d/epel.repo ;;
+    8) VB=$AL/centos-vault/8.5.2111
+       repo_reachable "$VB/BaseOS/$M/os/repodata/repomd.xml" || return 1
+       warn "CentOS 8 已停止维护，官方软件源已下线：改用阿里云归档源 / CentOS 8 is end-of-life: switching to the vault mirror"
+       repo_backup /etc/yum.repos.d/CentOS-*.repo; rm -f /etc/yum.repos.d/CentOS-*.repo
+       { for r in BaseOS AppStream extras PowerTools; do printf '[sp-%s]\nname=CentOS 8 %s (vault mirror)\nbaseurl=%s/%s/$basearch/os/\ngpgcheck=1\ngpgkey=%s/centos/RPM-GPG-KEY-CentOS-Official\nenabled=1\n\n' "$r" "$r" "$VB" "$r" "$AL"; done; } > /etc/yum.repos.d/sp-centos-vault.repo ;;
+    *) return 1 ;;
+    esac
+    yum clean all >/dev/null 2>&1; dnf clean all >/dev/null 2>&1; return 0 ;;
+  debian:debian)
+    CODE=${VERSION_CODENAME:-}; [ -n "$CODE" ] || return 1
+    if repo_reachable "$AL/debian/dists/$CODE/Release"; then
+      warn "官方 Debian 软件源不可用：改用阿里云镜像 / the Debian repositories failed: switching to the Aliyun mirror"
+      repo_backup /etc/apt/sources.list /etc/apt/sources.list.d
+      printf 'deb %s/debian %s main contrib non-free\ndeb %s/debian %s-updates main contrib non-free\ndeb %s/debian-security %s-security main contrib non-free\n' "$AL" "$CODE" "$AL" "$CODE" "$AL" "$CODE" > /etc/apt/sources.list
+    elif repo_reachable "$AL/debian-archive/debian/dists/$CODE/Release"; then
+      warn "Debian $CODE 已停止维护：改用归档源 / Debian $CODE is end-of-life: switching to the archive mirror"
+      repo_backup /etc/apt/sources.list /etc/apt/sources.list.d
+      printf 'deb %s/debian-archive/debian %s main contrib non-free\n' "$AL" "$CODE" > /etc/apt/sources.list
+      printf 'Acquire::Check-Valid-Until "false";\n' > /etc/apt/apt.conf.d/99sp-archive
+    else return 1; fi
+    rm -f /etc/apt/sources.list.d/debian.sources 2>/dev/null; return 0 ;;
+  debian:ubuntu)
+    CODE=${VERSION_CODENAME:-${UBUNTU_CODENAME:-}}; [ -n "$CODE" ] || return 1
+    case "$A" in amd64) U=$AL/ubuntu;; *) U=$AL/ubuntu-ports;; esac
+    repo_reachable "$U/dists/$CODE/Release" || return 1
+    warn "官方 Ubuntu 软件源不可用：改用阿里云镜像 / the Ubuntu repositories failed: switching to the Aliyun mirror"
+    repo_backup /etc/apt/sources.list /etc/apt/sources.list.d
+    printf 'deb %s %s main restricted universe multiverse\ndeb %s %s-updates main restricted universe multiverse\ndeb %s %s-security main restricted universe multiverse\n' "$U" "$CODE" "$U" "$CODE" "$U" "$CODE" > /etc/apt/sources.list
+    rm -f /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null; return 0 ;;
+  esac
+  return 1; }
 pkg_try(){ pkg_install "$@" 2>/dev/null || true; }
 pkg_remove(){ [ -n "$*" ] || return 0; info "removing packages: $*"
   case $PM in apt-get) DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $* ;; dnf) dnf remove -y -q $* ;; yum) yum remove -y -q $* ;; apk) apk del $* ;; esac >>"$WORK/packages.log" 2>&1 || { tail -n 30 "$WORK/packages.log"; fail "软件包卸载失败 / package removal failed: $*"; }; }
@@ -49,7 +99,7 @@ pkg_version(){ case $PM in yum|dnf) rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$1" 2
 need_tool(){ command -v "$1" >/dev/null 2>&1 || pkg_install "$2"; }
 enable_epel(){ [ "$FAMILY" = rhel ] || return 0; rpm -q epel-release >/dev/null 2>&1 && return 0; [ -f /etc/yum.repos.d/epel.repo ] && return 0
   info "enabling EPEL (Aliyun mirror)"
-  if [ "$ELV" = 7 ]; then EB="https://mirrors.aliyun.com/epel/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/\$releasever/Everything/\$basearch"; fi
+  if [ "$ELV" = 7 ]; then EB="https://mirrors.aliyun.com/epel-archive/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/\$releasever/Everything/\$basearch"; fi
   printf '[epel]\nname=EPEL (Aliyun mirror)\nbaseurl=%s\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-%s\nenabled=1\n' "$EB" "$ELV" > /etc/yum.repos.d/epel.repo; }
 # fetch downloads into a .part file next to the cache and resumes it after a
 # dropped connection (and across task retries); a server without range
@@ -67,7 +117,26 @@ fetch(){ out=$1; shift; mkdir -p "$CACHE"; part="$CACHE/$(basename "$out").part"
       done
     else wget -q -c -O "$part" "$u"; ok=$?; fi
     if [ $ok = 0 ] && [ -s "$part" ]; then mv -f "$part" "$out"; USED_URL=$u; info "downloaded $(du -h "$out" | cut -f1) in $(( $(date +%s) - t0 ))s"; return 0; fi
-    rm -f "$part"; warn "download failed: $u"; done; return 1; }
+    rm -f "$part"; warn "download failed: $u"; done
+  relay "$out" "$@"; }
+# relay asks the panel to download what the host cannot reach and to send it
+# over the panel's own connection to the host (RELAY_DIR, a directory
+# others cannot list). The panel writes the file, then NAME.ok holding its
+# SHA-256 (or NAME.fail with the reason); the publisher checksum is checked
+# afterwards as for any download.
+relay(){ out=$1; shift; [ -n "${SP_NO_RELAY:-}" ] && return 1
+  mkdir -p "$RELAY_DIR" && chmod 1733 "$RELAY_DIR" || return 1
+  id="$JOB-$(gen_password | cut -c1-12)-$(basename "$out")"; f="$RELAY_DIR/$id"; rm -f "$f" "$f.ok" "$f.fail"
+  info "主机无法直接下载，改由面板下载后传给主机 / the host cannot download it; the panel fetches it and sends it over"
+  printf '@@FETCH %s %s\n' "$id" "$*"
+  i=0; while [ $i -lt "${RELAY_WAIT:-3600}" ]; do
+    [ -f "$f.ok" ] && break
+    [ -f "$f.fail" ] && { warn "面板也无法下载 / the panel could not download it either: $(head -c 300 "$f.fail")"; rm -f "$f" "$f.fail"; return 1; }
+    sleep 2; i=$((i+2)); done
+  [ -f "$f.ok" ] || { warn "等待面板传输超时 / timed out waiting for the panel"; rm -f "$f"; return 1; }
+  want=$(tr -d ' \n\r' < "$f.ok"); rm -f "$f.ok"
+  [ -f "$f" ] && [ "$(sha256sum "$f" | awk '{print $1}')" = "$want" ] || { rm -f "$f"; warn "面板传来的文件校验失败 / the file from the panel failed its transfer check"; return 1; }
+  mv -f "$f" "$out" && USED_URL="panel-relay:${1:-}" && info "已通过面板取得 $(du -h "$out" | cut -f1) / received through the panel"; }
 # cache_store keeps a verified download for reinstalls, bounded to
 # CACHE_MB in total, skipped when the filesystem has under 2 GB free.
 cache_store(){ src=$1; name=$2; mkdir -p "$CACHE" || return 0
@@ -80,7 +149,9 @@ cache_prune(){ [ -d "$CACHE" ] || return 0
   while [ "$(du -sm "$CACHE" | cut -f1)" -gt "$CACHE_MB" ]; do
     oldest=$(ls -1tr "$CACHE" | grep -v '\.sha256$' | head -n1); [ -n "$oldest" ] || break
     rm -f "$CACHE/$oldest" "$CACHE/$oldest.sha256"; done; }
-fetch_text(){ if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 -m 180 "$1" 2>/dev/null; else wget -q -O - "$1" 2>/dev/null; fi; }
+fetch_text(){ if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 15 -m 180 "$1" 2>/dev/null; else wget -q -O - "$1" 2>/dev/null; fi && return 0
+  # Checksums too come through the panel when the host cannot reach them.
+  t="$WORK/text-$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; relay "$t" "$1" >&2 && cat "$t"; }
 parse_sum(){ t=$(printf '%s\n' "$1" | head -n 20); f=$(printf '%s\n' "$t" | awk 'NR==1{print tolower($1)}')
   case ${#f} in 40|64|128) case "$f" in *[!0-9a-f]*) ;; *) echo "$f"; return;; esac;; esac
   printf '%s' "$t" | sed 's/^[^:]*://' | tr -d ' \n\r\t' | tr 'A-F' 'a-f' | grep -oE '^[0-9a-f]+'; }
@@ -533,7 +604,10 @@ for e in nodejs:node:-v python:python3:-V go:go:version php:php:-v ruby:ruby:-v 
   a=${e%%:*}; r=${e#*:}; c=${r%%:*}; f=${r#*:}; P=$(command -v "$c" 2>/dev/null) || continue
   case "$P" in ` + AppsRoot + `/*) continue;; esac; v=$(sv "$P" "$f") && echo "system=$a@$v"
 done
-for h in ` + hosts + `; do ( c=$(curl -s -o /dev/null -m 6 -w '%{http_code}' "https://$h/" 2>/dev/null); echo "net.$h=${c:-000}" ) & done; wait
+# Any HTTP answer counts (a mirror's front page may be 403 or 404); only
+# no answer within 10 seconds does not. wget stands in where curl is missing.
+for h in ` + hosts + `; do ( if command -v curl >/dev/null 2>&1; then c=$(curl -s -o /dev/null --connect-timeout 8 -m 10 -w '%{http_code}' "https://$h/" 2>/dev/null)
+  else c=000; wget -q -T 10 -t 1 --spider "https://$h/" >/dev/null 2>&1; case $? in 0|8) c=200;; esac; fi; echo "net.$h=${c:-000}" ) & done; wait
 `
 }
 
