@@ -7,7 +7,8 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage, responseError } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
-import { accents, defaultPreferences, inQuietHours, usePreferences, type AccentName, type Preferences } from "@/lib/preferences";
+import { accents, defaultPreferences, inQuietHours, palettes, panelPalette, setPanelPalette, usePreferences, type AccentName, type PaletteName, type Preferences } from "@/lib/preferences";
+import { useTheme } from "@/themes/theme-provider";
 import { defaultTerminalPrefs, loadTerminalPrefs, saveTerminalPrefs, terminalFonts, terminalThemes, type TerminalPrefs } from "@/lib/terminal-prefs";
 
 const field = "h-10 w-full rounded-md border bg-background px-3 text-sm";
@@ -66,6 +67,76 @@ export function GeneralPreferences() {
   );
 }
 
+/** Settings → Appearance: the panel theme (colours, surfaces and corners). */
+export function ThemePicker({ isAdmin }: { isAdmin: boolean }) {
+  const { t, tx, language } = useI18n();
+  const { toast } = useToast();
+  const { theme } = useTheme();
+  const [prefs, update] = usePreferences();
+  const [busy, setBusy] = useState(false);
+  const [panelDefault, setPanelDefault] = useState<PaletteName>(() => panelPalette());
+  const en = language === "en-US";
+  const label = (name: PaletteName) => (en ? palettes[name].label[1] : palettes[name].label[0]);
+  const makeDefault = async (name: PaletteName) => {
+    setBusy(true);
+    try {
+      const current = await v8Api.call<{ success?: boolean; login?: Record<string, unknown> }>("GET", "/api/v8/settings/login-page");
+      if (!current.success) throw responseError(current, t);
+      const saved = await v8Api.call<{ success?: boolean }>("PUT", "/api/v8/settings/login-page", { login: { ...(current.login || {}), theme: name === "stone" ? "" : name } });
+      if (!saved.success) throw responseError(saved, t);
+      setPanelPalette(name);
+      setPanelDefault(name);
+      toast(tx("已设为面板默认主题", "Set as the panel default"), tx("没有自选主题的用户和登录页都会使用「{name}」。", "Everyone without a theme of their own, and the sign-in page, now use {name}.", { name: label(name) }));
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const active = prefs.palette || panelDefault;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Palette className="h-4 w-4" />{tx("面板主题", "Panel theme")}</CardTitle>
+        <CardDescription>{tx("整套配色、卡片与圆角风格，作用于所有页面和登录页，浅色与深色模式各有一套。", "A complete set of colours, surfaces and corners for every page and the sign-in page, in light and dark mode.")} {isAdmin ? tx("管理员可以把一套主题设为全员默认。", "Administrators can make one the default for everyone.") : ""}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div role="radiogroup" aria-label={tx("面板主题", "Panel theme")} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {(Object.keys(palettes) as PaletteName[]).map((name) => {
+            const [page, card, accent, ink] = theme === "dark" ? palettes[name].dark : palettes[name].light;
+            const selected = active === name;
+            return (
+              <div key={name} className={`overflow-hidden rounded-xl border transition-shadow ${selected ? "border-primary ring-2 ring-primary/30" : "hover:shadow-elev2"}`}>
+                <button type="button" role="radio" aria-checked={selected} onClick={() => update({ palette: name })} className="block w-full text-left">
+                  <span className="flex h-24 gap-2 p-2.5" style={{ background: page }} aria-hidden>
+                    <span className="flex w-8 flex-col items-center gap-1.5 rounded-md py-2" style={{ background: card }}>
+                      <span className="h-3 w-3 rounded" style={{ background: accent }} />
+                      <span className="h-1.5 w-4 rounded-full opacity-40" style={{ background: ink }} />
+                      <span className="h-1.5 w-4 rounded-full opacity-25" style={{ background: ink }} />
+                    </span>
+                    <span className="flex flex-1 flex-col gap-1.5 rounded-md p-2" style={{ background: card, borderRadius: name === "graphite" ? 4 : name === "sakura" ? 12 : 8 }}>
+                      <span className="h-2 w-2/3 rounded-full opacity-70" style={{ background: ink }} />
+                      <span className="h-1.5 w-full rounded-full opacity-20" style={{ background: ink }} />
+                      <span className="h-1.5 w-4/5 rounded-full opacity-20" style={{ background: ink }} />
+                      <span className="mt-auto h-4 w-12 rounded" style={{ background: accent }} />
+                    </span>
+                  </span>
+                  <span className="block border-t px-3 py-2">
+                    <span className="flex items-center gap-1.5 text-sm font-medium">{label(name)}{selected && <CheckCircle2 className="h-3.5 w-3.5 text-primary" />}{panelDefault === name && <span className="ml-auto rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">{tx("面板默认", "Panel default")}</span>}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{en ? palettes[name].description[1] : palettes[name].description[0]}</span>
+                  </span>
+                </button>
+                {isAdmin && panelDefault !== name && <div className="border-t px-3 py-1.5"><button type="button" disabled={busy} onClick={() => void makeDefault(name)} className="text-xs font-medium text-primary hover:underline disabled:opacity-50">{tx("设为面板默认", "Make panel default")}</button></div>}
+              </div>
+            );
+          })}
+        </div>
+        <Toggle checked={!prefs.palette} onChange={(value) => update({ palette: value ? "" : active })} label={tx("跟随面板默认主题", "Follow the panel default")} hint={tx("当前面板默认：{name}。关闭后这台浏览器固定使用你选的主题。", "Panel default: {name}. Off: this browser keeps the theme you picked.", { name: label(panelDefault) })} />
+      </CardContent>
+    </Card>
+  );
+}
+
 /** Settings → Appearance: accent colour, text size, density, motion. */
 export function AppearancePreferences() {
   const { tx, language } = useI18n();
@@ -75,12 +146,15 @@ export function AppearancePreferences() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Palette className="h-4 w-4" />{tx("个性化", "Personalisation")}</CardTitle>
-        <CardDescription>{tx("主题色、文字大小和界面密度。", "Accent colour, text size and density.")} {browserOnly(tx)}</CardDescription>
+        <CardDescription>{tx("强调色、文字大小和界面密度。", "Accent colour, text size and density.")} {browserOnly(tx)}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="space-y-2 text-sm">
-          <span className="text-muted-foreground">{tx("主题色", "Accent colour")}</span>
-          <div role="radiogroup" aria-label={tx("主题色", "Accent colour")} className="flex flex-wrap gap-2">
+          <span className="text-muted-foreground">{tx("强调色", "Accent colour")}</span>
+          <div role="radiogroup" aria-label={tx("强调色", "Accent colour")} className="flex flex-wrap gap-2">
+            <button type="button" role="radio" aria-checked={prefs.accent === "auto"} onClick={() => update({ accent: "auto" })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === "auto" ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
+              <span className="h-4 w-4 rounded-full bg-primary" />{tx("跟随主题", "From the theme")}
+            </button>
             {(Object.keys(accents) as AccentName[]).map((key) => (
               <button key={key} type="button" role="radio" aria-checked={prefs.accent === key} onClick={() => update({ accent: key })} className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${prefs.accent === key ? "border-primary ring-2 ring-primary/30" : "hover:bg-muted"}`}>
                 <span className="h-4 w-4 rounded-full" style={{ background: accents[key].swatch }} />{en ? accents[key].label[1] : accents[key].label[0]}

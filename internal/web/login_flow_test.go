@@ -191,7 +191,7 @@ func TestLoginPageHasAccessibleResponsiveFormWithoutCaptchaOrCredentialPersisten
 	}
 	// The page remembers preferences and, on request, the username - never
 	// a password: every storage key it names is one of these.
-	allowed := map[string]bool{"server-panel-theme": true, "server-panel-language": true, "server-panel-preferences": true, "server-panel-last-username": true, "server-panel-keep-signed-in": true}
+	allowed := map[string]bool{"server-panel-panel-palette": true, "server-panel-theme": true, "server-panel-language": true, "server-panel-preferences": true, "server-panel-last-username": true, "server-panel-keep-signed-in": true}
 	for _, key := range regexp.MustCompile(`server-panel-[a-z-]+`).FindAllString(page, -1) {
 		if !allowed[key] {
 			t.Errorf("login page stores %q", key)

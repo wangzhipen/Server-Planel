@@ -6,7 +6,10 @@ import { useEffect, useState } from "react";
  * browser only; every value takes effect at once.
  */
 export type Preferences = {
-  accent: AccentName;
+  /** "" follows the panel default chosen by an administrator. */
+  palette: PaletteName | "";
+  /** "auto" uses the theme's own accent. */
+  accent: AccentName | "auto";
   fontScale: "sm" | "md" | "lg";
   density: "comfortable" | "compact";
   reduceMotion: boolean;
@@ -23,6 +26,40 @@ export type Preferences = {
 
 export type AccentName = "sage" | "blue" | "indigo" | "teal" | "amber" | "rose" | "slate";
 
+export type PaletteName = "stone" | "ocean" | "graphite" | "sakura" | "forest";
+
+/** The panel themes (index.css :root[data-palette]); swatches are page, card, accent, text. */
+export const palettes: Record<PaletteName, { label: [string, string]; description: [string, string]; light: [string, string, string, string]; dark: [string, string, string, string] }> = {
+  stone: { label: ["暖石", "Warm stone"], description: ["米灰底色、鼠尾草绿点缀、大圆角，安静温和（默认）", "Beige-grey ground, sage accent, large corners (default)"], light: ["#f3f1ec", "#fbfaf7", "#5b7f6a", "#2b2a26"], dark: ["#191816", "#22201c", "#86ab95", "#e6e2da"] },
+  ocean: { label: ["海湾", "Ocean"], description: ["冷调蓝灰、清透湖蓝，适合长时间盯监控", "Cool blue-grey with a clear blue accent"], light: ["#eef2f6", "#f9fbfc", "#2b6fba", "#1d2530"], dark: ["#101620", "#171e29", "#5ca3eb", "#dfe6ee"] },
+  graphite: { label: ["石墨", "Graphite"], description: ["中性灰阶、青绿点缀、小圆角，干练利落", "Neutral greys, teal accent, crisp small corners"], light: ["#f1f2f3", "#fdfdfd", "#257e7a", "#1f2228"], dark: ["#131416", "#1b1c1f", "#45c1b5", "#e4e5e8"] },
+  sakura: { label: ["樱粉", "Sakura"], description: ["淡粉底色、蔷薇点缀、更圆润的卡片", "Soft rose ground, rose accent, rounder cards"], light: ["#f7f0f1", "#fdf9fa", "#bd4263", "#30262a"], dark: ["#191416", "#231c1f", "#e8889f", "#ecdfe2"] },
+  forest: { label: ["森林", "Forest"], description: ["奶油底色、常青文字、琥珀色强调", "Cream ground, evergreen text, amber accent"], light: ["#f4f4ee", "#fcfcf8", "#bf6c17", "#1b2721"], dark: ["#111814", "#18211c", "#ecaa48", "#e3e5d9"] },
+};
+
+const panelPaletteKey = "server-panel-panel-palette";
+
+/** The administrator's default theme, remembered from the sign-in page and the session. */
+export function panelPalette(): PaletteName {
+  try {
+    const value = window.localStorage.getItem(panelPaletteKey) as PaletteName | null;
+    return value && value in palettes ? value : "stone";
+  } catch {
+    return "stone";
+  }
+}
+
+export function setPanelPalette(value: string) {
+  const next = (value in palettes ? value : "stone") as PaletteName;
+  try {
+    if (window.localStorage.getItem(panelPaletteKey) === next) return;
+    window.localStorage.setItem(panelPaletteKey, next);
+  } catch {
+    return;
+  }
+  applyPreferences();
+}
+
 /** HSL triplets for --primary in light and dark mode (sage is the stylesheet default). */
 export const accents: Record<AccentName, { label: [string, string]; light: string; dark: string; swatch: string }> = {
   sage: { label: ["鼠尾草绿", "Sage"], light: "145 18% 42%", dark: "145 22% 58%", swatch: "#5b7f6a" },
@@ -35,7 +72,8 @@ export const accents: Record<AccentName, { label: [string, string]; light: strin
 };
 
 export const defaultPreferences: Preferences = {
-  accent: "sage",
+  palette: "",
+  accent: "auto",
   fontScale: "md",
   density: "comfortable",
   reduceMotion: false,
@@ -58,7 +96,10 @@ export function loadPreferences(): Preferences {
   try {
     const stored = JSON.parse(window.localStorage.getItem(storageKey) || "{}") as Partial<Preferences>;
     const merged = { ...defaultPreferences, ...stored };
-    if (!(merged.accent in accents)) merged.accent = "sage";
+    // Before themes existed "sage" meant "no accent override".
+    if (!("palette" in stored) && merged.accent === "sage") merged.accent = "auto";
+    if (merged.accent !== "auto" && !(merged.accent in accents)) merged.accent = "auto";
+    if (merged.palette && !(merged.palette in palettes)) merged.palette = "";
     if (!["sm", "md", "lg"].includes(merged.fontScale)) merged.fontScale = "md";
     if (!["comfortable", "compact"].includes(merged.density)) merged.density = "comfortable";
     merged.idleLogoutMinutes = Math.max(0, Math.min(1440, Math.round(Number(merged.idleLogoutMinutes) || 0)));
@@ -91,10 +132,14 @@ export function applyPreferences(value: Preferences = loadPreferences()) {
     style.id = "server-panel-preferences";
     document.head.appendChild(style);
   }
-  const accent = accents[value.accent] || accents.sage;
+  const palette = value.palette || panelPalette();
+  if (palette === "stone") delete root.dataset.palette;
+  else root.dataset.palette = palette;
   const rules: string[] = [];
-  if (value.accent !== "sage") {
-    rules.push(`:root{--primary:${accent.light};--ring:${accent.light}}`, `:root.dark{--primary:${accent.dark};--ring:${accent.dark}}`);
+  if (value.accent !== "auto" && accents[value.accent]) {
+    const accent = accents[value.accent];
+    // Stronger than the theme blocks (:root[data-palette]).
+    rules.push(`:root:root:root{--primary:${accent.light};--ring:${accent.light}}`, `:root.dark:root:root{--primary:${accent.dark};--ring:${accent.dark}}`);
   }
   style.textContent = rules.join("\n");
   root.style.fontSize = value.fontScale === "sm" ? "15px" : value.fontScale === "lg" ? "17.5px" : "";

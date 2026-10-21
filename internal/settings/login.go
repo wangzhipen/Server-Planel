@@ -24,7 +24,13 @@ type LoginPage struct {
 	RememberDisabled bool `json:"rememberDisabled"`
 	HideClientIP     bool `json:"hideClientIp"`
 	HideVersion      bool `json:"hideVersion"`
+	// Theme is the panel's default look for everyone who has not picked
+	// one, the sign-in page included ("" = the built-in warm stone).
+	Theme string `json:"theme"`
 }
+
+// Themes are the panel looks the interface ships (index.css data-palette).
+var Themes = map[string]bool{"": true, "stone": true, "ocean": true, "graphite": true, "sakura": true, "forest": true}
 
 // LoginPageSettings returns the sign-in page settings (zero = defaults).
 func (s *Service) LoginPageSettings(ctx context.Context) (LoginPage, error) {
@@ -61,6 +67,12 @@ func normalizeLoginPage(value LoginPage) (LoginPage, error) {
 		}
 	}
 	value.Notice = strings.ReplaceAll(value.Notice, "\r\n", "\n")
+	if !Themes[value.Theme] {
+		return LoginPage{}, fmt.Errorf("%w: unknown theme", ErrInvalid)
+	}
+	if value.Theme == "stone" {
+		value.Theme = ""
+	}
 	switch value.NoticeLevel {
 	case "", "info":
 		value.NoticeLevel = "info"

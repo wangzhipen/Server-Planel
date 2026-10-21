@@ -562,3 +562,205 @@ kbd {
   .mobile-page[data-active="true"] { animation: none; }
   .press:active { transform: none; }
 }
+/*
+ * Panel themes (Settings → Appearance → Theme). "stone" is the stylesheet
+ * default above; each theme below redefines the same tokens for light and
+ * dark mode, plus its own corner radius, so every page and component
+ * follows without per-page changes. The sign-in page mirrors these colours.
+ */
+
+/* Ocean: cool blue-grey ground, clear blue accent, slightly tighter corners. */
+:root[data-palette="ocean"] {
+  --background: 210 30% 95%;
+  --foreground: 215 25% 15%;
+  --card: 210 40% 98.5%;
+  --card-foreground: 215 25% 15%;
+  --primary: 212 62% 45%;
+  --primary-foreground: 0 0% 100%;
+  --primary-2: 196 55% 42%;
+  --muted: 212 26% 90%;
+  --muted-foreground: 214 12% 42%;
+  --accent: 210 50% 91%;
+  --accent-foreground: 212 60% 30%;
+  --border: 212 24% 87%;
+  --input: 212 20% 78%;
+  --ring: 212 62% 45%;
+  --success: 152 45% 36%;
+  --warning: 34 70% 46%;
+  --info: 200 60% 42%;
+  --rail: 211 30% 91.5%;
+  --rail-2: 211 28% 88.5%;
+  --rail-foreground: 214 14% 38%;
+  --radius: 0.75rem;
+  --shadow-color: 215 40% 20%;
+}
+:root.dark[data-palette="ocean"] {
+  --background: 217 30% 9%;
+  --foreground: 210 30% 90%;
+  --card: 217 28% 12.5%;
+  --card-foreground: 210 30% 90%;
+  --primary: 210 80% 64%;
+  --primary-foreground: 216 50% 10%;
+  --primary-2: 192 60% 58%;
+  --muted: 217 24% 17%;
+  --muted-foreground: 214 16% 64%;
+  --accent: 214 40% 20%;
+  --accent-foreground: 210 70% 82%;
+  --border: 217 22% 20%;
+  --input: 217 20% 27%;
+  --ring: 210 80% 64%;
+  --success: 152 42% 54%;
+  --warning: 36 70% 60%;
+  --info: 199 70% 62%;
+  --rail: 218 32% 7%;
+  --rail-2: 218 30% 9.5%;
+  --rail-foreground: 214 16% 62%;
+  --shadow-color: 220 50% 2%;
+}
+
+/* Graphite: neutral greys with a teal accent and crisp, small corners. */
+:root[data-palette="graphite"] {
+  --background: 220 9% 95%;
+  --foreground: 222 12% 14%;
+  --card: 0 0% 99.5%;
+  --card-foreground: 222 12% 14%;
+  --primary: 178 55% 32%;
+  --primary-foreground: 0 0% 100%;
+  --primary-2: 190 45% 36%;
+  --muted: 220 9% 90%;
+  --muted-foreground: 220 6% 40%;
+  --accent: 176 30% 90%;
+  --accent-foreground: 178 55% 22%;
+  --border: 220 9% 86%;
+  --input: 220 8% 76%;
+  --ring: 178 55% 32%;
+  --success: 150 45% 34%;
+  --warning: 35 80% 44%;
+  --info: 205 55% 42%;
+  --rail: 220 10% 91%;
+  --rail-2: 220 10% 88%;
+  --rail-foreground: 220 7% 40%;
+  --radius: 0.5rem;
+  --shadow-color: 222 20% 10%;
+}
+:root.dark[data-palette="graphite"] {
+  --background: 220 8% 8%;
+  --foreground: 220 10% 90%;
+  --card: 220 8% 11.5%;
+  --card-foreground: 220 10% 90%;
+  --primary: 174 52% 52%;
+  --primary-foreground: 178 60% 8%;
+  --primary-2: 188 50% 56%;
+  --muted: 220 7% 16%;
+  --muted-foreground: 220 7% 62%;
+  --accent: 176 30% 16%;
+  --accent-foreground: 174 50% 78%;
+  --border: 220 7% 19%;
+  --input: 220 7% 26%;
+  --ring: 174 52% 52%;
+  --success: 150 42% 52%;
+  --warning: 36 75% 58%;
+  --info: 205 60% 62%;
+  --rail: 220 9% 5.5%;
+  --rail-2: 220 8% 8.5%;
+  --rail-foreground: 220 7% 62%;
+  --shadow-color: 220 30% 2%;
+}
+
+/* Sakura: soft rose-tinted ground, rose accent, extra-round corners. */
+:root[data-palette="sakura"] {
+  --background: 350 30% 96%;
+  --foreground: 345 12% 17%;
+  --card: 350 50% 98.8%;
+  --card-foreground: 345 12% 17%;
+  --primary: 345 48% 50%;
+  --primary-foreground: 0 0% 100%;
+  --primary-2: 320 32% 52%;
+  --muted: 348 24% 91%;
+  --muted-foreground: 345 8% 44%;
+  --accent: 346 50% 93%;
+  --accent-foreground: 345 50% 34%;
+  --border: 348 24% 88%;
+  --input: 348 16% 79%;
+  --ring: 345 48% 50%;
+  --success: 152 32% 38%;
+  --warning: 30 62% 48%;
+  --info: 214 40% 50%;
+  --rail: 350 30% 92.5%;
+  --rail-2: 350 28% 89.5%;
+  --rail-foreground: 345 8% 40%;
+  --radius: 1.25rem;
+  --shadow-color: 345 30% 22%;
+}
+:root.dark[data-palette="sakura"] {
+  --background: 340 10% 9%;
+  --foreground: 345 20% 90%;
+  --card: 340 10% 12.5%;
+  --card-foreground: 345 20% 90%;
+  --primary: 346 66% 72%;
+  --primary-foreground: 345 40% 10%;
+  --primary-2: 320 40% 70%;
+  --muted: 340 9% 17%;
+  --muted-foreground: 345 9% 64%;
+  --accent: 345 26% 20%;
+  --accent-foreground: 346 60% 84%;
+  --border: 340 9% 20%;
+  --input: 340 8% 27%;
+  --ring: 346 66% 72%;
+  --success: 152 32% 56%;
+  --warning: 32 65% 62%;
+  --info: 214 50% 68%;
+  --rail: 340 11% 6.5%;
+  --rail-2: 340 10% 9%;
+  --rail-foreground: 345 9% 62%;
+  --shadow-color: 340 30% 2%;
+}
+
+/* Forest: cream ground with evergreen text and an amber accent. */
+:root[data-palette="forest"] {
+  --background: 60 20% 95%;
+  --foreground: 150 20% 13%;
+  --card: 60 33% 98.5%;
+  --card-foreground: 150 20% 13%;
+  --primary: 32 78% 42%;
+  --primary-foreground: 0 0% 100%;
+  --primary-2: 150 30% 32%;
+  --muted: 70 16% 89%;
+  --muted-foreground: 140 8% 38%;
+  --accent: 40 60% 90%;
+  --accent-foreground: 30 70% 28%;
+  --border: 70 16% 85%;
+  --input: 70 12% 76%;
+  --ring: 32 78% 42%;
+  --success: 145 40% 32%;
+  --warning: 32 78% 46%;
+  --info: 200 40% 40%;
+  --rail: 75 18% 90.5%;
+  --rail-2: 75 16% 87.5%;
+  --rail-foreground: 140 8% 36%;
+  --radius: 0.875rem;
+  --shadow-color: 150 30% 12%;
+}
+:root.dark[data-palette="forest"] {
+  --background: 155 18% 8%;
+  --foreground: 70 18% 88%;
+  --card: 155 16% 11.5%;
+  --card-foreground: 70 18% 88%;
+  --primary: 36 82% 60%;
+  --primary-foreground: 30 60% 9%;
+  --primary-2: 150 30% 52%;
+  --muted: 155 14% 16%;
+  --muted-foreground: 80 9% 62%;
+  --accent: 36 40% 17%;
+  --accent-foreground: 38 80% 78%;
+  --border: 155 13% 19%;
+  --input: 155 12% 26%;
+  --ring: 36 82% 60%;
+  --success: 145 36% 52%;
+  --warning: 36 82% 60%;
+  --info: 200 46% 62%;
+  --rail: 156 22% 5.5%;
+  --rail-2: 156 20% 8%;
+  --rail-foreground: 80 9% 62%;
+  --shadow-color: 150 40% 2%;
+}

@@ -21,3 +21,17 @@ func TestLoginPageValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginPageTheme(t *testing.T) {
+	for _, theme := range []string{"", "ocean", "graphite", "sakura", "forest"} {
+		if value, err := normalizeLoginPage(LoginPage{Theme: theme}); err != nil || value.Theme != theme {
+			t.Fatalf("%q: %+v %v", theme, value, err)
+		}
+	}
+	if value, _ := normalizeLoginPage(LoginPage{Theme: "stone"}); value.Theme != "" {
+		t.Fatal("the built-in theme is stored as empty")
+	}
+	if _, err := normalizeLoginPage(LoginPage{Theme: "neon"}); err == nil {
+		t.Fatal("an unknown theme was accepted")
+	}
+}

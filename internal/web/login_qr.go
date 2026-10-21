@@ -256,6 +256,7 @@ type qrApprovePage struct {
 	Username string
 	Choices  []int
 	CSRF     string
+	Theme    string
 }
 
 func qrCSRF(sessionToken, id string) string {
@@ -288,7 +289,7 @@ func browserLabel(agent string) string {
 
 // qrLoginApprove shows (GET) and records (POST) the decision on the phone.
 func (s *Server) qrLoginApprove(writer http.ResponseWriter, request *http.Request) {
-	page := qrApprovePage{}
+	page := qrApprovePage{Theme: s.loginSettings(request).Theme}
 	render := func(status int) {
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writer.Header().Set("Cache-Control", "no-store")

@@ -30,6 +30,7 @@ type loginPageData struct {
 	Secure     bool
 	QRLogin    bool
 	RememberOn bool
+	Theme      string
 	ServerTime string
 	Zone       string
 	Year       int
@@ -77,6 +78,7 @@ func (s *Server) loginPage(request *http.Request, page loginPageData) loginPageD
 	page.Secure = s.secureCookie(request)
 	page.QRLogin = !config.QRLoginDisabled && s.services.Auth != nil
 	page.RememberOn = !config.RememberDisabled
+	page.Theme = config.Theme
 	now := time.Now()
 	page.ServerTime = now.Format(time.RFC3339)
 	page.Zone, _ = now.Zone()

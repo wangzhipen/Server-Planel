@@ -14,10 +14,13 @@ func loginHead(title string) string {
   <meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#191816" media="(prefers-color-scheme: dark)">
   <meta name="format-detection" content="telephone=no">
+  <meta name="sp-theme" content="{{.Theme}}">
   <title>` + title + `</title>
   <script>(()=>{let mode='system';try{const stored=localStorage.getItem('server-panel-theme');if(['light','dark','system'].includes(stored))mode=stored}catch{};const apply=()=>document.documentElement.classList.toggle('dark',mode==='dark'||mode==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);apply();matchMedia('(prefers-color-scheme: dark)').addEventListener('change',apply);window.__spTheme=(next)=>{mode=next;try{localStorage.setItem('server-panel-theme',next)}catch{};apply()};window.__spThemeMode=()=>mode;
-    // The accent colour chosen under Settings → Appearance.
-    try{const accents={sage:['#5b7f6a','#86ab95'],blue:['#3f6fb5','#7fa6e0'],indigo:['#5a5fc4','#9a9de8'],teal:['#2f7f86','#6fb8be'],amber:['#a8742a','#d9aa62'],rose:['#b04f63','#e08c9c'],slate:['#55606e','#9aa5b3']};const pick=accents[(JSON.parse(localStorage.getItem('server-panel-preferences')||'{}')||{}).accent];if(pick){const s=document.createElement('style');s.textContent=':root{--accent:'+pick[0]+';--accent-soft:'+pick[0]+'1f}:root.dark{--accent:'+pick[1]+';--accent-soft:'+pick[1]+'26}';document.head.appendChild(s)}}catch{}
+    // The theme and accent chosen under Settings → Appearance; without a
+    // choice of its own this browser follows the panel default.
+    try{const panelTheme=(document.querySelector('meta[name="sp-theme"]')||{}).content||'stone';try{localStorage.setItem('server-panel-panel-palette',panelTheme)}catch{};const prefs=JSON.parse(localStorage.getItem('server-panel-preferences')||'{}')||{};const palette=['stone','ocean','graphite','sakura','forest'].includes(prefs.palette)?prefs.palette:panelTheme;if(palette&&palette!=='stone')document.documentElement.dataset.palette=palette;
+    const accents={sage:['#5b7f6a','#86ab95'],blue:['#3f6fb5','#7fa6e0'],indigo:['#5a5fc4','#9a9de8'],teal:['#2f7f86','#6fb8be'],amber:['#a8742a','#d9aa62'],rose:['#b04f63','#e08c9c'],slate:['#55606e','#9aa5b3']};const legacy=!('palette' in prefs)&&prefs.accent==='sage';const pick=legacy?null:accents[prefs.accent];if(pick){const s=document.createElement('style');s.textContent=':root:root:root{--accent:'+pick[0]+';--accent-soft:'+pick[0]+'1f}:root.dark:root:root{--accent:'+pick[1]+';--accent-soft:'+pick[1]+'26}';document.head.appendChild(s)}}catch{}
   })();</script>
   <style>
     :root{font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",Inter,"Segoe UI",system-ui,sans-serif;font-synthesis:none;-webkit-font-smoothing:antialiased;--ink:#2b2a26;--muted:#7c786e;--line:#e4e0d6;--surface:#fbfaf7;--page:#f3f1ec;--field:#ffffff;--field-line:#d9d4c8;--accent:#5b7f6a;--accent-ink:#ffffff;--accent-soft:#5b7f6a1a;--danger:#b5483b;--warn:#a8742a;--ok:#4f8a5f;--shadow:0 1px 2px rgba(60,50,30,.05),0 18px 40px -18px rgba(60,50,30,.18);color:var(--ink);background:var(--page)}
@@ -60,6 +63,15 @@ func loginHead(title string) string {
     .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     [hidden]{display:none!important}
     @media(max-width:880px){.layout{grid-template-columns:1fr}.intro{border-right:0;border-bottom:1px solid var(--line);padding:24px 22px;gap:16px}.features{display:none}.intro h1{font-size:19px}.login-column{padding:24px 22px 20px}.shell{justify-content:flex-start;padding-top:60px}}
+    /* Panel themes (Settings → Appearance), mirrored from the app. */
+    :root[data-palette="ocean"]{--page:#eef2f6;--surface:#f9fbfc;--ink:#1d2530;--muted:#5e6a79;--line:#d8dfe7;--field:#ffffff;--field-line:#bfc8d3;--accent:#2b6fba;--accent-ink:#ffffff;--accent-soft:#2b6fba1f;color:var(--ink);background:var(--page)}
+    :root.dark[data-palette="ocean"]{--page:#101620;--surface:#171e29;--ink:#dfe6ee;--muted:#97a3b2;--line:#283141;--field:#131a24;--field-line:#374255;--accent:#5ca3eb;--accent-ink:#0d1726;--accent-soft:#5ca3eb26;color:var(--ink);background:var(--page)}
+    :root[data-palette="graphite"]{--page:#f1f2f3;--surface:#fdfdfd;--ink:#1f2228;--muted:#60646c;--line:#d9dbdf;--field:#ffffff;--field-line:#bfc2c8;--accent:#257e7a;--accent-ink:#ffffff;--accent-soft:#257e7a1f;color:var(--ink);background:var(--page)}
+    :root.dark[data-palette="graphite"]{--page:#131416;--surface:#1b1c1f;--ink:#e4e5e8;--muted:#9a9da4;--line:#2e3034;--field:#17181b;--field-line:#3f4247;--accent:#45c1b5;--accent-ink:#082120;--accent-soft:#45c1b526;color:var(--ink);background:var(--page)}
+    :root[data-palette="sakura"]{--page:#f7f0f1;--surface:#fdf9fa;--ink:#30262a;--muted:#78676b;--line:#e9dadd;--field:#ffffff;--field-line:#d3c3c6;--accent:#bd4263;--accent-ink:#ffffff;--accent-soft:#bd42631f;color:var(--ink);background:var(--page)}
+    :root.dark[data-palette="sakura"]{--page:#191416;--surface:#231c1f;--ink:#ecdfe2;--muted:#ab9aa0;--line:#372d31;--field:#1d1719;--field-line:#4a3f43;--accent:#e8889f;--accent-ink:#2a0f17;--accent-soft:#e8889f26;color:var(--ink);background:var(--page)}
+    :root[data-palette="forest"]{--page:#f4f4ee;--surface:#fcfcf8;--ink:#1b2721;--muted:#59685e;--line:#dcdecf;--field:#ffffff;--field-line:#c3c6b3;--accent:#bf6c17;--accent-ink:#ffffff;--accent-soft:#bf6c171f;color:var(--ink);background:var(--page)}
+    :root.dark[data-palette="forest"]{--page:#111814;--surface:#18211c;--ink:#e3e5d9;--muted:#9da293;--line:#29332e;--field:#141c18;--field-line:#3a4640;--accent:#ecaa48;--accent-ink:#271704;--accent-soft:#ecaa4826;color:var(--ink);background:var(--page)}
     .mobile-facts{display:none}
     /* Phones: the form comes first and fills the screen; 16px text keeps iOS
        from zooming into the fields; QR sign-in (meant for computers) hides. */

@@ -1171,7 +1171,15 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		aiProviders = s.services.AI.ProviderStore()
 	}
 	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), s.services.AIOps))
-	v8api.RegisterSessionRoutes(gateway.API(), v8api.NewSessionHandler())
+	sessionHandler := v8api.NewSessionHandler()
+	sessionHandler.Theme = func(ctx context.Context) string {
+		if s.services.Settings == nil {
+			return ""
+		}
+		value, _ := s.services.Settings.LoginPageSettings(ctx)
+		return value.Theme
+	}
+	v8api.RegisterSessionRoutes(gateway.API(), sessionHandler)
 	fileDownloads := v8api.NewFileDownloadHandler(func(ctx context.Context, actor hosts.User, hostID, remotePath, destination string) (int64, string, error) {
 		if s.services.HostConnections == nil {
 			return 0, "", errors.New("host connection service unavailable")

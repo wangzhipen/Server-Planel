@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -8,7 +9,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-type SessionHandler struct{}
+type SessionHandler struct {
+	// Theme returns the panel's default theme, so every page follows an
+	// administrator's choice without a reload of the sign-in page.
+	Theme func(context.Context) string
+}
 
 func NewSessionHandler() *SessionHandler { return &SessionHandler{} }
 
@@ -22,8 +27,13 @@ func (h *SessionHandler) Current(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "authentication required"})
 		return
 	}
+	theme := ""
+	if h.Theme != nil {
+		theme = h.Theme(c.Request.Context())
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
+		"panel":   gin.H{"theme": theme},
 		"user": gin.H{
 			"id":       principal.ID,
 			"username": principal.Username,

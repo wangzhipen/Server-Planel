@@ -1,7 +1,7 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
-import { AppearancePreferences, GeneralPreferences, LoginPageSettings, NotificationPreferences, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
+import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
 import { AISection, ChannelsSection, SystemSection } from "@/pages/system-settings";
 import { useWorkbenchFocused } from "@/layouts/workbench-context";
 import {
@@ -2350,6 +2350,7 @@ export function SettingsPage({ section = "general" }: { section?: SettingsSectio
           </label>
         </CardContent>
       </Card>}
+      {currentSection === "appearance" && <ThemePicker isAdmin={isAdmin} />}
       {currentSection === "appearance" && <AppearancePreferences />}
       {currentSection === "members" && <Card>
         <CardHeader>

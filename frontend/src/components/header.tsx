@@ -9,6 +9,7 @@ import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
+import { setPanelPalette } from "@/lib/preferences";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,
@@ -74,6 +75,11 @@ export function Header({
     [],
     { passSignal: true, dedupKey: "current-session" },
   );
+  // The administrator's default theme applies wherever the user has not picked one.
+  useEffect(() => {
+    const theme = (session.data as { panel?: { theme?: string } } | undefined)?.panel?.theme;
+    if (typeof theme === "string") setPanelPalette(theme || "stone");
+  }, [session.data]);
   const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
   useEffect(() => {
     const userId = String(session.data?.user?.id || "").trim();
