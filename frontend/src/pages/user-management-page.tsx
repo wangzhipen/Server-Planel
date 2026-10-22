@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, KeyRound, Loader2, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
-import { hostGroupApi, passwordProblem, userAdminApi, type HostGroup, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
+import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -45,7 +45,7 @@ export function UserManagementPage() {
   const [busy, setBusy] = useState(false);
   const [selfId, setSelfId] = useState("");
 
-  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读", "Read-only") : tx("运维成员", "Operator"));
+  const roleLabel = (value: string) => (value === "admin" ? tx("管理员", "Admin") : value === "readonly" ? tx("只读审计员", "Read-only auditor") : value === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator"));
 
   async function reload() {
     setLoading(true);
@@ -170,6 +170,7 @@ export function UserManagementPage() {
               <option value="all">{tx("全部角色", "All roles")}</option>
               <option value="admin">{roleLabel("admin")}</option>
               <option value="member">{roleLabel("member")}</option>
+              <option value="user">{roleLabel("user")}</option>
               <option value="readonly">{roleLabel("readonly")}</option>
             </select>
             <select className={`${field} md:w-44`} value={filter} onChange={(e) => setFilter(e.target.value as Filter)} aria-label={tx("状态", "Status")}>
@@ -229,6 +230,7 @@ export function UserManagementPage() {
                         <select className="h-8 rounded-md border bg-background px-2 text-xs" value={user.role} disabled={user.id === selfId} onChange={(e) => void changeRole(user, e.target.value as Role)} aria-label={tx("角色", "Role")}>
                           <option value="admin">{roleLabel("admin")}</option>
                           <option value="member">{roleLabel("member")}</option>
+                          <option value="user">{roleLabel("user")}</option>
                           <option value="readonly">{roleLabel("readonly")}</option>
                         </select>
                       </td>
@@ -309,6 +311,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
             <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("角色", "Role")}</span>
               <select className={field} value={form.role} onChange={set("role")}>
                 <option value="member">{roleLabel("member")}</option>
+                <option value="user">{roleLabel("user")}</option>
                 <option value="readonly">{roleLabel("readonly")}</option>
                 <option value="admin">{roleLabel("admin")}</option>
               </select>
@@ -318,7 +321,7 @@ function CreateUserDialog({ open, onOpenChange, onCreated, roleLabel }: { open: 
             <label className="space-y-1 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("备注", "Note")}</span><input className={field} maxLength={500} value={form.note} onChange={set("note")} /></label>
             <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.mustChangePassword} onChange={(e) => setForm((v) => ({ ...v, mustChangePassword: e.target.checked }))} />{tx("首次登录必须修改密码", "Require a new password at first sign-in")}</label>
             <p className="text-xs text-muted-foreground sm:col-span-2">
-              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : tx("运维成员可操作被授权的主机（创建后在「管理」里授权主机或主机组）。", "Operators work on the hosts granted to them (grant hosts or groups under Manage).")}
+              {form.role === "admin" ? tx("管理员可访问全部主机和全部管理功能。", "Admins can reach every host and every admin function.") : form.role === "readonly" ? tx("只读用户只能查看被授权主机的数据，不能打开终端、文件、远程桌面，也不能执行任何变更。", "Read-only users can view granted hosts but cannot open terminals, files or desktops, or change anything.") : form.role === "user" ? tx("普通用户在被授权主机上最多「操作」级：可启停服务、改文件和配置，不能删除、卸载、打开终端。", "Users can at most operate granted hosts: start services, edit files and settings, but not delete, uninstall or open a terminal.") : tx("运维人员可在被授权的主机上操作（按主机或主机组授予 查看 / 操作 / 管理 级别）。", "Operators work on granted hosts at the level granted per host or group: view, operate or manage.")}
             </p>
             {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
           </DialogBody>
@@ -341,8 +344,17 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
   const [mustChange, setMustChange] = useState(true);
   const [busy, setBusy] = useState(false);
   const [hosts, setHosts] = useState<Array<{ id: string; name: string; address: string }>>([]);
-  const [hostAccess, setHostAccess] = useState<string[]>([]);
-  const [groupAccess, setGroupAccess] = useState<string[]>(user.groupIds);
+  const [hostGrants, setHostGrants] = useState<HostGrant[]>([]);
+  const [groupGrants, setGroupGrants] = useState<GroupGrant[]>(user.groupIds.map((groupId) => ({ groupId, level: "operate" })));
+  const hostAccess = hostGrants.map((g) => g.hostId);
+  const groupAccess = groupGrants.map((g) => g.groupId);
+  const cap = roleCap(user.role);
+  const levels: Array<{ value: GrantLevel; label: string; hint: string }> = [
+    { value: "view", label: tx("查看", "View"), hint: tx("只读：指标、列表、日志、配置", "Read only: metrics, lists, logs, settings") },
+    { value: "operate", label: tx("操作", "Operate"), hint: tx("可启停服务、改文件和配置、建站、装软件", "Start services, edit files and settings, create sites, install software") },
+    { value: "manage", label: tx("管理", "Manage"), hint: tx("另可删除、卸载、结束进程、关端口、打开终端", "Also delete, uninstall, kill processes, close ports, open a terminal") },
+  ];
+  const rank = (level: GrantLevel) => levels.findIndex((l) => l.value === level);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [logins, setLogins] = useState<LoginEvent[]>([]);
   const [hostFilter, setHostFilter] = useState("");
@@ -363,33 +375,51 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
   const loadSessions = () => userAdminApi.sessions(user.id).then((r) => setSessions(r.sessions || [])).catch(() => setSessions([]));
   useEffect(() => {
     v8Api.listHosts().then((r) => setHosts(((r as { hosts?: Array<{ id: string; name: string; address: string }> }).hosts || []))).catch(() => undefined);
-    userAdminApi.hosts(user.id).then((r) => setHostAccess(r.hostIds || [])).catch(() => undefined);
-    userAdminApi.groups(user.id).then((r) => setGroupAccess(r.groupIds || [])).catch(() => undefined);
+    userAdminApi.hosts(user.id).then((r) => setHostGrants(r.grants || (r.hostIds || []).map((hostId) => ({ hostId, level: "operate" as GrantLevel })))).catch(() => undefined);
+    userAdminApi.groups(user.id).then((r) => setGroupGrants(r.grants || (r.groupIds || []).map((groupId) => ({ groupId, level: "operate" as GrantLevel })))).catch(() => undefined);
     void loadSessions();
     userAdminApi.logins(user.id).then((r) => setLogins(r.events || [])).catch(() => undefined);
   }, [user.id]);
 
+  const defaultLevel: GrantLevel = cap === "manage" ? "operate" : cap;
   async function toggleHost(hostId: string) {
     const granted = hostAccess.includes(hostId);
     try {
       if (granted) await userAdminApi.revokeHost(user.id, hostId);
-      else await userAdminApi.grantHost(user.id, hostId);
-      setHostAccess((items) => (granted ? items.filter((id) => id !== hostId) : [...items, hostId]));
+      else await userAdminApi.grantHost(user.id, hostId, defaultLevel);
+      setHostGrants((items) => (granted ? items.filter((g) => g.hostId !== hostId) : [...items, { hostId, level: defaultLevel }]));
       onChanged();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
     }
   }
-  async function toggleGroup(groupId: string) {
-    const next = groupAccess.includes(groupId) ? groupAccess.filter((id) => id !== groupId) : [...groupAccess, groupId];
+  async function setHostLevel(grant: HostGrant, level: GrantLevel, expiresAt = grant.expiresAt || "") {
     try {
-      await userAdminApi.setGroups(user.id, next);
-      setGroupAccess(next);
+      await userAdminApi.grantHost(user.id, grant.hostId, level, expiresAt);
+      setHostGrants((items) => items.map((g) => (g.hostId === grant.hostId ? { ...g, level, expiresAt, expired: false } : g)));
       onChanged();
     } catch (error) {
       toast(tx("操作失败", "Operation failed"), message(error));
     }
   }
+  async function saveGroups(next: GroupGrant[]) {
+    try {
+      await userAdminApi.setGroupGrants(user.id, next);
+      setGroupGrants(next);
+      onChanged();
+    } catch (error) {
+      toast(tx("操作失败", "Operation failed"), message(error));
+    }
+  }
+  const toggleGroup = (groupId: string) =>
+    void saveGroups(groupAccess.includes(groupId) ? groupGrants.filter((g) => g.groupId !== groupId) : [...groupGrants, { groupId, level: defaultLevel }]);
+  const levelSelect = (value: GrantLevel, onChange: (level: GrantLevel) => void, label: string) => (
+    <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value={value} onChange={(e) => onChange(e.target.value as GrantLevel)} onClick={(e) => e.stopPropagation()} aria-label={label} title={levels.find((l) => l.value === value)?.hint}>
+      {levels.map((l) => <option key={l.value} value={l.value} disabled={rank(l.value) > rank(cap)}>{l.label}</option>)}
+    </select>
+  );
+  const expiryLabel = (grant: { expiresAt?: string; expired?: boolean }) =>
+    grant.expiresAt ? <span className={grant.expired ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{grant.expired ? tx("已过期", "Expired") : tx("至 {t}", "until {t}", { t: formatTimestamp(grant.expiresAt) })}</span> : null;
   const shownHosts = hosts.filter((h) => !hostFilter || `${h.name} ${h.address}`.toLowerCase().includes(hostFilter.toLowerCase()));
 
   return (
@@ -449,15 +479,25 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
           ) : (
             <>
               <div className="space-y-2">
+                <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
+                  {tx("实际权限 = 角色上限与授权级别中较低者；同一主机有多条授权时取最高。该用户角色上限：", "Effective level = the lower of the role's cap and the grant; the strongest grant on a host wins. This user's cap: ")}
+                  <b className="text-foreground">{levels.find((l) => l.value === cap)?.label}</b>
+                  {" · "}{levels.map((l) => `${l.label}：${l.hint}`).join("；")}
+                </p>
                 <p className="font-medium">{tx("按主机组授权", "Grant by host group")}</p>
                 <p className="text-xs text-muted-foreground">{tx("授权一个组后，组内现在和以后加入的主机都可访问。主机组在「主机」页管理。", "A group grant covers every host in the group, now and later. Manage groups on the Hosts page.")}</p>
                 {groups.length ? (
                   <div className="flex flex-wrap gap-2">
-                    {groups.map((group) => (
-                      <label key={group.id} className={`flex cursor-pointer items-center gap-2 rounded-full border px-3 py-1 text-sm ${groupAccess.includes(group.id) ? "border-primary bg-primary/10" : ""}`}>
-                        <input type="checkbox" checked={groupAccess.includes(group.id)} onChange={() => void toggleGroup(group.id)} />{group.name}
-                      </label>
-                    ))}
+                    {groups.map((group) => {
+                      const grant = groupGrants.find((g) => g.groupId === group.id);
+                      return (
+                        <div key={group.id} className={`flex items-center gap-2 rounded-full border px-3 py-1 text-sm ${grant ? "border-primary bg-primary/10" : ""}`}>
+                          <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={Boolean(grant)} onChange={() => toggleGroup(group.id)} />{group.name}</label>
+                          {grant && levelSelect(grant.level, (level) => void saveGroups(groupGrants.map((g) => (g.groupId === group.id ? { ...g, level } : g))), tx("{g} 的权限级别", "Level for {g}", { g: group.name }))}
+                          {grant && expiryLabel(grant)}
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : <p className="text-sm text-muted-foreground">{tx("还没有主机组。", "No host groups yet.")}</p>}
               </div>
@@ -465,12 +505,31 @@ function UserDetail({ user, self, groups, roleLabel, onChanged, onClosed }: { us
                 <p className="font-medium">{tx("单台主机授权", "Individual hosts")} <span className="text-xs font-normal text-muted-foreground">({hostAccess.length})</span></p>
                 <input className={field} value={hostFilter} onChange={(e) => setHostFilter(e.target.value)} placeholder={tx("筛选主机", "Filter hosts")} aria-label={tx("筛选主机", "Filter hosts")} />
                 <div className="max-h-80 space-y-1 overflow-y-auto rounded-md border p-2">
-                  {shownHosts.map((host) => (
-                    <label key={host.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
-                      <input type="checkbox" checked={hostAccess.includes(host.id)} onChange={() => void toggleHost(host.id)} />
-                      <span className="font-medium">{host.name}</span><span className="text-xs text-muted-foreground">{host.address}</span>
-                    </label>
-                  ))}
+                  {shownHosts.map((host) => {
+                    const grant = hostGrants.find((g) => g.hostId === host.id);
+                    return (
+                      <div key={host.id} className="flex flex-wrap items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                          <input type="checkbox" checked={Boolean(grant)} onChange={() => void toggleHost(host.id)} />
+                          <span className="truncate font-medium">{host.name}</span><span className="truncate text-xs text-muted-foreground">{host.address}</span>
+                        </label>
+                        {grant && expiryLabel(grant)}
+                        {grant && (
+                          <select className="h-7 rounded-md border bg-background px-1.5 text-xs" value="" onChange={(e) => {
+                            const days = Number(e.target.value);
+                            void setHostLevel(grant, grant.level, days ? new Date(Date.now() + days * 86400000).toISOString() : "");
+                          }} aria-label={tx("有效期", "Expiry")}>
+                            <option value="" disabled>{tx("有效期…", "Expiry…")}</option>
+                            <option value="0">{tx("长期有效", "No expiry")}</option>
+                            <option value="1">{tx("1 天", "1 day")}</option>
+                            <option value="7">{tx("7 天", "7 days")}</option>
+                            <option value="30">{tx("30 天", "30 days")}</option>
+                          </select>
+                        )}
+                        {grant && levelSelect(grant.level, (level) => void setHostLevel(grant, level), tx("{h} 的权限级别", "Level for {h}", { h: host.name }))}
+                      </div>
+                    );
+                  })}
                   {!shownHosts.length && <p className="p-2 text-sm text-muted-foreground">{tx("没有主机", "No hosts")}</p>}
                 </div>
               </div>

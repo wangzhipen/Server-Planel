@@ -144,6 +144,10 @@ func main() {
 	hostMetaService := hostmeta.NewPostgresService(database)
 	pluginService := plugin.NewPostgresService(database)
 	inventoryService := inventory.NewService(inventory.NewPostgresStore(database))
+	// Grant levels and expiry on host and host-group grants (idempotent).
+	if err := hosts.EnsureAccessSchema(context.Background(), database); err != nil {
+		log.Printf("host grant levels unavailable (grants act as \"operate\"): %v", err)
+	}
 	hostResolver := hosts.NewPostgresAccessResolver(database)
 	taskCenterService.AccessibleHostIDs = func(ctx context.Context, userID, role string) ([]string, error) {
 		visible, err := hostResolver.AccessibleHosts(hosts.User{ID: userID, Role: role})

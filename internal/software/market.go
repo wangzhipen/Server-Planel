@@ -68,7 +68,12 @@ func (s *Service) newMarketTask(user hosts.User, hostID, operation, softwareID, 
 	if err != nil {
 		return Task{}, hosts.ErrDenied
 	}
-	if user.Role != "admin" {
+	// Installing operates the host; uninstalling and purging manage it.
+	need := hosts.LevelOperate
+	if operation != "install" {
+		need = hosts.LevelManage
+	}
+	if err := hosts.RequireLevel(s.Hosts, user, host.ID, need); err != nil {
 		return Task{}, hosts.ErrDenied
 	}
 	if !host.Enabled || strings.Contains(strings.ToLower(host.OS), "windows") {

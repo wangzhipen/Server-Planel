@@ -108,7 +108,7 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if !needsConfirm {
 			return tool.Run(ctx, call)
 		}
-		if token.Scope != "operate" || !strings.EqualFold(role, "admin") {
+		if token.Scope != "operate" || strings.EqualFold(role, "readonly") {
 			return nil, ErrToolNeedsScope
 		}
 		risk := tool.Risk

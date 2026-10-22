@@ -21,13 +21,13 @@ routes:
     path: /api/v8/hosts/{hostId}/market/install
     request: V8MarketActionInput
     response: V8MarketActionResult
-    permission: admin
+    permission: host-access
   - name: market.uninstall
     method: POST
     path: /api/v8/hosts/{hostId}/market/uninstall
     request: V8MarketActionInput
     response: V8MarketActionResult
-    permission: admin
+    permission: host-access
 schema:
   V8MarketCatalog:
     fields:

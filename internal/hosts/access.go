@@ -29,6 +29,7 @@ type AccessResolver struct {
 	repository  Repository
 	assignments map[string]map[string]struct{}
 	access      func(string, string) (bool, error)
+	levels      GrantLevelFunc
 }
 
 func NewAccessResolver(repository Repository, assignments map[string][]string) *AccessResolver {
@@ -123,6 +124,10 @@ func (r *AccessResolver) CredentialUsage(credentialID string) (int, error) {
 	return count, nil
 }
 func (r *AccessResolver) allowed(userID, hostID string) (bool, error) {
+	if r.levels != nil {
+		level, err := r.levels(userID, hostID)
+		return level > LevelNone, err
+	}
 	if r.access != nil {
 		return r.access(userID, hostID)
 	}
@@ -305,7 +310,7 @@ func NewSQLiteService(database *sql.DB) *Service {
 }
 
 func NewSQLiteAccessResolver(database *sql.DB) *AccessResolver {
-	return &AccessResolver{repository: NewSQLiteRepository(database), access: func(userID, hostID string) (bool, error) {
+	return &AccessResolver{repository: NewSQLiteRepository(database), levels: sqlGrantLevel(database, func(int) string { return "?" }), access: func(userID, hostID string) (bool, error) {
 		var value int
 		err := database.QueryRow("SELECT 1 FROM user_host_permissions WHERE user_id=? AND host_id=?", userID, hostID).Scan(&value)
 		if err == nil {

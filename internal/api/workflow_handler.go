@@ -59,6 +59,7 @@ func RegisterWorkflowRoutes(group *gin.RouterGroup, handler *WorkflowHandler) {
 	group.PUT(generated.GinPath("users.password"), handler.ResetPassword)
 	group.DELETE(generated.GinPath("users.delete"), handler.DeleteUser)
 	group.GET(generated.GinPath("users.hosts"), handler.ListUserHosts)
+	group.GET(generated.GinPath("users.access"), handler.UserAccess)
 	group.POST(generated.GinPath("users.host.grant"), handler.GrantUserHost)
 	group.DELETE(generated.GinPath("users.host.revoke"), handler.RevokeUserHost)
 	group.GET(generated.GinPath("settings.panel"), handler.GetSettings)
@@ -479,12 +480,65 @@ func (h *WorkflowHandler) ListUserHosts(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "user management unavailable"})
 		return
 	}
-	ids, err := h.auth.ListUserHosts(c.Request.Context(), c.Param("userId"))
+	grants, err := h.auth.HostGrants(c.Request.Context(), c.Param("userId"))
 	if err != nil {
 		h.userError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hostIds": ids})
+	ids := make([]string, 0, len(grants))
+	for _, grant := range grants {
+		ids = append(ids, grant.HostID)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostIds": ids, "grants": grants})
+}
+
+// UserAccess shows what a user can do on every host: the effective level
+// (role cap and grants combined) and where it comes from.
+func (h *WorkflowHandler) UserAccess(c *gin.Context) {
+	principal, _, ok := h.actor(c)
+	if !ok || h.auth == nil || h.hosts == nil {
+		if ok {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "user management unavailable"})
+		}
+		return
+	}
+	ctx := c.Request.Context()
+	user, err := h.auth.User(ctx, c.Param("userId"))
+	if err != nil {
+		h.userError(c, auth.ErrUserNotFound)
+		return
+	}
+	direct, _ := h.auth.HostGrants(ctx, user.ID)
+	byHost := map[string]auth.HostGrant{}
+	for _, grant := range direct {
+		byHost[grant.HostID] = grant
+	}
+	all, err := h.hosts.ManagedHosts(hosts.User{ID: principal.ID, Role: principal.Role})
+	if err != nil {
+		h.userError(c, err)
+		return
+	}
+	target := hosts.User{ID: user.ID, Role: user.Role}
+	rows := make([]gin.H, 0, len(all))
+	for _, host := range all {
+		level, _ := h.hosts.HostLevel(target, host.ID)
+		row := gin.H{"hostId": host.ID, "name": host.Name, "address": host.Address, "enabled": host.Enabled, "level": level.String()}
+		if grant, found := byHost[host.ID]; found {
+			row["direct"] = grant
+		}
+		switch {
+		case user.Role == auth.RoleAdmin:
+			row["source"] = "admin"
+		case level == hosts.LevelNone:
+			row["source"] = "none"
+		case byHost[host.ID].HostID != "" && !byHost[host.ID].Expired:
+			row["source"] = "direct"
+		default:
+			row["source"] = "group"
+		}
+		rows = append(rows, row)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "user": gin.H{"id": user.ID, "username": user.Username, "role": user.Role, "enabled": user.Enabled, "roleCap": hosts.RoleCap(user.Role).String()}, "hosts": rows})
 }
 func (h *WorkflowHandler) GrantUserHost(c *gin.Context) {
 	principal, _, ok := h.actor(c)
@@ -496,12 +550,17 @@ func (h *WorkflowHandler) GrantUserHost(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "hostId required"})
 		return
 	}
-	if err := h.auth.GrantHost(c.Request.Context(), c.Param("userId"), input.HostID); err != nil {
+	grant, err := h.auth.SetHostGrant(c.Request.Context(), c.Param("userId"), input.HostID, input.Level, input.ExpiresAt)
+	if err != nil {
 		h.userError(c, err)
 		return
 	}
-	h.record(c, principal, "user.host.grant", input.HostID, c.Param("userId"), "success")
-	c.JSON(http.StatusOK, gin.H{"success": true})
+	target := c.Param("userId") + " level=" + grant.Level
+	if grant.ExpiresAt != "" {
+		target += " until " + grant.ExpiresAt
+	}
+	h.record(c, principal, "user.host.grant", input.HostID, target, "success")
+	c.JSON(http.StatusOK, gin.H{"success": true, "grant": grant})
 }
 func (h *WorkflowHandler) RevokeUserHost(c *gin.Context) {
 	principal, _, ok := h.actor(c)

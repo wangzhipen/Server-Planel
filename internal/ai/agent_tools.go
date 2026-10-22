@@ -222,8 +222,10 @@ func (s *Service) invokeLocal(ctx context.Context, input ChatRequest, tool Local
 	if input.Headless {
 		return nil, errHeadlessChange, MCPConfirmation{}
 	}
-	if !strings.EqualFold(input.UserRole, "admin") {
-		return nil, errors.New("this action requires an administrator"), MCPConfirmation{}
+	// Each tool checks the user's level on the host; read-only accounts
+	// never change anything.
+	if strings.EqualFold(input.UserRole, "readonly") {
+		return nil, errors.New("read-only accounts cannot make changes"), MCPConfirmation{}
 	}
 	summary := tool.Name
 	if tool.Summary != nil {

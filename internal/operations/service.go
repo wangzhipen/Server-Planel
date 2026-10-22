@@ -58,8 +58,10 @@ func (s *Service) Run(ctx context.Context, user hosts.User, hostID string, reque
 	if err := validate(request); err != nil {
 		return Result{}, err
 	}
-	if user.Role != "admin" && IsMutatingOperation(request) {
-		return Result{}, hosts.ErrDenied
+	if IsMutatingOperation(request) {
+		if err := hosts.RequireLevel(s.Hosts, user, hostID, OperationLevel(request)); err != nil {
+			return Result{}, err
+		}
 	}
 	var result Result
 	if host.ConnectionMode == "agent" {
@@ -138,6 +140,26 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 }
 
 func mutatingRequest(request protocol.OperationRequest) bool { return IsMutatingOperation(request) }
+
+// OperationLevel is the host permission a change needs: deleting a site or
+// task, killing a process, closing a port, uninstalling software, desktop
+// accounts, Agent upgrades and arbitrary scripts need manage; other changes
+// operate.
+func OperationLevel(request protocol.OperationRequest) hosts.Level {
+	if !IsMutatingOperation(request) {
+		return hosts.LevelView
+	}
+	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))
+	switch {
+	case area == "exec", area == "agent", area == "desktop":
+		return hosts.LevelManage
+	case action == "delete", action == "terminate", action == "uninstall", area == "firewall" && action == "close":
+		return hosts.LevelManage
+	case area == "market" && strings.Contains(action, "uninstall"):
+		return hosts.LevelManage
+	}
+	return hosts.LevelOperate
+}
 
 func validate(request protocol.OperationRequest) error {
 	area, action := strings.ToLower(strings.TrimSpace(request.Area)), strings.ToLower(strings.TrimSpace(request.Action))

@@ -207,9 +207,11 @@ schema:
     fields:
       success: boolean
       groupIds: string[]
+      grants: object[]
   V8UserGroupsInput:
     fields:
       groupIds: string[]
+      grants: object[]?
   V8HostGroupList:
     fields:
       success: boolean

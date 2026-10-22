@@ -391,12 +391,16 @@ func (h *AccountHandler) UserGroups(c *gin.Context) {
 	if _, ok := h.principal(c); !ok {
 		return
 	}
-	ids, err := h.auth.UserGroups(c.Request.Context(), c.Param("userId"))
+	grants, err := h.auth.GroupGrants(c.Request.Context(), c.Param("userId"))
 	if err != nil {
 		writeAccountError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "groupIds": ids})
+	ids := make([]string, 0, len(grants))
+	for _, grant := range grants {
+		ids = append(ids, grant.GroupID)
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "groupIds": ids, "grants": grants})
 }
 
 func (h *AccountHandler) SetUserGroups(c *gin.Context) {
@@ -409,11 +413,30 @@ func (h *AccountHandler) SetUserGroups(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid host group request"})
 		return
 	}
-	if err := h.auth.SetUserGroups(c.Request.Context(), c.Param("userId"), input.GroupIds); err != nil {
+	// grants carry a level and expiry per group; plain groupIds (older
+	// clients) are granted at "operate".
+	grants := []auth.GroupGrant{}
+	summary := []string{}
+	if input.Grants != nil {
+		for _, raw := range input.Grants {
+			grant := auth.GroupGrant{}
+			grant.GroupID, _ = raw["groupId"].(string)
+			grant.Level, _ = raw["level"].(string)
+			grant.ExpiresAt, _ = raw["expiresAt"].(string)
+			grants = append(grants, grant)
+			summary = append(summary, grant.GroupID+"="+grant.Level)
+		}
+	} else {
+		for _, id := range input.GroupIds {
+			grants = append(grants, auth.GroupGrant{GroupID: id, Level: "operate"})
+			summary = append(summary, id)
+		}
+	}
+	if err := h.auth.SetGroupGrants(c.Request.Context(), c.Param("userId"), grants); err != nil {
 		writeAccountError(c, err)
 		return
 	}
-	h.record(c, p, "user.hostgroups.set", c.Param("userId"), "success", strings.Join(input.GroupIds, ","))
+	h.record(c, p, "user.hostgroups.set", c.Param("userId"), "success", strings.Join(summary, ","))
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }
 

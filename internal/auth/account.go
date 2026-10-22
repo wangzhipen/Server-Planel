@@ -14,7 +14,8 @@ import (
 	"time"
 )
 
-// Roles. "member" operates the hosts granted to it; "readonly" can only look.
+// Roles. "member" (operator) works on the hosts granted to it, "user" does
+// too but never beyond "operate", "readonly" can only look.
 const (
 	RoleAdmin    = "admin"
 	RoleMember   = "member"
@@ -22,7 +23,7 @@ const (
 )
 
 func validRole(role string) bool {
-	return role == RoleAdmin || role == RoleMember || role == RoleReadOnly
+	return role == RoleAdmin || role == RoleMember || role == RoleUser || role == RoleReadOnly
 }
 
 // Profile is the self-service view of an account.

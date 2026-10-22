@@ -116,6 +116,11 @@ routes:
     path: /api/v8/users/{userId}/hosts
     response: V8UserHosts
     permission: admin
+  - name: users.access
+    method: GET
+    path: /api/v8/users/{userId}/access
+    response: V8UserAccess
+    permission: admin
   - name: users.host.grant
     method: POST
     path: /api/v8/users/{userId}/hosts
@@ -266,9 +271,17 @@ schema:
     fields:
       success: boolean
       hostIds: string[]
+      grants: object[]
   V8HostGrant:
     fields:
       hostId: string
+      level: string?
+      expiresAt: string?
+  V8UserAccess:
+    fields:
+      success: boolean
+      user: object
+      hosts: object[]
   V8SettingsResult:
     fields:
       success: boolean

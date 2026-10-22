@@ -12,6 +12,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
 // Configuration edits are the AI's way to change a file: the confirmation
@@ -264,6 +265,9 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	if expected := arg(call.Arguments, "expectedDigest"); expected != "" && expected != plan.before.Digest {
 		return nil, errEditChanged
+	}
+	if err := d.requireLevel(call, plan.hostID, hosts.LevelManage); err != nil {
+		return nil, err
 	}
 	user := d.user(call)
 	run := func(command string, timeout time.Duration) (hostexec.Result, error) {

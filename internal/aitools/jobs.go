@@ -92,8 +92,10 @@ func (d *Deps) jobStart(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, hostexec.ErrInvalid
 	}
 	readOnly := hostexec.ReadOnly(command)
-	if !readOnly && !strings.EqualFold(call.Role, "admin") {
-		return nil, hosts.ErrDenied
+	if !readOnly {
+		if err := d.requireLevel(call, hostID, hosts.LevelManage); err != nil {
+			return nil, err
+		}
 	}
 	minutes := intArg(call.Arguments, "maxMinutes", 60, 1, 720)
 	id := newJobID()
@@ -174,6 +176,9 @@ func (d *Deps) jobStop(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	id, err := jobArg(call.Arguments)
 	if err != nil {
+		return nil, err
+	}
+	if err := d.requireLevel(call, hostID, hosts.LevelManage); err != nil {
 		return nil, err
 	}
 	script := jobStopScript(jobDir, id)

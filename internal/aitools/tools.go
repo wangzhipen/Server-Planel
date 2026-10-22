@@ -133,11 +133,14 @@ func round(value float64) float64 { return float64(int(value*10+0.5)) / 10 }
 
 const hostIDHelp = "目标主机 ID（list_hosts 返回的 id）；已在界面选择主机时可省略"
 
-// Toolset returns the tool list for one actor. Mutating tools are offered to
-// administrators only; they still require a confirmation per call.
+// Toolset returns the tool list for one actor. Host changes are offered to
+// every role that may change a host (each call still checks the user's
+// level on that host and asks for confirmation); panel-wide changes stay
+// with administrators.
 func (d *Deps) Toolset() ai.LocalToolset {
 	return func(ctx context.Context, userID, role, hostID, contextType string) []ai.LocalTool {
 		admin := strings.EqualFold(role, "admin")
+		operator := hosts.RoleCap(role) >= hosts.LevelOperate
 		tools := []ai.LocalTool{
 			{Name: "panel_overview", ReadOnly: true, Description: "全局概览：所有可访问主机的连接状态与实时 CPU/内存/磁盘/负载、正在触发的告警、最近失败的任务、Prometheus 状态。回答全局/多主机问题时首先调用。", Parameters: object(map[string]any{}), Run: d.overview},
 			{Name: "list_hosts", ReadOnly: true, Description: "列出可访问的主机（id、名称、地址、系统、连接方式、Agent 在线状态）。", Parameters: object(map[string]any{}), Run: d.listHosts},
@@ -151,21 +154,24 @@ func (d *Deps) Toolset() ai.LocalToolset {
 			{Name: "host_docker", ReadOnly: true, Description: "读取主机的 Docker 状态：是否安装/运行、容器列表与状态、镜像。", Parameters: object(map[string]any{"hostId": str(hostIDHelp)}), Run: d.dockerStatus},
 			{Name: "memory_save", ReadOnly: true, Description: "保存一条长期记忆（用户偏好、主机用途、约定、排障结论等），以后的对话会自动参考。不要保存密码或密钥。", Parameters: object(map[string]any{"content": str("要记住的内容，一句话"), "key": str("简短标题"), "scope": enum("global=对所有对话生效，host=只对该主机生效", "global", "host"), "hostId": str("scope=host 时的主机 ID")}, "content"), Run: d.saveMemory},
 		}
-		if admin {
+		if operator {
 			tools = append(tools,
 				ai.LocalTool{Name: "host_service_action", ReadOnly: false, Risk: "L2", Description: "启动/停止/重启/重载/启用/禁用一个 systemd 服务。需要用户确认。", Parameters: object(map[string]any{"hostId": str(hostIDHelp), "service": str("服务名"), "action": enum("操作", "start", "stop", "restart", "reload", "enable", "disable")}, "service", "action"), Summary: func(arguments map[string]any) string {
 					return "服务操作：" + arg(arguments, "action") + " " + arg(arguments, "service")
-				}, Run: d.serviceAction},
+				}, Run: d.serviceAction})
+		}
+		if admin {
+			tools = append(tools,
 				ai.LocalTool{Name: "list_audit", ReadOnly: true, Description: "查看最近的审计日志（谁在什么时候做了什么操作）。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "limit": integer("数量，默认 30")}), Run: d.listAudit},
 			)
 		}
-		tools = append(tools, d.marketTools(admin)...)
+		tools = append(tools, d.marketTools(operator)...)
 		tools = append(tools, d.portMapTools(admin)...)
 		tools = append(tools, d.opsTools(admin)...)
-		tools = append(tools, d.hostOpTools(admin)...)
-		tools = append(tools, d.fileTools(admin)...)
-		tools = append(tools, d.configTools(admin)...)
-		tools = append(tools, d.jobTools(admin)...)
+		tools = append(tools, d.hostOpTools(operator)...)
+		tools = append(tools, d.fileTools(operator)...)
+		tools = append(tools, d.configTools(operator)...)
+		tools = append(tools, d.jobTools(operator)...)
 		tools = append(tools, d.changeTools()...)
 		tools = append(tools, d.scheduleTools(admin)...)
 		tools = append(tools, d.k8sTools(admin)...)
@@ -259,6 +265,15 @@ func (d *Deps) hostAccess(ctx context.Context, hostID string) string {
 
 func (d *Deps) user(call ai.LocalCall) hosts.User {
 	return hosts.User{ID: call.UserID, Role: call.Role}
+}
+
+// requireLevel checks the caller's permission on a host before a change:
+// arbitrary commands, background jobs and config edits need manage.
+func (d *Deps) requireLevel(call ai.LocalCall, hostID string, need hosts.Level) error {
+	if d.Hosts == nil {
+		return hosts.RequireLevel(nil, d.user(call), hostID, need)
+	}
+	return hosts.RequireLevel(d.Hosts, d.user(call), hostID, need)
 }
 
 func (d *Deps) visibleHosts(call ai.LocalCall) ([]hosts.Host, error) {
@@ -582,8 +597,10 @@ func (d *Deps) exec(ctx context.Context, call ai.LocalCall) (any, error) {
 	if command == "" {
 		return nil, hostexec.ErrInvalid
 	}
-	if !hostexec.ReadOnly(command) && !strings.EqualFold(call.Role, "admin") {
-		return nil, hosts.ErrDenied
+	if !hostexec.ReadOnly(command) {
+		if err := d.requireLevel(call, hostID, hosts.LevelManage); err != nil {
+			return nil, err
+		}
 	}
 	timeout := time.Duration(intArg(call.Arguments, "timeoutSeconds", 60, 5, 600)) * time.Second
 	result, runErr := d.Exec.Run(ctx, d.user(call), hostID, command, timeout)

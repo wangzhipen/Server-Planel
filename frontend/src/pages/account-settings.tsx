@@ -256,7 +256,7 @@ function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: (
   const [email, setEmail] = useState(profile.email);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读", "Read-only") : tx("运维成员", "Operator");
+  const roleLabel = profile.role === "admin" ? tx("管理员", "Administrator") : profile.role === "readonly" ? tx("只读审计员", "Read-only auditor") : profile.role === "user" ? tx("普通用户", "User") : tx("运维人员", "Operator");
   return (
     <Card>
       <CardHeader>

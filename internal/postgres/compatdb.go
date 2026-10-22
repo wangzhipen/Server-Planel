@@ -180,6 +180,7 @@ var booleanColumns = map[string]struct{}{
 	"built_in":                {},
 	"cancel_requested":        {},
 	"cancellable":             {},
+	"confirmed":               {},
 	"enabled":                 {},
 	"frontend":                {},
 	"grafana_enabled":         {},

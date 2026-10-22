@@ -3,7 +3,14 @@ import { v8Api } from "@/api/v8";
 /** Typed wrappers for the account, user-administration extras, host groups
  * and security policy routes (contracts/account.yaml). */
 
-export type Role = "admin" | "member" | "readonly";
+export type Role = "admin" | "member" | "user" | "readonly";
+// Per-host permission: view reads, operate changes, manage also deletes,
+// uninstalls and opens a terminal. A role caps it (user: operate,
+// readonly: view).
+export type GrantLevel = "view" | "operate" | "manage";
+export type HostGrant = { hostId: string; level: GrantLevel; expiresAt?: string; expired?: boolean };
+export type GroupGrant = { groupId: string; level: GrantLevel; expiresAt?: string; expired?: boolean };
+export const roleCap = (role: string): GrantLevel => (role === "readonly" ? "view" : role === "user" ? "operate" : "manage");
 
 export interface AccountProfile {
   id: string;
@@ -131,13 +138,14 @@ export const userAdminApi = {
   revokeSession: (userId: string, sessionId: string) =>
     v8Api.call<{ success: boolean; revoked: number }>("DELETE", `/api/v8/users/${id(userId)}/sessions/${id(sessionId)}`),
   logins: (userId: string) => v8Api.call<{ success: boolean; events: LoginEvent[] }>("GET", `/api/v8/users/${id(userId)}/logins`),
-  hosts: (userId: string) => v8Api.call<{ success: boolean; hostIds: string[] }>("GET", `/api/v8/users/${id(userId)}/hosts`),
-  grantHost: (userId: string, hostId: string) => v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/hosts`, { hostId }),
+  hosts: (userId: string) => v8Api.call<{ success: boolean; hostIds: string[]; grants?: HostGrant[] }>("GET", `/api/v8/users/${id(userId)}/hosts`),
+  grantHost: (userId: string, hostId: string, level: GrantLevel = "operate", expiresAt = "") =>
+    v8Api.call<{ success: boolean }>("POST", `/api/v8/users/${id(userId)}/hosts`, { hostId, level, expiresAt }),
   revokeHost: (userId: string, hostId: string) =>
     v8Api.call<{ success: boolean }>("DELETE", `/api/v8/users/${id(userId)}/hosts/${id(hostId)}`),
-  groups: (userId: string) => v8Api.call<{ success: boolean; groupIds: string[] }>("GET", `/api/v8/users/${id(userId)}/host-groups`),
-  setGroups: (userId: string, groupIds: string[]) =>
-    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/host-groups`, { groupIds }),
+  groups: (userId: string) => v8Api.call<{ success: boolean; groupIds: string[]; grants?: GroupGrant[] }>("GET", `/api/v8/users/${id(userId)}/host-groups`),
+  setGroupGrants: (userId: string, grants: GroupGrant[]) =>
+    v8Api.call<{ success: boolean }>("PUT", `/api/v8/users/${id(userId)}/host-groups`, { groupIds: grants.map((g) => g.groupId), grants }),
 };
 
 export const hostGroupApi = {

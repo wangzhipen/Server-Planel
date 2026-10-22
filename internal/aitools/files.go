@@ -303,9 +303,6 @@ func parseListing(output string) []map[string]any {
 }
 
 func (d *Deps) fileManage(ctx context.Context, call ai.LocalCall) (any, error) {
-	if !strings.EqualFold(call.Role, "admin") {
-		return nil, hosts.ErrDenied
-	}
 	hostID, windows, err := d.fileHost(call)
 	if err != nil {
 		return nil, err
@@ -317,6 +314,14 @@ func (d *Deps) fileManage(ctx context.Context, call ai.LocalCall) (any, error) {
 	}
 	recursive, _ := call.Arguments["recursive"].(bool)
 	whole := action == "move" || action == "delete" || (action == "chmod" || action == "chown") && recursive
+	// Deleting and recursive ownership changes need manage; the rest operate.
+	need := hosts.LevelOperate
+	if action == "delete" || (action == "chmod" || action == "chown") && recursive {
+		need = hosts.LevelManage
+	}
+	if err := d.requireLevel(call, hostID, need); err != nil {
+		return nil, err
+	}
 	if action != "copy" && action != "compress" {
 		if err := changeablePath(source, windows, whole); err != nil {
 			return nil, err

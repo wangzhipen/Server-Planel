@@ -569,6 +569,11 @@ CREATE TABLE IF NOT EXISTS user_host_group_permissions (
  created_at timestamptz NOT NULL,
  PRIMARY KEY(user_id, group_id)
 );
+-- Grant levels (view/operate/manage) and expiry (internal/hosts/levels.go).
+ALTER TABLE user_host_permissions ADD COLUMN IF NOT EXISTS level text NOT NULL DEFAULT 'operate';
+ALTER TABLE user_host_permissions ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+ALTER TABLE user_host_group_permissions ADD COLUMN IF NOT EXISTS level text NOT NULL DEFAULT 'operate';
+ALTER TABLE user_host_group_permissions ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 INSERT INTO schema_version(version, applied_at) VALUES (27, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

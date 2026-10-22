@@ -118,7 +118,7 @@ export function Header({
     currentUser.username || currentUser.name || t("header.currentSession"),
   );
   const rawRole = String(currentUser.role || "");
-  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维成员", "Operator") : rawRole === "readonly" ? tx("只读", "Read-only") : rawRole || t("header.roleUnavailable");
+  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读审计员", "Read-only auditor") : rawRole || t("header.roleUnavailable");
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
       <div className="flex min-w-0 items-center gap-3">

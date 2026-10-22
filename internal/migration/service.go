@@ -1313,6 +1313,16 @@ FOREIGN KEY (user_id) REFERENCES users(id),
 FOREIGN KEY (host_id) REFERENCES hosts(id));`); err != nil {
 		return err
 	}
+	// Grant levels (view/operate/manage), expiry and host-group grants.
+	for _, statement := range []string{
+		"ALTER TABLE user_host_permissions ADD COLUMN level TEXT NOT NULL DEFAULT 'operate'",
+		"ALTER TABLE user_host_permissions ADD COLUMN expires_at TEXT",
+		"CREATE TABLE IF NOT EXISTS user_host_group_permissions (user_id TEXT NOT NULL, group_id TEXT NOT NULL, created_at TEXT NOT NULL, level TEXT NOT NULL DEFAULT 'operate', expires_at TEXT, PRIMARY KEY (user_id, group_id))",
+	} {
+		if _, err := s.database.ExecContext(ctx, statement); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			return err
+		}
+	}
 	// Carry forward legacy grants so existing member access keeps working.
 	_, err := s.database.ExecContext(ctx, `INSERT OR IGNORE INTO user_host_permissions (user_id, host_id, created_at)
 SELECT user_id, host_id, created_at FROM user_host_access`)

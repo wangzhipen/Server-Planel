@@ -77,6 +77,19 @@ func (s *Service) Logs(ctx context.Context, actor hosts.User, hostID string, con
 	return response.Logs, nil
 }
 
+// actionLevel is the host permission a Docker action needs: reads view,
+// changes operate, deletes and teardown manage.
+func actionLevel(action string) hosts.Level {
+	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "remove", "image_remove", "network_remove", "project_delete", "project_uninstall", "project_down", "compose_uninstall", "compose_down", "registry_mirrors_set":
+		return hosts.LevelManage
+	}
+	if IsTrackedMutation(action) {
+		return hosts.LevelOperate
+	}
+	return hosts.LevelView
+}
+
 func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, request protocol.DockerRequest) (protocol.DockerResponse, error) {
 	if request.Action == "project_policy_set" && actor.Role != "admin" {
 		return protocol.DockerResponse{}, core.ErrDenied
@@ -85,6 +98,9 @@ func (s *Service) Action(ctx context.Context, actor hosts.User, hostID string, r
 
 	if _, err := s.authorize(actor, hostID); err != nil {
 		return protocol.DockerResponse{}, err
+	}
+	if err := hosts.RequireLevel(s.access, actor, hostID, actionLevel(request.Action)); err != nil {
+		return protocol.DockerResponse{}, core.ErrDenied
 	}
 	if err := validateRequestForHost(ctx, s.controller, actor, hostID, request); err != nil {
 		return protocol.DockerResponse{}, core.ErrInvalid
@@ -148,6 +164,9 @@ func (s *Service) SubmitMutationWithAccepted(ctx context.Context, actor hosts.Us
 		return taskcenter.Task{}, core.ErrUnavailable
 	}
 	if request.Action == "project_policy_set" && actor.Role != "admin" {
+		return taskcenter.Task{}, core.ErrDenied
+	}
+	if err := hosts.RequireLevel(s.access, actor, hostID, actionLevel(request.Action)); err != nil {
 		return taskcenter.Task{}, core.ErrDenied
 	}
 	request.ProjectOwner = actor.ID

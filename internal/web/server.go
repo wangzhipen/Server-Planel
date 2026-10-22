@@ -1072,8 +1072,23 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if hostID == "" {
 				return errors.New("host id is required")
 			}
-			_, err := s.services.Hosts.AuthorizeHost(actor, hostID)
-			return err
+			if _, err := s.services.Hosts.AuthorizeHost(actor, hostID); err != nil {
+				return err
+			}
+			// The user's level on this host (role cap and grants) must cover
+			// the route: reads need view, changes operate, deletes and the
+			// root terminal manage. Routes that mix reads and writes in one
+			// POST check the action in their service.
+			if need := hostRouteLevel(path, request.Method); need > hosts.LevelView {
+				level, err := s.services.Hosts.HostLevel(actor, hostID)
+				if err != nil {
+					return err
+				}
+				if level < need {
+					return fmt.Errorf("this needs %s permission on the host; yours is %s", need, level)
+				}
+			}
+			return nil
 		default:
 			return errors.New("V8 route permission is not configured")
 		}
@@ -1409,7 +1424,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if strings.HasPrefix(path, "/api/v8/users/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/users/"), "/")
-		if len(parts) == 1 && (method == http.MethodPut || method == http.MethodDelete) || len(parts) == 2 && parts[1] == "password" && method == http.MethodPut || len(parts) == 2 && parts[1] == "hosts" && (method == http.MethodGet || method == http.MethodPost) || len(parts) == 3 && parts[1] == "hosts" && method == http.MethodDelete {
+		if len(parts) == 1 && (method == http.MethodPut || method == http.MethodDelete) || len(parts) == 2 && parts[1] == "password" && method == http.MethodPut || len(parts) == 2 && parts[1] == "hosts" && (method == http.MethodGet || method == http.MethodPost) || len(parts) == 3 && parts[1] == "hosts" && method == http.MethodDelete || len(parts) == 2 && parts[1] == "access" && method == http.MethodGet {
 			return "admin", parts[0] != ""
 		}
 	}
@@ -1743,7 +1758,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 			case len(parts) == 3 && parts[1] == "market" && (parts[2] == "check" || parts[2] == "installed") && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 3 && parts[1] == "market" && (parts[2] == "install" || parts[2] == "uninstall") && method == http.MethodPost:
-				return "admin", true
+				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodGet:
 				return "host-access", true
 			case len(parts) == 2 && parts[1] == "docker" && method == http.MethodPost:
@@ -2028,6 +2043,32 @@ func restrictedAccountAllowed(path string) bool {
 // their own account, and chat with the assistant (which then only gets
 // read-only tools). Interactive channels (terminal, files, desktop, VM
 // console) are refused because they can change the host.
+// hostRouteLevel is the host permission a host route needs at the gateway.
+func hostRouteLevel(path, method string) hosts.Level {
+	switch {
+	case path == "/ws/v8/terminal":
+		return hosts.LevelManage
+	case strings.HasPrefix(path, "/ws/"):
+		return hosts.LevelOperate
+	case method == http.MethodDelete:
+		return hosts.LevelManage
+	case method == http.MethodPost && strings.HasSuffix(path, "/market/uninstall"):
+		return hosts.LevelManage
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
+		// Operations and Docker carry reads and changes in one POST; the
+		// operations and Docker services check each action's level.
+		if len(parts) >= 2 && (parts[1] == "operations" || parts[1] == "docker") {
+			return hosts.LevelView
+		}
+	}
+	if readOnlyAllowed(path, method) {
+		return hosts.LevelView
+	}
+	return hosts.LevelOperate
+}
+
 func readOnlyAllowed(path, method string) bool {
 	if method == http.MethodPost && strings.HasPrefix(path, "/api/v8/hosts/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
