@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -631,9 +632,45 @@ func aiErrorMessage(err error) string {
 	case errors.Is(err, core.ErrProviderUnavailable), errors.Is(err, core.ErrUnavailable):
 		return "AI provider is unavailable"
 	default:
-		// Not a configuration problem: the turn itself went wrong. The panel
-		// log has the cause under the request ID shown next to this message.
-		return "AI 回答过程中出错，可直接重试；反复出现时，面板日志中按请求编号可查到具体原因"
+		// Not a configuration problem: the turn itself went wrong. Say which
+		// kind of failure it was; the panel log has the full error under the
+		// request ID shown next to this message.
+		return "AI 回答中断：" + aiTurnFailure(err) + "。可直接重试"
+	}
+}
+
+// aiTurnFailure names the kind of mid-turn failure in words. The raw error
+// is already key-redacted, but it may carry provider response text, so only
+// fixed phrases are returned.
+func aiTurnFailure(err error) string {
+	lower := strings.ToLower(err.Error())
+	has := func(words ...string) bool {
+		for _, word := range words {
+			if strings.Contains(lower, word) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || has("deadline exceeded", "timeout", "timed out", "idle"):
+		return "模型长时间没有新输出，等待超时（模型服务繁忙或思考过长）"
+	case errors.Is(err, context.Canceled) || has("context canceled"):
+		return "请求被取消（页面关闭、网络切换或面板重启）"
+	case has("unexpected eof", "connection reset", "broken pipe", "stream error", "internal_error", "http2", "closed network connection", "connection refused", "no such host", "eof"):
+		return "与模型服务的连接中途断开（网络波动或模型服务端中断了输出）"
+	case has("not valid json", "invalid character", "cannot unmarshal", "decode"):
+		return "模型服务返回了无法解析的数据（多见于中转服务异常）"
+	case has("unregistered tool", "tool call"):
+		return "模型调用了不存在或参数错误的工具"
+	case has("no final content", "no content"):
+		return "模型没有返回任何内容"
+	case has("persist ai", "database", "sql"):
+		return "保存回答到面板数据库失败"
+	case has("rate limit", "429", "overloaded", "529", "503", "502", "500"):
+		return "模型服务暂时过载或返回服务端错误"
+	default:
+		return "未归类的错误"
 	}
 }
 

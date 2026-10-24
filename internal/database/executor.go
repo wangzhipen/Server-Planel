@@ -185,7 +185,7 @@ func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (str
 	case "list_databases":
 		return client + args + " --execute=" + shellQuote("SHOW DATABASES"), nil
 	case "create_database":
-		return client + args + " --execute=" + shellQuote("CREATE DATABASE "+quoteIdentifier(request.Database)), nil
+		return client + args + " --execute=" + shellQuote("CREATE DATABASE "+quoteIdentifier(request.Database)+" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"), nil
 	case "delete_database":
 		return client + args + " --execute=" + shellQuote("DROP DATABASE "+quoteIdentifier(request.Database)), nil
 	case "list_users":
@@ -272,11 +272,16 @@ func ParseResponse(request protocol.DatabaseRequest, output string) protocol.Dat
 }
 
 func normalizedPermission(value string) string {
-	value = strings.ToUpper(strings.TrimSpace(value))
-	if value == "" {
+	var items []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.Join(strings.Fields(strings.ToUpper(item)), " "); item != "" {
+			items = append(items, item)
+		}
+	}
+	if len(items) == 0 {
 		return "ALL PRIVILEGES"
 	}
-	return value
+	return strings.Join(items, ", ")
 }
 
 func quoteIdentifier(value string) string { return "`" + strings.ReplaceAll(value, "`", "``") + "`" }

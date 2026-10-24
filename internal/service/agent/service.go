@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	agentmodel "github.com/dapenginfo/server-panel-v4/internal/agent"
@@ -479,6 +480,7 @@ func (s *Service) ListServices(ctx context.Context, actor hosts.User, hostID str
 		}
 		services := parseServiceOutput(result.Output)
 		if len(services) > 0 {
+			rememberServices(hostID, services)
 			return applyServicePermissions(actor, services), nil
 		}
 	}
@@ -681,9 +683,15 @@ func (s *Service) serviceAction(ctx context.Context, actor hosts.User, hostID, s
 	if !safeServiceName(serviceName) || s.operations == nil {
 		return "", hostoperations.ErrUnavailable
 	}
-	services, err := s.ListServices(ctx, actor, hostID)
-	if err != nil {
-		return "", err
+	// The page has just listed the services; listing them again (seconds on
+	// Windows) only to confirm the name made every action noticeably slower.
+	services, ok := recentServices(hostID)
+	if !ok {
+		listed, err := s.ListServices(ctx, actor, hostID)
+		if err != nil {
+			return "", err
+		}
+		services = listed
 	}
 	if !serviceCapabilityAllows(services, serviceName, action) {
 		return "", hosts.ErrDenied
@@ -742,6 +750,32 @@ func parseServiceOutput(raw string) []ServiceCapability {
 	}
 	sort.Slice(services, func(i, j int) bool { return services[i].Name < services[j].Name })
 	return services
+}
+
+type serviceListEntry struct {
+	at       time.Time
+	services []ServiceCapability
+}
+
+// knownServices remembers each host's last service listing. Management
+// policy depends only on the name, so a listing a few minutes old is enough
+// to check that a service exists and may be managed.
+var knownServices sync.Map
+
+func rememberServices(hostID string, services []ServiceCapability) {
+	knownServices.Store(hostID, serviceListEntry{at: time.Now(), services: append([]ServiceCapability(nil), services...)})
+}
+
+func recentServices(hostID string) ([]ServiceCapability, bool) {
+	value, ok := knownServices.Load(hostID)
+	if !ok {
+		return nil, false
+	}
+	entry := value.(serviceListEntry)
+	if time.Since(entry.at) > 5*time.Minute {
+		return nil, false
+	}
+	return append([]ServiceCapability(nil), entry.services...), true
 }
 
 func safeServiceName(value string) bool {

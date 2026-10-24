@@ -482,7 +482,7 @@ func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.
 func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, action string, request protocol.DatabaseRequest) (protocol.DatabaseResponse, string, taskcenter.Task, error) {
 	var task taskcenter.Task
 	if h.tasks != nil {
-		created, err := h.tasks.Create(c.Request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceDatabase, HostID: hostID, Name: "Database " + action})
+		created, err := h.tasks.Create(c.Request.Context(), taskcenter.Task{ID: uuid.NewString(), UserID: actor.ID, Source: taskcenter.SourceDatabase, HostID: hostID, Name: databaseTaskName(action, request)})
 		if err != nil {
 			return protocol.DatabaseResponse{}, "", task, err
 		}
@@ -501,7 +501,7 @@ func (h *DatabaseHandler) execute(c *gin.Context, actor hosts.User, hostID, acti
 		status := taskcenter.Success
 		message := "database operation completed"
 		if err != nil {
-			status, message = taskcenter.Failed, "database operation failed"
+			status, message = taskcenter.Failed, "数据库操作失败："+databaseFailureReason(err)
 		}
 		updated, transitionErr := h.tasks.Transition(c.Request.Context(), actor.ID, actor.Role, task.ID, status, message)
 		if transitionErr != nil {
@@ -545,6 +545,68 @@ func (h *DatabaseHandler) writeError(c *gin.Context, err error) {
 		// carried. Unrecognised failures say where to look instead.
 		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "数据库操作失败，原因未能识别。请确认主机 Agent 在线、所选引擎与端口正确，并查看面板审计日志中这次操作的记录"})
 	}
+}
+
+// databaseTaskName is the task list's title for a database action.
+func databaseTaskName(action string, request protocol.DatabaseRequest) string {
+	verbs := map[string]string{
+		"create_database": "创建数据库", "delete_database": "删除数据库", "create_user": "创建数据库用户", "delete_user": "删除数据库用户",
+		"update_user_password": "修改数据库用户密码", "grant": "授予数据库权限", "revoke": "撤销数据库权限", "backup": "备份数据库", "restore": "恢复数据库",
+		"ops_kill": "结束数据库连接", "ops_optimize": "优化数据表", "ops_analyze": "分析数据表", "ops_check": "检查数据表",
+		"data_insert": "新增数据行", "data_update": "修改数据行", "data_delete": "删除数据行",
+	}
+	name := verbs[action]
+	if name == "" {
+		name = "数据库操作 " + action
+	}
+	var parts []string
+	if request.Database != "" {
+		parts = append(parts, request.Database)
+	}
+	if request.Table != "" {
+		parts = append(parts, request.Table)
+	}
+	if request.Target != "" && action != "ops_kill" {
+		parts = append(parts, request.Target)
+	}
+	if request.User != "" && (strings.Contains(action, "user") || action == "grant" || action == "revoke") {
+		parts = append(parts, "用户 "+request.User)
+	}
+	if len(parts) > 0 {
+		name += " " + strings.Join(parts, ".")
+	}
+	return name
+}
+
+// databaseFailureReason says in words why a database action failed, using
+// only fixed classifications and the database's own first error line.
+func databaseFailureReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "执行超时"
+	case errors.Is(err, agenttunnel.ErrOffline), errors.Is(err, agenttunnel.ErrSession):
+		return "连接失败：主机 Agent 离线或连接中断"
+	case errors.Is(err, databaseservice.ErrAuthentication):
+		return "认证失败：用户名或密码不对（Access denied）"
+	case errors.Is(err, databaseservice.ErrConnection):
+		return "连接失败：数据库没有运行或端口不对（connection refused）"
+	case errors.Is(err, databaseservice.ErrValueRejected):
+		return "数据库拒绝了字段值：检查类型、必填字段和唯一键"
+	case errors.Is(err, databaseservice.ErrRowConflict):
+		return "数据已变化或不存在，请刷新后重试"
+	case errors.Is(err, hosts.ErrDenied), errors.Is(err, databaseservice.ErrDenied):
+		return "权限不足：没有这台主机的操作权限"
+	case errors.Is(err, databaseservice.ErrInvalid):
+		return "请求参数不合法"
+	case errors.Is(err, databaseservice.ErrNotInstalled):
+		return "主机上没有安装所选的数据库"
+	case errors.Is(err, databaseservice.ErrUnavailable):
+		if _, reason, ok := strings.Cut(err.Error(), ": "); ok && reason != "" {
+			return reason
+		}
+		return "数据库不可用"
+	}
+	return "原因未能识别"
 }
 
 func valueOr(value, fallback string) string {

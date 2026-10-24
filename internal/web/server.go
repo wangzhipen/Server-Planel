@@ -490,6 +490,12 @@ func NewServer(services Services) *Server {
 				automation.OnAlert(aiauto.Alert{Source: "monitor", Key: item.RuleID + ":" + item.HostID + ":" + item.MountPoint, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID})
 			}
 		}
+		services.Alerts.OnReminder = func(item alerts.Instance, count int, firing time.Duration) {
+			channels.Notify(alertReminderMessage(item, count, firing))
+		}
+		services.Alerts.OnDigest = func(items []alerts.Instance) {
+			channels.Notify(alertDigestMessage(items, time.Now()))
+		}
 	}
 	if services.Security == nil && services.Database != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

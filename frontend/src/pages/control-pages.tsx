@@ -21,6 +21,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { taskDuration, taskSourceLabel, taskTitle } from "./task-format";
+import { FailureReasonCard } from "@/components/failure-reason";
 import { auditActionLabel } from "./audit-format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -785,6 +786,9 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
                   <div><dt className="text-xs text-muted-foreground">{localize("用时", "Duration")}</dt><dd>{taskDuration(task.startedAt, task.finishedAt) || "—"}</dd></div>
                   {value(task, "message") !== "—" && <div className="col-span-2"><dt className="text-xs text-muted-foreground">{localize("结果", "Result")}</dt><dd className="break-words">{value(task, "message")}</dd></div>}
                 </dl>
+                {["failed", "error", "interrupted"].some((item) => taskStatus.includes(item)) && (
+                  <FailureReasonCard sources={[String(task.message || ""), String(task.error || ""), logLines.filter((line) => line.stream === "stderr" || /error|fail|denied|refused/i.test(String(line.message || ""))).map((line) => String(line.message || ""))]} />
+                )}
                 <div>
                   <p className="mb-1 text-xs text-muted-foreground">{localize("执行日志", "Log")}</p>
                   {logLines.length ? (

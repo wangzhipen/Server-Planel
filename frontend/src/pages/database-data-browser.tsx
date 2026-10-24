@@ -1,20 +1,39 @@
-import { useEffect, useRef, useState } from "react";
-import { Loader2, Plus, RefreshCw, Search } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Columns3, Eye, KeyRound, Loader2, Pencil, Plus, RefreshCw, Rows3, Search, Table2, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FailureReasonCard } from "@/components/failure-reason";
 import { DatabaseSelect } from "@/pages/database-select";
 import { useAccountProfile } from "@/pages/account-settings";
+import { formatBytes } from "@/lib/formatters";
+import { cn } from "@/lib/utils";
 
 type Column = { name: string; type: string; primary: boolean; nullable: boolean; generated: boolean; autoIncrement: boolean; hasDefault: boolean };
 type Data = { columns?: Column[]; tables?: string[]; records?: (string | null)[][]; hasMore?: boolean; insertId?: string };
 type Draft = Record<string, { mode: "value" | "null" | "default"; value: string }>;
+type TableStats = { engine: string; rows: number; data: number; index: number; collation: string };
+type Kind = "number" | "bool" | "date" | "json" | "binary" | "text";
 const field = "h-9 rounded-lg border bg-background px-3 text-sm";
+
+/** How a column's values are shown and edited, from its SQL type. */
+export function columnKind(type: string): Kind {
+  const t = type.toLowerCase();
+  if (/^(tinyint\(1\)|bool|boolean|bit\(1\))/.test(t)) return "bool";
+  if (/^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|real|year)\b/.test(t)) return "number";
+  if (/^(date|datetime|timestamp|time)\b/.test(t)) return "date";
+  if (/^json\b/.test(t)) return "json";
+  if (/blob|binary|^bit\b|geometry/.test(t)) return "binary";
+  return "text";
+}
+
+function prettyJSON(value: string) {
+  try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
+}
+
 function dataError(error: unknown, tx: ReturnType<typeof useI18n>["tx"]) {
   const message = error instanceof Error ? error.message : String(error);
   if (/row changed|refresh before/i.test(message)) return tx("这条数据已经变化或不存在，请刷新后重新查看。", "The row changed or no longer exists. Refresh before editing again.");
@@ -24,7 +43,20 @@ function dataError(error: unknown, tx: ReturnType<typeof useI18n>["tx"]) {
   return message;
 }
 
-/** All cells remain strings/NULL: no JS-number conversion of BIGINT/DECIMAL. */
+function Cell({ value, kind, tx }: { value: string | null; kind: Kind; tx: ReturnType<typeof useI18n>["tx"] }) {
+  if (value === null) return <span className="text-[11px] italic text-muted-foreground/70">NULL</span>;
+  if (value === "") return <span className="text-[11px] text-muted-foreground/70">{tx("（空）", "(empty)")}</span>;
+  if (kind === "bool") return <span className={cn("inline-flex h-5 items-center rounded px-1.5 text-[11px] font-medium", value === "0" ? "bg-muted text-muted-foreground" : "bg-success/15 text-success")}>{value === "0" ? "false" : value === "1" ? "true" : value}</span>;
+  if (kind === "number") return <span className="block text-right font-mono text-xs tabular-nums">{value}</span>;
+  if (kind === "date") return <span className="whitespace-nowrap font-mono text-xs tabular-nums">{value}</span>;
+  if (kind === "binary") return <span className="block max-w-48 truncate font-mono text-[11px] text-muted-foreground" title={value}>{value}</span>;
+  if (kind === "json") return <span className="block max-w-72 truncate font-mono text-xs text-primary/90" title={value}>{value}</span>;
+  return <span className="block max-w-72 truncate text-xs" title={value}>{value}</span>;
+}
+
+/** Explorer for one MySQL database: its tables with sizes, then a table's
+ * rows (typed, paged, filterable, editable by primary key) and structure.
+ * All cells remain strings/NULL: no JS-number conversion of BIGINT/DECIMAL. */
 export function DatabaseDataBrowser({ hostId, database, credentialId, port, engine, onClose }: { hostId: string; database: string; credentialId: string; port: number; engine: string; onClose: () => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
@@ -32,10 +64,11 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   const writable = account.profile?.role === "admin";
   const [confirm, confirmation] = useConfirm();
   const [tables, setTables] = useState<string[]>([]);
+  const [stats, setStats] = useState<Map<string, TableStats>>(new Map());
   const [tableSearch, setTableSearch] = useState("");
-  const [tableMatch, setTableMatch] = useState("contains");
-  const visibleTables = tables.filter(name => tableMatch === "exact" ? name === tableSearch || !tableSearch : name.toLocaleLowerCase().includes(tableSearch.toLocaleLowerCase()));
+  const visibleTables = tables.filter((name) => name.toLocaleLowerCase().includes(tableSearch.trim().toLocaleLowerCase()));
   const [table, setTable] = useState("");
+  const [view, setView] = useState<"data" | "structure">("data");
   const [data, setData] = useState<Data>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,18 +85,32 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   const request = useRef<AbortController>();
   useEffect(() => { alive.current = true; return () => { alive.current = false; request.current?.abort(); generation.current++; }; }, []);
   const columns = data.columns || [];
-  const hasBinary = columns.some(c => /blob|binary|^bit\b|geometry/i.test(c.type));
-  const editable = writable && columns.some(c => c.primary) && !hasBinary;
+  const kinds = useMemo(() => columns.map((column) => columnKind(column.type)), [columns]);
+  const hasBinary = kinds.includes("binary");
+  const editable = writable && columns.some((c) => c.primary) && !hasBinary;
   const base = { hostId, engine, port, credentialId, database };
   async function call(action: string, payload: object, signal?: AbortSignal) {
-    const response = await v8Api.call<{ success: boolean; response: Data }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/data/${action}`, { ...base, ...payload }, { signal });
-    if (!response.success) throw new Error(tx("数据库请求失败", "Database request failed"));
+    const response = await v8Api.call<{ success: boolean; response: Data; message?: string }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/database/data/${action}`, { ...base, ...payload }, { signal });
+    if (!response.success) throw new Error(response.message || tx("数据库请求失败", "Database request failed"));
     return response.response;
+  }
+  function reloadTables(signal?: AbortSignal) {
+    setBusy(true);
+    call("tables", {}, signal).then((result) => { if (!signal?.aborted) setTables(result.tables || []); }).catch((e) => { if (!signal?.aborted) setError(dataError(e, tx)); }).finally(() => { if (!signal?.aborted) setBusy(false); });
+    // Sizes and row estimates come from information_schema; optional.
+    const query = `?engine=${engine}&credentialId=${encodeURIComponent(credentialId)}&port=${port}&database=${encodeURIComponent(database)}`;
+    v8Api.getDatabaseOps(hostId, "tables", { query, signal }).then((response) => {
+      const rows = ((response as { response?: { rows?: string[][] } }).response?.rows) || [];
+      const next = new Map<string, TableStats>();
+      for (const [schema, name, tableEngine, rowCount, dataBytes, indexBytes, , collation] of rows) {
+        if (schema === database) next.set(name, { engine: tableEngine, rows: Number(rowCount) || 0, data: Number(dataBytes) || 0, index: Number(indexBytes) || 0, collation });
+      }
+      if (!signal?.aborted) setStats(next);
+    }).catch(() => undefined);
   }
   useEffect(() => {
     const controller = new AbortController();
-    setBusy(true);
-    call("tables", {}, controller.signal).then(result => { if (!controller.signal.aborted) { setTables(result.tables || []); } }).catch(e => { if (!controller.signal.aborted) setError(dataError(e, tx)); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
+    reloadTables(controller.signal);
     return () => controller.abort();
   }, [hostId, database, engine, port, credentialId]);
   async function load() {
@@ -122,39 +169,207 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
     if (!Object.keys(values).length) { toast(tx("没有需要保存的字段", "No fields to save")); return; }
     void mutate(editor.row ? "update" : "insert", editor.row, values);
   }
-  function chooseTable(name: string) { request.current?.abort(); generation.current++; setTable(name); setOffset(0); setFilters({}); setFilterColumn(""); setData({}); setDetail(null); setEditor(null); setError(""); setBusy(false); }
+  function chooseTable(name: string) { request.current?.abort(); generation.current++; setTable(name); setView("data"); setOffset(0); setFilters({}); setFilterColumn(""); setFilterValue(""); setFilterNull(false); setData({}); setDetail(null); setEditor(null); setError(""); setBusy(false); }
+  const tableStats = table ? stats.get(table) : undefined;
+  const activeFilter = Object.keys(filters).length > 0;
+
+  const sidebar = (
+    <aside className="flex min-h-0 flex-col rounded-xl border bg-card lg:max-h-[calc(100vh-14rem)]">
+      <div className="flex items-center gap-2 border-b p-2">
+        <Search className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" />
+        <input aria-label={tx("搜索数据表", "Search tables")} className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" value={tableSearch} onChange={(e) => setTableSearch(e.target.value)} placeholder={tx("搜索表名", "Search tables")} />
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{visibleTables.length}/{tables.length}</span>
+      </div>
+      <ul className="min-h-0 flex-1 overflow-y-auto p-1 max-lg:max-h-48">
+        {visibleTables.map((name) => (
+          <li key={name}>
+            <button type="button" onClick={() => chooseTable(name)} className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-muted/60", table === name && "bg-primary/10 font-medium text-primary")}>
+              <Table2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              <span className="min-w-0 flex-1 truncate font-mono">{name}</span>
+              {stats.get(name) && <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{stats.get(name)!.rows.toLocaleString()}</span>}
+            </button>
+          </li>
+        ))}
+        {!visibleTables.length && !busy && <li className="px-2 py-6 text-center text-xs text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</li>}
+      </ul>
+    </aside>
+  );
+
   return <>
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><div className="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><button type="button" className="hover:text-primary hover:underline" disabled={busy} onClick={onClose}>{tx("数据库", "Databases")}</button><span>/</span><button type="button" className="hover:text-primary hover:underline" disabled={busy} onClick={() => chooseTable("")}>{database}</button>{table && <><span>/</span><span>{table}</span></>}</div><h2 className="text-xl font-semibold tracking-tight">{table || database}</h2></div><Button variant="outline" size="sm" disabled={busy} onClick={() => table ? chooseTable("") : onClose()}>{table ? tx("返回数据表", "Back to tables") : tx("返回数据库", "Back to databases")}</Button></div>
-      <Card><CardHeader><CardTitle>{table ? tx("表数据", "Table data") : tx("数据表列表", "Tables")}</CardTitle><CardDescription>{table ? tx("按字段精确筛选；点击记录详情查看完整数据。编辑、删除按主键定位，原数据变化时需刷新。", "Use an exact field filter or open a row's full details. Changes require its primary key and an unchanged original row.") : tx("{d} 共 {n} 张表，点击表名进入查看和编辑。", "{n} tables in {d}. Click a table name to browse and edit its data.", { d: database, n: tables.length })}</CardDescription></CardHeader><CardContent>
-      {!table ? <div className="space-y-3">{busy && <Loader2 className="h-4 w-4 animate-spin" />}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex flex-wrap items-center gap-2"><Search className="h-4 w-4 text-muted-foreground" /><input aria-label={tx("搜索数据表", "Search tables")} className={`${field} min-w-0 flex-1`} value={tableSearch} onChange={e => setTableSearch(e.target.value)} placeholder={tx("输入表名搜索", "Search by table name")} /><DatabaseSelect label={tx("表名匹配方式", "Table name match")} value={tableMatch} onChange={setTableMatch} options={[{value: "contains", label: tx("模糊查询", "Contains")}, {value: "exact", label: tx("精确查询", "Exact")}]} /><span className="text-xs text-muted-foreground">{visibleTables.length} / {tables.length}</span></div><Table><TableHeader><TableRow><TableHead>{tx("数据表", "Table")}</TableHead></TableRow></TableHeader><TableBody>{visibleTables.map(name => <TableRow key={name}><TableCell><button type="button" className="cursor-pointer font-mono text-[13px] font-medium text-primary hover:underline" disabled={busy} onClick={() => chooseTable(name)}>{name}</button></TableCell></TableRow>)}{!visibleTables.length && !busy && <TableRow><TableCell className="py-6 text-center text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</TableCell></TableRow>}</TableBody></Table></div> : <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <DatabaseSelect label={tx("数据表", "Table")} value={table} disabled={busy} onChange={chooseTable} options={tables.map(name => ({value: name, label: name}))} />
-            <DatabaseSelect label={tx("每页数量", "Page size")} value={String(limit)} disabled={busy} onChange={value => { setLimit(Number(value)); setOffset(0); }} options={[10, 25, 50, 100].map(n => ({value: String(n), label: `${n} ${tx("条 / 页", "rows / page")}`}))} />
-            <Button size="sm" variant="outline" disabled={busy || !table} onClick={() => void load()}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
-            <Button size="sm" className="ml-auto" disabled={busy || !columns.length || !writable || hasBinary} onClick={() => edit(null)}><Plus className="h-4 w-4" />{tx("新增数据", "Insert row")}</Button>
-          </div>
-          <form className="flex flex-wrap items-center gap-2" onSubmit={e => { e.preventDefault(); setOffset(0); setFilters(filterColumn ? { [filterColumn]: filterNull ? null : filterValue } : {}); }}>
-            <DatabaseSelect label={tx("筛选字段", "Filter field")} value={filterColumn} disabled={busy} onChange={setFilterColumn} options={[{value: "", label: tx("全部记录", "All rows")}, ...columns.map(c => ({value: c.name, label: c.name}))]} />
-            <span className="text-sm text-muted-foreground">=</span><input aria-label={tx("精确值", "Exact value")} className={`${field} min-w-0 flex-1`} value={filterValue} disabled={busy || !filterColumn || filterNull} onChange={e => setFilterValue(e.target.value)} placeholder={tx("精确匹配，保留大小写与空格", "Exact match, including case and spaces")} />
-            <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={filterNull} disabled={busy || !filterColumn} onChange={e => setFilterNull(e.target.checked)} />NULL</label>
-            <Button size="sm" variant="outline" disabled={busy || !table}><Search className="h-4 w-4" />{tx("查询", "Query")}</Button>
-          </form>
-          {!editable && columns.length > 0 && <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{!writable ? tx("只有管理员可以修改表数据。", "Only administrators may change table data.") : hasBinary ? tx("此表含二进制字段，暂只支持查询；二进制内容显示为十六进制。", "This table contains binary fields and is read-only in this view. Binary values appear as hex.") : tx("此表没有主键，可查询和新增，编辑、删除已禁用。", "This table has no primary key. You may read and insert rows; editing and deletion are disabled.")}</p>}
-          {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p>}
-          {busy && <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />{tx("处理中…", "Working…")}</div>}
-          {!tables.length && !busy && !error && <p className="py-4 text-sm text-muted-foreground">{tx("这个数据库没有数据表", "No tables in this database")}</p>}
-          <div className="max-h-[50vh] overflow-auto rounded-xl border">
-            <Table><TableHeader><TableRow>{columns.map(c => <TableHead key={c.name}><span className="whitespace-nowrap">{c.name}{c.primary ? " · PK" : ""}</span><span className="block text-[11px] font-normal text-muted-foreground">{c.type}</span></TableHead>)}<TableHead>{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
-              <TableBody>{(data.records || []).map((row, index) => <TableRow key={JSON.stringify(primary(row)) + index}>{row.map((value, i) => <TableCell key={i}><span className="block max-w-64 truncate font-mono text-xs" title={value === null ? "NULL" : value}>{value === null ? <span className="italic text-muted-foreground">NULL</span> : value === "" ? tx("（空字符串）", "(empty string)") : value}</span></TableCell>)}<TableCell><div className="flex gap-1"><Button size="sm" variant="ghost" disabled={busy} onClick={() => void showDetail(row)}>{tx("详情", "Details")}</Button><Button size="sm" variant="ghost" disabled={busy || !editable} onClick={() => edit(row)}>{tx("编辑", "Edit")}</Button><Button size="sm" variant="ghost" className="text-destructive" disabled={busy || !editable} onClick={() => void mutate("delete", row)}>{tx("删除", "Delete")}</Button></div></TableCell></TableRow>)}{columns.length > 0 && !busy && !data.records?.length && <TableRow><TableCell colSpan={columns.length + 1} className="py-6 text-center text-muted-foreground">{tx("没有符合条件的数据", "No matching rows")}</TableCell></TableRow>}</TableBody>
-            </Table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{tx("第 {p} 页 · 本页 {n} 条", "Page {p} · {n} rows", { p: offset / limit + 1, n: data.records?.length || 0 })}</span><div className="flex gap-2"><Button size="sm" variant="outline" disabled={busy || !offset} onClick={() => setOffset(Math.max(0, offset - limit))}>{tx("上一页", "Previous")}</Button><Button size="sm" variant="outline" disabled={busy || !data.hasMore} onClick={() => setOffset(offset + limit)}>{tx("下一页", "Next")}</Button></div></div>
-        </div>}
-      </CardContent></Card>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" size="sm" disabled={busy && !table} onClick={onClose}><ArrowLeft className="h-4 w-4" />{tx("数据库列表", "Databases")}</Button>
+        <nav className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm" aria-label={tx("位置", "Location")}>
+          <button type="button" className={cn("font-mono hover:text-primary hover:underline", !table && "font-semibold")} onClick={() => chooseTable("")}>{database}</button>
+          {table && <><ChevronRight className="h-3.5 w-3.5 text-muted-foreground" /><span className="truncate font-mono font-semibold">{table}</span></>}
+        </nav>
+        <Button variant="ghost" size="sm" className="ml-auto" disabled={busy} onClick={() => table ? void load() : reloadTables()}><RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} />{tx("刷新", "Refresh")}</Button>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        {sidebar}
+        <section className="min-w-0 space-y-3">
+          {error && <div className="space-y-2"><p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error}</p><FailureReasonCard sources={[error]} /></div>}
+          {!table ? (
+            <div className="overflow-x-auto rounded-xl border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-xs text-muted-foreground">
+                  <tr><th className="px-3 py-2 text-left font-medium">{tx("数据表", "Table")}</th><th className="px-3 py-2 text-right font-medium">{tx("约行数", "≈ Rows")}</th><th className="px-3 py-2 text-right font-medium">{tx("数据", "Data")}</th><th className="px-3 py-2 text-right font-medium">{tx("索引", "Index")}</th><th className="px-3 py-2 text-left font-medium max-md:hidden">{tx("引擎", "Engine")}</th><th className="px-3 py-2 text-left font-medium max-md:hidden">{tx("字符集", "Collation")}</th></tr>
+                </thead>
+                <tbody className="divide-y">
+                  {visibleTables.map((name) => {
+                    const item = stats.get(name);
+                    return (
+                      <tr key={name} className="cursor-pointer hover:bg-muted/40" onClick={() => chooseTable(name)}>
+                        <td className="px-3 py-2"><span className="flex items-center gap-2 font-mono text-[13px] font-medium text-primary"><Table2 className="h-3.5 w-3.5 shrink-0" />{name}</span></td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{item ? item.rows.toLocaleString() : "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.data) : "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-muted-foreground">{item ? formatBytes(item.index) : "—"}</td>
+                        <td className="px-3 py-2 text-xs max-md:hidden">{item?.engine || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs text-muted-foreground max-md:hidden">{item?.collation || "—"}</td>
+                      </tr>
+                    );
+                  })}
+                  {busy && !tables.length && <tr><td colSpan={6} className="py-8 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
+                  {!busy && !visibleTables.length && <tr><td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">{tables.length ? tx("没有匹配的数据表", "No matching tables") : tx("这个数据库没有数据表", "No tables in this database")}</td></tr>}
+                </tbody>
+              </table>
+              <p className="border-t px-3 py-2 text-[11px] text-muted-foreground">{tx("行数为 InnoDB 估算值；点击表名查看数据和结构。", "Row counts are InnoDB estimates; click a table to see its rows and structure.")}</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+                  {([["data", Rows3, tx("数据", "Data")], ["structure", Columns3, tx("结构", "Structure")]] as const).map(([value, Icon, label]) => (
+                    <button key={value} type="button" role="tab" aria-selected={view === value} onClick={() => setView(value)} className={cn("inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm", view === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}><Icon className="h-3.5 w-3.5" />{label}</button>
+                  ))}
+                </div>
+                {tableStats && <span className="text-xs text-muted-foreground">{tableStats.engine} · {tx("约 {n} 行", "≈ {n} rows", { n: tableStats.rows.toLocaleString() })} · {formatBytes(tableStats.data + tableStats.index)}</span>}
+                {view === "data" && <Button size="sm" className="ml-auto" disabled={busy || !columns.length || !writable || hasBinary} onClick={() => edit(null)}><Plus className="h-4 w-4" />{tx("新增数据", "Insert row")}</Button>}
+              </div>
+
+              {view === "structure" ? (
+                <div className="overflow-x-auto rounded-xl border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-3 py-2 text-left font-medium">#</th><th className="px-3 py-2 text-left font-medium">{tx("字段", "Column")}</th><th className="px-3 py-2 text-left font-medium">{tx("类型", "Type")}</th><th className="px-3 py-2 text-left font-medium">{tx("可空", "Nullable")}</th><th className="px-3 py-2 text-left font-medium">{tx("属性", "Attributes")}</th></tr></thead>
+                    <tbody className="divide-y">
+                      {columns.map((c, i) => (
+                        <tr key={c.name}>
+                          <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">{i + 1}</td>
+                          <td className="px-3 py-2 font-mono text-[13px] font-medium"><span className="inline-flex items-center gap-1.5">{c.primary && <KeyRound className="h-3.5 w-3.5 text-warning" />}{c.name}</span></td>
+                          <td className="px-3 py-2 font-mono text-xs text-primary/90">{c.type}</td>
+                          <td className="px-3 py-2 text-xs">{c.nullable ? tx("是", "Yes") : <span className="text-muted-foreground">{tx("否", "No")}</span>}</td>
+                          <td className="px-3 py-2"><div className="flex flex-wrap gap-1 text-[10px]">{c.primary && <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">PRIMARY</span>}{c.autoIncrement && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">AUTO_INCREMENT</span>}{c.generated && <span className="rounded bg-muted px-1.5 py-0.5">GENERATED</span>}{c.hasDefault && <span className="rounded bg-muted px-1.5 py-0.5">DEFAULT</span>}</div></td>
+                        </tr>
+                      ))}
+                      {!columns.length && <tr><td colSpan={5} className="py-8 text-center">{busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : <span className="text-sm text-muted-foreground">{tx("没有读取到字段", "No columns read")}</span>}</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <>
+                  <form className="flex flex-wrap items-center gap-2 rounded-xl border bg-muted/20 p-2" onSubmit={e => { e.preventDefault(); setOffset(0); setFilters(filterColumn ? { [filterColumn]: filterNull ? null : filterValue } : {}); }}>
+                    <DatabaseSelect label={tx("筛选字段", "Filter field")} value={filterColumn} disabled={busy} onChange={setFilterColumn} options={[{value: "", label: tx("全部记录", "All rows")}, ...columns.map(c => ({value: c.name, label: c.name}))]} />
+                    <span className="text-sm text-muted-foreground">=</span>
+                    <input aria-label={tx("精确值", "Exact value")} className={`${field} min-w-0 flex-1`} value={filterValue} disabled={busy || !filterColumn || filterNull} onChange={e => setFilterValue(e.target.value)} placeholder={tx("精确匹配，保留大小写与空格", "Exact match, including case and spaces")} />
+                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={filterNull} disabled={busy || !filterColumn} onChange={e => setFilterNull(e.target.checked)} />NULL</label>
+                    <Button size="sm" variant="outline" disabled={busy || !table}><Search className="h-4 w-4" />{tx("查询", "Query")}</Button>
+                    {activeFilter && <Button type="button" size="sm" variant="ghost" onClick={() => { setFilters({}); setFilterColumn(""); setFilterValue(""); setFilterNull(false); setOffset(0); }}><X className="h-4 w-4" />{tx("清除筛选", "Clear")}</Button>}
+                  </form>
+                  {!editable && columns.length > 0 && <p className="rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{!writable ? tx("只有管理员可以修改表数据。", "Only administrators may change table data.") : hasBinary ? tx("此表含二进制字段，暂只支持查询；二进制内容显示为十六进制。", "This table contains binary fields and is read-only in this view. Binary values appear as hex.") : tx("此表没有主键，可查询和新增，编辑、删除已禁用。", "This table has no primary key. You may read and insert rows; editing and deletion are disabled.")}</p>}
+                  <div className="relative max-h-[60vh] overflow-auto rounded-xl border">
+                    {busy && <div className="absolute inset-x-0 top-0 z-20 h-0.5 animate-pulse bg-primary" />}
+                    <table className="w-full border-separate border-spacing-0 text-sm">
+                      <thead className="sticky top-0 z-10">
+                        <tr>
+                          <th className="sticky left-0 z-10 border-b bg-muted px-2 py-2 text-left text-[11px] font-medium text-muted-foreground">{tx("操作", "Actions")}</th>
+                          <th className="border-b bg-muted px-2 py-2 text-right text-[11px] font-medium text-muted-foreground">#</th>
+                          {columns.map((c, i) => (
+                            <th key={c.name} className={cn("border-b bg-muted px-3 py-1.5 text-left align-bottom", kinds[i] === "number" && "text-right")}>
+                              <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-semibold">{c.primary && <KeyRound className="h-3 w-3 text-warning" />}{c.name}</span>
+                              <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">{c.type}</span>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(data.records || []).map((row, index) => (
+                          <tr key={JSON.stringify(primary(row)) + index} className="group hover:bg-muted/30">
+                            <td className="sticky left-0 border-b bg-card px-1 py-1 group-hover:bg-muted">
+                              <div className="flex gap-0.5">
+                                <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("详情", "Details")} title={tx("详情", "Details")} disabled={busy} onClick={() => void showDetail(row)}><Eye className="h-3.5 w-3.5" /></Button>
+                                <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={tx("编辑", "Edit")} title={tx("编辑", "Edit")} disabled={busy || !editable} onClick={() => edit(row)}><Pencil className="h-3.5 w-3.5" /></Button>
+                                <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" aria-label={tx("删除", "Delete")} title={tx("删除", "Delete")} disabled={busy || !editable} onClick={() => void mutate("delete", row)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                              </div>
+                            </td>
+                            <td className="border-b px-2 py-1.5 text-right text-[11px] tabular-nums text-muted-foreground">{offset + index + 1}</td>
+                            {row.map((value, i) => <td key={i} className="border-b px-3 py-1.5 align-middle"><Cell value={value} kind={kinds[i]} tx={tx} /></td>)}
+                          </tr>
+                        ))}
+                        {columns.length > 0 && !busy && !data.records?.length && <tr><td colSpan={columns.length + 2} className="py-10 text-center text-sm text-muted-foreground">{activeFilter ? tx("没有符合条件的数据", "No matching rows") : tx("这张表还没有数据", "This table has no rows yet")}</td></tr>}
+                        {!columns.length && busy && <tr><td colSpan={2} className="py-10 text-center"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>{tx("第 {p} 页 · 本页 {n} 条", "Page {p} · {n} rows", { p: offset / limit + 1, n: data.records?.length || 0 })}</span>
+                    <div className="flex items-center gap-2">
+                      <DatabaseSelect label={tx("每页数量", "Page size")} value={String(limit)} disabled={busy} onChange={value => { setLimit(Number(value)); setOffset(0); }} options={[10, 25, 50, 100].map(n => ({value: String(n), label: `${n} ${tx("条 / 页", "rows / page")}`}))} />
+                      <Button size="sm" variant="outline" disabled={busy || !offset} onClick={() => setOffset(Math.max(0, offset - limit))}><ChevronLeft className="h-4 w-4" />{tx("上一页", "Previous")}</Button>
+                      <Button size="sm" variant="outline" disabled={busy || !data.hasMore} onClick={() => setOffset(offset + limit)}>{tx("下一页", "Next")}<ChevronRight className="h-4 w-4" /></Button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </section>
+      </div>
     </div>
-    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(null); }}><DialogContent className="max-w-3xl"><DialogHeader><DialogTitle>{tx("记录详情", "Row details")} · {table}</DialogTitle><DialogDescription>{tx("以下值来自当前查询返回的这条记录，NULL 与空字符串分别展示。", "Full values for this queried row. NULL and empty strings are distinct.")}</DialogDescription></DialogHeader><dl className="max-h-[65vh] space-y-3 overflow-auto">{columns.map((c, i) => <div key={c.name} className="rounded-lg border p-3"><dt className="mb-1 text-xs text-muted-foreground">{c.name} · {c.type}</dt><dd className="whitespace-pre-wrap break-all font-mono text-sm">{detail?.[i] === null ? "NULL" : detail?.[i] === "" ? tx("（空字符串）", "(empty string)") : detail?.[i]}</dd></div>)}</dl></DialogContent></Dialog>
-    <Dialog open={Boolean(editor)} onOpenChange={open => { if (!open && !busy) setEditor(null); }}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>{editor?.row ? tx("编辑数据", "Edit row") : tx("新增数据", "Insert row")} · {table}</DialogTitle><DialogDescription>{tx("默认值表示不提交这个字段；NULL 表示空值；字段值保留原始文本。主键与生成字段不能编辑。", "Default omits the field. NULL is distinct from an empty string. Primary keys and generated columns cannot be edited.")}</DialogDescription></DialogHeader><div className="max-h-[55vh] space-y-3 overflow-auto">{editor && columns.map(c => { const draft = editor.draft[c.name]; const locked = c.generated || Boolean(editor.row && c.primary) || /blob|binary|^bit\b|geometry/i.test(c.type); return <div key={c.name} className="space-y-1.5"><label className="text-sm" htmlFor={`db-field-${c.name}`}>{c.name} <span className="text-xs text-muted-foreground">{c.type}{c.primary ? " · PK" : ""}</span></label><div className="flex gap-2"><DatabaseSelect label={`${c.name} ${tx("取值方式", "value mode")}`} value={draft.mode} disabled={busy || locked} onChange={mode => setEditor({ ...editor, draft: { ...editor.draft, [c.name]: { ...draft, mode: mode as "value" | "null" | "default" } } })} options={[{value: "value", label: tx("字段值", "Value")}, ...(c.nullable ? [{value: "null", label: "NULL"}] : []), ...(!editor.row ? [{value: "default", label: tx("默认值", "Default")}] : [])]} /><textarea id={`db-field-${c.name}`} aria-label={c.name} rows={2} className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={draft.value} disabled={busy || locked || draft.mode !== "value"} onChange={e => setEditor({ ...editor, draft: { ...editor.draft, [c.name]: { ...draft, value: e.target.value } } })} /></div></div>; })}</div>{error && <p role="alert" className="text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setEditor(null)}>{tx("取消", "Cancel")}</Button><Button disabled={busy} onClick={save}>{tx("保存", "Save")}</Button></div></DialogContent></Dialog>
+    <Dialog open={Boolean(detail)} onOpenChange={open => { if (!open) setDetail(null); }}>
+      <DialogContent className="max-w-3xl">
+        <DialogHeader><DialogTitle>{tx("记录详情", "Row details")} · {table}</DialogTitle><DialogDescription>{tx("完整字段值；NULL 与空字符串分别显示，JSON 已格式化。", "Full values; NULL and empty strings are distinct, JSON is formatted.")}</DialogDescription></DialogHeader>
+        <dl className="max-h-[65vh] divide-y overflow-auto rounded-lg border">
+          {columns.map((c, i) => (
+            <div key={c.name} className="grid gap-1 px-3 py-2.5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3">
+              <dt className="min-w-0"><span className="flex items-center gap-1 truncate font-mono text-xs font-semibold">{c.primary && <KeyRound className="h-3 w-3 shrink-0 text-warning" />}{c.name}</span><span className="block font-mono text-[10px] text-muted-foreground">{c.type}</span></dt>
+              <dd className="min-w-0 whitespace-pre-wrap break-all font-mono text-[13px]">{detail?.[i] === null ? <span className="italic text-muted-foreground">NULL</span> : detail?.[i] === "" ? <span className="text-muted-foreground">{tx("（空字符串）", "(empty string)")}</span> : kinds[i] === "json" ? prettyJSON(String(detail?.[i])) : detail?.[i]}</dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={Boolean(editor)} onOpenChange={open => { if (!open && !busy) setEditor(null); }}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader><DialogTitle>{editor?.row ? tx("编辑数据", "Edit row") : tx("新增数据", "Insert row")} · {table}</DialogTitle><DialogDescription>{tx("「默认值」表示不提交这个字段；NULL 表示空值。主键与生成字段不能编辑。", "\"Default\" omits the field; NULL is distinct from an empty string. Primary keys and generated columns cannot be edited.")}</DialogDescription></DialogHeader>
+        <div className="max-h-[60vh] space-y-3 overflow-auto pr-1">
+          {editor && columns.map((c, i) => {
+            const draft = editor.draft[c.name];
+            const kind = kinds[i];
+            const locked = c.generated || Boolean(editor.row && c.primary) || kind === "binary";
+            const setDraft = (next: Partial<Draft[string]>) => setEditor({ ...editor, draft: { ...editor.draft, [c.name]: { ...draft, ...next } } });
+            const disabled = busy || locked || draft.mode !== "value";
+            return (
+              <div key={c.name} className="grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-3">
+                <label className="pt-2 text-sm" htmlFor={`db-field-${c.name}`}><span className="flex items-center gap-1 font-mono text-[13px] font-medium">{c.primary && <KeyRound className="h-3 w-3 text-warning" />}{c.name}</span><span className="block font-mono text-[10px] text-muted-foreground">{c.type}</span></label>
+                <div className="flex min-w-0 gap-2">
+                  <DatabaseSelect label={`${c.name} ${tx("取值方式", "value mode")}`} value={draft.mode} disabled={busy || locked} onChange={mode => setDraft({ mode: mode as "value" | "null" | "default" })} options={[{value: "value", label: tx("值", "Value")}, ...(c.nullable ? [{value: "null", label: "NULL"}] : []), ...(!editor.row ? [{value: "default", label: tx("默认值", "Default")}] : [])]} />
+                  {kind === "bool" ? (
+                    <select id={`db-field-${c.name}`} aria-label={c.name} className={`${field} min-w-0 flex-1`} value={draft.value} disabled={disabled} onChange={e => setDraft({ value: e.target.value })}><option value="">—</option><option value="1">true (1)</option><option value="0">false (0)</option></select>
+                  ) : kind === "number" || kind === "date" ? (
+                    <input id={`db-field-${c.name}`} aria-label={c.name} inputMode={kind === "number" ? "decimal" : undefined} className={`${field} min-w-0 flex-1 font-mono`} value={draft.value} disabled={disabled} placeholder={kind === "date" ? (/^date\b/i.test(c.type) ? "2026-01-31" : /^time\b/i.test(c.type) ? "13:45:00" : "2026-01-31 13:45:00") : ""} onChange={e => setDraft({ value: e.target.value })} />
+                  ) : (
+                    <textarea id={`db-field-${c.name}`} aria-label={c.name} rows={kind === "json" ? 5 : 2} className="min-w-0 flex-1 rounded-lg border bg-background px-3 py-2 font-mono text-sm" value={draft.value} disabled={disabled} onChange={e => setDraft({ value: e.target.value })} />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setEditor(null)}>{tx("取消", "Cancel")}</Button><Button disabled={busy} onClick={save}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("保存", "Save")}</Button></div>
+      </DialogContent>
+    </Dialog>
     {confirmation}
   </>;
 }

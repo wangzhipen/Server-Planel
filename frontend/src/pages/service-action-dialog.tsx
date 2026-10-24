@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronRight, Clock, FileText, Loader2, RotateCcw, XCircle } from "lucide-react";
+import { FailureReasonCard } from "@/components/failure-reason";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
@@ -36,7 +38,18 @@ function Section({ title, children, open }: { title: string; children: React.Rea
 }
 
 function Mono({ text }: { text: string }) {
-  return <pre className="max-h-56 overflow-auto bg-muted/30 p-3 font-mono text-[11.5px] leading-relaxed">{text}</pre>;
+  return <pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all bg-muted/30 p-3 font-mono text-[11.5px] leading-relaxed">{text}</pre>;
+}
+
+/** Seconds since the action started, so a slow start reads as progress. */
+function Elapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <span className="tabular-nums">{seconds}s</span>;
 }
 
 /** Confirm a service action, show it running, then say how it went: the
@@ -72,7 +85,7 @@ export function ServiceActionDialog({ run, onConfirm, onClose, onViewLogs }: { r
           <div className="flex flex-col items-center gap-3 py-8 text-center">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
             <DialogTitle className="text-base">{tx("正在{verb} {name}…", "{verb}ing {name}…", { verb: verb(action, tx), name: service })}</DialogTitle>
-            <DialogDescription>{tx("完成后会检查服务状态，请稍候。", "The service's state is checked when it finishes.")}</DialogDescription>
+            <DialogDescription>{tx("已用 ", "Elapsed ")}<Elapsed />{tx(" · 完成后会检查服务状态。启动较慢的服务（数据库、Java 应用）可能需要几十秒。", " · The state is checked when it finishes. Slow starters (databases, Java apps) can take tens of seconds.")}</DialogDescription>
           </div>
         ) : run ? (
           <>
@@ -86,7 +99,7 @@ export function ServiceActionDialog({ run, onConfirm, onClose, onViewLogs }: { r
               </div>
             </div>
             {report ? (
-              <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="grid grid-cols-2 gap-2 text-sm max-[360px]:grid-cols-1">
                 <div className="rounded-lg border border-border/70 px-3 py-2">
                   <p className="text-[11px] text-muted-foreground">{tx("当前状态", "State now")}</p>
                   <p className="mt-0.5 flex items-center gap-1.5 font-medium"><span className={cn("h-2 w-2 rounded-full", report.state === "active" ? "bg-success" : report.state === "failed" ? "bg-destructive" : "bg-muted-foreground/50")} />{stateLabel(report.state, report.subState, tx)}</p>
@@ -97,6 +110,7 @@ export function ServiceActionDialog({ run, onConfirm, onClose, onViewLogs }: { r
                 </div>
               </div>
             ) : null}
+            {failed ? <FailureReasonCard sources={[run.error, report?.error, report?.output, report?.logs]} /> : null}
             <div className="space-y-2">
               {report?.logs?.length ? <Section title={tx("最近日志（{n} 行）", "Recent logs ({n} lines)", { n: report.logs.length })} open><Mono text={report.logs.join("\n")} /></Section> : null}
               {report?.output ? <Section title={tx("命令输出", "Command output")} open={failed}><Mono text={report.output} /></Section> : null}

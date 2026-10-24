@@ -283,7 +283,7 @@ export function ServicesPage({
                 className="h-9 w-full rounded-lg border bg-background pl-8 pr-3 text-sm"
               />
             </div>
-            <div className="flex rounded-lg border p-0.5 text-xs" role="tablist" aria-label={localize("按状态筛选", "Filter by state")}>
+            <div className="flex max-w-full overflow-x-auto rounded-lg border p-0.5 text-xs" role="tablist" aria-label={localize("按状态筛选", "Filter by state")}>
               {([
                 ["all", localize("全部", "All"), serviceList.length],
                 ["running", localize("运行中", "Running"), runningCount],
@@ -296,7 +296,7 @@ export function ServicesPage({
                   role="tab"
                   aria-selected={serviceFilter === value}
                   onClick={() => setServiceFilter(value)}
-                  className={`rounded-md px-2.5 py-1 ${serviceFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 ${serviceFilter === value ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:text-foreground"}`}
                 >
                   {label} <span className="num">{count}</span>
                 </button>
@@ -333,17 +333,18 @@ export function ServicesPage({
                 const running = isRunning(serviceStatus);
                 const isProtected = service.managementPolicy === "protected";
                 return (
-                  <li key={name} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
-                    <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
-                      <span className="truncate font-mono text-sm" title={name}>{name}</span>
-                      <Badge variant={statusVariant(serviceStatus)}>{statusLabel(serviceStatus, t)}</Badge>
+                  <li key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 max-sm:grid-cols-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${running ? "bg-success" : isFailed(serviceStatus) ? "bg-destructive" : "bg-muted-foreground/40"}`} />
+                      <span className="min-w-0 truncate font-mono text-sm" title={name}>{name}</span>
+                      <Badge variant={statusVariant(serviceStatus)} className="shrink-0">{statusLabel(serviceStatus, t)}</Badge>
                       {isProtected && (
                         <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={localize("保障主机连通与面板运行的系统服务，禁止在面板中操作", "System service that keeps the host and panel reachable; actions are blocked")}>
                           <ShieldCheck className="h-3.5 w-3.5" />{localize("受保护", "Protected")}
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center justify-end gap-1">
+                    <div className="flex items-center justify-end gap-1 max-sm:flex-wrap max-sm:justify-start max-sm:pl-3">
                       {isProtected ? null : running ? (
                         <>
                           <Button variant="ghost" size="sm" disabled={busy || !service.canRestart} onClick={() => setPending({ service: name, action: "restart", phase: "confirm" })}>
@@ -367,7 +368,7 @@ export function ServicesPage({
                           value=""
                           disabled={busy}
                           onChange={(event) => { const action = event.target.value as "reload" | "enable" | "disable" | ""; if (action) setPending({ service: name, action, phase: "confirm" }); }}
-                          className="h-8 rounded-md border bg-background px-2 text-xs text-muted-foreground"
+                          className="h-8 w-24 shrink-0 rounded-md border bg-background px-2 text-xs text-muted-foreground"
                         >
                           <option value="">{localize("更多…", "More…")}</option>
                           {running && service.canReload && <option value="reload">{localize("重新加载配置", "Reload config")}</option>}

@@ -167,13 +167,27 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 	return nil
 }
 
+// databasePrivileges are the database-level MySQL privileges the panel
+// grants and revokes; a request may name several, separated by commas.
+var databasePrivileges = map[string]bool{
+	"ALL PRIVILEGES": true, "SELECT": true, "INSERT": true, "UPDATE": true, "DELETE": true,
+	"CREATE": true, "DROP": true, "ALTER": true, "INDEX": true, "REFERENCES": true,
+	"CREATE VIEW": true, "SHOW VIEW": true, "TRIGGER": true, "EVENT": true, "EXECUTE": true,
+	"CREATE ROUTINE": true, "ALTER ROUTINE": true, "LOCK TABLES": true, "CREATE TEMPORARY TABLES": true,
+}
+
 func safePermission(value string) bool {
-	switch strings.ToUpper(strings.TrimSpace(value)) {
-	case "SELECT", "INSERT", "UPDATE", "DELETE", "ALL PRIVILEGES":
-		return true
-	default:
+	items := strings.Split(value, ",")
+	if len(items) > len(databasePrivileges) {
 		return false
 	}
+	for _, item := range items {
+		item = strings.Join(strings.Fields(strings.ToUpper(item)), " ")
+		if !databasePrivileges[item] || item == "ALL PRIVILEGES" && len(items) > 1 {
+			return false
+		}
+	}
+	return true
 }
 
 func safeSHA256(value string) bool {

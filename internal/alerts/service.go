@@ -32,6 +32,12 @@ type Service struct {
 	// OnTransition is told when an alert starts firing or a firing alert
 	// resolves (pending alerts that clear are not reported).
 	OnTransition func(Instance, State)
+	// OnReminder is told when an alert is still firing after 1, 4, 12 and
+	// 24 hours and then daily: the reminder's number and how long it fired.
+	OnReminder func(Instance, int, time.Duration)
+	// OnDigest gets every firing alert once a day (09:00 local) for review.
+	OnDigest  func([]Instance)
+	reminders reminderState
 	// FirstSeen durably records that the engine has seen a host and reports
 	// whether this is the first time; that host then gets the baseline rules.
 	FirstSeen func(ctx context.Context, hostID string) bool
@@ -295,6 +301,7 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 			_ = s.EvaluateAvailability(ctx, hosts.User{ID: "alert-engine", Role: "admin"}, host.ID, "agent_offline", healthy)
 		}
 	}
+	s.remind(ctx)
 }
 
 func (s *Service) evaluateRule(ctx context.Context, rule Rule, host hosts.Host, mount string, value float64) error {

@@ -62,6 +62,23 @@ func loginHead(title string) string {
     .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:14px 0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-size:13px}.kv dt{color:var(--muted)}.kv dd{margin:0;font-weight:600;word-break:break-all}
     .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     [hidden]{display:none!important}
+    /* Living background: slow aurora glows in the theme accent, a faint dot
+       grid and a drifting node network. Calm by design; off for reduced motion. */
+    .bg{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+    .bg .glow{position:absolute;border-radius:50%;filter:blur(64px);opacity:.75;will-change:transform}
+    .bg .g1{width:46vmax;height:46vmax;left:-12vmax;top:-14vmax;background:color-mix(in srgb,var(--accent) 48%,transparent);animation:drift1 26s ease-in-out infinite alternate}
+    .bg .g2{width:40vmax;height:40vmax;right:-14vmax;bottom:-16vmax;background:color-mix(in srgb,var(--accent) 26%,#7a8cff 14%);animation:drift2 32s ease-in-out infinite alternate}
+    .bg .g3{width:28vmax;height:28vmax;left:42%;top:56%;background:color-mix(in srgb,var(--warn) 22%,transparent);opacity:.35;animation:drift3 38s ease-in-out infinite alternate}
+    :root.dark .bg .glow{opacity:.38}
+    .bg .grid{position:absolute;inset:0;background-image:radial-gradient(color-mix(in srgb,var(--ink) 16%,transparent) 1px,transparent 1.2px);background-size:26px 26px;-webkit-mask-image:radial-gradient(ellipse at 50% 45%,#000 0,transparent 72%);mask-image:radial-gradient(ellipse at 50% 45%,#000 0,transparent 72%);opacity:.5}
+    .bg canvas{position:absolute;inset:0;width:100%;height:100%}
+    @keyframes drift1{to{transform:translate(14vmax,10vmax) scale(1.12)}}
+    @keyframes drift2{to{transform:translate(-12vmax,-9vmax) scale(1.08)}}
+    @keyframes drift3{to{transform:translate(-18vmax,-14vmax) scale(1.2)}}
+    .shell{position:relative;z-index:1}
+    .topbar{z-index:3}
+    .layout,.single{background:color-mix(in srgb,var(--surface) 84%,transparent);-webkit-backdrop-filter:blur(18px) saturate(1.2);backdrop-filter:blur(18px) saturate(1.2);animation:rise .6s cubic-bezier(.2,.7,.2,1) both}
+    @keyframes rise{from{opacity:0;transform:translateY(14px) scale(.985)}}
     @media(max-width:880px){.layout{grid-template-columns:1fr}.intro{border-right:0;border-bottom:1px solid var(--line);padding:24px 22px;gap:16px}.features{display:none}.intro h1{font-size:19px}.login-column{padding:24px 22px 20px}.shell{justify-content:flex-start;padding-top:60px}}
     /* Panel themes (Settings → Appearance), mirrored from the app. */
     :root[data-palette="ocean"]{--page:#eef2f6;--surface:#f9fbfc;--ink:#1d2530;--muted:#5e6a79;--line:#d8dfe7;--field:#ffffff;--field-line:#bfc8d3;--accent:#2b6fba;--accent-ink:#ffffff;--accent-soft:#2b6fba1f;color:var(--ink);background:var(--page)}
@@ -106,6 +123,7 @@ func loginHead(title string) string {
 
 const v8LoginBody = `
 <body>
+  <div class="bg" aria-hidden="true"><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span><span class="grid"></span><canvas id="bg-net"></canvas></div>
   <div class="topbar">
     <button class="chip" type="button" id="lang-toggle" aria-label="Switch language">EN</button>
     <button class="chip" type="button" id="theme-toggle" aria-label="Theme"><span id="theme-label">自动</span></button>
@@ -295,6 +313,23 @@ const v8LoginBody = `
     tabPassword.addEventListener('click',()=>select(false));tabQR.addEventListener('click',()=>select(true));
   })();
   </script>
+  <script>(()=>{
+    // A slow network of nodes, like hosts linked to the panel. Skipped on
+    // phones (the form covers it) and when reduced motion is asked for.
+    const canvas=document.getElementById('bg-net');
+    if(!canvas||matchMedia('(prefers-reduced-motion: reduce)').matches||innerWidth<600)return;
+    const ctx=canvas.getContext('2d');let w=0,h=0,nodes=[],color='',frame=0;
+    const css=(name)=>getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const resize=()=>{const ratio=Math.min(devicePixelRatio||1,2);w=innerWidth;h=innerHeight;canvas.width=w*ratio;canvas.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);const count=Math.round(Math.min(70,w*h/26000));nodes=Array.from({length:count},()=>({x:Math.random()*w,y:Math.random()*h,vx:(Math.random()-.5)*.22,vy:(Math.random()-.5)*.22,r:Math.random()*1.6+.8}));color=css('--accent')||'#5b7f6a'};
+    const hex=(c,a)=>{const m=/^#([0-9a-f]{6})$/i.exec(c);if(!m)return 'rgba(120,140,130,'+a+')';const n=parseInt(m[1],16);return 'rgba('+(n>>16)+','+(n>>8&255)+','+(n&255)+','+a+')'};
+    const step=()=>{frame=requestAnimationFrame(step);if(document.hidden)return;ctx.clearRect(0,0,w,h);const link=150;
+      for(const n of nodes){n.x+=n.vx;n.y+=n.vy;if(n.x<-20)n.x=w+20;if(n.x>w+20)n.x=-20;if(n.y<-20)n.y=h+20;if(n.y>h+20)n.y=-20}
+      for(let i=0;i<nodes.length;i++){const a=nodes[i];for(let j=i+1;j<nodes.length;j++){const b=nodes[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);if(d<link){ctx.strokeStyle=hex(color,(1-d/link)*.3);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()}}}
+      for(const n of nodes){ctx.fillStyle=hex(color,.55);ctx.beginPath();ctx.arc(n.x,n.y,n.r,0,Math.PI*2);ctx.fill()}};
+    resize();addEventListener('resize',()=>{cancelAnimationFrame(frame);resize();step()});
+    new MutationObserver(()=>{color=css('--accent')||color}).observe(document.documentElement,{attributes:true,attributeFilter:['class','data-palette']});
+    step();
+  })();</script>
 </body>
 </html>`
 

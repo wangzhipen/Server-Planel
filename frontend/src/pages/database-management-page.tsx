@@ -6,11 +6,13 @@ import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
+import { formatBytes } from "@/lib/formatters";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
+import { GrantsEditor, PRESETS } from "@/pages/database-grants";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -68,6 +70,10 @@ function databaseErrorMessage(error: unknown, t: ReturnType<typeof useI18n>["t"]
   if (/not installed|client is unavailable/i.test(raw)) return tx("这台主机没有安装对应的数据库客户端或服务。", "The database client or server is not installed on this host.");
   if (/access denied|1045|password authentication failed|no password supplied|database authentication failed/i.test(raw)) return tx("用户名或密码不正确（Access denied）。", "Wrong username or password (access denied).");
   if (/can't connect|2002|2003|connection refused/i.test(raw)) return tx("连接不到数据库，请确认服务正在运行、端口正确。", "Cannot reach the database; check that it runs and the port is right.");
+  if (/1146|doesn't exist|does not exist/i.test(raw) && /table|relation/i.test(raw)) return tx("表不存在：{raw}", "Table does not exist: {raw}", { raw });
+  if (/1049|unknown database/i.test(raw)) return tx("数据库不存在：{raw}", "Database does not exist: {raw}", { raw });
+  if (/1044|1142|command denied|permission denied|insufficient privilege/i.test(raw)) return tx("权限不足：当前账号没有这项操作的权限（{raw}）", "Permission denied for this account ({raw})", { raw });
+  if (/timed out|timeout/i.test(raw)) return tx("执行超时：数据库或主机响应太慢，请稍后重试。", "Timed out: the database or host is slow; retry shortly.");
   return errorMessage(error, t);
 }
 
@@ -219,6 +225,27 @@ export function DatabaseManagementPage({
     [hostId, connected, grantsUser, query, t],
     { enabled: Boolean(connected && grantsUser), passSignal: true, dedupKey: grantsUser ? `database-permissions-${hostId}-${grantsUser}` : undefined },
   );
+  // Per-database table count, rows and size (MySQL), from the tables view.
+  const schemaTables = useV8Query(
+    (signal) => v8Api.getDatabaseOps(hostId, "tables", { query, signal }),
+    [hostId, connected, engine, query],
+    { enabled: connected && engine === "mysql" && tab === "databases", passSignal: true, dedupKey: `db-schema-stats-${hostId}-${query}` },
+  );
+  const schemaLoading = schemaTables.loading;
+  const schemaStats = useMemo(() => {
+    const stats = new Map<string, { tables: number; rows: number; bytes: number; collation: string }>();
+    const data = (schemaTables.data as { response?: { rows?: string[][] } } | undefined)?.response?.rows || [];
+    for (const row of data) {
+      const [schema, , , rowCount, dataBytes, indexBytes, , collation] = row;
+      const item = stats.get(schema) || { tables: 0, rows: 0, bytes: 0, collation: "" };
+      item.tables += 1;
+      item.rows += Number(rowCount) || 0;
+      item.bytes += (Number(dataBytes) || 0) + (Number(indexBytes) || 0);
+      item.collation ||= collation || "";
+      stats.set(schema, item);
+    }
+    return stats;
+  }, [schemaTables.data]);
   const databaseRows = rows(databases.data?.response, "databases").map((item) => String(item.name || "")).filter(Boolean);
   const userRows = rows(users.data?.response, "users").map((item) => ({ name: String(item.name || item.user || ""), host: String(item.host || "%") })).filter((item) => item.name);
   const userDatabases = databaseRows.filter((name) => !systemDatabases.has(name));
@@ -378,12 +405,23 @@ export function DatabaseManagementPage({
             current?.state === "missing" ? (
               <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{tx("这台主机没有检测到 {engine}。可在「应用与软件」中安装后再来管理。", "No {engine} found on this host. Install it from Apps & software first.", { engine: engineDefaults[engine].label })}</p>
             ) : (
-              <form className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_120px_auto]" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
-                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
-                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} /></label>
-                <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
-                <Button type="submit" className="h-10" disabled={!ready || connecting}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("连接", "Connect")}</Button>
-              </form>
+              <div className="grid gap-5 rounded-2xl border bg-muted/20 p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
+                <div className="space-y-3">
+                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-primary/10 text-primary"><KeyRound className="h-5 w-5" /></span>
+                  <p className="text-base font-semibold">{tx("连接 {engine}", "Connect to {engine}", { engine: engineDefaults[engine].label })}</p>
+                  <ul className="space-y-1.5 text-xs leading-relaxed text-muted-foreground">
+                    <li>· {tx("面板经主机 Agent 连接本机 127.0.0.1，不需要对外开放数据库端口。", "The panel connects to 127.0.0.1 through the host's Agent; the port need not be public.")}</li>
+                    <li>· {tx("密码加密保存在面板服务端，换浏览器也不用重新输入。", "The password is stored encrypted on the panel server, so other browsers don't ask again.")}</li>
+                    <li>· {tx("连接后可浏览每个库和表、增删改数据、管理用户与权限。", "Once connected: browse every database and table, edit rows, manage users and privileges.")}</li>
+                  </ul>
+                </div>
+                <form className="grid content-start gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]" onSubmit={(event) => { event.preventDefault(); void connect(); }}>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("管理员用户名", "Admin user")}</span><input className={inputClass} value={login.username} autoComplete="username" onChange={(event) => setLogin({ ...login, username: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("端口", "Port")}</span><input className={inputClass} inputMode="numeric" value={login.port} onChange={(event) => setLogin({ ...login, port: event.target.value })} /></label>
+                  <label className="space-y-1.5 text-sm sm:col-span-2"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="current-password" value={login.password} onChange={(event) => setLogin({ ...login, password: event.target.value })} placeholder={engine === "mysql" ? tx("安装时设置的 root 密码", "The root password set at install") : tx("postgres 用户的密码", "Password of the postgres user")} /></label>
+                  <Button type="submit" className="h-10 sm:col-span-2" disabled={!ready || connecting}>{connecting && <Loader2 className="h-4 w-4 animate-spin" />}{connecting ? tx("正在验证…", "Checking…") : tx("连接", "Connect")}</Button>
+                </form>
+              </div>
             )
           ) : (
             <div className="space-y-4">
@@ -401,18 +439,42 @@ export function DatabaseManagementPage({
                     <Button type="submit" className="h-10" disabled={acting || !newDatabase.trim()}><Plus className="h-4 w-4" />{tx("创建数据库", "Create database")}</Button>
                   </form>
                   {databases.loading ? <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" /> : databases.error ? <p className="text-sm text-destructive">{databaseErrorMessage(databases.error, t, tx)}</p> : (
+                    <div className="overflow-x-auto rounded-xl border">
                     <Table>
-                      <TableHeader><TableRow><TableHead>{tx("数据库", "Database")}</TableHead><TableHead>{tx("类型", "Type")}</TableHead><TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
+                      <TableHeader><TableRow className="bg-muted/30"><TableHead>{tx("数据库", "Database")}</TableHead>{engine === "mysql" && <><TableHead className="text-right">{tx("表", "Tables")}</TableHead><TableHead className="text-right">{tx("约行数", "≈ Rows")}</TableHead><TableHead className="text-right">{tx("大小", "Size")}</TableHead><TableHead className="max-md:hidden">{tx("字符集", "Collation")}</TableHead></>}<TableHead className="text-right">{tx("操作", "Actions")}</TableHead></TableRow></TableHeader>
                       <TableBody>
-                        {databaseRows.map((name) => (
-                          <TableRow key={name}>
-                            <TableCell className="font-mono text-[13px] font-medium">{engine === "mysql" && !systemDatabases.has(name) ? <button type="button" disabled={!rowsSupported} title={!rowsSupported ? tx("升级此主机的 Agent 后可管理表数据", "Upgrade this host's Agent to manage table data") : undefined} className="cursor-pointer text-left text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground" onClick={() => setDataDatabase(name)}>{name}</button> : name}</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">{systemDatabases.has(name) ? tx("系统库", "System") : tx("业务库", "User")}</TableCell>
-                            <TableCell className="text-right">{!systemDatabases.has(name) && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}</TableCell>
-                          </TableRow>
-                        ))}
+                        {[...databaseRows].sort((left, right) => Number(systemDatabases.has(left)) - Number(systemDatabases.has(right)) || left.localeCompare(right)).map((name) => {
+                          const stats = schemaStats.get(name);
+                          const system = systemDatabases.has(name);
+                          const browsable = engine === "mysql" && !system && rowsSupported;
+                          return (
+                            <TableRow key={name} className={system ? "text-muted-foreground" : undefined}>
+                              <TableCell>
+                                <div className="flex items-center gap-2">
+                                  <Database className={`h-4 w-4 shrink-0 ${system ? "text-muted-foreground/60" : "text-primary"}`} />
+                                  {browsable ? <button type="button" className="truncate text-left font-mono text-[13px] font-medium text-primary hover:underline" onClick={() => setDataDatabase(name)}>{name}</button> : <span className="truncate font-mono text-[13px] font-medium">{name}</span>}
+                                  {system && <span className="shrink-0 rounded bg-muted px-1.5 text-[10px]">{tx("系统库", "System")}</span>}
+                                </div>
+                              </TableCell>
+                              {engine === "mysql" && <>
+                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? stats.tables : schemaLoading ? "…" : 0}</TableCell>
+                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? stats.rows.toLocaleString() : schemaLoading ? "…" : 0}</TableCell>
+                                <TableCell className="whitespace-nowrap text-right tabular-nums">{system ? "—" : stats ? formatBytes(stats.bytes) : schemaLoading ? "…" : "0 B"}</TableCell>
+                                <TableCell className="font-mono text-xs text-muted-foreground max-md:hidden">{stats?.collation || "—"}</TableCell>
+                              </>}
+                              <TableCell className="text-right">
+                                <div className="flex justify-end gap-1">
+                                  {browsable && <Button size="sm" variant="ghost" onClick={() => setDataDatabase(name)}>{tx("浏览", "Browse")}</Button>}
+                                  {engine === "mysql" && !system && !rowsSupported && <span className="self-center text-xs text-muted-foreground" title={tx("升级此主机的 Agent 后可浏览和编辑表数据", "Upgrade this host's Agent to browse and edit table data")}>{tx("需升级 Agent", "Upgrade Agent")}</span>}
+                                  {!system && <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => { setBackupBeforeDrop(true); setPending({ kind: "dropDatabase", name }); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
                       </TableBody>
                     </Table>
+                    </div>
                   )}
                 </>
               ) : (
@@ -447,7 +509,7 @@ export function DatabaseManagementPage({
       </Card>
 
       <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !acting && setPending(null)}>
-        <DialogContent>
+        <DialogContent className={pending?.kind === "grants" && engine === "mysql" ? "max-w-2xl" : undefined}>
           {pending?.kind === "createUser" && (
             <>
               <DialogHeader><DialogTitle>{tx("创建数据库用户", "Create database user")}</DialogTitle><DialogDescription>{tx("可以顺便授予某个库的权限。", "Optionally grant access to one database.")}</DialogDescription></DialogHeader>
@@ -456,13 +518,30 @@ export function DatabaseManagementPage({
                 <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select></label>
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && <option value="SELECT">{tx("只读 (SELECT)", "Read (SELECT)")}</option>}</select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</select></label>
                 </div>
                 <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button></div>
               </div>
             </>
           )}
-          {pending?.kind === "grants" && (
+          {pending?.kind === "grants" && engine === "mysql" && (
+            <>
+              <DialogHeader><DialogTitle>{tx("{name} 的权限", "Privileges of {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("按库勾选权限，或用预设一键设置；保存时只提交改动的部分。", "Tick privileges per database or use a preset; saving sends only what changed.")}</DialogDescription></DialogHeader>
+              <GrantsEditor
+                user={pending.name}
+                lines={rows(permissions.data?.response, "permissions").map((item) => String(item.name || ""))}
+                loading={permissions.loading}
+                databases={userDatabases}
+                busy={acting}
+                onApply={async (database, grant, revoke) => {
+                  if (revoke.length && !(await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: revoke.join(","), action: "revoke" }), tx("已撤销 {n} 项", "Revoked {n}", { n: revoke.length })))) return;
+                  if (grant.length) await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: grant.join(","), action: "grant" }), tx("已授予 {n} 项", "Granted {n}", { n: grant.length }));
+                  permissions.reload();
+                }}
+              />
+            </>
+          )}
+          {pending?.kind === "grants" && engine !== "mysql" && (
             <>
               <DialogHeader><DialogTitle>{tx("{name} 的权限", "Grants for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("当前授权如下，可按库授予或撤销。", "Current grants; grant or revoke per database.")}</DialogDescription></DialogHeader>
               <div className="space-y-3">
@@ -471,7 +550,7 @@ export function DatabaseManagementPage({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <select className={inputClass} value={grantDraft.database} onChange={(event) => setGrantDraft({ ...grantDraft, database: event.target.value })}>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select>
-                  <select className={inputClass} value={grantDraft.permission} onChange={(event) => setGrantDraft({ ...grantDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && <><option value="SELECT">SELECT</option><option value="INSERT">INSERT</option><option value="UPDATE">UPDATE</option><option value="DELETE">DELETE</option></>}</select>
+                  <select className={inputClass} value={grantDraft.permission} onChange={(event) => setGrantDraft({ ...grantDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option></select>
                 </div>
                 <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => void changeGrant("revoke")} disabled={acting || !grantDraft.database}>{tx("撤销", "Revoke")}</Button><Button onClick={() => void changeGrant("grant")} disabled={acting || !grantDraft.database}>{tx("授予", "Grant")}</Button></div>
               </div>
