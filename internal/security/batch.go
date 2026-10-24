@@ -69,6 +69,7 @@ var BatchActions = map[string]string{
 	"container":          "容器安全检查",
 	"agent-upgrade":      "升级 Agent 到面板版本",
 	"windows":            "Windows 安全检查",
+	"windows-fix":        "Windows 一键修复（完成后复查）",
 }
 
 func init() {
@@ -332,6 +333,15 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "", err
 		}
 		return windowsSummary(report), nil
+	case "windows-fix":
+		if !s.hostIsWindows(ctx, hostID) {
+			return "", ErrNotWindows
+		}
+		code := strings.TrimSpace(param)
+		if code == "" {
+			code = "all"
+		}
+		return s.FixWindows(ctx, hostID, code)
 	case "tools":
 		status, err := s.ToolStatus(ctx, hostID, true)
 		if err != nil {

@@ -29,6 +29,8 @@ type WindowsFinding struct {
 	Level string `json:"level"` // high | medium | low
 	Title string `json:"title"`
 	Fix   string `json:"fix"`
+	// Auto: the panel can fix this itself (FixWindows).
+	Auto bool `json:"auto,omitempty"`
 }
 
 var ErrNotWindows = errors.New("this check is for Windows hosts")
@@ -66,6 +68,26 @@ $hf = Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -De
 if ($hf) { o 'update.last' $hf.InstalledOn.ToString('yyyy-MM-dd') }
 o 'reboot.pending' ([int](Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'))
 o 'listen' ((Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -eq '0.0.0.0' -or $_.LocalAddress -eq '::' } | ForEach-Object { $_.LocalPort } | Sort-Object -Unique) -join ',')
+if ($m) { o 'av.tamper' ([int][bool]$m.IsTamperProtected); o 'av.service' ([int][bool]$m.AMServiceEnabled) }
+$det = Get-MpThreatDetection | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddDays(-30) }
+if ($m) { o 'threats.30d' (@($det).Count) }
+$names = @{}; Get-MpThreat | ForEach-Object { $names[[string]$_.ThreatID] = $_.ThreatName }
+$active = @($det | Where-Object { $_.ThreatStatusID -in 0,1,102,103,105,107 })
+if ($m) { o 'threats.active' $active.Count }
+o 'threats.names' ((@($det) | ForEach-Object { $names[[string]$_.ThreatID] } | Where-Object { $_ } | Sort-Object -Unique | Select-Object -First 5) -join ';')
+$fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddHours(-24)} -MaxEvents 5000)
+o 'logon.fail24h' $fail.Count
+o 'logon.failips' (($fail | ForEach-Object { $_.Properties[19].Value } | Where-Object { $_ -and $_ -ne '-' -and $_ -ne '127.0.0.1' -and $_ -ne '::1' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $_.Name + ':' + $_.Count }) -join ';')
+o 'users.new7d' ((@(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 50) | ForEach-Object { $_.Properties[0].Value } | Sort-Object -Unique) -join ';')
+o 'admins' ((Get-LocalGroupMember -SID 'S-1-5-32-544' | ForEach-Object { ($_.Name -split '\\')[-1] }) -join ';')
+o 'wu.start' (Get-Service -Name wuauserv).StartType
+o 'execpolicy' (Get-ExecutionPolicy -Scope LocalMachine)
+$risky = '\\AppData\\|\\Temp\\|\\Users\\Public\\|\\ProgramData\\[^\\]+\.exe'
+$run = foreach ($k in 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run') { $p = Get-ItemProperty $k; if ($p) { $p.PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' -and [string]$_.Value -match $risky } | ForEach-Object { $_.Name } } }
+o 'autorun.risky' (@($run) -join ';')
+o 'tasks.risky' ((Get-ScheduledTask | Where-Object { $_.State -ne 'Disabled' -and $_.TaskPath -notlike '\Microsoft\*' -and (@($_.Actions | ForEach-Object { $_.Execute }) -join ' ') -match $risky } | Select-Object -First 8 | ForEach-Object { $_.TaskName }) -join ';')
+o 'proc.temp' ((Get-Process | Where-Object { $_.Path -match '\\Temp\\|\\AppData\\Local\\Temp\\' } | ForEach-Object { $_.ProcessName } | Sort-Object -Unique | Select-Object -First 8) -join ';')
+o 'shares.everyone' ((Get-SmbShare | Where-Object { $_.Name -notmatch '\$$' } | Where-Object { Get-SmbShareAccess -Name $_.Name | Where-Object { $_.AccountName -match 'Everyone|所有人' -and $_.AccessControlType -eq 'Allow' } } | ForEach-Object { $_.Name }) -join ';')
 `
 
 // windowsExposedPorts are services that should not answer on every
@@ -87,7 +109,7 @@ func parseWindowsFacts(output string) map[string]string {
 func evaluateWindows(facts map[string]string, now time.Time) ([]WindowsFinding, []string) {
 	findings, passed := []WindowsFinding{}, []string{}
 	add := func(code, level, title, fix string) {
-		findings = append(findings, WindowsFinding{Code: code, Level: level, Title: title, Fix: fix})
+		findings = append(findings, WindowsFinding{Code: code, Level: level, Title: title, Fix: fix, Auto: WindowsFixable(code)})
 	}
 	ok := func(title string) { passed = append(passed, title) }
 
@@ -188,6 +210,7 @@ func evaluateWindows(facts map[string]string, now time.Time) ([]WindowsFinding, 
 	if len(exposed) > 0 {
 		add("exposed-ports", "medium", "这些服务监听在所有网卡上："+strings.Join(exposed, "、"), "确认防火墙 / 云安全组只允许需要的来源访问，不需要的服务关闭或改为只监听本机。")
 	}
+	evaluateWindowsThreats(facts, add, ok)
 	return findings, passed
 }
 

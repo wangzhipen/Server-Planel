@@ -7,11 +7,14 @@ import { textKeysyms } from "./keysyms";
 export interface RDPHandle {
   disconnect(): void;
   sendCtrlAltDel(): void;
+  /** Presses the keys in order and releases them in reverse (a shortcut). */
+  sendKeys(keys: number[]): void;
   sendText(text: string): void;
   /** Types the text as key presses (works where pasting does not, such as a sign-in screen). */
   typeText(text: string): void;
   setViewOnly(value: boolean): void;
   setScaled(value: boolean): void;
+  focus(): void;
   screenshot(): string | null;
 }
 
@@ -21,6 +24,8 @@ export interface RDPOptions {
   width: number;
   height: number;
   security?: string;
+  /** fast, balanced (default) or best; see the bridge's guacd settings. */
+  quality?: string;
   onConnected(width: number, height: number): void;
   onClosed(): void;
   onError(message: string): void;
@@ -29,9 +34,13 @@ export interface RDPOptions {
 
 const CONNECTED = 3;
 const DISCONNECTED = 5;
-const KEY_CONTROL = 0xffe3;
-const KEY_ALT = 0xffe9;
-const KEY_DELETE = 0xffff;
+export const KEY = {
+  CONTROL: 0xffe3, ALT: 0xffe9, SHIFT: 0xffe1, SUPER: 0xffeb, DELETE: 0xffff, ESCAPE: 0xff1b,
+  TAB: 0xff09, F4: 0xffc1, PRINT: 0xff61, ENTER: 0xff0d,
+  R: 0x72, E: 0x65, D: 0x64, L: 0x6c, V: 0x76,
+};
+
+type KeyboardLock = { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void };
 
 export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   const Guacamole = (await import("guacamole-common-js")).default;
@@ -48,6 +57,8 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   host.style.alignItems = "center";
   host.style.justifyContent = "center";
   host.style.overflow = "auto";
+  // Touch gestures belong to the remote desktop, not to page scrolling.
+  host.style.touchAction = "none";
   host.appendChild(element);
   options.container.replaceChildren(host);
 
@@ -83,15 +94,64 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   const observer = new ResizeObserver(() => { fit(); follow(); });
   observer.observe(host);
 
-  const mouse = new Guacamole.Mouse(element);
-  mouse.onEach(["mousedown", "mouseup", "mousemove"], (event) => {
+  const pointer = (event: { state: unknown }) => {
     if (viewOnly) return;
-    host.focus();
+    if (document.activeElement !== host) host.focus({ preventScroll: true });
     client.sendMouseState(event.state, true);
-  });
+  };
+  new Guacamole.Mouse(element).onEach(["mousedown", "mouseup", "mousemove"], pointer);
+  // Phones and tablets: a tap clicks, a drag moves the pointer with the button held.
+  new Guacamole.Mouse.Touchscreen(element).onEach(["mousedown", "mouseup", "mousemove"], pointer);
+  // Entering the picture gives it the keyboard, so typing works without a click first.
+  host.addEventListener("pointerenter", () => { if (!viewOnly && !closed && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") host.focus({ preventScroll: true }); });
+
   const keyboard = new Guacamole.Keyboard(host);
-  keyboard.onkeydown = (keysym) => { if (!viewOnly) client.sendKeyEvent(1, keysym); return false; };
-  keyboard.onkeyup = (keysym) => { if (!viewOnly) client.sendKeyEvent(0, keysym); };
+  const held = new Set<number>();
+  // Ctrl+V first copies the local clipboard to the host, then presses V, so
+  // the host pastes what was just copied here (the browser hands the text
+  // over in its paste event).
+  let pasteTimer = 0;
+  let pasteKeyPending = false;
+  const pressV = () => { pasteKeyPending = false; window.clearTimeout(pasteTimer); client.sendKeyEvent(1, KEY.V); client.sendKeyEvent(0, KEY.V); };
+  keyboard.onkeydown = (keysym) => {
+    if (viewOnly) return false;
+    held.add(keysym);
+    if ((keysym === KEY.V || keysym === 0x56) && (held.has(KEY.CONTROL) || held.has(0xffe4)) && !held.has(KEY.ALT)) {
+      pasteKeyPending = true;
+      pasteTimer = window.setTimeout(pressV, 250);
+      return true; // let the browser fire its paste event
+    }
+    client.sendKeyEvent(1, keysym);
+    return false;
+  };
+  keyboard.onkeyup = (keysym) => {
+    held.delete(keysym);
+    if (viewOnly) return;
+    if (keysym === KEY.V || keysym === 0x56) { if (pasteKeyPending) return; }
+    client.sendKeyEvent(0, keysym);
+  };
+  const onPaste = (event: ClipboardEvent) => {
+    if (closed || document.activeElement !== host) return;
+    const text = event.clipboardData?.getData("text/plain") || "";
+    event.preventDefault();
+    if (text) sendText(text);
+    if (pasteKeyPending) pressV();
+  };
+  document.addEventListener("paste", onPaste);
+  // A focus change (alt-tab away, toolbar click) must not leave a key stuck
+  // down on the host.
+  const releaseHeld = () => { for (const key of held) client.sendKeyEvent(0, key); held.clear(); keyboard.reset(); };
+  host.addEventListener("blur", releaseHeld);
+
+  // In fullscreen, ask the browser to pass Esc, the Windows key, Alt+Tab and
+  // similar system shortcuts to the page (Chromium's Keyboard Lock).
+  const keyboardLock = (navigator as Navigator & { keyboard?: KeyboardLock }).keyboard;
+  const onFullscreen = () => {
+    if (!keyboardLock?.lock) return;
+    if (document.fullscreenElement && document.fullscreenElement.contains(host)) void keyboardLock.lock().catch(() => undefined);
+    else keyboardLock.unlock?.();
+  };
+  document.addEventListener("fullscreenchange", onFullscreen);
 
   client.onclipboard = (stream, mimetype) => {
     if (!/^text\//.test(mimetype)) return;
@@ -100,12 +160,21 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     reader.ontext = (chunk) => { text += chunk; };
     reader.onend = () => options.onClipboard(text);
   };
+  const sendText = (text: string) => {
+    const writer = new Guacamole.StringWriter(client.createClipboardStream("text/plain"));
+    writer.sendText(text);
+    writer.sendEnd();
+  };
   const finish = () => {
     if (closed) return;
     closed = true;
     connected = false;
     window.clearTimeout(resizeTimer);
+    window.clearTimeout(pasteTimer);
     observer.disconnect();
+    document.removeEventListener("paste", onPaste);
+    document.removeEventListener("fullscreenchange", onFullscreen);
+    keyboardLock?.unlock?.();
     keyboard.reset();
     options.onClosed();
   };
@@ -129,24 +198,26 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
   });
   if (options.security) params.set("security", options.security);
+  if (options.quality) params.set("quality", options.quality);
   client.connect(params.toString());
 
+  const sendKeys = (keys: number[]) => {
+    if (viewOnly) return;
+    for (const key of keys) client.sendKeyEvent(1, key);
+    for (const key of [...keys].reverse()) client.sendKeyEvent(0, key);
+    host.focus({ preventScroll: true });
+  };
   return {
     disconnect: () => { client.disconnect(); finish(); },
-    sendCtrlAltDel: () => {
-      for (const key of [KEY_CONTROL, KEY_ALT, KEY_DELETE]) client.sendKeyEvent(1, key);
-      for (const key of [KEY_DELETE, KEY_ALT, KEY_CONTROL]) client.sendKeyEvent(0, key);
-    },
-    sendText: (text) => {
-      const writer = new Guacamole.StringWriter(client.createClipboardStream("text/plain"));
-      writer.sendText(text);
-      writer.sendEnd();
-    },
+    sendCtrlAltDel: () => sendKeys([KEY.CONTROL, KEY.ALT, KEY.DELETE]),
+    sendKeys,
+    sendText,
     typeText: (text) => {
       for (const key of textKeysyms(text)) { client.sendKeyEvent(1, key); client.sendKeyEvent(0, key); }
     },
-    setViewOnly: (value) => { viewOnly = value; },
+    setViewOnly: (value) => { viewOnly = value; if (value) releaseHeld(); },
     setScaled: (value) => { scaled = value; fit(); follow(); },
+    focus: () => host.focus({ preventScroll: true }),
     screenshot: () => { try { return display.flatten().toDataURL("image/png"); } catch { return null; } },
   };
 }

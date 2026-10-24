@@ -231,6 +231,9 @@ type RDPSettings struct {
 	Width, Height, DPI            int
 	Timezone                      string
 	DisableWallpaper, EnableAudio bool
+	// Quality: "fast" (16-bit colour, no visual effects), "balanced"
+	// (24-bit, no visual effects; the default) or "best" (everything on).
+	Quality string
 }
 
 func (s RDPSettings) values() map[string]string {
@@ -254,6 +257,20 @@ func (s RDPSettings) values() map[string]string {
 	}
 	if s.Timezone != "" {
 		values["timezone"] = s.Timezone
+	}
+	// Window animations, themes, full-window drag and composition make the
+	// host repaint large areas for every move; turning them off is what
+	// makes a remote desktop feel immediate over an Agent tunnel.
+	effects := s.Quality == "best"
+	for _, key := range []string{"enable-theming", "enable-full-window-drag", "enable-desktop-composition", "enable-menu-animations"} {
+		values[key] = strconv.FormatBool(effects)
+	}
+	switch s.Quality {
+	case "fast":
+		values["color-depth"] = "16"
+		values["enable-font-smoothing"] = "false"
+	case "best":
+		values["color-depth"] = "32"
 	}
 	return values
 }

@@ -153,6 +153,7 @@ func (b *RDPBridge) serve(writer http.ResponseWriter, request *http.Request, use
 		Username: credential.Username, Password: credential.Password, Domain: credential.Domain,
 		Security: query.Get("security"), Width: width, Height: height, DPI: dpi,
 		Timezone: query.Get("timezone"), DisableWallpaper: query.Get("wallpaper") != "1",
+		Quality: query.Get("quality"),
 	}); err != nil {
 		log.Printf("browser RDP %s: handshake: %v", session.HostID, err)
 		fail(519, "RDP handshake failed")

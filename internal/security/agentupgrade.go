@@ -302,14 +302,14 @@ since=$(date '+%Y-%m-%d %H:%M:%S')
 log "重启服务"
 systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本"; }
 ok=""; i=0
-while [ $i -lt 30 ]; do
-  sleep 5; i=$((i + 1))
+while [ $i -lt 75 ]; do
+  sleep 2; i=$((i + 1))
   up=1
   for u in $BROKER_UNITS_DONE $UNITS; do systemctl is-active --quiet "$u" || up=""; done
   [ -n "$up" ] || continue
   if command -v journalctl >/dev/null 2>&1; then
     journalctl -u "$OUR_UNIT" --since "$since" --no-pager 2>/dev/null | grep -q 'agent tunnel status: connected' && { ok=1; break; }
-  elif [ $i -ge 6 ]; then
+  elif [ $i -ge 15 ]; then
     ok=1; break
   fi
 done

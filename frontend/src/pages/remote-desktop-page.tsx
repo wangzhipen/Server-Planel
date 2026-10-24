@@ -7,7 +7,7 @@ import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { canConnectDesktop, type DesktopProtocol as RenderableDesktopProtocol } from "@/lib/remote-desktop-readiness";
-import { openRDP, type RDPHandle } from "@/lib/rdp-client";
+import { KEY, openRDP, type RDPHandle } from "@/lib/rdp-client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
@@ -32,6 +32,27 @@ function qualitySettings(mode: DesktopQuality) {
   if (mode === "high") return { qualityLevel: 9, compressionLevel: 1 };
   return { qualityLevel: 6, compressionLevel: 2 };
 }
+/** The bridge's RDP presets: effects off unless "best"; 16-bit colour for "fast". */
+function rdpQuality(mode: DesktopQuality) {
+  return mode === "low" ? "fast" : mode === "high" ? "best" : "balanced";
+}
+
+// Shortcuts the browser keeps for itself (or that a keyboard lacks), sent
+// to the remote desktop from the toolbar.
+const SHORTCUTS: Array<{ id: string; zh: string; en: string; keys: number[] }> = [
+  { id: "cad", zh: "Ctrl+Alt+Del（解锁 / 安全选项）", en: "Ctrl+Alt+Del (unlock / security)", keys: [KEY.CONTROL, KEY.ALT, KEY.DELETE] },
+  { id: "win", zh: "Win（开始菜单）", en: "Win (Start menu)", keys: [KEY.SUPER] },
+  { id: "run", zh: "Win+R（运行）", en: "Win+R (Run)", keys: [KEY.SUPER, KEY.R] },
+  { id: "explorer", zh: "Win+E（资源管理器）", en: "Win+E (Explorer)", keys: [KEY.SUPER, KEY.E] },
+  { id: "desktop", zh: "Win+D（显示桌面）", en: "Win+D (Show desktop)", keys: [KEY.SUPER, KEY.D] },
+  { id: "lock", zh: "Win+L（锁定）", en: "Win+L (Lock)", keys: [KEY.SUPER, KEY.L] },
+  { id: "taskmgr", zh: "Ctrl+Shift+Esc（任务管理器）", en: "Ctrl+Shift+Esc (Task Manager)", keys: [KEY.CONTROL, KEY.SHIFT, KEY.ESCAPE] },
+  { id: "alttab", zh: "Alt+Tab（切换窗口）", en: "Alt+Tab (switch windows)", keys: [KEY.ALT, KEY.TAB] },
+  { id: "altf4", zh: "Alt+F4（关闭窗口）", en: "Alt+F4 (close window)", keys: [KEY.ALT, KEY.F4] },
+  { id: "esc", zh: "Esc", en: "Esc", keys: [KEY.ESCAPE] },
+  { id: "print", zh: "PrintScreen（截屏）", en: "PrintScreen", keys: [KEY.PRINT] },
+];
+
 function statusMessage(status: V8RemoteDesktopStatus | undefined, t: (key: string, values?: Record<string, string>) => string) {
   if (!status) return t("remoteDesktop.loading");
   const messages: Record<string, string> = {
@@ -199,6 +220,10 @@ export function RemoteDesktopPage() {
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
     rfb.addEventListener("securityfailure", () => { if (attemptRef.current === attempt) { setMessage(t("remoteDesktop.vncAuthFailed")); setConnection("error"); setPhase("error"); void closeSession(); } });
     rfb.addEventListener("clipboard", (event: Event) => { const text = (event as CustomEvent<{ text?: string }>).detail?.text; if (typeof text === "string") setRemoteClipboard(text); });
+    // Pointing at the picture gives it the keyboard; text pasted there goes
+    // to the host's clipboard as well.
+    target.onpointerenter = () => { if (rfbRef.current === rfb && !rfb.viewOnly) rfb.focus(); };
+    target.onpaste = (event) => { const text = event.clipboardData?.getData("text/plain"); if (text && rfbRef.current === rfb) rfb.clipboardPasteFrom(text); };
     rfb.addEventListener("disconnect", () => { if (attemptRef.current === attempt) { stopTimers(); setBusy(false); setConnection("closed"); setPhase("idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); } });
     rfbRef.current = rfb; connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
   }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, viewOnly, watchCanvas]);
@@ -210,7 +235,7 @@ export function RemoteDesktopPage() {
     const height = Math.max(600, Math.min(2160, Math.round(target.clientHeight || width * 9 / 16)));
     const url = created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id);
     const handle = await openRDP({
-      container: target, url, width, height,
+      container: target, url, width, height, quality: rdpQuality(quality),
       onConnected: (displayWidth, displayHeight) => {
         if (attemptRef.current !== attempt) return;
         if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
@@ -226,7 +251,7 @@ export function RemoteDesktopPage() {
     if (attemptRef.current !== attempt) { handle.disconnect(); return; }
     rdpRef.current = handle; handle.setViewOnly(viewOnly); handle.setScaled(scaled);
     connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
-  }, [autoReconnect, closeSession, scaled, stopTimers, t, tx, viewOnly]);
+  }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, tx, viewOnly]);
 
   async function start(reuseCredential = false) {
     if (!readyToConnect) return;
@@ -380,6 +405,61 @@ export function RemoteDesktopPage() {
     </div>
   </div>;
   const toolbarButton = "h-8 px-2.5 text-xs";
+  // The two ways in, side by side: native RDP where the host serves 3389
+  // (Windows Pro/Server, Linux xrdp), VNC screen sharing everywhere else
+  // (Windows Home).
+  const rdpWhyNot = !rdpRenderer ? tx("面板服务器没有运行 guacd", "guacd is not running on the panel server") : rdp.listener !== true ? tx("主机没有开启 3389 远程桌面（Windows 家庭版不带 RDP 服务）", "the host serves no RDP on 3389 (Windows Home has none)") : "";
+  const modeOptions = [
+    { value: "rdp" as const, title: tx("RDP 直连", "RDP"), detail: tx("连接主机原生 3389：独立会话、画面最流畅，需要账号密码", "Native 3389: its own session, the smoothest picture; needs an account"), ready: rdpReady, why: rdpWhyNot },
+    { value: "vnc" as const, title: tx("VNC 屏幕共享", "VNC screen sharing"), detail: builtinScreen ? tx("显示主机当前屏幕（含登录界面），家庭版也可用，无需密码", "Shows the current screen (sign-in included); works on Windows Home, no password") : tx("显示主机当前屏幕，使用 VNC 密码", "Shows the current screen with a VNC password"), ready: vncReady, why: vncReady ? "" : tx("主机没有可用的 VNC 服务", "no VNC service on the host") },
+  ];
+  const balanced = quality === "auto" || quality === "balanced";
+  const modePicker = !direct && targetMode === "local" && statusData && (
+    <div className="space-y-2" data-ai-avoid-ai>
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t("remoteDesktop.protocol")}>
+        {modeOptions.map((item) => {
+          const chosen = effectiveProtocol === item.value;
+          return (
+            <button key={item.value} type="button" role="radio" aria-checked={chosen} disabled={!item.ready || busy || Boolean(session)} onClick={() => setProtocol(item.value)}
+              className={`rounded-xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-60 ${chosen && item.ready ? "border-primary/60 bg-primary/5 ring-2 ring-primary/15" : "border-border/70 hover:bg-muted/40"}`}>
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <span className={`h-2 w-2 rounded-full ${item.ready ? "bg-emerald-500" : "bg-slate-400"}`} />{item.title}
+                {recommendedProtocol === item.value && item.ready && <span className="rounded bg-primary/10 px-1.5 text-[10px] text-primary">{tx("推荐", "Recommended")}</span>}
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">{item.ready ? item.detail : tx("不可用：{why}", "Unavailable: {why}", { why: item.why })}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-muted-foreground">{t("remoteDesktop.quality")}</span>
+        <div className="inline-flex rounded-lg border border-border/80 bg-muted/30 p-0.5" role="group">
+          {([["low", tx("流畅", "Fast")], ["auto", tx("均衡", "Balanced")], ["high", tx("高清", "Sharp")]] as const).map(([value, label]) => {
+            const active = value === "auto" ? balanced : quality === value;
+            return <button key={value} type="button" disabled={busy || Boolean(session)} aria-pressed={active} onClick={() => setQuality(value)} className={`h-7 rounded-md px-3 ${active ? "bg-background font-medium shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>;
+          })}
+        </div>
+        <span className="text-[11px] text-muted-foreground">{quality === "low" ? tx("16 位色、关闭动画与特效，网络慢时用", "16-bit colour, no animations; for slow links") : quality === "high" ? tx("真彩色、保留系统特效，带宽占用最高", "True colour with effects; most bandwidth") : tx("真彩色、关闭动画与特效（推荐）", "True colour without animations (recommended)")}</span>
+      </div>
+    </div>
+  );
+  const sendCombo = (id: string) => {
+    const shortcut = SHORTCUTS.find((item) => item.id === id);
+    if (!shortcut || viewOnly) return;
+    if (rdpRef.current) { rdpRef.current.sendKeys(shortcut.keys); return; }
+    const rfb = rfbRef.current;
+    if (!rfb) return;
+    for (const key of shortcut.keys) rfb.sendKey(key, "", true);
+    for (const key of [...shortcut.keys].reverse()) rfb.sendKey(key, "", false);
+    rfb.focus();
+  };
+  const shortcutMenu = (dark: boolean) => (
+    <select aria-label={tx("发送快捷键", "Send a shortcut")} value="" disabled={viewOnly} onChange={(event) => { sendCombo(event.target.value); event.target.value = ""; }}
+      className={dark ? "h-7 rounded-md border border-white/20 bg-slate-900 px-2 text-xs text-white" : "h-8 rounded-md border border-border/80 bg-background px-2 text-xs"}>
+      <option value="">{tx("快捷键…", "Shortcuts…")}</option>
+      {SHORTCUTS.map((item) => <option key={item.id} value={item.id}>{tx(item.zh, item.en)}</option>)}
+    </select>
+  );
   return <div className={`mx-auto w-full ${connected ? "max-w-[1600px]" : "max-w-5xl"} space-y-3`}>
     <Card className="overflow-hidden border-border/70 shadow-sm">
       <CardContent className="space-y-4 p-4 md:p-5">
@@ -387,6 +467,7 @@ export function RemoteDesktopPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/50 pb-3" data-ai-avoid-ai><div className="min-w-0"><div className="flex items-center gap-2 text-sm font-semibold">{provisioningActive ? <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" /> : <span className={`h-2 w-2 rounded-full ${toneStyles[tone]}`} aria-hidden="true" />}{statusLabel}</div><p className="mt-1 text-xs text-muted-foreground">{provisioningActive ? statusData?.reason : statusData?.desktopReady ? `${recommended} · ${transportLabel}` : direct ? tx("SSH 直连主机：远程桌面通过 SSH 隧道连接主机本地的 VNC 服务。", "Direct SSH host: the desktop is tunnelled to the host's local VNC server over SSH.") : statusData?.reasonCode === "AGENT_OFFLINE" ? t("remoteDesktop.agentDisconnected") : t("remoteDesktop.summary")}</p></div></div>
           {status.loading && !statusData && <div className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status"><Loader2 className="h-3 w-3 animate-spin" />{t("remoteDesktop.loading")}</div>}
           {provisionPanel}
+          {!settingsOpen && modePicker}
           {settingsOpen && <div className="space-y-3">{config}{credentialFields}</div>}
           {!settingsOpen && statusData?.desktopReady && (effectiveProtocol === "rdp" ? <div className="grid max-w-xl gap-3 sm:grid-cols-2" data-ai-avoid-ai><label className="space-y-1 text-xs"><span className="font-medium text-muted-foreground">{t("remoteDesktop.usernameLabel")}</span><input className={field} autoComplete="username" disabled={busy || Boolean(session)} value={username} onChange={(event) => setUsername(event.target.value)} /></label>{passwordField}</div> : builtinScreen ? <p className="flex max-w-xl items-start gap-1.5 text-xs text-muted-foreground" data-ai-avoid-ai><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />{tx("Agent 内置屏幕共享，无需密码；连接后显示主机当前屏幕（含登录界面）。", "Agent built-in screen sharing, no password: the host screen is shown as it is, sign-in screen included.")}</p> : <div className="max-w-xs">{passwordField}</div>)}
           {message && <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs" role="alert">{message}</div>}
@@ -398,6 +479,7 @@ export function RemoteDesktopPage() {
             <div className="flex min-w-0 items-center gap-2"><Monitor className="h-4 w-4 text-primary" /><div className="min-w-0"><p className="truncate text-sm font-semibold">{hostLabel}</p><p className="text-xs text-muted-foreground"><span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />{phaseLabel[phase] || t("remoteDesktop.phaseConnected")} · {(session?.protocol || recommended).toUpperCase()} · {transportLabel}{canvasSize ? ` · ${canvasSize.width}×${canvasSize.height}` : ""}{firstVisibleMs !== null ? ` · ${tx("首帧", "first frame")} ${(firstVisibleMs / 1000).toFixed(1)}s` : busy ? ` · ${(elapsedMs / 1000).toFixed(1)}s` : ""}</p></div></div>
             <div className="flex flex-wrap items-center gap-1.5">
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly} title="Ctrl+Alt+Del"><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
+              {shortcutMenu(false)}
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setPasteOpen((value) => !value)} disabled={viewOnly}><ClipboardPaste className="h-3.5 w-3.5" />{tx("发送文本", "Send text")}</Button>
               <Button size="sm" variant={viewOnly ? "default" : "outline"} className={toolbarButton} onClick={() => setViewOnly((value) => !value)} aria-pressed={viewOnly}>{viewOnly ? <Eye className="h-3.5 w-3.5" /> : <MousePointer2 className="h-3.5 w-3.5" />}{viewOnly ? tx("只读中", "View only") : tx("可操作", "Interactive")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => setScaled((value) => !value)}><Scaling className="h-3.5 w-3.5" />{scaled ? tx("适应窗口", "Fit") : tx("原始大小", "1:1")}</Button>
@@ -419,9 +501,10 @@ export function RemoteDesktopPage() {
     </Card>
     {connected && <section className="relative overflow-hidden rounded-xl border border-border/70 bg-slate-950 shadow-sm [&:fullscreen]:rounded-none [&:fullscreen]:border-0 [&:fullscreen>div]:h-screen [&:fullscreen>div]:!max-h-none" data-ai-avoid-ai><div ref={displayRef} style={fitAspect && canvasSize ? { aspectRatio: `${canvasSize.width} / ${canvasSize.height}` } : undefined} className={`${fitAspect ? "max-h-[calc(100dvh-13rem)] min-h-[200px] [&_canvas]:!mt-0" : scaled ? "h-[max(360px,calc(100dvh-13rem))] min-h-[260px] [&_canvas]:!mt-0" : "h-[calc(100dvh-13rem)] min-h-[260px] overflow-auto"} w-full bg-black`} aria-label={t("remoteDesktop.display")} />{fullscreen && <div className="absolute left-1/2 top-2 z-10 flex -translate-x-1/2 gap-1.5 rounded-lg bg-slate-900/80 p-1 opacity-30 shadow-lg transition-opacity hover:opacity-100 focus-within:opacity-100" data-ai-avoid-ai>
       <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={() => { if (rdpRef.current) rdpRef.current.sendCtrlAltDel(); else rfbRef.current?.sendCtrlAltDel(); }} disabled={viewOnly}><Keyboard className="h-3.5 w-3.5" />Ctrl+Alt+Del</Button>
+      {shortcutMenu(true)}
       <Button size="sm" variant="ghost" className="h-7 text-xs text-white hover:bg-white/15 hover:text-white" onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{tx("退出全屏", "Exit full screen")}</Button>
       <Button size="sm" variant="ghost" className="h-7 text-xs text-red-300 hover:bg-white/15 hover:text-red-200" onClick={() => { void document.exitFullscreen?.(); void closeSession(); }}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
     </div>}</section>}
-    <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：点击画面后键盘输入会发送到远程；按 Ctrl+Alt+Del 请使用工具栏按钮。", "Tip: click the screen to send keyboard input; use the toolbar for Ctrl+Alt+Del.")}</p>
+    <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：鼠标移到画面上即可直接打字；Ctrl+V 会先把本机剪贴板同步到远程再粘贴；全屏时 Win、Alt+Tab、Esc 也会发送到远程（Chrome / Edge）；其他系统快捷键在「快捷键…」里。", "Tip: point at the picture and type; Ctrl+V syncs your clipboard to the host first; in full screen Win, Alt+Tab and Esc go to the host too (Chrome / Edge); other system shortcuts are under Shortcuts….")}</p>
   </div>;
 }

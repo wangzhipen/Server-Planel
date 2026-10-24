@@ -81,11 +81,25 @@ function WindowsProtection({ hostId, onChanged }: { hostId: string; onChanged: (
       toast(tx("无法开始", "Could not start"), errorMessage(error, t));
     }
   };
+  const [confirm, confirmDialog] = useConfirm();
+  const fix = async (code: string) => {
+    const ok = await confirm(code === "all"
+      ? tx("面板会依次修复所有标有「一键修复」的问题（开启防火墙、关闭 SMBv1、封禁爆破来源等），完成后自动复查。", "The panel fixes every problem marked Fix (firewall on, SMBv1 off, brute-force sources blocked…) and checks again.")
+      : tx("面板会在主机上执行这项修复，完成后自动复查。", "The panel applies this fix on the host and checks again."), { title: tx("一键修复", "Fix"), confirmLabel: tx("修复", "Fix") });
+    if (!ok) return;
+    try {
+      const task = record(await v8Api.startSecurityBatch({ action: "windows-fix", hostIds: [hostId], param: code })).task as JsonRecord;
+      setTaskId(String(task.id));
+    } catch (error) {
+      toast(tx("无法开始", "Could not start"), errorMessage(error, t));
+    }
+  };
   return (
     <div className="space-y-4">
+      {confirmDialog}
       <p className="text-sm text-muted-foreground">{tx("Windows 主机没有 Lynis、ClamAV、fail2ban 这类 Linux 组件，面板直接检查 Windows 自身的安全设置。", "Windows hosts have no Lynis, ClamAV or fail2ban; the panel checks Windows' own security settings.")}</p>
       {taskId ? <TaskProgress taskId={taskId} onFinished={() => { setTaskId(""); refresh(); }} onReplace={setTaskId} /> : null}
-      <WindowsSecurityCard hostId={hostId} tick={tick} running={Boolean(taskId)} onCheck={() => void check()} />
+      <WindowsSecurityCard hostId={hostId} tick={tick} running={Boolean(taskId)} onCheck={() => void check()} onFix={(code) => void fix(code)} />
     </div>
   );
 }

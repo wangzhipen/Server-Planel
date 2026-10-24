@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dapenginfo/server-panel-v4/internal/market"
 )
 
 func TestDesktopProbeAndInstall(t *testing.T) {
@@ -22,11 +24,12 @@ func TestDesktopProbeAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := (*scripts)[0]
-	if !strings.Contains(script, "nohup sh "+installScript) || !strings.Contains(script, "groupinstall -y Xfce") || !strings.Contains(script, "write_session") {
+	job := market.DesktopInstallScript(installAfter)
+	if !strings.Contains(script, "base64 -d") || !strings.Contains(script, "sp-market-"+market.DesktopJob) || !strings.Contains(job, "@xfce-desktop") || !strings.Contains(job, "enable_epel") || !strings.Contains(job, "write_session") || !strings.Contains(job, "autorun=") {
 		t.Fatalf("install script:\n%s", script)
 	}
 	if shell, err := exec.LookPath("sh"); err == nil {
-		for name, body := range map[string]string{"install": script, "body": installBody, "probe": desktopProbe, "session": sessionFunction + `write_session u /tmp`} {
+		for name, body := range map[string]string{"install": script, "job": job, "probe": desktopProbe, "session": sessionFunction + `write_session u /tmp`} {
 			file := filepath.Join(t.TempDir(), name+".sh")
 			_ = os.WriteFile(file, []byte(body), 0o600)
 			if out, err := exec.Command(shell, "-n", file).CombinedOutput(); err != nil {

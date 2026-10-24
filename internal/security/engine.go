@@ -558,6 +558,31 @@ func (s *Service) Start(ctx context.Context) {
 			s.tick(ctx)
 		}
 	}()
+	// Agent upgrades take seconds on the host; following them every five
+	// seconds shows "done" right away instead of up to half a minute later.
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			if s.Runner == nil {
+				continue
+			}
+			jobs, err := s.Store.Jobs(ctx, "", true, 50)
+			if err != nil {
+				continue
+			}
+			for _, job := range jobs {
+				if job.Tool == agentUpgradeTool {
+					s.pollJob(ctx, job)
+				}
+			}
+		}
+	}()
 }
 
 // retryUnreachable re-checks, once a minute, hosts whose last status check

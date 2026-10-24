@@ -3,6 +3,8 @@ package desktopaccounts
 import (
 	"context"
 	"strings"
+
+	"github.com/dapenginfo/server-panel-v4/internal/market"
 )
 
 // A Linux RDP session (xrdp) runs whatever the account's ~/.xsession starts;
@@ -10,10 +12,9 @@ import (
 // stays black. The panel writes .xsession for its accounts and can install
 // Xfce plus xrdp in the background.
 
-const (
-	installLog    = "/var/log/server-panel-desktop-install.log"
-	installScript = "/root/server-panel-desktop-install.sh"
-)
+// The install runs as the software market's desktop job; its directory
+// holds the log and, once finished, the exit code.
+var installDir = market.DesktopJobDir()
 
 // sessionFunction defines write_session USER HOME: an .xsession starting the
 // best desktop present (Xfce, MATE, GNOME), else a terminal window.
@@ -28,36 +29,23 @@ const sessionFunction = `write_session() {
 
 // desktopProbe prints "desktop|<session or xterm or none>|<xrdp 0/1>" and
 // "install|<running|done|failed|>|<last log line>".
-const desktopProbe = `d=none
+var desktopProbe = `d=none
 for s in xfce4-session mate-session gnome-session; do command -v "$s" >/dev/null 2>&1 && { d=$s; break; }; done
 [ "$d" = none ] && command -v xterm >/dev/null 2>&1 && d=xterm
 x=0; { command -v xrdp >/dev/null 2>&1 || [ -x /usr/sbin/xrdp ]; } && x=1
 printf 'desktop|%s|%s\n' "$d" "$x"
-st=
-if pgrep -f ` + installScript + ` >/dev/null 2>&1; then st=running
-elif [ -f ` + installLog + ` ]; then if grep -q __DONE__ ` + installLog + `; then st=done; else st=failed; fi; fi
-printf 'install|%s|%s\n' "$st" "$(tail -n 1 ` + installLog + ` 2>/dev/null | tr '|' ' ' | cut -c1-200)"
+J=` + installDir + `; st=; line=
+if [ -f "$J/log" ]; then
+  if [ ! -f "$J/exit" ]; then st=running; line=$(grep '^==> ' "$J/log" | tail -n 1 | cut -c5-)
+  elif grep -q __DONE__ "$J/log"; then st=done
+  else st=failed; line=$(grep '^@@ERROR ' "$J/log" | tail -n 1 | cut -c9-); [ -n "$line" ] || line=$(grep -v '^\s*$' "$J/log" | tail -n 1); fi
+fi
+printf 'install|%s|%s\n' "$st" "$(printf '%s' "$line" | tr '|' ' ' | cut -c1-240)"
 `
 
-// installBody installs Xfce, Chinese fonts and xrdp, then points every panel
-// account at the new desktop. It runs detached and logs to installLog.
-const installBody = `set -x
-if command -v apt-get >/dev/null 2>&1; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update && apt-get install -y xfce4 xfce4-terminal dbus-x11 xrdp xorgxrdp fonts-noto-cjk || exit 1
-elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
-  P=$(command -v dnf || command -v yum)
-  $P install -y epel-release || true
-  $P groupinstall -y Xfce || $P install -y xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-terminal Thunar || exit 1
-  $P install -y xrdp xorgxrdp || $P install -y xrdp || exit 1
-  $P install -y google-noto-sans-cjk-ttc-fonts || $P install -y wqy-microhei-fonts || true
-else
-  echo "no supported package manager"; exit 1
-fi
-command -v xfce4-session >/dev/null 2>&1 || { echo "xfce4-session missing after install"; exit 1; }
-systemctl enable xrdp >/dev/null 2>&1; systemctl restart xrdp || exit 1
-` + sessionFunction + `getent passwd | awk -F: '$5 == "` + tag + `" { print $1 " " $6 }' | while read -r u h; do write_session "$u" "$h"; done
-echo __DONE__
+// installAfter points every panel account at the new desktop once Xfce and
+// xrdp are installed (the install itself is market.DesktopInstallScript).
+const installAfter = sessionFunction + `getent passwd | awk -F: '$5 == "` + tag + `" { print $1 " " $6 }' | while read -r u h; do write_session "$u" "$h"; done
 `
 
 type Desktop struct {
@@ -99,11 +87,13 @@ func (s *Service) InstallDesktop(ctx context.Context, hostID string) error {
 	if isWindows {
 		return invalid("Windows 自带桌面，无需安装")
 	}
+	launch, err := market.LaunchCommand(market.DesktopInstallScript(installAfter), market.DesktopJob)
+	if err != nil {
+		return err
+	}
 	_, err = s.linux(ctx, hostID, `[ "$(id -u)" = 0 ] || { echo "__FAILED__ root"; exit 1; }
-pgrep -f `+installScript+` >/dev/null 2>&1 && { echo __RUNNING__; exit 0; }
-cat > `+installScript+` <<'SPEOF'
-`+installBody+`SPEOF
-nohup sh `+installScript+` > `+installLog+` 2>&1 < /dev/null &
-echo __STARTED__`)
+J=`+installDir+`
+[ -f "$J/log" ] && [ ! -f "$J/exit" ] && { echo __RUNNING__; exit 0; }
+`+launch)
 	return err
 }

@@ -38,6 +38,9 @@ func WindowsAgentUpgradeWorker(request protocol.OperationRequest) (string, error
 }
 
 const windowsAgentUpgradeWorker = `$ErrorActionPreference = 'Continue'
+# Windows PowerShell's download progress bar slows Invoke-WebRequest down
+# by an order of magnitude.
+$ProgressPreference = 'SilentlyContinue'
 $dir = Join-Path $env:ProgramFiles 'ServerPanel\Agent'
 $data = Join-Path $env:ProgramData 'ServerPanel\Agent'
 $bin = Join-Path $dir 'server-panel-agent.exe'
@@ -56,15 +59,20 @@ try {
     Invoke-WebRequest -UseBasicParsing -Uri ($panel.TrimEnd('/') + '/agent/windows/server-panel-agent.exe') -OutFile $new
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash -ne '__SHA__') { Remove-Item -LiteralPath $new -Force; throw 'SHA-256 verification failed' }
 } catch { Log ('failed: ' + $_.Exception.Message); exit 1 }
-Start-Sleep -Seconds 2
 Log 'stopping ServerPanelAgent'
 Stop-Service -Name ServerPanelAgent -Force -ErrorAction SilentlyContinue
 try { (Get-Service -Name ServerPanelAgent).WaitForStatus('Stopped', '00:00:30') } catch {}
 Copy-Item -LiteralPath $bin -Destination $old -Force
 Move-Item -LiteralPath $new -Destination $bin -Force
 Start-Service -Name ServerPanelAgent -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 20
-if ((Get-Service -Name ServerPanelAgent).Status -ne 'Running') {
+# Running for eight seconds in a row counts as started; a crash shows well
+# within that.
+$steady = 0
+for ($i = 0; $i -lt 30 -and $steady -lt 8; $i++) {
+    Start-Sleep -Seconds 1
+    if ((Get-Service -Name ServerPanelAgent).Status -eq 'Running') { $steady++ } else { $steady = 0 }
+}
+if ($steady -lt 8) {
     Log 'the new Agent did not keep running; restoring the previous binary'
     Stop-Service -Name ServerPanelAgent -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2

@@ -32,7 +32,7 @@ declare module "guacamole-common-js" {
   const Guacamole: {
     Client: new (tunnel: GuacTunnel) => GuacClient;
     WebSocketTunnel: new (url: string) => GuacTunnel;
-    Mouse: new (element: HTMLElement) => GuacMouse;
+    Mouse: (new (element: HTMLElement) => GuacMouse) & { Touchscreen: new (element: HTMLElement) => GuacMouse };
     Keyboard: new (element: HTMLElement | Document) => GuacKeyboard;
     StringReader: new (stream: GuacStream) => GuacStringReader;
     StringWriter: new (stream: GuacStream) => GuacStringWriter;

@@ -254,7 +254,7 @@ func main() {
 	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
 	transferService.TaskCenter = taskCenterService
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
-		log.Fatalf("recover V4 transfers: %v", err)
+		log.Printf("recover V4 transfers: %v", err)
 	}
 	auditService := audit.NewService(audit.NewPostgresStore(database))
 	operationService.Audit = auditService
@@ -284,7 +284,7 @@ func main() {
 	// Runs after the market runner, Task Center and log forwarding are wired:
 	// market tasks still running on their hosts are followed again.
 	if _, err := softwareService.RecoverInterrupted(context.Background()); err != nil {
-		log.Fatalf("recover V4 software tasks: %v", err)
+		log.Printf("recover V4 software tasks: %v", err)
 	}
 	taskCenterService.SourceActive = func(item taskcenter.Task) bool {
 		return item.Source == taskcenter.SourceSoftware && softwareService.Resuming(item.SourceID)
