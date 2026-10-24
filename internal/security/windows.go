@@ -75,8 +75,9 @@ $names = @{}; Get-MpThreat | ForEach-Object { $names[[string]$_.ThreatID] = $_.T
 $active = @($det | Where-Object { $_.ThreatStatusID -in 0,1,102,103,105,107 })
 if ($m) { o 'threats.active' $active.Count }
 o 'threats.names' ((@($det) | ForEach-Object { $names[[string]$_.ThreatID] } | Where-Object { $_ } | Sort-Object -Unique | Select-Object -First 5) -join ';')
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $fail = @(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4625; StartTime=(Get-Date).AddHours(-24)} -MaxEvents 5000)
-o 'logon.fail24h' $fail.Count
+if ($admin) { o 'logon.fail24h' $fail.Count } else { o 'logon.fail24h' 'unknown' }
 o 'logon.failips' (($fail | ForEach-Object { $_.Properties[19].Value } | Where-Object { $_ -and $_ -ne '-' -and $_ -ne '127.0.0.1' -and $_ -ne '::1' } | Group-Object | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $_.Name + ':' + $_.Count }) -join ';')
 o 'users.new7d' ((@(Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 50) | ForEach-Object { $_.Properties[0].Value } | Sort-Object -Unique) -join ';')
 o 'admins' ((Get-LocalGroupMember -SID 'S-1-5-32-544' | ForEach-Object { ($_.Name -split '\\')[-1] }) -join ';')

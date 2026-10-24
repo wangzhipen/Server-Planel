@@ -22,6 +22,7 @@ declare module "guacamole-common-js" {
     onstatechange: ((state: number) => void) | null;
     onerror: ((status: GuacStatus) => void) | null;
     onclipboard: ((stream: GuacStream, mimetype: string) => void) | null;
+    onsync: ((timestamp: number, frames: number) => void) | null;
   }
   interface GuacMouseEvent { state: unknown }
   interface GuacMouse { onEach(events: string[], handler: (event: GuacMouseEvent) => void): void }

@@ -142,3 +142,59 @@ export function GrantsEditor({ user, lines, loading, databases, busy, onApply }:
     </div>
   );
 }
+
+/** PostgreSQL privilege levels the panel sets on one database. */
+export const PG_LEVELS: Array<{ id: string; zh: string; en: string; desc: { zh: string; en: string } }> = [
+  { id: "READ", zh: "只读", en: "Read only", desc: { zh: "查询所有表（含以后新建的表），不能修改。适合报表、备份账号。", en: "Query every table, including future ones; no changes. For reports and backups." } },
+  { id: "READWRITE", zh: "读写", en: "Read/write", desc: { zh: "增删改查所有表的数据，不能建表或改表结构。适合业务程序。", en: "Read and change data in every table; no schema changes. For applications." } },
+  { id: "ALL PRIVILEGES", zh: "全部（所有者）", en: "All (owner)", desc: { zh: "成为库的所有者：建表、改结构、授权给别人。适合给应用独占一个库。", en: "Owns the database: create tables, change schema, grant others. For an app's own database." } },
+  { id: "CONNECT", zh: "只连接", en: "Connect only", desc: { zh: "只能连接这个库，看不到表数据。用于先开通、再单独授权。", en: "May connect but read no table data; grant more separately." } },
+];
+
+function pgLevelLabel(id: string) {
+  const level = PG_LEVELS.find((item) => item.id === id);
+  return level ? localize(level.zh, level.en) : id;
+}
+
+/** PostgreSQL grants: what the user has now and one level to set per database. */
+export function PgGrantsEditor({ lines, loading, error, databases, busy, onApply }: {
+  lines: string[]; loading: boolean; error?: string; databases: string[]; busy: boolean;
+  onApply(database: string, action: "grant" | "revoke", level: string): Promise<void>;
+}) {
+  const current = useMemo(() => lines.map((line) => { const [kind, ...rest] = line.trim().split(/\s+/); return { kind, database: rest.join(" ") }; }).filter((item) => item.database), [lines]);
+  const [database, setDatabase] = useState(databases[0] || "");
+  const [level, setLevel] = useState("READWRITE");
+  useEffect(() => { if (!databases.includes(database)) setDatabase(databases[0] || ""); }, [databases, database]);
+  const owned = current.some((item) => item.kind === "OWNER" && item.database === database);
+  return (
+    <div className="space-y-4">
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-muted-foreground">{localize("当前授权", "Current grants")}</p>
+        <div className="flex min-h-9 flex-wrap items-center gap-1.5 rounded-lg border bg-muted/30 p-2">
+          {loading ? <span className="text-xs text-muted-foreground">{localize("加载中…", "Loading…")}</span>
+            : error ? <span className="text-xs text-destructive">{error}</span>
+            : current.length === 0 ? <span className="text-xs text-muted-foreground">{localize("还没有任何库的授权", "No database grants yet")}</span>
+            : current.map((item) => <Badge key={item.kind + item.database} variant={item.kind === "OWNER" ? "success" : "secondary"} className="font-mono">{item.database}<span className="ml-1 font-sans text-[10px] opacity-75">{item.kind === "OWNER" ? localize("所有者", "owner") : localize("已授权", "granted")}</span></Badge>)}
+        </div>
+      </div>
+      <label className="block space-y-1.5 text-sm">
+        <span className="text-muted-foreground">{localize("数据库", "Database")}</span>
+        <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={database} onChange={(event) => setDatabase(event.target.value)}>{databases.map((name) => <option key={name}>{name}</option>)}</select>
+      </label>
+      <div className="grid gap-2 sm:grid-cols-2" role="radiogroup">
+        {PG_LEVELS.map((item) => (
+          <button key={item.id} type="button" role="radio" aria-checked={level === item.id} onClick={() => setLevel(item.id)}
+            className={cn("rounded-lg border p-3 text-left transition-colors", level === item.id ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "hover:bg-muted/50")}>
+            <p className="flex items-center gap-1.5 text-sm font-medium">{level === item.id && <ShieldCheck className="h-3.5 w-3.5 text-primary" />}{localize(item.zh, item.en)}</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">{localize(item.desc.zh, item.desc.en)}</p>
+          </button>
+        ))}
+      </div>
+      {owned && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">{localize("该用户是这个库的所有者，所有者始终拥有全部权限；要降级请先把库转给其他用户。", "This user owns the database and always has every privilege; transfer ownership first to lower it.")}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" disabled={busy || !database} onClick={() => void onApply(database, "revoke", "ALL PRIVILEGES")}>{localize("撤销这个库的权限", "Revoke this database")}</Button>
+        <Button disabled={busy || !database} onClick={() => void onApply(database, "grant", level)}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{localize("设为「{level}」", "Set to {level}", { level: pgLevelLabel(level) })}</Button>
+      </div>
+    </div>
+  );
+}

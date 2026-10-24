@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
-import { GrantsEditor, PRESETS } from "@/pages/database-grants";
+import { GrantsEditor, PgGrantsEditor, PG_LEVELS, PRESETS } from "@/pages/database-grants";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -500,7 +500,7 @@ export function DatabaseManagementPage({
                       </TableBody>
                     </Table>
                   )}
-                  <p className="text-xs text-muted-foreground">{engine === "postgresql" ? tx("授权某个库时，该用户会成为这个库的所有者，可以在里面建表和读写数据。远程登录还取决于 pg_hba.conf。", "Granting a database makes the user its owner, able to create tables and read/write data. Remote logins also depend on pg_hba.conf.") : tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
+                  <p className="text-xs text-muted-foreground">{engine === "postgresql" ? tx("每个库可设为只读、读写、全部（所有者）或只连接；只读和读写也覆盖以后新建的表。远程登录还取决于 pg_hba.conf。", "Each database can be read only, read/write, all (owner) or connect only; read levels also cover tables created later. Remote logins also depend on pg_hba.conf.") : tx("面板创建的用户允许任意来源（%）登录；仅本机账号（localhost）只读显示。", "Users created here may connect from any host (%); localhost-only accounts are shown read-only.")}</p>
                 </>
               )}
             </div>
@@ -518,7 +518,7 @@ export function DatabaseManagementPage({
                 <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("密码", "Password")}</span><input className={inputClass} type="password" autoComplete="new-password" value={userDraft.password} onChange={(event) => setUserDraft({ ...userDraft, password: event.target.value })} /></label>
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("授权数据库", "Database")}</span><select className={inputClass} value={userDraft.database} onChange={(event) => setUserDraft({ ...userDraft, database: event.target.value })}><option value="">{tx("暂不授权", "None")}</option>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select></label>
-                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option>{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</select></label>
+                  <label className="block space-y-1.5 text-sm"><span className="text-muted-foreground">{tx("权限", "Privilege")}</span><select className={inputClass} disabled={!userDraft.database} value={userDraft.permission} onChange={(event) => setUserDraft({ ...userDraft, permission: event.target.value })}>{engine === "mysql" ? <option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option> : PG_LEVELS.map((level) => <option key={level.id} value={level.id}>{tx(level.zh, level.en)}</option>)}{engine === "mysql" && PRESETS.filter((preset) => preset.id !== "all").map((preset) => <option key={preset.id} value={preset.keys.join(",")}>{tx(preset.zh, preset.en)}</option>)}</select></label>
                 </div>
                 <div className="flex justify-end gap-2 pt-1"><Button variant="outline" onClick={() => setPending(null)} disabled={acting}>{t("common.cancel")}</Button><Button onClick={() => void createUser()} disabled={acting}>{acting && <Loader2 className="h-4 w-4 animate-spin" />}{tx("创建", "Create")}</Button></div>
               </div>
@@ -543,17 +543,19 @@ export function DatabaseManagementPage({
           )}
           {pending?.kind === "grants" && engine !== "mysql" && (
             <>
-              <DialogHeader><DialogTitle>{tx("{name} 的权限", "Grants for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("当前授权如下，可按库授予或撤销。", "Current grants; grant or revoke per database.")}</DialogDescription></DialogHeader>
-              <div className="space-y-3">
-                <div className="max-h-40 overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-xs leading-5">
-                  {permissions.loading ? tx("加载中…", "Loading…") : permissions.error ? databaseErrorMessage(permissions.error, t, tx) : rows(permissions.data?.response, "permissions").map((item, index) => <div key={index}>{String(item.name || "")}</div>)}
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <select className={inputClass} value={grantDraft.database} onChange={(event) => setGrantDraft({ ...grantDraft, database: event.target.value })}>{userDatabases.map((name) => <option key={name}>{name}</option>)}</select>
-                  <select className={inputClass} value={grantDraft.permission} onChange={(event) => setGrantDraft({ ...grantDraft, permission: event.target.value })}><option value="ALL PRIVILEGES">{tx("全部权限", "All")}</option></select>
-                </div>
-                <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => void changeGrant("revoke")} disabled={acting || !grantDraft.database}>{tx("撤销", "Revoke")}</Button><Button onClick={() => void changeGrant("grant")} disabled={acting || !grantDraft.database}>{tx("授予", "Grant")}</Button></div>
-              </div>
+              <DialogHeader><DialogTitle>{tx("{name} 的权限", "Grants for {name}", { name: pending.name })}</DialogTitle><DialogDescription>{tx("选一个库和权限级别；设置会替换这个库原有的级别。", "Pick a database and a level; it replaces the previous level on that database.")}</DialogDescription></DialogHeader>
+              <PgGrantsEditor
+                lines={rows(permissions.data?.response, "permissions").map((item) => String(item.name || ""))}
+                loading={permissions.loading}
+                error={permissions.error ? databaseErrorMessage(permissions.error, t, tx) : undefined}
+                databases={userDatabases}
+                busy={acting}
+                onApply={async (database, action, level) => {
+                  const found = PG_LEVELS.find((item) => item.id === level);
+                  const label = found ? tx(found.zh, found.en) : level;
+                  if (await run(() => v8Api.updateDatabaseUserPermissions(hostId, pending.name, { ...base, database, user: pending.name, permission: level, action }), action === "grant" ? tx("已设为「{level}」", "Set to {level}", { level: label }) : tx("已撤销", "Revoked"))) permissions.reload();
+                }}
+              />
             </>
           )}
           {pending?.kind === "password" && (

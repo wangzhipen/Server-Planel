@@ -274,15 +274,21 @@ func AgentBootstrapScript() (string, error) {
 	return strings.Join([]string{
 		`KC=/etc/rancher/k3s/k3s.yaml`,
 		`if [ "$(id -u)" != 0 ]; then echo "@@ERROR root"; exit 3; fi`,
+		// A K3s that was just installed or restarted writes its kubeconfig
+		// and opens the API a little later: wait for both.
+		`if [ -x /usr/local/bin/k3s ]; then systemctl is-active -q k3s 2>/dev/null || systemctl start k3s 2>/dev/null; i=0; while [ ! -f $KC ] && [ $i -lt 60 ]; do sleep 2; i=$((i+2)); done; fi`,
 		`if [ -x /usr/local/bin/k3s ] && [ -f $KC ]; then K="/usr/local/bin/k3s kubectl --kubeconfig $KC"`,
 		`elif [ -f /etc/kubernetes/admin.conf ] && command -v kubectl >/dev/null 2>&1; then KC=/etc/kubernetes/admin.conf; K="kubectl --kubeconfig $KC"`,
 		`else echo "@@ERROR nocluster"; exit 3; fi`,
 		`chmod 600 $KC`,
+		`i=0; until $K get --raw /readyz >/dev/null 2>&1; do i=$((i+3)); if [ $i -ge 90 ]; then echo "@@ERROR notready $($K get --raw /readyz 2>&1 | tail -n 1 | cut -c1-300)"; exit 4; fi; sleep 3; done`,
 		`U=/etc/systemd/system/k3s.service`,
 		`if [ -f $U ] && grep -q "'--write-kubeconfig-mode'" $U; then sed -i "/'--write-kubeconfig-mode'/{n;s/'644'/'600'/}" $U; systemctl daemon-reload; fi`,
-		`base64 -d <<'SPB' | gunzip | $K apply -f - >/dev/null || { echo "@@ERROR apply"; exit 4; }`,
+		`F=$(mktemp); base64 -d <<'SPB' | gunzip > $F`,
 		strings.Join(lines, "\n"),
 		`SPB`,
+		`O=$($K apply -f $F 2>&1 >/dev/null); R=$?; rm -f $F`,
+		`if [ $R != 0 ]; then echo "@@ERROR apply $(echo "$O" | tail -n 2 | tr '\n' ' ' | cut -c1-400)"; exit 4; fi`,
 		`T=""; i=0`,
 		`while [ $i -lt 30 ]; do T=$($K -n ` + SystemNamespace + ` get secret ` + TokenSecret + ` -o jsonpath='{.data.token}' 2>/dev/null); [ -n "$T" ] && break; sleep 1; i=$((i+1)); done`,
 		`[ -n "$T" ] || { echo "@@ERROR token"; exit 4; }`,
@@ -307,13 +313,19 @@ func ParseAgentBootstrap(output string) (Credentials, error) {
 		value = strings.TrimSpace(value)
 		switch key {
 		case "@@ERROR":
-			switch value {
+			code, detail, _ := strings.Cut(value, " ")
+			if detail = strings.TrimSpace(detail); detail != "" {
+				detail = "：" + detail
+			}
+			switch code {
 			case "root":
 				return credentials, errors.New("需要以 root 身份执行（Agent 需要安装 root 代理，直连主机需要 root 账号） / root is required")
 			case "nocluster":
 				return credentials, errors.New("这台主机上没有找到 K3s 或 kubeadm 集群，可以先在软件市场一键安装 K3s / no K3s or kubeadm cluster on this host")
 			case "apply":
-				return credentials, errors.New("在集群里创建面板账号失败，请检查集群是否正常 / creating the panel account failed")
+				return credentials, errors.New("在集群里创建面板账号失败" + detail + " / creating the panel account failed")
+			case "notready":
+				return credentials, errors.New("K3s 的 API 在 90 秒内没有就绪（刚安装或重启时稍后再试，仍失败请看 journalctl -u k3s）" + detail + " / the API server is not ready")
 			default:
 				return credentials, errors.New("集群没有生成面板账号的令牌 / the cluster did not issue the account token")
 			}

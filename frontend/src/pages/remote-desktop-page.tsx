@@ -7,7 +7,8 @@ import { useAppStore } from "@/stores/app-store";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { canConnectDesktop, type DesktopProtocol as RenderableDesktopProtocol } from "@/lib/remote-desktop-readiness";
-import { KEY, openRDP, type RDPHandle } from "@/lib/rdp-client";
+import { KEY, openRDP, type RDPHandle, type RDPStats } from "@/lib/rdp-client";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
@@ -100,6 +101,7 @@ export function RemoteDesktopPage() {
   const [viewOnly, setViewOnly] = useState(false);
   const [scaled, setScaled] = useState(true);
   const [remoteClipboard, setRemoteClipboard] = useState("");
+  const [stats, setStats] = useState<RDPStats | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
   const [vncPassword, setVncPassword] = useState("");
@@ -247,6 +249,7 @@ export function RemoteDesktopPage() {
       onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); },
       onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
       onClipboard: (text) => { if (attemptRef.current === attempt) setRemoteClipboard(text); },
+      onStats: (value) => { if (attemptRef.current === attempt) setStats(value); },
     });
     if (attemptRef.current !== attempt) { handle.disconnect(); return; }
     rdpRef.current = handle; handle.setViewOnly(viewOnly); handle.setScaled(scaled);
@@ -255,6 +258,7 @@ export function RemoteDesktopPage() {
 
   async function start(reuseCredential = false) {
     if (!readyToConnect) return;
+    setStats(null);
     userClosedRef.current = false;
     if (!reuseCredential) { retriesRef.current = 0; connectedOnceRef.current = false; }
     const credential = reuseCredential ? lastCredentialRef.current : { username, password, domain };
@@ -486,6 +490,7 @@ export function RemoteDesktopPage() {
               <Button size="sm" variant="outline" className={toolbarButton} onClick={screenshot}><Camera className="h-3.5 w-3.5" />{tx("截图", "Screenshot")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={toggleFullscreen}><Maximize2 className="h-3.5 w-3.5" />{t("remoteDesktop.fullscreen")}</Button>
               <Button size="sm" variant="outline" className={toolbarButton} onClick={() => void reconnect()}><RefreshCw className="h-3.5 w-3.5" />{tx("重连", "Reconnect")}</Button>
+              {stats && connection === "connected" && <LinkStats stats={stats} />}
               <Button size="sm" variant="destructive" className={toolbarButton} onClick={() => void closeSession()}><Square className="h-3.5 w-3.5" />{t("remoteDesktop.disconnect")}</Button>
             </div>
           </div>
@@ -507,4 +512,20 @@ export function RemoteDesktopPage() {
     </div>}</section>}
     <p className="text-center text-[11px] text-muted-foreground"><Download className="mr-1 inline h-3 w-3" />{tx("提示：鼠标移到画面上即可直接打字；Ctrl+V 会先把本机剪贴板同步到远程再粘贴；全屏时 Win、Alt+Tab、Esc 也会发送到远程（Chrome / Edge）；其他系统快捷键在「快捷键…」里。", "Tip: point at the picture and type; Ctrl+V syncs your clipboard to the host first; in full screen Win, Alt+Tab and Esc go to the host too (Chrome / Edge); other system shortcuts are under Shortcuts….")}</p>
   </div>;
+}
+
+/** Round trip to the panel and frames per second, so a slow session shows
+ * whether the network or the host is the cause. */
+function LinkStats({ stats }: { stats: RDPStats }) {
+  const { tx } = useI18n();
+  const rtt = stats.rttMs;
+  const tone = rtt === null ? "text-muted-foreground" : rtt < 80 ? "text-success" : rtt < 200 ? "text-warning" : "text-destructive";
+  const hint = rtt === null ? "" : rtt < 80 ? tx("网络很好", "good network") : rtt < 200 ? tx("网络一般，可切到「流畅」画质", "fair network; try Fluent quality") : tx("网络延迟高，建议「流畅」画质或检查到面板的网络", "high latency; use Fluent quality or check the network to the panel");
+  return (
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs tabular-nums" title={tx("浏览器到面板的往返延迟，以及每秒画面更新次数（静止画面时为 0 属正常）。", "Round trip from the browser to the panel and screen updates per second (0 is normal for a still screen).") + (hint ? " " + hint : "")}>
+      <span className={cn("h-1.5 w-1.5 rounded-full bg-current", tone)} />
+      <span className={tone}>{rtt === null ? "—" : rtt + " ms"}</span>
+      <span className="text-muted-foreground">· {stats.fps} fps</span>
+    </span>
+  );
 }

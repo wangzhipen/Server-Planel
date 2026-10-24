@@ -30,7 +30,11 @@ export interface RDPOptions {
   onClosed(): void;
   onError(message: string): void;
   onClipboard(text: string): void;
+  /** Once a second: round trip to the panel (ms, null before the first ping) and frames drawn. */
+  onStats?(stats: RDPStats): void;
 }
+
+export interface RDPStats { rttMs: number | null; fps: number }
 
 const CONNECTED = 3;
 const DISCONNECTED = 5;
@@ -171,6 +175,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     connected = false;
     window.clearTimeout(resizeTimer);
     window.clearTimeout(pasteTimer);
+    window.clearInterval(statsTimer);
     observer.disconnect();
     document.removeEventListener("paste", onPaste);
     document.removeEventListener("fullscreenchange", onFullscreen);
@@ -199,7 +204,24 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   });
   if (options.security) params.set("security", options.security);
   if (options.quality) params.set("quality", options.quality);
-  client.connect(params.toString());
+  // The tunnel pings the panel every 500 ms with its clock and the panel
+  // echoes the ping: the echo's age is the round trip to the panel.
+  let socket: WebSocket | null = null;
+  const NativeSocket = window.WebSocket;
+  class TappedSocket extends NativeSocket {
+    constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); socket = this; }
+  }
+  window.WebSocket = TappedSocket as typeof WebSocket;
+  try { client.connect(params.toString()); } finally { window.WebSocket = NativeSocket; }
+  let rtt: number | null = null;
+  let frames = 0;
+  (socket as WebSocket | null)?.addEventListener("message", (event: MessageEvent) => {
+    if (typeof event.data !== "string" || !event.data.startsWith("0.,4.ping,")) return;
+    const match = /^0\.,4\.ping,\d+\.(\d+);/.exec(event.data);
+    if (match) { const sample = Date.now() - Number(match[1]); if (sample >= 0 && sample < 60_000) rtt = rtt === null ? sample : Math.round(rtt * 0.6 + sample * 0.4); }
+  });
+  client.onsync = () => { frames++; };
+  const statsTimer = window.setInterval(() => { if (connected) options.onStats?.({ rttMs: rtt, fps: frames }); frames = 0; }, 1000);
 
   const sendKeys = (keys: number[]) => {
     if (viewOnly) return;

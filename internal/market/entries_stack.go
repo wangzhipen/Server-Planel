@@ -314,7 +314,11 @@ info "waiting for the node to become Ready (up to 5 minutes)"
 i=0; while [ $i -lt 300 ]; do /usr/local/bin/k3s kubectl get nodes 2>/dev/null | grep -q ' Ready' && break; sleep 5; i=$((i+5)); done
 /usr/local/bin/k3s kubectl get nodes -o wide || true
 /usr/local/bin/k3s kubectl get nodes 2>/dev/null | grep -q ' Ready' || { journalctl -u k3s -n 40 --no-pager; fail "节点没有在 5 分钟内就绪 / the node did not become Ready"; }
+step "等待系统组件就绪 / waiting for system components"
+i=0; while [ $i -lt 240 ]; do P=$(/usr/local/bin/k3s kubectl get pods -n kube-system --no-headers 2>/dev/null); echo "$P" | grep -q 'coredns.* 1/1 *Running' && ! echo "$P" | grep -v -q -E ' (Running|Completed) ' && break; sleep 5; i=$((i+5)); done
 info "kube-system pods:"; /usr/local/bin/k3s kubectl get pods -n kube-system 2>/dev/null | head -n 12
+B=$(/usr/local/bin/k3s kubectl get pods -n kube-system --no-headers 2>/dev/null | grep -v -E ' (Running|Completed) ')
+if [ -n "$B" ]; then warn "这些系统组件还没有正常运行（集群里的负载可能显示不可用） / these system pods are not running yet:"; echo "$B"; /usr/local/bin/k3s kubectl get events -n kube-system --field-selector type=Warning 2>/dev/null | tail -n 8; fi
 step "安装 Helm 与 kubectl 环境 / helm and kubectl"
 if ! command -v helm >/dev/null 2>&1; then
   HV=3.21.4; HF="helm-v$HV-linux-$A.tar.gz"

@@ -72,7 +72,97 @@ type Overview struct {
 	Counts       Counts           `json:"counts"`
 	Capabilities Capabilities     `json:"capabilities"`
 	Warnings     []map[string]any `json:"warnings"`
+	// Problems are the pods that are not running as they should, each with
+	// the diagnosed cause, so an unavailable workload explains itself.
+	Problems []Problem `json:"problems"`
 	Errors       []string         `json:"errors,omitempty"`
+}
+
+// Problem is one unhealthy pod and why.
+type Problem struct {
+	Namespace string      `json:"namespace"`
+	Pod       string      `json:"pod"`
+	Owner     string      `json:"owner,omitempty"` // Kind/name of the workload
+	Phase     string      `json:"phase"`
+	Reason    string      `json:"reason,omitempty"`
+	Message   string      `json:"message,omitempty"`
+	Diagnoses []Diagnosis `json:"diagnoses"`
+}
+
+const maxProblems = 30
+
+// podProblems diagnoses every pod that is pending, failed, waiting or not
+// ready, using the warning events about it.
+func podProblems(pods, events []map[string]any) []Problem {
+	byPod := map[string][]map[string]any{}
+	for _, event := range events {
+		key := str(event, "involvedObject", "namespace") + "/" + str(event, "involvedObject", "name")
+		byPod[key] = append(byPod[key], event)
+	}
+	out := []Problem{}
+	for _, pod := range pods {
+		phase := str(pod, "status", "phase")
+		if phase == "Succeeded" {
+			continue
+		}
+		reason, message := str(pod, "status", "reason"), str(pod, "status", "message")
+		healthy := phase == "Running"
+		statuses, _ := dig(pod, "status", "containerStatuses").([]any)
+		if len(statuses) == 0 && phase == "Running" {
+			healthy = false
+		}
+		for _, item := range statuses {
+			status, _ := item.(map[string]any)
+			if on, _ := status["ready"].(bool); !on {
+				healthy = false
+			}
+			if waiting := str(status, "state", "waiting", "reason"); waiting != "" && reason == "" {
+				reason, message = waiting, str(status, "state", "waiting", "message")
+			}
+		}
+		if healthy {
+			continue
+		}
+		namespace, name := str(pod, "metadata", "namespace"), str(pod, "metadata", "name")
+		if reason == "" {
+			conditions, _ := dig(pod, "status", "conditions").([]any)
+			for _, entry := range conditions {
+				condition, _ := entry.(map[string]any)
+				if str(condition, "status") == "False" && str(condition, "reason") != "" {
+					reason, message = str(condition, "reason"), str(condition, "message")
+					break
+				}
+			}
+		}
+		problem := Problem{Namespace: namespace, Pod: name, Phase: phase, Reason: reason, Message: clipText(message, 300), Diagnoses: Diagnose(map[string]any{}, []map[string]any{pod}, byPod[namespace+"/"+name])}
+		if owners, _ := dig(pod, "metadata", "ownerReferences").([]any); len(owners) > 0 {
+			owner, _ := owners[0].(map[string]any)
+			problem.Owner = str(owner, "kind") + "/" + str(owner, "name")
+		}
+		if len(problem.Diagnoses) > 2 {
+			problem.Diagnoses = problem.Diagnoses[:2]
+		}
+		out = append(out, problem)
+	}
+	// Errors first, then by namespace so system components group together.
+	sort.SliceStable(out, func(i, j int) bool {
+		ei, ej := len(out[i].Diagnoses) > 0 && out[i].Diagnoses[0].Severity == "error", len(out[j].Diagnoses) > 0 && out[j].Diagnoses[0].Severity == "error"
+		if ei != ej {
+			return ei
+		}
+		return out[i].Namespace+"/"+out[i].Pod < out[j].Namespace+"/"+out[j].Pod
+	})
+	if len(out) > maxProblems {
+		out = out[:maxProblems]
+	}
+	return out
+}
+
+func clipText(text string, limit int) string {
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit]) + "…"
+	}
+	return text
 }
 
 type list struct {
@@ -219,6 +309,7 @@ func (s *Service) Overview(ctx context.Context, user hosts.User, clusterID strin
 	out.Capabilities.EphemeralDebug = minor >= 25
 	out.Capabilities.ServerSideApply = minor >= 22
 	warnings := results["warnings"].Items
+	out.Problems = podProblems(results["pods"].Items, warnings)
 	sort.Slice(warnings, func(i, j int) bool { return eventTime(warnings[i]) > eventTime(warnings[j]) })
 	for i, event := range warnings {
 		if i == 20 {

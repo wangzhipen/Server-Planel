@@ -40,12 +40,62 @@ func PostgresSQL(request protocol.DatabaseRequest) string {
 	case "delete_user":
 		return "DROP ROLE " + user
 	case "grant":
+		switch PostgresLevel(request.Permission) {
+		case "CONNECT":
+			return pgResetTables(request.User) + "; GRANT CONNECT, TEMPORARY ON DATABASE " + database + " TO " + user
+		case "READ":
+			return pgResetTables(request.User) + "; GRANT CONNECT ON DATABASE " + database + " TO " + user + "; GRANT USAGE ON SCHEMA public TO " + user +
+				"; GRANT SELECT ON ALL TABLES IN SCHEMA public TO " + user + "; GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO " + user +
+				"; " + pgDefaults("GRANT SELECT ON TABLES TO", request.User) + "; " + pgDefaults("GRANT SELECT ON SEQUENCES TO", request.User)
+		case "READWRITE":
+			return pgResetTables(request.User) + "; GRANT CONNECT, TEMPORARY ON DATABASE " + database + " TO " + user + "; GRANT USAGE ON SCHEMA public TO " + user +
+				"; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + user + "; GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + user +
+				"; " + pgDefaults("GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO", request.User) + "; " + pgDefaults("GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO", request.User)
+		}
 		// Database-level "all privileges" does not reach the tables inside;
 		// owning the database does, which is what "give this app its own
 		// database" means in practice.
 		return "GRANT ALL PRIVILEGES ON DATABASE " + database + " TO " + user + "; ALTER DATABASE " + database + " OWNER TO " + user
 	case "revoke":
-		return "REVOKE ALL PRIVILEGES ON DATABASE " + database + " FROM " + user
+		return pgResetTables(request.User) + "; REVOKE ALL PRIVILEGES ON DATABASE " + database + " FROM " + user
 	}
 	return ""
+}
+
+// PostgreSQL has no MySQL-style list of database privileges; the panel sets
+// one of these levels on a database (the schema "public" and its tables).
+var postgresLevels = map[string]bool{"ALL PRIVILEGES": true, "CONNECT": true, "READ": true, "READWRITE": true}
+
+// PostgresLevel normalizes a requested level; empty means ownership.
+func PostgresLevel(permission string) string {
+	level := strings.Join(strings.Fields(strings.ToUpper(permission)), " ")
+	if level == "" {
+		return "ALL PRIVILEGES"
+	}
+	return level
+}
+
+// PostgresInDatabase reports whether a statement must run connected to the
+// request's database (schema and table grants) rather than to "postgres".
+func PostgresInDatabase(request protocol.DatabaseRequest) bool {
+	action := strings.ToLower(strings.TrimSpace(request.Action))
+	return action == "revoke" || action == "grant" && PostgresLevel(request.Permission) != "ALL PRIVILEGES"
+}
+
+// pgResetTables removes the user's table, sequence, schema and default
+// privileges in the current database, so setting a level replaces the old
+// one instead of adding to it.
+func pgResetTables(name string) string {
+	user := pgIdentifier(name)
+	return "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + user + "; REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM " + user +
+		"; REVOKE ALL ON SCHEMA public FROM " + user + "; " + pgDefaults("REVOKE ALL ON TABLES FROM", name) + "; " + pgDefaults("REVOKE ALL ON SEQUENCES FROM", name)
+}
+
+// pgDefaults applies a default-privilege clause for tables created later by
+// the database owner and by the administrator running the statement.
+func pgDefaults(clause, name string) string {
+	body := "DECLARE o text; BEGIN SELECT pg_get_userbyid(datdba) INTO o FROM pg_database WHERE datname = current_database(); " +
+		"EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public " + clause + " %I', o, " + pgString(name) + "); " +
+		"IF o <> current_user THEN EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public " + clause + " %I', " + pgString(name) + "); END IF; END"
+	return "DO $sp$" + body + "$sp$"
 }

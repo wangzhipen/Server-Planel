@@ -79,7 +79,7 @@ func valueOr(value, fallback string) string {
 // SYSTEM through the Agent.
 var windowsFixes = map[string]string{
 	"firewall":         `Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`,
-	"antivirus":        `Set-MpPreference -DisableRealtimeMonitoring $false`,
+	"antivirus":        `Start-Service -Name WinDefend -ErrorAction SilentlyContinue; Set-MpPreference -DisableRealtimeMonitoring $false`,
 	"av-signatures":    `Update-MpSignature`,
 	"rdp-nla":          `Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1`,
 	"uac":              `Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name EnableLUA -Value 1; 'restart required'`,

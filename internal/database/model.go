@@ -110,8 +110,8 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 				return ErrInvalid
 			}
 			// Database privileges in PostgreSQL are not MySQL's table-level
-			// set; the panel offers "all privileges" (ownership) only.
-			if (action == "grant" || action == "revoke") && request.Permission != "" && strings.ToUpper(strings.TrimSpace(request.Permission)) != "ALL PRIVILEGES" {
+			// set; the panel offers connect, read, read/write and ownership.
+			if (action == "grant" || action == "revoke") && !postgresLevels[PostgresLevel(request.Permission)] {
 				return ErrInvalid
 			}
 		}
@@ -144,11 +144,11 @@ func ValidateRequest(request protocol.DatabaseRequest, backupRoots []string) err
 			return ErrInvalid
 		}
 	case "grant":
-		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && !safePermission(request.Permission) || !request.Confirm {
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && engine != "postgresql" && !safePermission(request.Permission) || !request.Confirm {
 			return ErrInvalid
 		}
 	case "revoke":
-		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && !safePermission(request.Permission) || !request.Confirm {
+		if !SafeIdentifier(request.Database) || !SafeIdentifier(request.User) || request.Permission != "" && engine != "postgresql" && !safePermission(request.Permission) || !request.Confirm {
 			return ErrInvalid
 		}
 	case "list_permissions":
