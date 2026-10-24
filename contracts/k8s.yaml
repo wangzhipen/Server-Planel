@@ -127,6 +127,11 @@ routes:
     request: V8K8sMonitoringConnect
     response: V8K8sMonitoring
     permission: admin
+  - name: k8s.monitoring.refresh
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/monitoring/refresh
+    response: V8K8sMonitoring
+    permission: admin
   - name: k8s.monitoring.remove
     method: DELETE
     path: /api/v8/k8s/clusters/{clusterId}/monitoring
@@ -166,6 +171,23 @@ routes:
     request: V8K8sMigrateInput
     response: V8K8sMigrateCheck
     permission: authenticated
+  - name: k8s.nodes.joinInfo
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/nodes/join
+    response: V8K8sNodeJoinInfo
+    permission: admin
+  - name: k8s.nodes.join
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/nodes/join
+    request: V8K8sNodeJoinInput
+    response: V8K8sTaskResult
+    permission: admin
+  - name: k8s.nodes.remove
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/nodes/remove
+    request: V8K8sNodeRemoveInput
+    response: V8K8sTaskResult
+    permission: admin
   - name: k8s.tasks.list
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/tasks
@@ -413,6 +435,20 @@ schema:
     fields:
       success: boolean
       check: object
+  V8K8sNodeJoinInfo:
+    fields:
+      success: boolean
+      info: object?
+      message: string?
+  V8K8sNodeJoinInput:
+    fields:
+      hostId: string
+      address: string
+      replace: boolean?
+  V8K8sNodeRemoveInput:
+    fields:
+      node: string
+      hostId: string?
   V8K8sTaskResult:
     fields:
       success: boolean

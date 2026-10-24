@@ -265,7 +265,7 @@ SPEOF`,
 			Repo: `cat > "/etc/yum.repos.d/mongodb-org-$LINE.repo" <<SPEOF
 [mongodb-org-$LINE]
 name=MongoDB $LINE (Aliyun mirror)
-baseurl=https://mirrors.aliyun.com/mongodb/yum/redhat/$ELV/mongodb-org/$LINE/$M/
+baseurl=https://mirrors.aliyun.com/mongodb/yum/redhat/${EL:-$ELV}/mongodb-org/$LINE/$M/
 gpgcheck=0
 enabled=1
 SPEOF`,

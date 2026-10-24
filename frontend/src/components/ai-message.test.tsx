@@ -20,6 +20,17 @@ describe("AI markdown renderer blocks", () => {
     expect(blocks[4]).toMatchObject({ language: "go", text: "fmt.Println(1)" });
   });
 
+  it("keeps code fenced under a list item as code, with numbering resumed", () => {
+    const blocks = parseMarkdownBlocks(
+      "1. 安装：\n   ```bash\n   dnf install -y *nginx* && echo __ok__\n     -y\n   ```\n2. 启动\n\n```nginx.conf\nserver { listen 80; }\n```\n```\n\u001b[32mactive\u001b[0m\n```",
+    );
+    expect(blocks.map((block) => block.kind)).toEqual(["list", "code", "list", "code", "code"]);
+    expect(blocks[1]).toMatchObject({ language: "bash", text: "dnf install -y *nginx* && echo __ok__\n  -y" });
+    expect(blocks[2]).toMatchObject({ ordered: true, start: 2 });
+    expect(blocks[3]).toMatchObject({ language: "nginx.conf", text: "server { listen 80; }" });
+    expect(blocks[4]).toMatchObject({ text: "active" });
+  });
+
   it("recognizes structured diagnostics without losing raw fields", () => {
     const result = parseStructuredResult(
       JSON.stringify({

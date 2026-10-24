@@ -59,7 +59,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
     <div className="rounded-lg border p-3">
       <p className="mb-1 text-sm font-medium">{title}</p>
       {error && <p className="text-xs text-destructive">{error}</p>}
-      {empty ? <p className="py-10 text-center text-xs text-muted-foreground">{localize("暂无数据（刚部署的监控需要几分钟采集）", "No data yet (a new stack needs a few minutes)")}</p> : (
+      {empty ? <p className="py-10 text-center text-xs text-muted-foreground">{localize("暂无数据：刚部署的监控需要几分钟；持续为空请看上方「数据采集状态」", "No data yet: a new stack needs a few minutes; if it stays empty see Collection status above")}</p> : (
         <div className="relative">
           <svg ref={box} viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
             {[0, 0.5, 1].map((f) => (

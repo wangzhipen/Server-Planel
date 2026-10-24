@@ -21,6 +21,7 @@ import { CATEGORIES, age, clusterStatus, type K8sCluster } from "./k8s-format";
 import { K8sBackups } from "./k8s-backups";
 import { HelmApps } from "./k8s-helm";
 import { K8sMonitoring } from "./k8s-monitoring";
+import { ClusterNodes } from "./k8s-nodes";
 import { K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
 import { K8sResources } from "./k8s-resources";
@@ -299,6 +300,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
               <p className="text-xs text-muted-foreground">{localize("非 Agent 接入的 K3s 集群请用发行版自带工具续期（如 kubeadm certs renew）。", "For other clusters renew with the distribution's own tool (such as kubeadm certs renew).")}</p>
             )}
           </section>
+          {renewable && <ClusterNodes cluster={cluster} />}
           <section className="space-y-2 rounded-md border border-destructive/30 p-3">
             <p className="font-medium text-destructive">{localize("移除集群", "Remove cluster")}</p>
             <label className="flex items-start gap-2 text-xs">

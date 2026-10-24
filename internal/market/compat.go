@@ -80,7 +80,7 @@ func ParseFacts(output string) Facts {
 	f.OSID, f.OSLike, f.OSVersion, f.OSPretty = r["os.id"], r["os.like"], r["os.version"], r["os.pretty"]
 	f.Family = familyOf(f.OSID, f.OSLike)
 	if f.Family == "rhel" {
-		f.EL, _ = strconv.Atoi(strings.SplitN(f.OSVersion, ".", 2)[0])
+		f.EL = compatibleEL(f.OSID, f.OSVersion)
 	}
 	f.Kernel, f.Arch, f.Libc, f.Glibc = r["kernel"], normalizeArch(r["arch"]), r["libc"], r["glibc"]
 	f.CPUs = atoi(r["cpus"])
@@ -446,4 +446,30 @@ func nonEmpty(v, fallback string) string {
 		return fallback
 	}
 	return v
+}
+
+// compatibleEL is the Enterprise Linux release a RHEL-family system takes
+// packages for: Alibaba Cloud Linux 3 reports "3" but is EL8, Anolis 23 is
+// EL9. The install script maps it the same way (EL in the prelude).
+func compatibleEL(osID, version string) int {
+	major, _ := strconv.Atoi(strings.SplitN(version, ".", 2)[0])
+	switch strings.ToLower(osID) {
+	case "alinux":
+		switch major {
+		case 2:
+			return 7
+		case 3:
+			return 8
+		}
+		return 9
+	case "anolis", "opencloudos", "tencentos":
+		if major >= 23 {
+			return 9
+		}
+	case "kylin":
+		return 8
+	case "fedora", "openeuler":
+		return 0
+	}
+	return major
 }

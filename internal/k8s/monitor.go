@@ -423,8 +423,14 @@ type MonitorStatus struct {
 	Message    string        `json:"message,omitempty"`
 	Version    string        `json:"version,omitempty"`
 	Templates  []Template    `json:"templates"`
-	Rules      []AlertRule   `json:"rules"`
-	Alerts     []Alert       `json:"alerts"`
+	// Targets are Prometheus' scrape targets with their health, so an
+	// empty chart can say which source is failing and why.
+	Targets []ScrapeTarget `json:"targets,omitempty"`
+	// ConfigOutdated: the deployed scrape configuration predates the
+	// panel's current one; MonitorRefresh updates it.
+	ConfigOutdated bool        `json:"configOutdated,omitempty"`
+	Rules          []AlertRule `json:"rules"`
+	Alerts         []Alert     `json:"alerts"`
 }
 
 func (s *Service) monitoringClient(ctx context.Context, user hosts.User, clusterID string) (Cluster, *Client, MonitorConfig, error) {
@@ -513,6 +519,10 @@ func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID 
 		out.Message = translate(err).Error()
 	} else {
 		out.Reachable, out.Version = true, info.Data.Version
+		out.Targets = monitorTargets(ctx, client, config)
+	}
+	if config.Mode == "deployed" && all {
+		out.ConfigOutdated = monitorConfigOutdated(ctx, client)
 	}
 	return out, nil
 }

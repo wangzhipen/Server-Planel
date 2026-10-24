@@ -55,6 +55,7 @@ export interface MarkdownListBlock {
   kind: "list";
   ordered: boolean;
   items: MarkdownListItem[];
+  start?: number;
 }
 
 export type MarkdownBlock =
@@ -135,6 +136,19 @@ export function parseStructuredResult(
   }
 }
 
+/** An opening code fence: its marker, language and indentation. */
+export function fenceMatch(line: string) {
+  const match = line.match(/^(\s*)(`{3,}|~{3,})\s*([^\s`{]*)[^`]*$/);
+  if (!match) return undefined;
+  return { indent: match[1].replace(/\t/g, "    ").length, marker: match[2], language: match[3].replace(/^\./, "").replace(/[,;]+$/, "") };
+}
+
+/** Terminal colour codes in command output show up as garbage on a page. */
+export function stripAnsi(value: string) {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Za-z0-9]/g, "");
+}
+
 export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const blocks: MarkdownBlock[] = [];
@@ -152,6 +166,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
     return {
       indent: match[1].replace(/\t/g, "  ").length,
       ordered: /^\d/.test(match[2]),
+      number: parseInt(match[2], 10),
       text: match[3].trim(),
     };
   };
@@ -165,6 +180,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       kind: "list",
       ordered: first.ordered,
       items: [],
+      ...(first.ordered && first.number > 1 ? { start: first.number } : {}),
     };
     let cursor = start;
     while (cursor < lines.length) {
@@ -175,6 +191,7 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
       block.items.push(current);
       cursor += 1;
       while (cursor < lines.length) {
+        if (fenceMatch(lines[cursor])) break;
         const nested = listMatch(lines[cursor]);
         if (nested && nested.indent > indent) {
           const [nestedBlock, next] = parseList(cursor, nested.indent);
@@ -199,22 +216,25 @@ export function parseMarkdownBlocks(markdown: string): MarkdownBlock[] {
   };
   while (index < lines.length) {
     const line = lines[index];
-    const fence = line.match(/^\s*(`{3,}|~{3,})\s*([\w+-]*)\s*$/);
+    const fence = fenceMatch(line);
     if (fence) {
       flushParagraph();
       const code: string[] = [];
       index += 1;
       const closeFence = new RegExp(
-        `^\\s*${fence[1][0]}{${fence[1].length},}\\s*$`,
+        `^\\s*${fence.marker[0]}{${fence.marker.length},}\\s*$`,
       );
       while (index < lines.length && !closeFence.test(lines[index])) {
-        code.push(lines[index]);
+        // A fence indented under a list item indents its code too.
+        const raw = lines[index];
+        const lead = raw.length - raw.trimStart().length;
+        code.push(raw.slice(Math.min(lead, fence.indent)));
         index += 1;
       }
       blocks.push({
         kind: "code",
-        language: fence[2] || "text",
-        text: code.join("\n"),
+        language: fence.language || "text",
+        text: stripAnsi(code.join("\n")),
       });
       index += 1;
       continue;
@@ -341,6 +361,7 @@ function MarkdownList({ block }: { block: MarkdownListBlock }) {
   const List = block.ordered ? "ol" : "ul";
   return (
     <List
+      start={block.start}
       className={
         block.ordered
           ? "my-2 list-decimal space-y-1 pl-5"

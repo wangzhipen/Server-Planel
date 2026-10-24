@@ -36,7 +36,13 @@ elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
   PM=$(command -v dnf || command -v yum)
   if ! $PM install -y $RPM 2>&1 | tail -n 15 || ! rpm -q $RPM >/dev/null 2>&1; then
     echo "== enabling EPEL"; $PM install -y epel-release 2>&1 | tail -n 5
-    $PM install -y $RPM 2>&1 | tail -n 15; rpm -q $RPM >/dev/null 2>&1 || exit 1
+    $PM install -y --setopt=skip_if_unavailable=True $RPM 2>&1 | tail -n 15
+    if ! rpm -q $RPM >/dev/null 2>&1; then
+      . /etc/os-release; E=${VERSION_ID%%%%.*}; case $ID in alinux) E=$((E+5));; kylin) E=8;; esac
+      if [ "$E" -ge 8 ] 2>/dev/null; then B=/etc/server-panel-repo-backup; mkdir -p $B; mv /etc/yum.repos.d/epel*.repo $B/ 2>/dev/null; U=https://mirrors.aliyun.com/epel
+        printf '[epel]\nname=EPEL\nbaseurl=%%s/%%s/Everything/$basearch\ngpgkey=%%s/RPM-GPG-KEY-EPEL-%%s\n' $U $E $U $E >/etc/yum.repos.d/epel.repo; fi
+      $PM install -y $RPM 2>&1 | tail -n 9; rpm -q $RPM >/dev/null 2>&1 || exit 1
+    fi
   fi
 elif command -v apk >/dev/null 2>&1; then
   apk add --no-cache $APK 2>&1 | tail -n 15 || exit 1

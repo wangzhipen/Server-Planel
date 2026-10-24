@@ -27,7 +27,46 @@ type Status = {
   config: { mode: string; tier?: string; namespace: string; service: string; port: number; events?: string[] };
   components?: Array<{ name: string; kind: string; ready: number; desired: number; images: string[]; problem?: string }>;
   reachable: boolean; message?: string; version?: string; templates: Template[]; rules: Rule[]; alerts: Alert[];
+  targets?: Array<{ job: string; instance: string; health: string; lastError?: string }>;
+  configOutdated?: boolean;
 };
+
+const JOB_LABELS: Record<string, [string, string]> = {
+  prometheus: ["Prometheus 自身", "Prometheus itself"],
+  "kube-state-metrics": ["工作负载状态（kube-state-metrics）", "Workload state (kube-state-metrics)"],
+  "node-exporter": ["节点指标（node-exporter）", "Node metrics (node-exporter)"],
+  kubelet: ["存储卷用量（kubelet）", "Volume usage (kubelet)"],
+  cadvisor: ["容器 CPU / 内存（cAdvisor）", "Container CPU / memory (cAdvisor)"],
+};
+
+/** Each metric source and whether Prometheus can read it: an empty chart
+ * usually means one of these is down, and the error says why. */
+function ScrapeHealth({ targets }: { targets: NonNullable<Status["targets"]> }) {
+  const down = targets.filter((item) => item.health !== "up");
+  const jobs = [...new Set(targets.map((item) => item.job))];
+  return (
+    <details className="rounded-lg border p-3 text-xs" open={down.length > 0}>
+      <summary className="cursor-pointer font-medium">
+        {localize("数据采集状态", "Collection status")}{" "}
+        {down.length ? <Badge variant="danger">{localize("{n} 个来源异常", "{n} failing", { n: down.length })}</Badge> : <Badge variant="success">{localize("全部正常", "All up")}</Badge>}
+      </summary>
+      <ul className="mt-2 space-y-1.5">
+        {jobs.map((job) => {
+          const items = targets.filter((item) => item.job === job);
+          const bad = items.filter((item) => item.health !== "up");
+          const label = JOB_LABELS[job];
+          return (
+            <li key={job} className="rounded-md bg-muted/40 p-2">
+              <p className="flex flex-wrap items-center gap-2"><span className="font-medium">{label ? localize(label[0], label[1]) : job}</span><Badge variant={bad.length ? "danger" : items.some((item) => item.health === "unknown") ? "warning" : "success"}>{items.length - bad.length}/{items.length}</Badge></p>
+              {bad.map((item) => <p key={item.instance} className="mt-1 break-all text-destructive">{item.instance}：{item.lastError || item.health}</p>)}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-muted-foreground">{localize("刚部署时各来源需要 1–2 分钟完成首次采集；图表上的「暂无数据」通常对应这里的异常来源。", "Each source needs a minute or two after deployment; an empty chart usually maps to a failing source here.")}</p>
+    </details>
+  );
+}
 
 const RANGES = ["15m", "1h", "6h", "1d", "7d", "30d"];
 const field = "h-8 rounded-md border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring";
@@ -179,6 +218,20 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
       toast(localize("保存失败", "Save failed"), errorMessage(reason, t));
     }
   };
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshConfig = async () => {
+    setRefreshing(true);
+    try {
+      const response = await v8Api.call<{ success: boolean; message?: string }>("POST", `/api/v8/k8s/clusters/${encodeURIComponent(cluster.id)}/monitoring/refresh`);
+      if (!response.success) throw new Error(response.message || "failed");
+      toast(localize("已更新采集配置", "Collection updated"), localize("Prometheus 正在重启，1–2 分钟后图表开始出现数据。", "Prometheus is restarting; charts fill within a minute or two."));
+      onRefresh();
+    } catch (reason) {
+      toast(localize("更新失败", "Update failed"), errorMessage(reason, t));
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const remove = async () => {
     const ok = await confirm(status.config.mode === "deployed"
       ? localize("删除面板部署的 Prometheus、kube-state-metrics、node-exporter 和它们的历史数据。", "Deletes the panel's Prometheus, kube-state-metrics, node-exporter and their history.")
@@ -220,6 +273,13 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
         {admin && <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 className="h-4 w-4" />{localize("停用", "Turn off")}</Button>}
       </div>
       {!status.reachable && status.message && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{status.message}</p>}
+      {admin && status.configOutdated ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs sm:flex-row sm:items-center">
+          <p className="flex-1">{localize("这套监控使用的是旧的采集配置：节点和容器指标直接连节点端口，常被主机防火墙拦截，导致部分图表一直没有数据。更新后改经集群 API 采集，并重启 Prometheus（持久卷上的历史数据保留）。", "This stack uses the old scrape configuration, which reads node and container metrics from node ports that host firewalls often block, so some charts never fill. Updating switches to the cluster API and restarts Prometheus (history on a persistent volume is kept).")}</p>
+          <Button size="sm" disabled={refreshing} onClick={() => void refreshConfig()}>{refreshing ? localize("正在更新…", "Updating…") : localize("更新采集配置", "Update collection")}</Button>
+        </div>
+      ) : null}
+      {status.targets?.length ? <ScrapeHealth targets={status.targets} /> : null}
       {status.components?.length ? (
         <div className="grid gap-2 sm:grid-cols-3">
           {status.components.map((item) => (

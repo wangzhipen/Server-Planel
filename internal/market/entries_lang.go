@@ -227,8 +227,8 @@ quiet bash "$WORK/dotnet-install.sh" --channel "$LINE" --install-dir "$PREFIX" -
 			Select: `LN=$(printf %s "$LINE" | tr -d .)`,
 			Repo: `case "$FAMILY" in
 rhel) enable_epel
-  REMI=https://mirrors.tuna.tsinghua.edu.cn/remi; curl -fsI -m 8 "$REMI/enterprise/remi-release-$ELV.rpm" >/dev/null 2>&1 || REMI=https://mirrors.aliyun.com/remi; info "Remi mirror: $REMI"
-  rpm -q remi-release >/dev/null 2>&1 || rpm -Uvh --quiet "$REMI/enterprise/remi-release-$ELV.rpm" || fail "无法安装 Remi 仓库 / cannot install the Remi repository"
+  REMI=https://mirrors.tuna.tsinghua.edu.cn/remi; curl -fsI -m 8 "$REMI/enterprise/remi-release-${EL:-$ELV}.rpm" >/dev/null 2>&1 || REMI=https://mirrors.aliyun.com/remi; info "Remi mirror: $REMI"
+  rpm -q remi-release >/dev/null 2>&1 || rpm -Uvh --quiet "$REMI/enterprise/remi-release-${EL:-$ELV}.rpm" || fail "无法安装 Remi 仓库 / cannot install the Remi repository"
   for f in /etc/yum.repos.d/remi*.repo; do sed -i -e "s|^#\{0,1\}baseurl=https\{0,1\}://rpms.remirepo.net|baseurl=$REMI|" -e 's|^mirrorlist=|#mirrorlist=|' "$f"; done ;;
 debian) if [ "$OSID" = ubuntu ]; then pkg_install software-properties-common; add-apt-repository -y ppa:ondrej/php >/dev/null || fail "无法添加 ondrej/php PPA / cannot add the ondrej/php PPA"; fi ;;
 esac`,

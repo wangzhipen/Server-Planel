@@ -153,6 +153,9 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
     await batch(tool === "clamav" ? `clamav-${scope || "quick"}` : tool);
   };
   const data = tools.data;
+  // The checks are split into sections instead of one long column of cards.
+  const [section, setSection] = useState<"scan" | "config" | "protect" | "tools">("scan");
+  const sections = [["scan", tx("扫描与记录", "Scans")], ["config", tx("漏洞与配置", "Vulnerabilities & settings")], ["protect", tx("入侵防护", "Intrusion protection")], ["tools", tx("安全组件", "Components")]] as const;
   return (
     <div className="space-y-4">
       {confirmDialog}
@@ -162,33 +165,50 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </div>
       {tools.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(tools.error, t)}</p> : null}
       {taskId ? <TaskProgress taskId={taskId} onFinished={refresh} onReplace={setTaskId} /> : null}
+      <div className="flex gap-1 overflow-x-auto rounded-xl bg-muted/50 p-1 [scrollbar-width:none]" role="tablist">
+        {sections.map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={section === key} onClick={() => setSection(key)} className={cn("shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors", section === key ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{label}</button>
+        ))}
+      </div>
+      {section === "scan" ? <>
       <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
+      <RecentScans jobs={jobs.data} />
+      </> : null}
+      {section === "protect" ? <>
       <GuardCard hostId={hostId} tick={tick} onChanged={refresh} />
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid gap-4 xl:grid-cols-2">
+        <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />
+        <IntegrityCard hostId={hostId} tick={tick} onCheck={() => void batch("integrity")} onAccept={() => void acceptBaseline()} />
+      </div>
+      <WebLogCard hostId={hostId} tick={tick} onCheck={() => void batch("weblog")} />
+      <DeepChecksCard hostId={hostId} tick={tick} rkhunter={data?.rkhunter} running={running.map((job) => job.tool)} onRun={(action) => void batch(action)} onInstallRkhunter={() => void install("rkhunter", "Rootkit Hunter")} installing={installingTool === "rkhunter"} />
+      <TamperOverviewCard hostId={hostId} tick={tick} />
+      </> : null}
+      {section === "tools" ? <div className="grid gap-4 xl:grid-cols-2">
         <LynisCard hostId={hostId} tick={tick} installed={data?.lynis} version={data?.lynisVersion} running={running.some((job) => job.tool === "lynis")} onScan={() => void scan("lynis")} onInstall={() => void install("lynis", "Lynis")} installing={installingTool === "lynis"} />
         <ClamCard hostId={hostId} tick={tick} installed={data?.clamav} version={data?.clamavVersion} running={running.some((job) => job.tool === "clamav")} onScan={(scope) => void scan("clamav", scope)} onInstall={() => void install("clamav", "ClamAV")} installing={installingTool === "clamav"} onChanged={refresh} />
-        <BanCard hostId={hostId} tick={tick} tools={data} onInstall={() => void install("fail2ban", "fail2ban")} installing={installingTool === "fail2ban"} onChanged={refresh} />
-      </div>
+      </div> : null}
+      {section === "config" ? <>
+      <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
       <div className="grid gap-4 xl:grid-cols-2">
         <SSHCard hostId={hostId} tick={tick} onCheck={() => void batch("ssh")} running={false} />
         <FirewallCard hostId={hostId} tick={tick} onCheck={() => void batch("firewall")} onRollback={() => void rollbackFirewall()} />
       </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <VulnCard hostId={hostId} tick={tick} onCheck={() => void batch("vuln")} onPatch={() => void patch()} />
-        <IntegrityCard hostId={hostId} tick={tick} onCheck={() => void batch("integrity")} onAccept={() => void acceptBaseline()} />
-      </div>
-      <div className="grid gap-4 xl:grid-cols-2">
-        <HardeningCard hostId={hostId} tick={tick} onCheck={() => void batch("hardening")} onRollback={() => void rollbackHardening()} />
-        <WebLogCard hostId={hostId} tick={tick} onCheck={() => void batch("weblog")} />
-      </div>
-      <DeepChecksCard hostId={hostId} tick={tick} rkhunter={data?.rkhunter} running={running.map((job) => job.tool)} onRun={(action) => void batch(action)} onInstallRkhunter={() => void install("rkhunter", "Rootkit Hunter")} installing={installingTool === "rkhunter"} />
-      <TamperOverviewCard hostId={hostId} tick={tick} />
+      <HardeningCard hostId={hostId} tick={tick} onCheck={() => void batch("hardening")} onRollback={() => void rollbackHardening()} />
+      </> : null}
+    </div>
+  );
+}
+
+function RecentScans({ jobs }: { jobs?: Job[] }) {
+  const { tx } = useI18n();
+  return (
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">{tx("最近扫描", "Recent scans")}</CardTitle></CardHeader>
         <CardContent>
-          {!jobs.data?.length ? <p className="text-sm text-muted-foreground">{tx("还没有扫描记录。", "No scans yet.")}</p> : (
+          {!jobs?.length ? <p className="text-sm text-muted-foreground">{tx("还没有扫描记录。", "No scans yet.")}</p> : (
             <div className="divide-y text-sm">
-              {jobs.data.map((job) => (
+              {jobs.map((job) => (
                 <div key={job.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                   <span className="w-28 font-medium">{jobLabel(job, tx)}</span>
                   <Badge variant={job.status === "done" ? "success" : job.status === "failed" ? "danger" : "secondary"}>{job.status === "running" ? <><Loader2 className="h-3 w-3 animate-spin" />{tx("进行中", "Running")}</> : job.status === "done" ? tx("完成", "Done") : tx("失败", "Failed")}</Badge>
@@ -200,7 +220,6 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
           )}
         </CardContent>
       </Card>
-    </div>
   );
 }
 

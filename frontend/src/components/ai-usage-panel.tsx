@@ -42,13 +42,13 @@ function useUsage() {
   return useV8Query("ai-usage", () => v8Api.call<{ usage: Usage }>("GET", "/api/v8/ai/usage?days=30"), [], { retry: 0, cacheTtlMs: 60_000 });
 }
 
-/** A model's figures, shown when the pointer rests on its marker. */
-function ModelHover({ item, color, total, tx, currency }: { item: UsageModel; color: string; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
+/** A model's figures, shown under its row once it is tapped or clicked. */
+function ModelDetail({ item, color, total, tx, currency }: { item: UsageModel; color: string; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
   const share = total > 0 ? Math.round((item.tokens / total) * 100) : 0;
   return (
-    <span className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 hidden w-56 rounded-lg border border-border/80 bg-card p-2.5 text-[11px] text-foreground shadow-elev3 group-hover:block">
+    <span className="mt-1 block rounded-lg border border-border/80 bg-muted/30 p-2.5 text-[11px] text-foreground">
       <span className="flex items-center gap-1.5 font-medium"><span className="h-2 w-2 rounded-full" style={{ background: color }} />{item.model || "—"}</span>
-      <span className="mt-1 block text-muted-foreground">{item.providerId}</span>
+      <span className="mt-1 block break-all text-muted-foreground">{item.providerId}</span>
       <span className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 tabular-nums">
         <span className="text-muted-foreground">{tx("近 30 天", "30 days")}</span><span>{formatTokens(item.tokens)} tokens</span>
         <span className="text-muted-foreground">{tx("本月", "This month")}</span><span>{formatTokens(item.monthTokens)}</span>
@@ -62,14 +62,14 @@ function ModelHover({ item, color, total, tx, currency }: { item: UsageModel; co
 }
 
 /** Daily tokens stacked by model; hovering a day lists its models. */
-function StackedDays({ usage, models, height, tx }: { usage: Usage; models: UsageModel[]; height: number; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
+function StackedDays({ usage, models, height, tx, inline }: { usage: Usage; models: UsageModel[]; height: number; inline?: boolean; tx: (zh: string, en: string, values?: Record<string, string | number>) => string }) {
   const [hover, setHover] = useState<number | null>(null);
   const peak = Math.max(1, ...usage.days.map((day) => day.tokens));
   return (
-    <div className="relative" onMouseLeave={() => setHover(null)}>
+    <div className="relative" onMouseLeave={() => !inline && setHover(null)}>
       <div className="flex items-end gap-[2px]" style={{ height }}>
         {usage.days.map((day, index) => (
-          <div key={day.day} className={cn("flex h-full flex-1 flex-col-reverse rounded-t-sm", hover === index && "bg-muted/60")} onMouseEnter={() => setHover(index)}>
+          <div key={day.day} className={cn("flex h-full flex-1 flex-col-reverse rounded-t-sm", hover === index && "bg-muted/60")} onPointerEnter={(event) => event.pointerType !== "touch" && setHover(index)} onClick={() => setHover((current) => (current === index && inline ? null : index))}>
             {models.map((model, rank) => {
               const value = model.days?.[index] || 0;
               return value > 0 ? <div key={model.providerId + model.model} style={{ height: `${(value / peak) * 100}%`, background: colorOf(rank) }} className="w-full first:rounded-b-none last:rounded-t-sm" /> : null;
@@ -79,7 +79,7 @@ function StackedDays({ usage, models, height, tx }: { usage: Usage; models: Usag
         ))}
       </div>
       {hover !== null && usage.days[hover] && (
-        <div className={cn("pointer-events-none absolute bottom-full z-30 mb-1 w-52 rounded-lg border border-border/80 bg-card p-2 text-[11px] text-foreground shadow-elev3", hover > usage.days.length / 2 ? "right-0" : "left-0")}>
+        <div className={cn("text-[11px] text-foreground", inline ? "mt-2 rounded-lg border border-border/80 bg-muted/30 p-2" : "pointer-events-none absolute bottom-full z-30 mb-1 w-52 max-w-full rounded-lg border border-border/80 bg-card p-2 shadow-elev3", !inline && (hover > usage.days.length / 2 ? "right-0" : "left-0"))}>
           <p className="font-medium">{usage.days[hover].day}</p>
           <p className="text-muted-foreground">{formatTokens(usage.days[hover].tokens)} tokens · {usage.days[hover].requests} {tx("次请求", "requests")}</p>
           {models.filter((model) => (model.days?.[hover] || 0) > 0).map((model) => (
@@ -95,13 +95,15 @@ function StackedDays({ usage, models, height, tx }: { usage: Usage; models: Usag
   );
 }
 
-function Ranking({ models, total, tx, compact, currency }: { models: UsageModel[]; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string; compact?: boolean }) {
+function Ranking({ models, total, tx, compact, currency, onPick }: { models: UsageModel[]; total: number; currency?: string; tx: (zh: string, en: string, values?: Record<string, string | number>) => string; compact?: boolean; onPick?: () => void }) {
   const top = models[0]?.tokens || 1;
+  const [open, setOpen] = useState<string | null>(null);
   if (!models.length) return <p className="text-[11px] text-muted-foreground">{tx("还没有用量", "No usage yet")}</p>;
   return (
     <ol className="space-y-1">
       {models.map((item, index) => (
-        <li key={item.providerId + item.model} className="group relative flex items-center gap-1.5 text-[11px]">
+        <li key={item.providerId + item.model} className="text-[11px]">
+        <button type="button" className="relative flex w-full items-center gap-1.5 rounded text-left hover:bg-muted/40" style={{ minHeight: 0 }} aria-expanded={open === item.providerId + item.model} onClick={() => (onPick ? onPick() : setOpen((current) => (current === item.providerId + item.model ? null : item.providerId + item.model)))}>
           <span className={cn("grid h-4 w-4 shrink-0 place-items-center rounded text-[10px] font-semibold tabular-nums", index === 0 ? "bg-warning/20 text-warning" : "bg-muted text-muted-foreground")}>{index + 1}</span>
           <span className="h-2 w-2 shrink-0 cursor-default rounded-full" style={{ background: colorOf(index) }} />
           <span className="min-w-0 flex-1">
@@ -109,7 +111,8 @@ function Ranking({ models, total, tx, compact, currency }: { models: UsageModel[
             {!compact && <span className="mt-0.5 block h-1 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full" style={{ width: `${(item.tokens / top) * 100}%`, background: colorOf(index) }} /></span>}
           </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">{formatTokens(item.tokens)}</span>
-          <ModelHover item={item} color={colorOf(index)} total={total} tx={tx} currency={currency} />
+        </button>
+        {open === item.providerId + item.model && <ModelDetail item={item} color={colorOf(index)} total={total} tx={tx} currency={currency} />}
         </li>
       ))}
     </ol>
@@ -117,7 +120,7 @@ function Ranking({ models, total, tx, compact, currency }: { models: UsageModel[
 }
 
 /** The small usage panel under "Model settings" in the assistant sidebar. */
-export function AIUsageSidebar({ refreshKey }: { refreshKey?: number }) {
+export function AIUsageSidebar({ refreshKey, compact }: { refreshKey?: number; compact?: boolean }) {
   const { tx } = useI18n();
   const usage = useUsage();
   const [open, setOpen] = useState(false);
@@ -148,10 +151,10 @@ export function AIUsageSidebar({ refreshKey }: { refreshKey?: number }) {
               <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">{tx("预算已用 {p}%", "{p}% of budget", { p: percent.toFixed(0) })}</p>
             </div>
           )}
-          <StackedDays usage={data} models={models} height={36} tx={tx} />
-          <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Trophy className="h-3 w-3" />{tx("模型消耗排名（近 30 天）", "Models by tokens, 30 days")}</div>
-          <Ranking models={models.slice(0, 5)} total={total} tx={tx} currency={data.currency} compact />
-          {models.length > 5 && <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setOpen(true)}>{tx("查看全部 {n} 个模型", "All {n} models", { n: models.length })}</button>}
+          {!compact && <StackedDays usage={data} models={models} height={36} tx={tx} />}
+          {!compact && <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Trophy className="h-3 w-3" />{tx("模型消耗排名（近 30 天）", "Models by tokens, 30 days")}</div>}
+          {!compact && <Ranking models={models.slice(0, 5)} total={total} tx={tx} currency={data.currency} compact onPick={() => setOpen(true)} />}
+          {!compact && models.length > 5 && <button type="button" className="text-[11px] text-primary hover:underline" onClick={() => setOpen(true)}>{tx("查看全部 {n} 个模型", "All {n} models", { n: models.length })}</button>}
         </div>
       )}
       <AIUsageDialog open={open} onOpenChange={setOpen} />
@@ -194,13 +197,13 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
       <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><BarChart3 className="h-4 w-4 text-primary" />{tx("用量与预算", "Usage and budget")}</DialogTitle>
-          <DialogDescription>{tx("各模型近 30 天的 token 消耗、每日趋势和排名；把鼠标移到图表或模型上查看明细。", "Tokens per model over 30 days, the daily trend and the ranking; hover the chart or a model for details.")}</DialogDescription>
+          <DialogDescription>{tx("各模型近 30 天的 token 消耗、每日趋势和排名；点按图表中的某一天或某个模型查看明细。", "Tokens per model over 30 days, the daily trend and the ranking; tap a day or a model for details.")}</DialogDescription>
         </DialogHeader>
         {!data ? (
           usage.error ? <p className="text-sm text-destructive">{errorMessage(usage.error, t)}</p> : <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         ) : (
           <div className="space-y-4">
-            <section className="grid gap-3 sm:grid-cols-4">
+            <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
               <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("本月 token", "Tokens this month")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatTokens(data.monthTokens)}</p>{data.monthCachedTokens ? <p className="text-[11px] text-muted-foreground">{tx("缓存命中 {n}", "{n} from cache", { n: formatTokens(data.monthCachedTokens) })}</p> : null}</div>
               <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("近 30 天 token", "Tokens, 30 days")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{formatTokens(total)}</p></div>
               <div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{tx("近 30 天请求", "Requests, 30 days")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{data.requests}</p>{data.failures ? <p className="text-[11px] text-destructive">{tx("失败 {n}", "{n} failed", { n: data.failures })}</p> : null}</div>
@@ -208,8 +211,8 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             </section>
             <section className="space-y-2 rounded-xl border p-3">
               <div className="flex flex-wrap items-center gap-2">
-                <p className="mr-auto text-sm font-medium">{tx("月度预算", "Monthly budget")}</p>
-                <input type="number" min={0} step={100000} className="h-8 w-40 rounded-lg border bg-background px-2.5 text-sm" placeholder={tx("0 表示不限", "0 = unlimited")} value={budget} onChange={(event) => setBudget(event.target.value)} />
+                <p className="w-full text-sm font-medium sm:mr-auto sm:w-auto">{tx("月度预算", "Monthly budget")}</p>
+                <input type="number" inputMode="numeric" min={0} step={100000} className="h-9 min-w-0 flex-1 rounded-lg border bg-background px-2.5 text-sm sm:h-8 sm:w-40 sm:flex-none" placeholder={tx("0 表示不限", "0 = unlimited")} value={budget} onChange={(event) => setBudget(event.target.value)} />
                 <span className="text-xs text-muted-foreground">tokens</span>
                 <Button size="sm" onClick={() => void saveBudget()}><Save className="h-3.5 w-3.5" />{tx("保存", "Save")}</Button>
               </div>
@@ -225,7 +228,7 @@ export function AIUsageDialog({ open, onOpenChange }: { open: boolean; onOpenCha
                 <p className="mr-auto text-sm font-medium">{tx("近 30 天每日用量（按模型）", "Daily tokens by model, 30 days")}</p>
                 <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => usage.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
               </div>
-              <StackedDays usage={data} models={models} height={140} tx={tx} />
+              <StackedDays usage={data} models={models} height={120} tx={tx} inline />
               <div className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>{data.days[0]?.day}</span><span>{data.days[data.days.length - 1]?.day}</span></div>
               {estimated > 0 && <p className="mt-2 text-xs text-muted-foreground">{tx("有 {n} 次请求的接口没有返回用量，按字数估算。", "{n} requests came from a provider that reports no usage; their tokens are estimated.", { n: estimated })}</p>}
             </section>
@@ -283,7 +286,26 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
       </div>
       <p className="text-xs text-muted-foreground">{tx("按服务商价目表填写每百万 token 的价格，留空表示不计费。缓存命中按原价估算，实际账单通常更低。", "Enter each model's price per million tokens from your provider's price list; leave blank for none. Cached tokens are counted at full price, so the bill is usually lower.")}</p>
       {rows.length ? (
-        <div className="overflow-x-auto">
+        <>
+        <div className="space-y-2 sm:hidden">
+          {rows.map((row) => {
+            const id = key(row.providerId, row.model);
+            const used = models.find((item) => item.providerId === row.providerId && item.model === row.model);
+            return (
+              <div key={id} className="rounded-lg border p-2.5 text-xs">
+                <div className="flex items-start gap-2">
+                  <span className="min-w-0 flex-1"><span className="block truncate font-medium">{row.model}</span><span className="block truncate text-[10px] text-muted-foreground">{row.providerId}</span></span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">{used?.monthCost !== undefined ? formatCost(used.monthCost, usage.currency) : "—"}</span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className="space-y-1"><span className="text-[10px] text-muted-foreground">{tx("输入 / 百万", "Input / 1M")}</span><input type="number" inputMode="decimal" min={0} step="0.01" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.input || ""} onChange={(event) => edit(id, "input", event.target.value)} /></label>
+                  <label className="space-y-1"><span className="text-[10px] text-muted-foreground">{tx("输出 / 百万", "Output / 1M")}</span><input type="number" inputMode="decimal" min={0} step="0.01" className="h-9 w-full rounded-md border bg-background px-2" value={prices[id]?.output || ""} onChange={(event) => edit(id, "output", event.target.value)} /></label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-xs">
             <thead className="text-muted-foreground"><tr><th className="py-1 text-left font-normal">{tx("模型", "Model")}</th><th className="py-1 text-left font-normal">{tx("输入 / 百万", "Input / 1M")}</th><th className="py-1 text-left font-normal">{tx("输出 / 百万", "Output / 1M")}</th><th className="py-1 text-right font-normal">{tx("本月费用", "This month")}</th></tr></thead>
             <tbody>
@@ -302,6 +324,7 @@ function PriceTable({ usage, models, onSaved }: { usage: Usage; models: UsageMod
             </tbody>
           </table>
         </div>
+        </>
       ) : <p className="text-xs text-muted-foreground">{tx("还没有用量", "No usage yet")}</p>}
     </section>
   );

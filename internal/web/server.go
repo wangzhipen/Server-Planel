@@ -60,9 +60,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
 	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
-	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/marketrun"
 	"github.com/dapenginfo/server-panel-v4/internal/mcp"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
@@ -1501,6 +1501,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 			// Add-ons write cluster-wide objects; routes change the panel's Nginx.
 			case len(parts) == 2 && (parts[1] == "addons" || parts[1] == "routes") && method == http.MethodPost:
 				return "admin", true
+			case len(parts) == 3 && parts[1] == "nodes" && (parts[2] == "join" && (method == http.MethodGet || method == http.MethodPost) || parts[2] == "remove" && method == http.MethodPost):
+				return "admin", true
 			case len(parts) == 3 && parts[1] == "routes" && parts[2] == "remove" && method == http.MethodPost:
 				return "admin", true
 			case len(parts) == 2 && parts[1] == "monitoring" && method == http.MethodGet:
@@ -1509,7 +1511,7 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "admin", true
 			case len(parts) == 3 && parts[1] == "monitoring" && (parts[2] == "query" && method == http.MethodGet):
 				return "authenticated", true
-			case len(parts) == 3 && parts[1] == "monitoring" && (parts[2] == "preflight" && method == http.MethodGet || (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "connect") && method == http.MethodPost || parts[2] == "rules" && method == http.MethodPut):
+			case len(parts) == 3 && parts[1] == "monitoring" && (parts[2] == "preflight" && method == http.MethodGet || (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "connect" || parts[2] == "refresh") && method == http.MethodPost || parts[2] == "rules" && method == http.MethodPut):
 				return "admin", true
 			case len(parts) == 2 && (parts[1] == "history" || parts[1] == "storage" || parts[1] == "logs") && method == http.MethodGet:
 				return "authenticated", true

@@ -164,9 +164,9 @@ function KindPolicy({ kind, postures, onChanged }: { kind: PolicyKind; postures:
   );
 }
 
-const SSH_SAFEGUARDS: [string, string] = ["保护措施：先备份配置并用 sshd -t 校验；重载后用 sshd -T 核对生效值，不一致立即恢复；主机端 2 分钟内收不到面板确认会自动恢复原配置。已有的 SSH 连接不会断开。", "Safeguards: the config is backed up and checked with sshd -t; after reload the effective values are verified and anything off is restored; the host restores the previous config by itself if the panel does not confirm within 2 minutes. Existing SSH sessions stay connected."];
-const HARDENING_SAFEGUARDS: [string, string] = ["保护措施：执行前在主机上记录每一项的原值；应用后逐项核对，任何一项不符即整体恢复；之后可在主机卡片上一键回滚。", "Safeguards: previous values are recorded on the host first; every item is verified and any mismatch restores everything; you can roll back from the host card later."];
-const FIREWALL_SAFEGUARDS: [string, string] = ["保护措施：变更前备份防火墙配置；每条规则执行后立即核对是否生效，任何一条不符即整体恢复；主机端 2 分钟内收不到面板从新会话发来的确认会自动恢复原规则；之后仍可在主机卡片上「恢复到上次变更前」。", "Safeguards: the firewall configuration is backed up first; each rule is checked right after it is applied and any mismatch restores everything; the host restores the previous rules by itself unless the panel confirms from a new session within 2 minutes; you can still restore the previous rules from the host card later."];
+export const SSH_SAFEGUARDS: [string, string] = ["保护措施：先备份配置并用 sshd -t 校验；重载后用 sshd -T 核对生效值，不一致立即恢复；主机端 2 分钟内收不到面板确认会自动恢复原配置。已有的 SSH 连接不会断开。", "Safeguards: the config is backed up and checked with sshd -t; after reload the effective values are verified and anything off is restored; the host restores the previous config by itself if the panel does not confirm within 2 minutes. Existing SSH sessions stay connected."];
+export const HARDENING_SAFEGUARDS: [string, string] = ["保护措施：执行前在主机上记录每一项的原值；应用后逐项核对，任何一项不符即整体恢复；之后可在主机卡片上一键回滚。", "Safeguards: previous values are recorded on the host first; every item is verified and any mismatch restores everything; you can roll back from the host card later."];
+export const FIREWALL_SAFEGUARDS: [string, string] = ["保护措施：变更前备份防火墙配置；每条规则执行后立即核对是否生效，任何一条不符即整体恢复；主机端 2 分钟内收不到面板从新会话发来的确认会自动恢复原规则；之后仍可在主机卡片上「恢复到上次变更前」。", "Safeguards: the firewall configuration is backed up first; each rule is checked right after it is applied and any mismatch restores everything; the host restores the previous rules by itself unless the panel confirms from a new session within 2 minutes; you can still restore the previous rules from the host card later."];
 
 function SSHEditor({ form, setForm }: { form: SSHPolicy; setForm: (next: SSHPolicy) => void }) {
   const { tx } = useI18n();

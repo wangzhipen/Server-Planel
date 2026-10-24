@@ -1405,8 +1405,34 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       }
       let done = false;
       streaming = true;
+      // Text and reasoning arrive a few characters at a time; re-rendering
+      // the whole answer for each one made long answers (and code) stutter
+      // and freeze. They are applied together at most every 50 ms, and
+      // always before any other event so the order on screen stays right.
+      let textBuffer = "";
+      let reasoningBuffer = "";
+      let flushTimer = 0;
+      const flushStream = () => {
+        if (flushTimer) window.clearTimeout(flushTimer);
+        flushTimer = 0;
+        const text = textBuffer;
+        const reasoning = reasoningBuffer;
+        textBuffer = "";
+        reasoningBuffer = "";
+        if (reasoning) updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + reasoning, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
+        if (text)
+          updatePending((item) => {
+            const at = Date.now();
+            return { ...item, content: item.content + text, status: "generating", firstTokenAt: item.firstTokenAt || at, reasoningEndAt: item.reasoning && !item.reasoningEndAt ? at : item.reasoningEndAt };
+          });
+      };
+      const scheduleFlush = () => {
+        if (!flushTimer) flushTimer = window.setTimeout(flushStream, 50);
+      };
+      try {
       await readSSEStream(response, (message) => {
         if (message.type === "done") {
+          flushStream();
           done = true;
           return;
         }
@@ -1418,6 +1444,19 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           return;
         }
         const type = String(event.type || message.event || "").toLowerCase();
+        if (type === "delta" && typeof event.content === "string") {
+          textBuffer += event.content;
+          scheduleFlush();
+          return;
+        }
+        if (type === "reasoning" && typeof event.reasoning === "string") {
+          // Reasoning that follows answer text belongs after it.
+          if (textBuffer) flushStream();
+          reasoningBuffer += event.reasoning;
+          scheduleFlush();
+          return;
+        }
+        flushStream();
         if (type === "error") throw new ChatEventError(String(event.message || event.error || tx("AI 请求失败", "AI request failed")), String(event.requestId || ""));
         if (type === "done") {
           done = true;
@@ -1430,19 +1469,6 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             updatePending((item) => ({ ...item, tokens: used, estimatedTokens: usage.estimated === true }));
             setConversationTokens((value) => value + used);
           }
-          return;
-        }
-        if (type === "reasoning" && typeof event.reasoning === "string") {
-          const delta = event.reasoning;
-          updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + delta, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
-          return;
-        }
-        if (type === "delta" && typeof event.content === "string") {
-          const delta = event.content;
-          updatePending((item) => {
-            const at = Date.now();
-            return { ...item, content: item.content + delta, status: "generating", firstTokenAt: item.firstTokenAt || at, reasoningEndAt: item.reasoning && !item.reasoningEndAt ? at : item.reasoningEndAt };
-          });
           return;
         }
         if (type === "tool_result") {
@@ -1482,6 +1508,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
         }
       });
+      } finally {
+        flushStream();
+      }
       if (!done) throw new StreamDropped();
       const finishedAt = Date.now();
       setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
@@ -1681,7 +1710,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
           </button>
         )}
-        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} /></div>}
+        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} compact={overlay} /></div>}
         {isAdmin && (
           <button type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
@@ -1806,7 +1835,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   );
 
   return (
-    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
+    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
       {sidebarShown && sidebar}
       {overlay && sidebarShown && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}

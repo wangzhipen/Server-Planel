@@ -29,6 +29,17 @@ GLIBC=$(ldd --version 2>&1 | head -n1 | grep -oE '[0-9]+\.[0-9]+$' || true)
 KVER=$(uname -r | cut -d- -f1)
 ID=""; ID_LIKE=""; VERSION_ID=""; [ -r /etc/os-release ] && . /etc/os-release
 OSID=${ID:-unknown}; OSVER=${VERSION_ID:-0}; ELV=${OSVER%%.*}
+# EL is the Enterprise Linux release a RHEL-family system is compatible with
+# (for EPEL, Remi and vendor repositories): Alibaba Cloud Linux 3 reports "3"
+# but takes EL8 packages. Empty where EPEL does not apply.
+EL=$ELV
+case "$OSID" in
+  alinux) case "$ELV" in 2) EL=7;; 3) EL=8;; *) EL=9;; esac ;;
+  anolis|opencloudos|tencentos) [ "$ELV" -ge 23 ] 2>/dev/null && EL=9 ;;
+  kylin) EL=8 ;;
+  fedora|openEuler|openeuler) EL="" ;;
+esac
+case "$EL" in ''|*[!0-9]*) [ "$OSID" = fedora ] || [ "$OSID" = openEuler ] || [ "$OSID" = openeuler ] || EL=8 ;; esac
 case " $OSID ${ID_LIKE:-} " in *" rhel "*|*" centos "*|*" fedora "*|*" rocky "*|*" almalinux "*|*" ol "*|*" anolis "*|*" openEuler "*|*" opencloudos "*|*" kylin "*) FAMILY=rhel;; *" debian "*|*" ubuntu "*) FAMILY=debian;; *" alpine "*) FAMILY=alpine;; *) FAMILY=unknown;; esac
 PM=none; for p in dnf yum apt-get apk; do command -v $p >/dev/null 2>&1 && { PM=$p; break; }; done
 NPROC=$(nproc 2>/dev/null || echo 2)
@@ -36,7 +47,7 @@ HAS_SYSTEMD=0; [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&
 APT_UPDATED=0; REPO_FIXED=0
 pkg_run(){ case $PM in
   apt-get) [ $APT_UPDATED = 1 ] || { DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1; APT_UPDATED=1; }; DEBIAN_FRONTEND=noninteractive apt-get install -y -q $* ;;
-  dnf) dnf install -y -q $* ;;
+  dnf) dnf install -y -q --setopt=skip_if_unavailable=True $* ;;
   yum) yum install -y -q --setopt=skip_if_unavailable=true $* ;;
   apk) apk add --no-cache $* ;;
   *) fail "未找到受支持的包管理器 / no supported package manager" ;;
@@ -45,7 +56,7 @@ pkg_run(){ case $PM in
 # repositories are gone (end-of-life releases) or unreachable at a mirror.
 pkg_install(){ [ -n "$*" ] || return 0; info "installing packages: $*"
   pkg_run "$@" && return 0
-  if repo_fix; then APT_UPDATED=0; info "retrying: $*"; pkg_run "$@" && return 0; fi
+  if epel_fix || repo_fix; then APT_UPDATED=0; info "retrying: $*"; pkg_run "$@" && return 0; fi
   tail -n 30 "$WORK/packages.log"; fail "软件包安装失败 / package installation failed: $*"; }
 REPO_BACKUP=/etc/server-panel-repo-backup
 repo_backup(){ d="$REPO_BACKUP/$(date +%Y%m%d%H%M%S)"; mkdir -p "$d"; cp -a "$@" "$d"/ 2>/dev/null; info "原软件源配置已备份到 $d / original repository files backed up to $d"; }
@@ -97,10 +108,31 @@ pkg_remove(){ [ -n "$*" ] || return 0; info "removing packages: $*"
   case $PM in apt-get) DEBIAN_FRONTEND=noninteractive apt-get remove -y -q $* ;; dnf) dnf remove -y -q $* ;; yum) yum remove -y -q $* ;; apk) apk del $* ;; esac >>"$WORK/packages.log" 2>&1 || { tail -n 30 "$WORK/packages.log"; fail "软件包卸载失败 / package removal failed: $*"; }; }
 pkg_version(){ case $PM in yum|dnf) rpm -q --qf '%{VERSION}-%{RELEASE}\n' "$1" 2>/dev/null | head -n1 ;; apt-get) dpkg-query -W -f='${Version}\n' "$1" 2>/dev/null ;; apk) apk info -e -v "$1" 2>/dev/null ;; esac; }
 need_tool(){ command -v "$1" >/dev/null 2>&1 || pkg_install "$2"; }
-enable_epel(){ [ "$FAMILY" = rhel ] || return 0; rpm -q epel-release >/dev/null 2>&1 && return 0; [ -f /etc/yum.repos.d/epel.repo ] && return 0
-  info "enabling EPEL (Aliyun mirror)"
-  if [ "$ELV" = 7 ]; then EB="https://mirrors.aliyun.com/epel-archive/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/\$releasever/Everything/\$basearch"; fi
-  printf '[epel]\nname=EPEL (Aliyun mirror)\nbaseurl=%s\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-%s\nenabled=1\n' "$EB" "$ELV" > /etc/yum.repos.d/epel.repo; }
+# EPEL: an existing configuration is kept while it answers; a missing or
+# unreachable one (official metalinks are often blocked, and a wrong release
+# such as epel/3 on Alibaba Cloud Linux 3 does not exist) is replaced by the
+# Aliyun mirror for the compatible EL release. Original files are backed up.
+EPEL_FIXED=0
+epel_write(){ EPEL_FIXED=1
+  if [ "$EL" = 7 ]; then EB="https://mirrors.aliyun.com/epel-archive/7/\$basearch"; else EB="https://mirrors.aliyun.com/epel/$EL/Everything/\$basearch"; fi
+  ls /etc/yum.repos.d/epel*.repo >/dev/null 2>&1 && { repo_backup /etc/yum.repos.d/epel*.repo; rm -f /etc/yum.repos.d/epel*.repo; }
+  printf '[epel]\nname=EPEL %s (Aliyun mirror)\nbaseurl=%s\ngpgcheck=1\ngpgkey=https://mirrors.aliyun.com/epel/RPM-GPG-KEY-EPEL-%s\nenabled=1\nskip_if_unavailable=1\n' "$EL" "$EB" "$EL" > /etc/yum.repos.d/epel.repo
+  yum clean metadata >/dev/null 2>&1; dnf clean metadata >/dev/null 2>&1; return 0; }
+epel_answers(){ T=""; command -v timeout >/dev/null 2>&1 && T="timeout 120"
+  $T $PM -q --disablerepo='*' --enablerepo='epel' makecache >/dev/null 2>&1; }
+enable_epel(){ [ "$FAMILY" = rhel ] && [ -n "$EL" ] || return 0
+  if rpm -q epel-release >/dev/null 2>&1 || [ -f /etc/yum.repos.d/epel.repo ]; then
+    epel_answers && return 0
+    warn "现有 EPEL 源无法访问，改用阿里云镜像 / the configured EPEL repository does not answer: switching to the Aliyun mirror"
+  else info "enabling EPEL $EL (Aliyun mirror)"; fi
+  epel_write
+  # Some EPEL packages need the CodeReady Builder / PowerTools repository.
+  if [ "$EL" -ge 8 ] 2>/dev/null; then { dnf config-manager --set-enabled crb || dnf config-manager --set-enabled powertools; } >/dev/null 2>&1 || true; fi; }
+# epel_fix runs when an install failed because of EPEL metadata or packages.
+epel_fix(){ [ "$FAMILY" = rhel ] && [ -n "$EL" ] && [ "$EPEL_FIXED" = 0 ] || return 1
+  grep -qiE "epel|RPM-GPG-KEY-EPEL" "$WORK/packages.log" 2>/dev/null || return 1
+  warn "EPEL 源出错，改用阿里云镜像后重试 / EPEL failed: switching to the Aliyun mirror and retrying"
+  epel_write; }
 # fetch downloads into a .part file next to the cache and resumes it after a
 # dropped connection (and across task retries); a server without range
 # support (curl 33) restarts from zero.

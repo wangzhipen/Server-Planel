@@ -19,6 +19,9 @@ func RegisterK8sOpsRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.POST(generated.GinPath("k8s.expand"), handler.Expand)
 	group.POST(generated.GinPath("k8s.migrate"), handler.Migrate)
 	group.GET(generated.GinPath("k8s.tasks.list"), handler.Tasks)
+	group.GET(generated.GinPath("k8s.nodes.joinInfo"), handler.NodeJoinInfo)
+	group.POST(generated.GinPath("k8s.nodes.join"), handler.NodeJoin)
+	group.POST(generated.GinPath("k8s.nodes.remove"), handler.NodeRemove)
 	group.POST(generated.GinPath("k8s.tasks.action"), handler.TaskAction)
 	group.POST(generated.GinPath("k8s.secret.reveal"), handler.RevealSecret)
 	group.POST(generated.GinPath("k8s.migrate.check"), handler.CheckMigration)
@@ -67,6 +70,61 @@ func (h *K8sHandler) Expand(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "plan": result.Plan, "results": result.Results})
+}
+
+// NodeJoinInfo lists a K3s cluster's nodes and the server addresses a new
+// node can join through.
+func (h *K8sHandler) NodeJoinInfo(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	info, err := h.service.NodeJoinInfo(c.Request.Context(), actor, c.Param("clusterId"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "info": info})
+}
+
+// NodeJoin starts adding a panel host to the cluster as a K3s node.
+func (h *K8sHandler) NodeJoin(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sNodeJoinInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, "invalid request")
+		return
+	}
+	params := k8s.JoinParams{HostID: input.HostID, Address: input.Address, Replace: input.Replace}
+	task, err := h.service.StartNodeJoin(c.Request.Context(), actor, c.Param("clusterId"), params)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
+}
+
+// NodeRemove starts removing a worker node.
+func (h *K8sHandler) NodeRemove(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sNodeRemoveInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, "invalid request")
+		return
+	}
+	params := k8s.RemoveParams{Node: input.Node, HostID: input.HostID}
+	task, err := h.service.StartNodeRemove(c.Request.Context(), actor, c.Param("clusterId"), params)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
 }
 
 func (h *K8sHandler) Migrate(c *gin.Context) {

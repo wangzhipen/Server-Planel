@@ -586,6 +586,7 @@ func RegisterK8sMonitoringRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.POST(generated.GinPath("k8s.monitoring.plan"), handler.MonitorPlan)
 	group.POST(generated.GinPath("k8s.monitoring.apply"), handler.MonitorApply)
 	group.POST(generated.GinPath("k8s.monitoring.connect"), handler.MonitorConnect)
+	group.POST(generated.GinPath("k8s.monitoring.refresh"), handler.MonitorRefresh)
 	group.DELETE(generated.GinPath("k8s.monitoring.remove"), handler.MonitorRemove)
 	group.GET(generated.GinPath("k8s.monitoring.query"), handler.MonitorQuery)
 	group.PUT(generated.GinPath("k8s.monitoring.rule"), handler.MonitorRule)
@@ -673,6 +674,20 @@ func (h *K8sHandler) MonitorConnect(c *gin.Context) {
 		return
 	}
 	if _, err := h.service.ConnectPrometheus(c.Request.Context(), actor, c.Param("clusterId"), input.Namespace, input.Service, input.Port); err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	h.MonitorStatus(c)
+}
+
+// MonitorRefresh brings a deployed stack's scrape configuration and
+// permissions up to date (history is kept on a persistent volume).
+func (h *K8sHandler) MonitorRefresh(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	if err := h.service.MonitorRefresh(c.Request.Context(), actor, c.Param("clusterId")); err != nil {
 		writeK8sError(c, err)
 		return
 	}

@@ -124,7 +124,15 @@ scrape_configs:
   - job_name: kube-state-metrics
     static_configs:
       - targets: ["sp-kube-state-metrics.` + SystemNamespace + `.svc:8080"]
+  # Node metrics are read through the API server proxy rather than from the
+  # node ports: host firewalls often drop pod traffic to the kubelet and to
+  # host ports, which left these charts empty.
   - job_name: node-exporter
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
     kubernetes_sd_configs:
       - role: pod
         namespaces:
@@ -133,12 +141,16 @@ scrape_configs:
       - source_labels: [__meta_kubernetes_pod_label_app]
         regex: sp-node-exporter
         action: keep
-      - source_labels: [__meta_kubernetes_pod_ip]
+      - source_labels: [__meta_kubernetes_pod_name]
         regex: (.+)
-        replacement: ${1}:` + fmt.Sprint(nodeExporterPort) + `
-        target_label: __address__
+        replacement: /api/v1/namespaces/` + SystemNamespace + `/pods/${1}:` + fmt.Sprint(nodeExporterPort) + `/proxy/metrics
+        target_label: __metrics_path__
+      - target_label: __address__
+        replacement: kubernetes.default.svc:443
       - source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: instance
   - job_name: kubelet
     scheme: https
     tls_config:
@@ -149,10 +161,17 @@ scrape_configs:
       - role: node
     relabel_configs:
       - source_labels: [__meta_kubernetes_node_name]
+        regex: (.+)
+        replacement: /api/v1/nodes/${1}/proxy/metrics
+        target_label: __metrics_path__
+      - target_label: __address__
+        replacement: kubernetes.default.svc:443
+      - source_labels: [__meta_kubernetes_node_name]
         target_label: node
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: instance
   - job_name: cadvisor
     scheme: https
-    metrics_path: /metrics/cadvisor
     tls_config:
       insecure_skip_verify: true
     authorization:
@@ -161,7 +180,15 @@ scrape_configs:
       - role: node
     relabel_configs:
       - source_labels: [__meta_kubernetes_node_name]
+        regex: (.+)
+        replacement: /api/v1/nodes/${1}/proxy/metrics/cadvisor
+        target_label: __metrics_path__
+      - target_label: __address__
+        replacement: kubernetes.default.svc:443
+      - source_labels: [__meta_kubernetes_node_name]
         target_label: node
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: instance
     metric_relabel_configs:
       - source_labels: [__name__]
         regex: container_(cpu_usage_seconds_total|memory_working_set_bytes|network_receive_bytes_total|network_transmit_bytes_total|fs_usage_bytes|spec_memory_limit_bytes|cpu_cfs_throttled_periods_total)
@@ -194,6 +221,7 @@ func MonitorObjects(tier Tier, persistent bool, mirror int) []map[string]any {
 		map[string]any{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": monitorMeta("sp-prometheus")},
 		map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": map[string]any{"name": "sp-prometheus", "labels": panelLabels}, "rules": []any{
 			map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes", "nodes/metrics", "services", "endpoints", "pods"}, "verbs": read},
+			map[string]any{"apiGroups": []any{""}, "resources": []any{"nodes/proxy", "pods/proxy"}, "verbs": []any{"get"}},
 			map[string]any{"nonResourceURLs": []any{"/metrics", "/metrics/cadvisor"}, "verbs": []any{"get"}},
 		}},
 		clusterRoleBinding("sp-prometheus", "sp-prometheus", map[string]any{"kind": "ServiceAccount", "name": "sp-prometheus", "namespace": SystemNamespace}),
@@ -201,7 +229,9 @@ func MonitorObjects(tier Tier, persistent bool, mirror int) []map[string]any {
 		map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": prometheusMeta, "spec": map[string]any{
 			"replicas": 1, "strategy": map[string]any{"type": "Recreate"},
 			"selector": map[string]any{"matchLabels": map[string]any{"app": "sp-prometheus"}},
-			"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"app": "sp-prometheus", monitorLabel: monitorPart}}, "spec": map[string]any{
+			// The configuration digest restarts Prometheus when the scrape
+			// configuration changes.
+			"template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"app": "sp-prometheus", monitorLabel: monitorPart}, "annotations": map[string]any{configAnnotation: configDigest()}}, "spec": map[string]any{
 				"serviceAccountName": "sp-prometheus",
 				"securityContext":    map[string]any{"runAsUser": 65534, "runAsNonRoot": true, "fsGroup": 65534},
 				"initContainers": []any{map[string]any{
