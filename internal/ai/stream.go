@@ -666,7 +666,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	cutOffBoost := 1
 	// Each kind of bad turn is asked again a bounded number of times; nothing
 	// from a bad turn has run, so a retry is always safe.
-	cutOffRetries, emptyRetries, streamRetries := 2, 1, 1
+	cutOffRetries, emptyRetries, streamRetries, unknownToolRetries := 2, 1, 1, 2
 	toolsRan, paceHinted := false, false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
@@ -777,13 +777,28 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if decodeErr == nil {
 			content, calls, decodeErr = validatedProviderToolCalls(decoded)
 		}
+		unknownTool := ""
 		for i := range calls {
-			canonical, ok := toolNames[calls[i].Name]
+			canonical, ok := resolveToolName(toolNames, calls[i].Name)
 			if !ok || calls[i].ID == "" {
+				if !ok {
+					unknownTool = calls[i].Name
+				}
 				decodeErr = errors.New("AI provider returned an unregistered tool call")
 				break
 			}
 			calls[i].Name = canonical
+		}
+		if unknownTool != "" && unknownToolRetries > 0 {
+			// Asking the same question again gets the same wrong name: say
+			// which names exist and ask again.
+			if s.cfg.Trace != nil {
+				s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_unknown_tool", ElapsedMS: time.Since(started).Milliseconds(), Detail: "tool " + clipToolName(unknownTool)})
+			}
+			unknownToolRetries--
+			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": unknownToolHint(unknownTool, toolNames)})
+			round--
+			continue
 		}
 		if decodeErr != nil {
 			// A broken or malformed turn (dropped stream, half a tool call, an

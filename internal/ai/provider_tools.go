@@ -219,3 +219,51 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 	}
 	return map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content.String(), "tool_calls": calls}, "finish_reason": finishReason}}}, nil
 }
+
+// resolveToolName maps the name a model used to a registered tool. Models
+// sometimes echo the MCP name instead of the function name, add a
+// "functions." prefix or change case and separators; those still count.
+func resolveToolName(toolNames map[string]string, name string) (string, bool) {
+	if canonical, ok := toolNames[name]; ok {
+		return canonical, true
+	}
+	key := normalizedToolName(name)
+	for functionName, canonical := range toolNames {
+		if key == normalizedToolName(functionName) || key == normalizedToolName(canonical) {
+			return canonical, true
+		}
+	}
+	return "", false
+}
+
+func normalizedToolName(name string) string {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{"functions.", "function.", "tools.", "mcp."} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// unknownToolHint tells the model which tool names exist after it called
+// one that does not, so the retry is not the same request again.
+func unknownToolHint(name string, toolNames map[string]string) string {
+	names := make([]string, 0, len(toolNames))
+	for functionName := range toolNames {
+		names = append(names, functionName)
+	}
+	sort.Strings(names)
+	return "（系统提示）上一次回复调用了不存在的工具「" + clipToolName(name) + "」，没有执行任何操作。只能使用以下工具名（区分大小写）：" + strings.Join(names, ", ") + "。请改用其中合适的工具，或直接基于已有信息回答。"
+}
+
+func clipToolName(name string) string {
+	if len([]rune(name)) > 80 {
+		return string([]rune(name)[:80]) + "…"
+	}
+	return name
+}
