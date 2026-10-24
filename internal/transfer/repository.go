@@ -36,7 +36,7 @@ func (r *Repository) Create(ctx context.Context, task Task) (Task, error) {
 func (r *Repository) Get(ctx context.Context, id string) (Task, error) {
 	var t Task
 	var created, updated string
-	err := r.db.QueryRowContext(ctx, `SELECT id,user_id,source_type,source_host_id,source_path,destination_type,destination_host_id,destination_path,size,transferred,checksum,status,created_at,updated_at FROM transfer_tasks WHERE id=?`, id).Scan(&t.ID, &t.UserID, &t.SourceType, &t.SourceHostID, &t.SourcePath, &t.DestinationType, &t.DestinationHostID, &t.DestinationPath, &t.Size, &t.Transferred, &t.Checksum, &t.Status, &created, &updated)
+	err := r.db.QueryRowContext(ctx, `SELECT id,user_id,source_type,COALESCE(source_host_id,''),source_path,destination_type,COALESCE(destination_host_id,''),COALESCE(destination_path,''),size,transferred,COALESCE(checksum,''),status,created_at,updated_at FROM transfer_tasks WHERE id=?`, id).Scan(&t.ID, &t.UserID, &t.SourceType, &t.SourceHostID, &t.SourcePath, &t.DestinationType, &t.DestinationHostID, &t.DestinationPath, &t.Size, &t.Transferred, &t.Checksum, &t.Status, &created, &updated)
 	if err != nil {
 		return Task{}, err
 	}
@@ -45,7 +45,7 @@ func (r *Repository) Get(ctx context.Context, id string) (Task, error) {
 	return t, nil
 }
 func (r *Repository) List(ctx context.Context, userID string, status Status) ([]Task, error) {
-	query := `SELECT id,user_id,source_type,source_host_id,source_path,destination_type,destination_host_id,destination_path,size,transferred,checksum,status,created_at,updated_at FROM transfer_tasks WHERE user_id=?`
+	query := `SELECT id,user_id,source_type,COALESCE(source_host_id,''),source_path,destination_type,COALESCE(destination_host_id,''),COALESCE(destination_path,''),size,transferred,COALESCE(checksum,''),status,created_at,updated_at FROM transfer_tasks WHERE user_id=?`
 	args := []any{userID}
 	if status != "" {
 		query += " AND status=?"
@@ -74,7 +74,7 @@ func (r *Repository) List(ctx context.Context, userID string, status Status) ([]
 // ListAll is upgrade-only lifecycle reconciliation.  Normal browser reads
 // remain scoped by user through List.
 func (r *Repository) ListAll(ctx context.Context) ([]Task, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id,user_id,source_type,source_host_id,source_path,destination_type,destination_host_id,destination_path,size,transferred,checksum,status,created_at,updated_at FROM transfer_tasks ORDER BY updated_at ASC,id ASC`)
+	rows, err := r.db.QueryContext(ctx, `SELECT id,user_id,source_type,COALESCE(source_host_id,''),source_path,destination_type,COALESCE(destination_host_id,''),COALESCE(destination_path,''),size,transferred,COALESCE(checksum,''),status,created_at,updated_at FROM transfer_tasks ORDER BY updated_at ASC,id ASC`)
 	if err != nil {
 		return nil, err
 	}

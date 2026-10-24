@@ -269,11 +269,13 @@ func main() {
 	marketService.Catalog.Catalog(false)
 	notificationService := notification.NewService(notification.NewPostgresStore(database))
 	softwareService.TaskCenter = taskCenterService
+	// Reconciling leftover tasks is housekeeping: a bad row must not keep
+	// the whole panel from starting.
 	if err := softwareService.ReconcileLifecycle(context.Background()); err != nil {
-		log.Fatalf("reconcile software task lifecycle: %v", err)
+		log.Printf("reconcile software task lifecycle: %v", err)
 	}
 	if err := transferService.ReconcileLifecycle(context.Background()); err != nil {
-		log.Fatalf("reconcile transfer task lifecycle: %v", err)
+		log.Printf("reconcile transfer task lifecycle: %v", err)
 	}
 	softwareService.OnLog = func(ctx context.Context, item software.Task, stream, message string) {
 		_ = taskCenterService.AddLog(ctx, item.UserID, "admin", item.ID, stream, message)
