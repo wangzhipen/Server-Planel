@@ -16,6 +16,7 @@ import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { K8sChart, type Series } from "./k8s-chart";
 import { useK8sLive, useSession } from "./k8s-data";
 import { age, meta, sortObjects, type K8sCluster } from "./k8s-format";
+import { TaskView } from "./k8s-storage-ops";
 
 type Tier = { id: string; zh: string; en: string; totalMb: number; diskMb: number };
 type Check = { code: string; ok: boolean; warn?: boolean; zh: string; en: string };
@@ -29,6 +30,7 @@ type Status = {
   reachable: boolean; message?: string; version?: string; templates: Template[]; rules: Rule[]; alerts: Alert[];
   targets?: Array<{ job: string; instance: string; health: string; lastError?: string }>;
   configOutdated?: boolean;
+  task?: string;
 };
 
 const JOB_LABELS: Record<string, [string, string]> = {
@@ -272,6 +274,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
         <Button size="sm" variant="ghost" className="ml-auto" onClick={onRefresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
         {admin && <Button size="sm" variant="ghost" className="text-destructive" onClick={remove}><Trash2 className="h-4 w-4" />{localize("停用", "Turn off")}</Button>}
       </div>
+      {status.task ? <div className="rounded-lg border p-3"><TaskView cluster={cluster} taskId={status.task} /></div> : null}
       {!status.reachable && status.message && <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{status.message}</p>}
       {admin && status.configOutdated ? (
         <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs sm:flex-row sm:items-center">

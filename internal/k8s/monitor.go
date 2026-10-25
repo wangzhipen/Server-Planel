@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -248,31 +247,66 @@ func (s *Service) MonitorApply(ctx context.Context, user hosts.User, clusterID, 
 	if err := s.Store.saveMonitorConfig(ctx, clusterID, config); err != nil {
 		return results, err
 	}
-	go s.followMonitorRollout(user, clusterID)
+	// Waiting for the stack is a task: its progress shows on the page and in
+	// the task center, and a stack that never gets ready says why.
+	cluster, err := s.Cluster(ctx, user, clusterID)
+	if err != nil {
+		return results, err
+	}
+	if _, err := s.startTask(ctx, user, cluster, "monitor", "部署集群监控（"+tierID+"）", monitorTaskParams{Tier: tierID}, false, "monitor"); err != nil {
+		return results, err
+	}
 	return results, nil
 }
 
-var rollouts sync.Map // cluster ID -> struct{}: one follower per cluster
+type monitorTaskParams struct {
+	Tier string `json:"tier"`
+}
 
-// followMonitorRollout watches the stack for 15 minutes and moves a
+type monitorTask struct{}
+
+func init() {
+	runners["monitor"] = func(json.RawMessage) (taskRunner, error) { return monitorTask{}, nil }
+}
+
+func (monitorTask) steps() []string {
+	return []string{"等待 Prometheus、kube-state-metrics、node-exporter 就绪（镜像拉取失败时自动换镜像源）"}
+}
+
+// The objects are already applied: a stack that does not get ready stays,
+// so its pods can be looked at, and the wait can be resumed.
+func (monitorTask) pointOfNoReturn() int                         { return 0 }
+func (monitorTask) rollback(context.Context, *taskContext) error { return nil }
+
+func (monitorTask) run(ctx context.Context, t *taskContext, _ int) error {
+	return t.service.waitMonitorRollout(ctx, t.user, t.cluster.ID, t.logf)
+}
+
+// waitMonitorRollout watches the stack for 15 minutes and moves a
 // component whose image cannot be pulled to the next mirror.
-func (s *Service) followMonitorRollout(user hosts.User, clusterID string) {
-	if _, running := rollouts.LoadOrStore(clusterID, struct{}{}); running {
-		return
-	}
-	defer rollouts.Delete(clusterID)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+func (s *Service) waitMonitorRollout(ctx context.Context, user hosts.User, clusterID string, logf func(string, ...any)) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 	stuckSince := map[string]time.Time{}
-	for ctx.Err() == nil {
+	waiting := map[string]string{} // pod -> why it is not ready
+	logged := ""
+	for {
 		select {
 		case <-ctx.Done():
-			return
+			if len(waiting) == 0 {
+				return errors.New("15 分钟内监控组件没有就绪")
+			}
+			parts := []string{}
+			for pod, why := range waiting {
+				parts = append(parts, pod+": "+why)
+			}
+			sort.Strings(parts)
+			return errors.New("15 分钟内监控组件没有就绪：" + strings.Join(parts, "；"))
 		case <-time.After(10 * time.Second):
 		}
 		cluster, err := s.Cluster(ctx, user, clusterID)
 		if err != nil {
-			return
+			return err
 		}
 		client, err := s.client(ctx, cluster)
 		if err != nil {
@@ -283,13 +317,21 @@ func (s *Service) followMonitorRollout(user hosts.User, clusterID string) {
 			continue
 		}
 		ready := len(pods.Items) > 0
+		waiting = map[string]string{}
+		readyCount := 0
 		for _, pod := range pods.Items {
 			app := str(pod, "metadata", "labels", "app")
+			podReady := true
 			statuses := append(anyList(dig(pod, "status", "initContainerStatuses")), anyList(dig(pod, "status", "containerStatuses"))...)
+			if len(statuses) == 0 {
+				podReady = false
+				waiting[str(pod, "metadata", "name")] = firstNonEmptyString(str(pod, "status", "phase"), "Pending")
+			}
 			for _, entry := range statuses {
 				status, _ := entry.(map[string]any)
 				if ok, _ := status["ready"].(bool); !ok && dig(status, "state", "terminated") == nil {
-					ready = false
+					ready, podReady = false, false
+					waiting[str(pod, "metadata", "name")] = firstNonEmptyString(str(status, "state", "waiting", "reason"), "starting")
 				}
 				reason := str(status, "state", "waiting", "reason")
 				if reason != "ImagePullBackOff" && reason != "ErrImagePull" {
@@ -308,14 +350,31 @@ func (s *Service) followMonitorRollout(user hosts.User, clusterID string) {
 				if next == "" {
 					continue
 				}
+				logf("%s 拉取镜像失败，改用 %s", app, next)
 				s.switchMonitorImage(ctx, user, clusterID, app, image, next)
 				delete(stuckSince, key)
 			}
+			if podReady {
+				readyCount++
+			}
+		}
+		if progress := fmt.Sprintf("%d/%d 个组件就绪", readyCount, len(pods.Items)); progress != logged {
+			logged = progress
+			logf("%s", progress)
 		}
 		if ready {
-			return
+			return nil
 		}
 	}
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func anyList(value any) []any {
@@ -452,6 +511,8 @@ type MonitorStatus struct {
 	ConfigOutdated bool        `json:"configOutdated,omitempty"`
 	Rules          []AlertRule `json:"rules"`
 	Alerts         []Alert     `json:"alerts"`
+	// Task is the deployment task while it runs.
+	Task string `json:"task,omitempty"`
 }
 
 func (s *Service) monitoringClient(ctx context.Context, user hosts.User, clusterID string) (Cluster, *Client, MonitorConfig, error) {
@@ -481,6 +542,11 @@ func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID 
 		return MonitorStatus{}, err
 	}
 	out := MonitorStatus{Config: config, Templates: Templates, Rules: s.rulesFor(config), Alerts: []Alert{}}
+	for _, task := range mustTasks(s.Store.tasks(ctx, clusterID, "running")) {
+		if task.Kind == "monitor" {
+			out.Task = task.ID
+		}
+	}
 	alerts, _ := s.Store.alerts(ctx, clusterID, true)
 	all, projects := s.visibleNamespaces(ctx, user, cluster)
 	if !all {
