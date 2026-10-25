@@ -55,6 +55,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
 	group.GET(generated.GinPath("ai.report.detail"), h.Report)
 	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
+	group.POST("/ai/reports/:reportId/feedback", h.ReportFeedback)
 	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
@@ -245,6 +246,34 @@ func (h *AIExtraHandler) Report(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "report": item})
+}
+
+// ReportFeedback records whether an AI report was useful or wrong.
+func (h *AIExtraHandler) ReportFeedback(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		Feedback string `json:"feedback"`
+		Note     string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid feedback"})
+		return
+	}
+	report, err := h.Core.SetReportFeedback(c.Request.Context(), c.Param("reportId"), input.Feedback, input.Note, reportJudge(principal.Username, principal.ID))
+	h.record(c, principal, "ai.report.feedback", c.Param("reportId")+" "+input.Feedback, err)
+	switch {
+	case errors.Is(err, core.ErrInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "feedback must be useful or wrong"})
+	case errors.Is(err, core.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "report not found"})
+	case err != nil:
+		writeAIServiceError(c, err)
+	default:
+		c.JSON(http.StatusOK, gin.H{"success": true, "report": report})
+	}
 }
 
 func (h *AIExtraHandler) DeleteReport(c *gin.Context) {
@@ -869,4 +898,11 @@ func (h *AIExtraHandler) KnowledgeConfirm(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func reportJudge(username, id string) string {
+	if username != "" {
+		return username
+	}
+	return id
 }

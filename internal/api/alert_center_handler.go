@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
 	"github.com/gin-gonic/gin"
@@ -24,6 +27,9 @@ type AlertCenterHandler struct {
 		AccessibleHosts(hosts.User) ([]hosts.Host, error)
 	}
 	Insight *insight.Analyzer
+	// Audit supplies the changes before an alert; Exec reads a host's logs.
+	Audit *audit.Service
+	Exec  func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -37,6 +43,8 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.POST(generated.GinPath("alerts.center.rule.save"), handler.SaveRule)
 	group.DELETE(generated.GinPath("alerts.center.rule.delete"), handler.DeleteRule)
 	group.GET("/alert-center/insights", handler.Insights)
+	group.GET("/alert-center/events/:eventId/context", handler.EventContext)
+	group.GET("/alert-center/log-clusters", handler.LogClusters)
 }
 
 // Insights is the last disk forecast and anomaly check of the hosts the

@@ -35,7 +35,7 @@ type Settings = {
   lastInspectionAt?: string;
 };
 
-type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number };
+type Report = { id: string; kind: string; title: string; hostId?: string; source?: string; status: string; summary?: string; content: string; error?: string; tokens?: number; tools?: string[]; createdAt: string; elapsedMs?: number; feedback?: "useful" | "wrong"; feedbackNote?: string; feedbackBy?: string };
 type Knowledge = { id: string; problem: string; solution: string; analysis: string; confirmed?: boolean; createdAt: string; score?: number };
 type Channel = { id: string; name: string; type: string; enabled: boolean };
 
@@ -279,11 +279,45 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-card px-4 py-3">
                 {selected.error && <p className="mb-3 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{selected.error}</p>}
                 <AIMessageContent content={selected.content || ""} />
+                <ReportFeedback key={selected.id} report={selected} onSaved={() => reports.reload()} />
               </div>
             </>
           ) : <p className="m-auto p-6 text-sm text-muted-foreground">{tx("选择一份报告查看", "Pick a report")}</p>}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ReportFeedback: was the analysis right? Later analyses of the same alert
+// are told the verdict.
+function ReportFeedback({ report, onSaved }: { report: Report; onSaved: () => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [note, setNote] = useState(report.feedbackNote || "");
+  const [busy, setBusy] = useState(false);
+  async function save(feedback: "useful" | "wrong" | "") {
+    setBusy(true);
+    try {
+      await v8Api.call("POST", `/api/v8/ai/reports/${encodeURIComponent(report.id)}/feedback`, { feedback, note: feedback ? note : "" });
+      toast(feedback ? tx("已记录评价", "Feedback saved") : tx("已清除评价", "Feedback cleared"));
+      onSaved();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-4 space-y-2 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-muted-foreground">{tx("这份分析准确吗？", "Was this analysis right?")}</span>
+        <Button size="sm" variant={report.feedback === "useful" ? "default" : "outline"} disabled={busy} onClick={() => void save("useful")}>{tx("有用", "Useful")}</Button>
+        <Button size="sm" variant={report.feedback === "wrong" ? "destructive" : "outline"} disabled={busy} onClick={() => void save("wrong")}>{tx("不准确", "Wrong")}</Button>
+        {report.feedback && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void save("")}>{tx("清除", "Clear")}</Button>}
+        {report.feedbackBy && <span className="text-muted-foreground">{tx("评价人", "by")} {report.feedbackBy}</span>}
+      </div>
+      <input className="h-9 w-full rounded-md border bg-background px-3 text-xs" value={note} maxLength={500} placeholder={tx("说明（可选）：实际原因是什么，下次分析会参考", "Note (optional): what the real cause was; later analyses take it into account")} onChange={(event) => setNote(event.target.value)} />
     </div>
   );
 }

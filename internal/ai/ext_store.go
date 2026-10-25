@@ -101,6 +101,11 @@ type Report struct {
 	Tools     []string  `json:"tools,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	ElapsedMS int64     `json:"elapsedMs,omitempty"`
+	// Feedback is the administrator's verdict ("useful" | "wrong") with an
+	// optional note; later analyses of the same alert see it.
+	Feedback     string `json:"feedback,omitempty"`
+	FeedbackNote string `json:"feedbackNote,omitempty"`
+	FeedbackBy   string `json:"feedbackBy,omitempty"`
 }
 
 const reportRetention = 90 * 24 * time.Hour
@@ -167,6 +172,41 @@ func (s *Service) Report(ctx context.Context, id string) (Report, error) {
 	}
 	var item Report
 	return item, json.Unmarshal([]byte(data), &item)
+}
+
+// SetReportFeedback records whether a report was useful or wrong.
+func (s *Service) SetReportFeedback(ctx context.Context, id, feedback, note, by string) (Report, error) {
+	if feedback != "useful" && feedback != "wrong" && feedback != "" {
+		return Report{}, ErrInvalid
+	}
+	report, err := s.Report(ctx, id)
+	if err != nil {
+		return Report{}, err
+	}
+	report.Feedback, report.FeedbackNote, report.FeedbackBy = feedback, clipRunes(strings.TrimSpace(note), 500), by
+	if feedback == "" {
+		report.FeedbackNote, report.FeedbackBy = "", ""
+	}
+	return s.SaveReport(ctx, report)
+}
+
+// FeedbackFor returns the most recent reports of an alert with this title
+// that an administrator judged, newest first (at most three).
+func (s *Service) FeedbackFor(ctx context.Context, title string) []Report {
+	items, err := s.Reports(ctx, "incident", 200)
+	if err != nil {
+		return nil
+	}
+	out := []Report{}
+	for _, item := range items {
+		if item.Feedback != "" && item.Title == title {
+			out = append(out, item)
+			if len(out) == 3 {
+				break
+			}
+		}
+	}
+	return out
 }
 
 func (s *Service) DeleteReport(ctx context.Context, id string) error {

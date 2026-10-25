@@ -164,6 +164,8 @@ type Services struct {
 	Alerts               *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.
 	AlertHub *alerthub.Hub
+	// HostExec runs one command on a host (shared with the AI tools).
+	HostExec *hostexec.Executor
 	// Runbooks runs runbooks' executable steps as tasks.
 	Runbooks *runbook.Runner
 	// Insight: disk forecasts and anomalies against each host's normal.
@@ -1284,7 +1286,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
-	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight})
+	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec()})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
@@ -1583,7 +1585,10 @@ func v8RoutePermission(path, method string) (string, bool) {
 	if path == "/api/v8/settings/panel-backups" && (method == http.MethodGet || method == http.MethodPost) || path == "/api/v8/settings/panel-backups/download" && method == http.MethodPost || path == "/api/v8/settings/upgrade-check" && method == http.MethodGet || path == "/api/v8/settings/panel-release" && method == http.MethodGet || path == "/api/v8/settings/panel-release/rollback" && method == http.MethodPost {
 		return "admin", true
 	}
-	if path == "/api/v8/alert-center/insights" && method == http.MethodGet {
+	if rest, ok := strings.CutPrefix(path, "/api/v8/alert-center/events/"); ok && strings.HasSuffix(rest, "/context") && strings.Count(rest, "/") == 1 && rest != "/context" && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if (path == "/api/v8/alert-center/insights" || path == "/api/v8/alert-center/log-clusters") && method == http.MethodGet {
 		return "authenticated", true
 	}
 	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {
@@ -1866,6 +1871,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 			return "admin", method == http.MethodPut
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/conversations/"); ok && strings.HasSuffix(rest, "/case") && strings.Count(rest, "/") == 1 && rest != "/case" {
+			return "admin", method == http.MethodPost
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/reports/"); ok && strings.HasSuffix(rest, "/feedback") && strings.Count(rest, "/") == 1 && rest != "/feedback" {
 			return "admin", method == http.MethodPost
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/reports/"); ok && rest != "" && !strings.Contains(rest, "/") {

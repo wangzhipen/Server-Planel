@@ -10,6 +10,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
@@ -141,4 +142,12 @@ func startInsight(services Services, hub *alerthub.Hub) *insight.Analyzer {
 	}
 	analyzer.Start(context.Background())
 	return analyzer
+}
+
+// hostExec is the shared command channel, or nil when it is not wired.
+func (s *Server) hostExec() func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error) {
+	if s.services.HostExec == nil {
+		return nil
+	}
+	return s.services.HostExec.Run
 }

@@ -315,6 +315,14 @@ func (h *Hub) List(ctx context.Context, filter Filter) ([]Event, int, error) {
 	return h.Store.ListEvents(ctx, filter)
 }
 
+// Get reads one alert.
+func (h *Hub) Get(ctx context.Context, id string) (Event, error) {
+	if h == nil || h.Store == nil {
+		return Event{}, ErrNotFound
+	}
+	return h.Store.GetEvent(ctx, id)
+}
+
 // Acknowledge stops reminders and repeats for an alert until it resolves
 // or gets worse.
 func (h *Hub) Acknowledge(ctx context.Context, id, user string) (Event, error) {

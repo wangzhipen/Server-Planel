@@ -1,0 +1,177 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/logcluster"
+	"github.com/gin-gonic/gin"
+)
+
+// correlationWindow is how far before an alert changes and other alerts
+// count as related.
+const correlationWindow = 30 * time.Minute
+
+// TimelineItem is one entry of an alert's timeline: the alert itself, other
+// alerts around it, and changes made shortly before it.
+type TimelineItem struct {
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"` // alert | related | resolved | change
+	Title  string    `json:"title"`
+	Detail string    `json:"detail,omitempty"`
+	Level  string    `json:"level,omitempty"`
+	ID     string    `json:"id,omitempty"`
+	HostID string    `json:"hostId,omitempty"`
+}
+
+// Correlate builds the timeline of event: alerts on the same host (or from
+// the same source, for an alert without a host) from 30 minutes before to
+// 30 minutes after it started, and the changes recorded in that host's audit
+// log from 30 minutes before it until it started.
+func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Event) []TimelineItem {
+	from, to := event.FirstAt.Add(-correlationWindow), event.FirstAt.Add(correlationWindow)
+	items := []TimelineItem{{At: event.FirstAt, Kind: "alert", Title: event.Title, Detail: event.Text, Level: event.Level, ID: event.ID, HostID: event.HostID}}
+	if event.ResolvedAt != nil {
+		items = append(items, TimelineItem{At: *event.ResolvedAt, Kind: "resolved", Title: event.Title, ID: event.ID, HostID: event.HostID})
+	}
+	for _, other := range others {
+		if other.ID == event.ID || other.FirstAt.Before(from) || other.FirstAt.After(to) {
+			continue
+		}
+		items = append(items, TimelineItem{At: other.FirstAt, Kind: "related", Title: other.Title, Detail: clipText(other.Text, 400), Level: other.Level, ID: other.ID, HostID: other.HostID})
+	}
+	for _, change := range changes {
+		if change.CreatedAt.Before(from) || change.CreatedAt.After(event.FirstAt) || readOnlyAuditAction(change.Action) {
+			continue
+		}
+		who := change.Username
+		if who == "" {
+			who = change.UserID
+		}
+		detail := strings.TrimSpace(strings.Join([]string{who, change.Target, change.Outcome}, " · "))
+		items = append(items, TimelineItem{At: change.CreatedAt, Kind: "change", Title: change.Action, Detail: clipText(detail, 400), HostID: change.HostID})
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].At.Before(items[j].At) })
+	return items
+}
+
+// readOnlyAuditAction drops records of looking rather than changing.
+func readOnlyAuditAction(action string) bool {
+	action = strings.ToLower(action)
+	for _, word := range []string{".read", ".list", ".view", ".get", ".status", ".query", ".preview", ".download", "login", "logout", ".search"} {
+		if strings.Contains(action, word) {
+			return true
+		}
+	}
+	return false
+}
+
+func clipText(value string, limit int) string {
+	if len([]rune(value)) <= limit {
+		return value
+	}
+	return string([]rune(value)[:limit]) + "…"
+}
+
+// EventContext is the timeline of one alert.
+func (h *AlertCenterHandler) EventContext(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	event, err := h.Hub.Get(c.Request.Context(), c.Param("eventId"))
+	allowed := h.visible(actor)
+	if err != nil || !canSee(allowed, event) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "alert not found"})
+		return
+	}
+	ctx := c.Request.Context()
+	filter := alerthub.Filter{HostID: event.HostID, Limit: 300}
+	if event.HostID == "" {
+		filter.Source = event.Source
+	}
+	others, _, _ := h.Hub.List(ctx, filter)
+	visibleOthers := []alerthub.Event{}
+	for _, other := range others {
+		if canSee(allowed, other) {
+			visibleOthers = append(visibleOthers, other)
+		}
+	}
+	changes := []audit.Event{}
+	// The audit log is for administrators; others see the alerts only.
+	if h.Audit != nil && actor.Role == "admin" {
+		changes, _ = h.Audit.List(ctx, audit.Filter{HostID: event.HostID, Since: event.FirstAt.Add(-correlationWindow), Until: event.FirstAt, Limit: 200})
+	}
+	timeline := Correlate(event, visibleOthers, changes)
+	counts := map[string]int{}
+	for _, item := range timeline {
+		counts[item.Kind]++
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event, "timeline": timeline, "related": counts["related"], "changes": counts["change"]})
+}
+
+// logClusterCommand reads error-level journal lines, or error lines of the
+// classic syslog files on hosts without a readable journal.
+func logClusterCommand(hours int) string {
+	since := strconv.Itoa(hours)
+	return `if command -v journalctl >/dev/null 2>&1 && journalctl -q -n 1 >/dev/null 2>&1; then journalctl -q -p err --since "-` + since + `h" --no-pager -o short-iso -n 5000 2>/dev/null; else for f in /var/log/syslog /var/log/messages; do [ -r "$f" ] && tail -n 20000 "$f" | grep -iE "error|fail|fatal|crit|panic" | tail -n 5000; done; fi`
+}
+
+// LogClusters groups a host's recent error log lines by message.
+func (h *AlertCenterHandler) LogClusters(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	hours, _ := strconv.Atoi(c.Query("hours"))
+	if hours <= 0 || hours > 168 {
+		hours = 24
+	}
+	if h.Exec == nil || h.Hosts == nil || hostID == "" {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "log analysis is unavailable"})
+		return
+	}
+	var host hosts.Host
+	items, _ := h.Hosts.AccessibleHosts(actor)
+	for _, item := range items {
+		if item.ID == hostID {
+			host = item
+		}
+	}
+	if host.ID == "" {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
+		return
+	}
+	if hostexec.IsWindows(host.OS) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "error log analysis supports Linux hosts"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
+	defer cancel()
+	result, err := h.Exec(ctx, actor, hostID, logClusterCommand(hours), 60*time.Second)
+	if err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, hosts.ErrDenied) {
+			status = http.StatusForbidden
+		}
+		c.JSON(status, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	lines := strings.Split(result.Output, "\n")
+	clusters := logcluster.Group(lines, 50)
+	total := 0
+	for _, cluster := range clusters {
+		total += cluster.Count
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hours": hours, "lines": total, "clusters": clusters})
+}

@@ -14,6 +14,7 @@ import { Pager } from "@/components/ui/pager";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
+import { askAI, askPrompts } from "@/lib/ask-ai";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -175,6 +176,7 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
           </div>
           {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
+            <EventTimeline event={event} tx={tx} hostName={hostName} />
             <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
             <div className="flex flex-wrap gap-2">
               {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}`)}>{tx("打开主机", "Open host")}</Button>}
@@ -193,6 +195,75 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
   </>;
 }
 
+type TimelineItem = { at: string; kind: "alert" | "related" | "resolved" | "change"; title: string; detail?: string; level?: string; id?: string; hostId?: string };
+
+// EventTimeline: other alerts on the host around this one and the changes
+// made in the 30 minutes before it, and a postmortem by the AI from them.
+function EventTimeline({ event, tx, hostName }: { event: V8AlertCenterEvent; tx: Tx; hostName: (id?: string) => string }) {
+  const { t } = useI18n();
+  const result = useV8Query<{ timeline: TimelineItem[]; related: number; changes: number }>((signal) => v8Api.call("GET", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/context`, undefined, { signal }), [event.id], { passSignal: true, dedupKey: `alert-context-${event.id}` });
+  const timeline = result.data?.timeline || [];
+  const kindLabel = (kind: TimelineItem["kind"]) => ({ alert: tx("本告警", "This alert"), related: tx("相关告警", "Related alert"), resolved: tx("恢复", "Resolved"), change: tx("变更", "Change") })[kind];
+  function postmortem() {
+    const text = timeline.map((item) => `${formatTimestamp(item.at)} [${kindLabel(item.kind)}] ${item.title}${item.detail ? ` — ${item.detail.replace(/\s+/g, " ").slice(0, 300)}` : ""}`).join("\n");
+    askAI({ prompt: askPrompts.postmortem(event.title, text), hostId: event.hostId || undefined });
+  }
+  if (result.error) return <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>;
+  if (!result.data) return <p className="text-xs text-muted-foreground">{tx("正在读取时间线…", "Loading the timeline…")}</p>;
+  return (
+    <div className="space-y-1.5 rounded-md border bg-background p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs font-medium">{tx("时间线：前后 30 分钟的相关告警 {r} 条，之前 30 分钟的变更 {c} 条", "Timeline: {r} related alerts within 30 minutes, {c} changes in the 30 minutes before", { r: result.data.related, c: result.data.changes })}</p>
+        <Button size="sm" variant="outline" onClick={postmortem}>{tx("AI 复盘", "AI postmortem")}</Button>
+      </div>
+      <ol className="space-y-1 text-xs">
+        {timeline.map((item, index) => (
+          <li key={index} className="flex gap-2">
+            <span className="num shrink-0 text-muted-foreground">{formatTimestamp(item.at)}</span>
+            <Badge variant={item.kind === "change" ? "warning" : item.kind === "resolved" ? "success" : item.kind === "alert" ? "danger" : "secondary"} className="h-5 shrink-0">{kindLabel(item.kind)}</Badge>
+            <span className="min-w-0 break-words">{item.title}{item.hostId && item.hostId !== event.hostId ? ` · ${hostName(item.hostId)}` : ""}{item.detail && item.kind !== "alert" ? <span className="text-muted-foreground"> — {item.detail}</span> : null}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+type LogCluster = { pattern: string; count: number; sample: string; first?: string; last?: string };
+
+// LogClusters: a host's error log lines of the last day, grouped by message.
+function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; hostName: (id?: string) => string }) {
+  const { t } = useI18n();
+  const [hours, setHours] = useState(24);
+  const result = useV8Query<{ clusters: LogCluster[]; lines: number }>((signal) => v8Api.call("GET", `/api/v8/alert-center/log-clusters?hostId=${encodeURIComponent(hostId)}&hours=${hours}`, undefined, { signal }), [hostId, hours], { passSignal: true, dedupKey: `log-clusters-${hostId}-${hours}` });
+  const clusters = result.data?.clusters || [];
+  function analyse() {
+    const text = clusters.map((cluster) => `×${cluster.count} ${cluster.first || ""}${cluster.last && cluster.last !== cluster.first ? ` ~ ${cluster.last}` : ""}\n  ${cluster.sample}`).join("\n");
+    askAI({ prompt: askPrompts.logClusters(hostName(hostId), text), hostId });
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-md border bg-muted/20 p-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="h-8 rounded-md border bg-background px-2 text-xs" value={hours} onChange={(event) => setHours(Number(event.target.value))} aria-label={tx("时间范围", "Time range")}>
+          <option value={6}>{tx("最近 6 小时", "Last 6 hours")}</option><option value={24}>{tx("最近 24 小时", "Last 24 hours")}</option><option value={72}>{tx("最近 3 天", "Last 3 days")}</option><option value={168}>{tx("最近 7 天", "Last 7 days")}</option>
+        </select>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{result.loading ? tx("正在读取错误日志…", "Reading error logs…") : tx("{n} 行错误日志，归为 {c} 类", "{n} error lines in {c} groups", { n: result.data?.lines ?? 0, c: clusters.length })}</p>
+        {clusters.length > 0 && <Button size="sm" variant="outline" onClick={analyse}>{tx("交给 AI 分析", "Analyse with AI")}</Button>}
+      </div>
+      {result.error && <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>}
+      {!result.loading && !result.error && clusters.length === 0 && <p className="text-xs text-muted-foreground">{tx("没有读到错误日志（Agent 账号可能没有读取系统日志的权限）。", "No error logs were read (the Agent account may not be allowed to read the system journal).")}</p>}
+      <ul className="max-h-80 space-y-1 overflow-y-auto text-xs">
+        {clusters.map((cluster) => (
+          <li key={cluster.pattern} className="rounded bg-background p-1.5">
+            <p><span className="num font-semibold">×{cluster.count}</span>{cluster.last ? <span className="text-muted-foreground"> · {tx("最近", "last")} {cluster.last}</span> : null}</p>
+            <p className="break-all font-mono text-[11px] text-muted-foreground">{cluster.sample}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true };
 
 type HostInsight = {
@@ -208,6 +279,7 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
   const { t } = useI18n();
   const result = useV8Query<{ items: HostInsight[] }>((signal) => v8Api.call("GET", "/api/v8/alert-center/insights", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-center-insights" });
   const items = [...(result.data?.items || [])].sort((a, b) => outlook(a) - outlook(b));
+  const [logsFor, setLogsFor] = useState("");
   const metricName = (metric: string) => metric === "cpu" ? "CPU" : metric === "memory" ? tx("内存", "Memory") : tx("负载", "Load");
   return (
     <Card>
@@ -220,7 +292,7 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
         {!result.loading && !result.error && items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有分析结果：面板启动约 2 分钟后第一次分析，需要已开启监控历史。", "No results yet: the first analysis runs about 2 minutes after the panel starts and needs monitoring history.")}</p>}
         <div className="divide-y">
           {items.map((item) => (
-            <div key={item.hostId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div key={item.hostId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <p className="truncate font-medium">{hostName(item.hostId)}</p>
                 <p className="text-xs text-muted-foreground">
@@ -238,7 +310,9 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
                   ? <Badge variant={item.disk.daysLeft <= 2 ? "danger" : item.disk.daysLeft <= 7 ? "warning" : "secondary"}>{tx("约 {d} 天写满", "Full in ~{d} days", { d: item.disk.daysLeft >= 100 ? Math.round(item.disk.daysLeft) : item.disk.daysLeft.toFixed(1) })}</Badge>
                   : item.disk && <Badge variant="success">{tx("磁盘未增长", "Disk not growing")}</Badge>}
                 {item.anomalies.length > 0 ? <Badge variant="warning">{tx("{n} 项异常", "{n} anomalies", { n: item.anomalies.length })}</Badge> : <Badge variant="secondary">{tx("指标正常", "Metrics normal")}</Badge>}
+                <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setLogsFor(logsFor === item.hostId ? "" : item.hostId)}>{tx("错误日志聚类", "Error log groups")}</Button>
               </div>
+              {logsFor === item.hostId && <div className="sm:basis-full"><LogClusters hostId={item.hostId} tx={tx} hostName={hostName} /></div>}
             </div>
           ))}
         </div>

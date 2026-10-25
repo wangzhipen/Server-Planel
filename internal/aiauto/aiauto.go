@@ -227,11 +227,32 @@ const inspectionPrompt = `请对面板管理的全部主机做一次例行巡检
 3. 输出 Markdown 巡检报告：**总体结论**（一句话 + 健康评分 0-100）、**需要关注的问题**（表格：主机/问题/严重程度/建议）、**各模块状态**（主机资源、告警、安全、拨测、备份、Agent、任务）、**建议的下一步**。
 4. 最后单独输出一个 json 代码块：{"summary":"一句话总体结论","score":0-100}。`
 
+// feedbackHint tells the model how the administrator judged earlier
+// analyses of the same alert.
+func feedbackHint(reports []ai.Report) string {
+	if len(reports) == 0 {
+		return ""
+	}
+	lines := []string{"\n\n管理员对同一告警以前的分析的评价（请参考，避免重复错误的结论）："}
+	for _, report := range reports {
+		verdict := "有用"
+		if report.Feedback == "wrong" {
+			verdict = "不准确"
+		}
+		line := fmt.Sprintf("- %s 的分析（结论：%s）被标记为%s", report.CreatedAt.Format("01-02 15:04"), firstNonEmpty(report.Summary, "无"), verdict)
+		if report.FeedbackNote != "" {
+			line += "，说明：" + report.FeedbackNote
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // Analyze runs one alert analysis and stores its report.
 func (s *Service) Analyze(ctx context.Context, settings Settings, alert Alert) (ai.Report, error) {
 	defer s.release()
 	source := map[string]string{"monitor": "监控告警", "probe": "拨测", "security": "安全中心"}[alert.Source]
-	prompt := fmt.Sprintf(analysisPrompt, firstNonEmpty(source, alert.Source), alert.Title, alert.Text)
+	prompt := fmt.Sprintf(analysisPrompt, firstNonEmpty(source, alert.Source), alert.Title, alert.Text) + feedbackHint(s.AI.FeedbackFor(ctx, alert.Title))
 	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", HostID: alert.HostID, ProviderID: settings.ProviderID, Model: settings.Model, ContextType: "ai-automation.incident", Prompt: prompt})
 	report := ai.Report{Kind: "incident", Title: alert.Title, HostID: alert.HostID, Source: alert.Source, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
 	content, facts := splitFacts(result.Content)
