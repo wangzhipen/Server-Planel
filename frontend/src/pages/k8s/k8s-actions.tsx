@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRightLeft, Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
+import { ArrowRightLeft, Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive, Zap } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -119,6 +119,22 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       toast(localize("腾空失败", "Drain failed"), errorMessage(reason, t));
     }
   };
+  // Runs a CronJob once now; its schedule is not touched.
+  const trigger = async () => {
+    const name = meta(object).name || "";
+    const ok = await confirm(
+      localize("按 {name} 的任务模板马上创建并运行一个任务，执行计划不变。", "Create and run a job from {name}'s template now; the schedule is unchanged.", { name }),
+      { title: localize("立即执行一次？", "Run now?"), confirmLabel: localize("立即执行", "Run now") },
+    );
+    if (!ok) return;
+    try {
+      const response = await v8Api.runK8sAction(cluster.id, { resource: "cronjobs", namespace: meta(object).namespace || "", name, action: "trigger" }) as { success: boolean; message?: string; job?: string };
+      if (!response.success || !response.job) throw new Error(response.message || "trigger failed");
+      toast(localize("已开始执行", "Started"), localize("任务 {job}，可在“任务”列表查看进度和日志", "Job {job}; follow it under Jobs", { job: response.job }));
+    } catch (reason) {
+      toast(localize("执行失败", "Run failed"), errorMessage(reason, t));
+    }
+  };
   if (managedBy) return null;
   const button = (key: Open, icon: React.ReactNode, label: string) => <Button size="sm" variant="outline" onClick={() => setOpen(key)}>{icon}{label}</Button>;
   return (
@@ -131,6 +147,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {historic && button("history", <History className="h-4 w-4" />, localize("历史与回滚", "History"))}
       {kind === "Node" && admin && <Button size="sm" variant="outline" onClick={() => void drain()}><ArrowRightLeft className="h-4 w-4" />{localize("腾空节点", "Drain")}</Button>}
       {kind === "Node" && (object.spec?.unschedulable ? button("uncordon", <CircleCheck className="h-4 w-4" />, localize("恢复调度", "Uncordon")) : button("cordon", <Ban className="h-4 w-4" />, localize("停止调度", "Cordon")))}
+      {kind === "CronJob" && <Button size="sm" variant="outline" onClick={() => void trigger()}><Zap className="h-4 w-4" />{localize("立即执行一次", "Run now")}</Button>}
       {kind === "CronJob" && (object.spec?.suspend ? button("resume", <Play className="h-4 w-4" />, localize("恢复", "Resume")) : button("suspend", <Pause className="h-4 w-4" />, localize("暂停", "Suspend")))}
       {workload && kind !== "Job" && button("sidecar", <Container className="h-4 w-4" />, localize("加一个容器", "Add container"))}
       {workload && button("copy", <Copy className="h-4 w-4" />, localize("以它为模板复制", "Copy as new"))}

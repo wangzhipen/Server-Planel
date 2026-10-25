@@ -99,6 +99,27 @@ routes:
     path: /api/v8/k8s/clusters/{clusterId}/logs
     response: text/event-stream
     permission: authenticated
+  - name: k8s.files.list
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/files
+    response: V8K8sFileList
+    permission: authenticated
+  - name: k8s.files.download
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/files/download
+    response: binary
+    permission: authenticated
+  - name: k8s.files.upload
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/files/upload
+    response: V8Result
+    permission: authenticated
+  - name: k8s.files.delete
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/files/delete
+    request: V8K8sFileTarget
+    response: V8Result
+    permission: authenticated
   - name: k8s.monitoring.status
     method: GET
     path: /api/v8/k8s/clusters/{clusterId}/monitoring
@@ -751,6 +772,18 @@ schema:
       success: boolean
       plan: object?
       results: object[]?
+      message: string?
+  V8K8sFileTarget:
+    fields:
+      namespace: string
+      pod: string
+      container: string?
+      path: string
+  V8K8sFileList:
+    fields:
+      success: boolean
+      path: string?
+      entries: object[]
       message: string?
   V8K8sDeleteInput:
     fields:

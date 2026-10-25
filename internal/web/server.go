@@ -1487,6 +1487,11 @@ func v8RoutePermission(path, method string) (string, bool) {
 				return "authenticated", true
 			case len(parts) == 2 && parts[1] == "secret-value" && method == http.MethodPost:
 				return "authenticated", true
+			// Container files: the K8s service and the cluster's RBAC (pods/exec) decide.
+			case len(parts) == 2 && parts[1] == "files" && method == http.MethodGet:
+				return "authenticated", true
+			case len(parts) == 3 && parts[1] == "files" && (parts[2] == "download" && method == http.MethodGet || (parts[2] == "upload" || parts[2] == "delete") && method == http.MethodPost):
+				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "config" && (parts[2] == "plan" || parts[2] == "apply") && method == http.MethodPost:
 				return "authenticated", true
 			case len(parts) == 3 && parts[1] == "projects" && (parts[2] == "plan" || parts[2] == "apply" || parts[2] == "delete") && method == http.MethodPost:

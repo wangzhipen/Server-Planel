@@ -18,6 +18,7 @@ import { NetworkOverview, RegistryList } from "./k8s-network";
 import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
 import { TaskList } from "./k8s-storage-ops";
+import { K8sFiles } from "./k8s-files";
 import { K8sTerminal } from "./k8s-terminal";
 import { NodeSummary, type NodeUsage } from "./k8s-node-detail";
 import { useK8sLive, useSession } from "./k8s-data";
@@ -211,7 +212,7 @@ type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8s
 
 function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; readOnly: boolean; nodes: number; onClose: () => void }) {
   const { toast } = useToast();
-  const [tab, setTab] = useState<"summary" | "yaml" | "events" | "logs" | "terminal">("summary");
+  const [tab, setTab] = useState<"summary" | "yaml" | "events" | "logs" | "terminal" | "files">("summary");
   const [logPod, setLogPod] = useState("");
   const [previousLogs, setPreviousLogs] = useState(false);
   const name = meta(object).name || "";
@@ -233,7 +234,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
   );
   return (
     <Drawer open onOpenChange={(open) => !open && onClose()}>
-      <DrawerContent className={cn("space-y-4 p-4 sm:p-6", tab === "logs" || tab === "terminal" ? "w-[min(64rem,100%)]" : "w-[min(46rem,100%)]")} aria-describedby={undefined}>
+      <DrawerContent className={cn("space-y-4 p-4 sm:p-6", tab === "logs" || tab === "terminal" || tab === "files" ? "w-[min(64rem,100%)]" : "w-[min(46rem,100%)]")} aria-describedby={undefined}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">{resource.kind}{namespace ? ` · ${namespace}` : ""}</p>
@@ -249,6 +250,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
           {tabButton("events", localize("事件 {n}", "Events {n}", { n: detail.data?.events.length ?? "" }))}
           {logPods.length > 0 && tabButton("logs", localize("日志", "Logs"))}
           {logPods.length > 0 && !readOnly && tabButton("terminal", localize("终端", "Terminal"))}
+          {logPods.length > 0 && !readOnly && tabButton("files", localize("文件", "Files"))}
         </div>
         {detail.error && !detail.data ? <ErrorNotice error={detail.error} onRetry={detail.reload} /> : null}
         {tab === "summary" && detail.data?.diagnoses?.length ? (
@@ -267,7 +269,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
             ))}
           </div>
         ) : null}
-        {(tab === "logs" || tab === "terminal") && selectedPod && (
+        {(tab === "logs" || tab === "terminal" || tab === "files") && selectedPod && (
           <div className="space-y-2">
             {logPods.length > 1 && (
               <select className="h-8 rounded-md border bg-background px-2 text-xs" value={meta(selectedPod).name} onChange={(event) => setLogPod(event.target.value)} aria-label="Pod">
@@ -276,7 +278,9 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
             )}
             {tab === "logs"
               ? <K8sLogs key={`${meta(selectedPod).name}:${previousLogs}:${logContainer}`} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} initialContainer={logContainer || undefined} initialPrevious={previousLogs} />
-              : <K8sTerminal key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} canDebug={!readOnly} />}
+              : tab === "files"
+                ? <K8sFiles key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} object={selectedPod} />
+                : <K8sTerminal key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} canDebug={!readOnly} />}
           </div>
         )}
         {tab === "summary" && (resource.kind === "Node" ? <NodeSummary node={current} pods={detail.data?.pods} usage={detail.data?.usage} /> : <Summary object={current} pods={detail.data?.pods} />)}

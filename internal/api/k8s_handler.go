@@ -351,6 +351,21 @@ func (h *K8sHandler) Action(c *gin.Context) {
 	}
 	// Draining evicts pods rather than writing an object: there is no
 	// patch to preview, the page confirms the pod list instead.
+	// Running a CronJob now creates a new Job; the policy check runs
+	// server-side and there is nothing to compare, so no preview either.
+	if input.Action == "trigger" {
+		if input.Resource != "cronjobs" {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "only CronJobs can be triggered"})
+			return
+		}
+		job, err := h.service.Trigger(c.Request.Context(), actor, c.Param("clusterId"), input.Namespace, input.Name)
+		if err != nil {
+			writeK8sError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "job": job})
+		return
+	}
 	if input.Action == "drain" {
 		if input.Resource != "nodes" {
 			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "only nodes can be drained"})
@@ -479,6 +494,10 @@ func (h *K8sHandler) YAML(c *gin.Context) {
 
 func RegisterK8sStreamRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.GET(generated.GinPath("k8s.logs"), handler.Logs)
+	group.GET(generated.GinPath("k8s.files.list"), handler.Files)
+	group.GET(generated.GinPath("k8s.files.download"), handler.FileDownload)
+	group.POST(generated.GinPath("k8s.files.upload"), handler.FileUpload)
+	group.POST(generated.GinPath("k8s.files.delete"), handler.FileDelete)
 }
 
 // logRateLimit and logDownloadRate cap how fast a log is read from the

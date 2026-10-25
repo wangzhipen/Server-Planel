@@ -22,11 +22,11 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 			Name: "k8s_workload_action", ReadOnly: false, Risk: "L2", RiskFor: k8sActionRisk,
 			Description: "对集群里的一个对象做常用操作，和面板按钮走同一套预演与检查，确认卡片展示改动：" +
 				"scale 调整副本数（Deployment/StatefulSet）、restart 滚动重启（Deployment/StatefulSet/DaemonSet）、image 更换容器镜像、" +
-				"rollback 回滚到历史版本（revision）、suspend/resume 暂停或恢复 CronJob、cordon/uncordon 节点停止或恢复调度（resource=nodes）。",
+				"rollback 回滚到历史版本（revision）、suspend/resume 暂停或恢复 CronJob、trigger 让 CronJob 立即执行一次（按任务模板新建一个 Job，执行计划不变）、cordon/uncordon 节点停止或恢复调度（resource=nodes）。",
 			Parameters: object(map[string]any{
 				"clusterId": clusterIDHelp(), "resource": str("资源名（复数小写）：deployments、statefulsets、daemonsets、cronjobs、nodes"),
 				"namespace": str("命名空间；nodes 不需要"), "name": str("对象名"),
-				"action":   map[string]any{"type": "string", "enum": []string{"scale", "restart", "image", "rollback", "suspend", "resume", "cordon", "uncordon"}},
+				"action":   map[string]any{"type": "string", "enum": []string{"scale", "restart", "image", "rollback", "suspend", "resume", "trigger", "cordon", "uncordon"}},
 				"replicas": integer("scale 的目标副本数（0–1000）"), "container": str("image 时要换镜像的容器名"), "image": str("image 时的新镜像，例如 nginx:1.27"),
 				"revision": integer("rollback 的目标版本号（k8s_list 或面板历史里可见）"), "reason": str("操作原因，展示给用户"),
 			}, "clusterId", "resource", "name", "action"),
@@ -232,6 +232,19 @@ func (d *Deps) k8sActionPlan(ctx context.Context, call ai.LocalCall) (k8s.Action
 var k8sActionNames = map[string]string{"scale": "调整副本数", "restart": "滚动重启", "image": "更换镜像", "rollback": "回滚", "suspend": "暂停", "resume": "恢复", "cordon": "停止调度", "uncordon": "恢复调度"}
 
 func (d *Deps) k8sPrepareAction(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	if arg(call.Arguments, "action") == "trigger" {
+		if strings.ToLower(arg(call.Arguments, "resource")) != "cronjobs" {
+			return "", nil, errors.New("trigger only works on cronjobs")
+		}
+		if err := k8sAllows(ctx, arg(call.Arguments, "clusterId"), arg(call.Arguments, "namespace"), true); err != nil {
+			return "", nil, err
+		}
+		summary := "立即执行一次：cronjobs " + arg(call.Arguments, "namespace") + "/" + arg(call.Arguments, "name") + "（按任务模板新建一个 Job，执行计划不变）"
+		if reason := arg(call.Arguments, "reason"); reason != "" {
+			summary += "\n原因：" + reason
+		}
+		return summary, nil, nil
+	}
 	input, plan, err := d.k8sActionPlan(ctx, call)
 	if err != nil {
 		return "", nil, err
@@ -278,6 +291,16 @@ func (d *Deps) k8sPrepareAction(ctx context.Context, call ai.LocalCall) (string,
 }
 
 func (d *Deps) k8sRunAction(ctx context.Context, call ai.LocalCall) (any, error) {
+	if arg(call.Arguments, "action") == "trigger" {
+		if err := k8sAllows(ctx, arg(call.Arguments, "clusterId"), arg(call.Arguments, "namespace"), true); err != nil {
+			return nil, err
+		}
+		job, err := d.K8s.Trigger(ctx, d.k8sUser(ctx, call), arg(call.Arguments, "clusterId"), arg(call.Arguments, "namespace"), arg(call.Arguments, "name"))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"action": "trigger", "job": job}, nil
+	}
 	input, plan, err := d.k8sActionPlan(ctx, call)
 	if err != nil {
 		return nil, err

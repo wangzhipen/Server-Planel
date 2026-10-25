@@ -462,3 +462,64 @@ func (s *Service) Drain(ctx context.Context, user hosts.User, clusterID, node st
 	s.audit(ctx, user, "k8s.node.drain", cluster, outcome, fmt.Sprintf("%s %s: %d evicted, %d skipped, %d failed", resource.Kind, node, len(out.Evicted), len(out.Skipped), len(out.Failed)))
 	return out, nil
 }
+
+// Trigger runs a CronJob once now, the way "kubectl create job --from"
+// does: a Job from its template, owned by the CronJob so its history limits
+// and the cascade on delete cover it. It goes through the same plan and
+// policy as any other write.
+func (s *Service) Trigger(ctx context.Context, user hosts.User, clusterID, namespace, name string) (string, error) {
+	cluster, resource, client, err := s.resolve(ctx, user, clusterID, "cronjobs")
+	if err != nil {
+		return "", err
+	}
+	if !segment.MatchString(namespace) || !segment.MatchString(name) {
+		return "", ErrInvalid
+	}
+	var cron map[string]any
+	if err := client.Do(ctx, Request{Path: resource.Path(namespace, name), As: s.Identity(ctx, user)}, &cron); err != nil {
+		return "", translate(err)
+	}
+	spec, _ := deepCopy(dig(cron, "spec", "jobTemplate", "spec")).(map[string]any)
+	if spec == nil {
+		return "", fmt.Errorf("%w: %s has no job template", ErrInvalid, name)
+	}
+	suffix := fmt.Sprintf("-manual-%d", s.now().Unix()%100000000)
+	jobName := name
+	if len(jobName)+len(suffix) > 63 {
+		jobName = strings.TrimRight(jobName[:63-len(suffix)], "-.")
+	}
+	jobName += suffix
+	metadata := map[string]any{
+		"name": jobName, "namespace": namespace,
+		"annotations":     map[string]any{"cronjob.kubernetes.io/instantiate": "manual"},
+		"ownerReferences": []any{map[string]any{"apiVersion": "batch/v1", "kind": "CronJob", "name": name, "uid": str(cron, "metadata", "uid"), "controller": true, "blockOwnerDeletion": true}},
+	}
+	if labels, ok := deepCopy(dig(cron, "spec", "jobTemplate", "metadata", "labels")).(map[string]any); ok {
+		metadata["labels"] = labels
+	}
+	objects := []map[string]any{{"apiVersion": "batch/v1", "kind": "Job", "metadata": metadata, "spec": spec}}
+	plan, err := s.planWith(ctx, user, cluster.ID, objects, planOptions{})
+	if err != nil {
+		return "", err
+	}
+	if plan.Blocked {
+		return "", fmt.Errorf("%w: %s", ErrDenied, planReason(plan))
+	}
+	if _, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: plan.Digest, Action: "k8s.cronjob.trigger"}); err != nil {
+		return "", err
+	}
+	return jobName, nil
+}
+
+// planReason is the first denial or blocking check of a plan, for an error.
+func planReason(plan Plan) string {
+	for _, finding := range plan.Decision.Denials {
+		return finding.En
+	}
+	for _, check := range plan.Checks {
+		if strings.HasPrefix(check.Code, "BLOCK_") {
+			return check.En
+		}
+	}
+	return "blocked by policy"
+}

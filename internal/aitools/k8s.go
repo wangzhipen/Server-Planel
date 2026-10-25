@@ -43,6 +43,10 @@ func (d *Deps) k8sTools(admin bool) []ai.LocalTool {
 			"clusterId": clusterIDHelp(), "namespace": str("命名空间"), "pod": str("Pod 名"), "container": str("可选，容器名；多容器 Pod 需要"),
 			"previous": map[string]any{"type": "boolean", "description": "读取上一次运行（崩溃前）的日志"}, "lines": integer("行数，默认 100，最大 500"),
 		}, "clusterId", "namespace", "pod"), Run: d.k8sLogs},
+		{Name: "k8s_files", ReadOnly: true, Description: "查看 Pod 容器里的文件：list 列出目录（类型、大小、修改时间），read 读取文本文件开头（最多 64KB，密钥类内容已脱敏），用于检查配置文件、应用写在文件里的日志、挂载卷里的数据。需要容器里有 sh；只读账号不能用。", Parameters: object(map[string]any{
+			"clusterId": clusterIDHelp(), "namespace": str("命名空间"), "pod": str("Pod 名"), "container": str("可选，容器名；多容器 Pod 需要"),
+			"action": map[string]any{"type": "string", "enum": []string{"list", "read"}}, "path": str("绝对路径，例如 /etc/nginx/nginx.conf；list 默认 /"), "bytes": integer("read 读取的字节数，默认 16384，最大 65536"),
+		}, "clusterId", "namespace", "pod", "action"), Run: d.k8sFiles},
 	}
 	tools = append(tools, d.k8sOpTools()...)
 	if admin {
@@ -269,6 +273,32 @@ func (d *Deps) k8sLogs(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"note": k8sExternal, "pod": arg(call.Arguments, "pod"), "log": audit.Redact(string(data))}, nil
+}
+
+func (d *Deps) k8sFiles(ctx context.Context, call ai.LocalCall) (any, error) {
+	clusterID, namespace := arg(call.Arguments, "clusterId"), arg(call.Arguments, "namespace")
+	if err := k8sAllows(ctx, clusterID, namespace, true); err != nil {
+		return nil, err
+	}
+	target := k8s.FileTarget{Namespace: namespace, Pod: arg(call.Arguments, "pod"), Container: arg(call.Arguments, "container"), Path: arg(call.Arguments, "path")}
+	if target.Path == "" {
+		target.Path = "/"
+	}
+	if arg(call.Arguments, "action") == "read" {
+		data, more, err := d.K8s.ReadFile(ctx, d.k8sUser(ctx, call), clusterID, target, intArg(call.Arguments, "bytes", 16<<10, 256, 64<<10))
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"note": k8sExternal, "path": target.Path, "truncated": more, "content": audit.Redact(string(data))}, nil
+	}
+	entries, err := d.K8s.ListFiles(ctx, d.k8sUser(ctx, call), clusterID, target)
+	if err != nil {
+		return nil, err
+	}
+	if len(entries) > 300 {
+		return map[string]any{"path": target.Path, "entries": entries[:300], "total": len(entries)}, nil
+	}
+	return map[string]any{"path": target.Path, "entries": entries}, nil
 }
 
 // k8sPlan parses and dry-runs the YAML, refusing what the AI may not apply.
