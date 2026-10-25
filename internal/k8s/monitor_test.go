@@ -116,3 +116,25 @@ func TestCustomMonitoringTier(t *testing.T) {
 		}
 	}
 }
+
+func TestRestartedCopyKeepsTheWholeSpec(t *testing.T) {
+	live := map[string]any{
+		"apiVersion": "apps/v1", "kind": "Deployment",
+		"metadata": map[string]any{"name": "sp-prometheus", "namespace": SystemNamespace, "resourceVersion": "9", "managedFields": []any{}, "annotations": map[string]any{"deployment.kubernetes.io/revision": "3"}},
+		"spec":     map[string]any{"selector": map[string]any{"matchLabels": map[string]any{"app": "p"}}, "template": map[string]any{"metadata": map[string]any{"labels": map[string]any{"app": "p"}}, "spec": map[string]any{"containers": []any{map[string]any{"name": "p"}}}}},
+		"status":   map[string]any{"replicas": 1},
+	}
+	out := restartedCopy(live, configAnnotation, "abc")
+	if out["status"] != nil || str(out, "metadata", "resourceVersion") != "" || dig(out, "metadata", "managedFields") != nil {
+		t.Fatalf("server fields kept: %#v", out)
+	}
+	if dig(out, "spec", "selector") == nil || dig(out, "spec", "template", "spec", "containers") == nil {
+		t.Fatal("spec fields dropped")
+	}
+	if str(out, "spec", "template", "metadata", "annotations", configAnnotation) != "abc" {
+		t.Fatal("digest not set")
+	}
+	if str(out, "metadata", "annotations", "deployment.kubernetes.io/revision") != "" {
+		t.Fatal("revision annotation kept")
+	}
+}

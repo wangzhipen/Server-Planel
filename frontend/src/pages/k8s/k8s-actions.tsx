@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
+import { Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -17,6 +17,7 @@ import { CreateWorkload } from "./k8s-create";
 import { useSession } from "./k8s-data";
 import { age, meta, type K8sCluster, type K8sObject, type K8sResource } from "./k8s-format";
 import { ExpandDialog, MigrateDialog } from "./k8s-storage-ops";
+import { isSystemLockError, SystemNamespaceLock, unlockNamespace } from "./k8s-unlock";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -39,7 +40,7 @@ function useAction(cluster: K8sCluster, resource: K8sResource, object: K8sObject
   };
 }
 
-type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "expand" | "migrate" | "config";
+type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "cordon" | "uncordon" | "expand" | "migrate" | "config";
 
 /** The edit actions for one object, as allowed by its kind. */
 export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, onDeleted }: {
@@ -79,17 +80,38 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
     } catch (reason) {
       const message = errorMessage(reason, t);
       if (holdsData && !dataLoss && /confirm the data loss/.test(message)) return remove(true);
+      const namespace = meta(object).namespace || "";
+      if (admin && namespace && isSystemLockError(message)) {
+        const retry = await confirm(
+          localize("{ns} 是系统命名空间，默认只读。临时解锁 15 分钟并继续删除？", "{ns} is a read-only system namespace. Unlock it for 15 minutes and delete?", { ns: namespace }),
+          { title: localize("解锁系统命名空间？", "Unlock the system namespace?"), confirmLabel: localize("解锁并删除", "Unlock and delete"), destructive: true },
+        );
+        if (!retry) return;
+        try {
+          await unlockNamespace(cluster.id, namespace);
+          const again = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace, name, confirmDataLoss: dataLoss, confirmName: typedName });
+          if (!again.success) throw new Error((again as { message?: string }).message || "delete failed");
+          toast(localize("已删除", "Deleted"));
+          onDeleted();
+        } catch (error) {
+          toast(localize("删除失败", "Delete failed"), errorMessage(error, t));
+        }
+        return;
+      }
       toast(localize("删除失败", "Delete failed"), message);
     }
   };
   if (managedBy) return null;
   const button = (key: Open, icon: React.ReactNode, label: string) => <Button size="sm" variant="outline" onClick={() => setOpen(key)}>{icon}{label}</Button>;
   return (
+    <div className="space-y-2">
+    <SystemNamespaceLock clusterId={cluster.id} namespace={meta(object).namespace || ""} admin={admin} />
     <div className="flex flex-wrap gap-2">
       {scalable && button("scale", <Scale className="h-4 w-4" />, localize("调整副本", "Scale"))}
       {(templated || kind === "CronJob") && button("image", <Layers className="h-4 w-4" />, localize("更新镜像", "Update image"))}
       {templated && button("restart", <RotateCcw className="h-4 w-4" />, localize("重启", "Restart"))}
       {historic && button("history", <History className="h-4 w-4" />, localize("历史与回滚", "History"))}
+      {kind === "Node" && (object.spec?.unschedulable ? button("uncordon", <CircleCheck className="h-4 w-4" />, localize("恢复调度", "Uncordon")) : button("cordon", <Ban className="h-4 w-4" />, localize("停止调度", "Cordon")))}
       {kind === "CronJob" && (object.spec?.suspend ? button("resume", <Play className="h-4 w-4" />, localize("恢复", "Resume")) : button("suspend", <Pause className="h-4 w-4" />, localize("暂停", "Suspend")))}
       {workload && kind !== "Job" && button("sidecar", <Container className="h-4 w-4" />, localize("加一个容器", "Add container"))}
       {workload && button("copy", <Copy className="h-4 w-4" />, localize("以它为模板复制", "Copy as new"))}
@@ -102,6 +124,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {open === "scale" && <ScaleDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "image" && <ImageDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "restart" && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "restart" }} title={localize("重启 {name}", "Restart {name}", { name: meta(object).name || "" })} onClose={() => setOpen(null)} />}
+      {(open === "cordon" || open === "uncordon") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "cordon" ? localize("停止调度：新的 Pod 不再分配到这个节点，已有 Pod 不受影响", "Cordon: no new pods land on this node; running pods stay") : localize("恢复调度", "Uncordon")} onClose={() => setOpen(null)} />}
       {(open === "suspend" || open === "resume") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "suspend" ? localize("暂停定时任务", "Suspend") : localize("恢复定时任务", "Resume")} onClose={() => setOpen(null)} />}
       {open === "history" && <HistoryDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "yaml" && <YamlEdit cluster={cluster} object={object} onClose={() => setOpen(null)} />}
@@ -109,6 +132,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {open === "migrate" && <MigrateDialog cluster={cluster} workload={{ ...object, kind }} onClose={() => setOpen(null)} />}
       {open === "config" && <ConfigEditor cluster={cluster} kind={kind as "ConfigMap" | "Secret"} object={object} namespace={meta(object).namespace || "default"} admin={admin} onClose={() => setOpen(null)} />}
       {(open === "copy" || open === "sidecar") && <CreateWorkload cluster={cluster} namespace={meta(object).namespace || "default"} from={object} mode={open} nodes={nodes} onClose={() => setOpen(null)} />}
+    </div>
     </div>
   );
 }

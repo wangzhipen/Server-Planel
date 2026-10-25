@@ -83,8 +83,18 @@ func (s *Service) MonitorRefresh(ctx context.Context, user hosts.User, clusterID
 			objects = append(objects, object)
 		}
 	}
-	objects = append(objects, map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": map[string]any{"name": "sp-prometheus", "namespace": SystemNamespace},
-		"spec": map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{configAnnotation: configDigest()}}}}})
+	// The panel's field manager owns the whole Deployment from the deploy,
+	// so a partial apply would drop every field it leaves out (selector,
+	// containers): send the live object with the new digest instead.
+	_, _, client, err := s.resolve(ctx, user, clusterID, "deployments")
+	if err != nil {
+		return err
+	}
+	var live map[string]any
+	if err := client.Do(ctx, Request{Path: "/apis/apps/v1/namespaces/" + SystemNamespace + "/deployments/sp-prometheus"}, &live); err != nil {
+		return translate(err)
+	}
+	objects = append(objects, restartedCopy(live, configAnnotation, configDigest()))
 	plan, err := s.plan(ctx, user, clusterID, objects, true)
 	if err != nil {
 		return err
@@ -101,4 +111,44 @@ func (s *Service) MonitorRefresh(ctx context.Context, user hosts.User, clusterID
 	}
 	config.Events = append(config.Events, s.now().Format("01-02 15:04")+" scrape configuration updated ("+configDigest()+")")
 	return s.Store.saveMonitorConfig(ctx, clusterID, config)
+}
+
+// restartedCopy is a live object ready to apply again with one pod template
+// annotation set: server-owned metadata and the status are dropped.
+func restartedCopy(live map[string]any, key, value string) map[string]any {
+	out := map[string]any{"apiVersion": live["apiVersion"], "kind": live["kind"], "spec": live["spec"]}
+	metadata, _ := live["metadata"].(map[string]any)
+	meta := map[string]any{"name": metadata["name"], "namespace": metadata["namespace"]}
+	for _, field := range []string{"labels", "annotations"} {
+		if value, ok := metadata[field]; ok {
+			meta[field] = value
+		}
+	}
+	if annotations, ok := meta["annotations"].(map[string]any); ok {
+		delete(annotations, "kubectl.kubernetes.io/last-applied-configuration")
+		delete(annotations, "deployment.kubernetes.io/revision")
+	}
+	out["metadata"] = meta
+	spec, _ := out["spec"].(map[string]any)
+	if spec == nil {
+		spec = map[string]any{}
+		out["spec"] = spec
+	}
+	template, _ := spec["template"].(map[string]any)
+	if template == nil {
+		template = map[string]any{}
+		spec["template"] = template
+	}
+	templateMeta, _ := template["metadata"].(map[string]any)
+	if templateMeta == nil {
+		templateMeta = map[string]any{}
+		template["metadata"] = templateMeta
+	}
+	annotations, _ := templateMeta["annotations"].(map[string]any)
+	if annotations == nil {
+		annotations = map[string]any{}
+		templateMeta["annotations"] = annotations
+	}
+	annotations[key] = value
+	return out
 }

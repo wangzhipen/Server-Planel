@@ -75,6 +75,11 @@ type ApplyInput struct {
 	// ReplaceTemplate writes the workload's whole pod template instead of
 	// merging it (a rollback): fields other tools added since are dropped.
 	ReplaceTemplate bool
+	// Merge writes the objects as strategic merge patches (quick actions:
+	// scale, image, restart): only the fields given change. An apply by
+	// the panel's own field manager would instead drop every field the
+	// panel set before and leaves out now (selector, ports, env …).
+	Merge bool
 }
 
 // Result is what the cluster answered for one object.
@@ -178,8 +183,9 @@ type planOptions struct {
 	HelmRelease string
 	// Max objects in one change (50 when zero).
 	Max int
-	// ReplaceTemplate: see ApplyInput.
+	// ReplaceTemplate and Merge: see ApplyInput.
 	ReplaceTemplate bool
+	Merge           bool
 }
 
 func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID string, objects []map[string]any, options planOptions) (Plan, error) {
@@ -245,6 +251,18 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 			plan.Objects = append(plan.Objects, item)
 			continue
 		}
+		if options.Merge {
+			result, err := mergeObject(ctx, client, as, object, true)
+			if err != nil {
+				return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+			}
+			item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
+			if currents[i] != nil && item.Diff == "" {
+				item.Action = "unchanged"
+			}
+			plan.Objects = append(plan.Objects, item)
+			continue
+		}
 		result, err := applyObject(ctx, client, as, object, true, false)
 		if err != nil {
 			if conflicts := conflictFields(err); len(conflicts) > 0 {
@@ -266,7 +284,7 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 
 // Apply re-checks everything and then writes (steps 3 to 10).
 func (s *Service) Apply(ctx context.Context, user hosts.User, clusterID string, input ApplyInput) ([]Result, error) {
-	plan, err := s.planWith(ctx, user, clusterID, input.Objects, planOptions{PanelSystem: input.PanelSystem, HelmRelease: input.HelmRelease, Max: input.MaxObjects, ReplaceTemplate: input.ReplaceTemplate})
+	plan, err := s.planWith(ctx, user, clusterID, input.Objects, planOptions{PanelSystem: input.PanelSystem, HelmRelease: input.HelmRelease, Max: input.MaxObjects, ReplaceTemplate: input.ReplaceTemplate, Merge: input.Merge})
 	if err != nil {
 		return nil, err
 	}
@@ -326,6 +344,8 @@ func (s *Service) write(ctx context.Context, user hosts.User, cluster Cluster, c
 			write := func() error { _, err := applyObject(ctx, client, as, object, false, input.TakeOver); return err }
 			if input.ReplaceTemplate {
 				write = func() error { _, err := replaceTemplate(ctx, client, as, object, false); return err }
+			} else if input.Merge {
+				write = func() error { _, err := mergeObject(ctx, client, as, object, false); return err }
 			}
 			if err := write(); err != nil {
 				result.Error = translate(err).Error()
@@ -389,6 +409,29 @@ func applyObject(ctx context.Context, client *Client, as *Identity, object map[s
 	}
 	var out map[string]any
 	err = client.Do(ctx, Request{Method: "PATCH", Path: resource.Path(namespace, name), Query: query, Body: body, ContentType: "application/apply-patch+yaml", As: as}, &out)
+	if out != nil {
+		out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
+	}
+	return out, err
+}
+
+// mergeObject writes one object as a strategic merge patch, the way
+// kubectl scale and set image do: lists such as containers merge by name.
+func mergeObject(ctx context.Context, client *Client, as *Identity, object map[string]any, dryRun bool) (map[string]any, error) {
+	resource, namespace, name, err := locate(object)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(object)
+	if err != nil {
+		return nil, err
+	}
+	query := url.Values{"fieldManager": {FieldManager}}
+	if dryRun {
+		query.Set("dryRun", "All")
+	}
+	var out map[string]any
+	err = client.Do(ctx, Request{Method: "PATCH", Path: resource.Path(namespace, name), Query: query, Body: body, ContentType: "application/strategic-merge-patch+json", As: as}, &out)
 	if out != nil {
 		out["kind"], out["apiVersion"] = resource.Kind, resource.APIVersion()
 	}

@@ -86,7 +86,8 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
             {data.nodes.map((node) => (
               <li key={node.name} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs">
                 <span className="min-w-0 truncate font-medium">{node.name}</span>
-                <Badge variant={node.status === "Ready" ? "success" : "danger"}>{node.status}</Badge>
+                <Badge variant={node.status.startsWith("Ready") ? "success" : "danger"}>{node.status.split(",")[0]}</Badge>
+                {node.status.includes("SchedulingDisabled") && <Badge variant="warning">{localize("已停止调度", "Cordoned")}</Badge>}
                 <span className="text-muted-foreground">{node.controlPlane ? localize("主节点", "Server") : localize("工作节点", "Agent")} · {node.internalIp}</span>
                 {!node.controlPlane && <Button size="sm" variant="ghost" className="ml-auto h-7 text-destructive" disabled={busy} onClick={() => void remove(node)}>{localize("移出", "Remove")}</Button>}
               </li>

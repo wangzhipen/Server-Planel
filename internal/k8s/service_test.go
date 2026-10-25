@@ -109,7 +109,8 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/web" && r.Method == "PATCH":
-		if r.Header.Get("Content-Type") != "application/apply-patch+yaml" || r.URL.Query().Get("fieldManager") != FieldManager {
+		merge := r.Header.Get("Content-Type") == "application/strategic-merge-patch+json"
+		if (!merge && r.Header.Get("Content-Type") != "application/apply-patch+yaml") || r.URL.Query().Get("fieldManager") != FieldManager {
 			http.Error(w, `{"message":"not an apply"}`, 400)
 			return
 		}
@@ -125,7 +126,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.applied = append(f.applied, object)
 		}
 		f.mu.Unlock()
-		if owned && r.URL.Query().Get("force") != "true" {
+		if owned && !merge && r.URL.Query().Get("force") != "true" {
 			http.Error(w, `{"message":"Apply failed with 1 conflict: conflict with \"kubectl-edit\" using apps/v1:\n- .spec.replicas","reason":"Conflict"}`, 409)
 			return
 		}

@@ -98,7 +98,7 @@ type Target struct {
 // ActionInput is a quick edit: scale, set image, restart, rollback, suspend.
 type ActionInput struct {
 	Target
-	Action    string // scale | image | restart | rollback | suspend | resume
+	Action    string // scale | image | restart | rollback | suspend | resume | cordon | uncordon
 	Replicas  int
 	Container string
 	Image     string
@@ -160,6 +160,12 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 			return ActionResult{}, fmt.Errorf("%w: only CronJobs can be suspended", ErrInvalid)
 		}
 		patch["spec"] = map[string]any{"suspend": input.Action == "suspend"}
+	case "cordon", "uncordon":
+		// The same field kubectl cordon sets: no new pods land on the node.
+		if resource.Kind != "Node" {
+			return ActionResult{}, fmt.Errorf("%w: only nodes can be cordoned", ErrInvalid)
+		}
+		patch["spec"] = map[string]any{"unschedulable": input.Action == "cordon"}
 	case "rollback":
 		template, err := s.revisionTemplate(ctx, client, resource, input.Namespace, input.Name, input.Revision)
 		if err != nil {
@@ -172,13 +178,13 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 	objects := []map[string]any{patch}
 	replace := input.Action == "rollback"
 	if input.Preview {
-		plan, err := s.planWith(ctx, user, cluster.ID, objects, planOptions{ReplaceTemplate: replace})
+		plan, err := s.planWith(ctx, user, cluster.ID, objects, planOptions{ReplaceTemplate: replace, Merge: !replace})
 		if err != nil {
 			return ActionResult{}, err
 		}
 		return ActionResult{Plan: &plan}, nil
 	}
-	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action, ReplaceTemplate: replace})
+	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action, ReplaceTemplate: replace, Merge: !replace})
 	return ActionResult{Results: results}, err
 }
 

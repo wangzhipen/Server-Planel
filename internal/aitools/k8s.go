@@ -44,6 +44,7 @@ func (d *Deps) k8sTools(admin bool) []ai.LocalTool {
 			"previous": map[string]any{"type": "boolean", "description": "读取上一次运行（崩溃前）的日志"}, "lines": integer("行数，默认 100，最大 500"),
 		}, "clusterId", "namespace", "pod"), Run: d.k8sLogs},
 	}
+	tools = append(tools, d.k8sOpTools()...)
 	if admin {
 		tools = append(tools, ai.LocalTool{
 			Name: "k8s_apply_yaml", ReadOnly: false, Risk: "L2",

@@ -177,7 +177,7 @@ func addonProblems(events []map[string]any) []Problem {
 		message := str(event, "message")
 		d := Diagnosis{Code: "ADDON_APPLY", Severity: "warning", Subject: name, Detail: clipText(message, 400),
 			Zh: "K3s 无法更新内置组件 " + name + "（通常在升级 K3s 后出现），旧版本仍在运行", En: "K3s cannot update its packaged component " + name + " (usually after a K3s upgrade); the old version keeps running",
-			FixZh: "到「负载 › kube-system」删除 " + name + " 这个部署，K3s 会在一分钟内按新版本重建（期间该组件短暂不可用）", FixEn: "delete the " + name + " deployment in kube-system; K3s recreates it from the new manifest within a minute"}
+			FixZh: "到「负载 › kube-system」打开 " + name + " 并删除（kube-system 默认只读，管理员按提示临时解锁），K3s 会在一分钟内按新版本重建（期间该组件短暂不可用）", FixEn: "delete the " + name + " deployment in kube-system (an administrator unlocks the read-only namespace first); K3s recreates it from the new manifest within a minute"}
 		if strings.Contains(message, "Duplicate value") {
 			d.Zh = "K3s 升级后无法更新内置组件 " + name + "：新旧版本的端口定义冲突（重复的端口名）"
 			d.En = "after a K3s upgrade, " + name + " cannot be updated: old and new port definitions clash (duplicate port name)"
