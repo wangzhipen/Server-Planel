@@ -20,7 +20,7 @@ export function ReasonIcon({ level }: { level: string }) {
   return <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
 }
 
-async function waitTask(taskId: string, stop: () => boolean) {
+export async function waitTask(taskId: string, stop: () => boolean) {
   for (;;) {
     if (stop()) return "stopped";
     try {

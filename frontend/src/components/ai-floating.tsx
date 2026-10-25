@@ -38,6 +38,11 @@ function clamp(point: Point, width: number, height: number): Point {
 // The launcher rests against the nearer side edge so it never covers content
 // in the middle of the page.
 function snap(point: Point): Point {
+  // Phones: the top holds the back arrow and page tabs and the bottom the
+  // tab bar, so the button stays on the right in the lower half.
+  if (window.innerWidth < 768) {
+    return { x: window.innerWidth - LAUNCHER - MARGIN, y: Math.min(Math.max(point.y, window.innerHeight * 0.45), window.innerHeight - LAUNCHER - 76) };
+  }
   const x = point.x + LAUNCHER / 2 < window.innerWidth / 2 ? MARGIN : window.innerWidth - LAUNCHER - MARGIN;
   return clamp({ x, y: point.y }, LAUNCHER, LAUNCHER);
 }

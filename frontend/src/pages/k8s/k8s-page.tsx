@@ -26,6 +26,8 @@ import { K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
 import { K8sResources } from "./k8s-resources";
 import { ClusterMap } from "./k8s-topology";
+import { waitTask } from "@/pages/market-install-dialog";
+import { MarketTaskView } from "@/pages/market-task-view";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -63,7 +65,7 @@ function ClusterList({ onNavigate }: { onNavigate: (path: string) => void }) {
     <main className="space-y-5">
       {/* The workbench header already shows the page title and description. */}
       <div className="flex flex-wrap items-center gap-2">
-        {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("接入集群", "Add cluster")}</Button>}
+        {admin && <Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />{localize("新建 / 接入集群", "New / add cluster")}</Button>}
         <Button size="sm" variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />{localize("刷新", "Refresh")}</Button>
       </div>
       {importing && list.length > 1 && <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">{localize("选择要把 {app} 部署到的集群。", "Choose the cluster to deploy {app} to.", { app: importing })}</p>}
@@ -129,7 +131,9 @@ function HostSelect({ value, onChange, optional }: { value: string; onChange: (v
 function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (cluster: K8sCluster) => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const [mode, setMode] = useState<"agent" | "direct">("agent");
+  const [mode, setMode] = useState<"install" | "agent" | "direct">("install");
+  const [taskId, setTaskId] = useState("");
+  const [stage, setStage] = useState("");
   const [name, setName] = useState("");
   const [hostId, setHostId] = useState("");
   const [kubeconfig, setKubeconfig] = useState("");
@@ -137,12 +141,30 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
   const [relay, setRelay] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const ready = mode === "agent" ? Boolean(hostId) : kubeconfig.trim().length > 0;
+  const ready = mode !== "direct" ? Boolean(hostId) : kubeconfig.trim().length > 0;
+  // A new cluster: install single-node K3s from the market on the host,
+  // wait for the job, then add it like any cluster on a host.
+  const install = async () => {
+    setStage(localize("正在准备安装…", "Preparing the install…"));
+    const catalog = await v8Api.listMarketCatalog();
+    const app = (catalog.apps || []).find((item) => item.id === "k3s") as { lines?: Array<{ versions?: string[] }> } | undefined;
+    const version = app?.lines?.flatMap((line) => line.versions || [])[0];
+    if (!version) throw new Error(localize("软件市场里没有可安装的 K3s 版本", "No installable K3s version in the market"));
+    const response = await v8Api.installMarketApp(hostId, { appId: "k3s", version, confirm: true });
+    const task = response.task as { id?: string } | undefined;
+    if (!response.success || !task?.id) throw new Error(String(response.message || localize("安装任务未创建", "The install job was not created")));
+    setTaskId(String(task.id));
+    setStage(localize("正在安装 K3s（通常 2–5 分钟）…", "Installing K3s (usually 2–5 minutes)…"));
+    const status = await waitTask(String(task.id), () => false);
+    if (status !== "success") throw new Error(localize("K3s 安装没有成功（{status}），请查看上面的安装日志", "The K3s install did not succeed ({status}); see the log above", { status }));
+    setStage(localize("安装完成，正在接入集群…", "Installed; adding the cluster…"));
+  };
   const submit = async () => {
     setBusy(true);
     setError("");
     try {
-      const response = await v8Api.createK8sCluster({ mode, name, hostId, kubeconfig, context, relayHostId: relay });
+      if (mode === "install") await install();
+      const response = await v8Api.createK8sCluster({ mode: mode === "install" ? "agent" : mode, name, hostId, kubeconfig, context, relayHostId: relay });
       if (!response.success || !response.cluster) throw responseError(response, t);
       toast(localize("集群已接入", "Cluster added"));
       onAdded(response.cluster as K8sCluster);
@@ -150,9 +172,10 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
       setError(errorMessage(reason, t));
     } finally {
       setBusy(false);
+      setStage("");
     }
   };
-  const tab = (key: "agent" | "direct", label: string) => (
+  const tab = (key: "install" | "agent" | "direct", label: string) => (
     <button type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)} className={cn("h-8 flex-1 rounded-md px-3 text-sm", mode === key ? "bg-card font-medium shadow-elev1" : "text-muted-foreground")}>{label}</button>
   );
   return (
@@ -164,6 +187,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
         </DialogHeader>
         <DialogBody className="space-y-4">
           <div role="tablist" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+            {tab("install", localize("新建 K3s 集群", "New K3s cluster"))}
             {tab("agent", localize("主机上的集群", "Cluster on a host"))}
             {tab("direct", localize("导入 kubeconfig", "Import kubeconfig"))}
           </div>
@@ -171,7 +195,15 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
             <span className="font-medium">{localize("名称（可选）", "Name (optional)")}</span>
             <input className={input} value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={mode === "agent" ? localize("默认使用主机名", "defaults to the host name") : localize("默认使用上下文名", "defaults to the context name")} />
           </label>
-          {mode === "agent" ? (
+          {mode === "install" ? (
+            <div className="space-y-2 text-sm">
+              <span className="font-medium">{localize("安装到哪台主机", "Host to install on")}</span>
+              <HostSelect value={hostId} onChange={setHostId} />
+              <p className="text-xs text-muted-foreground">{localize("在所选 Linux 主机上安装单节点 K3s（国内镜像源），装好后自动接入面板。之后可以在「集群设置 → 节点」里把其他主机加入，扩成多节点集群。主机需要至少 2 核 2 GB 内存。", "Installs single-node K3s (with China mirrors) on the chosen Linux host and adds it to the panel. Add more hosts as nodes later under Cluster settings → Nodes. The host needs at least 2 cores and 2 GB of memory.")}</p>
+              {taskId && <div className="max-h-64 overflow-auto rounded-md border"><MarketTaskView taskId={taskId} /></div>}
+              {stage && <p className="text-xs text-primary">{stage}</p>}
+            </div>
+          ) : mode === "agent" ? (
             <div className="space-y-2 text-sm">
               <span className="font-medium">{localize("集群所在主机", "Host running the cluster")}</span>
               <HostSelect value={hostId} onChange={setHostId} />
@@ -199,7 +231,7 @@ function AddClusterDialog({ onClose, onAdded }: { onClose: () => void; onAdded: 
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>{localize("取消", "Cancel")}</Button>
-          <Button onClick={submit} disabled={!ready || busy}>{busy ? localize("正在接入（约 30 秒）…", "Adding (about 30 s)…") : localize("接入", "Add")}</Button>
+          <Button onClick={submit} disabled={!ready || busy}>{busy ? (mode === "install" ? localize("正在创建…", "Creating…") : localize("正在接入（约 30 秒）…", "Adding (about 30 s)…")) : mode === "install" ? localize("安装并接入", "Install and add") : localize("接入", "Add")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { v8Api, v8K8sWatchURL } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import type { K8sCluster, K8sObject, K8sResource } from "./k8s-format";
 import { meta } from "./k8s-format";
 
@@ -18,8 +19,12 @@ export function useSession() {
 
 const key = (object: K8sObject) => meta(object).uid || `${meta(object).namespace}/${meta(object).name}`;
 
-/** How long a hidden page keeps its live lists open. */
+/** How long a hidden browser tab keeps its live lists open. */
 const HIDDEN_GRACE_MS = 5 * 60 * 1000;
+/** How long a workbench page in the background keeps them: the browser
+ * allows only six connections to the panel, and every open page's streams
+ * count, so pages left behind would starve the one in front. */
+const BACKGROUND_GRACE_MS = 20 * 1000;
 
 /**
  * A live list: one EventSource per page, fed by the panel's shared watch.
@@ -32,6 +37,13 @@ export function useK8sLive(clusterId: string, resource: string, namespace: strin
   const [state, setState] = useState<{ live: boolean; synced: boolean; error: string }>({ live: false, synced: false, error: "" });
   const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
   const timer = useRef<number>();
+  const front = useWorkbenchVisible();
+  const [inFront, setInFront] = useState(front);
+  useEffect(() => {
+    if (front) { setInFront(true); return; }
+    const pause = window.setTimeout(() => setInFront(false), BACKGROUND_GRACE_MS);
+    return () => window.clearTimeout(pause);
+  }, [front]);
   useEffect(() => {
     const onChange = () => {
       window.clearTimeout(timer.current);
@@ -44,7 +56,7 @@ export function useK8sLive(clusterId: string, resource: string, namespace: strin
   useEffect(() => {
     setItems(new Map());
     setState({ live: false, synced: false, error: "" });
-    if (!enabled || !visible || !clusterId || !resource || typeof EventSource === "undefined") return;
+    if (!enabled || !visible || !inFront || !clusterId || !resource || typeof EventSource === "undefined") return;
     const source = new EventSource(v8K8sWatchURL(clusterId, resource, namespace), { withCredentials: true });
     let failures = 0;
     source.onopen = () => { failures = 0; setState((s) => ({ ...s, live: true, error: "" })); };
@@ -77,6 +89,6 @@ export function useK8sLive(clusterId: string, resource: string, namespace: strin
       }
     };
     return () => source.close();
-  }, [clusterId, resource, namespace, enabled, visible]);
-  return { items: [...items.values()], ...state, paused: !visible };
+  }, [clusterId, resource, namespace, enabled, visible, inFront]);
+  return { items: [...items.values()], ...state, paused: !visible || !inFront };
 }

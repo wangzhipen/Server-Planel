@@ -6,6 +6,7 @@ import type { V8Host } from "@/api/v8";
 import { useI18n, localize } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
+import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
@@ -232,7 +233,7 @@ export function MobileShell({
           const visible = tab.path === activePath;
           return <div key={tab.path} data-active={visible} aria-hidden={!visible} ref={(node) => { if (node) node.inert = !visible; }} style={visible ? undefined : { visibility: "hidden", pointerEvents: "none" }}
             className="workbench-page mobile-page absolute inset-0 overflow-y-auto overflow-x-hidden px-3 pb-[calc(env(safe-area-inset-bottom)+5rem)] pt-3">
-            {tab.content}
+            <WorkbenchVisibilityProvider active={visible}>{tab.content}</WorkbenchVisibilityProvider>
           </div>;
         })}
       </main>

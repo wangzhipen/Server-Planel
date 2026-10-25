@@ -26,8 +26,8 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 			Parameters: object(map[string]any{
 				"clusterId": clusterIDHelp(), "resource": str("资源名（复数小写）：deployments、statefulsets、daemonsets、cronjobs、nodes"),
 				"namespace": str("命名空间；nodes 不需要"), "name": str("对象名"),
-				"action":    map[string]any{"type": "string", "enum": []string{"scale", "restart", "image", "rollback", "suspend", "resume", "cordon", "uncordon"}},
-				"replicas":  integer("scale 的目标副本数（0–1000）"), "container": str("image 时要换镜像的容器名"), "image": str("image 时的新镜像，例如 nginx:1.27"),
+				"action":   map[string]any{"type": "string", "enum": []string{"scale", "restart", "image", "rollback", "suspend", "resume", "cordon", "uncordon"}},
+				"replicas": integer("scale 的目标副本数（0–1000）"), "container": str("image 时要换镜像的容器名"), "image": str("image 时的新镜像，例如 nginx:1.27"),
 				"revision": integer("rollback 的目标版本号（k8s_list 或面板历史里可见）"), "reason": str("操作原因，展示给用户"),
 			}, "clusterId", "resource", "name", "action"),
 			Prepare: d.k8sPrepareAction,
@@ -44,7 +44,107 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 			Prepare: d.k8sPrepareDelete,
 			Run:     d.k8sRunDelete,
 		},
+		{
+			Name: "k8s_node_manage", ReadOnly: false, Risk: "L2", RiskFor: k8sNodeRisk,
+			Description: "调整面板主机上 K3s 集群的节点数量：join 把另一台面板管理的 Linux 主机作为工作节点加入（安装与主节点同版本的 K3s Agent），" +
+				"remove 先腾空再移出一个工作节点（可同时卸载该主机上的 K3s Agent）。两者都是后台任务，返回任务 ID，进度在集群设置 › 节点里查看。" +
+				"replace=true 会先卸载目标主机上已有的单节点 K3s（其中的负载和数据会丢失）。只支持面板主机上通过 Agent 接入的 K3s 集群。",
+			Parameters: object(map[string]any{
+				"clusterId": clusterIDHelp(),
+				"action":    map[string]any{"type": "string", "enum": []string{"join", "remove"}},
+				"hostId":    str("join：要加入的主机 ID（list_hosts）；remove：可选，同时卸载这台主机上的 K3s Agent"),
+				"node":      str("remove：节点名（k8s_list resource=nodes）"),
+				"address":   str("join：可选，新节点连接主节点用的地址，默认第一个可用地址"),
+				"replace":   map[string]any{"type": "boolean", "description": "join：先卸载目标主机上已有的单节点 K3s"},
+				"reason":    str("原因，展示给用户"),
+			}, "clusterId", "action"),
+			Prepare: d.k8sPrepareNode,
+			Run:     d.k8sRunNode,
+		},
 	}
+}
+
+func k8sNodeRisk(arguments map[string]any) string {
+	if replace, _ := arguments["replace"].(bool); arg(arguments, "action") == "remove" || replace {
+		return "L3"
+	}
+	return "L2"
+}
+
+func (d *Deps) k8sPrepareNode(ctx context.Context, call ai.LocalCall) (string, map[string]any, error) {
+	clusterID := arg(call.Arguments, "clusterId")
+	if err := k8sAllows(ctx, clusterID, "", false); err != nil {
+		return "", nil, err
+	}
+	info, err := d.K8s.NodeJoinInfo(ctx, d.k8sUser(ctx, call), clusterID)
+	if err != nil {
+		return "", nil, err
+	}
+	var summary strings.Builder
+	switch arg(call.Arguments, "action") {
+	case "join":
+		if arg(call.Arguments, "hostId") == "" {
+			return "", nil, errors.New("join needs hostId")
+		}
+		summary.WriteString(fmt.Sprintf("把主机 %s 作为工作节点加入集群（K3s %s，当前 %d 个节点）", arg(call.Arguments, "hostId"), info.Version, len(info.Nodes)))
+		if replace, _ := call.Arguments["replace"].(bool); replace {
+			summary.WriteString("\n会先卸载该主机上已有的单节点 K3s，其中的负载和数据会丢失")
+		}
+	case "remove":
+		node := arg(call.Arguments, "node")
+		found := false
+		for _, item := range info.Nodes {
+			if item.Name == node {
+				if item.ControlPlane {
+					return "", nil, errors.New("主节点不能移出")
+				}
+				found = true
+			}
+		}
+		if !found {
+			return "", nil, fmt.Errorf("集群里没有节点 %q", node)
+		}
+		summary.WriteString("腾空并移出节点 " + node + "（其上的 Pod 迁到其他节点）")
+		if arg(call.Arguments, "hostId") != "" {
+			summary.WriteString("，并卸载主机 " + arg(call.Arguments, "hostId") + " 上的 K3s Agent")
+		}
+	default:
+		return "", nil, errors.New("action must be join or remove")
+	}
+	if reason := arg(call.Arguments, "reason"); reason != "" {
+		summary.WriteString("\n原因：" + reason)
+	}
+	return summary.String(), nil, nil
+}
+
+func (d *Deps) k8sRunNode(ctx context.Context, call ai.LocalCall) (any, error) {
+	clusterID := arg(call.Arguments, "clusterId")
+	if err := k8sAllows(ctx, clusterID, "", false); err != nil {
+		return nil, err
+	}
+	user := d.k8sUser(ctx, call)
+	var task k8s.Task
+	var err error
+	if arg(call.Arguments, "action") == "join" {
+		address := arg(call.Arguments, "address")
+		if address == "" {
+			info, infoErr := d.K8s.NodeJoinInfo(ctx, user, clusterID)
+			if infoErr != nil {
+				return nil, infoErr
+			}
+			if len(info.Addresses) > 0 {
+				address = info.Addresses[0]
+			}
+		}
+		replace, _ := call.Arguments["replace"].(bool)
+		task, err = d.K8s.StartNodeJoin(ctx, user, clusterID, k8s.JoinParams{HostID: arg(call.Arguments, "hostId"), Address: address, Replace: replace})
+	} else {
+		task, err = d.K8s.StartNodeRemove(ctx, user, clusterID, k8s.RemoveParams{Node: arg(call.Arguments, "node"), HostID: arg(call.Arguments, "hostId")})
+	}
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"taskId": task.ID, "state": task.State, "note": "后台任务已开始，进度在集群设置 › 节点里查看"}, nil
 }
 
 func k8sActionRisk(arguments map[string]any) string {
