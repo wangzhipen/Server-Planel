@@ -1,0 +1,9 @@
+[Unit]
+Description=Go back to the previous Server Panel release when the panel asks
+
+[Path]
+PathExists=/var/lib/server-panel/upgrade/rollback.request
+Unit=server-panel-rollback.service
+
+[Install]
+WantedBy=multi-user.target

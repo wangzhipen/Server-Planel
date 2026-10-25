@@ -1,0 +1,7 @@
+[Unit]
+Description=Server Panel rollback to the previous release
+
+[Service]
+Type=oneshot
+ExecStart=/opt/server-panel/libexec/panel-rollback.sh
+TimeoutStartSec=30min

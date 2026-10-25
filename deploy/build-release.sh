@@ -150,7 +150,8 @@ cp "$SOURCE_POSIX/deploy/systemd/server-panel.service" "$OUT_POSIX/deploy/system
 cp "$SOURCE_POSIX/deploy/systemd/linux-agent.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/agent/install-vm-executor.sh" "$OUT_POSIX/deploy/agent/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-vm-executor.service" "$OUT_POSIX/deploy/systemd/"
-cp "$SOURCE_POSIX/deploy/panel-backup.sh" "$SOURCE_POSIX/deploy/panel-restore.sh" "$SOURCE_POSIX/deploy/upgrade-recover.sh" "$OUT_POSIX/deploy/"
+cp "$SOURCE_POSIX/deploy/panel-backup.sh" "$SOURCE_POSIX/deploy/panel-restore.sh" "$SOURCE_POSIX/deploy/upgrade-recover.sh" "$SOURCE_POSIX/deploy/rollback.sh" "$SOURCE_POSIX/deploy/panel-rollback.sh" "$OUT_POSIX/deploy/"
+cp "$SOURCE_POSIX/deploy/systemd/server-panel-rollback.service" "$SOURCE_POSIX/deploy/systemd/server-panel-rollback.path" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-upgrade-recover.service" "$OUT_POSIX/deploy/systemd/"
 cp "$SOURCE_POSIX/deploy/systemd/server-panel-backup.service" "$SOURCE_POSIX/deploy/systemd/server-panel-backup.timer" "$SOURCE_POSIX/deploy/systemd/server-panel-backup.path" "$OUT_POSIX/deploy/systemd/"
 # Git archive honors autocrlf on Windows-compatible builders. Keep executable
@@ -162,6 +163,7 @@ sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-linux.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/agent/install-vm-executor.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/install.sh" "$OUT_POSIX/deploy/upgrade.sh"
 sed -i 's/\r$//' "$OUT_POSIX/deploy/panel-backup.sh" "$OUT_POSIX/deploy/panel-restore.sh" "$OUT_POSIX"/deploy/systemd/server-panel-backup.* "$OUT_POSIX/deploy/upgrade-recover.sh" "$OUT_POSIX/deploy/systemd/server-panel-upgrade-recover.service"
+sed -i 's/\r$//' "$OUT_POSIX/deploy/rollback.sh" "$OUT_POSIX/deploy/panel-rollback.sh" "$OUT_POSIX"/deploy/systemd/server-panel-rollback.*
 
 (
   cd "$OUT_POSIX"

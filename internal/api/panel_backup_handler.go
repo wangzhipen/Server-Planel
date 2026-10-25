@@ -4,9 +4,11 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/panelrelease"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/gin-gonic/gin"
@@ -20,6 +22,8 @@ type PanelBackupHandler struct {
 	// Smoke holds the latest post-upgrade check, shown beside the backups.
 	Smoke *smoke.Runner
 	Audit *audit.Service
+	// Releases: the releases kept on this server and the one-click rollback.
+	Releases panelrelease.Store
 }
 
 func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandler) {
@@ -27,6 +31,54 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.POST("/settings/panel-backups", handler.Run)
 	group.POST("/settings/panel-backups/download", handler.Download)
 	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
+	group.GET("/settings/panel-release", handler.ReleaseInfo)
+	group.POST("/settings/panel-release/rollback", handler.Rollback)
+}
+
+func (h *PanelBackupHandler) ReleaseInfo(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "release": h.Releases.Info()})
+}
+
+// Rollback asks the root unit to put the previous release back. The panel
+// restarts on it within a minute; the page waits for it to come back.
+func (h *PanelBackupHandler) Rollback(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		RestoreDB bool   `json:"restoreDb"`
+		Confirm   string `json:"confirm"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || input.Confirm != "rollback" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "rollback must be confirmed"})
+		return
+	}
+	info := h.Releases.Info()
+	err := h.Releases.RequestRollback(input.RestoreDB, principal.Username, time.Now())
+	switch {
+	case errors.Is(err, panelrelease.ErrUnavailable):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "this server has no rollback unit yet; it is installed by the next upgrade"})
+		return
+	case errors.Is(err, panelrelease.ErrBusy):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "a rollback is already in progress"})
+		return
+	case errors.Is(err, panelrelease.ErrNoPrevious):
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "no earlier release is kept on this server"})
+		return
+	case err != nil:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "cannot request the rollback: " + err.Error()})
+		return
+	}
+	message := info.Current + " -> " + info.Previous
+	if input.RestoreDB {
+		message += " (database restored)"
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: principal.ID, Username: principal.Username, Role: principal.Role, Action: "settings.panel_release.rollback", Target: "panel", Outcome: "success", Message: message})
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "pending": true})
 }
 
 func (h *PanelBackupHandler) admin(c *gin.Context) (server.Principal, bool) {

@@ -460,7 +460,7 @@ install -m 755 "$PANEL_MIGRATE_BIN" "$STAGE_DIR/server-panel-migrate"
 # dedicated V8 Agent refresh never need files from a build machine.
 if [ -x "$PANEL_ADMIN_BIN" ]; then install -m 755 "$PANEL_ADMIN_BIN" "$STAGE_DIR/server-panel-admin"; fi
 if [ -f ./deploy/agent/enroll-local-agent.sh ]; then install -m 755 ./deploy/agent/enroll-local-agent.sh "$STAGE_DIR/deploy/agent/enroll-local-agent.sh"; fi
-for script in panel-backup.sh panel-restore.sh; do
+for script in panel-backup.sh panel-restore.sh rollback.sh panel-rollback.sh; do
   if [ -f "./deploy/$script" ]; then install -m 755 "./deploy/$script" "$STAGE_DIR/deploy/$script"; fi
 done
 # The Windows Agent and its installer are served to Windows hosts by the panel.
@@ -852,6 +852,21 @@ if [ -x "$BASE/current/deploy/panel-backup.sh" ] && [ -f ./deploy/systemd/server
   if ! ls "$DATA/panel-backups"/panel-backup-*.tar.gz >/dev/null 2>&1; then
     systemctl start --no-block server-panel-backup.service || true
   fi
+fi
+
+# One-click rollback from Settings → System: the panel writes a request file,
+# a root unit runs the helper. The helper and rollback.sh live outside the
+# release directories so a rollback to an older release keeps working.
+if [ -f ./deploy/panel-rollback.sh ] && [ -f ./deploy/rollback.sh ] && [ -f ./deploy/systemd/server-panel-rollback.path ]; then
+  install -d -o root -g root -m 755 "$BASE/libexec"
+  install -o root -g root -m 755 ./deploy/rollback.sh "$BASE/libexec/rollback.sh"
+  install -o root -g root -m 755 ./deploy/panel-rollback.sh "$BASE/libexec/panel-rollback.sh"
+  install -d -o server-panel -g server-panel -m 750 "$DATA/upgrade"
+  for unit in server-panel-rollback.service server-panel-rollback.path; do
+    install -m 644 "./deploy/systemd/$unit" "/etc/systemd/system/$unit"
+  done
+  systemctl daemon-reload
+  systemctl enable --now server-panel-rollback.path >/dev/null 2>&1 || echo "warning: could not enable the rollback trigger" >&2
 fi
 
 rm -f -- "$UPGRADE_MARKER"

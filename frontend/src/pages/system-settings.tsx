@@ -256,6 +256,7 @@ export function SystemSection() {
       </Card>
       <PanelHTTPSCard />
       <PanelBackupCard />
+      <PanelReleaseCard />
       <UpgradeCheckCard />
       <Card>
         <CardHeader>
@@ -310,6 +311,85 @@ export function SystemSection() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/* ---------------- Releases and rollback ---------------- */
+
+interface PanelRelease { name: string; current: boolean; installedAt: string }
+interface PanelReleaseInfo { current: string; previous?: string; releases: PanelRelease[]; available: boolean; pending: boolean; last?: { state: string; message?: string; restoreDb: boolean; from?: string; to?: string; at: string } }
+
+/** The releases kept on this server, and going back to the previous one. */
+export function PanelReleaseCard() {
+  const { tx } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [info, setInfo] = useState<PanelReleaseInfo | null>(null);
+  const [restoreDb, setRestoreDb] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const load = () => v8Api.call<{ success: boolean; release?: PanelReleaseInfo }>("GET", "/api/v8/settings/panel-release").then((r) => setInfo(r.release || null)).catch(() => setInfo(null));
+  useEffect(() => { void load(); }, []);
+  // While the panel restarts on the other release the requests fail; once it
+  // answers again the page reloads into that release.
+  useEffect(() => {
+    if (!waiting) return;
+    const started = Date.now();
+    let seenDown = false;
+    const timer = window.setInterval(async () => {
+      try {
+        // Any answer from the panel itself counts; a proxy's 502 does not.
+        const response = await fetch(appPath("/api/v8/runtime"), { cache: "no-store", credentials: "include" });
+        const up = response.status < 500;
+        if (up && (seenDown || Date.now() - started > 90_000)) window.location.reload();
+        if (!up) seenDown = true;
+      } catch { seenDown = true; }
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [waiting]);
+  if (!info) return null;
+  const rollback = async () => {
+    const ok = await confirm(restoreDb
+      ? tx("面板会切回 {to} 并重启，同时把数据库恢复到上次升级前（之后的设置、告警记录等改动会丢失）。", "The panel switches back to {to} and restarts, and the database goes back to before the last upgrade (changes since then are lost).", { to: info.previous || "" })
+      : tx("面板会切回 {to} 并重启，约一分钟不可用。数据库保持不变。", "The panel switches back to {to} and restarts; it is unavailable for about a minute. The database is kept.", { to: info.previous || "" }), { title: tx("回滚到上一版本？", "Roll back to the previous release?"), confirmLabel: tx("回滚", "Roll back"), destructive: true });
+    if (!ok) return;
+    try {
+      const response = await v8Api.call<{ success: boolean; message?: string }>("POST", "/api/v8/settings/panel-release/rollback", { restoreDb, confirm: "rollback" });
+      if (!response.success) throw new Error(response.message || "failed");
+      setWaiting(true);
+      toast(tx("已开始回滚", "Rolling back"), tx("面板重启后页面会自动刷新。", "The page reloads once the panel is back."));
+    } catch (error) {
+      toast(tx("无法回滚", "Cannot roll back"), error instanceof Error ? error.message : String(error));
+    }
+  };
+  const last = info.last;
+  return (
+    <Card>
+      {confirmDialog}
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><ArchiveRestore className="h-4 w-4" />{tx("版本与回滚", "Releases and rollback")}</CardTitle>
+        <CardDescription>{tx("当前运行 {current}。新版本由发布流程推送并自动自检；出问题时可以在这里切回上一版本。", "Running {current}. New releases are pushed by the release process and checked automatically; if one misbehaves, switch back here.", { current: info.current || "—" })}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {waiting || info.pending || last?.state === "running" ? (
+          <p className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在回滚，面板会重启…", "Rolling back; the panel restarts…")}</p>
+        ) : last ? (
+          <p className={last.state === "failed" ? "text-destructive" : "text-muted-foreground"}>
+            {last.state === "succeeded" ? tx("上次回滚：{from} → {to}，{at}", "Last rollback: {from} → {to}, {at}", { from: last.from || "", to: last.to || "", at: formatTimestamp(last.at) }) : tx("上次回滚失败（{at}）：{message}", "The last rollback failed ({at}): {message}", { at: formatTimestamp(last.at), message: last.message || "" })}
+          </p>
+        ) : null}
+        {info.releases.length > 0 && <div className="flex flex-wrap gap-1.5">{info.releases.map((release) => <Badge key={release.name} variant={release.current ? "success" : "secondary"} title={formatTimestamp(release.installedAt)}>{release.name}{release.current ? ` · ${tx("当前", "current")}` : ""}</Badge>)}</div>}
+        {!info.available ? (
+          <p className="text-muted-foreground">{tx("这台服务器还没有安装回滚服务，下次升级时会自动装上。", "The rollback service is not installed yet; the next upgrade installs it.")}</p>
+        ) : !info.previous ? (
+          <p className="text-muted-foreground">{tx("服务器上没有保留更早的版本。", "No earlier release is kept on this server.")}</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" disabled={waiting || info.pending} onClick={() => void rollback()}><ArchiveRestore className="h-4 w-4" />{tx("回滚到 {to}", "Roll back to {to}", { to: info.previous })}</Button>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={restoreDb} onChange={(event) => setRestoreDb(event.target.checked)} />{tx("同时恢复升级前的数据库（一般不需要）", "Also restore the database from before the upgrade (rarely needed)")}</label>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
