@@ -1,0 +1,35 @@
+# Gitee Go pipeline: runs scripts/ci.sh on every push and pull request.
+# The Go toolchain named in go.mod is fetched automatically (GOTOOLCHAIN).
+version: '1.0'
+name: ci
+displayName: CI
+triggers:
+  trigger: auto
+  push:
+    branches:
+      prefix:
+        - ''
+  pr:
+    branches:
+      prefix:
+        - ''
+stages:
+  - name: test
+    displayName: 测试
+    strategy: naturally
+    trigger: auto
+    steps:
+      - step: build@golang
+        name: go
+        displayName: Go vet / test
+        golangVersion: '1.21'
+        commands:
+          - export GOTOOLCHAIN=auto GOPROXY=https://goproxy.cn,direct GOFLAGS=-mod=mod
+          - bash scripts/ci.sh go
+      - step: build@nodejs
+        name: frontend
+        displayName: 前端 tsc -b / vitest
+        nodeVersion: '20.10.0'
+        commands:
+          - npm config set registry https://registry.npmmirror.com
+          - CI=true bash scripts/ci.sh frontend
