@@ -228,6 +228,7 @@ function useHostOperation(
   const actionVersionRef = useRef(0);
   const initialActionKeyRef = useRef("");
   const lastRequestRef = useRef<{ action: string; extra: JsonRecord }>();
+  const runRef = useRef<(action: string, extra?: JsonRecord) => Promise<boolean>>();
   const run = useCallback(
     async (action: string, extra: JsonRecord = {}): Promise<boolean> => {
       if (!hostId) return false;
@@ -276,6 +277,11 @@ function useHostOperation(
         setOutput(
           typeof value === "string" ? value : JSON.stringify(value, null, 2),
         );
+        // A change (every change is confirmed) is followed by the page's
+        // own read, so the list shows the new state rather than the
+        // change's reply.
+        if (extra.confirm === true && initialAction && action !== initialAction)
+          void runRef.current?.(initialAction);
         return true;
       } catch (value) {
         if (controller.signal.aborted || version !== actionVersionRef.current)
@@ -290,8 +296,9 @@ function useHostOperation(
         }
       }
     },
-    [area, hostId, readinessMessage, ready, t],
+    [area, hostId, initialAction, readinessMessage, ready, t],
   );
+  runRef.current = run;
   useEffect(() => {
     const key = initialAction && hostId ? `${hostId}:${initialAction}` : "";
     if (
