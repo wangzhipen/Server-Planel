@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/panelrelease"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
@@ -24,6 +26,8 @@ type PanelBackupHandler struct {
 	Audit *audit.Service
 	// Releases: the releases kept on this server and the one-click rollback.
 	Releases panelrelease.Store
+	// Logs: the panel's own recent log lines.
+	Logs *panellog.Ring
 }
 
 func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandler) {
@@ -33,6 +37,22 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
 	group.GET("/settings/panel-release", handler.ReleaseInfo)
 	group.POST("/settings/panel-release/rollback", handler.Rollback)
+	group.GET("/settings/panel-logs", handler.PanelLogs)
+}
+
+// PanelLogs returns the panel's recent log lines: ?level=warn|error, ?q=
+// words, ?after= sequence (follow), ?limit=.
+func (h *PanelBackupHandler) PanelLogs(c *gin.Context) {
+	if _, ok := h.admin(c); !ok {
+		return
+	}
+	if h.Logs == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "entries": []panellog.Entry{}})
+		return
+	}
+	after, _ := strconv.ParseInt(c.Query("after"), 10, 64)
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	c.JSON(http.StatusOK, gin.H{"success": true, "entries": h.Logs.Entries(panellog.Filter{Level: c.Query("level"), Query: c.Query("q"), After: after, Limit: limit})})
 }
 
 func (h *PanelBackupHandler) ReleaseInfo(c *gin.Context) {

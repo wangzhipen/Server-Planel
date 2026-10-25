@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -90,6 +91,7 @@ func NewGateway(config Config) *Gateway {
 	gateway := &Gateway{engine: engine, public: config.Public}
 	middleware := []gin.HandlerFunc{
 		RequestIDMiddleware(),
+		RequestLogMiddleware(),
 		ServerTimingMiddleware(),
 		AuditMiddleware(config.Audit),
 		AuthMiddleware(config.Authenticate),
@@ -248,6 +250,28 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		c.Set(requestIDHeader, requestID)
 		c.Header(requestIDHeader, requestID)
 		c.Next()
+	}
+}
+
+// RequestLogMiddleware logs failed (5xx) and slow API requests with their
+// request ID, so a reported ID leads to the log line.
+func RequestLogMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		started := time.Now()
+		c.Next()
+		status, elapsed := c.Writer.Status(), time.Since(started)
+		// Streams and WebSockets stay open by design.
+		if c.GetHeader("Upgrade") != "" || strings.Contains(c.Writer.Header().Get("Content-Type"), "event-stream") {
+			return
+		}
+		if status >= 500 || elapsed > 5*time.Second {
+			id, _ := c.Get(requestIDHeader)
+			kind := "slow request"
+			if status >= 500 {
+				kind = "request failed"
+			}
+			log.Printf("%s: %s %s -> %d in %s request_id=%v", kind, c.Request.Method, c.Request.URL.Path, status, elapsed.Round(time.Millisecond), id)
+		}
 	}
 }
 

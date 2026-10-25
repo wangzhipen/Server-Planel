@@ -260,6 +260,7 @@ export function SystemSection() {
       <PanelHTTPSCard />
       <PanelBackupCard />
       <PanelReleaseCard />
+      <PanelLogCard />
       <UpgradeCheckCard />
       <Card>
         <CardHeader>
@@ -323,6 +324,62 @@ interface PanelRelease { name: string; current: boolean; installedAt: string }
 interface PanelReleaseInfo { current: string; previous?: string; releases: PanelRelease[]; available: boolean; pending: boolean; last?: { state: string; message?: string; restoreDb: boolean; from?: string; to?: string; at: string } }
 
 /** The releases kept on this server, and going back to the previous one. */
+type PanelLogEntry = { seq: number; time: string; level: "error" | "warn" | "info"; message: string; requestId?: string };
+
+// PanelLogCard: the panel's own recent log lines (failed and slow requests
+// carry their request ID), filtered by level and words, optionally followed.
+export function PanelLogCard() {
+  const { tx } = useI18n();
+  const [level, setLevel] = useState("warn");
+  const [query, setQuery] = useState("");
+  const [follow, setFollow] = useState(false);
+  const [entries, setEntries] = useState<PanelLogEntry[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useMemo(() => async () => {
+    try {
+      const response = await v8Api.call<{ entries: PanelLogEntry[] }>("GET", `/api/v8/settings/panel-logs?level=${level}&limit=500&q=${encodeURIComponent(query.trim())}`);
+      setEntries(response.entries || []);
+      setError("");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    }
+  }, [level, query]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void load(), 300);
+    return () => window.clearTimeout(timer);
+  }, [load]);
+  useEffect(() => {
+    if (!follow) return;
+    const timer = window.setInterval(() => void load(), 3000);
+    return () => window.clearInterval(timer);
+  }, [follow, load]);
+  const tone = { error: "text-destructive", warn: "text-warning", info: "text-muted-foreground" };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{tx("面板日志", "Panel log")}</CardTitle>
+        <CardDescription>{tx("面板进程最近 3000 行日志（重启后清空，完整历史见 journalctl -u server-panel）。失败和超过 5 秒的请求会带上请求 ID，可以用错误提示里的 ID 搜索。", "The panel process's last 3000 log lines (cleared on restart; the full history is in journalctl -u server-panel). Failed and slower-than-5-second requests carry their request ID, so the ID from an error message finds them.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <select className="h-9 rounded-md border bg-background px-2 text-sm" value={level} onChange={(event) => setLevel(event.target.value)} aria-label={tx("级别", "Level")}>
+            <option value="error">{tx("只看错误", "Errors")}</option><option value="warn">{tx("警告及以上", "Warnings and errors")}</option><option value="info">{tx("全部", "All")}</option>
+          </select>
+          <input className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索文字或请求 ID", "Search text or a request ID")} />
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />{tx("自动刷新", "Follow")}</label>
+          <Button size="sm" variant="outline" onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button>
+        </div>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <div className="max-h-96 overflow-auto rounded-md border bg-muted/30 p-2 font-mono text-xs">
+          {entries === null ? <p className="text-muted-foreground">{tx("正在读取…", "Loading…")}</p> : entries.length === 0 ? <p className="text-muted-foreground">{tx("没有匹配的日志", "No matching lines")}</p> : [...entries].reverse().map((entry) => (
+            <p key={entry.seq} className="break-all py-0.5"><span className="text-muted-foreground">{formatTimestamp(entry.time)}</span> <span className={tone[entry.level]}>{entry.level.toUpperCase()}</span> {entry.message}</p>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function PanelReleaseCard() {
   const { tx } = useI18n();
   const { toast } = useToast();
