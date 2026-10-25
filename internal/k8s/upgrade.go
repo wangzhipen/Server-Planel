@@ -273,6 +273,7 @@ func upgradeScript(service, version string) string {
 		`[ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || { echo "@@ERROR checksum"; exit 4; }`,
 		`chmod 755 "$W/k3s"; "$W/k3s" --version >/dev/null 2>&1 || { echo "@@ERROR binary"; exit 4; }`,
 		backup,
+		firewalldK3s,
 		`cp -p /usr/local/bin/k3s /usr/local/bin/k3s.sp-previous`,
 		`cp "$W/k3s" /usr/local/bin/k3s.sp-new && mv -f /usr/local/bin/k3s.sp-new /usr/local/bin/k3s`,
 		`systemctl restart "$SVC"; sleep 5`,
@@ -431,7 +432,7 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		if backup := outputValue(result.Output, "@@BACKUP"); backup != "" {
 			t.logf("集群数据已备份：%s", backup)
 		}
-		t.logf("K3s 服务：%s", nonEmpty(outputValue(result.Output, "@@STATE"), "unknown"))
+		t.logf("K3s 服务：%s", nonEmpty(outputValue(result.Output, "@@STATE"), "已重启（状态在下一步确认）"))
 	case step == 2:
 		server := t.task.Data["server"]
 		if err := u.waitNode(ctx, t, server, 6*time.Minute); err != nil {

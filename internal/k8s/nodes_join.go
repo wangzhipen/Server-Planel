@@ -192,6 +192,12 @@ func (s *Service) StartNodeRemove(ctx context.Context, user hosts.User, clusterI
 	return s.startTask(ctx, user, cluster, "node-remove", "移出节点 "+params.Node, params, false, "node:"+params.Node)
 }
 
+// firewalldK3s lets K3s traffic through firewalld (on by default on
+// RHEL/Rocky), which otherwise drops pods reaching the node (metrics-server
+// to the kubelet on 10250) and flannel's VXLAN between nodes: K3s asks for
+// the pod and service networks to be trusted.
+const firewalldK3s = `if systemctl is-active -q firewalld 2>/dev/null; then firewall-cmd -q --permanent --zone=trusted --add-source=10.42.0.0/16 --add-source=10.43.0.0/16; firewall-cmd -q --permanent --add-port=6443/tcp --add-port=10250/tcp --add-port=8472/udp; firewall-cmd -q --reload; echo "firewalld: trusted the K3s pod and service networks"; fi`
+
 type nodeJoin struct{ params JoinParams }
 
 func (j *nodeJoin) steps() []string {
@@ -318,6 +324,7 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			`  quay.io:`,
 			`    endpoint: ["https://quay.m.daocloud.io"]`,
 			`SPEOF`,
+			firewalldK3s,
 			`curl -sfL -m 120 -o "$W/i.sh" https://rancher-mirror.rancher.cn/k3s/k3s-install.sh || curl -sfL -m 120 -o "$W/i.sh" https://get.k3s.io || { echo "@@ERROR download"; exit 4; }`,
 			`export INSTALL_K3S_MIRROR=cn INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true`,
 			version+`K3S_URL='https://`+p.Address+`:6443' K3S_TOKEN='`+token+`' sh "$W/i.sh" agent > "$W/log" 2>&1 || { tail -n 25 "$W/log"; echo "@@ERROR install"; exit 4; }`,

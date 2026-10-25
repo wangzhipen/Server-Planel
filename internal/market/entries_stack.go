@@ -325,6 +325,15 @@ mirrors:
       - "https://quay.m.daocloud.io"
 SPEOF
 EXTRA=""; if [ ! -x /usr/local/bin/k3s ] && { port_used 80 || port_used 443; }; then EXTRA="--disable traefik --disable servicelb"; info "80/443 are in use: Traefik and the service load balancer are disabled"; fi
+# firewalld (on by default on RHEL/Rocky) drops pods reaching the node,
+# such as metrics-server scraping the kubelet: trust K3s's pod and service
+# networks as its documentation asks, and open the API and node ports.
+if systemctl is-active -q firewalld 2>/dev/null; then
+  info "firewalld is on: trusting the K3s pod and service networks and opening 6443/tcp"
+  firewall-cmd -q --permanent --zone=trusted --add-source=10.42.0.0/16 --add-source=10.43.0.0/16
+  firewall-cmd -q --permanent --add-port=6443/tcp --add-port=10250/tcp --add-port=8472/udp
+  firewall-cmd -q --reload
+fi
 stage installing
 info "installing K3s channel $V from the China mirror (this takes a few minutes)"
 export INSTALL_K3S_MIRROR=cn INSTALL_K3S_CHANNEL="$V" INSTALL_K3S_SKIP_SELINUX_RPM=true INSTALL_K3S_SELINUX_WARN=true INSTALL_K3S_EXEC="server --write-kubeconfig-mode 600 --system-default-registry=registry.cn-hangzhou.aliyuncs.com $EXTRA"
