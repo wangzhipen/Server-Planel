@@ -369,7 +369,18 @@ func (s *Service) ociTags(ctx context.Context, reference string) ([]string, erro
 		return nil, err
 	}
 	var lastErr error
-	for _, candidate := range ociHosts(host) {
+	for index, candidate := range ociHosts(host) {
+		// Mirrors in China disable tag listing (they still serve a tag by
+		// name) and Docker Hub itself is often unreachable from there: the
+		// Bitnami charts' versions also come from Artifact Hub, asked before
+		// the registry so a blocked Docker Hub does not cost a timeout.
+		if index == len(ociMirrors[host]) {
+			if name, ok := strings.CutPrefix(repository, "bitnamicharts/"); ok {
+				if tags, err := s.artifactHubVersions(ctx, "bitnami", name); err == nil && len(tags) > 0 {
+					return tags, nil
+				}
+			}
+		}
 		data, err := s.ociGet(ctx, candidate, repository, "/tags/list?n=2000", "", 8<<20)
 		if err != nil {
 			lastErr = err
@@ -442,4 +453,29 @@ func (s *Service) ociChart(ctx context.Context, ref ChartRef) ([]byte, string, e
 		return blob, version, nil
 	}
 	return nil, "", fmt.Errorf("%w: cannot download %s:%s: %v", ErrUnavailable, ref.Repo, version, lastErr)
+}
+
+// artifactHubVersions lists a chart's versions from Artifact Hub, newest first.
+func (s *Service) artifactHubVersions(ctx context.Context, repository, chart string) ([]string, error) {
+	address := "https://artifacthub.io/api/v1/packages/helm/" + url.PathEscape(repository) + "/" + url.PathEscape(chart)
+	data, _, status, err := s.fetch(ctx, address, http.Header{"Accept": {"application/json"}}, 4<<20)
+	if err != nil {
+		return nil, err
+	}
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("artifacthub.io answered HTTP %d", status)
+	}
+	var body struct {
+		Versions []struct {
+			Version string `json:"version"`
+		} `json:"available_versions"`
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		return nil, err
+	}
+	tags := []string{}
+	for _, item := range body.Versions {
+		tags = append(tags, item.Version)
+	}
+	return sortVersions(tags), nil
 }

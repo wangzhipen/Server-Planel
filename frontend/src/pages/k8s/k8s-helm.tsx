@@ -28,31 +28,36 @@ type Source = { repo: string; chart: string; version: string; upload?: string; u
 
 /** One form field of a catalog chart, written to a values path. */
 type FormField = { path: string; zh: string; en: string; kind: "text" | "password" | "size" | "select" | "number"; initial: string; options?: Array<{ value: string; label: [string, string] }> };
-type CatalogChart = { id: string; name: string; zh: string; en: string; repo: string; chart: string; fields: FormField[] };
+/** version pins the chart; fixed values always go into the values (image sources). */
+type CatalogChart = { id: string; name: string; zh: string; en: string; repo: string; chart: string; version?: string; fixed?: Record<string, string>; fields: FormField[] };
 
 const BITNAMI = (name: string) => `oci://registry-1.docker.io/bitnamicharts/${name}`;
+// Since August 2025 Bitnami publishes free images only as "latest" (some not
+// at all); the versioned ones moved to bitnamilegacy. Each chart is pinned to
+// its last release whose images are there, and reads them from it.
+const LEGACY = (images: Record<string, string>) => Object.fromEntries(Object.entries(images).map(([path, name]) => [path, `bitnamilegacy/${name}`]));
 const sizeField = (path: string, initial = "8Gi"): FormField => ({ path, zh: "存储大小", en: "Storage size", kind: "size", initial });
 const password = (path: string, label: [string, string]): FormField => ({ path, zh: label[0], en: label[1], kind: "password", initial: "" });
 
 /** Common charts with a hand-written form; anything else is edited as values. */
 export const CATALOG: CatalogChart[] = [
-  { id: "mysql", name: "MySQL", zh: "关系型数据库", en: "Relational database", repo: BITNAMI("mysql"), chart: "", fields: [
+  { id: "mysql", name: "MySQL", zh: "关系型数据库", en: "Relational database", repo: BITNAMI("mysql"), chart: "", version: "14.0.3", fixed: LEGACY({ "image.repository": "mysql" }), fields: [
     password("auth.rootPassword", ["root 密码", "Root password"]), { path: "auth.database", zh: "数据库名", en: "Database", kind: "text", initial: "app" },
     { path: "auth.username", zh: "用户名", en: "User", kind: "text", initial: "app" }, password("auth.password", ["用户密码", "User password"]), sizeField("primary.persistence.size"),
     { path: "architecture", zh: "架构", en: "Architecture", kind: "select", initial: "standalone", options: [{ value: "standalone", label: ["单实例", "Standalone"] }, { value: "replication", label: ["主从复制", "Replication"] }] },
   ] },
-  { id: "postgresql", name: "PostgreSQL", zh: "关系型数据库", en: "Relational database", repo: BITNAMI("postgresql"), chart: "", fields: [
+  { id: "postgresql", name: "PostgreSQL", zh: "关系型数据库", en: "Relational database", repo: BITNAMI("postgresql"), chart: "", version: "16.7.27", fixed: LEGACY({ "image.repository": "postgresql" }), fields: [
     password("auth.postgresPassword", ["postgres 密码", "postgres password"]), { path: "auth.database", zh: "数据库名", en: "Database", kind: "text", initial: "app" },
     { path: "auth.username", zh: "用户名", en: "User", kind: "text", initial: "app" }, password("auth.password", ["用户密码", "User password"]), sizeField("primary.persistence.size"),
   ] },
-  { id: "redis", name: "Redis", zh: "缓存与消息队列", en: "Cache and queues", repo: BITNAMI("redis"), chart: "", fields: [
+  { id: "redis", name: "Redis", zh: "缓存与消息队列", en: "Cache and queues", repo: BITNAMI("redis"), chart: "", version: "22.0.7", fixed: LEGACY({ "image.repository": "redis" }), fields: [
     password("auth.password", ["访问密码", "Password"]), sizeField("master.persistence.size"),
     { path: "architecture", zh: "架构", en: "Architecture", kind: "select", initial: "standalone", options: [{ value: "standalone", label: ["单实例", "Standalone"] }, { value: "replication", label: ["主从复制", "Replication"] }] },
   ] },
-  { id: "minio", name: "MinIO", zh: "S3 兼容对象存储", en: "S3-compatible object storage", repo: BITNAMI("minio"), chart: "", fields: [
+  { id: "minio", name: "MinIO", zh: "S3 兼容对象存储", en: "S3-compatible object storage", repo: BITNAMI("minio"), chart: "", version: "17.0.21", fixed: LEGACY({ "image.repository": "minio", "console.image.repository": "minio-object-browser" }), fields: [
     { path: "auth.rootUser", zh: "管理员用户名", en: "Admin user", kind: "text", initial: "admin" }, password("auth.rootPassword", ["管理员密码（至少 8 位）", "Admin password (8+ chars)"]), sizeField("persistence.size", "20Gi"),
   ] },
-  { id: "nginx", name: "Nginx", zh: "静态网站与反向代理", en: "Static sites and reverse proxy", repo: BITNAMI("nginx"), chart: "", fields: [
+  { id: "nginx", name: "Nginx", zh: "静态网站与反向代理", en: "Static sites and reverse proxy", repo: BITNAMI("nginx"), chart: "", version: "21.1.23", fixed: LEGACY({ "image.repository": "nginx" }), fields: [
     { path: "replicaCount", zh: "副本数", en: "Replicas", kind: "number", initial: "1" },
     { path: "service.type", zh: "访问方式", en: "Access", kind: "select", initial: "ClusterIP", options: [{ value: "ClusterIP", label: ["仅集群内", "Cluster only"] }, { value: "NodePort", label: ["节点端口", "NodePort"] }] },
   ] },
@@ -66,7 +71,7 @@ function randomPassword() {
 }
 
 /** Writes form values into YAML (nested by dotted path). */
-export function formValuesYAML(fields: FormField[], values: Record<string, string>, mirror: boolean) {
+export function formValuesYAML(fields: FormField[], values: Record<string, string>, mirror: boolean, fixed: Record<string, string> = {}) {
   const tree: Record<string, unknown> = {};
   const set = (path: string, value: unknown) => {
     const parts = path.split(".");
@@ -75,6 +80,9 @@ export function formValuesYAML(fields: FormField[], values: Record<string, strin
     node[parts[parts.length - 1]] = value;
   };
   if (mirror) { set("global.imageRegistry", "docker.m.daocloud.io"); set("global.security.allowInsecureImages", true); }
+  // Bitnami charts refuse images from another repository unless allowed.
+  if (Object.keys(fixed).length) set("global.security.allowInsecureImages", true);
+  for (const [path, value] of Object.entries(fixed)) set(path, value);
   for (const item of fields) {
     const value = values[item.path] ?? item.initial;
     if (value === "") continue;
@@ -156,12 +164,12 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
   const [check, setCheck] = useState<HelmPlan | null>(null);
   const [review, setReview] = useState(false);
   const catalog = picked && typeof picked === "object" ? picked : null;
-  const formYAML = catalog ? formValuesYAML(catalog.fields, form, mirror) : "";
+  const formYAML = catalog ? formValuesYAML(catalog.fields, form, mirror, catalog.fixed) : "";
   const effectiveValues = catalog && !valuesTouched ? formYAML : values;
   const payload = { namespace, release: name, repo: source.upload ? "" : source.repo, chart: source.upload ? "" : source.chart, version: source.version, upload: source.upload || "", values: effectiveValues };
   const choose = (item: CatalogChart) => {
     setPicked(item);
-    setSource({ repo: item.repo, chart: item.chart, version: "" });
+    setSource({ repo: item.repo, chart: item.chart, version: item.version || "" });
     setName((current) => current || item.id);
     const initial: Record<string, string> = {};
     for (const entry of item.fields) initial[entry.path] = entry.kind === "password" ? randomPassword() : entry.initial;

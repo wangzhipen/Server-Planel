@@ -13,3 +13,17 @@ describe("helm catalog forms", () => {
     expect(formValuesYAML(nginx.fields, { replicaCount: "3" }, false)).toBe("replicaCount: 3\nservice:\n  type: \"ClusterIP\"\n");
   });
 });
+
+describe("catalog image sources", () => {
+  it("pins every Bitnami chart and reads its images from bitnamilegacy", () => {
+    for (const item of CATALOG) {
+      expect(item.version).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(Object.values(item.fixed || {}).every((value) => value.startsWith("bitnamilegacy/"))).toBe(true);
+    }
+    const minio = CATALOG.find((item) => item.id === "minio")!;
+    const yaml = formValuesYAML(minio.fields, {}, true, minio.fixed);
+    expect(yaml).toContain("repository: \"bitnamilegacy/minio\"");
+    expect(yaml).toContain("repository: \"bitnamilegacy/minio-object-browser\"");
+    expect(yaml).toContain("allowInsecureImages: true");
+  });
+});

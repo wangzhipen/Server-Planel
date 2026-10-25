@@ -62,6 +62,23 @@ func Diagnose(object map[string]any, pods []map[string]any, events []map[string]
 			diagnoseEvent(str(object, "metadata", "name"), "FailedCreate", str(condition, "message"), add)
 		}
 	}
+	// A wrong clock explains every failed pull of the same pod; the
+	// generic "cannot reach the registry" next to it only misleads.
+	clock := map[string]bool{}
+	for _, d := range out {
+		if d.Code == "CLOCK_SKEW" {
+			clock[d.Subject] = true
+		}
+	}
+	if len(clock) > 0 {
+		kept := out[:0]
+		for _, d := range out {
+			if !(d.Code == "IMAGE_PULL" && clock[d.Subject]) {
+				kept = append(kept, d)
+			}
+		}
+		out = kept
+	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Severity == "error" && out[j].Severity != "error" })
 	return out
 }

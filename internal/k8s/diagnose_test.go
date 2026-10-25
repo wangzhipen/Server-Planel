@@ -48,3 +48,14 @@ func TestDiagnoseClockSkewOnSandbox(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestClockSkewHidesGenericPullFailure(t *testing.T) {
+	events := []map[string]any{
+		{"type": "Warning", "reason": "FailedCreatePodSandBox", "involvedObject": map[string]any{"name": "p"}, "message": "failed to pull image: x509: certificate has expired or is not yet valid: current time 2026-07-16T00:09:23+08:00 is before 2026-08-06T11:45:01Z"},
+		{"type": "Warning", "reason": "FailedCreatePodSandBox", "involvedObject": map[string]any{"name": "p"}, "message": "failed to pull image: dial tcp: i/o timeout"},
+	}
+	got := Diagnose(map[string]any{}, nil, events)
+	if len(got) != 1 || got[0].Code != "CLOCK_SKEW" {
+		t.Fatalf("got %+v", got)
+	}
+}
