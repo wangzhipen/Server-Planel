@@ -110,7 +110,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
 
 interface Channel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
-  url?: string; secret?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
+  url?: string; secret?: string; chatId?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
 }
 
@@ -126,9 +126,9 @@ export function ChannelsSection() {
   const [confirm, confirmDialog] = useConfirm();
   const [channels, setChannels] = useState<Channel[] | null>(null);
   const [busy, setBusy] = useState("");
-  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
+  const typeLabel: Record<string, string> = { dingtalk: tx("钉钉机器人", "DingTalk robot"), wecom: tx("企业微信机器人", "WeCom robot"), feishu: tx("飞书机器人", "Feishu robot"), telegram: "Telegram", bark: "Bark (iOS)", ntfy: "ntfy", email: tx("邮件 (SMTP)", "Email (SMTP)"), webhook: tx("通用 Webhook", "Generic webhook") };
   const eventLabel: Record<string, string> = { "task.failed": tx("任务失败", "Task failed"), "task.success": tx("任务完成", "Task succeeded"), "alert.firing": tx("告警触发", "Alert firing"), "alert.resolved": tx("告警恢复", "Alert resolved"), security: tx("安全事件（账号锁定）", "Security (account lock)"), probe: tx("拨测告警与恢复", "Probe alerts and recoveries"), ai: tx("AI 故障分析与巡检报告", "AI analyses and inspection reports") };
-  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", webhook: "https://example.com/hooks/panel" };
+  const urlHelp: Record<string, string> = { dingtalk: "https://oapi.dingtalk.com/robot/send?access_token=…", wecom: "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…", feishu: "https://open.feishu.cn/open-apis/bot/v2/hook/…", telegram: "https://api.telegram.org", bark: "https://api.day.app/<device key>", ntfy: "https://ntfy.sh/<topic>", webhook: "https://example.com/hooks/panel" };
   const reload = () => channelApi.list().then((r) => setChannels(r.channels || [])).catch((e) => toast(tx("读取失败", "Load failed"), text(e)));
   useEffect(() => { void reload(); }, []);
   if (!channels) return <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin" />;
@@ -172,7 +172,10 @@ export function ChannelsSection() {
           {item.lastStatus === "failed" && item.lastError && <p className="text-xs text-destructive">{item.lastError}</p>}
           {item.type !== "email" ? (
             <div className="grid gap-2 md:grid-cols-2">
-              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
+              <label className="space-y-1 text-sm"><span className="text-muted-foreground">{item.type === "telegram" ? tx("API 地址（可选，默认官方；可填反代）", "API URL (optional; official by default, or a proxy)") : tx("地址", "URL")} {item.hasUrl && <span className="text-xs">（{tx("已保存", "saved")}: {item.urlHint}，{tx("留空保持不变", "leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="url" autoComplete="off" value={item.url || ""} onChange={(e) => update(index, { url: e.target.value })} placeholder={urlHelp[item.type]} /></label>
+              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("Bot Token", "Bot token")} {item.hasSecret && <span className="text-xs">（{tx("已保存，留空保持不变", "saved; leave empty to keep")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="123456:ABC…" /></label>}
+              {item.type === "telegram" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">Chat ID</span><input className={`${field} font-mono`} autoComplete="off" value={item.chatId || ""} onChange={(e) => update(index, { chatId: e.target.value })} placeholder={tx("数字 ID 或 @频道名", "Numeric ID or @channel")} /></label>}
+              {item.type === "ntfy" && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("访问令牌（可选，私有主题）", "Access token (optional, protected topics)")} {item.hasSecret && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="tk_…" /></label>}
               {(item.type === "dingtalk" || item.type === "feishu") && <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("加签密钥（可选）", "Signing secret (optional)")} {item.hasSecret && <span className="text-xs">（{tx("已保存", "saved")}）</span>}</span><input className={`${field} font-mono`} type="password" autoComplete="off" value={item.secret || ""} onChange={(e) => update(index, { secret: e.target.value })} placeholder="SEC…" /></label>}
             </div>
           ) : (

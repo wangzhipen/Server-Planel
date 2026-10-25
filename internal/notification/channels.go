@@ -27,8 +27,10 @@ import (
 )
 
 // External notification channels: DingTalk / WeCom / Feishu group robots,
-// e-mail over SMTP, and a generic HTTP(S) webhook. Configured by admins;
-// secrets (robot URLs carry their token) are sealed at rest.
+// Telegram bots, Bark (iOS push), ntfy topics, e-mail over SMTP, and a
+// generic HTTP(S) webhook. Configured by admins; secrets (robot URLs carry
+// their token, the Telegram bot token, the ntfy access token) are sealed at
+// rest.
 
 const channelsKey = "notify.channels"
 
@@ -63,9 +65,11 @@ type Channel struct {
 	SMTPSecurity string   `json:"smtpSecurity,omitempty"`
 	From         string   `json:"from,omitempty"`
 	To           []string `json:"to,omitempty"`
-	LastStatus   string   `json:"lastStatus,omitempty"`
-	LastError    string   `json:"lastError,omitempty"`
-	LastAt       string   `json:"lastAt,omitempty"`
+	// ChatID is the Telegram chat (user, group or @channel) to post to.
+	ChatID     string `json:"chatId,omitempty"`
+	LastStatus string `json:"lastStatus,omitempty"`
+	LastError  string `json:"lastError,omitempty"`
+	LastAt     string `json:"lastAt,omitempty"`
 }
 
 // PublicChannel is the browser view: secrets replaced by presence flags.
@@ -255,6 +259,28 @@ func (c *Channels) validate(item Channel) error {
 			return fmt.Errorf("%w: %s needs a URL", ErrInvalid, item.Name)
 		}
 		return validateChannelURL(item.Type, plain)
+	case "telegram":
+		if c.open(item.Secret) == "" || strings.TrimSpace(item.ChatID) == "" || len(item.ChatID) > 128 {
+			return fmt.Errorf("%w: %s needs a bot token and a chat ID", ErrInvalid, item.Name)
+		}
+		if plain := c.open(item.URL); plain != "" {
+			return validateChannelURL("webhook", plain)
+		}
+		return nil
+	case "bark", "ntfy":
+		plain := c.open(item.URL)
+		if plain == "" {
+			return fmt.Errorf("%w: %s needs a URL", ErrInvalid, item.Name)
+		}
+		if err := validateChannelURL("webhook", plain); err != nil {
+			return err
+		}
+		if item.Type == "ntfy" {
+			if _, _, err := ntfyTopic(plain); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "email":
 		if strings.TrimSpace(item.SMTPHost) == "" || item.SMTPPort <= 0 || item.SMTPPort > 65535 {
 			return fmt.Errorf("%w: %s needs an SMTP host and port", ErrInvalid, item.Name)
@@ -449,10 +475,113 @@ func (c *Channels) send(ctx context.Context, item Channel, message Message) erro
 		return c.postJSON(ctx, c.open(item.URL), body, "code")
 	case "webhook":
 		return c.postJSON(ctx, c.open(item.URL), map[string]any{"kind": message.Kind, "title": message.Title, "text": message.Text, "level": message.Level, "sentAt": time.Now().UTC().Format(time.RFC3339)}, "")
+	case "telegram":
+		base := strings.TrimRight(c.open(item.URL), "/")
+		if base == "" {
+			base = "https://api.telegram.org"
+		}
+		return c.post(ctx, base+"/bot"+c.open(item.Secret)+"/sendMessage", map[string]any{"chat_id": strings.TrimSpace(item.ChatID), "text": truncate(title+"\n"+message.Text, 4000), "disable_web_page_preview": true}, nil, func(reply map[string]any) error {
+			if ok, _ := reply["ok"].(bool); !ok {
+				detail, _ := reply["description"].(string)
+				return fmt.Errorf("receiver rejected the message: %s", truncate(detail, 120))
+			}
+			return nil
+		})
+	case "bark":
+		body := map[string]any{"title": title, "body": truncate(message.Text, 3000), "group": "Server Panel"}
+		if message.Level == "critical" || message.Level == "error" || message.Level == "failed" {
+			body["level"] = "timeSensitive"
+		}
+		return c.post(ctx, c.open(item.URL), body, nil, func(reply map[string]any) error {
+			if code, ok := reply["code"].(float64); ok && code != 200 {
+				detail, _ := reply["message"].(string)
+				return fmt.Errorf("receiver rejected the message (%v): %s", code, truncate(detail, 120))
+			}
+			return nil
+		})
+	case "ntfy":
+		base, topic, err := ntfyTopic(c.open(item.URL))
+		if err != nil {
+			return err
+		}
+		priority := 3
+		switch message.Level {
+		case "critical", "error", "failed":
+			priority = 5
+		case "warning":
+			priority = 4
+		}
+		headers := map[string]string{}
+		if token := c.open(item.Secret); token != "" {
+			headers["Authorization"] = "Bearer " + token
+		}
+		return c.post(ctx, base, map[string]any{"topic": topic, "title": title, "message": truncate(message.Text, 4000), "priority": priority, "tags": []string{"server-panel"}}, headers, nil)
 	case "email":
 		return c.sendMail(ctx, item, title, message.Text)
 	}
 	return fmt.Errorf("unknown channel type %q", item.Type)
+}
+
+// ntfyTopic splits a topic URL (https://ntfy.sh/my-topic) into the server
+// to publish JSON to and the topic.
+func ntfyTopic(raw string) (string, string, error) {
+	parsed, err := url.Parse(strings.TrimRight(raw, "/"))
+	if err != nil || parsed.Host == "" {
+		return "", "", fmt.Errorf("%w: invalid ntfy URL", ErrInvalid)
+	}
+	index := strings.LastIndex(parsed.Path, "/")
+	topic := parsed.Path[index+1:]
+	if index < 0 || topic == "" {
+		return "", "", fmt.Errorf("%w: the ntfy URL must end with the topic, e.g. https://ntfy.sh/my-topic", ErrInvalid)
+	}
+	parsed.Path, parsed.RawQuery = parsed.Path[:index], ""
+	return parsed.String(), topic, nil
+}
+
+// post sends body as JSON with extra headers; check, when set, inspects the
+// JSON reply.
+func (c *Channels) post(ctx context.Context, target string, body any, headers map[string]string, check func(map[string]any) error) error {
+	if target == "" {
+		return errors.New("channel URL is not configured")
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(raw))
+	if err != nil {
+		return errors.New("invalid channel URL")
+	}
+	request.Header.Set("Content-Type", "application/json; charset=utf-8")
+	request.Header.Set("User-Agent", "ServerPanel-Notify")
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	response, err := c.httpClient().Do(request)
+	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			// The URL may carry a token (Telegram): report only the cause.
+			return fmt.Errorf("could not reach the receiver: %v", urlErr.Err)
+		}
+		return errors.New("could not reach the receiver")
+	}
+	defer response.Body.Close()
+	reply, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+	var decoded map[string]any
+	_ = json.Unmarshal(reply, &decoded)
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if check != nil && decoded != nil {
+			if err := check(decoded); err != nil {
+				return err
+			}
+		}
+		return fmt.Errorf("receiver returned HTTP %d", response.StatusCode)
+	}
+	if check != nil && decoded != nil {
+		return check(decoded)
+	}
+	return nil
 }
 
 // postJSON posts body and, when codeField is set, also requires the robot's

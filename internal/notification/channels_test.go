@@ -98,3 +98,61 @@ func TestRobotErrorCodeIsReported(t *testing.T) {
 		t.Fatalf("payload not delivered: %v", body)
 	}
 }
+
+func TestTelegramBarkAndNtfyDelivery(t *testing.T) {
+	type hit struct {
+		path, auth string
+		body       map[string]any
+	}
+	hits := []hit{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		item := hit{path: r.URL.Path, auth: r.Header.Get("Authorization")}
+		_ = json.Unmarshal(raw, &item.body)
+		hits = append(hits, item)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/botbad"):
+			_, _ = w.Write([]byte(`{"ok":false,"description":"chat not found"}`))
+		case strings.HasPrefix(r.URL.Path, "/bot"):
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		case strings.HasPrefix(r.URL.Path, "/bark"):
+			_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+		default:
+			_, _ = w.Write([]byte(`{"id":"x"}`))
+		}
+	}))
+	defer server.Close()
+	channels := NewChannels(&channelSettings{values: map[string]string{}}, reversibleSealer())
+	seal := func(value string) string { sealed, _ := channels.seal(value); return sealed }
+	// A bare transport: no proxy from the environment.
+	channels.Client = &http.Client{Transport: &http.Transport{}}
+	ctx := context.Background()
+	message := Message{Title: "磁盘告警", Text: "web01 95%", Level: "critical"}
+	if err := channels.send(ctx, Channel{Type: "telegram", URL: seal(server.URL), Secret: seal("123:abc"), ChatID: "42"}, message); err != nil {
+		t.Fatal(err)
+	}
+	if err := channels.send(ctx, Channel{Type: "telegram", URL: seal(server.URL), Secret: seal("bad"), ChatID: "42"}, message); err == nil || !strings.Contains(err.Error(), "chat not found") {
+		t.Fatalf("telegram rejection: %v", err)
+	}
+	if err := channels.send(ctx, Channel{Type: "bark", URL: seal(server.URL + "/bark/KEY")}, message); err != nil {
+		t.Fatal(err)
+	}
+	if err := channels.send(ctx, Channel{Type: "ntfy", URL: seal(server.URL + "/alerts"), Secret: seal("tk_1")}, message); err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 4 || hits[0].path != "/bot123:abc/sendMessage" || hits[0].body["chat_id"] != "42" {
+		t.Fatalf("telegram hit %+v", hits)
+	}
+	if hits[2].body["level"] != "timeSensitive" || hits[2].body["title"] == "" {
+		t.Fatalf("bark hit %+v", hits[2])
+	}
+	if hits[3].path != "" && hits[3].path != "/" || hits[3].body["topic"] != "alerts" || hits[3].body["priority"] != float64(5) || hits[3].auth != "Bearer tk_1" {
+		t.Fatalf("ntfy hit %+v", hits[3])
+	}
+	if err := channels.validate(Channel{Name: "n", Type: "ntfy", URL: seal("https://ntfy.sh/")}); err == nil {
+		t.Fatal("ntfy URL without a topic accepted")
+	}
+	if err := channels.validate(Channel{Name: "t", Type: "telegram", Secret: seal("123:abc")}); err == nil {
+		t.Fatal("telegram without a chat accepted")
+	}
+}
