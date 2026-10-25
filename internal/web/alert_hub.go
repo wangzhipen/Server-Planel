@@ -9,6 +9,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -150,4 +152,18 @@ func (s *Server) hostExec() func(ctx context.Context, user hosts.User, hostID, c
 		return nil
 	}
 	return s.services.HostExec.Run
+}
+
+// termRecSettingKey turns terminal recording off ("off"); it is on otherwise.
+const termRecSettingKey = "terminal.recording"
+
+// batchExec runs one command on several hosts; each host's run is audited.
+func (s *Server) batchExec() *batchexec.Service {
+	return &batchexec.Service{Exec: s.services.HostExec.Run, Hosts: s.services.Hosts, Record: func(user hosts.User, hostID, command string, result hostexec.Result, err error) {
+		outcome := "success"
+		if err != nil || result.ExitCode != 0 {
+			outcome = "failed"
+		}
+		audit.RecordBestEffort(context.Background(), s.services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: "terminal.batch_exec", HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
+	}}
 }

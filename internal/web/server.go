@@ -65,6 +65,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
@@ -169,6 +170,8 @@ type Services struct {
 	AlertHub *alerthub.Hub
 	// APITokens are personal bearer tokens for scripts and tools.
 	APITokens *apitoken.Service
+	// TermRec records web terminal sessions (output only).
+	TermRec *termrec.Store
 	// PanelLog holds the panel's recent log lines for the settings page.
 	PanelLog *panellog.Ring
 	// HostExec runs one command on a host (shared with the AI tools).
@@ -529,6 +532,15 @@ func NewServer(services Services) *Server {
 		cancel()
 	}
 	startCronWatcher(services, hub)
+	if services.TermRec != nil && services.TermRec.Enabled == nil && services.Settings != nil && services.Settings.Store != nil {
+		store := services.Settings.Store
+		services.TermRec.Enabled = func() bool {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			value, _, err := store.Get(ctx, termRecSettingKey)
+			return err == nil && value != "off"
+		}
+	}
 	if services.APITokens == nil && services.Settings != nil && services.Settings.Store != nil {
 		services.APITokens = &apitoken.Service{Store: services.Settings.Store}
 	}
@@ -1317,8 +1329,15 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	if s.services.HostExec != nil {
+		v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.batchExec()})
 		v8api.RegisterRedisRoutes(gateway.API(), &v8api.RedisHandler{Redis: &redisadmin.Service{Run: s.services.HostExec.Run}, Credentials: s.services.Credentials, Audit: s.services.Audit})
 	}
+	v8api.RegisterTermRecRoutes(gateway.API(), &v8api.TermRecHandler{Store: s.services.TermRec, Audit: s.services.Audit, SetEnabled: func(c *gin.Context, enabled bool) error {
+		if s.services.Settings == nil || s.services.Settings.Store == nil {
+			return errors.New("settings are unavailable")
+		}
+		return s.services.Settings.Store.SetMany(c.Request.Context(), map[string]string{termRecSettingKey: map[bool]string{true: "on", false: "off"}[enabled]})
+	}})
 	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
 	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec()})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
@@ -1627,6 +1646,18 @@ func v8RoutePermission(path, method string) (string, bool) {
 	}
 	if (path == "/api/v8/alert-center/insights" || path == "/api/v8/alert-center/log-clusters") && method == http.MethodGet {
 		return "authenticated", true
+	}
+	if path == "/api/v8/batch-exec" && method == http.MethodPost || strings.HasPrefix(path, "/api/v8/batch-exec/") && strings.Count(path, "/") == 4 && method == http.MethodGet {
+		return "admin", true
+	}
+	if path == "/api/v8/terminal/recordings" && method == http.MethodGet || path == "/api/v8/terminal/recording-settings" && method == http.MethodPut {
+		return "admin", true
+	}
+	if rest, ok := strings.CutPrefix(path, "/api/v8/terminal/recordings/"); ok && rest != "" {
+		id, tail, _ := strings.Cut(rest, "/")
+		if id != "" && (tail == "" && method == http.MethodDelete || tail == "cast" && method == http.MethodGet) {
+			return "admin", true
+		}
 	}
 	if path == "/api/v8/account/api-tokens" && (method == http.MethodGet || method == http.MethodPost) || strings.HasPrefix(path, "/api/v8/account/api-tokens/") && strings.Count(path, "/") == 5 && method == http.MethodDelete {
 		return "authenticated", true
@@ -2454,8 +2485,9 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
 			return
 		}
+		var authorizedHost hosts.Host
 		if !vmConsolePath && !k8sPath {
-			if _, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+			if authorizedHost, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
 				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
 				writeAPIError(writer, http.StatusForbidden, "host access denied")
 				return
@@ -2481,6 +2513,15 @@ func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
 					_ = guard.connection.Close()
 				}
 			}()
+			// Terminal sessions are recorded (output only) when enabled.
+			if request.URL.Path == "/ws/v8/terminal" && s.services.TermRec != nil {
+				name := authorizedHost.Name
+				if name == "" {
+					name = authorizedHost.Address
+				}
+				guard.recorder = s.services.TermRec.Start(termrec.Meta{UserID: user.ID, Username: user.Username, HostID: hostID, HostName: name})
+				defer guard.recorder.Close()
+			}
 			next.ServeHTTP(guard, request)
 			return
 		}

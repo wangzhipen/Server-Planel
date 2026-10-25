@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 )
 
 // Recheck live authorization before forwarding browser input and terminate
@@ -16,6 +18,22 @@ type hostAccessWriter struct {
 	http.ResponseWriter
 	allowed    func() bool
 	connection *hostAccessConnection
+	// recorder, when set, sees everything sent to the browser.
+	recorder *termrec.Recorder
+}
+
+// recordingConn hands what the server writes to a terminal recorder.
+type recordingConn struct {
+	net.Conn
+	recorder *termrec.Recorder
+}
+
+func (c recordingConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	if n > 0 {
+		c.recorder.ServerBytes(p[:n])
+	}
+	return n, err
 }
 
 func (w *hostAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
@@ -33,6 +51,10 @@ func (w *hostAccessWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	}
 	guarded := newHostAccessConnection(conn, w.allowed, 5*time.Second)
 	w.connection = guarded
+	if w.recorder != nil {
+		recorded := recordingConn{Conn: guarded, recorder: w.recorder}
+		return recorded, bufio.NewReadWriter(bufio.NewReader(recorded), bufio.NewWriter(recorded)), nil
+	}
 	return guarded, bufio.NewReadWriter(bufio.NewReader(guarded), bufio.NewWriter(guarded)), nil
 }
 

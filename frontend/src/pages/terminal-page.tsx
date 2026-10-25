@@ -21,7 +21,10 @@ import {
   XCircle,
   Zap,
   Sparkles,
+  Film,
+  Layers,
 } from "lucide-react";
+import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 
 import { v8Api, v8TerminalURL } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
@@ -545,6 +548,10 @@ export function TerminalPage({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [snippetsOpen, setSnippetsOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [recordingsOpen, setRecordingsOpen] = useState(false);
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
+  const isAdmin = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "admin";
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState("");
@@ -676,6 +683,8 @@ export function TerminalPage({
 
   return (
     <div className={compact ? "flex h-full min-h-[420px] flex-col gap-2" : "space-y-4"}>
+      {batchOpen && <BatchExecDialog open={batchOpen} onOpenChange={setBatchOpen} hosts={(hosts.data?.hosts || []) as Array<{ id: string; name?: string; address?: string; enabled?: boolean; os?: string }>} initialHostId={hostId || undefined} />}
+      {recordingsOpen && <RecordingsDialog open={recordingsOpen} onOpenChange={setRecordingsOpen} hostId={hostId || undefined} />}
       {!compact && (
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
@@ -726,6 +735,8 @@ export function TerminalPage({
             <Button size="sm" variant="ghost" className="h-8 px-2 text-xs font-mono" onClick={() => current?.interrupt()} disabled={!connected} title={tx("发送中断信号", "Send interrupt")}>^C</Button>
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => { const text = current?.snapshot() || ""; if (text.trim()) askAI({ prompt: askPrompts.terminal(text), hostId: hostId || undefined }); else toast(tx("终端里还没有输出", "No terminal output yet")); }} title={tx("问 AI：解释选中内容或最近的输出", "Ask AI about the selection or recent output")} aria-label={tx("问 AI", "Ask AI")}><Sparkles className="h-4 w-4" /></Button>
             <Button size="icon" variant="ghost" className={iconButton} onClick={() => current?.download()} title={tx("导出会话日志", "Export session log")} aria-label={tx("导出日志", "Export log")}><Download className="h-4 w-4" /></Button>
+            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setBatchOpen(true)} title={tx("在多台主机上执行", "Run on several hosts")} aria-label={tx("在多台主机上执行", "Run on several hosts")}><Layers className="h-4 w-4" /></Button>}
+            {isAdmin && <Button size="icon" variant="ghost" className={iconButton} onClick={() => setRecordingsOpen(true)} title={tx("终端录像", "Terminal recordings")} aria-label={tx("终端录像", "Terminal recordings")}><Film className="h-4 w-4" /></Button>}
             <Button size="icon" variant="ghost" className={iconButton} onClick={toggleFullscreen} title={t("core.fullscreen")} aria-label={t("core.fullscreen")}><Maximize2 className="h-4 w-4" /></Button>
             <Button size="icon" variant={settingsOpen ? "secondary" : "ghost"} className={iconButton} onClick={() => setSettingsOpen((value) => !value)} title={tx("终端设置", "Terminal settings")} aria-label={tx("终端设置", "Terminal settings")}><Settings2 className="h-4 w-4" /></Button>
           </div>
