@@ -16,7 +16,7 @@ import { useSession } from "./k8s-data";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
-type Row = { key: string; value: string; original: string; known: boolean; changed: boolean; removed: boolean; isNew: boolean; multiline: boolean };
+type Row = { key: string; value: string; original: string; known: boolean; changed: boolean; removed: boolean; isNew: boolean; multiline: boolean; shown?: boolean };
 
 /**
  * Key-value editor for a ConfigMap or Secret (new or existing). Secret
@@ -48,7 +48,7 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
     try {
       const response = await v8Api.revealK8sSecret(cluster.id, { namespace, name, key: rows[index].key });
       if (!response.success) throw new Error(response.message || "failed");
-      update(index, { value: response.value || "", original: response.value || "", known: true, multiline: (response.value || "").includes("\n") });
+      update(index, { value: response.value || "", original: response.value || "", known: true, shown: true, multiline: (response.value || "").includes("\n") });
     } catch (reason) {
       toast(localize("无法显示", "Cannot reveal"), errorMessage(reason, t));
     }
@@ -106,7 +106,8 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
                 {!row.removed && (row.multiline
                   ? <Textarea rows={5} className="font-mono text-xs" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: event.target.value !== row.original || row.isNew })} />
                   : <div className="flex gap-2">
-                      <input className={cn(field, "font-mono")} type={secret && !row.known ? "password" : "text"} value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
+                      <input className={cn(field, "font-mono")} type={secret && !row.shown ? "password" : "text"} autoComplete="off" value={row.value} placeholder={secret && !row.known && !row.isNew ? localize("不改动则保持原值", "leave empty to keep the stored value") : ""} onChange={(event) => update(index, { value: event.target.value, changed: secret && !row.known ? event.target.value !== "" : event.target.value !== row.original })} />
+                      {secret && row.known && <button type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { shown: !row.shown })}>{row.shown ? localize("隐藏", "Hide") : localize("显示", "Show")}</button>}
                       <button type="button" className="shrink-0 text-xs text-primary" onClick={() => update(index, { multiline: true })}>{localize("多行", "Multiline")}</button>
                     </div>)}
               </div>

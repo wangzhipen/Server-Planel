@@ -1,6 +1,9 @@
 package k8s
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestDiagnose(t *testing.T) {
 	pod := decode(t, `{"kind":"Pod","metadata":{"name":"web-1"},"status":{"phase":"Running","containerStatuses":[
@@ -26,5 +29,22 @@ func TestDiagnose(t *testing.T) {
 	}
 	if got["QUOTA"].Zh != "项目配额 dev 不够：本次需要 memory=1Gi，已用 memory=3Gi，上限 memory=4Gi" {
 		t.Errorf("quota: %s", got["QUOTA"].Zh)
+	}
+}
+
+func TestDiagnoseClockSkewOnSandbox(t *testing.T) {
+	message := `Failed to create pod sandbox: failed to get sandbox image "registry.cn-hangzhou.aliyuncs.com/rancher/mirrored-pause:3.10.2": failed to pull image: tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-07-16T00:09:23+08:00 is before 2026-08-06T11:45:01Z`
+	var got []Diagnosis
+	diagnoseEvent("coredns-1", "FailedCreatePodSandBox", message, func(d Diagnosis) { got = append(got, d) })
+	if len(got) != 1 || got[0].Code != "CLOCK_SKEW" {
+		t.Fatalf("got %+v", got)
+	}
+	if d, ok := clockDiagnosis("x", "current time 2026-10-25T08:00:00Z is before 2026-10-25T08:05:00Z", time.Date(2026, 10, 25, 8, 1, 0, 0, time.UTC)); ok {
+		t.Fatalf("a small skew is not a clock problem: %+v", d)
+	}
+	got = nil
+	diagnoseEvent("p", "FailedCreatePodSandBox", "failed to setup network for sandbox: plugin type=flannel failed", func(d Diagnosis) { got = append(got, d) })
+	if len(got) != 1 || got[0].Code != "SANDBOX_FAILED" {
+		t.Fatalf("got %+v", got)
 	}
 }

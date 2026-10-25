@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -216,6 +217,9 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			`if systemctl is-active -q k3s 2>/dev/null && [ "`+replace+`" != 1 ]; then echo "@@ERROR server"; exit 3; fi`,
 			`if systemctl is-active -q k3s-agent 2>/dev/null; then echo "@@ERROR agent"; exit 3; fi`,
 			`command -v curl >/dev/null 2>&1 || { echo "@@ERROR curl"; exit 3; }`,
+			// The panel's own time: a node whose clock is far off cannot pull
+			// images (every certificate looks invalid) and is refused.
+			`S=$(( $(date -u +%s) - `+strconv.FormatInt(time.Now().Unix(), 10)+` )); [ "$S" -lt 0 ] && S=$((-S)); [ "$S" -gt 600 ] && { echo "@@CLOCK $S $(date)"; echo "@@ERROR clock"; exit 3; }`,
 			`echo "@@PING $(curl -sk -m 10 https://`+p.Address+`:6443/ping 2>&1 | head -c 200)"`,
 			`echo "@@NAME $(hostname | tr 'A-Z' 'a-z')"`,
 		), 2*time.Minute)
@@ -231,6 +235,9 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			return fmt.Errorf("新主机已经是某个 K3s 集群的节点；先把它从原集群移出")
 		case "curl":
 			return fmt.Errorf("新主机缺少 curl，请先安装")
+		case "clock":
+			seconds, hostTime, _ := strings.Cut(outputValue(result.Output, "@@CLOCK"), " ")
+			return fmt.Errorf("新主机的系统时间与面板相差 %s 秒（主机时间：%s），镜像会因证书校验失败拉不下来。请先在新主机上开启时间同步：timedatectl set-ntp true && systemctl enable --now chronyd && chronyc makestep", seconds, hostTime)
 		}
 		if ping := outputValue(result.Output, "@@PING"); ping != "pong" {
 			return fmt.Errorf("新主机连不上 https://%s:6443（结果：%q）。请在服务器的防火墙/云安全组放行 6443/tcp（以及节点间的 8472/udp、10250/tcp），或换一个新主机能访问到的地址", p.Address, ping)

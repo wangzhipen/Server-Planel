@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Diagnosis explains why something is not working and what to do. Action
@@ -25,6 +26,8 @@ type Diagnosis struct {
 var (
 	reInsufficient = regexp.MustCompile(`Insufficient (cpu|memory|nvidia\.com/gpu|ephemeral-storage)`)
 	reQuota        = regexp.MustCompile(`exceeded quota: ([^,]+), requested: ([^,]+), used: ([^,]+), limited: ([^,\n]+)`)
+	// Go's x509 error names the machine's clock: a wrong clock breaks every TLS pull.
+	reClock = regexp.MustCompile(`current time (\S+) is (before|after) (\S+)`)
 )
 
 // Diagnose reads a Pod (or a workload with its pods) and the related events.
@@ -120,7 +123,41 @@ func oomDiagnosis(subject string) Diagnosis {
 		FixZh: "提高内存上限，或排查程序的内存占用", FixEn: "raise the memory limit or reduce the program's memory use", Action: "resources"}
 }
 
+// clockDiagnosis recognises a certificate rejected because the node's clock
+// is wrong (not yet valid, or expired only by the node's reckoning), which no
+// registry mirror or credential can fix.
+func clockDiagnosis(subject, message string, now time.Time) (Diagnosis, bool) {
+	match := reClock.FindStringSubmatch(message)
+	if match == nil {
+		return Diagnosis{}, false
+	}
+	host, err := time.Parse(time.RFC3339, match[1])
+	if err != nil {
+		return Diagnosis{}, false
+	}
+	skew := now.Sub(host)
+	direction, en := "慢", "behind"
+	if skew < 0 {
+		skew, direction, en = -skew, "快", "ahead"
+	}
+	if skew < 10*time.Minute {
+		return Diagnosis{}, false
+	}
+	amount := fmt.Sprintf("%d 天", int(skew.Hours()/24))
+	if skew < 48*time.Hour {
+		amount = fmt.Sprintf("%d 小时", int(skew.Hours()))
+	}
+	return Diagnosis{Code: "CLOCK_SKEW", Severity: "error", Subject: subject, Detail: message,
+		Zh:    fmt.Sprintf("节点系统时间不对（%s，比实际%s %s），HTTPS 证书校验失败，镜像都拉不下来", match[1], direction, amount),
+		En:    fmt.Sprintf("the node's clock is wrong (%s, %s by %s), so TLS certificates fail and no image can be pulled", match[1], en, skew.Round(time.Hour)),
+		FixZh: "在该节点上开启时间同步：timedatectl set-ntp true && systemctl enable --now chronyd && chronyc makestep；时间对了之后 K3s 会自动重试",
+		FixEn: "turn on time sync on the node: timedatectl set-ntp true && systemctl enable --now chronyd && chronyc makestep; K3s retries by itself"}, true
+}
+
 func imageDiagnosis(subject, message string) Diagnosis {
+	if d, ok := clockDiagnosis(subject, message, time.Now()); ok {
+		return d
+	}
 	lower := strings.ToLower(message)
 	d := Diagnosis{Code: "IMAGE_PULL", Severity: "error", Subject: subject, Action: "image", Detail: message}
 	switch {
@@ -204,6 +241,20 @@ func diagnoseEvent(subject, reason, message string, add func(Diagnosis)) {
 			FixZh: "确认检查的路径和端口正确、程序启动时间是否超过初始等待时间", FixEn: "check the probe path/port and the initial delay"})
 	case reason == "BackOff" && strings.Contains(lower, "pulling image"):
 		add(imageDiagnosis(subject, message))
+	case reason == "FailedCreatePodSandBox":
+		// Every pod starts from the "pause" image: when it cannot be pulled no
+		// pod on the node starts at all.
+		if strings.Contains(lower, "pull") || strings.Contains(lower, "sandbox image") {
+			d := imageDiagnosis(subject, message)
+			if d.Code == "IMAGE_PULL" {
+				d.Zh, d.En = "节点拉不到 Pod 基础镜像（pause）："+d.Zh, "the node cannot pull the pod sandbox (pause) image: "+d.En
+			}
+			add(d)
+			return
+		}
+		add(Diagnosis{Code: "SANDBOX_FAILED", Severity: "error", Subject: subject, Detail: message,
+			Zh: "节点无法为 Pod 创建运行环境（网络插件或容器运行时异常）", En: "the node cannot create the pod sandbox (network plugin or container runtime)",
+			FixZh: "查看节点上 K3s 的日志（journalctl -u k3s），检查网络插件和磁盘空间", FixEn: "check the K3s log on the node (journalctl -u k3s), the network plugin and disk space"})
 	case reason == "Evicted":
 		add(Diagnosis{Code: "EVICTED", Severity: "warning", Subject: subject, Action: "resources", Detail: message,
 			Zh: "Pod 因节点资源不足被驱逐", En: "the pod was evicted", FixZh: "检查节点的内存和磁盘", FixEn: "check node memory and disk"})

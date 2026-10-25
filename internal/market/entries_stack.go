@@ -284,6 +284,21 @@ var cloudEntries = []Entry{
 		recipe: recipe{
 			Install: `stage downloading
 need_tool curl curl
+# A wrong clock makes every registry certificate "not yet valid" or
+# "expired" and no pod can start: compare with a web server's Date header
+# (read without verifying, since that is what is in doubt) and turn on
+# time sync when it is off by more than ten minutes.
+WEB=$(curl -ksI -m 10 https://rancher-mirror.rancher.cn/ 2>/dev/null | tr -d '\r' | awk -F': ' 'tolower($1)=="date"{print $2; exit}')
+REAL=$(date -u -d "$WEB" +%s 2>/dev/null || echo 0)
+skew() { S=$((REAL - $(date -u +%s))); [ "$S" -lt 0 ] && S=$((-S)); echo "$S"; }
+if [ "$REAL" -gt 0 ] && [ "$(skew)" -gt 600 ]; then
+  info "the system clock is off by $(skew)s ($(date)); turning on time sync"
+  timedatectl set-ntp true >/dev/null 2>&1
+  systemctl enable --now chronyd >/dev/null 2>&1 || systemctl enable --now systemd-timesyncd >/dev/null 2>&1
+  for _ in 1 2 3 4 5 6; do chronyc makestep >/dev/null 2>&1; sleep 5; REAL=$((REAL + 5)); [ "$(skew)" -le 600 ] && break; done
+  [ "$(skew)" -gt 600 ] && fail "系统时间与实际相差 $(skew) 秒，镜像仓库的 HTTPS 证书会校验失败；请先校准时间（timedatectl set-ntp true） / the clock is off by $(skew)s; fix it first"
+  info "the system clock is now $(date)"
+fi
 [ -x /usr/local/bin/k3s ] && info "K3s is already installed: $(/usr/local/bin/k3s --version | head -n1); it will be upgraded or reconfigured"
 port_used 6443 && [ ! -x /usr/local/bin/k3s ] && fail "6443 端口已被占用（可能已有其他 Kubernetes） / port 6443 is in use"
 fetch "$PREFIX/k3s-install.sh" https://rancher-mirror.rancher.cn/k3s/k3s-install.sh https://get.k3s.io || fail "无法下载 K3s 安装脚本 / cannot download the K3s installer"
