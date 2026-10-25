@@ -29,6 +29,8 @@ export function taskTitle(name: string) {
   return text;
 }
 
+export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s"];
+
 export function taskSourceLabel(source: string) {
   const labels: Record<string, [string, string]> = {
     software: ["软件", "Software"],
@@ -41,6 +43,7 @@ export function taskSourceLabel(source: string) {
     batch: ["批量操作", "Batch"],
     database: ["数据库", "Databases"],
     vmlab: ["虚拟机", "VM lab"],
+    k8s: ["K8s 集群", "K8s clusters"],
   };
   const label = labels[String(source || "").toLowerCase()];
   return label ? localize(label[0], label[1]) : source;

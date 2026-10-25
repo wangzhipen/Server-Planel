@@ -60,6 +60,9 @@ type Service struct {
 	// Alerts, when set, receives the rule alerts instead of Notify (the
 	// panel's alert hub).
 	Alerts AlertSink
+	// OnTask is told of every saved task state (the panel task center mirrors
+	// it). It must not block.
+	OnTask func(Task)
 	// RequestCert, RemoveCert and CertStates reach the website module's
 	// certificates for sites published through the panel's Nginx.
 	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error

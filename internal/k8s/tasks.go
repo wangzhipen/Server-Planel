@@ -37,13 +37,30 @@ type Task struct {
 	Locks  []string `json:"locks,omitempty"`
 	Freeze bool     `json:"freeze,omitempty"`
 	// StartAt: the task waits until then (objects are not frozen yet).
-	StartAt   time.Time `json:"startAt,omitempty"`
+	StartAt time.Time `json:"startAt,omitempty"`
+	// Mirror is the panel task center entry of the current run: the task ID
+	// at first, a new entry after each resume.
+	Mirror    string    `json:"mirror,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func init() {
 	schema = append(schema, `CREATE TABLE IF NOT EXISTS k8s_tasks (id TEXT PRIMARY KEY, cluster_id TEXT NOT NULL, state TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL)`)
+}
+
+// MirrorID is the task center entry the task's current run is shown as.
+func (t Task) MirrorID() string {
+	if t.Mirror != "" {
+		return t.Mirror
+	}
+	return t.ID
+}
+
+func (s *Service) taskSaved(task Task) {
+	if s.OnTask != nil {
+		s.OnTask(task)
+	}
 }
 
 func (s Store) saveTask(ctx context.Context, task Task) error {
@@ -126,7 +143,9 @@ func (t *taskContext) save() {
 	if _, cancelled := cancelRequests.Load(t.task.ID); cancelled {
 		t.task.Cancel = true
 	}
-	_ = t.service.Store.saveTask(context.Background(), *t.task)
+	if t.service.Store.saveTask(context.Background(), *t.task) == nil {
+		t.service.taskSaved(*t.task)
+	}
 }
 
 func (t *taskContext) cancelled() bool {
@@ -172,6 +191,7 @@ func (s *Service) startTask(ctx context.Context, user hosts.User, cluster Cluste
 	if err := s.Store.saveTask(ctx, task); err != nil {
 		return Task{}, err
 	}
+	s.taskSaved(task)
 	s.audit(ctx, user, "k8s.task."+kind, cluster, "success", title)
 	go s.runTask(task)
 	return task, nil
@@ -333,12 +353,32 @@ func (s *Service) Tasks(ctx context.Context, user hosts.User, clusterID string) 
 // TaskAction cancels a running task (rolled back while still safe) or
 // resumes a failed one.
 func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id, action string) (Task, error) {
-	if user.Role == RoleReadOnly {
-		return Task{}, ErrDenied
-	}
 	task, err := s.Store.task(ctx, id)
 	if err != nil || task.ClusterID != clusterID {
 		return Task{}, ErrNotFound
+	}
+	return s.taskAction(ctx, user, task, action, "")
+}
+
+// MirroredTask reads a task for the panel task center, which has already
+// checked that the caller owns the entry (or is an administrator).
+func (s *Service) MirroredTask(ctx context.Context, id string) (Task, error) {
+	return s.Store.task(ctx, id)
+}
+
+// MirroredAction cancels or resumes a task from the panel task center; a
+// resumed run is shown as the entry mirror.
+func (s *Service) MirroredAction(ctx context.Context, user hosts.User, id, action, mirror string) (Task, error) {
+	task, err := s.Store.task(ctx, id)
+	if err != nil {
+		return Task{}, ErrNotFound
+	}
+	return s.taskAction(ctx, user, task, action, mirror)
+}
+
+func (s *Service) taskAction(ctx context.Context, user hosts.User, task Task, action, mirror string) (Task, error) {
+	if user.Role == RoleReadOnly {
+		return Task{}, ErrDenied
 	}
 	if user.Role != RoleAdmin && task.UserID != user.ID {
 		return Task{}, ErrDenied
@@ -370,6 +410,12 @@ func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id
 			task.UserID = user.ID
 		}
 		task.Role = user.Role
+		// The earlier run's task center entry stays failed; this run is a
+		// new one.
+		if mirror == "" {
+			mirror = uuid.NewString()
+		}
+		task.Mirror = mirror
 		defer func() { go s.runTask(task) }()
 	default:
 		return task, ErrInvalid
@@ -378,6 +424,7 @@ func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id
 	if err := s.Store.saveTask(ctx, task); err != nil {
 		return task, err
 	}
+	s.taskSaved(task)
 	return task, nil
 }
 

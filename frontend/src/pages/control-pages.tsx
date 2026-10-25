@@ -20,7 +20,7 @@ import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
-import { taskDuration, taskSourceLabel, taskTitle } from "./task-format";
+import { TASK_SOURCES, taskDuration, taskSourceLabel, taskTitle } from "./task-format";
 import { FailureReasonCard } from "@/components/failure-reason";
 import { auditActionLabel } from "./audit-format";
 import { Badge } from "@/components/ui/badge";
@@ -573,17 +573,18 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
   const { t } = useI18n();
   const { toast } = useToast();
   const [status, setStatus] = useState("");
+  const [source, setSource] = useState("");
   const [limit, setLimit] = useState(50);
   const [query, setQuery] = useState("");
   const tasks = useV8Query(
     (signal) =>
       v8Api
-        .listTasks({ signal, query: { limit, status: status || undefined } })
+        .listTasks({ signal, query: { limit, status: status || undefined, source: source || undefined } })
         .then((response) =>
           requireSuccess(response, t("core.operationFailed")),
         ),
-    [limit, status],
-    { passSignal: true, dedupKey: `tasks-list:${limit}:${status}` },
+    [limit, status, source],
+    { passSignal: true, dedupKey: `tasks-list:${limit}:${status}:${source}` },
   );
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
   const hostNames = useMemo(() => new Map(rows(hosts.data, "hosts").map((host) => [String(host.id), value(host, "name", "hostname", "id")])), [hosts.data]);
@@ -684,6 +685,10 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("搜索任务名、主机、结果…", "Search name, host, result…")} aria-label={t("core.search")} className="h-9 min-w-[160px] flex-1 rounded-lg border bg-background px-3 text-sm" />
+              <select value={source} onChange={(event) => { setSource(event.target.value); setLimit(50); }} aria-label={localize("类别", "Category")} className="h-9 rounded-lg border bg-background px-2 text-sm">
+                <option value="">{localize("全部类别", "All categories")}</option>
+                {TASK_SOURCES.map((key) => <option key={key} value={key}>{taskSourceLabel(key)}</option>)}
+              </select>
               <div className="flex flex-wrap gap-1">
                 {statuses.map(([key, [zh, en]]) => <button key={key || "all"} type="button" onClick={() => { setStatus(key); setLimit(50); }} className={`h-8 rounded-full border px-3 text-xs ${status === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>{localize(zh, en)}</button>)}
               </div>
