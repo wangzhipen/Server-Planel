@@ -1754,7 +1754,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           rows={1}
           disabled={noProvider}
           placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问任何关于服务器或面板的问题…", "Ask anything about your servers or the panel…")}
-          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70"
+          className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
@@ -1776,7 +1776,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground">{tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground max-md:hidden">{tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
     </form>
   );
 
@@ -1860,7 +1860,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             {empty ? emptyState : transcript}
           </div>
           {!atBottom && !empty && (
-            <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></button>
+            <button type="button" onClick={scrollToBottom} aria-label={tx("回到底部", "Scroll to bottom")} title={tx("回到底部", "Scroll to bottom")} className="absolute bottom-3 left-1/2 z-10 grid h-8 w-8 -translate-x-1/2 max-md:left-auto max-md:right-3 max-md:translate-x-0 place-items-center rounded-full border border-border/80 bg-card text-muted-foreground shadow-elev2 transition-colors hover:bg-muted hover:text-foreground"><ArrowDown className="h-4 w-4" /></button>
           )}
         </div>
         {(!empty || docked) && composer}

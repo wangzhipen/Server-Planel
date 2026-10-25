@@ -113,10 +113,13 @@ func summarize(item map[string]any) map[string]any {
 	out := map[string]any{"kind": item["kind"]}
 	if metadata, ok := item["metadata"].(map[string]any); ok {
 		meta := map[string]any{}
-		for _, key := range []string{"name", "namespace", "labels", "creationTimestamp", "ownerReferences"} {
+		for _, key := range []string{"name", "namespace", "labels", "creationTimestamp", "deletionTimestamp", "ownerReferences"} {
 			if value, ok := metadata[key]; ok {
 				meta[key] = value
 			}
+		}
+		if _, ok := meta["deletionTimestamp"]; ok {
+			meta["terminating"] = true // being deleted; it disappears after its grace period
 		}
 		out["metadata"] = meta
 	}
