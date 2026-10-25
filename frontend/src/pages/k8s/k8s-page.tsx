@@ -26,6 +26,7 @@ import { ClusterUpgrade } from "./k8s-upgrade";
 import { K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
 import { K8sResources } from "./k8s-resources";
+import { SectionPicker } from "./k8s-sections";
 import { ClusterMap } from "./k8s-topology";
 import { AppTopology } from "./k8s-app-topology";
 import { waitTask } from "@/pages/market-install-dialog";
@@ -391,7 +392,8 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
         <span className="text-xs text-muted-foreground">{[cluster.platform, cluster.version, modeLabel(cluster)].filter(Boolean).join(" · ")}</span>
       </div>
       {cluster.status !== "online" && cluster.message && <p className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{cluster.message}</p>}
-      <div role="tablist" className="no-scrollbar flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-muted p-0.5 md:inline-flex">
+      <SectionPicker sections={tabs} current={category} onSelect={(id) => onNavigate(id === "overview" ? base : `${base}/${id}`)} />
+      <div role="tablist" className="hidden max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 md:inline-flex">
         {tabs.map((tab) => (
           <button key={tab.id} type="button" role="tab" aria-selected={category === tab.id} onClick={() => onNavigate(tab.id === "overview" ? base : `${base}/${tab.id}`)}
             className={cn("h-9 shrink-0 rounded-md px-3 text-sm sm:px-4", category === tab.id ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>

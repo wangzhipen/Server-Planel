@@ -70,7 +70,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   if (!active) return null;
   return (
     <div className="space-y-3">
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+      <div className="flex flex-wrap gap-1.5">
         {lead && (
           <button type="button" onClick={() => onResource(lead.id)}
             className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", view === lead.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground")}>
@@ -105,7 +105,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
-        <div className="no-scrollbar flex gap-2 max-md:-mx-1 max-md:w-full max-md:overflow-x-auto max-md:px-1 [&>button]:shrink-0">
+        <div className="flex flex-wrap gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 [&>button]:max-md:w-full">
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
         {!readOnly && category === "workloads" && <Button size="sm" variant="outline" onClick={() => setImporting("-")}><Store className="h-4 w-4" />{localize("从软件市场部署", "From the market")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" onClick={() => setCreating("ConfigMap")}><Plus className="h-4 w-4" />{localize("新建配置", "New ConfigMap")}</Button>}
@@ -244,7 +244,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
         </div>
         {detail.data?.managedBy && <p className="rounded-md bg-muted px-3 py-2 text-xs">{localize("这个对象由 {tool} 管理，面板里只读；请在 {tool} 里修改。", "Managed by {tool}: read-only here; change it in {tool}.", { tool: detail.data.managedBy })}</p>}
         {detail.data && <ObjectActions cluster={cluster} resource={resource} object={current} managedBy={detail.data.managedBy} readOnly={readOnly || resource.kind === "Event"} nodes={nodes} onDeleted={onClose} />}
-        <div role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5">
+        <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 max-md:grid max-md:w-full max-md:grid-cols-3">
           {tabButton("summary", localize("概要", "Summary"))}
           {tabButton("yaml", "YAML")}
           {tabButton("events", localize("事件 {n}", "Events {n}", { n: detail.data?.events.length ?? "" }))}

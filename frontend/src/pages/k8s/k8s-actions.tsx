@@ -140,7 +140,7 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
   return (
     <div className="space-y-2">
     <SystemNamespaceLock clusterId={cluster.id} namespace={meta(object).namespace || ""} admin={admin} />
-    <div className="no-scrollbar flex flex-wrap gap-2 max-md:-mx-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-1 [&>button]:shrink-0">
+    <div className="flex flex-wrap gap-2 max-md:grid max-md:grid-cols-2 [&>button]:max-md:w-full [&>button]:max-md:justify-start">
       {scalable && button("scale", <Scale className="h-4 w-4" />, localize("调整副本", "Scale"))}
       {(templated || kind === "CronJob") && button("image", <Layers className="h-4 w-4" />, localize("更新镜像", "Update image"))}
       {templated && button("restart", <RotateCcw className="h-4 w-4" />, localize("重启", "Restart"))}

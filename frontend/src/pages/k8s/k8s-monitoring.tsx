@@ -295,7 +295,7 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
 
       <Card><CardContent className="space-y-3 pt-5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+          <div className="flex flex-wrap gap-1">
             {status.templates.map((item) => (
               <button key={item.id} type="button" onClick={() => setTemplate(item.id)} className={cn("h-8 shrink-0 rounded-full border px-3 text-xs", shown === item.id ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{localize(item.zh, item.en)}</button>
             ))}
