@@ -303,8 +303,13 @@ func ValidateRequestWithRoots(request protocol.DockerRequest, composeRoots []str
 			return errors.New("docker image pull confirmation or image reference is invalid")
 		}
 		return nil
-	case "registry_mirrors":
+	case "registry_mirrors", "image_updates":
 		return nil
+	case "container_update":
+		if !request.Confirm {
+			return errors.New("container update confirmation is required")
+		}
+		return requireContainer(request)
 	case "registry_mirrors_set":
 		if !request.Confirm {
 			return errors.New("registry mirror change confirmation is required")

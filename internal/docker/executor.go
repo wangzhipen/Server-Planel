@@ -1003,6 +1003,21 @@ func executeRequest(ctx context.Context, executor DockerExecutor, request protoc
 		default:
 			return registry.SetRegistryMirrors(ctx, request.Mirrors, request.Restart)
 		}
+	case "image_updates", "container_update":
+		// Both run in the root broker: on Agent hosts through the Agent, on
+		// Direct SSH hosts when the broker is installed there.
+		switch e := executor.(type) {
+		case *AgentDockerExecutor:
+			return e.request(ctx, request)
+		case *SSHDockerExecutor:
+			response, handled, err := e.brokerRequest(ctx, request)
+			if handled || err != nil {
+				return response, err
+			}
+			return protocol.DockerResponse{}, fmt.Errorf("%w: install the restricted Docker broker on this host first", ErrUnsupportedMode)
+		default:
+			return protocol.DockerResponse{}, ErrUnsupportedMode
+		}
 	case "health_http", "health_tcp":
 		probe, ok := executor.(HealthProbeExecutor)
 		if !ok {

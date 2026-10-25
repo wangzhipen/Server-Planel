@@ -35,6 +35,9 @@ type handler struct {
 	uid          uint32
 	runner       Runner
 	agentProcess func(context.Context, int32) bool
+	// createContainer and settle are replaced in tests (see update_linux.go).
+	createContainer func(context.Context, string, []byte) (string, error)
+	settle          time.Duration
 }
 
 func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner Runner) error {
@@ -227,6 +230,14 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 		return h.registryMirrors(ctx)
 	case "registry_mirrors_set":
 		return h.setRegistryMirrors(ctx, request.Mirrors, request.Restart)
+	case "image_updates":
+		return h.imageUpdates(ctx)
+	case "container_update":
+		containerID, err := h.requireOperableContainer(ctx, strings.TrimSpace(request.ContainerID))
+		if err != nil {
+			return protocol.DockerResponse{Error: "the panel's own containers cannot be changed here, or the container is unavailable"}
+		}
+		return h.updateContainer(ctx, containerID)
 	}
 	if IsMutation(action) && action != "create" {
 		containerID, err := h.requireOperableContainer(ctx, strings.TrimSpace(request.ContainerID))

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowUpCircle,
   Box,
   Container,
   FileText,
@@ -15,6 +16,7 @@ import { v8Api, type V8DockerAction } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
+import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -83,6 +85,7 @@ export function DockerPage({
 } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const activeHostIdRef = useRef(activeHostId);
@@ -321,6 +324,33 @@ export function DockerPage({
     return { hostId: activeHostId, policy };
   }, [activeHostId, effectiveHostReady], { enabled: Boolean(activeHostId && effectiveHostReady), passSignal: true });
   const createPolicy = containerPolicy.data?.hostId === activeHostId ? containerPolicy.data.policy : undefined;
+  // Image updates: the registry's digest for each tag against the local one.
+  const [imageUpdates, setImageUpdates] = useState<{ hostId: string; items: Record<string, { update: boolean; error?: string }> } | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  async function checkImageUpdates() {
+    if (!activeHostId) return;
+    setCheckingUpdates(true);
+    try {
+      const response = requireSuccess(await v8Api.dockerAction(activeHostId, {
+        action: "image_updates", containerId: "", containerName: "", imageRef: "", commandProfile: "", cpuMilli: 0, memoryMiB: 0, imageId: "", volumeName: "", networkId: "", networkName: "", networkDriver: "", composeFile: "", tail: 0, confirm: false,
+      }), t("core.operationFailed"));
+      const output = (response.response as { docker?: { output?: string } })?.docker?.output || "[]";
+      const items: Record<string, { update: boolean; error?: string }> = {};
+      for (const item of JSON.parse(output) as Array<{ image: string; update: boolean; error?: string }>) items[item.image] = { update: item.update, error: item.error };
+      setImageUpdates({ hostId: activeHostId, items });
+      const count = Object.values(items).filter((item) => item.update).length;
+      toast(count ? localize("{n} 个镜像有新版本", "{n} images have a newer version", { n: count }) : localize("镜像都是最新的", "All images are up to date"));
+    } catch (error) {
+      toast(localize("检查失败", "Check failed"), errorMessage(error, t));
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
+  const updateFor = (image: string) => {
+    if (imageUpdates?.hostId !== activeHostId) return undefined;
+    const name = image.trim();
+    return imageUpdates.items[name] || imageUpdates.items[name.includes(":") && name.lastIndexOf(":") > name.lastIndexOf("/") ? name : `${name}:latest`];
+  };
   useEffect(() => { setPendingAction(null); setCreateError(""); }, [activeHostId]);
   useEffect(() => {
     if (createPolicy && !createPolicy.images.includes(acceptanceImage)) setAcceptanceImage(createPolicy.images[0] || "");
@@ -530,6 +560,7 @@ export function DockerPage({
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <div>
           <p className="text-2xl font-semibold tracking-tight">
@@ -686,6 +717,7 @@ export function DockerPage({
                     </TableCell>
                     <TableCell className="max-w-[16rem] truncate text-muted-foreground" title={container.image}>
                       {container.image}
+                      {updateFor(container.image)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}
                     </TableCell>
                     <TableCell>
                       <Badge
@@ -715,6 +747,14 @@ export function DockerPage({
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
+                        {updateFor(container.image)?.update && (
+                          <Button variant="ghost" size="sm" disabled={acting} title={localize("拉取新镜像并用相同配置重建；旧容器保留为 {name}-before-update，新容器起不来会自动换回", "Pull the new image and recreate with the same settings; the old container is kept as {name}-before-update and comes back if the new one fails", { name: container.name })} onClick={async () => {
+                            if (!(await confirm(localize("更新 {name}：拉取新镜像，停止并用相同配置重建容器（约停机几十秒）。旧容器会保留为 {name}-before-update。", "Update {name}: pull the new image, stop it and recreate it with the same settings (tens of seconds of downtime). The old container is kept as {name}-before-update.", { name: container.name }), { title: localize("更新容器？", "Update the container?"), confirmLabel: localize("更新", "Update") }))) return;
+                            if (await runDockerAction("container_update", { containerId: container.containerId }, true)) setImageUpdates(null);
+                          }}>
+                            <ArrowUpCircle className="h-4 w-4" />
+                          </Button>
+                        )}
                         {container.status.toLowerCase().includes("up") && activeHostId && (
                           <Button variant="ghost" size="sm" title={localize("在终端中进入容器（docker exec）", "Open a shell in the container (docker exec)")} onClick={() => openTerminalWith(activeHostId, containerShellCommand(container.containerId), (container.name || container.containerId).replace(/^\//, "").slice(0, 20))}>
                             <SquareTerminal className="h-4 w-4" />
@@ -802,8 +842,15 @@ export function DockerPage({
       </Card>
       <Card>
         <CardHeader>
-          <CardTitle>{t("docker.images")}</CardTitle>
-          <CardDescription>{t("docker.imageDescription")}</CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <CardTitle>{t("docker.images")}</CardTitle>
+              <CardDescription>{t("docker.imageDescription")}</CardDescription>
+            </div>
+            <Button size="sm" variant="outline" disabled={!activeHostId || !effectiveHostReady || checkingUpdates} onClick={() => void checkImageUpdates()}>
+              {checkingUpdates ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{localize("检查更新", "Check for updates")}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent>
           <Table>
@@ -820,6 +867,7 @@ export function DockerPage({
                 <TableRow key={image.imageId}>
                   <TableCell className="font-medium">
                     {image.repository}
+                    {updateFor(`${image.repository}:${image.tag}`)?.update ? <Badge variant="warning" className="ml-1.5">{localize("有新版本", "Update")}</Badge> : null}
                   </TableCell>
                   <TableCell>{image.tag}</TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">

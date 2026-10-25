@@ -365,7 +365,10 @@ func RegistryActionTimeout(action string) time.Duration {
 	switch strings.ToLower(strings.TrimSpace(action)) {
 	case "image_pull":
 		return ImagePullTimeout
-	case "registry_mirrors_set":
+	case "container_update":
+		// A pull, then stopping, recreating and watching the container.
+		return ImagePullTimeout + 2*time.Minute
+	case "registry_mirrors_set", "image_updates":
 		return 3 * time.Minute
 	}
 	return 0

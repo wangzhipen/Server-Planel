@@ -79,7 +79,12 @@ func ValidateRequest(request protocol.DockerRequest) error {
 			return ErrDenied
 		}
 		return nil
-	case "registry_mirrors":
+	case "registry_mirrors", "image_updates":
+		return nil
+	case "container_update":
+		if !request.Confirm || !safeManagedRef(request.ContainerID) {
+			return ErrDenied
+		}
 		return nil
 	case "registry_mirrors_set":
 		// Only the registry-mirrors key of daemon.json is rewritten, with
@@ -290,7 +295,7 @@ func safeComposeCommand(value any) bool {
 
 func IsMutation(action string) bool {
 	switch strings.ToLower(strings.TrimSpace(action)) {
-	case "project_policy_set", "project_save", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "image_pull", "registry_mirrors_set", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
+	case "project_policy_set", "project_save", "project_up", "project_stop", "project_restart", "project_down", "project_delete", "project_uninstall", "create", "start", "stop", "restart", "remove", "image_remove", "image_pull", "container_update", "registry_mirrors_set", "network_create", "network_remove", "compose_install", "compose_uninstall", "compose_up", "compose_down", "compose_pull", "compose_start", "compose_stop", "compose_restart":
 		return true
 	default:
 		return false
