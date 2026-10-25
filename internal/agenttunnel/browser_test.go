@@ -615,8 +615,10 @@ func TestBrowserFileBoundedTextFitsBase64Envelope(t *testing.T) {
 		t.Fatal("Agent did not receive complete write")
 	}
 	// Oversized frames are still rejected; raising the valid-file limit does not unbound the channel.
+	// The server drops the connection at the read limit; on Windows that can
+	// reset the socket while the frame is still being written.
 	if err = browserWS.WriteJSON(map[string]any{"type": "file", "request": map[string]any{"action": "write", "path": "/safe/large.txt", "data": strings.Repeat("a", 400*1024)}}); err != nil {
-		t.Fatal(err)
+		return
 	}
 	if err = browserWS.ReadJSON(&frame); err == nil {
 		t.Fatal("oversized frame was accepted")

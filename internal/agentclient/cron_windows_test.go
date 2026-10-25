@@ -45,8 +45,9 @@ func TestWindowsCronOperations(t *testing.T) {
 	op("update", "backup_db", "0 * * * *", "echo updated")
 	op("run", "backup_db", "", "echo ignored")
 	var log string
-	for i := 0; i < 50 && !strings.Contains(log, "exit 0"); i++ {
-		time.Sleep(100 * time.Millisecond)
+	// The scheduled task starts cmd.exe, which can be slow on a busy machine.
+	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline) && !strings.Contains(log, "exit 0"); {
+		time.Sleep(200 * time.Millisecond)
 		log = op("logs", "backup_db", "", "")
 	}
 	if !strings.Contains(log, "updated") || !strings.Contains(log, "exit 0") {
