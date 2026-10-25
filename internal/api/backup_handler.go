@@ -46,6 +46,14 @@ func RegisterBackupRoutes(group *gin.RouterGroup, handler *BackupHandler) {
 	group.POST(generated.GinPath("backups.policy.enable"), handler.EnablePolicy)
 	group.POST(generated.GinPath("backups.policy.disable"), handler.DisablePolicy)
 	group.GET(generated.GinPath("backups.storage"), handler.Storage)
+	group.GET(generated.GinPath("backups.offsite.targets"), handler.OffsiteTargets)
+	group.POST(generated.GinPath("backups.offsite.target.save"), handler.SaveOffsiteTarget)
+	group.POST(generated.GinPath("backups.offsite.target.test"), handler.TestOffsiteTarget)
+	group.DELETE(generated.GinPath("backups.offsite.target.delete"), handler.DeleteOffsiteTarget)
+	group.GET(generated.GinPath("backups.offsite.copies"), handler.OffsiteCopies)
+	group.POST(generated.GinPath("backups.offsite.copy"), handler.CopyArtifactOffsite)
+	group.POST(generated.GinPath("backups.offsite.copy.retry"), handler.RetryOffsiteCopy)
+	group.POST(generated.GinPath("backups.offsite.copy.fetch"), handler.FetchOffsiteCopy)
 }
 
 func (h *BackupHandler) Overview(c *gin.Context) {
@@ -74,6 +82,9 @@ func (h *BackupHandler) Overview(c *gin.Context) {
 	payload := gin.H{"success": true, "artifactCount": len(items), "succeededCount": counts[backupcenter.ArtifactSucceeded], "failedCount": counts[backupcenter.ArtifactFailed], "pendingVerificationCount": verificationPending, "storage": mapBackupStorage(storage)}
 	if forecast, err := h.service.ForecastForActor(c.Request.Context(), actor, storage); err == nil {
 		payload["forecast"] = forecast
+	}
+	if h.service.Offsite != nil {
+		payload["offsite"] = h.service.Offsite.Summary(c.Request.Context())
 	}
 	c.JSON(http.StatusOK, payload)
 }

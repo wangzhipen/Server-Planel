@@ -130,6 +130,49 @@ routes:
     path: /api/v8/backups/storage
     response: V8BackupStorageList
     permission: authenticated
+  - name: backups.offsite.targets
+    method: GET
+    path: /api/v8/backups/offsite/targets
+    response: V8BackupOffsiteTargetList
+    permission: authenticated
+  - name: backups.offsite.target.save
+    method: POST
+    path: /api/v8/backups/offsite/targets
+    request: V8BackupOffsiteTargetInput
+    response: V8BackupOffsiteTargetResult
+    permission: admin
+  - name: backups.offsite.target.test
+    method: POST
+    path: /api/v8/backups/offsite/targets/{targetId}/test
+    response: V8BackupOffsiteTargetResult
+    permission: admin
+  - name: backups.offsite.target.delete
+    method: DELETE
+    path: /api/v8/backups/offsite/targets/{targetId}
+    request: V8BackupOffsiteDeleteRequest
+    response: V8Result
+    permission: admin
+  - name: backups.offsite.copies
+    method: GET
+    path: /api/v8/backups/offsite/copies
+    response: V8BackupOffsiteCopyList
+    permission: authenticated
+  - name: backups.offsite.copy
+    method: POST
+    path: /api/v8/backups/artifacts/{artifactId}/offsite
+    request: V8BackupOffsiteCopyRequest
+    response: V8BackupOffsiteCopyResult
+    permission: authenticated
+  - name: backups.offsite.copy.retry
+    method: POST
+    path: /api/v8/backups/offsite/copies/{copyId}/retry
+    response: V8BackupOffsiteCopyResult
+    permission: authenticated
+  - name: backups.offsite.copy.fetch
+    method: POST
+    path: /api/v8/backups/offsite/copies/{copyId}/fetch
+    response: V8BackupArtifactResult
+    permission: authenticated
 schema:
   V8BackupOverview:
     fields:
@@ -140,6 +183,7 @@ schema:
       pendingVerificationCount: integer
       storage: V8BackupStorage[]
       forecast: object?
+      offsite: V8BackupOffsiteSummary?
   V8BackupSource:
     fields:
       id: string
@@ -338,3 +382,105 @@ schema:
     fields:
       success: boolean
       storage: V8BackupStorage[]
+  V8BackupOffsiteTarget:
+    fields:
+      id: string
+      name: string
+      kind: string
+      endpoint: string?
+      region: string?
+      bucket: string?
+      prefix: string?
+      pathStyle: boolean?
+      accessKey: string?
+      host: string?
+      port: integer?
+      username: string?
+      path: string?
+      hostKey: string?
+      encrypt: boolean
+      scope: string
+      policyIds: string[]?
+      panelBackups: boolean
+      keepDays: integer
+      enabled: boolean
+      hasSecret: boolean
+      hasPassphrase: boolean
+      lastCheckAt: string?
+      lastError: string?
+      createdAt: string
+      updatedAt: string
+  V8BackupOffsiteTargetInput:
+    fields:
+      id: string?
+      name: string
+      kind: string
+      endpoint: string?
+      region: string?
+      bucket: string?
+      prefix: string?
+      pathStyle: boolean?
+      accessKey: string?
+      host: string?
+      port: integer?
+      username: string?
+      path: string?
+      encrypt: boolean
+      scope: string?
+      policyIds: string[]?
+      panelBackups: boolean
+      keepDays: integer?
+      enabled: boolean
+      secretKey: string?
+      password: string?
+      privateKey: string?
+      passphrase: string?
+  V8BackupOffsiteTargetResult:
+    fields:
+      success: boolean
+      target: V8BackupOffsiteTarget
+  V8BackupOffsiteTargetList:
+    fields:
+      success: boolean
+      targets: V8BackupOffsiteTarget[]
+      summary: V8BackupOffsiteSummary
+  V8BackupOffsiteDeleteRequest:
+    fields:
+      removeCopies: boolean
+  V8BackupOffsiteCopy:
+    fields:
+      id: string
+      targetId: string
+      kind: string
+      ref: string
+      name: string
+      remoteKey: string
+      size: integer
+      encrypted: boolean
+      state: string
+      attempts: integer
+      error: string?
+      createdAt: string
+      updatedAt: string
+      uploadedAt: string?
+      nextAttemptAt: string?
+  V8BackupOffsiteCopyList:
+    fields:
+      success: boolean
+      copies: V8BackupOffsiteCopy[]
+  V8BackupOffsiteCopyRequest:
+    fields:
+      targetId: string
+  V8BackupOffsiteCopyResult:
+    fields:
+      success: boolean
+      copy: V8BackupOffsiteCopy
+  V8BackupOffsiteSummary:
+    fields:
+      targets: integer
+      uploaded: integer
+      pending: integer
+      failed: integer
+      lastUploadAt: string?
+      panelCovered: boolean
+      warnings: string[]

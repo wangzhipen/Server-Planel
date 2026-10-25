@@ -574,6 +574,38 @@ ALTER TABLE user_host_permissions ADD COLUMN IF NOT EXISTS level text NOT NULL D
 ALTER TABLE user_host_permissions ADD COLUMN IF NOT EXISTS expires_at timestamptz;
 ALTER TABLE user_host_group_permissions ADD COLUMN IF NOT EXISTS level text NOT NULL DEFAULT 'operate';
 ALTER TABLE user_host_group_permissions ADD COLUMN IF NOT EXISTS expires_at timestamptz;
+-- Offsite backup copies (internal/backupcenter/offsite.go): S3-compatible
+-- buckets or SFTP folders, and each copy made to them. Additive within 27.
+CREATE TABLE IF NOT EXISTS v88_backup_offsite_targets (
+ id text PRIMARY KEY,
+ name text NOT NULL,
+ kind text NOT NULL,
+ config text NOT NULL DEFAULT '{}',
+ secret text NOT NULL DEFAULT '',
+ enabled boolean NOT NULL DEFAULT true,
+ last_check_at timestamptz,
+ last_error text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL,
+ updated_at timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS v88_backup_offsite_copies (
+ id text PRIMARY KEY,
+ target_id text NOT NULL REFERENCES v88_backup_offsite_targets(id) ON DELETE CASCADE,
+ kind text NOT NULL,
+ ref text NOT NULL,
+ name text NOT NULL DEFAULT '',
+ remote_key text NOT NULL DEFAULT '',
+ size bigint NOT NULL DEFAULT 0,
+ encrypted boolean NOT NULL DEFAULT false,
+ state text NOT NULL,
+ attempts integer NOT NULL DEFAULT 0,
+ error text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL,
+ updated_at timestamptz NOT NULL,
+ uploaded_at timestamptz,
+ next_attempt_at timestamptz,
+ UNIQUE(target_id, kind, ref)
+);
 INSERT INTO schema_version(version, applied_at) VALUES (27, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

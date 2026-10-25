@@ -40,6 +40,8 @@ type Service struct {
 	ApplicationExecutor ApplicationExecutor
 	FilesExecutor       FilesExecutor
 	Audit               audit.Recorder
+	// Offsite copies finished backups away from the panel host (optional).
+	Offsite             *Offsite
 	Now                 func() time.Time
 	mu                  sync.Mutex
 	idempotencyMu       sync.Mutex

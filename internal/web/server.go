@@ -669,6 +669,28 @@ func NewServer(services Services) *Server {
 		})
 	}
 	services.BackupCenter.Audit = services.Audit
+	// Offsite copies: finished backups and the panel's own bundles go to an
+	// S3-compatible bucket or an SFTP folder, so the panel host is not the
+	// only place they exist.
+	if services.BackupCenter.Offsite == nil {
+		store := backupcenter.NewMemoryOffsiteStore()
+		if services.Database != nil {
+			store = backupcenter.NewPostgresOffsiteStore(services.Database)
+		}
+		offsite := &backupcenter.Offsite{Center: services.BackupCenter, Store: store, Panel: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}}
+		if services.Credentials != nil {
+			offsite.Sealer = services.Credentials
+		}
+		if channels := services.NotifyChannels; channels != nil {
+			offsite.Notify = func(_ context.Context, title, message string) {
+				channels.Notify(notification.Message{Kind: notification.EventTaskFailed, Level: "warning", Title: title, Text: message + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+			}
+		}
+		services.BackupCenter.Offsite = offsite
+		if services.Database != nil {
+			offsite.Start(context.Background())
+		}
+	}
 	if services.TaskCenter != nil && services.Database != nil {
 		go func() {
 			if _, err := services.TaskCenter.RecoverInterrupted(context.Background()); err != nil {
@@ -2020,7 +2042,7 @@ func contractRoutePermission(path, method string) (string, bool) {
 }
 
 func contractDrivenRoute(name string) bool {
-	for _, prefix := range []string{"account.", "users.batch", "users.profile", "users.unlock", "users.mfa.", "users.sessions", "users.session.", "users.logins", "users.groups", "hostgroups.", "hosttags.", "hostmeta.", "settings.security", "settings.system", "settings.ai", "settings.export", "settings.import", "notifications.channels"} {
+	for _, prefix := range []string{"account.", "users.batch", "users.profile", "users.unlock", "users.mfa.", "users.sessions", "users.session.", "users.logins", "users.groups", "hostgroups.", "hosttags.", "hostmeta.", "settings.security", "settings.system", "settings.ai", "settings.export", "settings.import", "notifications.channels", "backups.offsite."} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
