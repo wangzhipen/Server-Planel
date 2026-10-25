@@ -53,7 +53,7 @@ func (s Settings) normalized() Settings {
 	// The list before K8s and cron alerts existed gains them too; a list
 	// the user narrowed stays as it is.
 	if len(s.AlertSources) == 0 || strings.Join(s.AlertSources, ",") == "monitor,probe,security" {
-		s.AlertSources = []string{"monitor", "probe", "security", "k8s", "cron"}
+		s.AlertSources = []string{"monitor", "probe", "security", "k8s", "cron", "insight"}
 	}
 	if s.CooldownMin <= 0 {
 		s.CooldownMin = 30

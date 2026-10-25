@@ -1,0 +1,82 @@
+package insight
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+)
+
+func series(hours int, value func(int) monitoring.HistoryPoint) []monitoring.HistoryPoint {
+	start := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	out := []monitoring.HistoryPoint{}
+	for hour := 0; hour < hours; hour++ {
+		point := value(hour)
+		point.CapturedAt = start.Add(time.Duration(hour) * time.Hour)
+		out = append(out, point)
+	}
+	return out
+}
+
+func TestDiskForecast(t *testing.T) {
+	// 70 % growing 1 point a day: 30 days left.
+	points := series(72, func(hour int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: 67 + float64(hour)/24}}
+	})
+	forecast, ok := DiskForecast(points)
+	if !ok || forecast.PerDay < 0.99 || forecast.PerDay > 1.01 || forecast.DaysLeft < 29 || forecast.DaysLeft > 31 {
+		t.Fatalf("forecast=%+v ok=%v", forecast, ok)
+	}
+	flat := series(72, func(int) monitoring.HistoryPoint { return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: 50}} })
+	if forecast, ok := DiskForecast(flat); !ok || forecast.DaysLeft != 0 {
+		t.Fatalf("a flat disk never fills: %+v", forecast)
+	}
+	if _, ok := DiskForecast(flat[:6]); ok {
+		t.Fatal("too few samples")
+	}
+}
+
+func TestAnomalies(t *testing.T) {
+	points := series(168, func(hour int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{CPU: monitoring.Metric{Average: 20 + float64(hour%3)}, Memory: monitoring.Metric{Average: 40}, Load: monitoring.Metric{Average: 0.5}}
+	})
+	if got := Anomalies(points, 2); len(got) != 0 {
+		t.Fatalf("normal week: %+v", got)
+	}
+	points[len(points)-1].CPU.Average = 95
+	got := Anomalies(points, 2)
+	if len(got) != 1 || got[0].Metric != "cpu" {
+		t.Fatalf("spike: %+v", got)
+	}
+}
+
+func TestAnalyzerFiresAndResolves(t *testing.T) {
+	growing := series(72, func(hour int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: 92 + float64(hour)/12}}
+	})
+	signals := []Signal{}
+	full := true
+	analyzer := &Analyzer{
+		Hosts: func(context.Context) []Host { return []Host{{ID: "h1", Name: "web"}} },
+		History: func(_ context.Context, _ string, window monitoring.HistoryRange, _ time.Time) ([]monitoring.HistoryPoint, error) {
+			if window.Name == "3d" && full {
+				return growing, nil
+			}
+			return nil, nil
+		},
+		Fire: func(_ context.Context, signal Signal) { signals = append(signals, signal) },
+	}
+	analyzer.Check(context.Background())
+	if len(signals) != 1 || signals[0].Level != "critical" || signals[0].Key != "h1:disk-forecast" {
+		t.Fatalf("signals=%+v", signals)
+	}
+	full = false
+	analyzer.Check(context.Background())
+	if len(signals) != 2 || !signals[1].Resolved || signals[1].HostID != "h1" {
+		t.Fatalf("resolve: %+v", signals)
+	}
+	if results := analyzer.Results(nil); len(results) != 1 {
+		t.Fatalf("results=%+v", results)
+	}
+}

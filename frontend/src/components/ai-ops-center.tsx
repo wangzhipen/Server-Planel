@@ -39,7 +39,7 @@ type Report = { id: string; kind: string; title: string; hostId?: string; source
 type Knowledge = { id: string; problem: string; solution: string; analysis: string; confirmed?: boolean; createdAt: string; score?: number };
 type Channel = { id: string; name: string; type: string; enabled: boolean };
 
-const sourceLabels: Record<string, [string, string]> = { monitor: ["监控告警", "Monitoring alerts"], probe: ["拨测告警", "Probe alerts"], security: ["安全事件", "Security events"], k8s: ["Kubernetes 告警", "Kubernetes alerts"], cron: ["定时任务失败", "Cron failures"] };
+const sourceLabels: Record<string, [string, string]> = { monitor: ["监控告警", "Monitoring alerts"], probe: ["拨测告警", "Probe alerts"], security: ["安全事件", "Security events"], k8s: ["Kubernetes 告警", "Kubernetes alerts"], cron: ["定时任务失败", "Cron failures"], insight: ["趋势与异常", "Trends & anomalies"] };
 
 function formatTokens(value: number) {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;

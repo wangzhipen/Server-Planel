@@ -11,6 +11,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/insight"
 	"github.com/gin-gonic/gin"
 )
 
@@ -22,6 +23,7 @@ type AlertCenterHandler struct {
 	Hosts  interface {
 		AccessibleHosts(hosts.User) ([]hosts.Host, error)
 	}
+	Insight *insight.Analyzer
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -34,6 +36,21 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.rules"), handler.Rules)
 	group.POST(generated.GinPath("alerts.center.rule.save"), handler.SaveRule)
 	group.DELETE(generated.GinPath("alerts.center.rule.delete"), handler.DeleteRule)
+	group.GET("/alert-center/insights", handler.Insights)
+}
+
+// Insights is the last disk forecast and anomaly check of the hosts the
+// actor may see.
+func (h *AlertCenterHandler) Insights(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items := []insight.HostInsight{}
+	if h.Insight != nil {
+		items = h.Insight.Results(h.visible(actor))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
 }
 
 // visible reports which hosts the actor may see alerts of; nil means all

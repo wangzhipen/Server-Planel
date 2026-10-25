@@ -20,11 +20,12 @@ type HostOption = { id: string; name?: string; address?: string };
 
 const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 const pageSize = 50;
-const sources = ["monitor", "probe", "security", "k8s", "cron", "backup", "site"] as const;
+const sources = ["monitor", "insight", "probe", "security", "k8s", "cron", "backup", "site"] as const;
 
 export function sourceLabel(source: string, tx: Tx) {
   return ({
     monitor: tx("主机监控", "Host monitoring"),
+    insight: tx("趋势与异常", "Trends & anomalies"),
     probe: tx("拨测", "Probes"),
     security: tx("安全", "Security"),
     k8s: "Kubernetes",
@@ -63,7 +64,7 @@ const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_dis
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "rules" | "silences">("events");
+  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences">("events");
   const [refresh, setRefresh] = useState(0);
   const reload = () => setRefresh((value) => value + 1);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
@@ -78,12 +79,14 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant={tab === "events" ? "default" : "outline"} onClick={() => setTab("events")}>{tx("告警", "Alerts")}</Button>
+          <Button variant={tab === "insights" ? "default" : "outline"} onClick={() => setTab("insights")}>{tx("趋势与异常", "Trends")}</Button>
           <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
           <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
           <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
         </div>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
+      {tab === "insights" && <InsightsTab tx={tx} refresh={refresh} hostName={hostName} />}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
     </div>
@@ -191,6 +194,64 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
 }
 
 const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true };
+
+type HostInsight = {
+  hostId: string;
+  disk?: { usage: number; perDay: number; daysLeft: number; basedOnDays: number };
+  anomalies: Array<{ metric: string; value: number; baseline: number; spread: number }>;
+  checkedAt: string;
+};
+
+// InsightsTab: the last disk forecast (a line fitted to three days of usage)
+// and the metrics far above each host's own normal over the past week.
+function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostName: (id?: string) => string }) {
+  const { t } = useI18n();
+  const result = useV8Query<{ items: HostInsight[] }>((signal) => v8Api.call("GET", "/api/v8/alert-center/insights", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-center-insights" });
+  const items = [...(result.data?.items || [])].sort((a, b) => outlook(a) - outlook(b));
+  const metricName = (metric: string) => metric === "cpu" ? "CPU" : metric === "memory" ? tx("内存", "Memory") : tx("负载", "Load");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{tx("趋势与异常", "Trends & anomalies")}</CardTitle>
+        <CardDescription>{tx("每 30 分钟按监控历史分析一次：磁盘按最近 3 天的增长速度预测写满时间（7 天内告警，2 天内严重）；CPU、内存、负载与该主机过去 7 天的平常水平比较，明显偏高时告警。数据不足一天的主机暂不预测。", "Analysed from the monitoring history every 30 minutes: the disk is projected from the last 3 days of growth (warning within 7 days, critical within 2); CPU, memory and load are compared with the host's own normal over the past 7 days. Hosts with less than a day of history are not projected yet.")}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {result.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(result.error, t)}</p>}
+        {!result.loading && !result.error && items.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有分析结果：面板启动约 2 分钟后第一次分析，需要已开启监控历史。", "No results yet: the first analysis runs about 2 minutes after the panel starts and needs monitoring history.")}</p>}
+        <div className="divide-y">
+          {items.map((item) => (
+            <div key={item.hostId} className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="truncate font-medium">{hostName(item.hostId)}</p>
+                <p className="text-xs text-muted-foreground">
+                  {item.disk
+                    ? tx("磁盘 {u}%，每天 {d} 个百分点（{n} 天数据）", "Disk {u}%, {d} points a day ({n} days of data)", { u: item.disk.usage.toFixed(1), d: (item.disk.perDay >= 0 ? "+" : "") + item.disk.perDay.toFixed(2), n: item.disk.basedOnDays.toFixed(1) })
+                    : tx("磁盘历史不足，暂不预测", "Not enough disk history yet")}
+                  {" · "}{tx("分析于", "checked")} {formatTimestamp(item.checkedAt)}
+                </p>
+                {item.anomalies.map((anomaly) => (
+                  <p key={anomaly.metric} className="text-xs text-amber-600 dark:text-amber-400">{tx("{m} 最近一小时 {v}，平常约 {b}（±{s}）", "{m} last hour {v}, normally about {b} (±{s})", { m: metricName(anomaly.metric), v: anomaly.value.toFixed(1), b: anomaly.baseline.toFixed(1), s: anomaly.spread.toFixed(1) })}</p>
+                ))}
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-1.5">
+                {item.disk && item.disk.daysLeft > 0
+                  ? <Badge variant={item.disk.daysLeft <= 2 ? "danger" : item.disk.daysLeft <= 7 ? "warning" : "secondary"}>{tx("约 {d} 天写满", "Full in ~{d} days", { d: item.disk.daysLeft >= 100 ? Math.round(item.disk.daysLeft) : item.disk.daysLeft.toFixed(1) })}</Badge>
+                  : item.disk && <Badge variant="success">{tx("磁盘未增长", "Disk not growing")}</Badge>}
+                {item.anomalies.length > 0 ? <Badge variant="warning">{tx("{n} 项异常", "{n} anomalies", { n: item.anomalies.length })}</Badge> : <Badge variant="secondary">{tx("指标正常", "Metrics normal")}</Badge>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+// outlook orders the hosts most urgent first.
+function outlook(item: HostInsight) {
+  const days = item.disk && item.disk.daysLeft > 0 ? item.disk.daysLeft : 10000;
+  return days - item.anomalies.length * 5000;
+}
 
 function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string }) {
   const { t } = useI18n();

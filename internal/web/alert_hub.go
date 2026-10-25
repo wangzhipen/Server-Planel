@@ -11,6 +11,8 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 )
 
@@ -109,4 +111,34 @@ func startCronWatcher(services Services, hub *alerthub.Hub) {
 		},
 	}
 	watcher.Start(context.Background())
+}
+
+// startInsight forecasts disk exhaustion and spots CPU, memory and load far
+// above each host's normal, from the stored monitoring history.
+func startInsight(services Services, hub *alerthub.Hub) *insight.Analyzer {
+	service, ok := services.Monitor.(*monitoring.Service)
+	if !ok || service == nil || service.HistoryDB == nil || services.Hosts == nil || hub == nil {
+		return nil
+	}
+	analyzer := &insight.Analyzer{
+		History: service.HistoryDB.History,
+		Hosts: func(context.Context) []insight.Host {
+			items, err := services.Hosts.AccessibleHosts(alertHubUser)
+			if err != nil {
+				return nil
+			}
+			out := []insight.Host{}
+			for _, host := range items {
+				if host.Enabled && (hub.HostDown == nil || !hub.HostDown(host.ID)) {
+					out = append(out, insight.Host{ID: host.ID, Name: host.Name})
+				}
+			}
+			return out
+		},
+		Fire: func(ctx context.Context, signal insight.Signal) {
+			hub.Fire(ctx, alerthub.Signal{Source: "insight", Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: stamped(signal.Text), HostID: signal.HostID, Resolved: signal.Resolved})
+		},
+	}
+	analyzer.Start(context.Background())
+	return analyzer
 }
