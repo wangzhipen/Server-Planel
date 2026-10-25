@@ -330,8 +330,17 @@ export function WorkbenchLayout({
   // Phones get their own shell: a top bar, the host's modules as chips and a
   // bottom tab bar, with every page full width.
   if (viewportWidth < 768) {
+    // Anything below the four tab roots gets a back arrow: browser history
+    // when the panel has some, else the page it belongs to.
+    const mobilePath = appRelativePath(activePath).split(/[?#]/, 1)[0].replace(/\/+$/, "") || "/";
+    const mobileRoot = ["/", "/dashboard", "/hosts", "/apps", "/terminal"].includes(mobilePath);
+    const mobileBack = mobileRoot ? undefined : () => {
+      const position = Number((window.history.state as { panelPosition?: number } | null)?.panelPosition || 0);
+      if (position > 0) window.history.back();
+      else onNavigate(hostScoped ? "/hosts" : /^\/apps\//.test(mobilePath) ? "/apps" : "/dashboard");
+    };
     return <MobileShell
-      header={<Header title={hostScoped ? activeTab?.title || title : activeLabel} description="" onNavigate={onNavigate} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
+      header={<Header title={hostScoped ? activeTab?.title || title : activeLabel} description="" onNavigate={onNavigate} onBack={mobileBack} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} />}
       tabs={tabs}
       activePath={activePath}
       activeRoute={activeRoute}

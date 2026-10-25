@@ -2,12 +2,12 @@ import { forwardRef, type HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("min-w-0 rounded-xl border border-border/80 bg-card text-card-foreground shadow-elev2 transition-shadow duration-200", className)} {...props} />
+  <div ref={ref} data-slot="card" className={cn("min-w-0 rounded-xl border border-border/80 bg-card text-card-foreground shadow-elev2 transition-shadow duration-200", className)} {...props} />
 ));
 Card.displayName = "Card";
 
 export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col space-y-1.5 p-4", className)} {...props} />;
+  return <div data-slot="card-header" className={cn("flex flex-col space-y-1.5 p-4", className)} {...props} />;
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
@@ -19,5 +19,5 @@ export function CardDescription({ className, ...props }: HTMLAttributes<HTMLPara
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-4 pt-0", className)} {...props} />;
+  return <div data-slot="card-content" className={cn("p-4 pt-0", className)} {...props} />;
 }

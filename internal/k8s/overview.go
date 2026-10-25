@@ -75,7 +75,7 @@ type Overview struct {
 	// Problems are the pods that are not running as they should, each with
 	// the diagnosed cause, so an unavailable workload explains itself.
 	Problems []Problem `json:"problems"`
-	Errors       []string         `json:"errors,omitempty"`
+	Errors   []string  `json:"errors,omitempty"`
 }
 
 // Problem is one unhealthy pod and why.
@@ -152,8 +152,37 @@ func podProblems(pods, events []map[string]any) []Problem {
 		}
 		return out[i].Namespace+"/"+out[i].Pod < out[j].Namespace+"/"+out[j].Pod
 	})
+	out = append(addonProblems(events), out...)
 	if len(out) > maxProblems {
 		out = out[:maxProblems]
+	}
+	return out
+}
+
+// addonProblems reports K3s packaged components (metrics-server, coredns,
+// traefik...) whose manifest K3s cannot apply any more: the running copy
+// stays on the old version and the warning repeats every few seconds.
+func addonProblems(events []map[string]any) []Problem {
+	out := []Problem{}
+	seen := map[string]bool{}
+	for _, event := range events {
+		if str(event, "reason") != "ApplyManifestFailed" || str(event, "involvedObject", "kind") != "Addon" {
+			continue
+		}
+		name := strings.TrimSuffix(str(event, "involvedObject", "name"), "-deployment")
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		message := str(event, "message")
+		d := Diagnosis{Code: "ADDON_APPLY", Severity: "warning", Subject: name, Detail: clipText(message, 400),
+			Zh: "K3s 无法更新内置组件 " + name + "（通常在升级 K3s 后出现），旧版本仍在运行", En: "K3s cannot update its packaged component " + name + " (usually after a K3s upgrade); the old version keeps running",
+			FixZh: "到「负载 › kube-system」删除 " + name + " 这个部署，K3s 会在一分钟内按新版本重建（期间该组件短暂不可用）", FixEn: "delete the " + name + " deployment in kube-system; K3s recreates it from the new manifest within a minute"}
+		if strings.Contains(message, "Duplicate value") {
+			d.Zh = "K3s 升级后无法更新内置组件 " + name + "：新旧版本的端口定义冲突（重复的端口名）"
+			d.En = "after a K3s upgrade, " + name + " cannot be updated: old and new port definitions clash (duplicate port name)"
+		}
+		out = append(out, Problem{Namespace: "kube-system", Pod: name, Owner: "Addon/" + str(event, "involvedObject", "name"), Phase: "Running", Reason: "ApplyManifestFailed", Diagnoses: []Diagnosis{d}})
 	}
 	return out
 }

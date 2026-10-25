@@ -383,6 +383,8 @@ function AppContent() {
       if (ignorePop.current) { ignorePop.current = false; return; }
       const nextPath = browserPath();
       const target = window.history.state?.panelPosition;
+      // Entries that only open or close a sheet keep the page as it is.
+      if (nextPath === pathname) { if (typeof target === "number") historyPosition.current = target; return; }
       const apply = () => {
         if (typeof target === "number") historyPosition.current = target;
         setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);

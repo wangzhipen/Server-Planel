@@ -147,6 +147,35 @@ export function MobileShell({
   const activePage = useCallback(() => mainRef.current?.querySelector<HTMLElement>("[data-active=true]") || null, []);
   // The tab bar slides away while reading down a page and returns on the
   // way back up, giving the content the whole screen.
+  // The phone's back button closes whatever sheet or dialog is open instead
+  // of leaving the page: an open overlay owns one history entry (same URL).
+  useEffect(() => {
+    const sheetSelector = "[role=dialog][data-state=open]:not([data-testid=ai-floating-window]), [role=alertdialog][data-state=open], .mobile-sheet";
+    const aiSelector = "[data-testid=ai-floating-window][data-state=open]";
+    const isOpen = () => Boolean(document.querySelector(sheetSelector) || document.querySelector(aiSelector));
+    const overlayEntry = () => Boolean((window.history.state as { spOverlay?: boolean } | null)?.spOverlay);
+    let open = false;
+    const sync = () => {
+      const now = isOpen();
+      if (now === open) return;
+      open = now;
+      if (now) { if (!overlayEntry()) window.history.pushState({ ...(window.history.state || {}), spOverlay: true }, ""); }
+      else if (overlayEntry()) window.history.back();
+    };
+    const onPop = () => {
+      if (!open || overlayEntry()) return;
+      open = false;
+      if (document.querySelector(sheetSelector)) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      else window.dispatchEvent(new Event("server-panel:dismiss-ai"));
+      // An overlay that refused to close claims a new entry.
+      window.setTimeout(sync, 120);
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "class"] });
+    window.addEventListener("popstate", onPop);
+    sync();
+    return () => { observer.disconnect(); window.removeEventListener("popstate", onPop); };
+  }, []);
   const onScroll = (event: UIEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (!target.classList?.contains("mobile-page")) return;
@@ -178,7 +207,7 @@ export function MobileShell({
   };
 
   return (
-    <div data-testid="mobile-shell" className="mobile-shell flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
+    <div data-testid="mobile-shell" data-bar-hidden={barHidden} className="mobile-shell flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
       {header}
       {hostScoped && activeHost && <div className="shrink-0 border-b border-border/70 bg-background/95">
         <button type="button" onClick={() => setHostSheet(true)} className="press flex w-full items-center gap-2 px-4 pb-1.5 pt-0.5 text-left text-xs text-muted-foreground">

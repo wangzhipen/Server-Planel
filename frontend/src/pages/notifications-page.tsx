@@ -4,8 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bell,
+  Check,
   CheckCircle2,
   Loader2,
+  RotateCcw,
+  Trash2,
   RefreshCw,
   Server,
   XCircle,
@@ -35,6 +38,25 @@ type NotificationItem = {
   severity: "danger" | "warning" | "info";
   path: string;
 };
+
+const dismissedKey = "server-panel-dismissed-notifications";
+
+function readDismissed(): Set<string> {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(dismissedKey) || "[]") as unknown;
+    return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissed(ids: Set<string>) {
+  try {
+    window.localStorage.setItem(dismissedKey, JSON.stringify([...ids].slice(-500)));
+  } catch {
+    /* optional */
+  }
+}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -181,7 +203,15 @@ export function NotificationsPage({
       setReadIds(new Set(snapshot.data.readIds));
     }
   }, [snapshot.data]);
-  const unreadCount = alerts.filter((alert) => !readIds.has(alert.id)).length;
+  // Removed notifications stay hidden on this device until their source
+  // reports a new problem (a new id) or the user restores them.
+  const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
+  const dismiss = (ids: string[]) => setDismissed((current) => { const next = new Set([...current, ...ids]); writeDismissed(next); return next; });
+  const restore = () => { writeDismissed(new Set()); setDismissed(new Set()); };
+  const hiddenCount = alerts.filter((alert) => dismissed.has(alert.id)).length;
+  const shown = alerts.filter((alert) => !dismissed.has(alert.id));
+  const readShown = shown.filter((alert) => readIds.has(alert.id));
+  const unreadCount = shown.filter((alert) => !readIds.has(alert.id)).length;
 
   const setNotificationRead = async (notificationId: string, isRead: boolean) => {
     setMutationError(null);
@@ -263,11 +293,13 @@ export function NotificationsPage({
           </CardDescription>
         </CardHeader>
         <CardContent>
-          {alerts.length > 0 && unreadCount > 0 && (
-            <div className="mb-3 flex justify-end">
-              <Button variant="ghost" size="sm" disabled={markingAllRead || mutatingNotificationId !== null} onClick={() => void markAllRead()}>
+          {(unreadCount > 0 || readShown.length > 0 || hiddenCount > 0) && (
+            <div className="mb-3 flex flex-wrap items-center justify-end gap-1">
+              {hiddenCount > 0 && <Button variant="ghost" size="sm" className="mr-auto text-muted-foreground" onClick={restore}><RotateCcw className="h-3.5 w-3.5" />{localize("恢复已删除的 {count} 条", "Restore {count} removed", { count: hiddenCount })}</Button>}
+              {readShown.length > 0 && <Button variant="ghost" size="sm" onClick={() => dismiss(readShown.map((alert) => alert.id))}><Trash2 className="h-3.5 w-3.5" />{localize("清除已读", "Clear read")}</Button>}
+              {unreadCount > 0 && <Button variant="ghost" size="sm" disabled={markingAllRead || mutatingNotificationId !== null} onClick={() => void markAllRead()}>
                 {t("notifications.markAllRead")}
-              </Button>
+              </Button>}
             </div>
           )}
           {snapshot.loading ? (
@@ -281,20 +313,20 @@ export function NotificationsPage({
             <p className="text-sm text-red-600">
               {errorMessage(snapshot.error, t)}
             </p>
-          ) : alerts.length === 0 ? (
+          ) : shown.length === 0 ? (
             <div className="flex items-center gap-3 py-5 text-sm text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="h-5 w-5" />
               {t("notifications.empty")}
             </div>
           ) : (
             <div className="space-y-3">
-              {alerts.map((alert) => {
+              {shown.map((alert) => {
                 const isRead = readIds.has(alert.id);
                 const isMutating = mutatingNotificationId === alert.id;
                 return (
                   <div
                     key={alert.id}
-                    className={`flex min-h-14 items-center gap-2 rounded-lg border p-2 ${isRead ? "opacity-70" : ""}`}
+                    className={`flex min-h-14 items-center gap-1 rounded-lg border p-2 sm:gap-2 ${isRead ? "opacity-70" : ""}`}
                   >
                     <button
                       type="button"
@@ -340,21 +372,27 @@ export function NotificationsPage({
                       type="button"
                       size="sm"
                       variant="ghost"
+                      className="max-sm:w-9 max-sm:px-0"
                       disabled={isMutating || markingAllRead}
                       aria-label={t(
                         isRead
                           ? "notifications.markUnread"
                           : "notifications.markRead",
                       )}
+                      title={t(isRead ? "notifications.markUnread" : "notifications.markRead")}
                       onClick={() =>
                         void (isRead ? markUnread(alert.id) : markRead(alert.id))
                       }
                     >
-                      {t(
+                      {isRead ? <RotateCcw className="h-4 w-4 sm:hidden" /> : <Check className="h-4 w-4 sm:hidden" />}
+                      <span className="max-sm:hidden">{t(
                         isRead
                           ? "notifications.markUnread"
                           : "notifications.markRead",
-                      )}
+                      )}</span>
+                    </Button>
+                    <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive" aria-label={localize("删除这条通知", "Remove this notification")} title={localize("删除", "Remove")} onClick={() => dismiss([alert.id])}>
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
                 );

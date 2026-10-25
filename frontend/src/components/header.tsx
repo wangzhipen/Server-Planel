@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Languages, ListTodo, LogOut, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
+import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { v8Api } from "@/api/v8";
 import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
@@ -34,6 +34,7 @@ export function Header({
   description,
   onNavigate,
   onOpenNavigation,
+  onBack,
   hideHostSelector = false,
   onToggleAI,
   aiOpen = false,
@@ -44,6 +45,7 @@ export function Header({
   description: string;
   onNavigate: (path: string) => void;
   onOpenNavigation?: () => void;
+  onBack?: () => void;
   hideHostSelector?: boolean;
   onToggleAI?: () => void;
   aiOpen?: boolean;
@@ -121,7 +123,18 @@ export function Header({
   const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读审计员", "Read-only auditor") : rawRole || t("header.roleUnavailable");
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
-      <div className="flex min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3 max-md:gap-1">
+        {onBack && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-2 shrink-0"
+            aria-label={tx("返回", "Back")}
+            onClick={onBack}
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </Button>
+        )}
         {onOpenNavigation && (
           <Button
             variant="ghost"

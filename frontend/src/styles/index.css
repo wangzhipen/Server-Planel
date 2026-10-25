@@ -557,6 +557,19 @@ kbd {
   .press:active { transform: scale(0.96); }
   .mobile-tabbar { transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); will-change: transform; }
   .mobile-tabbar[data-hidden="true"] { transform: translateY(100%); }
+  /* A card that only groups other cards is flattened: no double borders
+     and padding eating the narrow screen. */
+  .mobile-page [data-slot="card"]:has([data-slot="card"]) { border-color: transparent; background: transparent; box-shadow: none; }
+  .mobile-page [data-slot="card"]:has([data-slot="card"]) > [data-slot="card-header"],
+  .mobile-page [data-slot="card"]:has([data-slot="card"]) > [data-slot="card-content"] { padding-left: 0; padding-right: 0; }
+  .mobile-page [data-slot="card-header"] { padding: 0.875rem 0.875rem 0.5rem; }
+  .mobile-page [data-slot="card-content"] { padding-left: 0.875rem; padding-right: 0.875rem; padding-bottom: 0.875rem; }
+  .mobile-page .space-y-6 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+  .mobile-page .gap-6 { gap: 0.875rem; }
+  .mobile-page .p-6 { padding: 1rem; }
+  /* The AI button steps aside while reading down a page, like the tab bar. */
+  [data-testid="ai-floating-launcher"] { transition: opacity 0.2s ease; }
+  .mobile-shell[data-bar-hidden="true"] [data-testid="ai-floating-launcher"] { opacity: 0; pointer-events: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .mobile-page[data-active="true"] { animation: none; }

@@ -643,7 +643,7 @@ export function HostWorkspacePage({
     <div className="host-module space-y-4" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
       {/* The page header already names the host and its status; this bar is
           only the module switcher plus the two everyday shortcuts. */}
-      <section className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1" title={hostSummary}>
+      <section className="flex items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1" title={hostSummary}>
         <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));

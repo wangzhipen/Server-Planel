@@ -21,7 +21,10 @@ function readStored(): Stored {
 function writeStored(value: Stored) {
   try { window.localStorage.setItem(storageKey, JSON.stringify(value)); } catch { /* position memory is optional */ }
 }
+const phone = () => window.innerWidth < 768;
 function windowSize() {
+  // Phones get a sheet across the full width, below the top bar.
+  if (phone()) return { width: window.innerWidth - MARGIN * 2, height: Math.round(window.innerHeight * 0.82) };
   const width = Math.min(460, window.innerWidth - MARGIN * 2);
   const height = Math.min(680, window.innerHeight - MARGIN * 2);
   return { width, height };
@@ -133,7 +136,14 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   }, [launcherDrag, windowDrag]);
   useLayoutEffect(() => {
     // Open next to the launcher when the window has no remembered position.
-    if (!open || readStored().window) return;
+    if (!open) return;
+    if (phone()) {
+      const { height } = windowSize();
+      panel.current = { x: MARGIN, y: window.innerHeight - height - MARGIN };
+      windowDrag.apply(panel.current);
+      return;
+    }
+    if (readStored().window) return;
     const { width, height } = windowSize();
     const nearLeft = launcher.current.x < window.innerWidth / 2;
     panel.current = clamp({ x: nearLeft ? launcher.current.x + LAUNCHER + 8 : launcher.current.x - width - 8, y: launcher.current.y + LAUNCHER - height }, width, height);
@@ -142,8 +152,11 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && windowRef.current?.contains(document.activeElement)) onOpenChange(false); };
+    // The phone's back gesture closes the window (see MobileShell).
+    const onDismiss = () => onOpenChange(false);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("server-panel:dismiss-ai", onDismiss);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("server-panel:dismiss-ai", onDismiss); };
   }, [open, onOpenChange]);
 
   return <>
@@ -167,6 +180,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
       aria-label={localize("AI 助手", "AI assistant")}
       aria-hidden={!open}
       data-testid="ai-floating-window"
+      data-state={open && !hidden ? "open" : "closed"}
       style={{ visibility: open && !hidden ? "visible" : "hidden", pointerEvents: open && !hidden ? "auto" : "none" }}
       className="fixed left-0 top-0 z-[61] flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-background shadow-elev3 will-change-transform"
     >

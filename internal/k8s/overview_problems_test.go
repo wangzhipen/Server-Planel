@@ -1,6 +1,9 @@
 package k8s
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPodProblemsExplainsUnavailablePods(t *testing.T) {
 	pods := []map[string]any{
@@ -26,5 +29,16 @@ func TestPodProblemsExplainsUnavailablePods(t *testing.T) {
 	pending := byPod["pending"]
 	if pending.Reason != "Unschedulable" || len(pending.Diagnoses) == 0 || pending.Diagnoses[0].Code != "INSUFFICIENT_MEMORY" {
 		t.Fatalf("pending = %+v", pending)
+	}
+}
+
+func TestAddonProblemsReportFailedK3sManifests(t *testing.T) {
+	events := []map[string]any{
+		{"type": "Warning", "reason": "ApplyManifestFailed", "message": `Deployment.apps "metrics-server" is invalid: spec.template.spec.containers[0].ports[1].name: Duplicate value: "https"`, "involvedObject": map[string]any{"kind": "Addon", "name": "metrics-server-deployment"}},
+		{"type": "Warning", "reason": "ApplyManifestFailed", "message": "again", "involvedObject": map[string]any{"kind": "Addon", "name": "metrics-server-deployment"}},
+	}
+	problems := podProblems(nil, events)
+	if len(problems) != 1 || problems[0].Pod != "metrics-server" || problems[0].Diagnoses[0].Code != "ADDON_APPLY" || !strings.Contains(problems[0].Diagnoses[0].Zh, "端口") {
+		t.Fatalf("problems = %+v", problems)
 	}
 }
