@@ -10,14 +10,14 @@ import (
 )
 
 // The "exec" area runs a panel-built PowerShell script on a Windows Agent
-// (action "powershell"): the Windows counterpart of the host execution
-// channel Linux modules use. It is an administrator mutation, recorded in the
+// (action "powershell"), or one /bin/sh command on a Linux Agent (action
+// "shell": the fast path of the host execution channel, see hostexec). It is an administrator mutation, recorded in the
 // audit log; administrators already hold a PowerShell terminal on the host.
 
 const maxExecScript = 256 << 10
 
 func validateExecRequest(request protocol.OperationRequest) error {
-	if strings.ToLower(strings.TrimSpace(request.Action)) != "powershell" {
+	if action := strings.ToLower(strings.TrimSpace(request.Action)); action != "powershell" && action != "shell" {
 		return ErrInvalidRequest
 	}
 	if strings.TrimSpace(request.Command) == "" || len(request.Command) > maxExecScript || strings.ContainsRune(request.Command, 0) {

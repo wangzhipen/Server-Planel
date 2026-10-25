@@ -131,11 +131,17 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 		return
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Area), "exec") {
-		if runtime.GOOS != "windows" || validateOperationRequest(request) != nil {
+		// PowerShell scripts on Windows; one /bin/sh command elsewhere.
+		shell := strings.EqualFold(strings.TrimSpace(request.Action), "shell")
+		if (runtime.GOOS == "windows") == shell || validateOperationRequest(request) != nil {
 			operationError(frame, send, errOperationInvalid.Error())
 			return
 		}
-		output, code, execErr := runPowerShellScript(request.Command, request.TimeoutSeconds)
+		run := runPowerShellScript
+		if shell {
+			run = runShellCommand
+		}
+		output, code, execErr := run(request.Command, request.TimeoutSeconds)
 		response := protocol.OperationResponse{Success: execErr == nil, Area: request.Area, Action: request.Action, Output: output, ExitCode: code}
 		if execErr != nil {
 			response.Error = execErr.Error()

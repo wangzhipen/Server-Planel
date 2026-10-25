@@ -160,6 +160,13 @@ func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, comman
 	if e.Sessions == nil || e.Tunnel == nil {
 		return result, ErrUnavailable
 	}
+	if !windows && fastAllowed(hostID) {
+		fast, err := e.runAgentFast(ctx, user, hostID, command, timeout)
+		if !errors.Is(err, errNoFast) {
+			return fast, err
+		}
+		markNoFast(hostID)
+	}
 	purpose := agentsession.Shell
 	if windows {
 		// The interactive Windows terminal (PSReadLine over ConPTY) echoes and
