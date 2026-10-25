@@ -34,16 +34,15 @@ const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "cron", route: "cron" },
   { section: "ports", route: "ports" },
   { section: "network", route: "network" },
-  { section: "software", route: "software" },
-  { section: "docker", route: "docker" },
-  { section: "compose", route: "compose" },
+  // Server software, Compose and manifest deployments are tabs of 应用.
   { section: "apps", route: "apps" },
+  { section: "docker", route: "docker" },
   { section: "websites", route: "websites" },
   { section: "database", route: "database" },
   { section: "backups", route: "backups" },
   { section: "remote-desktop", route: "desktop" },
 ];
-const globalRouteKeys: RouteKey[] = ["ai", "search", "notifications", "deployments", "k8s", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
+const globalRouteKeys: RouteKey[] = ["ai", "search", "notifications", "k8s", "vmlab", "plugins", "diagnostic", "penetration", "audit", "users", "mcp"];
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
 export interface WorkbenchTab {
