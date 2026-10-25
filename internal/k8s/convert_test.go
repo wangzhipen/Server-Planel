@@ -31,3 +31,10 @@ func TestConvertAllMarketApps(t *testing.T) {
 	}
 	t.Logf("%d apps, %d not convertible", len(market.ComposeApps()), blocked)
 }
+
+func TestToYAMLWritesWholeNumbersAsIntegers(t *testing.T) {
+	out := ToYAML(map[string]any{"spec": map[string]any{"replicas": float64(2), "ratio": 0.5}})
+	if !strings.Contains(out, "replicas: 2\n") || !strings.Contains(out, "ratio: 0.5") {
+		t.Fatalf("yaml = %q", out)
+	}
+}

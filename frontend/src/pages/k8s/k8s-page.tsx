@@ -25,6 +25,7 @@ import { ClusterNodes } from "./k8s-nodes";
 import { K8sOverview } from "./k8s-overview";
 import { K8sProjects } from "./k8s-projects";
 import { K8sResources } from "./k8s-resources";
+import { ClusterMap } from "./k8s-topology";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -323,7 +324,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
   const cluster = clusters.data?.clusters.find((item) => item.id === clusterId);
   const resources = clusters.data?.resources || [];
   const base = `/k8s/${encodeURIComponent(clusterId)}`;
-  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, { id: "helm", zh: "应用（Helm）", en: "Apps (Helm)" }, { id: "backups", zh: "备份", en: "Backups" }, ...CATEGORIES], []);
+  const tabs = useMemo(() => [{ id: "overview", zh: "概览", en: "Overview" }, { id: "map", zh: "集群地图", en: "Map" }, { id: "monitoring", zh: "监控", en: "Monitoring" }, { id: "projects", zh: "项目", en: "Projects" }, { id: "helm", zh: "应用（Helm）", en: "Apps (Helm)" }, { id: "backups", zh: "备份", en: "Backups" }, ...CATEGORIES], []);
   useEffect(() => {
     if (!clusters.loading && clusters.data && !cluster) onNavigate("/k8s");
   }, [clusters.loading, clusters.data, cluster, onNavigate]);
@@ -346,7 +347,7 @@ function ClusterWorkspace({ clusterId, category, resource, onNavigate }: { clust
           </button>
         ))}
       </div>
-      {category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "overview"
+      {category === "map" ? <ClusterMap cluster={cluster} /> : category === "monitoring" ? <K8sMonitoring cluster={cluster} /> : category === "projects" ? <K8sProjects cluster={cluster} /> : category === "helm" ? <HelmApps cluster={cluster} /> : category === "backups" ? <K8sBackups cluster={cluster} /> : category === "overview"
         ? <K8sOverview cluster={cluster} onOpen={(path) => onNavigate(`${base}/${path}`)} />
         : <K8sResources cluster={cluster} category={category} resources={resources} resource={resource} onResource={(name) => onNavigate(`${base}/${category}/${encodeURIComponent(name)}`)} />}
     </main>

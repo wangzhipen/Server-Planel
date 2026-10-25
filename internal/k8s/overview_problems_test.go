@@ -3,6 +3,7 @@ package k8s
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPodProblemsExplainsUnavailablePods(t *testing.T) {
@@ -40,5 +41,13 @@ func TestAddonProblemsReportFailedK3sManifests(t *testing.T) {
 	problems := podProblems(nil, events)
 	if len(problems) != 1 || problems[0].Pod != "metrics-server" || problems[0].Diagnoses[0].Code != "ADDON_APPLY" || !strings.Contains(problems[0].Diagnoses[0].Zh, "端口") {
 		t.Fatalf("problems = %+v", problems)
+	}
+}
+
+func TestAddonProblemsIgnoreStoppedFailures(t *testing.T) {
+	stale := time.Now().Add(-30 * time.Minute).UTC().Format(time.RFC3339)
+	events := []map[string]any{{"reason": "ApplyManifestFailed", "lastTimestamp": stale, "message": "x", "involvedObject": map[string]any{"kind": "Addon", "name": "metrics-server-deployment"}}}
+	if problems := podProblems(nil, events); len(problems) != 0 {
+		t.Fatalf("stale failure reported: %+v", problems)
 	}
 }

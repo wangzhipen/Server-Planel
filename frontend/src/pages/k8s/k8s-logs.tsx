@@ -40,6 +40,7 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
     if (follow && !previous) params.follow = "1";
     if (timestamps) params.timestamps = "1";
     const source = new EventSource(logsURL(cluster.id, params), { withCredentials: true });
+    source.onopen = () => setState((s) => (s.status === "loading" ? { ...s, status: "live" } : s));
     source.onmessage = (message) => {
       let event: { lines?: string[]; skipped?: number; end?: boolean };
       try { event = JSON.parse(message.data); } catch { return; }
@@ -90,6 +91,7 @@ export function K8sLogs({ cluster, namespace, pod, containers, initialContainer,
         className="h-[55vh] overflow-auto rounded-lg bg-[#0d1117] p-3 font-mono text-[11.5px] leading-5 text-[#c9d1d9]">
         {shown.map((line, index) => <div key={index} className="whitespace-pre-wrap break-all">{line || " "}</div>)}
         {state.status === "loading" && <p className="text-[#8b949e]">{localize("正在连接…", "Connecting…")}</p>}
+        {state.status === "live" && shown.length === 0 && <p className="text-[#8b949e]">{follow && !previous ? localize("已连接，容器暂时没有输出日志，有新内容会自动显示。", "Connected; the container has not logged anything yet. New lines appear here.") : localize("没有日志", "No log lines")}</p>}
         {state.status === "error" && <p className="text-[#f85149]">{state.message}</p>}
         {state.status === "ended" && <p className="text-[#8b949e]">{localize("—— 日志结束 ——", "— end of log —")}</p>}
       </div>

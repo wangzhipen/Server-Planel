@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -236,7 +237,7 @@ func ToYAML(object map[string]any) string {
 			return
 		}
 		seen[key] = true
-		data, err := yaml.MarshalWithOptions(map[string]any{key: value}, yaml.IndentSequence(true))
+		data, err := yaml.MarshalWithOptions(map[string]any{key: wholeNumbers(value)}, yaml.IndentSequence(true))
 		if err == nil {
 			out.Write(data)
 		}
@@ -363,4 +364,28 @@ func translate(err error) error {
 		}
 	}
 	return err
+}
+
+// wholeNumbers turns JSON numbers without a fraction back into integers, so
+// YAML shows "replicas: 2" rather than "replicas: 2.0".
+func wholeNumbers(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if typed == math.Trunc(typed) && math.Abs(typed) < 1<<53 {
+			return int64(typed)
+		}
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			out[key] = wholeNumbers(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = wholeNumbers(item)
+		}
+		return out
+	}
+	return value
 }

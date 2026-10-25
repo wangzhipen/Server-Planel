@@ -515,6 +515,12 @@ func (h *K8sHandler) Logs(c *gin.Context) {
 	c.Header("X-Accel-Buffering", "no")
 	c.Status(http.StatusOK)
 	flusher, _ := c.Writer.(http.Flusher)
+	// Open the stream at once: a quiet container has no line to send, and
+	// the page would otherwise keep showing "connecting".
+	_, _ = fmt.Fprint(c.Writer, ": connected\n\n")
+	if flusher != nil {
+		flusher.Flush()
+	}
 	lines := make(chan string, 1024)
 	go func() {
 		defer close(lines)

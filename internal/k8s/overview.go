@@ -169,6 +169,11 @@ func addonProblems(events []map[string]any) []Problem {
 		if str(event, "reason") != "ApplyManifestFailed" || str(event, "involvedObject", "kind") != "Addon" {
 			continue
 		}
+		// K3s retries every few seconds while it fails; an event that stopped
+		// repeating means the component was fixed (events linger an hour).
+		if last, err := time.Parse(time.RFC3339, firstText(str(event, "lastTimestamp"), str(event, "series", "lastObservedTime"), str(event, "eventTime"))); err == nil && time.Since(last) > 10*time.Minute {
+			continue
+		}
 		name := strings.TrimSuffix(str(event, "involvedObject", "name"), "-deployment")
 		if seen[name] {
 			continue
@@ -481,4 +486,13 @@ func (s *Service) checkAll(ctx context.Context) {
 			_ = s.Store.Save(ctx, cluster, "")
 		}
 	}
+}
+
+func firstText(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

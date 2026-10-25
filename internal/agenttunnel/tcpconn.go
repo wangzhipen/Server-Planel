@@ -52,7 +52,11 @@ func dialAgent(ctx context.Context, opener AgentOpener, user hosts.User, hostID,
 	if opener == nil {
 		return nil, ErrSession
 	}
-	session, channel, err := opener.OpenAgent(ctx, user, hostID, agentsession.TCP, func(s *agentsession.Session) {
+	// The caller's context bounds opening only (the wait below): a WebSocket
+	// dialer cancels its handshake context as soon as the handshake ends,
+	// and a Relay channel bound to it closed right after, so K8s terminals
+	// through remote Agents ended at once. The conn's Close ends the session.
+	session, channel, err := opener.OpenAgent(context.WithoutCancel(ctx), user, hostID, agentsession.TCP, func(s *agentsession.Session) {
 		s.Target, s.TargetMode = target, mode
 	})
 	if err != nil {
