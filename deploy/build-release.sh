@@ -66,7 +66,18 @@ git archive --format=tar "$COMMIT" \
 
 # Build React into the isolated source staging tree. This is deliberately done
 # before manifest generation because the manifest hashes the complete bundle.
-(cd "$SOURCE_POSIX/frontend" && npm ci && npm run typecheck && MSYS_NO_PATHCONV=1 VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npx vite build --outDir "$SOURCE_NATIVE/web/static/react" --emptyOutDir)
+# The bundle depends only on frontend/, so a release whose frontend tree is
+# unchanged reuses the bundle built (and typechecked) for that tree.
+FRONTEND_CACHE="$REPO_ROOT/build/cache/react/$(git rev-parse "$COMMIT:frontend")"
+if [ -f "$FRONTEND_CACHE/index.html" ]; then
+  mkdir -p "$SOURCE_POSIX/web/static/react"
+  cp -a "$FRONTEND_CACHE/." "$SOURCE_POSIX/web/static/react/"
+else
+  (cd "$SOURCE_POSIX/frontend" && npm ci && npm run typecheck && MSYS_NO_PATHCONV=1 VITE_APP_BASE_PATH=/app/ VITE_ASSET_BASE=/static/react/ npx vite build --outDir "$SOURCE_NATIVE/web/static/react" --emptyOutDir)
+  mkdir -p "$FRONTEND_CACHE.tmp" && cp -a "$SOURCE_POSIX/web/static/react/." "$FRONTEND_CACHE.tmp/" && mv "$FRONTEND_CACHE.tmp" "$FRONTEND_CACHE"
+  # Keep the three most recent bundles.
+  ls -dt "$REPO_ROOT"/build/cache/react/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+fi
 test -f "$SOURCE_POSIX/web/static/react/index.html"
 
 (
