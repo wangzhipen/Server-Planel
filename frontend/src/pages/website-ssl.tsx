@@ -209,7 +209,7 @@ export function SiteSslDialog({ hostId, domain, open, onOpenChange, onChanged }:
             {issuing ? (
               <div className="rounded-xl border bg-muted/30 p-4">
                 <p className="flex items-center gap-2 text-sm font-medium"><Loader2 className="h-4 w-4 animate-spin" />{tx("正在申请证书，通常需要 20–60 秒", "Requesting the certificate, usually 20–60 seconds")}</p>
-                <ol className="mt-3 grid grid-cols-4 gap-2 text-xs">
+                <ol className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                   {STEPS.map(([step, stepEn], index) => <li key={step} className={cn("rounded-md border px-2 py-1.5 text-center", index < stepIndex ? "border-success/40 bg-success/10 text-success" : index === stepIndex ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground")}>{tx(step, stepEn)}</li>)}
                 </ol>
               </div>

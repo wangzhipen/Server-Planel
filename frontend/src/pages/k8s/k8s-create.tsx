@@ -239,7 +239,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                             </label>
                           )}
                           {form.autoscale.enabled && autoscalable(form.kind) ? (
-                            <div className="grid grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                               <Label text={localize("最少副本", "Minimum")}><input type="number" min={1} className={field} value={form.autoscale.min} onChange={(event) => set({ autoscale: { ...form.autoscale, min: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
                               <Label text={localize("最多副本", "Maximum")}><input type="number" min={1} className={field} value={form.autoscale.max} onChange={(event) => set({ autoscale: { ...form.autoscale, max: Math.max(1, Number(event.target.value) || 1) } })} /></Label>
                               <Label text={localize("目标 CPU 使用率 %", "Target CPU %")} hint={localize("按容器的 CPU 预留计算，需要填写 CPU 预留", "of the CPU request; set a CPU request")}><input type="number" min={1} max={100} className={field} value={form.autoscale.cpu} onChange={(event) => set({ autoscale: { ...form.autoscale, cpu: Math.min(100, Math.max(1, Number(event.target.value) || 80)) } })} /></Label>

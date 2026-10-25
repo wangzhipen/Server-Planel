@@ -151,11 +151,11 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
           </button>
         </div>
         {tier === "custom" && (
-          <div className="grid grid-cols-3 gap-3 text-sm">
+          <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
             <label className="space-y-1"><span className="block">{localize("保留天数（1–90）", "Days kept (1–90)")}</span><input type="number" className={field} value={custom.days} onChange={(event) => setCustom({ ...custom, days: Number(event.target.value) || 0 })} /></label>
             <label className="space-y-1"><span className="block">{localize("内存 MB（256–8192）", "Memory MB (256–8192)")}</span><input type="number" className={field} value={custom.memory} onChange={(event) => setCustom({ ...custom, memory: Number(event.target.value) || 0 })} /></label>
             <label className="space-y-1"><span className="block">{localize("存储 GB（1–500）", "Storage GB (1–500)")}</span><input type="number" className={field} value={custom.storage} onChange={(event) => setCustom({ ...custom, storage: Number(event.target.value) || 0 })} /></label>
-            {customValid && !fits(customTier) && <p className="col-span-3 text-xs text-destructive">{localize("集群剩余资源放不下这个大小", "The cluster has no room for this size")}</p>}
+            {customValid && !fits(customTier) && <p className="text-xs text-destructive sm:col-span-3">{localize("集群剩余资源放不下这个大小", "The cluster has no room for this size")}</p>}
           </div>
         )}
         <Button disabled={!chosen || !data.allowed || (tier === "custom" && (!customValid || !fits(customTier)))} onClick={() => setReview(true)}>{localize("预览并部署", "Preview and deploy")}</Button>
