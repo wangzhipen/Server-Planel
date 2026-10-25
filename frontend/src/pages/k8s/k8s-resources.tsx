@@ -6,6 +6,8 @@ import { ErrorNotice } from "@/components/error-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { Pager, useClientPage } from "@/components/ui/pager";
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize } from "@/i18n";
@@ -150,6 +152,7 @@ function ResourceTable({ cluster, resource, namespace, query, onSelect }: { clus
     const text = query.trim().toLowerCase();
     return sortObjects(items).filter((item) => !text || searchText(item).includes(text));
   }, [items, query]);
+  const { page, pager } = useClientPage(rows, 100, `${resource.name}:${namespace}:${query}`);
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -161,8 +164,8 @@ function ResourceTable({ cluster, resource, namespace, query, onSelect }: { clus
         {live.error && <span className="truncate text-warning">· {live.error}</span>}
       </div>
       {error && !items.length ? <ErrorNotice error={error} onRetry={listed.reload} /> : null}
-      {loading && !items.length ? <p className="py-6 text-center text-sm text-muted-foreground">{localize("加载中…", "Loading…")}</p> : null}
-      {!loading && !error && rows.length === 0 ? <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">{query ? localize("没有匹配的结果", "No matches") : localize("这里还没有{kind}", "No {kind} here", { kind: localize(resource.zh, resource.en) })}</p> : null}
+      {loading && !items.length ? <LoadingState /> : null}
+      {!loading && !error && rows.length === 0 ? <EmptyState className="rounded-lg border border-dashed" title={query ? localize("没有匹配的结果", "No matches") : localize("这里还没有{kind}", "No {kind} here", { kind: localize(resource.zh, resource.en) })} /> : null}
       {rows.length > 0 && (
         <>
           <div className="hidden overflow-x-auto rounded-lg border md:block">
@@ -171,7 +174,7 @@ function ResourceTable({ cluster, resource, namespace, query, onSelect }: { clus
                 <tr>{columns.map((column) => <th key={column.key} className="whitespace-nowrap px-3 py-2 font-medium">{localize(column.zh, column.en)}</th>)}</tr>
               </thead>
               <tbody className="divide-y">
-                {rows.slice(0, 500).map((item) => (
+                {page.map((item) => (
                   <tr key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} className="cursor-pointer hover:bg-muted/40" onClick={() => onSelect(item)}>
                     {columns.map((column, index) => (
                       <td key={column.key} className={cn("max-w-[22rem] truncate px-3 py-2", index === 0 && "font-medium")} title={typeof column.value(item, now) === "string" ? String(column.value(item, now)) : undefined}>
@@ -184,9 +187,9 @@ function ResourceTable({ cluster, resource, namespace, query, onSelect }: { clus
             </table>
           </div>
           <ul className="space-y-2 md:hidden">
-            {rows.slice(0, 300).map((item) => <MobileRow key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} item={item} columns={columns} now={now} onClick={() => onSelect(item)} />)}
+            {page.map((item) => <MobileRow key={meta(item).uid || `${meta(item).namespace}/${meta(item).name}`} item={item} columns={columns} now={now} onClick={() => onSelect(item)} />)}
           </ul>
-          {rows.length > 500 && <p className="text-xs text-muted-foreground">{localize("只显示前 500 项，请用搜索或命名空间缩小范围。", "Showing the first 500; narrow it with search or a namespace.")}</p>}
+          <Pager {...pager} />
         </>
       )}
     </div>

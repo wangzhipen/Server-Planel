@@ -54,6 +54,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Pager, useClientPage } from "@/components/ui/pager";
 import { Textarea } from "@/components/ui/textarea";
 import { FirewallPanel, NetworkToolsPanel } from "./network-tools";
 import { localize, useI18n } from "@/i18n";
@@ -777,7 +778,9 @@ type PortRow = ReturnType<typeof normalizePortRow>;
 /** Listening ports or connections as a table; shared by the ports and network pages. */
 export function PortTable({ rows, connections }: { rows: PortRow[]; connections: boolean }) {
   const { tx } = useI18n();
+  const { page, pager } = useClientPage(rows, 100, connections);
   return (
+    <>
     <Table>
       <TableHeader>
         <TableRow>
@@ -791,7 +794,7 @@ export function PortTable({ rows, connections }: { rows: PortRow[]; connections:
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.map((row, index) => (
+        {page.map((row, index) => (
           <TableRow key={`${row.protocol}-${row.address}-${row.port}-${row.remoteAddress}-${row.remotePort}-${index}`}>
             <TableCell className="text-xs font-medium">{row.protocol}</TableCell>
             <TableCell className="font-mono text-[13px]">{row.address || "*"}</TableCell>
@@ -804,6 +807,8 @@ export function PortTable({ rows, connections }: { rows: PortRow[]; connections:
         ))}
       </TableBody>
     </Table>
+    <Pager {...pager} />
+    </>
   );
 }
 

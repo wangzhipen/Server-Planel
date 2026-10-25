@@ -21,6 +21,8 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
 import { TASK_SOURCES, taskDuration, taskSourceLabel, taskTitle } from "./task-format";
+import { ErrorNotice } from "@/components/error-notice";
+import { EmptyState, LoadingState } from "@/components/ui/states";
 import { FailureReasonCard } from "@/components/failure-reason";
 import { auditActionLabel } from "./audit-format";
 import { Badge } from "@/components/ui/badge";
@@ -696,13 +698,11 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
           </CardHeader>
           <CardContent>
             {tasks.loading && !list.length ? (
-              <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" />
+              <LoadingState />
             ) : tasks.error ? (
-              <p className="text-sm text-red-600">
-                {errorMessage(tasks.error, t)}
-              </p>
+              <ErrorNotice error={tasks.error} onRetry={tasks.reload} />
             ) : !list.length ? (
-              <p className="py-10 text-center text-sm text-muted-foreground">{t("core.noData")}</p>
+              <EmptyState title={query || status || source ? localize("没有符合条件的任务", "No tasks match") : localize("还没有任务", "No tasks yet")} hint={localize("安装软件、备份、部署、K8s 迁移等长操作会出现在这里。", "Long operations such as installs, backups, deployments and K8s migrations show here.")} />
             ) : (
               <div className="divide-y">
                 {list.map((item, index) => {
