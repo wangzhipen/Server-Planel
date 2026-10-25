@@ -1,4 +1,5 @@
 import type { Translator } from "@/i18n";
+import { englishServerMessage } from "./server-messages";
 
 export type AppErrorCode =
   | "NETWORK_ERROR"
@@ -198,9 +199,15 @@ export function errorMessage(error: unknown, t: Translator) {
       : safeReason(appError.message || "", ""),
   );
   if (!reason || reason === generic) return generic;
-  // The server already explained it in Chinese: the generic heading in
-  // front ("请求参数无效。: …") only repeats the category.
-  if (/[一-鿿]/.test(reason)) return reason;
+  const cjk = /[一-鿿]/;
+  if (cjk.test(reason)) {
+    // The server already explained it in Chinese: the generic heading in
+    // front ("请求参数无效。: …") only repeats the category.
+    if (cjk.test(generic)) return reason;
+    // An English reader gets the panel's English for it, or the category
+    // with the server's words kept for reference.
+    return englishServerMessage(reason) || `${generic.replace(/[。.]$/, "")} (${reason})`;
+  }
   return `${generic.replace(/[。.]$/, "")}：${reason}`;
 }
 

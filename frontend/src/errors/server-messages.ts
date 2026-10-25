@@ -1,0 +1,211 @@
+// English for the messages the server writes only in Chinese. A message
+// with values (%s, %d, %v, %w, %q in the Go source) matches as a pattern;
+// $1, $2… are the values in order. The Go test
+// TestChineseServerMessagesHaveEnglish keeps this list complete.
+
+export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["%d 个对象没有删除", "$1 objects were not deleted"],
+  ["%s 不支持 %q；可用：%s", "$1 does not support $2; available: $3"],
+  ["%s 是集群的控制节点，不能移出", "$1 is a control-plane node and cannot be removed"],
+  ["%v（已过不可回退的步骤，修复问题后可以继续）", "$1 (past the point of no return; fix the problem and resume)"],
+  ["%v；回退也失败：%w", "$1; rolling back also failed: $2"],
+  ["%v；已在该节点恢复旧版本（服务 %s），其他节点不受影响。新版本的启动日志：\n%s", "$1; the old version is back on this node (service $2), other nodes are unaffected. Startup log of the new version:\n$3"],
+  ["%v；已恢复到旧版本（服务 %s）。新版本的启动日志：\n%s", "$1; the old version is back (service $2). Startup log of the new version:\n$3"],
+  ["%w: 存储类型 %s（%s）不支持在线扩容，请使用「迁移到更大的存储」", "$1: storage class $2 ($3) cannot grow online; use “Migrate to larger storage”"],
+  ["%w: 新容量必须大于当前容量（存储只能扩大不能缩小）", "$1: the new size must be larger than the current one (storage only grows)"],
+  ["%w: 无法确认存储类型 %q 是否支持扩容", "$1: cannot tell whether storage class $2 can grow"],
+  ["%w: 调试容器没有在 90 秒内启动", "$1: the debug container did not start within 90 seconds"],
+  ["%w: 调试镜像 %s 拉取失败（%s）", "$1: pulling the debug image $2 failed ($3)"],
+  ["%w: 这个问题需要手动处理", "$1: this needs to be fixed by hand"],
+  ["15 分钟内监控组件没有就绪", "The monitoring components were not ready within 15 minutes"],
+  ["15 分钟内监控组件没有就绪：%s", "The monitoring components were not ready within 15 minutes: $1"],
+  ["K3s 安装脚本失败：\n%s", "The K3s install script failed:\n$1"],
+  ["MCP 服务器参数无效", "Invalid MCP server settings"],
+  ["MCP 服务器地址或名称无效", "Invalid MCP server address or name"],
+  ["下载的 K3s 无法在这台主机上运行", "The downloaded K3s does not run on this host"],
+  ["下载的 K3s 校验和不匹配，已放弃（可能是网络问题，重试即可）", "The downloaded K3s checksum did not match and it was discarded (likely a network problem; try again)"],
+  ["不存在或已删除", "Not found or already deleted"],
+  ["不支持这台主机的 CPU 架构", "This host's CPU architecture is not supported"],
+  ["不是面板加密备份文件", "Not an encrypted panel backup file"],
+  ["不能从 %s 升级到 %s：%s", "Cannot upgrade from $1 to $2: $3"],
+  ["不能升级到 %s（当前 %s，可选：%s）", "Cannot upgrade to $1 (current $2, available: $3)"],
+  ["不能通过 AI 应用：%s", "Cannot apply through AI: $1"],
+  ["不能通过 AI 执行：%s", "Cannot run through AI: $1"],
+  ["与主机的连接中断，无法读取任务状态：%v", "The connection to the host dropped; the task state cannot be read: $1"],
+  ["主机执行失败：%w", "Running on the host failed: $1"],
+  ["主机无法创建临时目录", "The host could not create a temporary directory"],
+  ["主机没有生成证书请求（CSR）", "The host did not produce a certificate request (CSR)"],
+  ["主机生成的证书请求无效", "The certificate request from the host is invalid"],
+  ["主节点不能移出", "The server node cannot be removed"],
+  ["令牌参数无效", "Invalid token settings"],
+  ["令牌限制无效", "Invalid token limits"],
+  ["任务需要名称和要检查的内容", "A check needs a name and something to check"],
+  ["公共节点不支持这种检测", "Public probes do not support this check"],
+  ["公共节点在限定时间内没有完成", "The public probes did not finish in time"],
+  ["公共节点服务暂时无法访问", "The public probe service is unreachable for now"],
+  ["公共节点本小时额度已用完", "The public probe quota for this hour is used up"],
+  ["公共节点返回了无法识别的结果", "The public probes returned a result that could not be read"],
+  ["内容为空、过长或包含敏感信息", "Empty, too long, or contains sensitive information"],
+  ["内容为空、过长或包含敏感信息，未保存", "Not saved: empty, too long, or contains sensitive information"],
+  ["创建面板账号失败（导入的凭据需要集群管理员权限）：%w", "Creating the panel account failed (the imported credentials need cluster-admin rights): $1"],
+  ["删除确认参数无效", "Invalid delete confirmation"],
+  ["删除节点失败：%w", "Removing the node failed: $1"],
+  ["升级控制节点失败：%w", "Upgrading the control-plane node failed: $1"],
+  ["升级确认参数无效", "Invalid upgrade confirmation"],
+  ["升级脚本失败：%s", "The upgrade script failed: $1"],
+  ["升级节点 %s 失败：%w", "Upgrading node $1 failed: $2"],
+  ["升级超时", "The upgrade timed out"],
+  ["卸载失败：%w", "Uninstall failed: $1"],
+  ["卸载确认参数无效", "Invalid uninstall confirmation"],
+  ["参数不完整或格式不对（%s %s）：%w", "Incomplete or malformed request ($1 $2): $3"],
+  ["参数无效", "Invalid request"],
+  ["口令至少需要 8 个字符", "The passphrase needs at least 8 characters"],
+  ["口令错误或文件已损坏", "Wrong passphrase or damaged file"],
+  ["告警不存在", "Alert not found"],
+  ["告警中心暂时不可用", "The alert center is unavailable for now"],
+  ["告警列表暂时不可用", "The alert list is unavailable for now"],
+  ["告警规则不存在", "Alert rule not found"],
+  ["告警规则参数无效", "Invalid alert rule"],
+  ["告警规则暂时不可用", "Alert rules are unavailable for now"],
+  ["回滚确认参数无效", "Invalid rollback confirmation"],
+  ["回退失败：%w", "Rolling back failed: $1"],
+  ["在集群里创建面板账号失败", "Creating the panel account in the cluster failed"],
+  ["域名无法解析", "The domain does not resolve"],
+  ["备份不存在", "Backup not found"],
+  ["备份参数无效", "Invalid backup settings"],
+  ["备份无法恢复：%w", "The backup cannot be restored: $1"],
+  ["备份策略参数无效", "Invalid backup policy"],
+  ["备份计划参数无效", "Invalid backup schedule"],
+  ["备份集群数据失败，已恢复原服务，未做任何修改", "Backing up the cluster data failed; the service was restored and nothing was changed"],
+  ["复制后的文件数量不一致", "The file count differs after copying"],
+  ["复制后的文件校验和不一致", "The file checksums differ after copying"],
+  ["安装失败：%w", "Install failed: $1"],
+  ["对象已经是这个状态，不需要修改", "The object is already in this state; nothing to change"],
+  ["已有一次巡检正在进行", "A check is already running"],
+  ["应用安装参数无效", "Invalid app install settings"],
+  ["应用操作参数无效", "Invalid app action"],
+  ["应用数据目录参数无效", "Invalid app data directory"],
+  ["应用端口参数无效", "Invalid app port"],
+  ["应用配置参数无效", "Invalid app configuration"],
+  ["应用预检参数无效", "Invalid app preflight settings"],
+  ["异地存储参数无效", "Invalid offsite storage settings"],
+  ["当前扫码请求过多，请稍后再试", "Too many QR sign-in requests; try again later"],
+  ["恢复出的数据库是空的", "The restored database is empty"],
+  ["恢复确认参数无效", "Invalid restore confirmation"],
+  ["恢复计划参数无效", "Invalid restore plan"],
+  ["所有镜像源都拉不到 %s 的镜像，请检查节点的网络", "No image mirror could pull $1; check the node's network"],
+  ["扫码登录未开启", "QR sign-in is not enabled"],
+  ["接收端 Pod 提前结束（%s）", "The receiving pod ended early ($1)"],
+  ["数据库导出失败（可以改用“备份时暂停负载”按文件备份）：%w", "The database export failed (you can back up files instead with “Pause workloads during backup”): $1"],
+  ["整理报告失败：%s", "Writing the report failed: $1"],
+  ["新主机上已经运行着独立的 K3s 集群；勾选「先卸载原有 K3s」后重试（原集群的工作负载和数据会被删除）", "The new host already runs its own K3s cluster; tick “Uninstall the existing K3s first” and retry (that cluster's workloads and data are deleted)"],
+  ["新主机已经是某个 K3s 集群的节点；先把它从原集群移出", "The new host is already a node of a K3s cluster; remove it from that cluster first"],
+  ["新主机的主机名 %q 不能作为节点名", "The new host's hostname $1 cannot be used as a node name"],
+  ["无法发起备份：%s", "Cannot start the backup: $1"],
+  ["无法在主机上启动任务：%v", "Cannot start the task on the host: $1"],
+  ["无法在主机上执行初始化：%w", "Cannot run the setup on the host: $1"],
+  ["无法在新主机上执行：%w", "Cannot run on the new host: $1"],
+  ["无法在集群服务器上执行：%w", "Cannot run on the cluster server: $1"],
+  ["无法检查节点 %s：%w", "Cannot check node $1: $2"],
+  ["无法读取备份目录：%s", "Cannot read the backup directory: $1"],
+  ["无法读取备份：%s", "Cannot read the backup: $1"],
+  ["无法读取节点：%w", "Cannot read the nodes: $1"],
+  ["无法读取集群版本：%w", "Cannot read the cluster version: $1"],
+  ["无法读取集群节点：%w", "Cannot read the cluster nodes: $1"],
+  ["无法读取集群：%w", "Cannot read the cluster: $1"],
+  ["无法连接公共节点服务：%s", "Cannot reach the public probe service: $1"],
+  ["无法连接集群：%w", "Cannot connect to the cluster: $1"],
+  ["最多 %d 个定时任务", "At most $1 scheduled tasks"],
+  ["最多配置 40 个模型", "At most 40 models"],
+  ["有状态负载里没有存储模板 %s", "The stateful workload has no volume claim template $1"],
+  ["未应用，原配置已恢复：%s", "Not applied; the previous configuration is back: $1"],
+  ["模型列表无效", "Invalid model list"],
+  ["没有失败 10 次以上的公网来源可以封禁", "No public source with more than 10 failures to block"],
+  ["没有找到这个请求（只保留最近 300 个）", "Request not found (only the last 300 are kept)"],
+  ["没有这个定时任务", "No such scheduled task"],
+  ["没有这台主机的权限", "You do not have access to this host"],
+  ["清理集群里的面板对象失败：%s", "Cleaning up the panel's objects in the cluster failed: $1"],
+  ["知识条目不存在", "Knowledge entry not found"],
+  ["知识条目无效", "Invalid knowledge entry"],
+  ["知识条目未保存：内容为空、过长或包含疑似敏感信息", "Knowledge entry not saved: empty, too long, or looks like it contains secrets"],
+  ["磁盘空间不足以备份集群数据，未做任何修改", "Not enough disk space to back up the cluster data; nothing was changed"],
+  ["策略删除确认参数无效", "Invalid policy delete confirmation"],
+  ["签发的证书无法解析", "The issued certificate cannot be read"],
+  ["缺少路径参数 %s（%s）", "Missing path parameter $1 ($2)"],
+  ["网站证书功能暂不可用", "Site certificates are unavailable for now"],
+  ["自动分析只能执行只读操作；需要修改主机时请在报告中给出建议，由管理员在 AI 助手里确认执行", "Automatic analysis may only read; changes go into the report as suggestions for an administrator to confirm in the AI assistant"],
+  ["自动化设置无效", "Invalid automation settings"],
+  ["节点 %s %s 内没有以 %s 就绪（最后状态：%s）", "Node $1 was not ready on $3 within $2 (last state: $4)"],
+  ["节点 %s 当前不是就绪状态（%s），先处理好再升级", "Node $1 is not ready ($2); fix it before upgrading"],
+  ["节点 %s：%w", "Node $1: $2"],
+  ["虚拟机删除结果未能核实；资源仍保留，请先核对实况", "The VM deletion could not be verified; its resources are kept, check the actual state first"],
+  ["规则无效：请检查名称、主机、指标、比较方式、阈值和级别", "Invalid rule: check the name, host, metric, comparison, threshold and level"],
+  ["记忆内容无效或过长", "The memory is invalid or too long"],
+  ["记忆内容疑似包含密码或密钥，未保存", "Not saved: the memory looks like it contains a password or key"],
+  ["设置没有生效", "The setting did not take effect"],
+  ["证书上传到主机失败", "Uploading the certificate to the host failed"],
+  ["证书安装没有完成", "The certificate install did not finish"],
+  ["证书记录不存在", "Certificate record not found"],
+  ["该地区暂时没有可用的公共节点", "No public probe is available in this region for now"],
+  ["该操作不存在、已执行或已过期，请让 AI 重新生成", "This action does not exist, already ran or expired; ask the AI to generate it again"],
+  ["请先由管理员保存一次自动化设置", "An administrator needs to save the automation settings once first"],
+  ["请求过于频繁，请稍后再试", "Too many requests; try again later"],
+  ["请选择异地存储", "Choose an offsite storage"],
+  ["负载由 %s 管理，请在那边修改存储", "The workload is managed by $1; change its storage there"],
+  ["负载里没有使用存储申请的卷 %s", "The workload has no volume $1 that uses a claim"],
+  ["跨节点复制失败：%s %s", "Copying across nodes failed: $1 $2"],
+  ["这个网站正在处理证书，请稍候", "This site's certificate is being processed; wait a moment"],
+  ["这台主机上没有 K3s 服务", "There is no K3s service on this host"],
+  ["这台主机已关闭 AI 访问", "AI access is turned off for this host"],
+  ["这台主机的 AI 访问为只读，不能执行修改操作", "AI access to this host is read-only; it cannot make changes"],
+  ["这台主机的密码格式无法在面板校验，请直接连接试试", "The panel cannot check this host's password format; try connecting directly"],
+  ["通知队列已满，本条未发送", "The notification queue is full; this one was not sent"],
+  ["部署任务参数无效", "Invalid deployment task"],
+  ["部署计划参数无效", "Invalid deployment plan"],
+  ["配置没有生效", "The configuration did not take effect"],
+  ["集群中的对象已经是这个状态，不需要修改", "The object in the cluster is already in this state; nothing to change"],
+  ["集群有 %d 个控制节点；面板只升级单控制节点的 K3s 集群", "The cluster has $1 control-plane nodes; the panel only upgrades single-server K3s clusters"],
+  ["集群里已有同名节点 %s；主机名需要唯一", "The cluster already has a node named $1; hostnames must be unique"],
+  ["集群里没有工作节点 %s", "The cluster has no worker node $1"],
+  ["集群里没有节点 %q", "The cluster has no node $1"],
+  ["集群里没有节点 %s", "The cluster has no node $1"],
+  ["静默参数无效", "Invalid silence"],
+  ["面板账号无法访问集群：%w", "The panel account cannot access the cluster: $1"],
+  ["面板账号的身份代理没有生效：%v", "The panel account's impersonation did not take effect: $1"],
+  ["预检参数无效", "Invalid preflight settings"],
+  ["预算参数无效", "Invalid budget settings"],
+];
+
+const VERB = /%[sdvwq]/g;
+
+function escape(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const PATTERNS = SERVER_MESSAGES.map(([zh, en]) => {
+  const parts = zh.split(VERB);
+  // A message cut off right after "：" (a Go "…：" + err) still matches.
+  const source = "^" + parts.map(escape).join("([\\s\\S]*?)") + "$";
+  return { pattern: new RegExp(source), en, values: parts.length - 1 };
+});
+
+/**
+ * The English for a server message written in Chinese, or "" when it is
+ * not one the panel knows. Values inside it are translated too when they
+ * are known messages themselves.
+ */
+export function englishServerMessage(message: string, depth = 0): string {
+  const text = message.trim();
+  for (const { pattern, en, values } of PATTERNS) {
+    const match = pattern.exec(text);
+    if (!match) continue;
+    let out = en;
+    for (let index = values; index >= 1; index--) {
+      const value = match[index] ?? "";
+      const inner = depth < 2 && /[一-鿿]/.test(value) ? englishServerMessage(value, depth + 1) : "";
+      out = out.split("$" + index).join(inner || value);
+    }
+    return out;
+  }
+  return "";
+}
