@@ -386,7 +386,7 @@ func translate(err error) error {
 		case 403:
 			return fmt.Errorf("%w: %s", ErrDenied, status.Message)
 		case 404:
-			return fmt.Errorf("%w: %s", ErrNotFound, status.Message)
+			return notFoundf("%s", status.Message)
 		}
 	}
 	return err

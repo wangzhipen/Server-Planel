@@ -196,7 +196,7 @@ func (s *Service) repoIndex(ctx context.Context, ref ChartRef) ([]indexEntry, er
 	_ = json.Unmarshal(encoded, &index)
 	entries := index.Entries[ref.Chart]
 	if len(entries) == 0 {
-		return nil, fmt.Errorf("%w: the repository has no chart %s", ErrNotFound, ref.Chart)
+		return nil, notFoundf("the repository has no chart %s", ref.Chart)
 	}
 	return entries, nil
 }
@@ -238,7 +238,7 @@ func (s *Service) repoChart(ctx context.Context, ref ChartRef) ([]byte, string, 
 		}
 		return data, version, nil
 	}
-	return nil, "", fmt.Errorf("%w: version %s of %s", ErrNotFound, nonEmpty(ref.Version, "latest"), ref.Chart)
+	return nil, "", notFoundf("version %s of %s", nonEmpty(ref.Version, "latest"), ref.Chart)
 }
 
 // pickVersion is the wanted version, or the newest without a pre-release.
@@ -379,7 +379,12 @@ func (s *Service) ociTags(ctx context.Context, reference string) ([]string, erro
 			Tags []string `json:"tags"`
 		}
 		_ = json.Unmarshal(data, &list)
-		return sortVersions(list.Tags), nil
+		// A mirror may answer with an empty or partial list (it only knows
+		// what it has cached): ask the next host instead.
+		if tags := sortVersions(list.Tags); pickVersion(tags, "") != "" {
+			return tags, nil
+		}
+		lastErr = fmt.Errorf("%s lists no versions", candidate)
 	}
 	return nil, fmt.Errorf("%w: %v", ErrUnavailable, lastErr)
 }
@@ -397,7 +402,7 @@ func (s *Service) ociChart(ctx context.Context, ref ChartRef) ([]byte, string, e
 		}
 		version = pickVersion(tags, "")
 		if version == "" {
-			return nil, "", fmt.Errorf("%w: the registry lists no versions", ErrNotFound)
+			return nil, "", notFoundf("the registry lists no versions")
 		}
 	}
 	var lastErr error

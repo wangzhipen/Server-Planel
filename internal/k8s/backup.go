@@ -304,7 +304,7 @@ func (s *Service) target(ctx context.Context, id string) (s3Target, error) {
 			return s3Target{Endpoint: target.Endpoint, Region: target.Region, Bucket: target.Bucket, Prefix: target.Prefix, AccessKey: target.AccessKey, SecretKey: secret, PathStyle: target.PathStyle}, nil
 		}
 	}
-	return s3Target{}, fmt.Errorf("%w: backup target %s", ErrNotFound, id)
+	return s3Target{}, notFoundf("backup target %s", id)
 }
 
 var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)

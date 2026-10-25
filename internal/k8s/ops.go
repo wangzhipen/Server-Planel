@@ -315,7 +315,7 @@ func (s *Service) revisionTemplate(ctx context.Context, client *Client, resource
 	}
 	record, ok := items[revision]
 	if !ok || record.template == nil {
-		return nil, fmt.Errorf("%w: revision %d not found", ErrNotFound, revision)
+		return nil, notFoundf("revision %d not found", revision)
 	}
 	template := deepCopy(record.template).(map[string]any)
 	if labels, ok := dig(template, "metadata", "labels").(map[string]any); ok {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -130,3 +131,12 @@ func (s Store) Delete(ctx context.Context, id string) error {
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM k8s_clusters WHERE id=?`, id)
 	return err
 }
+
+// notFound reads as its own message but still matches ErrNotFound (a 404),
+// whose text is about clusters and would mislead for a chart or a backup.
+type notFound string
+
+func (e notFound) Error() string        { return string(e) }
+func (e notFound) Is(target error) bool { return target == ErrNotFound }
+
+func notFoundf(format string, args ...any) error { return notFound(fmt.Sprintf(format, args...)) }
