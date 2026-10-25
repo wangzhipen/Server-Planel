@@ -155,12 +155,18 @@ var migrationColumns = map[string][]string{
 	"app_deployments":               {"id", "instance_id", "task_id", "operation", "from_version", "to_version", "status", "error", "created_at", "updated_at"},
 	"app_operation_leases":          {"instance_id", "owner", "operation", "version", "lease_until", "updated_at"},
 	"vmlab_capacity":                {"id", "cpu_total", "cpu_host_reserve", "cpu_committed", "memory_total_bytes", "memory_host_reserve_bytes", "memory_committed_bytes", "disk_total_bytes", "disk_host_reserve_bytes", "disk_committed_bytes", "measured_at", "updated_at"},
-	"vmlab_images":                  {"id", "distribution", "version", "architecture", "format", "source_url", "sha256", "minimum_disk_bytes", "seed_format", "state", "bytes_downloaded", "bytes_total", "cached_path", "verified_at", "created_at", "updated_at"},
-	"vmlab_networks":                {"id", "cidr", "gateway", "pool_start", "pool_end", "state", "domain_name", "last_checked_at", "check_reason", "created_at", "updated_at"},
-	"vmlab_instances":               {"id", "user_id", "host_id", "task_id", "name", "image_id", "vcpu", "memory_bytes", "disk_bytes", "network_id", "ipv4", "credential_id", "username", "ssh_host_key", "ssh_host_key_private_enc", "state", "reason", "idempotency_key", "config_hash", "config_json", "created_at", "updated_at"},
-	"vmlab_ip_leases":               {"network_id", "address", "instance_id", "state", "created_at"},
-	"vmlab_disks":                   {"id", "instance_id", "kind", "label", "format", "logical_bytes", "path_key", "backing_image_id", "state", "retained", "created_at", "updated_at"},
-	"vmlab_operations":              {"id", "instance_id", "task_id", "operation", "idempotency_key", "phase", "checkpoint", "state", "payload_json", "reason", "created_at", "updated_at"},
+	// PostgreSQL-only tables (no SQLite source); listed so the schema contract
+	// knows their columns.
+	"v88_backup_offsite_targets": {"id", "name", "kind", "config", "secret", "enabled", "last_check_at", "last_error", "created_at", "updated_at"},
+	"v88_backup_offsite_copies":  {"id", "target_id", "kind", "ref", "name", "remote_key", "size", "encrypted", "state", "attempts", "error", "created_at", "updated_at", "uploaded_at", "next_attempt_at"},
+	"alert_hub_events":           {"id", "source", "key", "level", "title", "text", "host_id", "state", "count", "first_at", "last_at", "resolved_at", "notified_at", "silenced", "suppressed", "ack_by", "ack_at"},
+	"alert_hub_silences":         {"id", "name", "spec", "starts_at", "ends_at", "enabled", "created_by", "created_at", "updated_at"},
+	"vmlab_images":               {"id", "distribution", "version", "architecture", "format", "source_url", "sha256", "minimum_disk_bytes", "seed_format", "state", "bytes_downloaded", "bytes_total", "cached_path", "verified_at", "created_at", "updated_at"},
+	"vmlab_networks":             {"id", "cidr", "gateway", "pool_start", "pool_end", "state", "domain_name", "last_checked_at", "check_reason", "created_at", "updated_at"},
+	"vmlab_instances":            {"id", "user_id", "host_id", "task_id", "name", "image_id", "vcpu", "memory_bytes", "disk_bytes", "network_id", "ipv4", "credential_id", "username", "ssh_host_key", "ssh_host_key_private_enc", "state", "reason", "idempotency_key", "config_hash", "config_json", "created_at", "updated_at"},
+	"vmlab_ip_leases":            {"network_id", "address", "instance_id", "state", "created_at"},
+	"vmlab_disks":                {"id", "instance_id", "kind", "label", "format", "logical_bytes", "path_key", "backing_image_id", "state", "retained", "created_at", "updated_at"},
+	"vmlab_operations":           {"id", "instance_id", "task_id", "operation", "idempotency_key", "phase", "checkpoint", "state", "payload_json", "reason", "created_at", "updated_at"},
 }
 
 // OpenSQLiteSource opens the historical database read-only. No migration

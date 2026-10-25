@@ -182,6 +182,7 @@ var booleanColumns = map[string]struct{}{
 	"cancellable":             {},
 	"confirmed":               {},
 	"enabled":                 {},
+	"encrypted":               {},
 	"frontend":                {},
 	"grafana_enabled":         {},
 	"healthy":                 {},
