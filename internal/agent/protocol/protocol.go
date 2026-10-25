@@ -113,6 +113,14 @@ type OperationRequest struct {
 	Secret string `json:"secret,omitempty"`
 	// TimeoutSeconds bounds an "exec" script (default 60, at most 600).
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+	// Website only: the site kind on create/update ("static", "proxy",
+	// "php") and the access rules of "access" (IP allowlist, Basic Auth
+	// user with an apr1 hash made by the panel, requests per second).
+	Kind      string   `json:"kind,omitempty"`
+	Allow     []string `json:"allow,omitempty"`
+	AuthUser  string   `json:"authUser,omitempty"`
+	AuthHash  string   `json:"authHash,omitempty"`
+	RateLimit int      `json:"rateLimit,omitempty"`
 }
 
 type OperationResponse struct {

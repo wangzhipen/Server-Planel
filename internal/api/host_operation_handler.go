@@ -8,6 +8,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/htpasswd"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/gin-gonic/gin"
 )
@@ -46,12 +47,27 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "operation area does not match request path"})
 		return
 	}
-	result, err := h.service.Run(c.Request.Context(), actor, c.Param("hostId"), protocol.OperationRequest{
+	request := protocol.OperationRequest{
 		Area: input.Area, Action: input.Action, Name: input.Name, PID: input.Pid,
 		Confirm: input.Confirm, Schedule: input.Schedule, Command: input.Command,
 		Scope: input.Scope, User: input.User, Domain: input.Domain, Root: input.Root,
 		Proxy: input.Proxy, Port: input.Port,
-	})
+		Kind: input.Kind, Allow: input.Allow, AuthUser: input.AuthUser, RateLimit: input.RateLimit,
+	}
+	// A Basic Auth password is hashed here: the host only ever sees the hash.
+	if input.AuthPassword != "" {
+		if len(input.AuthPassword) < 6 || len(input.AuthPassword) > 128 {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "the password needs 6 to 128 characters"})
+			return
+		}
+		hash, err := htpasswd.APR1(input.AuthPassword)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host operation failed"})
+			return
+		}
+		request.AuthHash = hash
+	}
+	result, err := h.service.Run(c.Request.Context(), actor, c.Param("hostId"), request)
 	if err != nil {
 		writeHostOperationError(c, err)
 		return

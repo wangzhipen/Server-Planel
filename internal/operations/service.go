@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -119,7 +121,7 @@ func IsMutatingOperation(request protocol.OperationRequest) bool {
 		return action == "create" || action == "update" || action == "adopt" || action == "delete" || action == "run" || action == "enable" || action == "disable"
 	}
 	if area == "website" {
-		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install"
+		return action == "create" || action == "update" || action == "delete" || action == "enable" || action == "disable" || action == "install" || action == "access"
 	}
 	if area == "firewall" {
 		return action == "open" || action == "close"
@@ -167,6 +169,9 @@ func validate(request protocol.OperationRequest) error {
 		return ErrInvalidRequest
 	}
 	if area != "website" && area != "network" && request.Port != 0 {
+		return ErrInvalidRequest
+	}
+	if area != "website" && (request.Kind != "" || len(request.Allow) > 0 || request.AuthUser != "" || request.AuthHash != "" || request.RateLimit != 0) {
 		return ErrInvalidRequest
 	}
 	if area == "network" {
@@ -423,19 +428,63 @@ func validateWebsiteRequest(request protocol.OperationRequest) error {
 	if !safeWebsiteDomain(request.Domain) {
 		return ErrInvalidRequest
 	}
-	if action == "config" || action == "delete" || action == "enable" || action == "disable" || action == "ssl_status" {
+	if action != "access" && (len(request.Allow) > 0 || request.AuthUser != "" || request.AuthHash != "" || request.RateLimit != 0) {
+		return ErrInvalidRequest
+	}
+	if action != "create" && action != "update" && request.Kind != "" {
+		return ErrInvalidRequest
+	}
+	if action == "config" || action == "delete" || action == "enable" || action == "disable" || action == "ssl_status" || action == "access_stats" {
 		if request.Port != 0 {
 			return ErrInvalidRequest
 		}
 		return nil
 	}
+	if action == "access" {
+		return validateWebsiteAccess(request)
+	}
 	if action == "create" || action == "update" {
 		if !safeWebsiteRoot(request.Root) && !safeWindowsWebsiteRoot(request.Root) || (request.Proxy != "" && !safeProxyTarget(request.Proxy)) {
+			return ErrInvalidRequest
+		}
+		switch request.Kind {
+		case "", "static", "proxy":
+		case "php":
+			if request.Proxy != "" || !safeWebsiteRoot(request.Root) {
+				return ErrInvalidRequest
+			}
+		default:
 			return ErrInvalidRequest
 		}
 		return nil
 	}
 	return ErrInvalidRequest
+}
+
+var (
+	websiteAuthUser = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	websiteAuthHash = regexp.MustCompile(`^\$apr1\$[./0-9A-Za-z]{1,8}\$[./0-9A-Za-z]{22}$`)
+)
+
+// validateWebsiteAccess checks the access rules: at most 50 addresses or
+// networks, a Basic Auth user (the hash is optional: without one the
+// existing password stays) and a rate of at most 10000 requests a second.
+func validateWebsiteAccess(request protocol.OperationRequest) error {
+	if request.Port != 0 || request.Root != "" || request.Proxy != "" || len(request.Allow) > 50 || request.RateLimit < 0 || request.RateLimit > 10000 {
+		return ErrInvalidRequest
+	}
+	for _, entry := range request.Allow {
+		if _, _, err := net.ParseCIDR(entry); err != nil && net.ParseIP(entry) == nil {
+			return ErrInvalidRequest
+		}
+	}
+	if request.AuthUser != "" && !websiteAuthUser.MatchString(request.AuthUser) {
+		return ErrInvalidRequest
+	}
+	if request.AuthHash != "" && (request.AuthUser == "" || !websiteAuthHash.MatchString(request.AuthHash)) {
+		return ErrInvalidRequest
+	}
+	return nil
 }
 
 func safeWebsiteDomain(value string) bool {
@@ -642,7 +691,11 @@ const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/n
   root=$(sed -n 's/^[[:space:]]*root[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
   proxy=$(sed -n 's/.*proxy_pass[[:space:]][[:space:]]*\([^;]*\);.*/\1/p' "$f" | head -n 1)
   k8s=$(sed -n 's/^# server-panel-k8s: *//p' "$f" | head -n 1)
-  printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name" "$k8s"
+  kind=; grep -q fastcgi_pass "$f" && kind=php
+  slug=${name#server-panel-}; slug=${slug%.disabled}; slug=${slug%.conf}; rules=/etc/nginx/server-panel.d/$slug/access.conf
+  auth=; allow=; rate=
+  if [ -r "$rules" ]; then auth=$(sed -n 's/^# auth-user: *//p' "$rules" | head -n 1); allow=$(sed -n 's/^allow \(.*\);$/\1/p' "$rules" | tr '\n' ',' | sed 's/,$//'); rate=$(sed -n 's/^# rate: *//p' "$rules" | head -n 1); fi
+  printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name" "$k8s" "$kind" "$auth" "$allow" "$rate"
 done
 if command -v nginx >/dev/null 2>&1; then installed=installed; else installed=missing; fi
 state=$(systemctl is-active nginx 2>/dev/null); [ -n "$state" ] || state=unknown
@@ -683,6 +736,10 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		return "for file in /var/log/nginx/" + slug + ".error.log /var/log/nginx/error.log; do if sudo -n test -r \"$file\"; then sudo -n tail -n 100 -- \"$file\"; break; fi; done", nil
 	case "config":
 		return "sudo -n cat -- " + shellQuote(fileName), nil
+	case "access_stats":
+		return websiteStatsCommand(slug), nil
+	case "access":
+		return websiteAccessCommand(request, slug), nil
 	case "ssl_status":
 		certFile := "/etc/letsencrypt/live/" + domain + "/fullchain.pem"
 		return "if sudo -n test -r " + shellQuote(certFile) + "; then sudo -n openssl x509 -in " + shellQuote(certFile) + " -noout -subject -issuer -dates; else printf '%s\\n' 'certificate is not configured'; fi", nil
@@ -691,15 +748,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		if port == 0 {
 			port = 80
 		}
-		// Per-site extras (Security Center optimisation) live in their own
-		// include directory so editing the site keeps them.
-		content := "server {\n    listen " + strconv.Itoa(port) + ";\n    server_name " + domain + ";\n    include /etc/nginx/server-panel.d/" + slug + "/*.conf;\n"
-		if request.Proxy != "" {
-			content += "    location / { proxy_pass " + request.Proxy + "; proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr; }\n"
-		} else {
-			content += "    root " + request.Root + ";\n    index index.html;\n"
-		}
-		content += "}\n"
+		content := websiteSiteContent(request, domain, slug, port)
 		prepareRoot := "command -v nginx >/dev/null 2>&1 || { echo 'nginx is not installed; install it from Software first' >&2; exit 1; }; "
 		if request.Proxy == "" {
 			prepareRoot += "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
@@ -713,6 +762,10 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 				prepareRoot += "umask 022; if ! sudo -n test -d \"$root\"; then sudo -n mkdir -p -- \"$root\" && sudo -n chown root:root -- \"$root\"; fi; if ! sudo -n test -e \"$root/index.html\"; then printf '%s' " + shellQuote(page) + " | sudo -n tee -- \"$root/index.html\" >/dev/null && sudo -n chown root:root -- \"$root/index.html\"; fi; "
 			}
 		}
+		phpStep := ""
+		if request.Kind == "php" && request.Proxy == "" {
+			phpStep = phpSocketStep
+		}
 		tmp := "/tmp/server-panel-" + slug + ".XXXXXX.conf"
 		backup := "/tmp/server-panel-" + slug + ".XXXXXX.bak"
 		rollback := `if [ "$had" = 1 ]; then sudo -n cp -- "$backup" "$target"; else sudo -n rm -f -- "$target"; fi`
@@ -721,7 +774,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 		// validation or reload failure restores the previous site and removes
 		// this operation's staging files.
 		cleanup := `cleanup() { rc=$?; trap - EXIT; if [ "$rc" != 0 ] && [ "$aclChanged" = 1 ] && [ "$(getfacl -p -- "$home")" = "$aclAfter" ]; then if ! setfacl --restore="$aclBackup"; then echo 'website ACL rollback failed' >&2; rc=1; fi; fi; rm -f -- "$tmp"; if [ -n "$backup" ]; then rm -f -- "$backup"; fi; if [ -n "$aclBackup" ]; then rm -f -- "$aclBackup"; fi; exit "$rc"; }; trap cleanup EXIT; `
-		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload-or-restart nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl enable nginx >/dev/null 2>&1 || true; rm -f -- \"$tmp\" \"$backup\""
+		command := "set -eu; backup=; aclBackup=; aclChanged=0; aclAfter=; home=; tmp=$(mktemp " + shellQuote(tmp) + "); " + cleanup + "backup=$(mktemp " + shellQuote(backup) + "); aclBackup=$(mktemp " + shellQuote(backup) + "); " + prepareRoot + "target=" + shellQuote(fileName) + "; had=0; if sudo -n test -e \"$target\"; then sudo -n cp -- \"$target\" \"$backup\"; had=1; fi; printf '%s' " + shellQuote(content) + " > \"$tmp\"; " + phpStep + "sudo -n cp -- \"$tmp\" \"$target\"; if ! sudo -n nginx -t; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; if ! sudo -n systemctl reload-or-restart nginx; then " + rollback + "; rm -f -- \"$tmp\" \"$backup\"; exit 1; fi; sudo -n systemctl enable nginx >/dev/null 2>&1 || true; rm -f -- \"$tmp\" \"$backup\""
 		return command, nil
 	case "enable":
 		disabled := fileName + ".disabled"

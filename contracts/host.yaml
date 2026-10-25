@@ -206,6 +206,11 @@ schema:
       root: string?
       proxy: string?
       port: integer?
+      kind: string?
+      allow: string[]?
+      authUser: string?
+      authPassword: string?
+      rateLimit: integer?
   V8HostOperationResult:
     fields:
       success: boolean

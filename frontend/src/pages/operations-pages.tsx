@@ -10,7 +10,9 @@ import {
 } from "react";
 import {
   Activity,
+  BarChart3,
   FolderOpen,
+  Lock,
   Gauge,
   MoreHorizontal,
   Power,
@@ -26,6 +28,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { WebsiteAccessDialog, WebsiteStatsDialog, type SiteAccess } from "@/pages/website-access";
 import { v8Api, type V8Host, type V8HostOperationRequest } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -1728,7 +1731,9 @@ export type ManagedSite = {
   file: string;
   /** "<cluster id> <namespace>/<ingress>" when the K8s module published it. */
   k8s?: string;
-};
+  /** "php" for a PHP-FPM site. */
+  kind?: string;
+} & SiteAccess;
 
 /** Parses the website "list" operation: tab-separated "site" rows plus one
  * "nginx" row (installed|missing, systemd state). */
@@ -1740,7 +1745,11 @@ export function parseWebsiteList(output: string): { sites: ManagedSite[]; nginx?
     const fields = line.split("\t");
     if (fields[0] === "site" && fields.length >= 7) {
       const domain = fields[1].trim().split(/\s+/)[0] || fields[6].replace(/^server-panel-|\.conf(\.disabled)?$/g, "");
-      sites.push({ domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim(), k8s: (fields[7] || "").trim() || undefined });
+      sites.push({
+        domain, enabled: fields[2] === "1", port: Number(fields[3]) || 80, root: fields[4].trim(), proxy: fields[5].trim(), file: fields[6].trim(), k8s: (fields[7] || "").trim() || undefined,
+        kind: (fields[8] || "").trim() || undefined, authUser: (fields[9] || "").trim() || undefined,
+        allow: (fields[10] || "").split(",").map((value) => value.trim()).filter(Boolean), rateLimit: Number(fields[11]) || undefined,
+      });
     } else if (fields[0] === "nginx" && fields.length >= 3) {
       // "foreign": an nginx another tool (e.g. BaoTa) runs and manages.
       nginx = fields[1] === "foreign" ? { installed: false, state: fields[2].trim(), foreign: (fields[3] || "").trim() || "nginx" } : { installed: fields[1] === "installed", state: fields[2].trim() };
@@ -1804,12 +1813,12 @@ export function parseExistingSites(output: string): ExistingSite[] {
 
 const domainPattern = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 
-type SiteDraft = { domain: string; mode: "static" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
+type SiteDraft = { domain: string; mode: "static" | "php" | "proxy"; root: string; rootTouched: boolean; proxy: string; port: string };
 
 /** base is where new sites go: /var/www/ on Linux, C:/www/ on Windows. */
 function draftFor(site?: ManagedSite, base = "/var/www/"): SiteDraft {
   if (!site) return { domain: "", mode: "static", root: base, rootTouched: false, proxy: "http://127.0.0.1:3000", port: "80" };
-  return { domain: site.domain, mode: site.proxy ? "proxy" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
+  return { domain: site.domain, mode: site.proxy ? "proxy" : site.kind === "php" ? "php" : "static", root: site.root || `${base}${site.domain}`, rootTouched: true, proxy: site.proxy || "http://127.0.0.1:3000", port: String(site.port || 80) };
 }
 
 function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string, windows = false) {
@@ -1817,7 +1826,7 @@ function draftError(draft: SiteDraft, tx: (zh: string, en: string) => string, wi
   const port = Number(draft.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) return tx("端口需在 1-65535 之间", "Port must be 1-65535");
   if (windows && draft.mode === "static" && !/^[A-Za-z]:\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为盘符路径，例如 C:/www/example.com，只能包含字母、数字和 . _ - /", "Root must be a drive path such as C:/www/example.com, of letters, digits and . _ - /");
-  if (!windows && draft.mode === "static" && !/^\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为绝对路径，只能包含字母、数字和 . _ - /", "Root must be an absolute path of letters, digits and . _ - /");
+  if (!windows && draft.mode !== "proxy" && !/^\/[A-Za-z0-9._\-/]+$/.test(draft.root.trim())) return tx("根目录需为绝对路径，只能包含字母、数字和 . _ - /", "Root must be an absolute path of letters, digits and . _ - /");
   if (draft.mode === "proxy" && !/^https?:\/\/[A-Za-z0-9._\-:/?=&]+$/.test(draft.proxy.trim())) return tx("代理地址需以 http:// 或 https:// 开头", "Proxy target must start with http:// or https://");
   return "";
 }
@@ -1836,6 +1845,8 @@ export function ProductWebsitePage({
   const [sslSite, setSslSite] = useState<ManagedSite | null>(null);
   const [settingsSite, setSettingsSite] = useState<ManagedSite | null>(null);
   const [backupSite, setBackupSite] = useState<ManagedSite | null>(null);
+  const [accessSite, setAccessSite] = useState<ManagedSite | null>(null);
+  const [statsSite, setStatsSite] = useState<ManagedSite | null>(null);
   const [menuSite, setMenuSite] = useState("");
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
@@ -1877,8 +1888,9 @@ export function ProductWebsitePage({
             const draft = editing.draft;
             await call(editing.site ? "update" : "create", {
               domain: draft.domain.trim().toLowerCase(),
-              root: draft.mode === "static" ? draft.root.trim() : rootBase + draft.domain.trim().toLowerCase(),
+              root: draft.mode !== "proxy" ? draft.root.trim() : rootBase + draft.domain.trim().toLowerCase(),
               proxy: draft.mode === "proxy" ? draft.proxy.trim() : "",
+              kind: draft.mode === "php" ? "php" : undefined,
               port: Number(draft.port),
               confirm: true,
             });
@@ -1968,7 +1980,10 @@ export function ProductWebsitePage({
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="truncate font-medium">{site.domain}</span>
                             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className={`h-2 w-2 rounded-full ${site.enabled ? "bg-success" : "bg-muted-foreground/40"}`} />{site.enabled ? tx("运行中", "Enabled") : tx("已停用", "Disabled")}</span>
-                            <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : tx("静态网站", "Static site")}</Badge>
+                            <Badge variant="secondary">{site.proxy ? tx("反向代理", "Reverse proxy") : site.kind === "php" ? "PHP" : tx("静态网站", "Static site")}</Badge>
+                            {site.authUser ? <Badge variant="outline">{tx("密码保护", "Password")}</Badge> : null}
+                            {site.allow?.length ? <Badge variant="outline">{tx("IP 白名单", "Allowlist")}</Badge> : null}
+                            {site.rateLimit ? <Badge variant="outline">{tx("限流 {n}/s", "Limit {n}/s", { n: site.rateLimit })}</Badge> : null}
                             {site.k8s ? <Badge variant="outline" title={tx("由 K8s 模块发布：{ref}", "Published by the K8s module: {ref}", { ref: site.k8s.split(" ")[1] || "" })}>{tx("来自 K8s", "From K8s")}</Badge> : null}
                             <span className="num text-xs text-muted-foreground">:{site.port}</span>
                             <SiteCertBadge cert={certFor(site)} />
@@ -1985,6 +2000,8 @@ export function ProductWebsitePage({
                             <MenuItem icon={<FileText />} onSelect={() => { setMenuSite(""); void show(site, "config"); }}>{tx("查看配置文件", "View config")}</MenuItem>
                             <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "access_logs"); }}>{tx("访问日志", "Access log")}</MenuItem>
                             <MenuItem icon={<ScrollText />} onSelect={() => { setMenuSite(""); void show(site, "error_logs"); }}>{tx("错误日志", "Error log")}</MenuItem>
+                            {state.hostId && !windowsHost && <MenuItem icon={<BarChart3 />} onSelect={() => { setMenuSite(""); setStatsSite(site); }}>{tx("访问统计", "Traffic")}</MenuItem>}
+                            {state.hostId && !windowsHost && !site.k8s && <MenuItem icon={<Lock />} onSelect={() => { setMenuSite(""); setAccessSite(site); }}>{tx("访问控制", "Access control")}</MenuItem>}
                             <MenuSeparator />
                             {state.hostId && !windowsHost && <MenuItem icon={<Gauge />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "speed" }); }}>{tx("测速与优化", "Speed and tuning")}</MenuItem>}
                             {state.hostId && !windowsHost && <MenuItem icon={<ShieldCheck />} onSelect={() => { setMenuSite(""); setCare({ site, kind: "tamper" }); }}>{tx("防篡改", "Tamper protection")}</MenuItem>}
@@ -2050,15 +2067,15 @@ export function ProductWebsitePage({
                         <span className="text-muted-foreground">{tx("域名", "Domain")}</span>
                         <input autoFocus={!editing.site} disabled={Boolean(editing.site)} value={draft.domain} onChange={(event) => { const domain = event.target.value.trim(); update({ domain, root: draft.rootTouched ? draft.root : `${rootBase}${domain}` }); }} placeholder="example.com" className="h-10 w-full rounded-lg border bg-background px-3 text-sm disabled:opacity-60" />
                       </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {(["static", "proxy"] as const).map((mode) => (
+                      <div className={`grid gap-2 ${windowsHost ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3"}`}>
+                        {(windowsHost ? (["static", "proxy"] as const) : (["static", "php", "proxy"] as const)).map((mode) => (
                           <button key={mode} type="button" onClick={() => update({ mode })} className={`rounded-xl border p-3 text-left text-sm transition-colors ${draft.mode === mode ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
-                            <p className="font-medium">{mode === "static" ? tx("静态网站", "Static site") : tx("反向代理", "Reverse proxy")}</p>
-                            <p className="mt-0.5 text-xs text-muted-foreground">{mode === "static" ? tx("直接托管目录里的网页文件", "Serve files from a directory") : tx("转发到本机或内网的服务", "Forward to a local service")}</p>
+                            <p className="font-medium">{mode === "static" ? tx("静态网站", "Static site") : mode === "php" ? tx("PHP 网站", "PHP site") : tx("反向代理", "Reverse proxy")}</p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">{mode === "static" ? tx("直接托管目录里的网页文件", "Serve files from a directory") : mode === "php" ? tx("经 PHP-FPM 运行，需先在软件里安装 PHP", "Runs through PHP-FPM; install PHP from Software first") : tx("转发到本机或内网的服务", "Forward to a local service")}</p>
                           </button>
                         ))}
                       </div>
-                      {draft.mode === "static" ? (
+                      {draft.mode !== "proxy" ? (
                         <label className="block space-y-1.5 text-sm">
                           <span className="text-muted-foreground">{tx("网站根目录（不存在会自动创建）", "Site root (created if missing)")}</span>
                           <input value={draft.root} onChange={(event) => update({ root: event.target.value, rootTouched: true })} className="h-10 w-full rounded-lg border bg-background px-3 font-mono text-sm" />
@@ -2094,6 +2111,8 @@ export function ProductWebsitePage({
               </DialogContent>
             </Dialog>
 
+            {accessSite && state.hostId ? <WebsiteAccessDialog hostId={state.hostId} domain={accessSite.domain} access={accessSite} onClose={() => setAccessSite(null)} onSaved={() => { setAccessSite(null); void state.run("list"); }} /> : null}
+            {statsSite && state.hostId ? <WebsiteStatsDialog hostId={state.hostId} domain={statsSite.domain} onClose={() => setStatsSite(null)} /> : null}
             {backupSite && state.hostId ? <SiteBackupDialog hostId={state.hostId} domain={backupSite.domain} root={backupSite.root} open onOpenChange={(open) => { if (!open) setBackupSite(null); }} /> : null}
             {settingsSite && state.hostId ? <SiteSettingsDialog hostId={state.hostId} domain={settingsSite.domain} open onOpenChange={(open) => { if (!open) setSettingsSite(null); }} onSaved={() => setCertTick((value) => value + 1)} /> : null}
             {sslSite && state.hostId ? <SiteSslDialog hostId={state.hostId} domain={sslSite.domain} open onOpenChange={(open) => { if (!open) { setSslSite(null); setCertTick((value) => value + 1); } }} onChanged={() => setCertTick((value) => value + 1)} /> : null}
