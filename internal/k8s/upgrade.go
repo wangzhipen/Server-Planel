@@ -119,6 +119,22 @@ func upgradeCheck(current, target string) string {
 	return ""
 }
 
+// Kubernetes 1.35 kubelets refuse to start on a cgroup v1 host (failCgroupV1
+// defaults to true), which RHEL/Rocky 8 and CentOS 7 still use: the new K3s
+// would never come up, so this is checked before anything is replaced.
+const cgroupProbe = `echo "@@CGROUP $(stat -fc %T /sys/fs/cgroup 2>/dev/null)"`
+
+func cgroupV1(output string) bool {
+	value := outputValue(output, "@@CGROUP")
+	return value != "" && value != "cgroup2fs"
+}
+
+func needsCgroupV2(version string) bool { return k3sMinor(version) >= 35 }
+
+func cgroupV1Error(host, version string) error {
+	return fmt.Errorf("%s 使用 cgroup v1，Kubernetes 1.35 起不再在 cgroup v1 上运行，%s 装上后无法启动。请先把主机切换到 cgroup v2：在内核启动参数加 systemd.unified_cgroup_hierarchy=1 后重启（RHEL/Rocky 8：grubby --update-kernel=ALL --args=systemd.unified_cgroup_hierarchy=1），或者继续使用 1.34", host, version)
+}
+
 // normalizeK3s turns the mirror's v1.31.4-k3s1 into v1.31.4+k3s1.
 func normalizeK3s(version string) string {
 	version = strings.TrimSpace(version)
@@ -153,6 +169,7 @@ func (s *Service) UpgradeInfo(ctx context.Context, user hosts.User, clusterID st
 	result, err := s.Exec.Run(ctx, user, cluster.HostID, scriptLines(
 		`V=$(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')`,
 		`echo "@@VERSION $V"`,
+		cgroupProbe,
 		`D=/var/lib/rancher/k3s/server/db`,
 		`if [ -d "$D/etcd" ]; then echo "@@DATASTORE etcd"; elif [ -f "$D/state.db" ]; then echo "@@DATASTORE sqlite"; else echo "@@DATASTORE external"; fi`,
 		listNodes,
@@ -175,6 +192,9 @@ func (s *Service) UpgradeInfo(ctx context.Context, user hosts.User, clusterID st
 		}
 		seen[fields[1]] = true
 		reason := upgradeCheck(info.Current, version)
+		if reason == "" && needsCgroupV2(version) && cgroupV1(result.Output) {
+			reason = "控制节点使用 cgroup v1，1.35 起不再支持（需先切换到 cgroup v2）"
+		}
 		info.Channels = append(info.Channels, UpgradeChannel{Name: fields[1], Version: version, Allowed: reason == "", Reason: reason})
 	}
 	return info, nil
@@ -270,6 +290,13 @@ func restoreScript(service string) string {
 	)
 }
 
+// failedStartLogs reads why the new version did not come up — taken before
+// the old binary is restored, whose own start would push it out of view:
+// the errors since the swap, or the last lines when there are none.
+func failedStartLogs(service string) string {
+	return `L=$(journalctl -u `+service+` --since "-8 min" --no-pager -o cat 2>/dev/null | grep -E 'level=(error|fatal)|^E[0-9]{4} ' | grep -v 'context canceled' | tail -n 8); [ -n "$L" ] || L=$(journalctl -u `+service+` -n 8 --no-pager -o cat 2>/dev/null); printf '%s\n' "$L" | cut -c1-300`
+}
+
 func upgradeError(output string) error {
 	switch outputValue(output, "@@ERROR") {
 	case "":
@@ -329,6 +356,7 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(
 			`echo "@@VERSION $(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')"`,
 			listNodes,
+			cgroupProbe,
 		), time.Minute)
 		if err != nil {
 			return fmt.Errorf("无法读取集群：%w", err)
@@ -336,6 +364,9 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		current := outputValue(result.Output, "@@VERSION")
 		if reason := upgradeCheck(current, u.params.Version); reason != "" {
 			return fmt.Errorf("不能从 %s 升级到 %s：%s", current, u.params.Version, reason)
+		}
+		if needsCgroupV2(u.params.Version) && cgroupV1(result.Output) {
+			return cgroupV1Error("控制节点", u.params.Version)
 		}
 		nodes := parseUpgradeNodes(result.Output)
 		servers := 0
@@ -357,6 +388,17 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 			node, ok := known[agent.Node]
 			if !ok || node.ControlPlane {
 				return fmt.Errorf("集群里没有工作节点 %s", agent.Node)
+			}
+		}
+		if needsCgroupV2(u.params.Version) {
+			for _, agent := range agents {
+				probe, err := exec.Run(ctx, t.user, agent.HostID, cgroupProbe, time.Minute)
+				if err != nil {
+					return fmt.Errorf("无法检查节点 %s：%w", agent.Node, err)
+				}
+				if cgroupV1(probe.Output) {
+					return cgroupV1Error("节点 "+agent.Node, u.params.Version)
+				}
 			}
 		}
 		skipped := []string{}
@@ -394,11 +436,11 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 		server := t.task.Data["server"]
 		if err := u.waitNode(ctx, t, server, 6*time.Minute); err != nil {
 			t.logf("%v；正在恢复旧版本", err)
+			logs, _ := exec.Run(ctx, t.user, t.cluster.HostID, failedStartLogs("k3s"), time.Minute)
 			result, rerr := exec.Run(ctx, t.user, t.cluster.HostID, restoreScript("k3s"), 5*time.Minute)
 			if rerr != nil || outputValue(result.Output, "@@ERROR") != "" {
 				return fmt.Errorf("%v；恢复旧版本也失败了，请登录服务器查看 journalctl -u k3s（旧程序在 /usr/local/bin/k3s.sp-previous）", err)
 			}
-			logs, _ := exec.Run(ctx, t.user, t.cluster.HostID, `journalctl -u k3s -n 12 --no-pager 2>/dev/null | cut -c1-240`, time.Minute)
 			return fmt.Errorf("%v；已恢复到旧版本（服务 %s）。新版本的启动日志：\n%s", err, outputValue(result.Output, "@@STATE"), logs.Output)
 		}
 		t.logf("控制节点 %s 已以 %s 就绪", server, u.params.Version)
@@ -413,8 +455,9 @@ func (u *clusterUpgrade) run(ctx context.Context, t *taskContext, step int) erro
 			return fmt.Errorf("节点 %s：%w", agent.Node, err)
 		}
 		if err := u.waitNode(ctx, t, agent.Node, 5*time.Minute); err != nil {
+			logs, _ := exec.Run(ctx, t.user, agent.HostID, failedStartLogs("k3s-agent"), time.Minute)
 			result, _ := exec.Run(ctx, t.user, agent.HostID, restoreScript("k3s-agent"), 5*time.Minute)
-			return fmt.Errorf("%v；已在该节点恢复旧版本（服务 %s），其他节点不受影响", err, nonEmpty(outputValue(result.Output, "@@STATE"), "unknown"))
+			return fmt.Errorf("%v；已在该节点恢复旧版本（服务 %s），其他节点不受影响。新版本的启动日志：\n%s", err, nonEmpty(outputValue(result.Output, "@@STATE"), "unknown"), logs.Output)
 		}
 		t.logf("节点 %s 已以 %s 就绪", agent.Node, u.params.Version)
 	default:

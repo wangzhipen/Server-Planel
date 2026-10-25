@@ -222,6 +222,7 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			`S=$(( $(date -u +%s) - `+strconv.FormatInt(time.Now().Unix(), 10)+` )); [ "$S" -lt 0 ] && S=$((-S)); [ "$S" -gt 600 ] && { echo "@@CLOCK $S $(date)"; echo "@@ERROR clock"; exit 3; }`,
 			`echo "@@PING $(curl -sk -m 10 https://`+p.Address+`:6443/ping 2>&1 | head -c 200)"`,
 			`echo "@@NAME $(hostname | tr 'A-Z' 'a-z')"`,
+			cgroupProbe,
 		), 2*time.Minute)
 		if err != nil {
 			return fmt.Errorf("无法在新主机上执行：%w", err)
@@ -247,6 +248,9 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 			return fmt.Errorf("新主机的主机名 %q 不能作为节点名", name)
 		}
 		t.task.Data["node"] = name
+		if cgroupV1(result.Output) {
+			t.task.Data["cgroupV1"] = "1"
+		}
 		t.logf("新主机 %s 能访问集群服务器 %s:6443", name, p.Address)
 	case 1:
 		result, err := exec.Run(ctx, t.user, t.cluster.HostID, scriptLines(
@@ -276,6 +280,9 @@ func (j *nodeJoin) run(ctx context.Context, t *taskContext, step int) error {
 		t.task.Data["token"] = sealed
 		if version := outputValue(result.Output, "@@VERSION"); k3sVersion.MatchString(version) {
 			t.task.Data["version"] = version
+		}
+		if t.task.Data["cgroupV1"] == "1" && needsCgroupV2(t.task.Data["version"]) {
+			return cgroupV1Error("新主机", t.task.Data["version"])
 		}
 		t.logf("已读取加入令牌，服务器版本 %s", nonEmpty(t.task.Data["version"], "未知"))
 	case 2:

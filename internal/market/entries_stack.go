@@ -301,6 +301,11 @@ if [ "$REAL" -gt 0 ] && [ "$(skew)" -gt 600 ]; then
 fi
 [ -x /usr/local/bin/k3s ] && info "K3s is already installed: $(/usr/local/bin/k3s --version | head -n1); it will be upgraded or reconfigured"
 port_used 6443 && [ ! -x /usr/local/bin/k3s ] && fail "6443 端口已被占用（可能已有其他 Kubernetes） / port 6443 is in use"
+# Kubernetes 1.35 kubelets refuse to run on cgroup v1 (RHEL/Rocky 8,
+# CentOS 7): the service would never start, so stop before installing.
+if [ "$(stat -fc %T /sys/fs/cgroup 2>/dev/null)" != cgroup2fs ] && [ "$(echo "$V" | cut -d. -f2 | tr -cd 0-9)" -ge 35 ] 2>/dev/null; then
+  fail "这台主机使用 cgroup v1，Kubernetes 1.35 起不再支持；请选择 1.34，或先切换到 cgroup v2（内核参数加 systemd.unified_cgroup_hierarchy=1 后重启，RHEL/Rocky 8 用 grubby --update-kernel=ALL --args=systemd.unified_cgroup_hierarchy=1） / this host uses cgroup v1, which Kubernetes 1.35+ no longer runs on; pick 1.34 or switch the host to cgroup v2"
+fi
 fetch "$PREFIX/k3s-install.sh" https://rancher-mirror.rancher.cn/k3s/k3s-install.sh https://get.k3s.io || fail "无法下载 K3s 安装脚本 / cannot download the K3s installer"
 mkdir -p /etc/rancher/k3s
 [ -f /etc/rancher/k3s/registries.yaml ] || cat > /etc/rancher/k3s/registries.yaml <<'SPEOF'
