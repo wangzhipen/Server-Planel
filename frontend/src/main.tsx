@@ -4,9 +4,11 @@ import { App } from "@/app/app";
 import { loadLanguage, storedLanguage } from "@/i18n";
 import "@/styles/index.css";
 import { applyPreferences } from "@/lib/preferences";
+import { installSlowRequestTracking } from "@/lib/slow-requests";
 
 // Accent colour, font size, density and motion from Settings → Appearance.
 applyPreferences();
+installSlowRequestTracking();
 
 // An English reader's dictionary is fetched before the first paint so the
 // shell never flashes Chinese labels; a failed fetch falls back to Chinese.
