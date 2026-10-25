@@ -123,6 +123,16 @@ export function invalidateAsyncCache(
   }
 }
 
+/** The keys currently cached and in flight (for tests). */
+export function asyncCacheKeysForTests() {
+  return { cached: [...responseCache.keys()], inFlight: [...inFlight.keys()] };
+}
+
+/** Puts a response in the cache under the current namespace (for tests). */
+export function cacheResponseForTests(key: string, data: unknown) {
+  responseCache.set(scopedKey(key)!, { data, cachedAt: Date.now() });
+}
+
 function scopedKey(key?: string) {
   return key ? `${cacheNamespace}:${key}` : undefined;
 }
@@ -219,7 +229,8 @@ function waitForRetry(delayMs: number, signal: AbortSignal) {
   });
 }
 
-async function runBounded<T>(
+/** Runs a factory with a timeout and bounded retries (exported for tests). */
+export async function runBounded<T>(
   factory: Factory<T>,
   passSignal: boolean,
   signal: AbortSignal,
