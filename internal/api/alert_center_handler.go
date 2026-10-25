@@ -1,0 +1,294 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/gin-gonic/gin"
+)
+
+// AlertCenterHandler serves the one alert list (every source), silences
+// and maintenance windows, and the host metric rules.
+type AlertCenterHandler struct {
+	Hub    *alerthub.Hub
+	Alerts *alerts.Service
+	Hosts  interface {
+		AccessibleHosts(hosts.User) ([]hosts.Host, error)
+	}
+}
+
+func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
+	group.GET(generated.GinPath("alerts.center.events"), handler.Events)
+	group.POST(generated.GinPath("alerts.center.event.ack"), handler.Acknowledge)
+	group.POST(generated.GinPath("alerts.center.event.close"), handler.Close)
+	group.GET(generated.GinPath("alerts.center.silences"), handler.Silences)
+	group.POST(generated.GinPath("alerts.center.silence.save"), handler.SaveSilence)
+	group.DELETE(generated.GinPath("alerts.center.silence.delete"), handler.DeleteSilence)
+	group.GET(generated.GinPath("alerts.center.rules"), handler.Rules)
+	group.POST(generated.GinPath("alerts.center.rule.save"), handler.SaveRule)
+	group.DELETE(generated.GinPath("alerts.center.rule.delete"), handler.DeleteRule)
+}
+
+// visible reports which hosts the actor may see alerts of; nil means all
+// (administrators). Alerts without a host are visible to everyone signed in.
+func (h *AlertCenterHandler) visible(actor hosts.User) map[string]bool {
+	if actor.Role == "admin" || h.Hosts == nil {
+		return nil
+	}
+	allowed := map[string]bool{}
+	items, _ := h.Hosts.AccessibleHosts(actor)
+	for _, item := range items {
+		allowed[item.ID] = true
+	}
+	return allowed
+}
+
+func canSee(allowed map[string]bool, event alerthub.Event) bool {
+	return allowed == nil || event.HostID == "" || allowed[event.HostID]
+}
+
+func (h *AlertCenterHandler) Events(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	filter := alerthub.Filter{Source: c.Query("source"), State: c.Query("state"), Level: c.Query("level"), HostID: c.Query("hostId"), Query: c.Query("q"), Limit: limit, Offset: offset}
+	allowed := h.visible(actor)
+	var events []alerthub.Event
+	var total int
+	var err error
+	if allowed == nil {
+		events, total, err = h.Hub.List(c.Request.Context(), filter)
+	} else {
+		// A limited user's page is filtered after reading; read a wider
+		// window so a page is still full.
+		wide := filter
+		wide.Limit, wide.Offset = 500, 0
+		var all []alerthub.Event
+		all, _, err = h.Hub.List(c.Request.Context(), wide)
+		for _, event := range all {
+			if canSee(allowed, event) {
+				events = append(events, event)
+			}
+		}
+		total = len(events)
+		limit := filter.Limit
+		if limit <= 0 {
+			limit = 100
+		}
+		start := min(filter.Offset, len(events))
+		events = events[start:min(len(events), start+limit)]
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警列表暂时不可用"})
+		return
+	}
+	if events == nil {
+		events = []alerthub.Event{}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total, "summary": h.Hub.Summary(c.Request.Context())})
+}
+
+func (h *AlertCenterHandler) event(c *gin.Context, actor hosts.User) (alerthub.Event, bool) {
+	items, _, err := h.Hub.List(c.Request.Context(), alerthub.Filter{Limit: 500})
+	if err == nil {
+		for _, item := range items {
+			if item.ID == c.Param("eventId") {
+				if !canSee(h.visible(actor), item) {
+					break
+				}
+				return item, true
+			}
+		}
+	}
+	c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警不存在"})
+	return alerthub.Event{}, false
+}
+
+func (h *AlertCenterHandler) Acknowledge(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if _, ok := h.event(c, actor); !ok {
+		return
+	}
+	event, err := h.Hub.Acknowledge(c.Request.Context(), c.Param("eventId"), actor.ID)
+	if err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *AlertCenterHandler) Close(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if _, ok := h.event(c, actor); !ok {
+		return
+	}
+	event, err := h.Hub.Close(c.Request.Context(), c.Param("eventId"))
+	if err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "event": event})
+}
+
+func (h *AlertCenterHandler) Silences(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	items, err := h.Hub.Silences(c.Request.Context())
+	if err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "silences": items})
+}
+
+func (h *AlertCenterHandler) SaveSilence(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input alerthub.Silence
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "静默参数无效"})
+		return
+	}
+	silence, err := h.Hub.SaveSilence(c.Request.Context(), input, actor.ID)
+	if err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "silence": silence})
+}
+
+func (h *AlertCenterHandler) DeleteSilence(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	if err := h.Hub.DeleteSilence(c.Request.Context(), c.Param("silenceId")); err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+type ruleView struct {
+	ID                      string    `json:"id"`
+	Name                    string    `json:"name"`
+	HostID                  string    `json:"hostId"`
+	Metric                  string    `json:"metric"`
+	Operator                string    `json:"operator"`
+	Threshold               float64   `json:"threshold"`
+	Severity                string    `json:"severity"`
+	DurationSeconds         int       `json:"durationSeconds"`
+	RecoveryDurationSeconds int       `json:"recoveryDurationSeconds"`
+	CooldownSeconds         int       `json:"cooldownSeconds"`
+	Enabled                 bool      `json:"enabled"`
+	CreatedAt               time.Time `json:"createdAt"`
+	UpdatedAt               time.Time `json:"updatedAt"`
+}
+
+func viewRule(rule alerts.Rule) ruleView {
+	return ruleView{ID: rule.ID, Name: rule.Name, HostID: rule.HostID, Metric: rule.Metric, Operator: rule.Operator, Threshold: rule.Threshold, Severity: rule.Severity, DurationSeconds: rule.DurationSeconds, RecoveryDurationSeconds: rule.RecoveryDurationSeconds, CooldownSeconds: rule.CooldownSeconds, Enabled: rule.Enabled, CreatedAt: rule.CreatedAt, UpdatedAt: rule.UpdatedAt}
+}
+
+func (h *AlertCenterHandler) Rules(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.Alerts == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "rules": []ruleView{}})
+		return
+	}
+	rules, err := h.Alerts.ListRules(c.Request.Context(), actor, c.Query("hostId"))
+	if err != nil {
+		writeAlertRuleError(c, err)
+		return
+	}
+	views := make([]ruleView, 0, len(rules))
+	for _, rule := range rules {
+		views = append(views, viewRule(rule))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "rules": views})
+}
+
+func (h *AlertCenterHandler) SaveRule(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input ruleView
+	if err := c.ShouldBindJSON(&input); err != nil || h.Alerts == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "告警规则参数无效"})
+		return
+	}
+	request := alerts.RuleInput{Name: input.Name, HostID: input.HostID, Metric: input.Metric, Operator: input.Operator, Threshold: input.Threshold, Severity: input.Severity, DurationSeconds: input.DurationSeconds, RecoveryDurationSeconds: input.RecoveryDurationSeconds, CooldownSeconds: input.CooldownSeconds, Enabled: input.Enabled}
+	var rule alerts.Rule
+	var err error
+	if strings.TrimSpace(input.ID) != "" {
+		rule, err = h.Alerts.UpdateRule(c.Request.Context(), actor, input.ID, request)
+	} else {
+		rule, err = h.Alerts.CreateRule(c.Request.Context(), actor, request)
+	}
+	if err != nil {
+		writeAlertRuleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "rule": viewRule(rule)})
+}
+
+func (h *AlertCenterHandler) DeleteRule(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if h.Alerts == nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警规则不存在"})
+		return
+	}
+	if err := h.Alerts.DeleteRule(c.Request.Context(), actor, c.Param("ruleId")); err != nil {
+		writeAlertRuleError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func writeAlertHubError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, alerthub.ErrInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	case errors.Is(err, alerthub.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "不存在或已删除"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警中心暂时不可用"})
+	}
+}
+
+func writeAlertRuleError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, hosts.ErrDenied):
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "没有这台主机的权限"})
+	case errors.Is(err, alerts.ErrInvalidRule):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "规则无效：请检查名称、主机、指标、比较方式、阈值和级别"})
+	case errors.Is(err, alerts.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "告警规则不存在"})
+	default:
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警规则暂时不可用"})
+	}
+}

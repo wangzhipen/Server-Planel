@@ -1,0 +1,475 @@
+package alerthub
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Message is what the hub hands to the notification channels.
+type Message struct {
+	Kind     string
+	Level    string
+	Title    string
+	Text     string
+	Channels []string
+	Done     func(channel, name string, err error)
+}
+
+// Hub routes every alert. All hooks are optional.
+type Hub struct {
+	Store Store
+	// Send delivers a message to the channels and returns how many it
+	// went to.
+	Send func(Message) int
+	// Analyze starts the automatic AI analysis of a firing alert.
+	Analyze func(Signal)
+	// HostDown reports whether a host is currently unreachable.
+	HostDown func(hostID string) bool
+	Now      func() time.Time
+	// GroupWindow merges repeats of the same alert (default 10 minutes).
+	GroupWindow time.Duration
+	// StormLimit is how many messages a minute go out one by one; the rest
+	// of that minute is sent as one digest (default 8).
+	StormLimit int
+
+	mu      sync.Mutex
+	sentAt  []time.Time
+	held    []Signal
+	flusher *time.Timer
+}
+
+// Decision says what happened to a signal.
+type Decision struct {
+	EventID    string `json:"eventId,omitempty"`
+	Sent       int    `json:"sent"`
+	Silenced   string `json:"silenced,omitempty"`
+	Suppressed string `json:"suppressed,omitempty"`
+	Grouped    bool   `json:"grouped,omitempty"`
+}
+
+func (h *Hub) now() time.Time {
+	if h.Now != nil {
+		return h.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (h *Hub) groupWindow() time.Duration {
+	if h.GroupWindow > 0 {
+		return h.GroupWindow
+	}
+	return 10 * time.Minute
+}
+
+func (h *Hub) stormLimit() int {
+	if h.StormLimit > 0 {
+		return h.StormLimit
+	}
+	return 8
+}
+
+func normalizeLevel(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case "critical", "danger", "error", "high":
+		return Critical
+	case "info", "success", "recovery", "resolved", "low":
+		return Info
+	default:
+		return Warning
+	}
+}
+
+func rank(level string) int {
+	switch level {
+	case Critical:
+		return 3
+	case Warning:
+		return 2
+	default:
+		return 1
+	}
+}
+
+// Fire records a signal and decides whether it reaches anyone.
+func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
+	if h == nil {
+		return Decision{}
+	}
+	signal.Source = strings.TrimSpace(signal.Source)
+	if signal.Key == "" {
+		signal.Key = signal.Title
+	}
+	rawLevel := strings.ToLower(signal.Level)
+	if rawLevel == "recovery" || rawLevel == "resolved" {
+		signal.Resolved = true
+	}
+	signal.Level = normalizeLevel(signal.Level)
+	now := h.now()
+	if h.Store == nil {
+		return Decision{Sent: h.deliver(signal, now)}
+	}
+	active, found, err := h.Store.Active(ctx, signal.Source, signal.Key)
+	if err != nil {
+		log.Printf("alert hub: %v", err)
+	}
+	silence := h.silenceFor(ctx, signal, now)
+
+	if signal.Resolved {
+		decision := Decision{Silenced: silence}
+		if found {
+			active.State, active.ResolvedAt, active.LastAt = Resolved, &now, now
+			_ = h.Store.SaveEvent(ctx, active)
+			decision.EventID = active.ID
+			// Only a person who heard about the alert hears it resolved.
+			if active.NotifiedAt == nil {
+				return decision
+			}
+		}
+		if silence == "" {
+			decision.Sent = h.deliver(signal, now)
+		}
+		return decision
+	}
+
+	event := active
+	escalated := false
+	if found {
+		escalated = rank(signal.Level) > rank(active.Level)
+		event.Count++
+		event.LastAt, event.Text = now, signal.Text
+		if escalated || signal.Title != "" {
+			event.Title = nonEmpty(signal.Title, event.Title)
+		}
+		if escalated {
+			event.Level = signal.Level
+		}
+	} else {
+		state := Firing
+		if signal.Level == Info {
+			state = Notice
+		}
+		event = Event{ID: "alert-" + uuid.NewString(), Source: signal.Source, Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: signal.Text, HostID: signal.HostID, State: state, Count: 1, FirstAt: now, LastAt: now}
+	}
+	decision := Decision{EventID: event.ID, Silenced: silence}
+	event.Silenced, event.Suppressed = silence, ""
+	switch {
+	case silence != "":
+	case signal.HostID != "" && !signal.HostDown && h.HostDown != nil && h.HostDown(signal.HostID):
+		event.Suppressed, decision.Suppressed = "host_offline", "host_offline"
+	case found && !escalated && event.NotifiedAt != nil && ((event.State == Firing && !signal.Repeat) || now.Sub(*event.NotifiedAt) < h.groupWindow()):
+		decision.Grouped = true
+	case event.AckAt != nil && !escalated:
+		decision.Grouped = true
+	default:
+		sent, held := h.send(signal, now)
+		decision.Sent = sent
+		if held {
+			event.Suppressed, decision.Suppressed = "storm", "storm"
+		}
+		event.NotifiedAt = &now
+		if signal.Level != Info && !signal.NoAI && h.Analyze != nil {
+			h.Analyze(signal)
+		}
+	}
+	if err := h.Store.SaveEvent(ctx, event); err != nil {
+		log.Printf("alert hub: save: %v", err)
+	}
+	return decision
+}
+
+// Remind re-sends a firing alert (the host rules' reminder schedule) unless
+// it is silenced, acknowledged or its host is offline.
+func (h *Hub) Remind(ctx context.Context, signal Signal) int {
+	if h == nil {
+		return 0
+	}
+	signal.Level = normalizeLevel(signal.Level)
+	now := h.now()
+	if h.Store != nil {
+		if active, found, _ := h.Store.Active(ctx, signal.Source, signal.Key); found && (active.AckAt != nil || active.Suppressed == "host_offline") {
+			return 0
+		}
+	}
+	if h.silenceFor(ctx, signal, now) != "" {
+		return 0
+	}
+	if signal.HostID != "" && !signal.HostDown && h.HostDown != nil && h.HostDown(signal.HostID) {
+		return 0
+	}
+	sent, _ := h.send(signal, now)
+	return sent
+}
+
+func nonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
+}
+
+func (h *Hub) silenceFor(ctx context.Context, signal Signal, now time.Time) string {
+	if h.Store == nil {
+		return ""
+	}
+	silences, err := h.Store.ListSilences(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, silence := range silences {
+		if silence.activeAt(now) && silence.matches(signal) {
+			return nonEmpty(silence.Name, silence.ID)
+		}
+	}
+	return ""
+}
+
+func (h *Hub) deliver(signal Signal, now time.Time) int {
+	sent, _ := h.send(signal, now)
+	return sent
+}
+
+func messageOf(signal Signal) Message {
+	kind := signal.Kind
+	if kind == "" {
+		kind = "alert.firing"
+		if signal.Resolved {
+			kind = "alert.resolved"
+		}
+	}
+	level := signal.Level
+	if signal.Resolved {
+		level = "resolved"
+	}
+	return Message{Kind: kind, Level: level, Title: signal.Title, Text: signal.Text, Channels: signal.Channels, Done: signal.Done}
+}
+
+// send delivers at once, or holds the signal for the minute's digest when
+// too many went out in the last minute. held reports the latter.
+func (h *Hub) send(signal Signal, now time.Time) (int, bool) {
+	if h.Send == nil {
+		return 0, false
+	}
+	h.mu.Lock()
+	recent := h.sentAt[:0]
+	for _, at := range h.sentAt {
+		if now.Sub(at) < time.Minute {
+			recent = append(recent, at)
+		}
+	}
+	h.sentAt = recent
+	// A probe that names its channels, or a resolution, is not held: they
+	// are rare and the user asked for them specifically.
+	if len(h.sentAt) >= h.stormLimit() && len(signal.Channels) == 0 && !signal.Resolved {
+		h.held = append(h.held, signal)
+		if h.flusher == nil {
+			h.flusher = time.AfterFunc(time.Minute, h.flush)
+		}
+		h.mu.Unlock()
+		return 0, true
+	}
+	h.sentAt = append(h.sentAt, now)
+	h.mu.Unlock()
+	return h.Send(messageOf(signal)), false
+}
+
+var digestLine = regexp.MustCompile(`\s+`)
+
+func (h *Hub) flush() {
+	h.mu.Lock()
+	held := h.held
+	h.held, h.flusher = nil, nil
+	h.mu.Unlock()
+	if len(held) == 0 || h.Send == nil {
+		return
+	}
+	level := Warning
+	var lines []string
+	for index, signal := range held {
+		if signal.Level == Critical {
+			level = Critical
+		}
+		if index < 20 {
+			lines = append(lines, fmt.Sprintf("• [%s] %s", signal.Source, digestLine.ReplaceAllString(signal.Title, " ")))
+		}
+	}
+	if len(held) > 20 {
+		lines = append(lines, fmt.Sprintf("… %d more / 另有 %d 条", len(held)-20, len(held)-20))
+	}
+	title := fmt.Sprintf("%d 条告警（合并发送） / %d alerts (grouped)", len(held), len(held))
+	h.Send(Message{Kind: "alert.firing", Level: level, Title: title, Text: strings.Join(lines, "\n") + "\n详情见告警中心 / See the alert center for details."})
+}
+
+// ---- reading and managing ----
+
+func (h *Hub) List(ctx context.Context, filter Filter) ([]Event, int, error) {
+	if h == nil || h.Store == nil {
+		return []Event{}, 0, nil
+	}
+	return h.Store.ListEvents(ctx, filter)
+}
+
+// Acknowledge stops reminders and repeats for an alert until it resolves
+// or gets worse.
+func (h *Hub) Acknowledge(ctx context.Context, id, user string) (Event, error) {
+	if h == nil || h.Store == nil {
+		return Event{}, ErrNotFound
+	}
+	event, err := h.Store.GetEvent(ctx, id)
+	if err != nil {
+		return Event{}, err
+	}
+	now := h.now()
+	event.AckBy, event.AckAt = user, &now
+	return event, h.Store.SaveEvent(ctx, event)
+}
+
+// Close marks an alert resolved by hand (a source that never reports the
+// recovery, or a notice that was dealt with).
+func (h *Hub) Close(ctx context.Context, id string) (Event, error) {
+	if h == nil || h.Store == nil {
+		return Event{}, ErrNotFound
+	}
+	event, err := h.Store.GetEvent(ctx, id)
+	if err != nil {
+		return Event{}, err
+	}
+	now := h.now()
+	event.State, event.ResolvedAt = Resolved, &now
+	return event, h.Store.SaveEvent(ctx, event)
+}
+
+func (h *Hub) Summary(ctx context.Context) Summary {
+	summary := Summary{BySource: map[string]int{}}
+	if h == nil || h.Store == nil {
+		return summary
+	}
+	items, _, err := h.Store.ListEvents(ctx, Filter{State: Firing, Limit: 500})
+	if err != nil {
+		return summary
+	}
+	for _, event := range items {
+		summary.Firing++
+		summary.BySource[event.Source]++
+		switch event.Level {
+		case Critical:
+			summary.Critical++
+		case Warning:
+			summary.Warning++
+		}
+		if event.AckAt == nil {
+			summary.Unacknowledged++
+		}
+		if event.Silenced != "" {
+			summary.Silenced++
+		}
+	}
+	silences, _ := h.Silences(ctx)
+	for _, silence := range silences {
+		if silence.Active {
+			summary.ActiveSilences++
+		}
+	}
+	return summary
+}
+
+func (h *Hub) Silences(ctx context.Context) ([]Silence, error) {
+	if h == nil || h.Store == nil {
+		return []Silence{}, nil
+	}
+	items, err := h.Store.ListSilences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := h.now()
+	for index := range items {
+		items[index].Active = items[index].activeAt(now)
+	}
+	return items, nil
+}
+
+// SaveSilence creates or changes a silence. A one-off silence needs an end;
+// a recurring one needs at least one window.
+func (h *Hub) SaveSilence(ctx context.Context, input Silence, user string) (Silence, error) {
+	if h == nil || h.Store == nil {
+		return Silence{}, ErrNotFound
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || len([]rune(input.Name)) > 80 {
+		return Silence{}, fmt.Errorf("%w: name (1-80 characters)", ErrInvalid)
+	}
+	windows, err := normalizeWindows(input.Windows)
+	if err != nil {
+		return Silence{}, err
+	}
+	input.Windows = windows
+	if input.EndsAt == nil && len(input.Windows) == 0 {
+		return Silence{}, fmt.Errorf("%w: a silence needs an end time or a maintenance window", ErrInvalid)
+	}
+	if input.EndsAt != nil && input.StartsAt != nil && !input.EndsAt.After(*input.StartsAt) {
+		return Silence{}, fmt.Errorf("%w: the end must be after the start", ErrInvalid)
+	}
+	if len(input.Match) > 200 || len(input.Sources) > 10 || len(input.HostIDs) > 200 {
+		return Silence{}, fmt.Errorf("%w: too many conditions", ErrInvalid)
+	}
+	now := h.now()
+	if input.ID != "" {
+		existing, err := h.Store.ListSilences(ctx)
+		if err != nil {
+			return Silence{}, err
+		}
+		found := false
+		for _, item := range existing {
+			if item.ID == input.ID {
+				input.CreatedAt, input.CreatedBy, found = item.CreatedAt, item.CreatedBy, true
+			}
+		}
+		if !found {
+			return Silence{}, ErrNotFound
+		}
+	} else {
+		input.ID, input.CreatedAt, input.CreatedBy = "silence-"+uuid.NewString()[:8], now, user
+	}
+	input.UpdatedAt = now
+	if err := h.Store.SaveSilence(ctx, input); err != nil {
+		return Silence{}, err
+	}
+	input.Active = input.activeAt(now)
+	return input, nil
+}
+
+func (h *Hub) DeleteSilence(ctx context.Context, id string) error {
+	if h == nil || h.Store == nil {
+		return ErrNotFound
+	}
+	return h.Store.DeleteSilence(ctx, id)
+}
+
+// Start purges old entries once a day: resolved alerts after 90 days,
+// notices after 30.
+func (h *Hub) Start(ctx context.Context) {
+	if h == nil || h.Store == nil {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			now := h.now()
+			if _, err := h.Store.PurgeEvents(ctx, now.AddDate(0, 0, -90), now.AddDate(0, 0, -30)); err != nil {
+				log.Printf("alert hub purge: %v", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+}

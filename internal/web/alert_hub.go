@@ -1,0 +1,112 @@
+package web
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/notification"
+)
+
+var alertHubUser = hosts.User{ID: "alert-hub", Role: "admin"}
+
+// newAlertHub builds the hub every alert source reports to: it sends to the
+// notification channels, starts the AI analysis and knows which hosts are
+// offline (their other alerts are held back).
+func newAlertHub(services Services) *alerthub.Hub {
+	store := alerthub.NewMemoryStore()
+	if services.Database != nil {
+		store = alerthub.NewPostgresStore(services.Database)
+	}
+	hub := &alerthub.Hub{Store: store}
+	if channels := services.NotifyChannels; channels != nil {
+		hub.Send = func(message alerthub.Message) int {
+			return channels.Notify(notification.Message{Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, Channels: message.Channels, Done: message.Done})
+		}
+	}
+	if automation := services.AIAutomation; automation != nil {
+		hub.Analyze = func(signal alerthub.Signal) {
+			automation.OnAlert(aiauto.Alert{Source: signal.Source, Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: signal.Text, HostID: signal.HostID})
+		}
+	}
+	if services.Alerts != nil {
+		hub.HostDown = offlineHosts(services.Alerts)
+	}
+	if services.Database != nil {
+		hub.Start(context.Background())
+	}
+	return hub
+}
+
+// offlineHosts reads the firing "Agent offline" alerts, cached for 30
+// seconds so a burst of alerts does not query the database for each one.
+func offlineHosts(service *alerts.Service) func(string) bool {
+	var mu sync.Mutex
+	var down map[string]bool
+	var at time.Time
+	return func(hostID string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if down == nil || time.Since(at) > 30*time.Second {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			items, _, err := service.List(ctx, alertHubUser, alerts.Filter{State: string(alerts.Firing), Limit: 500})
+			cancel()
+			if err != nil {
+				return false
+			}
+			down, at = map[string]bool{}, time.Now()
+			for _, item := range items {
+				if item.Metric == "agent_offline" {
+					down[item.HostID] = true
+				}
+			}
+		}
+		return down[hostID]
+	}
+}
+
+func monitorAlertKey(item alerts.Instance) string {
+	return item.RuleID + ":" + item.HostID + ":" + item.MountPoint
+}
+
+func stamped(text string) string {
+	return text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")
+}
+
+// startCronWatcher raises an alert for each failed run of a panel-created
+// cron task that keeps a run log, on every enabled Linux host.
+func startCronWatcher(services Services, hub *alerthub.Hub) {
+	if services.CronLogs == nil || services.Hosts == nil || hub == nil || services.Database == nil {
+		return
+	}
+	watcher := &cronlog.Watcher{
+		Service: services.CronLogs,
+		Hosts: func(context.Context) []string {
+			items, err := services.Hosts.AccessibleHosts(alertHubUser)
+			if err != nil {
+				return nil
+			}
+			ids := []string{}
+			for _, host := range items {
+				if !host.Enabled || strings.Contains(strings.ToLower(host.OS), "windows") {
+					continue
+				}
+				if hub.HostDown != nil && hub.HostDown(host.ID) {
+					continue
+				}
+				ids = append(ids, host.ID)
+			}
+			return ids
+		},
+		Fire: func(ctx context.Context, hostID, key, title, text string, resolved bool) {
+			hub.Fire(ctx, alerthub.Signal{Source: "cron", Key: key, Level: "warning", Title: title, Text: stamped(text), HostID: hostID, Resolved: resolved})
+		},
+	}
+	watcher.Start(context.Background())
+}

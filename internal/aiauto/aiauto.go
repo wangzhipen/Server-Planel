@@ -25,7 +25,7 @@ type Settings struct {
 	// Alert analysis.
 	AlertAnalysis bool     `json:"alertAnalysis"`
 	AlertMinLevel string   `json:"alertMinLevel"` // warning | critical
-	AlertSources  []string `json:"alertSources"`  // monitor | probe | security
+	AlertSources  []string `json:"alertSources"`  // monitor | probe | security | k8s | cron
 	CooldownMin   int      `json:"cooldownMinutes"`
 	// Scheduled inspection.
 	Inspection bool   `json:"inspection"`
@@ -50,8 +50,10 @@ func (s Settings) normalized() Settings {
 	if s.AlertMinLevel != "critical" {
 		s.AlertMinLevel = "warning"
 	}
-	if len(s.AlertSources) == 0 {
-		s.AlertSources = []string{"monitor", "probe", "security"}
+	// The list before K8s and cron alerts existed gains them too; a list
+	// the user narrowed stays as it is.
+	if len(s.AlertSources) == 0 || strings.Join(s.AlertSources, ",") == "monitor,probe,security" {
+		s.AlertSources = []string{"monitor", "probe", "security", "k8s", "cron"}
 	}
 	if s.CooldownMin <= 0 {
 		s.CooldownMin = 30

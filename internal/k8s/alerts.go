@@ -250,6 +250,10 @@ func alertID(clusterID, code, subject string) string {
 // Notifier delivers alert transitions to the panel's notification channels.
 type Notifier func(level, title, text string, resolved bool)
 
+// AlertSink receives cluster alerts with a stable key (cluster, rule and
+// subject), so the firing and the recovery of one alert are matched.
+type AlertSink func(key, level, title, text string, resolved bool)
+
 var alertMu sync.Mutex
 
 // transition moves one alert through pending → firing → resolved and
@@ -295,7 +299,7 @@ func (s *Service) transition(ctx context.Context, cluster Cluster, code, zh, en,
 }
 
 func (s *Service) notify(cluster Cluster, alert Alert, resolved bool) {
-	if s.Notify == nil {
+	if s.Notify == nil && s.Alerts == nil {
 		return
 	}
 	level := "warning"
@@ -306,6 +310,10 @@ func (s *Service) notify(cluster Cluster, alert Alert, resolved bool) {
 	text := fmt.Sprintf("%s\n%s", alert.En, alert.Subject)
 	if resolved {
 		level, title = "info", title+" 已恢复 / resolved"
+	}
+	if s.Alerts != nil {
+		s.Alerts(alertID(cluster.ID, alert.Code, alert.Subject), level, title, text, resolved)
+		return
 	}
 	s.Notify(level, title, text, resolved)
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aiauto"
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	"github.com/dapenginfo/server-panel-v4/internal/aireadiness"
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
 	v8generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -159,6 +160,8 @@ type Services struct {
 	MCPClient            *mcpserver.Client
 	MCPServer            *mcpserver.Server
 	Alerts               *alerts.Service
+	// AlertHub is the one path every alert takes to the channels and the AI.
+	AlertHub *alerthub.Hub
 	Settings             *settings.Service
 	AI                   *ai.Service
 	AIOps                *aiops.Service
@@ -432,14 +435,16 @@ func NewServer(services Services) *Server {
 	if services.SiteSSL != nil && services.Credentials != nil && services.SiteSSL.Seal == nil {
 		services.SiteSSL.Seal, services.SiteSSL.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
 	}
-	if services.K8s != nil && services.NotifyChannels != nil && services.K8s.Notify == nil {
-		channels := services.NotifyChannels
+	if services.AlertHub == nil {
+		services.AlertHub = newAlertHub(services)
+	}
+	hub := services.AlertHub
+	if services.K8s != nil && services.K8s.Notify == nil {
 		services.K8s.Notify = func(level, title, text string, resolved bool) {
-			kind := notification.EventAlertFiring
-			if resolved {
-				kind = notification.EventAlertResolved
-			}
-			channels.Notify(notification.Message{Kind: kind, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+			hub.Fire(context.Background(), alerthub.Signal{Source: "k8s", Key: title, Level: level, Title: title, Text: stamped(text), Resolved: resolved, NoAI: true})
+		}
+		services.K8s.Alerts = func(key, level, title, text string, resolved bool) {
+			hub.Fire(context.Background(), alerthub.Signal{Source: "k8s", Key: key, Level: level, Title: title, Text: stamped(text), Resolved: resolved})
 		}
 	}
 	// Sites the K8s module publishes through the panel's Nginx get their
@@ -471,30 +476,31 @@ func NewServer(services Services) *Server {
 			return out
 		}
 	}
-	if services.SiteSSL != nil && services.NotifyChannels != nil && services.SiteSSL.Notify == nil {
-		channels := services.NotifyChannels
+	if services.SiteSSL != nil && services.SiteSSL.Notify == nil {
 		services.SiteSSL.Notify = func(level, title, text string) {
-			channels.Notify(notification.Message{Kind: notification.EventSecurity, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+			hub.Fire(context.Background(), alerthub.Signal{Source: "site", Key: title, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), NoAI: true, Repeat: true})
 		}
 	}
 	if services.Probe != nil && services.Credentials != nil && services.Probe.Seal == nil {
 		services.Probe.Seal, services.Probe.Open = services.Credentials.EncryptSecret, services.Credentials.DecryptSecret
 	}
-	if services.Alerts != nil && services.NotifyChannels != nil && services.Alerts.OnTransition == nil {
+	if services.Alerts != nil && services.Alerts.OnTransition == nil {
 		channels := services.NotifyChannels
-		automation := services.AIAutomation
 		services.Alerts.OnTransition = func(item alerts.Instance, state alerts.State) {
-			message := alertMessage(item, state)
-			channels.Notify(message)
-			if state == alerts.Firing {
-				automation.OnAlert(aiauto.Alert{Source: "monitor", Key: item.RuleID + ":" + item.HostID + ":" + item.MountPoint, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID})
+			if state != alerts.Firing && state != alerts.Resolved {
+				return
 			}
+			message := alertMessage(item, state)
+			hub.Fire(context.Background(), alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, Resolved: state == alerts.Resolved, HostDown: item.Metric == "agent_offline"})
 		}
 		services.Alerts.OnReminder = func(item alerts.Instance, count int, firing time.Duration) {
-			channels.Notify(alertReminderMessage(item, count, firing))
+			message := alertReminderMessage(item, count, firing)
+			hub.Remind(context.Background(), alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, HostDown: item.Metric == "agent_offline"})
 		}
-		services.Alerts.OnDigest = func(items []alerts.Instance) {
-			channels.Notify(alertDigestMessage(items, time.Now()))
+		if channels != nil {
+			services.Alerts.OnDigest = func(items []alerts.Instance) {
+				channels.Notify(alertDigestMessage(items, time.Now()))
+			}
 		}
 	}
 	if services.Security == nil && services.Database != nil {
@@ -507,23 +513,16 @@ func NewServer(services Services) *Server {
 		}
 		cancel()
 	}
-	if services.Security != nil && services.NotifyChannels != nil && services.Security.Notify == nil {
-		channels := services.NotifyChannels
-		automation := services.AIAutomation
+	startCronWatcher(services, hub)
+	if services.Security != nil && services.Security.Notify == nil {
 		services.Security.Notify = func(level, title, text string) {
-			channels.Notify(notification.Message{Kind: notification.EventSecurity, Level: level, Title: title, Text: text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
-			automation.OnAlert(aiauto.Alert{Source: "security", Key: title, Level: level, Title: title, Text: text})
+			hub.Fire(context.Background(), alerthub.Signal{Source: "security", Key: title, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), Repeat: true})
 		}
 	}
-	if services.Probe != nil && services.NotifyChannels != nil && services.Probe.Notify == nil {
-		channels := services.NotifyChannels
-		automation := services.AIAutomation
+	if services.Probe != nil && services.Probe.Notify == nil {
 		services.Probe.Notify = func(alert probe.Alert) int {
-			sent := channels.Notify(notification.Message{Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: alert.Text + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05"), Channels: alert.Channels, Done: alert.Done})
-			if alert.Level != "recovery" && alert.Level != "resolved" && alert.Level != "info" {
-				automation.OnAlert(aiauto.Alert{Source: "probe", Key: alert.Title, Level: alert.Level, Title: alert.Title, Text: alert.Text})
-			}
-			return sent
+			decision := hub.Fire(context.Background(), alerthub.Signal{Source: "probe", Key: alert.Key, Kind: notification.EventProbe, Level: alert.Level, Title: alert.Title, Text: stamped(alert.Text), Channels: alert.Channels, Done: alert.Done, Resolved: alert.Resolved, Repeat: true})
+			return decision.Sent
 		}
 	}
 	if services.AIAutomation != nil && services.NotifyChannels != nil && services.AIAutomation.Notify == nil {
@@ -681,9 +680,9 @@ func NewServer(services Services) *Server {
 		if services.Credentials != nil {
 			offsite.Sealer = services.Credentials
 		}
-		if channels := services.NotifyChannels; channels != nil {
-			offsite.Notify = func(_ context.Context, title, message string) {
-				channels.Notify(notification.Message{Kind: notification.EventTaskFailed, Level: "warning", Title: title, Text: message + "\n时间 Time: " + time.Now().Format("2006-01-02 15:04:05")})
+		if hub := services.AlertHub; hub != nil {
+			offsite.Notify = func(ctx context.Context, title, message string) {
+				hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "offsite:" + message, Kind: notification.EventTaskFailed, Level: "warning", Title: title, Text: stamped(message), NoAI: true})
 			}
 		}
 		services.BackupCenter.Offsite = offsite
@@ -1276,6 +1275,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
@@ -2042,7 +2042,7 @@ func contractRoutePermission(path, method string) (string, bool) {
 }
 
 func contractDrivenRoute(name string) bool {
-	for _, prefix := range []string{"account.", "users.batch", "users.profile", "users.unlock", "users.mfa.", "users.sessions", "users.session.", "users.logins", "users.groups", "hostgroups.", "hosttags.", "hostmeta.", "settings.security", "settings.system", "settings.ai", "settings.export", "settings.import", "notifications.channels", "backups.offsite."} {
+	for _, prefix := range []string{"account.", "users.batch", "users.profile", "users.unlock", "users.mfa.", "users.sessions", "users.session.", "users.logins", "users.groups", "hostgroups.", "hosttags.", "hostmeta.", "settings.security", "settings.system", "settings.ai", "settings.export", "settings.import", "notifications.channels", "backups.offsite.", "alerts.center."} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

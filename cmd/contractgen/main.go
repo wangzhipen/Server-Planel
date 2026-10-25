@@ -1005,6 +1005,8 @@ func goType(value string) string {
 		return "string"
 	case "integer":
 		return "int"
+	case "number":
+		return "float64"
 	case "boolean":
 		return "bool"
 	case "object":
@@ -1024,7 +1026,7 @@ func tsType(value string) string {
 	switch value {
 	case "string":
 		return "string"
-	case "integer":
+	case "integer", "number":
 		return "number"
 	case "boolean":
 		return "boolean"

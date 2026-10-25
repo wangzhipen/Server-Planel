@@ -1,0 +1,387 @@
+import { useMemo, useState } from "react";
+import { BellOff, Check, CheckCheck, Pencil, Plus, RefreshCw, Siren, Trash2 } from "lucide-react";
+
+import { v8Api } from "@/api/v8";
+import type { V8AlertCenterEvent, V8AlertCenterEvents, V8AlertCenterRule, V8AlertCenterRuleInput, V8AlertCenterRules, V8AlertCenterSilence, V8AlertCenterSilences } from "@/api/generated/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useToast } from "@/components/ui/toast";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Pager } from "@/components/ui/pager";
+import { errorMessage } from "@/errors";
+import { useI18n } from "@/i18n";
+import { formatTimestamp } from "@/lib/formatters";
+
+type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
+type HostOption = { id: string; name?: string; address?: string };
+
+const inputClass = "h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
+const pageSize = 50;
+const sources = ["monitor", "probe", "security", "k8s", "cron", "backup", "site"] as const;
+
+export function sourceLabel(source: string, tx: Tx) {
+  return ({
+    monitor: tx("主机监控", "Host monitoring"),
+    probe: tx("拨测", "Probes"),
+    security: tx("安全", "Security"),
+    k8s: "Kubernetes",
+    cron: tx("定时任务", "Cron"),
+    backup: tx("备份", "Backups"),
+    site: tx("网站证书", "Certificates"),
+  } as Record<string, string>)[source] || source;
+}
+
+function levelBadge(level: string, tx: Tx) {
+  if (level === "critical") return <Badge variant="danger">{tx("严重", "Critical")}</Badge>;
+  if (level === "warning") return <Badge variant="warning">{tx("警告", "Warning")}</Badge>;
+  return <Badge variant="secondary">{tx("通知", "Notice")}</Badge>;
+}
+
+function stateBadge(event: V8AlertCenterEvent, tx: Tx) {
+  if (event.state === "resolved") return <Badge variant="success">{tx("已恢复", "Resolved")}</Badge>;
+  if (event.silenced) return <Badge variant="secondary">{tx("已静默", "Silenced")}</Badge>;
+  if (event.suppressed === "host_offline") return <Badge variant="secondary">{tx("主机离线，已抑制", "Held: host offline")}</Badge>;
+  if (event.ackAt) return <Badge variant="secondary">{tx("已确认", "Acknowledged")}</Badge>;
+  if (event.state === "info") return <Badge variant="secondary">{tx("通知", "Notice")}</Badge>;
+  return <Badge variant="danger">{tx("告警中", "Firing")}</Badge>;
+}
+
+const metricLabels: Record<string, { zh: string; en: string; unit: string }> = {
+  cpu_percent: { unit: "%", zh: "CPU 使用率", en: "CPU usage" },
+  memory_percent: { unit: "%", zh: "内存使用率", en: "Memory usage" },
+  disk_percent: { unit: "%", zh: "磁盘使用率", en: "Disk usage" },
+  load_1: { unit: "", zh: "1 分钟负载", en: "1-minute load" },
+  failed_services: { unit: "", zh: "失败的服务数", en: "Failed services" },
+  collection_failed: { unit: "", zh: "指标采集失败", en: "Metrics collection failed" },
+  agent_offline: { unit: "", zh: "Agent 离线", en: "Agent offline" },
+  tunnel_disconnected: { unit: "", zh: "隧道断开", en: "Tunnel disconnected" },
+};
+const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_disconnected"]);
+
+export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { tx } = useI18n();
+  const [tab, setTab] = useState<"events" | "rules" | "silences">("events");
+  const [refresh, setRefresh] = useState(0);
+  const reload = () => setRefresh((value) => value + 1);
+  const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
+  const hostOptions = useMemo(() => ((hosts.data?.hosts || []) as HostOption[]), [hosts.data]);
+  const hostName = (id?: string) => { if (!id) return ""; const host = hostOptions.find((item) => item.id === id); return host ? host.name || host.address || id : id; };
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="flex items-center gap-2 text-2xl font-semibold tracking-tight"><Siren className="h-6 w-6 text-primary" />{tx("告警中心", "Alert center")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{tx("主机监控、拨测、安全、Kubernetes、定时任务、备份和证书的告警都在这里；重复的告警会合并，离线主机上的其他告警会被抑制，维护窗口内不打扰。", "Alerts from host monitoring, probes, security, Kubernetes, cron, backups and certificates in one place. Repeats are merged, alerts from offline hosts are held back and maintenance windows stay quiet.")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant={tab === "events" ? "default" : "outline"} onClick={() => setTab("events")}>{tx("告警", "Alerts")}</Button>
+          <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
+          <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
+          <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+        </div>
+      </div>
+      {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
+      {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
+      {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
+    </div>
+  );
+}
+
+function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [state, setState] = useState("firing");
+  const [source, setSource] = useState("");
+  const [level, setLevel] = useState("");
+  const [query, setQuery] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [open, setOpen] = useState("");
+  const [busy, setBusy] = useState("");
+  const params = new URLSearchParams();
+  if (state) params.set("state", state);
+  if (source) params.set("source", source);
+  if (level) params.set("level", level);
+  if (query.trim()) params.set("q", query.trim());
+  params.set("limit", String(pageSize));
+  params.set("offset", String(offset));
+  const qs = params.toString();
+  const events = useV8Query<V8AlertCenterEvents>((signal) => v8Api.call("GET", `/api/v8/alert-center/events?${qs}`, undefined, { signal }), [refresh, qs], { passSignal: true, dedupKey: `alert-center-${qs}` });
+  const summary = events.data?.summary;
+  const items = events.data?.events || [];
+
+  async function act(event: V8AlertCenterEvent, action: "ack" | "close") {
+    setBusy(event.id);
+    try {
+      await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/${action}`);
+      toast(action === "ack" ? tx("已确认，不再提醒", "Acknowledged; no more reminders") : tx("已关闭", "Closed"), event.title);
+      reload();
+    } catch (error) {
+      toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function silenceLike(event: V8AlertCenterEvent, hours: number) {
+    setBusy(event.id);
+    try {
+      const ends = new Date(Date.now() + hours * 3600_000).toISOString();
+      await v8Api.call("POST", "/api/v8/alert-center/silences", { name: tx("静默 {h} 小时：{title}", "Silence {h}h: {title}", { h: hours, title: event.title.slice(0, 50) }), sources: [event.source], hostIds: event.hostId ? [event.hostId] : [], match: event.key.length <= 200 ? event.key : "", endsAt: ends, enabled: true });
+      toast(tx("已静默", "Silenced"), tx("{h} 小时内同类告警不再通知", "Similar alerts stay quiet for {h} hours", { h: hours }));
+      reload();
+    } catch (error) {
+      toast(tx("静默失败", "Silence failed"), errorMessage(error, t));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const tiles = [
+    { label: tx("告警中", "Firing"), value: summary?.firing ?? 0, tone: summary?.firing ? "text-destructive" : "" },
+    { label: tx("严重", "Critical"), value: summary?.critical ?? 0, tone: summary?.critical ? "text-destructive" : "" },
+    { label: tx("未确认", "Unacknowledged"), value: summary?.unacknowledged ?? 0, tone: "" },
+    { label: tx("生效的静默", "Active silences"), value: summary?.activeSilences ?? 0, tone: "" },
+  ];
+  return <>
+    <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">{tiles.map((tile) => <Card key={tile.label}><CardContent className="px-4 py-3"><p className="text-xs text-muted-foreground">{tile.label}</p><p className={`num mt-1 text-xl font-semibold ${tile.tone}`}>{tile.value}</p></CardContent></Card>)}</section>
+    <Card>
+      <CardHeader className="space-y-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <select className={inputClass} value={state} onChange={(event) => { setState(event.target.value); setOffset(0); }} aria-label={tx("状态", "State")}><option value="firing">{tx("告警中", "Firing")}</option><option value="resolved">{tx("已恢复", "Resolved")}</option><option value="info">{tx("通知", "Notices")}</option><option value="">{tx("全部", "All")}</option></select>
+          <select className={inputClass} value={source} onChange={(event) => { setSource(event.target.value); setOffset(0); }} aria-label={tx("来源", "Source")}><option value="">{tx("所有来源", "All sources")}</option>{sources.map((item) => <option key={item} value={item}>{sourceLabel(item, tx)}</option>)}</select>
+          <select className={inputClass} value={level} onChange={(event) => { setLevel(event.target.value); setOffset(0); }} aria-label={tx("级别", "Level")}><option value="">{tx("所有级别", "All levels")}</option><option value="critical">{tx("严重", "Critical")}</option><option value="warning">{tx("警告", "Warning")}</option><option value="info">{tx("通知", "Notice")}</option></select>
+          <input className={inputClass} value={query} onChange={(event) => { setQuery(event.target.value); setOffset(0); }} placeholder={tx("搜索标题或内容", "Search title or text")} />
+        </div>
+      </CardHeader>
+      <CardContent>
+        {events.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(events.error, t)}</p>}
+        {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
+              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}<span className="truncate font-medium">{event.title}</span>{event.count > 1 && <Badge variant="secondary">×{event.count}</Badge>}</div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
+            </button>
+            <div className="flex flex-wrap gap-1">
+              {event.state === "firing" && !event.ackAt && <Button size="sm" variant="ghost" onClick={() => void act(event, "ack")} disabled={busy === event.id}><Check className="h-3.5 w-3.5" />{tx("确认", "Acknowledge")}</Button>}
+              {event.state !== "resolved" && <Button size="sm" variant="ghost" onClick={() => void silenceLike(event, 2)} disabled={busy === event.id} title={tx("同来源、同主机、同类告警 2 小时内不再通知", "Quiet similar alerts from this source and host for 2 hours")}><BellOff className="h-3.5 w-3.5" />{tx("静默 2 小时", "Silence 2h")}</Button>}
+              {event.state !== "resolved" && <Button size="sm" variant="ghost" onClick={() => void act(event, "close")} disabled={busy === event.id}><CheckCheck className="h-3.5 w-3.5" />{tx("关闭", "Close")}</Button>}
+            </div>
+          </div>
+          {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
+            <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
+            <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
+            <div className="flex flex-wrap gap-2">
+              {event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}`)}>{tx("打开主机", "Open host")}</Button>}
+              {event.source === "probe" && <Button size="sm" variant="outline" onClick={() => onNavigate("/probe")}>{tx("打开拨测", "Open probes")}</Button>}
+              {event.source === "k8s" && <Button size="sm" variant="outline" onClick={() => onNavigate("/k8s")}>{tx("打开 Kubernetes", "Open Kubernetes")}</Button>}
+              {event.source === "cron" && event.hostId && <Button size="sm" variant="outline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(event.hostId || "")}/cron`)}>{tx("查看执行日志", "Open run log")}</Button>}
+              {event.source === "backup" && <Button size="sm" variant="outline" onClick={() => onNavigate("/backups/storage")}>{tx("打开备份存储", "Open backup storage")}</Button>}
+              <Button size="sm" variant="outline" onClick={() => void silenceLike(event, 24)}>{tx("静默 24 小时", "Silence 24h")}</Button>
+              <Button size="sm" variant="ghost" onClick={onSilences}>{tx("管理静默", "Manage silences")}</Button>
+            </div>
+          </div>}
+        </li>)}</ul> : !events.loading && <p className="py-10 text-center text-sm text-muted-foreground">{state === "firing" ? tx("没有正在告警的问题", "Nothing is firing") : tx("没有匹配的告警", "No matching alerts")}</p>}
+        <Pager offset={offset} limit={pageSize} total={events.data?.total ?? 0} onChange={setOffset} />
+      </CardContent>
+    </Card>
+  </>;
+}
+
+const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_percent", operator: ">=", threshold: 90, severity: "warning", durationSeconds: 300, recoveryDurationSeconds: 300, cooldownSeconds: 3600, enabled: true };
+
+function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [hostFilter, setHostFilter] = useState("");
+  const [draft, setDraft] = useState<V8AlertCenterRuleInput | undefined>();
+  const [saving, setSaving] = useState(false);
+  const rules = useV8Query<V8AlertCenterRules>((signal) => v8Api.call("GET", `/api/v8/alert-center/rules${hostFilter ? `?hostId=${encodeURIComponent(hostFilter)}` : ""}`, undefined, { signal }), [refresh, hostFilter], { passSignal: true, dedupKey: `alert-rules-${hostFilter}` });
+  const items = rules.data?.rules || [];
+  const metricName = (metric: string) => { const label = metricLabels[metric]; return label ? tx(label.zh, label.en) : metric; };
+  const set = (patch: Partial<V8AlertCenterRuleInput>) => setDraft((value) => ({ ...(value || emptyRule), ...patch }));
+
+  async function save() {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const body = binaryMetrics.has(draft.metric) ? { ...draft, operator: "==", threshold: draft.metric === "agent_offline" ? 0 : 1 } : draft;
+      await v8Api.call("POST", "/api/v8/alert-center/rules", body);
+      toast(tx("规则已保存", "Rule saved"), draft.name);
+      setDraft(undefined);
+      reload();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggle(rule: V8AlertCenterRule) {
+    try {
+      await v8Api.call("POST", "/api/v8/alert-center/rules", { ...rule, enabled: !rule.enabled });
+      reload();
+    } catch (error) {
+      toast(tx("操作失败", "Action failed"), errorMessage(error, t));
+    }
+  }
+
+  async function remove(rule: V8AlertCenterRule) {
+    if (!await confirm(tx("删除规则「{name}」？", "Delete rule \"{name}\"?", { name: rule.name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
+    try {
+      await v8Api.call("DELETE", `/api/v8/alert-center/rules/${encodeURIComponent(rule.id)}`);
+      reload();
+    } catch (error) {
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+    }
+  }
+
+  return <Card>
+    {confirmDialog}
+    <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
+      <div><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。", "New hosts get baseline rules for disk, memory, failed services and Agent offline; adjust thresholds, durations and cooldowns here, or add rules.")}</CardDescription></div>
+      <div className="flex gap-2"><select className={`${inputClass} w-48`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" })}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
+    </CardHeader>
+    <CardContent>
+      {rules.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(rules.error, t)}</p>}
+      {items.length ? <ul className="divide-y rounded-xl border">{items.map((rule) => <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <div className="min-w-0 flex-1 basis-72">
+          <div className="flex flex-wrap items-center gap-2">{levelBadge(rule.severity, tx)}<span className="truncate font-medium">{rule.name}</span>{!rule.enabled && <Badge variant="secondary">{tx("已停用", "Disabled")}</Badge>}</div>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{hostName(rule.hostId)} · {metricName(rule.metric)}{binaryMetrics.has(rule.metric) ? "" : ` ${rule.operator} ${rule.threshold}${metricLabels[rule.metric]?.unit || ""}`} · {tx("持续 {n} 秒", "for {n}s", { n: rule.durationSeconds })} · {tx("冷却 {n} 分钟", "cooldown {n} min", { n: Math.round(rule.cooldownSeconds / 60) })}</p>
+        </div>
+        <div className="flex gap-1">
+          <Button size="sm" variant="ghost" onClick={() => void toggle(rule)}>{rule.enabled ? tx("停用", "Disable") : tx("启用", "Enable")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setDraft({ ...rule })}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
+          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} onClick={() => void remove(rule)}><Trash2 className="h-3.5 w-3.5" /></Button>
+        </div>
+      </li>)}</ul> : !rules.loading && <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有规则", "No rules")}</p>}
+    </CardContent>
+    <Dialog open={Boolean(draft)} onOpenChange={(value) => { if (!value && !saving) setDraft(undefined); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>{draft?.id ? tx("编辑规则", "Edit rule") : tx("新增规则", "New rule")}</DialogTitle><DialogDescription>{tx("指标持续超过阈值达到「持续时间」才告警；恢复同理。冷却时间内同一规则不重复告警。", "An alert fires once the metric stays past the threshold for the duration, and recovers the same way. The cooldown stops repeats of one rule.")}</DialogDescription></DialogHeader>
+        {draft && <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
+          <label className="space-y-1 sm:col-span-2"><span className="text-muted-foreground">{tx("名称", "Name")}</span><input className={inputClass} value={draft.name} onChange={(event) => set({ name: event.target.value })} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("主机", "Host")}</span><select className={inputClass} value={draft.hostId} onChange={(event) => set({ hostId: event.target.value })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("指标", "Metric")}</span><select className={inputClass} value={draft.metric} onChange={(event) => set({ metric: event.target.value })}>{Object.keys(metricLabels).map((metric) => <option key={metric} value={metric}>{metricName(metric)}</option>)}</select></label>
+          {!binaryMetrics.has(draft.metric) && <>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("比较", "Comparison")}</span><select className={inputClass} value={draft.operator} onChange={(event) => set({ operator: event.target.value })}>{[">=", ">", "<=", "<", "=="].map((op) => <option key={op} value={op}>{op}</option>)}</select></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("阈值", "Threshold")}</span><input className={inputClass} type="number" min={0} step="any" value={draft.threshold} onChange={(event) => set({ threshold: Number(event.target.value) })} /></label>
+          </>}
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("级别", "Severity")}</span><select className={inputClass} value={draft.severity} onChange={(event) => set({ severity: event.target.value })}><option value="warning">{tx("警告", "Warning")}</option><option value="critical">{tx("严重", "Critical")}</option></select></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("持续时间（秒）", "Duration (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.durationSeconds} onChange={(event) => set({ durationSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("恢复确认（秒）", "Recovery (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.recoveryDurationSeconds} onChange={(event) => set({ recoveryDurationSeconds: Number(event.target.value) })} /></label>
+          <label className="space-y-1"><span className="text-muted-foreground">{tx("冷却（秒）", "Cooldown (s)")}</span><input className={inputClass} type="number" min={0} max={86400} value={draft.cooldownSeconds} onChange={(event) => set({ cooldownSeconds: Number(event.target.value) })} /></label>
+          <label className="flex items-center gap-2 sm:col-span-2"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+        </DialogBody>}
+        <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name || !draft?.hostId}>{tx("保存", "Save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </Card>;
+}
+
+const weekdays: Array<[number, [string, string]]> = [[1, ["一", "Mon"]], [2, ["二", "Tue"]], [3, ["三", "Wed"]], [4, ["四", "Thu"]], [5, ["五", "Fri"]], [6, ["六", "Sat"]], [0, ["日", "Sun"]]];
+
+function toLocalInput(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string }) {
+  const { t } = useI18n();
+  const { toast } = useToast();
+  const [confirm, confirmDialog] = useConfirm();
+  const [draft, setDraft] = useState<V8AlertCenterSilence & { mode: "once" | "window" } | undefined>();
+  const [saving, setSaving] = useState(false);
+  const silences = useV8Query<V8AlertCenterSilences>((signal) => v8Api.call("GET", "/api/v8/alert-center/silences", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-silences" });
+  const items = silences.data?.silences || [];
+  const set = (patch: Partial<V8AlertCenterSilence & { mode: "once" | "window" }>) => setDraft((value) => (value ? { ...value, ...patch } : value));
+
+  async function save() {
+    if (!draft) return;
+    setSaving(true);
+    try {
+      const { mode, ...silence } = draft;
+      const body = mode === "once" ? { ...silence, windows: [], startsAt: silence.startsAt ? new Date(silence.startsAt).toISOString() : undefined, endsAt: silence.endsAt ? new Date(silence.endsAt).toISOString() : undefined } : { ...silence, startsAt: undefined, endsAt: undefined };
+      await v8Api.call("POST", "/api/v8/alert-center/silences", body);
+      toast(tx("已保存", "Saved"), draft.name);
+      setDraft(undefined);
+      reload();
+    } catch (error) {
+      toast(tx("保存失败", "Save failed"), errorMessage(error, t));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(silence: V8AlertCenterSilence) {
+    if (!await confirm(tx("删除「{name}」？之后匹配的告警会正常通知。", "Delete \"{name}\"? Matching alerts will notify again.", { name: silence.name }), { destructive: true, confirmLabel: tx("删除", "Delete") })) return;
+    try {
+      await v8Api.call("DELETE", `/api/v8/alert-center/silences/${encodeURIComponent(silence.id || "")}`);
+      reload();
+    } catch (error) {
+      toast(tx("删除失败", "Delete failed"), errorMessage(error, t));
+    }
+  }
+
+  const describe = (silence: V8AlertCenterSilence) => {
+    const parts: string[] = [];
+    parts.push(silence.sources?.length ? silence.sources.map((item) => sourceLabel(item, tx)).join("、") : tx("所有来源", "all sources"));
+    parts.push(silence.hostIds?.length ? silence.hostIds.map((id) => hostName(id)).join("、") : tx("所有主机", "all hosts"));
+    if (silence.match) parts.push(tx("包含「{m}」", "containing \"{m}\"", { m: silence.match }));
+    if (silence.windows?.length) parts.push(silence.windows.map((w) => `${w.days?.length ? w.days.map((d) => { const day = weekdays.find((item) => item[0] === d); return day ? tx(day[1][0], day[1][1]) : String(d); }).join(tx("", " ")) : tx("每天", "daily")} ${w.start}-${w.end}`).join("; "));
+    else parts.push(`${silence.startsAt ? formatTimestamp(silence.startsAt) : tx("现在", "now")} → ${formatTimestamp(silence.endsAt)}`);
+    return parts.join(" · ");
+  };
+  const window0 = draft?.windows?.[0] || { start: "02:00", end: "04:00", days: [] };
+
+  return <Card>
+    {confirmDialog}
+    <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
+      <div><CardTitle>{tx("静默与维护窗口", "Silences & maintenance windows")}</CardTitle><CardDescription>{tx("静默期间告警照常记录，只是不发通知、不触发 AI 分析。维护窗口每周按时生效，适合固定的备份或升级时段。", "Alerts are still recorded while silenced, just not sent or analysed. Maintenance windows repeat weekly, for regular backup or upgrade slots.")}</CardDescription></div>
+      <div className="flex gap-2">
+        <Button variant="outline" onClick={() => setDraft({ name: "", enabled: true, mode: "window", windows: [{ start: "02:00", end: "04:00", days: [] }] })}><Plus className="h-4 w-4" />{tx("维护窗口", "Window")}</Button>
+        <Button onClick={() => setDraft({ name: "", enabled: true, mode: "once", endsAt: toLocalInput(new Date(Date.now() + 2 * 3600_000).toISOString()) })}><Plus className="h-4 w-4" />{tx("临时静默", "Silence")}</Button>
+      </div>
+    </CardHeader>
+    <CardContent>
+      {silences.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(silences.error, t)}</p>}
+      {items.length ? <ul className="divide-y rounded-xl border">{items.map((silence) => <li key={silence.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+        <div className="min-w-0 flex-1 basis-72"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{silence.name}</span>{silence.active ? <Badge variant="warning">{tx("生效中", "Active")}</Badge> : <Badge variant="secondary">{silence.enabled ? tx("未在生效时段", "Not active now") : tx("已停用", "Disabled")}</Badge>}<Badge variant="secondary">{silence.windows?.length ? tx("维护窗口", "Window") : tx("临时", "One-off")}</Badge></div><p className="mt-0.5 text-xs text-muted-foreground">{describe(silence)}</p></div>
+        <div className="flex gap-1">
+          <Button size="sm" variant="ghost" onClick={() => setDraft({ ...silence, mode: silence.windows?.length ? "window" : "once", startsAt: toLocalInput(silence.startsAt), endsAt: toLocalInput(silence.endsAt) })}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
+          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} onClick={() => void remove(silence)}><Trash2 className="h-3.5 w-3.5" /></Button>
+        </div>
+      </li>)}</ul> : !silences.loading && <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有静默或维护窗口", "No silences or windows")}</p>}
+    </CardContent>
+    <Dialog open={Boolean(draft)} onOpenChange={(value) => { if (!value && !saving) setDraft(undefined); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>{draft?.mode === "window" ? tx("维护窗口", "Maintenance window") : tx("临时静默", "Silence")}</DialogTitle><DialogDescription>{tx("不选来源或主机表示全部；「包含文字」匹配告警标题或标识。", "No source or host means all; the text matches an alert's title or key.")}</DialogDescription></DialogHeader>
+        {draft && <DialogBody className="space-y-3 text-sm">
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("名称", "Name")}</span><input className={inputClass} value={draft.name} onChange={(event) => set({ name: event.target.value })} placeholder={draft.mode === "window" ? tx("例如 每晚备份", "e.g. Nightly backup") : tx("例如 升级 web01", "e.g. Upgrading web01")} /></label>
+          {draft.mode === "once" ? <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("开始（留空为现在）", "Start (empty = now)")}</span><input className={inputClass} type="datetime-local" value={draft.startsAt || ""} onChange={(event) => set({ startsAt: event.target.value })} /></label>
+            <label className="space-y-1"><span className="text-muted-foreground">{tx("结束", "End")}</span><input className={inputClass} type="datetime-local" value={draft.endsAt || ""} onChange={(event) => set({ endsAt: event.target.value })} /></label>
+          </div> : <div className="space-y-2">
+            <div className="flex flex-wrap gap-2">{weekdays.map(([day, [zh, en]]) => { const on = (window0.days || []).includes(day); return <button key={day} type="button" className={`h-8 w-10 rounded-md border text-xs ${on ? "border-primary bg-primary/10 text-primary" : ""}`} onClick={() => set({ windows: [{ ...window0, days: on ? (window0.days || []).filter((d) => d !== day) : [...(window0.days || []), day] }] })}>{tx(zh, en)}</button>; })}</div>
+            <p className="text-xs text-muted-foreground">{tx("不选星期表示每天。", "No day selected means every day.")}</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1"><span className="text-muted-foreground">{tx("开始时间", "From")}</span><input className={inputClass} type="time" value={window0.start} onChange={(event) => set({ windows: [{ ...window0, start: event.target.value }] })} /></label>
+              <label className="space-y-1"><span className="text-muted-foreground">{tx("结束时间（早于开始表示次日）", "To (earlier = next day)")}</span><input className={inputClass} type="time" value={window0.end} onChange={(event) => set({ windows: [{ ...window0, end: event.target.value }] })} /></label>
+            </div>
+          </div>}
+          <div className="space-y-1"><span className="text-muted-foreground">{tx("来源", "Sources")}</span><div className="flex flex-wrap gap-3">{sources.map((item) => <label key={item} className="flex items-center gap-1.5"><input type="checkbox" checked={(draft.sources || []).includes(item)} onChange={(event) => set({ sources: event.target.checked ? [...(draft.sources || []), item] : (draft.sources || []).filter((value) => value !== item) })} />{sourceLabel(item, tx)}</label>)}</div></div>
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("主机", "Hosts")}</span><select multiple className="min-h-24 w-full rounded-md border bg-background px-2 py-1 text-sm" value={draft.hostIds || []} onChange={(event) => set({ hostIds: Array.from(event.target.selectedOptions).map((option) => option.value) })}>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select></label>
+          <label className="block space-y-1"><span className="text-muted-foreground">{tx("包含文字（可选）", "Containing text (optional)")}</span><input className={inputClass} value={draft.match || ""} onChange={(event) => set({ match: event.target.value })} /></label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={draft.enabled} onChange={(event) => set({ enabled: event.target.checked })} />{tx("启用", "Enabled")}</label>
+        </DialogBody>}
+        <DialogFooter><Button variant="outline" onClick={() => setDraft(undefined)} disabled={saving}>{tx("取消", "Cancel")}</Button><Button onClick={() => void save()} disabled={saving || !draft?.name}>{tx("保存", "Save")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </Card>;
+}

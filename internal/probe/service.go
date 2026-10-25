@@ -18,9 +18,13 @@ type Runner func(ctx context.Context, hostID, script string, timeout time.Durati
 // Alert is one notification. Channels limits the destinations (empty = every
 // channel subscribed to probe alerts); Done reports each delivery.
 type Alert struct {
+	// Key is the check and condition (down, slow, cert ...): the alert and
+	// its recovery share it.
+	Key      string
 	Level    string
 	Title    string
 	Text     string
+	Resolved bool
 	Channels []string
 	Done     func(channel, name string, err error)
 }
@@ -740,7 +744,14 @@ func (s *Service) alert(check Check, kind, level, title, text string) {
 	s.alertMu.Lock()
 	_ = s.Store.SaveAlert(ctx, record)
 	s.alertMu.Unlock()
-	sent := s.Notify(Alert{Level: level, Title: title, Text: text, Channels: check.Rules.Channels, Done: func(channel, name string, err error) {
+	condition := kind
+	if kind == "recover" {
+		condition = "down"
+		if strings.Contains(title, "响应恢复") {
+			condition = "slow"
+		}
+	}
+	sent := s.Notify(Alert{Key: check.ID + ":" + condition, Level: level, Title: title, Text: text, Resolved: level == "info", Channels: check.Rules.Channels, Done: func(channel, name string, err error) {
 		s.alertMu.Lock()
 		defer s.alertMu.Unlock()
 		current, loadErr := s.Store.Alert(ctx, record.ID)

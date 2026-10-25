@@ -606,6 +606,40 @@ CREATE TABLE IF NOT EXISTS v88_backup_offsite_copies (
  next_attempt_at timestamptz,
  UNIQUE(target_id, kind, ref)
 );
+-- Alert hub (internal/alerthub): every alert from every source, and the
+-- silences / maintenance windows applied to them. Additive within 27.
+CREATE TABLE IF NOT EXISTS alert_hub_events (
+ id text PRIMARY KEY,
+ source text NOT NULL,
+ key text NOT NULL,
+ level text NOT NULL,
+ title text NOT NULL DEFAULT '',
+ text text NOT NULL DEFAULT '',
+ host_id text NOT NULL DEFAULT '',
+ state text NOT NULL,
+ count integer NOT NULL DEFAULT 1,
+ first_at timestamptz NOT NULL,
+ last_at timestamptz NOT NULL,
+ resolved_at timestamptz,
+ notified_at timestamptz,
+ silenced text NOT NULL DEFAULT '',
+ suppressed text NOT NULL DEFAULT '',
+ ack_by text NOT NULL DEFAULT '',
+ ack_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS alert_hub_events_active ON alert_hub_events(source, key) WHERE state <> 'resolved';
+CREATE INDEX IF NOT EXISTS alert_hub_events_last ON alert_hub_events(last_at DESC);
+CREATE TABLE IF NOT EXISTS alert_hub_silences (
+ id text PRIMARY KEY,
+ name text NOT NULL,
+ spec text NOT NULL DEFAULT '{}',
+ starts_at timestamptz,
+ ends_at timestamptz,
+ enabled boolean NOT NULL DEFAULT true,
+ created_by text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL,
+ updated_at timestamptz NOT NULL
+);
 INSERT INTO schema_version(version, applied_at) VALUES (27, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

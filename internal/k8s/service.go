@@ -57,6 +57,9 @@ type Service struct {
 	Audit    audit.Recorder
 	// Notify delivers K8s alerts to the panel's notification channels.
 	Notify Notifier
+	// Alerts, when set, receives the rule alerts instead of Notify (the
+	// panel's alert hub).
+	Alerts AlertSink
 	// RequestCert, RemoveCert and CertStates reach the website module's
 	// certificates for sites published through the panel's Nginx.
 	RequestCert func(ctx context.Context, user hosts.User, hostID, domain string, forceHTTPS bool) error

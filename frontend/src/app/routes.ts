@@ -24,6 +24,7 @@ import {
   Search,
   Server,
   Settings2,
+  Siren,
   ShieldCheck,
   TerminalSquare,
   Users,
@@ -38,6 +39,7 @@ export type RouteKey =
   | "search"
   | "notifications"
   | "monitor"
+  | "alerts"
   | "terminal"
   | "files"
   | "transfers"
@@ -123,6 +125,13 @@ export const APP_ROUTES: AppRoute[] = [
     descriptionKey: "nav.notifications.description",
     path: "/notifications",
     icon: Bell,
+  },
+  {
+    key: "alerts",
+    labelKey: "nav.alerts.label",
+    descriptionKey: "nav.alerts.description",
+    path: "/alerts",
+    icon: Siren,
   },
   {
     key: "monitor",
@@ -390,6 +399,7 @@ export function routeFromPath(pathname: string): RouteKey {
   if (pathname.startsWith("/search")) return "search";
   if (pathname.startsWith("/notifications")) return "notifications";
   if (pathname.startsWith("/monitor")) return "monitor";
+  if (pathname.startsWith("/alerts")) return "alerts";
   if (pathname.startsWith("/terminal")) return "terminal";
   if (pathname.startsWith("/files")) return "files";
   if (pathname.startsWith("/transfers")) return "transfers";
