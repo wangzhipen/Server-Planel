@@ -75,6 +75,22 @@ func (s *Service) fileAccess(ctx context.Context, user hosts.User, clusterID str
 	return client, s.Identity(ctx, user), cluster, nil
 }
 
+// fileNotFound and fileDenied read as plain messages but match ErrNotFound and
+// ErrDenied, whose own text ("cluster not found") would mislead here.
+type fileNotFound string
+
+func (e fileNotFound) Error() string {
+	return string(e) + " 不存在，或者不是这个操作需要的类型（文件/目录）"
+}
+func (e fileNotFound) Is(target error) bool { return target == ErrNotFound }
+
+type fileDenied string
+
+func (e fileDenied) Error() string {
+	return "容器里没有 " + string(e) + " 的访问权限（容器以非 root 用户运行时常见）"
+}
+func (e fileDenied) Is(target error) bool { return target == ErrDenied }
+
 // fileError turns a script's exit status into something a person can act on.
 func fileError(err error, target FileTarget) error {
 	if err == nil {
@@ -83,11 +99,11 @@ func fileError(err error, target FileTarget) error {
 	message := err.Error()
 	switch {
 	case strings.HasPrefix(message, "exit 2 "):
-		return fmt.Errorf("%w: %s does not exist or is not the expected type", ErrNotFound, target.Path)
+		return fileNotFound(target.Path)
 	case strings.HasPrefix(message, "exit 3 "):
 		return errNoShell
 	case strings.HasPrefix(message, "exit 4 "):
-		return fmt.Errorf("%w: permission denied for %s in the container", ErrDenied, target.Path)
+		return fileDenied(target.Path)
 	case strings.Contains(message, "executable file not found") || strings.Contains(message, "no such file or directory") && strings.Contains(message, "exec"):
 		return errNoShell
 	}

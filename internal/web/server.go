@@ -1512,6 +1512,8 @@ func v8RoutePermission(path, method string) (string, bool) {
 			// Add-ons write cluster-wide objects; routes change the panel's Nginx.
 			case len(parts) == 2 && (parts[1] == "addons" || parts[1] == "routes") && method == http.MethodPost:
 				return "admin", true
+			case len(parts) == 2 && parts[1] == "upgrade" && (method == http.MethodGet || method == http.MethodPost):
+				return "admin", true
 			case len(parts) == 3 && parts[1] == "nodes" && (parts[2] == "join" && (method == http.MethodGet || method == http.MethodPost) || parts[2] == "remove" && method == http.MethodPost):
 				return "admin", true
 			case len(parts) == 3 && parts[1] == "routes" && parts[2] == "remove" && method == http.MethodPost:

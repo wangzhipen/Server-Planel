@@ -22,6 +22,8 @@ func RegisterK8sOpsRoutes(group *gin.RouterGroup, handler *K8sHandler) {
 	group.GET(generated.GinPath("k8s.nodes.joinInfo"), handler.NodeJoinInfo)
 	group.POST(generated.GinPath("k8s.nodes.join"), handler.NodeJoin)
 	group.POST(generated.GinPath("k8s.nodes.remove"), handler.NodeRemove)
+	group.GET(generated.GinPath("k8s.upgrade.info"), handler.UpgradeInfo)
+	group.POST(generated.GinPath("k8s.upgrade.start"), handler.UpgradeStart)
 	group.POST(generated.GinPath("k8s.tasks.action"), handler.TaskAction)
 	group.POST(generated.GinPath("k8s.secret.reveal"), handler.RevealSecret)
 	group.POST(generated.GinPath("k8s.migrate.check"), handler.CheckMigration)
@@ -396,4 +398,43 @@ func (h *K8sHandler) ProjectDelete(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// UpgradeInfo lists the cluster's K3s versions and the releases it can move to.
+func (h *K8sHandler) UpgradeInfo(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	info, err := h.service.UpgradeInfo(c.Request.Context(), actor, c.Param("clusterId"))
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "info": info})
+}
+
+// UpgradeStart starts upgrading the cluster's K3s.
+func (h *K8sHandler) UpgradeStart(c *gin.Context) {
+	actor, ok := h.actor(c)
+	if !ok {
+		return
+	}
+	var input generated.V8K8sUpgradeInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, "invalid request")
+		return
+	}
+	params := k8s.UpgradeParams{Version: input.Version}
+	for _, agent := range input.Agents {
+		node, _ := agent["node"].(string)
+		hostID, _ := agent["hostId"].(string)
+		params.Agents = append(params.Agents, k8s.UpgradeAgent{Node: node, HostID: hostID})
+	}
+	task, err := h.service.StartUpgrade(c.Request.Context(), actor, c.Param("clusterId"), params)
+	if err != nil {
+		writeK8sError(c, err)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
 }

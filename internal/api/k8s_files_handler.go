@@ -73,6 +73,11 @@ func (w *lazyAttachment) start() {
 }
 
 func (w *lazyAttachment) Write(data []byte) (int, error) {
+	// The exec stream opens with an empty frame on each channel: only real
+	// bytes commit the response, so a missing file still gets its error.
+	if len(data) == 0 {
+		return 0, nil
+	}
 	if !w.started {
 		w.start()
 	}

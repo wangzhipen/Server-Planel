@@ -203,6 +203,17 @@ routes:
     request: V8K8sNodeJoinInput
     response: V8K8sTaskResult
     permission: admin
+  - name: k8s.upgrade.info
+    method: GET
+    path: /api/v8/k8s/clusters/{clusterId}/upgrade
+    response: V8K8sUpgradeInfo
+    permission: admin
+  - name: k8s.upgrade.start
+    method: POST
+    path: /api/v8/k8s/clusters/{clusterId}/upgrade
+    request: V8K8sUpgradeInput
+    response: V8K8sTaskResult
+    permission: admin
   - name: k8s.nodes.remove
     method: POST
     path: /api/v8/k8s/clusters/{clusterId}/nodes/remove
@@ -466,6 +477,15 @@ schema:
       hostId: string
       address: string
       replace: boolean?
+  V8K8sUpgradeInput:
+    fields:
+      version: string
+      agents: object[]?
+  V8K8sUpgradeInfo:
+    fields:
+      success: boolean
+      info: object?
+      message: string?
   V8K8sNodeRemoveInput:
     fields:
       node: string

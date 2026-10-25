@@ -48,10 +48,13 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 			Name: "k8s_node_manage", ReadOnly: false, Risk: "L2", RiskFor: k8sNodeRisk,
 			Description: "调整集群节点：join 把另一台面板管理的 Linux 主机作为工作节点加入（安装与主节点同版本的 K3s Agent），" +
 				"remove 先腾空再移出一个工作节点（可同时卸载该主机上的 K3s Agent）。drain 只腾空节点（停止调度并把 Pod 驱逐到其他节点，用于维护前），节点留在集群里。两者都是后台任务，返回任务 ID，进度在集群设置 › 节点里查看。" +
-				"replace=true 会先卸载目标主机上已有的单节点 K3s（其中的负载和数据会丢失）。只支持面板主机上通过 Agent 接入的 K3s 集群。",
+				"replace=true 会先卸载目标主机上已有的单节点 K3s（其中的负载和数据会丢失）。" +
+				"upgrade 升级集群的 K3s 版本（version 为目标版本，一次只能升一个小版本；先备份集群数据，控制节点失败会自动回滚；agents 指定要一起升级的工作节点及其主机，不传则只升级控制节点）。不带 version 调用会返回可选版本。只支持面板主机上通过 Agent 接入的 K3s 集群。",
 			Parameters: object(map[string]any{
 				"clusterId": clusterIDHelp(),
-				"action":    map[string]any{"type": "string", "enum": []string{"join", "remove", "drain"}},
+				"action":    map[string]any{"type": "string", "enum": []string{"join", "remove", "drain", "upgrade"}},
+				"version":   str("upgrade：目标版本，例如 v1.37.1+k3s1"),
+				"agents":    map[string]any{"type": "array", "description": "upgrade：要一起升级的工作节点", "items": object(map[string]any{"node": str("节点名"), "hostId": str("该节点所在的面板主机 ID")}, "node", "hostId")},
 				"hostId":    str("join：要加入的主机 ID（list_hosts）；remove：可选，同时卸载这台主机上的 K3s Agent"),
 				"node":      str("remove：节点名（k8s_list resource=nodes）"),
 				"address":   str("join：可选，新节点连接主节点用的地址，默认第一个可用地址"),
@@ -65,7 +68,7 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 }
 
 func k8sNodeRisk(arguments map[string]any) string {
-	if replace, _ := arguments["replace"].(bool); arg(arguments, "action") == "remove" || arg(arguments, "action") == "drain" || replace {
+	if replace, _ := arguments["replace"].(bool); arg(arguments, "action") == "remove" || arg(arguments, "action") == "drain" || arg(arguments, "action") == "upgrade" || replace {
 		return "L3"
 	}
 	return "L2"
@@ -82,6 +85,9 @@ func (d *Deps) k8sPrepareNode(ctx context.Context, call ai.LocalCall) (string, m
 			return "", nil, errors.New("drain needs node")
 		}
 		return "腾空节点 " + arg(call.Arguments, "node") + "：停止调度，并把上面的 Pod 驱逐到其他节点（守护进程集和静态 Pod 保留）", nil, nil
+	}
+	if arg(call.Arguments, "action") == "upgrade" {
+		return d.k8sPrepareUpgrade(ctx, call, clusterID)
 	}
 	info, err := d.K8s.NodeJoinInfo(ctx, d.k8sUser(ctx, call), clusterID)
 	if err != nil {
@@ -132,6 +138,9 @@ func (d *Deps) k8sRunNode(ctx context.Context, call ai.LocalCall) (any, error) {
 	user := d.k8sUser(ctx, call)
 	if arg(call.Arguments, "action") == "drain" {
 		return d.K8s.Drain(ctx, user, clusterID, arg(call.Arguments, "node"))
+	}
+	if arg(call.Arguments, "action") == "upgrade" {
+		return d.K8s.StartUpgrade(ctx, user, clusterID, k8s.UpgradeParams{Version: arg(call.Arguments, "version"), Agents: upgradeAgents(call.Arguments)})
 	}
 	var task k8s.Task
 	var err error
@@ -376,4 +385,59 @@ func dig(object map[string]any, path ...string) any {
 		node = next[key]
 	}
 	return node
+}
+
+func upgradeAgents(arguments map[string]any) []k8s.UpgradeAgent {
+	list, _ := arguments["agents"].([]any)
+	out := []k8s.UpgradeAgent{}
+	for _, entry := range list {
+		item, _ := entry.(map[string]any)
+		node, _ := item["node"].(string)
+		hostID, _ := item["hostId"].(string)
+		out = append(out, k8s.UpgradeAgent{Node: node, HostID: hostID})
+	}
+	return out
+}
+
+// k8sPrepareUpgrade shows the versions and refuses a jump the task would
+// refuse anyway, so the card only offers a real upgrade.
+func (d *Deps) k8sPrepareUpgrade(ctx context.Context, call ai.LocalCall, clusterID string) (string, map[string]any, error) {
+	info, err := d.K8s.UpgradeInfo(ctx, d.k8sUser(ctx, call), clusterID)
+	if err != nil {
+		return "", nil, err
+	}
+	choices := []string{}
+	for _, channel := range info.Channels {
+		if channel.Allowed {
+			choices = append(choices, channel.Name+"="+channel.Version)
+		}
+	}
+	version := arg(call.Arguments, "version")
+	if version == "" {
+		return "", nil, fmt.Errorf("需要 version。当前 %s，可升级到：%s", info.Current, strings.Join(choices, "，"))
+	}
+	allowed := false
+	for _, channel := range info.Channels {
+		allowed = allowed || channel.Allowed && channel.Version == version
+	}
+	if !allowed {
+		return "", nil, fmt.Errorf("不能升级到 %s（当前 %s，可选：%s）", version, info.Current, strings.Join(choices, "，"))
+	}
+	agents := upgradeAgents(call.Arguments)
+	var summary strings.Builder
+	summary.WriteString(fmt.Sprintf("把 K3s 从 %s 升级到 %s（数据存储 %s，先备份；控制节点重启期间集群接口中断约 1 分钟，失败自动回滚）", info.Current, version, info.Datastore))
+	workers := 0
+	for _, node := range info.Nodes {
+		if !node.ControlPlane {
+			workers++
+		}
+	}
+	summary.WriteString(fmt.Sprintf("\n一起升级 %d 个工作节点", len(agents)))
+	if workers > len(agents) {
+		summary.WriteString(fmt.Sprintf("，另有 %d 个工作节点保持旧版本", workers-len(agents)))
+	}
+	if reason := arg(call.Arguments, "reason"); reason != "" {
+		summary.WriteString("\n原因：" + reason)
+	}
+	return summary.String(), nil, nil
 }
