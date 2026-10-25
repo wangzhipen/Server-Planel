@@ -61,6 +61,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
@@ -165,6 +166,8 @@ type Services struct {
 	Alerts               *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.
 	AlertHub *alerthub.Hub
+	// APITokens are personal bearer tokens for scripts and tools.
+	APITokens *apitoken.Service
 	// PanelLog holds the panel's recent log lines for the settings page.
 	PanelLog *panellog.Ring
 	// HostExec runs one command on a host (shared with the AI tools).
@@ -525,6 +528,9 @@ func NewServer(services Services) *Server {
 		cancel()
 	}
 	startCronWatcher(services, hub)
+	if services.APITokens == nil && services.Settings != nil && services.Settings.Store != nil {
+		services.APITokens = &apitoken.Service{Store: services.Settings.Store}
+	}
 	if services.Insight == nil {
 		services.Insight = startInsight(services, hub)
 	}
@@ -1061,6 +1067,26 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 			if principal, ok := aiCaller(request); ok {
 				return principal, nil
 			}
+			// Personal API tokens act as their owner; a read-only token
+			// only reads.
+			if bearer := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")); strings.HasPrefix(bearer, apitoken.Prefix) && s.services.APITokens != nil {
+				token, err := s.services.APITokens.Verify(ctx, bearer)
+				if err != nil {
+					return v8server.Principal{}, err
+				}
+				if token.ReadOnly && request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodOptions {
+					return v8server.Principal{}, errors.New("read-only API token")
+				}
+				user, err := s.services.Auth.User(ctx, token.UserID)
+				if err != nil {
+					return v8server.Principal{}, err
+				}
+				restricted := ""
+				if user.MustChangePassword {
+					restricted = "password"
+				}
+				return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
+			}
 			cookie, err := request.Cookie(sessionCookie)
 			if err != nil {
 				return v8server.Principal{}, err
@@ -1289,6 +1315,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
 	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec()})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
@@ -1592,6 +1619,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		return "authenticated", true
 	}
 	if (path == "/api/v8/alert-center/insights" || path == "/api/v8/alert-center/log-clusters") && method == http.MethodGet {
+		return "authenticated", true
+	}
+	if path == "/api/v8/account/api-tokens" && (method == http.MethodGet || method == http.MethodPost) || strings.HasPrefix(path, "/api/v8/account/api-tokens/") && strings.Count(path, "/") == 5 && method == http.MethodDelete {
 		return "authenticated", true
 	}
 	if path == "/api/v8/settings/https" && (method == http.MethodGet || method == http.MethodPut) || path == "/api/v8/settings/https/certificate" && (method == http.MethodPost || method == http.MethodDelete) {

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
+import { Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, ShieldCheck, ShieldOff, Trash2, UserRound } from "lucide-react";
+import { v8Api } from "@/api/v8";
 import { accountApi, describeAgent, passwordProblem, type AccountProfile, type PasswordRules, type SessionInfo } from "@/api/account";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -250,6 +251,78 @@ function OwnSessionsCard() {
   );
 }
 
+type APIToken = { id: string; name: string; username: string; readOnly: boolean; hint: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
+
+// APITokensCard: personal tokens for scripts ("Authorization: Bearer spk_…"),
+// acting as this account, optionally read-only.
+function APITokensCard() {
+  const { tx } = useI18n();
+  const [tokens, setTokens] = useState<APIToken[]>([]);
+  const [name, setName] = useState("");
+  const [readOnly, setReadOnly] = useState(true);
+  const [days, setDays] = useState(90);
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const reload = () => { v8Api.call<{ tokens: APIToken[] }>("GET", "/api/v8/account/api-tokens").then((r) => setTokens(r.tokens || [])).catch((e) => setMessage(errorText(e))); };
+  useEffect(reload, []);
+  async function create(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/account/api-tokens", { name: name.trim(), readOnly, days });
+      setSecret(response.secret);
+      setName("");
+      reload();
+    } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
+  }
+  async function revoke(token: APIToken) {
+    if (!window.confirm(tx("吊销令牌「{name}」？使用它的脚本会立即失效。", "Revoke the token \"{name}\"? Scripts using it stop working at once.", { name: token.name }))) return;
+    setBusy(true);
+    try { await v8Api.call("DELETE", `/api/v8/account/api-tokens/${encodeURIComponent(token.id)}`); reload(); } catch (e) { setMessage(errorText(e)); } finally { setBusy(false); }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
+        <CardDescription>{tx("给脚本或第三方工具调用面板 API 用：请求头带 Authorization: Bearer <令牌>，以你的账号身份执行。只读令牌只能读取。令牌只在创建时显示一次，面板只保存其摘要。", "For scripts and tools calling the panel API: send Authorization: Bearer <token> and it acts as your account. Read-only tokens can only read. A token is shown once, when created; the panel keeps only its digest.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {secret && (
+          <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
+            <p className="font-medium">{tx("新令牌（只显示这一次，请立即保存）", "New token (shown only now; save it)")}</p>
+            <div className="flex items-center gap-2"><code className="min-w-0 flex-1 break-all rounded bg-background p-2 text-xs">{secret}</code><Button size="sm" variant="outline" onClick={() => void navigator.clipboard?.writeText(secret)}><Copy className="h-3.5 w-3.5" />{tx("复制", "Copy")}</Button></div>
+            <Button size="sm" variant="ghost" onClick={() => setSecret("")}>{tx("我已保存", "I saved it")}</Button>
+          </div>
+        )}
+        <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => void create(event)}>
+          <input className={`${input} min-w-0 flex-1 basis-48`} value={name} maxLength={64} placeholder={tx("用途，例如：备份脚本", "Purpose, e.g. backup script")} onChange={(event) => setName(event.target.value)} />
+          <select className="h-10 rounded-md border bg-background px-2 text-sm" value={days} onChange={(event) => setDays(Number(event.target.value))} aria-label={tx("有效期", "Expires")}>
+            <option value={30}>{tx("30 天", "30 days")}</option><option value={90}>{tx("90 天", "90 days")}</option><option value={365}>{tx("1 年", "1 year")}</option><option value={0}>{tx("永不过期", "Never")}</option>
+          </select>
+          <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />{tx("只读", "Read-only")}</label>
+          <Button type="submit" disabled={busy || !name.trim()}>{tx("创建令牌", "Create token")}</Button>
+        </form>
+        {tokens.length > 0 && (
+          <ul className="divide-y rounded-md border text-sm">
+            {tokens.map((token) => (
+              <li key={token.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="font-medium">{token.name}</span>
+                <code className="text-xs text-muted-foreground">{token.hint}…</code>
+                {token.readOnly ? <Badge variant="secondary">{tx("只读", "Read-only")}</Badge> : <Badge variant="warning">{tx("读写", "Read-write")}</Badge>}
+                <span className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("创建于", "created")} {formatDateTime(token.createdAt)}{token.expiresAt ? ` · ${tx("到期", "expires")} ${formatDateTime(token.expiresAt)}` : ""}{token.lastUsedAt ? ` · ${tx("最近使用", "last used")} ${formatDateTime(token.lastUsedAt)}` : ` · ${tx("未使用", "never used")}`}</span>
+                <Button size="sm" variant="ghost" disabled={busy} aria-label={tx("吊销", "Revoke")} onClick={() => void revoke(token)}><Trash2 className="h-3.5 w-3.5" /></Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {message && <p className="text-sm text-destructive">{message}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function ProfileCard({ profile, onSaved }: { profile: AccountProfile; onSaved: () => void }) {
   const { tx } = useI18n();
   const [displayName, setDisplayName] = useState(profile.displayName);
@@ -303,6 +376,7 @@ export function AccountSection() {
       <PasswordChangeCard policy={account.policy} onChanged={account.reload} />
       <MFACard profile={account.profile} onChanged={account.reload} />
       <OwnSessionsCard />
+      <APITokensCard />
     </div>
   );
 }
