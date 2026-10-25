@@ -105,16 +105,38 @@ func (s *Service) Network(ctx context.Context, user hosts.User, clusterID string
 	info := NetworkInfo{Controllers: []IngressController{}, Classes: []string{}, Addons: []AddonStatus{}, Issuers: []IssuerStatus{}, Exposed: []ExposedService{}, Nodes: []string{}}
 	// Project members may not list services cluster-wide; they still get
 	// the rest of the overview.
-	var services list
-	_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}, As: as}, &services)
-	info.Controllers = controllersOf(services.Items)
+	var services, all, classes, issuers list
+	var allErr, classesErr, issuersErr error
+	addons := make([]AddonStatus, len(Addons))
+	fetches := []func(){
+		func() {
+			_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}, As: as}, &services)
+		},
+		func() {
+			classesErr = client.Do(ctx, Request{Path: "/apis/networking.k8s.io/v1/ingressclasses", As: as}, &classes)
+		},
+		func() {
+			issuersErr = client.Do(ctx, Request{Path: "/apis/cert-manager.io/v1/clusterissuers", As: as}, &issuers)
+		},
+		func() { info.Nodes = nodeAddresses(ctx, client, as) },
+	}
 	if user.Role == RoleMember {
 		// Ingress controllers run outside a member's projects; finding them
 		// (as the panel) only reports which controller and node ports exist.
-		var all list
-		if client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}}, &all) == nil {
-			info.Controllers = controllersOf(all.Items)
-		}
+		fetches = append(fetches, func() {
+			allErr = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"1000"}}}, &all)
+		})
+	}
+	for index, addon := range Addons {
+		fetches = append(fetches, func() { addons[index] = s.addonStatus(ctx, client, clusterID, addon) })
+	}
+	if cluster.Mode == "agent" && cluster.HostID != "" && s.Exec != nil && user.Role == RoleAdmin {
+		fetches = append(fetches, func() { info.Panel = s.panelNginx(ctx, user, cluster) })
+	}
+	concurrently(fetches...)
+	info.Controllers = controllersOf(services.Items)
+	if user.Role == RoleMember && allErr == nil {
+		info.Controllers = controllersOf(all.Items)
 	}
 	for _, item := range services.Items {
 		kind := str(item, "spec", "type")
@@ -128,8 +150,7 @@ func (s *Service) Network(ctx context.Context, user hosts.User, clusterID string
 		}
 		info.Exposed = append(info.Exposed, exposed)
 	}
-	var classes list
-	if client.Do(ctx, Request{Path: "/apis/networking.k8s.io/v1/ingressclasses", As: as}, &classes) == nil {
+	if classesErr == nil {
 		for _, item := range classes.Items {
 			name := str(item, "metadata", "name")
 			info.Classes = append(info.Classes, name)
@@ -138,11 +159,8 @@ func (s *Service) Network(ctx context.Context, user hosts.User, clusterID string
 			}
 		}
 	}
-	for _, addon := range Addons {
-		info.Addons = append(info.Addons, s.addonStatus(ctx, client, clusterID, addon))
-	}
-	var issuers list
-	if client.Do(ctx, Request{Path: "/apis/cert-manager.io/v1/clusterissuers", As: as}, &issuers) == nil {
+	info.Addons = append(info.Addons, addons...)
+	if issuersErr == nil {
 		for _, item := range issuers.Items {
 			issuer := IssuerStatus{Name: str(item, "metadata", "name")}
 			for _, entry := range anyList(dig(item, "status", "conditions")) {
@@ -153,10 +171,6 @@ func (s *Service) Network(ctx context.Context, user hosts.User, clusterID string
 			}
 			info.Issuers = append(info.Issuers, issuer)
 		}
-	}
-	info.Nodes = nodeAddresses(ctx, client, as)
-	if cluster.Mode == "agent" && cluster.HostID != "" && s.Exec != nil && user.Role == RoleAdmin {
-		info.Panel = s.panelNginx(ctx, user, cluster)
 	}
 	switch {
 	case info.Panel != nil && info.Panel.Owns80:

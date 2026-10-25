@@ -70,6 +70,11 @@ function defaultTimeoutMs(key?: string) {
   // The market probes the host (Docker, network reachability of every
   // download source) and lists its installs; both take several seconds.
   if (value.startsWith("market-")) return 30_000;
+  // A cluster or host behind a remote Agent answers each read a round trip
+  // later (a second or more over a slow link), and the security reads run a
+  // script on the host: 10 seconds aborted them and the retry started over,
+  // so pages such as the monitoring preflight never loaded.
+  if (value.startsWith("k8s-") || value.startsWith("security-")) return 45_000;
   if (/(runtime|permission|catalog|compatibility|hosts-list)/.test(value))
     return 4_000;
   return 10_000;

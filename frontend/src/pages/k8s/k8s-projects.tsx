@@ -119,7 +119,7 @@ function ProjectDialog({ cluster, project, onClose, onSaved }: { cluster: K8sClu
       <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{project ? localize("项目设置", "Project settings") : localize("新建项目", "New project")}</DialogTitle>
-          <DialogDescription>{localize("留空表示不限制。容器没写资源限制时使用默认值，这样配额才能统计。", "Empty means unlimited. Defaults apply to containers without their own limits, so the quota can count them.")}</DialogDescription>
+          <DialogDescription>{localize("留空表示不限制。容器没写资源限制时使用默认值，这样配额才能统计；只填上限时，预留默认取上限的 1/10。", "Empty means unlimited. Defaults apply to containers without their own limits, so the quota can count them; with only a limit, the request defaults to a tenth of it.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(project)} onChange={(event) => setName(event.target.value.toLowerCase())} placeholder="dev" /></label>

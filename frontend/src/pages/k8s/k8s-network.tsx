@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { editableObject } from "./k8s-actions";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
 import { useK8sLive } from "./k8s-data";
+import { SYSTEM_NAMESPACES } from "./k8s-unlock";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
 import { TaskView } from "./k8s-storage-ops";
 
@@ -46,6 +47,16 @@ const pathText = {
   C: [localize("C：还没有 Ingress 控制器", "C: no ingress controller yet"), localize("先安装一个 Ingress 控制器（下方一键安装），然后按 A 或 B 的方式发布。", "Install an ingress controller below first, then publish as in A or B.")],
 } as const;
 
+/** Path A is "the controller serves 80/443" only when it is exposed that
+ * way (a load balancer address); a node-port controller is reached on its
+ * node ports, and a domain pointed at a node does not answer on 80. */
+function pathTitle(data: Network) {
+  if (data.path !== "A") return pathText[data.path][0];
+  const nodePort = data.controllers.find((controller) => !(controller.external || []).length && controller.httpNodePort);
+  if (!nodePort) return pathText.A[0];
+  return localize("A：集群的 Ingress 控制器通过节点端口 {http}/{https} 接收请求（80/443 需要面板 Nginx 或负载均衡转发）", "A: the cluster's ingress controller listens on node ports {http}/{https} (80/443 need the panel's Nginx or a load balancer in front)", { http: nodePort.httpNodePort ?? "", https: nodePort.httpsNodePort ?? "—" });
+}
+
 /** Network overview: the traffic path, add-ons, published sites, external ports and certificates. */
 export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sCluster; admin: boolean; readOnly: boolean }) {
   const network = useNetwork(cluster);
@@ -69,7 +80,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
         <CardContent className="space-y-2 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <RouteIcon className="h-4 w-4 text-primary" />
-            <span className="font-medium">{pathText[data.path][0]}</span>
+            <span className="font-medium">{pathTitle(data)}</span>
             <Button size="sm" variant="ghost" className="ml-auto" onClick={reload} aria-label={localize("刷新", "Refresh")}><RefreshCw className="h-4 w-4" /></Button>
           </div>
           <p className="text-sm text-muted-foreground">{pathText[data.path][1]}</p>
@@ -340,7 +351,7 @@ function HttpsReview({ cluster, ingress, host, issuerReady, onClose }: { cluster
   return <ObjectsReview cluster={cluster} objects={[object]} title={localize("为 {host} 启用 HTTPS", "Enable HTTPS for {host}", { host })} description={localize("cert-manager 会通过 Ingress 完成验证并把证书写入密钥，自动续期。", "cert-manager validates through the Ingress, stores the certificate in a secret and renews it.")} onClose={onClose} />;
 }
 
-function ObjectsReview({ cluster, objects, title, description, onClose, onApplied }: { cluster: K8sCluster; objects: K8sObject[]; title: string; description?: string; onClose: () => void; onApplied?: () => void }) {
+export function ObjectsReview({ cluster, objects, title, description, onClose, onApplied }: { cluster: K8sCluster; objects: K8sObject[]; title: string; description?: string; onClose: () => void; onApplied?: () => void }) {
   return (
     <ChangeReview title={title} description={description}
       preview={async (): Promise<Plan> => {
@@ -361,15 +372,24 @@ function ObjectsReview({ cluster, objects, title, description, onClose, onApplie
 function SiteDialog({ cluster, network, services, onClose, onPublished }: { cluster: K8sCluster; network: Network; services: K8sObject[]; onClose: () => void; onPublished: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const candidates = sortObjects(services).filter((service) => meta(service).namespace !== "kube-system" && service.spec?.type !== "ExternalName" && (service.spec?.ports || []).length > 0);
-  const [target, setTarget] = useState(candidates[0] ? `${meta(candidates[0]).namespace}/${meta(candidates[0]).name}` : "");
+  // The cluster's API server (default/kubernetes), system services and the
+  // ingress controllers themselves are never what a site publishes; nothing
+  // is preselected, so publishing is always a deliberate choice.
+  const controllers = new Set(network.controllers.map((controller) => `${controller.namespace}/${controller.name}`));
+  const candidates = sortObjects(services).filter((service) => {
+    const key = `${meta(service).namespace}/${meta(service).name}`;
+    return !SYSTEM_NAMESPACES.has(meta(service).namespace || "") && key !== "default/kubernetes" && !controllers.has(key) && service.spec?.type !== "ExternalName" && (service.spec?.ports || []).length > 0;
+  });
+  const [target, setTarget] = useState("");
   const service = candidates.find((item) => `${meta(item).namespace}/${meta(item).name}` === target);
   const ports: Array<{ name?: string; port: number }> = service?.spec?.ports || [];
   const [port, setPort] = useState(0);
   const [host, setHost] = useState("");
   const [path, setPath] = useState("/");
   const [ingressClass, setIngressClass] = useState(network.defaultClass || network.controllers[0]?.class || network.classes[0] || "");
-  const [https, setHttps] = useState(true);
+  // HTTPS is on by default only where it can work right away.
+  const httpsReady = network.path === "B" || network.issuers.some((issuer) => issuer.name === ISSUER && issuer.ready);
+  const [https, setHttps] = useState(httpsReady);
   const [review, setReview] = useState(false);
   const chosenPort = port || ports[0]?.port || 0;
   const valid = Boolean(service) && /^([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host) && path.startsWith("/") && chosenPort > 0;
@@ -413,6 +433,7 @@ function SiteDialog({ cluster, network, services, onClose, onPublished }: { clus
         <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
           <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("服务", "Service")}</span>
             <select className={field} value={target} onChange={(event) => { setTarget(event.target.value); setPort(0); }}>
+              <option value="" disabled>{candidates.length ? localize("选择要发布的服务", "Choose the service to publish") : localize("没有可发布的服务（先创建应用）", "No service to publish (create an app first)")}</option>
               {candidates.map((item) => <option key={`${meta(item).namespace}/${meta(item).name}`} value={`${meta(item).namespace}/${meta(item).name}`}>{meta(item).namespace}/{meta(item).name}</option>)}
             </select>
           </label>

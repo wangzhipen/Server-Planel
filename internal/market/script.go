@@ -637,9 +637,10 @@ for e in nodejs:node:-v python:python3:-V go:go:version php:php:-v ruby:ruby:-v 
   case "$P" in ` + AppsRoot + `/*) continue;; esac; v=$(sv "$P" "$f") && echo "system=$a@$v"
 done
 # Any HTTP answer counts (a mirror's front page may be 403 or 404); only
-# no answer within 10 seconds does not. wget stands in where curl is missing.
-for h in ` + hosts + `; do ( if command -v curl >/dev/null 2>&1; then c=$(curl -s -o /dev/null --connect-timeout 8 -m 10 -w '%{http_code}' "https://$h/" 2>/dev/null)
-  else c=000; wget -q -T 10 -t 1 --spider "https://$h/" >/dev/null 2>&1; case $? in 0|8) c=200;; esac; fi; echo "net.$h=${c:-000}" ) & done; wait
+# no answer within 5 seconds does not (a blocked source never answers, and
+# the whole check waited for it). wget stands in where curl is missing.
+for h in ` + hosts + `; do ( if command -v curl >/dev/null 2>&1; then c=$(curl -s -o /dev/null --connect-timeout 4 -m 5 -w '%{http_code}' "https://$h/" 2>/dev/null)
+  else c=000; wget -q -T 5 -t 1 --spider "https://$h/" >/dev/null 2>&1; case $? in 0|8) c=200;; esac; fi; echo "net.$h=${c:-000}" ) & done; wait
 `
 }
 

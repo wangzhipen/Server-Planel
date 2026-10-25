@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -348,6 +349,57 @@ type helmBuild struct {
 
 func (b *helmBuild) releaseKey() string { return b.record.Namespace + "/" + b.record.Name }
 
+// Previewed builds are applied as rendered: charts that generate a
+// certificate or a password render differently each time, so building again
+// for the apply never matched the preview's digest. A build is kept for 15
+// minutes and used once; the apply still re-checks it against the cluster.
+var helmBuilds = struct {
+	sync.Mutex
+	items map[string]previewedBuild
+}{items: map[string]previewedBuild{}}
+
+type previewedBuild struct {
+	build *helmBuild
+	input string
+	until time.Time
+}
+
+func helmBuildKey(user hosts.User, clusterID, digest string) string {
+	return user.ID + "|" + clusterID + "|" + digest
+}
+
+func helmInputKey(input HelmInput) string {
+	source, _ := json.Marshal(input.Source)
+	return input.Namespace + "|" + input.Release + "|" + string(source) + "|" + input.Values
+}
+
+func rememberHelmBuild(user hosts.User, clusterID, digest string, input HelmInput, build *helmBuild) {
+	helmBuilds.Lock()
+	defer helmBuilds.Unlock()
+	now := time.Now()
+	for key, item := range helmBuilds.items {
+		if now.After(item.until) {
+			delete(helmBuilds.items, key)
+		}
+	}
+	helmBuilds.items[helmBuildKey(user, clusterID, digest)] = previewedBuild{build: build, input: helmInputKey(input), until: now.Add(15 * time.Minute)}
+}
+
+func previewedHelmBuild(user hosts.User, clusterID string, input HelmInput) *helmBuild {
+	if input.Apply.Digest == "" {
+		return nil
+	}
+	helmBuilds.Lock()
+	defer helmBuilds.Unlock()
+	key := helmBuildKey(user, clusterID, input.Apply.Digest)
+	item, ok := helmBuilds.items[key]
+	if !ok || time.Now().After(item.until) || item.input != helmInputKey(input) {
+		return nil
+	}
+	delete(helmBuilds.items, key)
+	return item.build
+}
+
 // apiVersions lists the cluster's group versions for .Capabilities.
 func apiVersions(ctx context.Context, client *Client) []string {
 	out := []string{"v1"}
@@ -647,6 +699,7 @@ func (s *Service) HelmPlan(ctx context.Context, user hosts.User, clusterID strin
 	if err != nil {
 		return HelmPlanResult{}, err
 	}
+	rememberHelmBuild(user, clusterID, plan.Digest, input, build)
 	result := HelmPlanResult{Plan: plan, Revision: build.record.Version, Upgrade: build.deployed != nil, Chart: build.record.Chart.Metadata.Name, Version: build.record.Chart.Metadata.Version,
 		Notes: build.record.Info.Notes, Removed: refs(build.removed), Warnings: build.warnings}
 	for _, hook := range build.hooks {
@@ -664,9 +717,12 @@ type HelmApplyResult struct {
 
 // HelmApply installs or upgrades after the preview.
 func (s *Service) HelmApply(ctx context.Context, user hosts.User, clusterID string, input HelmInput) (HelmApplyResult, error) {
-	build, err := s.buildHelm(ctx, user, clusterID, input)
-	if err != nil {
-		return HelmApplyResult{}, err
+	build := previewedHelmBuild(user, clusterID, input)
+	if build == nil {
+		var err error
+		if build, err = s.buildHelm(ctx, user, clusterID, input); err != nil {
+			return HelmApplyResult{}, err
+		}
 	}
 	action := "k8s.helm.install"
 	if build.deployed != nil {

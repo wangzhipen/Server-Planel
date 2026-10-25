@@ -192,11 +192,26 @@ export function errorMessage(error: unknown, t: Translator) {
   if (appError.code === "NETWORK_ERROR" && typeof window !== "undefined" && window.location?.protocol === "http:" && !/^(localhost|127\.|\[::1\]$)/.test(window.location.hostname))
     return t("errors.networkHttps");
   const generic = messages[appError.code];
-  const reason =
+  const reason = stripErrorWrapper(
     appError.code === "NETWORK_ERROR" || appError.code === "RATE_LIMITED"
       ? ""
-      : safeReason(appError.message || "", "");
-  return reason && reason !== generic ? `${generic}: ${reason}` : generic;
+      : safeReason(appError.message || "", ""),
+  );
+  if (!reason || reason === generic) return generic;
+  // The server already explained it in Chinese: the generic heading in
+  // front ("请求参数无效。: …") only repeats the category.
+  if (/[一-鿿]/.test(reason)) return reason;
+  return `${generic.replace(/[。.]$/, "")}：${reason}`;
+}
+
+// Category prefixes the backend wraps its own explanation in ("invalid
+// kubernetes request: 存储类型 local-path 不能扩容").
+const ERROR_WRAPPERS = /^(invalid kubernetes request|kubernetes access denied|kubernetes cluster is unavailable|kubernetes API path is not allowed|the cluster is not reachable|kubernetes)\s*:\s*/i;
+
+function stripErrorWrapper(reason: string) {
+  let value = reason.trim();
+  for (let i = 0; i < 3 && ERROR_WRAPPERS.test(value); i++) value = value.replace(ERROR_WRAPPERS, "");
+  return value;
 }
 
 export function errorDetails(error: unknown, t: Translator): SafeErrorDetails {

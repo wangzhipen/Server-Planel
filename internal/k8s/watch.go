@@ -14,6 +14,9 @@ import (
 // current list (after subscribing and after every relist); ADDED, MODIFIED
 // and DELETED carry one object; "STATUS" reports a broken watch.
 type Event struct {
+	// Stream names the subscription ("resource:namespace") on a connection
+	// that carries several.
+	Stream  string           `json:"stream,omitempty"`
 	Type    string           `json:"type"`
 	Object  map[string]any   `json:"object,omitempty"`
 	Items   []map[string]any `json:"items,omitempty"`

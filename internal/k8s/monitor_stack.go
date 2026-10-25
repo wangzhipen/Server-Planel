@@ -73,7 +73,9 @@ func customTier(id string) (Tier, bool) {
 // Mirrors tried in order for each upstream registry; pulls from China
 // usually fail against the originals.
 var imageMirrors = map[string][]string{
-	"quay.io":         {"quay.m.daocloud.io", "quay.nju.edu.cn", "quay.io"},
+	// NJU first: DaoCloud's quay mirror refused the Prometheus images
+	// ("failed to auth") in the K8s acceptance; NJU served them at once.
+	"quay.io":         {"quay.nju.edu.cn", "quay.m.daocloud.io", "quay.io"},
 	"registry.k8s.io": {"k8s.m.daocloud.io", "registry.k8s.io"},
 	"docker.io":       {"docker.m.daocloud.io", "docker.io"},
 }

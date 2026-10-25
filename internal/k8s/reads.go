@@ -144,37 +144,52 @@ func (s *Service) Get(ctx context.Context, user hosts.User, clusterID, resourceN
 	object["kind"], object["apiVersion"] = resource.Kind, resource.APIVersion()
 	detail := Detail{Resource: resource, Object: Redact(object), ManagedBy: ManagedBy(object), Events: []map[string]any{}}
 	detail.YAML = ToYAML(detail.Object)
+	// The object's events, its pods and (for a node) its usage are read side
+	// by side: one after another they took a round trip each.
+	pods, _ := LookupResource("pods")
+	var podList list
+	podsOK := false
+	fetches := []func(){}
 	if resource.Name != "events" {
-		detail.Events = s.eventsFor(ctx, client, as, resource.Kind, namespace, name)
+		fetches = append(fetches, func() { detail.Events = s.eventsFor(ctx, client, as, resource.Kind, namespace, name) })
 	}
-	if selector := podSelector(object); selector != "" {
-		pods, _ := LookupResource("pods")
-		var list struct {
-			Items []map[string]any `json:"items"`
-		}
-		if err := client.Do(ctx, Request{Path: pods.Path(namespace, ""), Query: url.Values{"labelSelector": {selector}, "limit": {"200"}}, As: as}, &list); err == nil {
-			for _, pod := range list.Items {
-				pod["kind"], pod["apiVersion"] = "Pod", "v1"
-				detail.Pods = append(detail.Pods, Redact(pod))
+	switch selector := podSelector(object); {
+	case selector != "":
+		fetches = append(fetches, func() {
+			podsOK = client.Do(ctx, Request{Path: pods.Path(namespace, ""), Query: url.Values{"labelSelector": {selector}, "limit": {"200"}}, As: as}, &podList) == nil
+		})
+	case resource.Kind == "PersistentVolumeClaim":
+		// A claim shows the pods that mount it (they hold it while it is
+		// being deleted).
+		fetches = append(fetches, func() {
+			var all list
+			if client.Do(ctx, Request{Path: pods.Path(namespace, ""), Query: url.Values{"limit": {"500"}}, As: as}, &all) != nil {
+				return
 			}
-		}
-	}
-	if resource.Kind == "Node" {
+			podsOK = true
+			for _, pod := range all.Items {
+				if contains(claimNames(map[string]any{"kind": "Pod", "spec": pod["spec"]}), name) {
+					podList.Items = append(podList.Items, pod)
+				}
+			}
+		})
+	case resource.Kind == "Node":
 		// A node shows every pod scheduled on it and its live usage.
-		pods, _ := LookupResource("pods")
-		var list struct {
-			Items []map[string]any `json:"items"`
-		}
-		if err := client.Do(ctx, Request{Path: pods.Path("", ""), Query: url.Values{"fieldSelector": {"spec.nodeName=" + name}, "limit": {"500"}}, As: as}, &list); err == nil {
-			detail.Pods = []map[string]any{}
-			for _, pod := range list.Items {
-				pod["kind"], pod["apiVersion"] = "Pod", "v1"
-				detail.Pods = append(detail.Pods, Redact(pod))
+		fetches = append(fetches, func() {
+			podsOK = client.Do(ctx, Request{Path: pods.Path("", ""), Query: url.Values{"fieldSelector": {"spec.nodeName=" + name}, "limit": {"500"}}, As: as}, &podList) == nil
+		}, func() {
+			var metrics map[string]any
+			if client.Do(ctx, Request{Path: "/apis/metrics.k8s.io/v1beta1/nodes/" + name, As: as}, &metrics) == nil {
+				detail.Usage = &NodeUsage{CPU: str(metrics, "usage", "cpu"), Memory: str(metrics, "usage", "memory")}
 			}
-		}
-		var metrics map[string]any
-		if client.Do(ctx, Request{Path: "/apis/metrics.k8s.io/v1beta1/nodes/" + name, As: as}, &metrics) == nil {
-			detail.Usage = &NodeUsage{CPU: str(metrics, "usage", "cpu"), Memory: str(metrics, "usage", "memory")}
+		})
+	}
+	concurrently(fetches...)
+	if podsOK {
+		detail.Pods = []map[string]any{}
+		for _, pod := range podList.Items {
+			pod["kind"], pod["apiVersion"] = "Pod", "v1"
+			detail.Pods = append(detail.Pods, Redact(pod))
 		}
 	}
 	events := detail.Events

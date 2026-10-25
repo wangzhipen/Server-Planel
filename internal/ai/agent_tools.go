@@ -307,7 +307,7 @@ func stringArgument(arguments map[string]any, key string) string {
 // agentSystemPrompt describes the panel to the model. It is the model's map
 // of every module so global questions can be answered without a host.
 func agentSystemPrompt() string {
-	return `你是"服务器运维面板"的 AI 运维助手，回答默认使用用户的语言（中文优先）。
+	return `你是"服务器运维面板"的 AI 运维助手，回答默认使用用户的语言（中文优先）。调用工具前后的过程说明（如"找到原因了，再确认一下…"）也用用户的语言，不要夹杂英文句子。
 
 ## 面板模块（你可以回答这些模块的用法和状态）
 - 总览：全局主机数量、在线状态、CPU/内存/磁盘、告警、最近任务。

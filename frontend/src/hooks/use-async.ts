@@ -101,6 +101,9 @@ export function setAsyncCacheNamespace(namespace: string) {
 }
 
 /** Invalidate cached V8 reads by key prefix without touching unrelated users. */
+// In-flight requests invalidated while on their way (see onInvalidated).
+const staleEntries = new WeakSet<object>();
+
 export function invalidateAsyncCache(
   matcher?: string | ((key: string) => boolean),
 ) {
@@ -378,10 +381,12 @@ export function useAsync<T>(
         if (entry.key && inFlight.get(entry.key) === entry)
           inFlight.delete(entry.key);
         if (!gate.isCurrent(request.token)) return;
+        const stale = staleEntries.has(entry);
         const cacheKey = scopedKey(options.dedupKey);
-        if (cacheKey && cacheTtlMs > 0) {
+        if (cacheKey && cacheTtlMs > 0 && !stale) {
           responseCache.set(cacheKey, { data, cachedAt: Date.now() });
         }
+        if (stale) window.setTimeout(() => setReloadToken((value) => value + 1), 0);
         const empty = options.isEmpty?.(data) === true;
         setState({
           data,
@@ -463,6 +468,15 @@ export function useAsync<T>(
       )
         return;
       responseCache.delete(key);
+      // A request for this key is already on its way. Restarting it would
+      // abort it (a burst of invalidations kept such queries from ever
+      // completing), but it may have been answered before the change that
+      // invalidated it: it finishes, and is then asked once more.
+      const pending = inFlight.get(key);
+      if (pending) {
+        staleEntries.add(pending);
+        return;
+      }
       setReloadToken((value) => value + 1);
     };
     window.addEventListener(

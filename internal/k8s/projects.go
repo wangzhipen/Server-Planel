@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,17 +75,29 @@ func (s *Service) Projects(ctx context.Context, user hosts.User, clusterID strin
 	}
 	as := s.Identity(ctx, user)
 	var namespaces, quotas, limits, bindings list
-	if err := client.Do(ctx, Request{Path: "/api/v1/namespaces", As: as}, &namespaces); err != nil {
-		return nil, translate(err)
-	}
-	_ = client.Do(ctx, Request{Path: "/api/v1/resourcequotas", Query: url.Values{"limit": {"1000"}}, As: as}, &quotas)
-	_ = client.Do(ctx, Request{Path: "/api/v1/limitranges", Query: url.Values{"limit": {"1000"}}, As: as}, &limits)
-	// Member bindings are read as the panel account: members cannot read
-	// RoleBindings, but may see who else works in their projects.
-	_ = client.Do(ctx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}}, &bindings)
+	var namespacesErr error
 	var visible []string
-	if user.Role == RoleMember {
-		visible = s.memberNamespaces(ctx, cluster, s.username(ctx, user))
+	concurrently(
+		func() { namespacesErr = client.Do(ctx, Request{Path: "/api/v1/namespaces", As: as}, &namespaces) },
+		func() {
+			_ = client.Do(ctx, Request{Path: "/api/v1/resourcequotas", Query: url.Values{"limit": {"1000"}}, As: as}, &quotas)
+		},
+		func() {
+			_ = client.Do(ctx, Request{Path: "/api/v1/limitranges", Query: url.Values{"limit": {"1000"}}, As: as}, &limits)
+		},
+		// Member bindings are read as the panel account: members cannot read
+		// RoleBindings, but may see who else works in their projects.
+		func() {
+			_ = client.Do(ctx, Request{Path: "/apis/rbac.authorization.k8s.io/v1/rolebindings", Query: url.Values{"labelSelector": {memberLabel}, "limit": {"2000"}}}, &bindings)
+		},
+		func() {
+			if user.Role == RoleMember {
+				visible = s.memberNamespaces(ctx, cluster, s.username(ctx, user))
+			}
+		},
+	)
+	if namespacesErr != nil {
+		return nil, translate(namespacesErr)
 	}
 	byName := map[string]*Project{}
 	var out []Project
@@ -162,8 +175,34 @@ type ProjectInput struct {
 	Members  []Member
 }
 
+// quantitySyntax is a Kubernetes resource quantity without a sign: "500m",
+// "0.5", "1", "256Mi", "1e3".
+var quantitySyntax = regexp.MustCompile(`^(\d+(\.\d*)?|\.\d+)([KMGTPE]i|[numkMGTPE]|[eE][+-]?\d+)?$`)
+
+// validQuantity accepts an empty value (no limit) or a quantity as the API
+// server parses it. It used to borrow the storage byte parser, which knew
+// no "m" suffix and truncated "0.5" to 0, so a CPU limit of "500m" (the
+// form's own example) was refused.
 func validQuantity(value string) bool {
-	return value == "" || quantityBytes(value) > 0 || value == "0"
+	return value == "" || quantitySyntax.MatchString(value)
+}
+
+// tenthCPU is a tenth of a CPU quantity in millicores (at least 10m).
+func tenthCPU(limit string) string {
+	millis := quotaValue("cpu", limit) / 10
+	if millis < 10 {
+		millis = 10
+	}
+	return strconv.FormatInt(millis, 10) + "m"
+}
+
+// tenthMemory is a tenth of a memory quantity in MiB (at least 16Mi).
+func tenthMemory(limit string) string {
+	mib := quantityBytes(limit) / 10 / (1 << 20)
+	if mib < 16 {
+		mib = 16
+	}
+	return strconv.FormatInt(mib, 10) + "Mi"
 }
 
 // ProjectObjects builds the namespace, quota, defaults and member bindings;
@@ -199,6 +238,16 @@ func (s *Service) ProjectObjects(ctx context.Context, user hosts.User, clusterID
 		removals = append(removals, "resourcequotas/"+projectQuota)
 	}
 	defaults := map[string]any{"type": "Container"}
+	// A limit without a request would make Kubernetes reserve the whole
+	// limit for every container (it copies default to defaultRequest): a
+	// default CPU limit of 1 let a 2-core node hold two pods. The request
+	// defaults to a tenth of the limit instead.
+	if input.Defaults.CPURequest == "" && input.Defaults.CPULimit != "" {
+		input.Defaults.CPURequest = tenthCPU(input.Defaults.CPULimit)
+	}
+	if input.Defaults.MemoryRequest == "" && input.Defaults.MemoryLimit != "" {
+		input.Defaults.MemoryRequest = tenthMemory(input.Defaults.MemoryLimit)
+	}
 	if input.Defaults.CPURequest != "" || input.Defaults.MemoryRequest != "" {
 		request := map[string]any{}
 		if input.Defaults.CPURequest != "" {

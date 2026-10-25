@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { v8Api, v8K8sWatchURL } from "@/api/v8";
+import { v8Api, v8K8sWatchStreamsURL } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import type { K8sCluster, K8sObject, K8sResource } from "./k8s-format";
@@ -26,15 +26,156 @@ const HIDDEN_GRACE_MS = 5 * 60 * 1000;
  * count, so pages left behind would starve the one in front. */
 const BACKGROUND_GRACE_MS = 20 * 1000;
 
+type LiveEvent = { stream?: string; type: string; object?: K8sObject; items?: K8sObject[]; message?: string };
+type StreamState = { items: Map<string, K8sObject>; live: boolean; synced: boolean; error: string };
+export type LiveSnapshot = { items: K8sObject[]; live: boolean; synced: boolean; error: string };
+type Listener = (snapshot: LiveSnapshot) => void;
+
+/** How long a list nobody shows stays on the shared connection, so moving
+ * between pages does not reconnect for every list. */
+const RELEASE_GRACE_MS = 3_000;
+const EMPTY: LiveSnapshot = { items: [], live: false, synced: false, error: "" };
+
 /**
- * A live list: one EventSource per page, fed by the panel's shared watch.
- * Every (re)connection starts with a RESET snapshot, so dropped connections
- * heal on their own. A page hidden for five minutes disconnects to leave the
- * Agent channel to terminals and transfers, and reconnects when shown.
+ * One EventSource per cluster for every live list on the page. The panel is
+ * served over HTTP/1.1, where the browser opens at most six connections to
+ * it: one connection per list (a page shows three or four, a detail dialog
+ * two more) left no room for ordinary requests, which then queued without
+ * end. The mux asks for all wanted lists on one connection; when the set
+ * changes it opens the new connection first and drops the old one once the
+ * new one is up. Every (re)connection starts each list with a RESET.
+ */
+class WatchMux {
+  private listeners = new Map<string, Set<Listener>>();
+  private states = new Map<string, StreamState>();
+  private source?: EventSource;
+  private pending?: EventSource;
+  private streamsKey = "";
+  private timer?: number;
+  private failures = 0;
+
+  constructor(private clusterId: string) {}
+
+  add(stream: string, listener: Listener) {
+    let set = this.listeners.get(stream);
+    if (!set) this.listeners.set(stream, (set = new Set()));
+    set.add(listener);
+    const state = this.states.get(stream);
+    if (state) listener(this.snapshot(state));
+    this.schedule(0);
+    return () => {
+      set!.delete(listener);
+      if (set!.size === 0) this.schedule(RELEASE_GRACE_MS);
+    };
+  }
+
+  private wanted() {
+    return [...this.listeners].filter(([, set]) => set.size > 0).map(([stream]) => stream).sort();
+  }
+
+  private schedule(delay: number) {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.connect(), delay);
+  }
+
+  private connect() {
+    const streams = this.wanted();
+    for (const stream of [...this.states.keys()]) if (!streams.includes(stream)) this.states.delete(stream);
+    for (const stream of [...this.listeners.keys()]) if (!streams.includes(stream)) this.listeners.delete(stream);
+    const wantedKey = streams.join(",");
+    if (wantedKey === this.streamsKey && (this.source || this.pending)) return;
+    this.streamsKey = wantedKey;
+    this.pending?.close();
+    this.pending = undefined;
+    if (!streams.length) {
+      this.source?.close();
+      this.source = undefined;
+      muxes.delete(this.clusterId);
+      return;
+    }
+    for (const stream of streams) if (!this.states.has(stream)) this.states.set(stream, { items: new Map(), live: false, synced: false, error: "" });
+    const next = new EventSource(v8K8sWatchStreamsURL(this.clusterId, streams), { withCredentials: true });
+    this.pending = next;
+    next.onopen = () => {
+      if (this.pending === next) {
+        this.source?.close();
+        this.source = next;
+        this.pending = undefined;
+      }
+      this.failures = 0;
+      this.update(streams, (state) => { state.live = true; state.error = ""; });
+    };
+    next.onmessage = (message) => {
+      if (next !== this.source) return;
+      let event: LiveEvent;
+      try { event = JSON.parse(message.data); } catch { return; }
+      const state = event.stream ? this.states.get(event.stream) : undefined;
+      if (!state || !event.stream) return;
+      if (event.type === "RESET") {
+        state.items = new Map((event.items || []).map((item) => [key(item), item]));
+        state.synced = true;
+        state.live = true;
+        state.error = "";
+      } else if (event.type === "STATUS") {
+        state.error = event.message || "";
+      } else if (event.object) {
+        if (event.type === "DELETED") state.items.delete(key(event.object));
+        else state.items.set(key(event.object), event.object);
+      }
+      this.emit(event.stream);
+    };
+    next.onerror = () => {
+      if (next !== this.source && next !== this.pending) return;
+      this.failures++;
+      this.update(streams, (state) => { state.live = false; });
+      // EventSource retries by itself; a refused request closes it for good.
+      if (next.readyState === EventSource.CLOSED || this.failures > 20) {
+        next.close();
+        if (this.source === next) this.source = undefined;
+        if (this.pending === next) this.pending = undefined;
+        this.update(streams, (state) => { state.error = state.error || "live updates are unavailable"; });
+        this.streamsKey = "";
+        if (this.failures <= 20) this.schedule(5_000);
+      }
+    };
+  }
+
+  private update(streams: string[], change: (state: StreamState) => void) {
+    for (const stream of streams) {
+      const state = this.states.get(stream);
+      if (!state) continue;
+      change(state);
+      this.emit(stream);
+    }
+  }
+
+  private snapshot(state: StreamState): LiveSnapshot {
+    return { items: [...state.items.values()], live: state.live, synced: state.synced, error: state.error };
+  }
+
+  private emit(stream: string) {
+    const state = this.states.get(stream);
+    if (!state) return;
+    const snapshot = this.snapshot(state);
+    for (const listener of this.listeners.get(stream) || []) listener(snapshot);
+  }
+}
+
+const muxes = new Map<string, WatchMux>();
+
+function watchMux(clusterId: string) {
+  let found = muxes.get(clusterId);
+  if (!found) muxes.set(clusterId, (found = new WatchMux(clusterId)));
+  return found;
+}
+
+/**
+ * A live list fed by the panel's shared watch over the page's one watch
+ * connection (see WatchMux). A page hidden for five minutes, or left in the
+ * background, stops asking for its lists and gets them again when shown.
  */
 export function useK8sLive(clusterId: string, resource: string, namespace: string, enabled = true) {
-  const [items, setItems] = useState<Map<string, K8sObject>>(new Map());
-  const [state, setState] = useState<{ live: boolean; synced: boolean; error: string }>({ live: false, synced: false, error: "" });
+  const [snapshot, setSnapshot] = useState<LiveSnapshot>(EMPTY);
   const [visible, setVisible] = useState(() => typeof document === "undefined" || !document.hidden);
   const timer = useRef<number>();
   const front = useWorkbenchVisible();
@@ -54,41 +195,9 @@ export function useK8sLive(clusterId: string, resource: string, namespace: strin
     return () => { document.removeEventListener("visibilitychange", onChange); window.clearTimeout(timer.current); };
   }, []);
   useEffect(() => {
-    setItems(new Map());
-    setState({ live: false, synced: false, error: "" });
+    setSnapshot(EMPTY);
     if (!enabled || !visible || !inFront || !clusterId || !resource || typeof EventSource === "undefined") return;
-    const source = new EventSource(v8K8sWatchURL(clusterId, resource, namespace), { withCredentials: true });
-    let failures = 0;
-    source.onopen = () => { failures = 0; setState((s) => ({ ...s, live: true, error: "" })); };
-    source.onmessage = (message) => {
-      let event: { type: string; object?: K8sObject; items?: K8sObject[]; message?: string };
-      try { event = JSON.parse(message.data); } catch { return; }
-      if (event.type === "RESET") {
-        setItems(new Map((event.items || []).map((item) => [key(item), item])));
-        setState({ live: true, synced: true, error: "" });
-      } else if (event.type === "STATUS") {
-        setState((s) => ({ ...s, error: event.message || "" }));
-      } else if (event.object) {
-        const object = event.object;
-        setItems((current) => {
-          const next = new Map(current);
-          if (event.type === "DELETED") next.delete(key(object));
-          else next.set(key(object), object);
-          return next;
-        });
-      }
-    };
-    source.onerror = () => {
-      failures++;
-      setState((s) => ({ ...s, live: false }));
-      // EventSource retries by itself; a request the server refuses (403,
-      // 400) closes it for good, which the page reports.
-      if (source.readyState === EventSource.CLOSED || failures > 20) {
-        source.close();
-        setState((s) => ({ ...s, live: false, error: s.error || "live updates are unavailable" }));
-      }
-    };
-    return () => source.close();
+    return watchMux(clusterId).add(`${resource}:${namespace}`, setSnapshot);
   }, [clusterId, resource, namespace, enabled, visible, inFront]);
-  return { items: [...items.values()], ...state, paused: !visible || !inFront };
+  return { ...snapshot, paused: !visible || !inFront };
 }

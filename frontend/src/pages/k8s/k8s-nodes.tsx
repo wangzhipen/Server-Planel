@@ -9,6 +9,7 @@ import { errorMessage, responseError } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import type { K8sCluster } from "./k8s-format";
+import { useK8sClusters } from "./k8s-data";
 import { TaskView } from "./k8s-storage-ops";
 
 const input = "h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring";
@@ -35,6 +36,10 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
   const [busy, setBusy] = useState(false);
   const [taskId, setTaskId] = useState("");
 
+  // Only a host the panel knows runs its own K3s is offered the
+  // "uninstall it first" choice.
+  const clusters = useK8sClusters();
+  const existing = (clusters.data?.clusters || []).find((item) => item.id !== cluster.id && item.hostId === hostId && hostId !== "");
   const data = info.data;
   const candidates = (hosts.data?.hosts || []).filter((host) => host.enabled && !/windows/i.test(host.os) && host.id !== data?.serverHostId);
   const chosenAddress = address || data?.addresses[0] || "";
@@ -60,7 +65,7 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
       );
       if (!ok) return;
     }
-    await start("join", { hostId, address: chosenAddress, replace }, localize("已开始加入节点", "Joining started"));
+    await start("join", { hostId, address: chosenAddress, replace: replace && Boolean(existing) }, localize("已开始加入节点", "Joining started"));
   };
   const remove = async (node: ClusterNode) => {
     const host = candidates.find((item) => item.address === node.internalIp || item.name === node.name);
@@ -104,10 +109,12 @@ export function ClusterNodes({ cluster }: { cluster: K8sCluster }) {
                 {data.addresses.map((item) => <option key={item} value={item}>{localize("经 {address}:6443 连接主节点", "Reach the server at {address}:6443", { address: item })}</option>)}
               </select>
             )}
-            <label className="flex items-start gap-2 text-xs">
-              <input type="checkbox" className="mt-0.5" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
-              <span>{localize("该主机已装过单节点 K3s：先卸载它（其中的工作负载和数据会丢失）", "The host already runs single-node K3s: uninstall it first (its workloads and data are lost)")}</span>
-            </label>
+            {existing && (
+              <label className="flex items-start gap-2 text-xs">
+                <input type="checkbox" className="mt-0.5" checked={replace} onChange={(event) => setReplace(event.target.checked)} />
+                <span>{localize("这台主机上已有 K3s 集群「{name}」：先卸载它再加入（其中的工作负载和数据会丢失）", "This host already runs the K3s cluster “{name}”: uninstall it before joining (its workloads and data are lost)", { name: existing.name })}</span>
+              </label>
+            )}
             <p className="text-xs text-muted-foreground">
               {localize("新节点安装与主节点相同版本（{version}）的 K3s Agent。两台主机之间需放行 6443/tcp（接口）、8472/udp（Pod 网络）和 10250/tcp（kubelet），云主机还要在安全组里放行。", "The new node installs the K3s agent at the server's version ({version}). Allow 6443/tcp (API), 8472/udp (pod network) and 10250/tcp (kubelet) between the hosts, including cloud security groups.", { version: data.version || "?" })}
             </p>

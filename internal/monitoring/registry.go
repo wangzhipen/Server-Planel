@@ -411,13 +411,25 @@ func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string
 		{MetricNetworkTransmit, func(point *HistoryPoint, value float64) { point.NetworkTransmit = scalarMetric(value) }},
 		{MetricLoad, func(point *HistoryPoint, value float64) { point.Load = scalarMetric(value) }},
 	}
+	// The six series are queried side by side; one after another they made
+	// the host's history chart wait several seconds.
+	results := make([]PrometheusRange, len(metrics))
+	errs := make([]error, len(metrics))
+	var wg sync.WaitGroup
+	for index, metric := range metrics {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results[index], errs[index] = r.Client.QueryRange(ctx, metric.name, hostID, rangeValue.Name)
+		}()
+	}
+	wg.Wait()
 	byTimestamp := map[int64]*HistoryPoint{}
-	for _, metric := range metrics {
-		series, err := r.Client.QueryRange(ctx, metric.name, hostID, rangeValue.Name)
-		if err != nil {
-			return nil, err
+	for index, metric := range metrics {
+		if errs[index] != nil {
+			return nil, errs[index]
 		}
-		for _, item := range series.Points {
+		for _, item := range results[index].Points {
 			point := byTimestamp[item.Timestamp]
 			if point == nil {
 				point = &HistoryPoint{CapturedAt: time.Unix(item.Timestamp, 0).UTC()}

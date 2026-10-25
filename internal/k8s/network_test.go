@@ -41,7 +41,7 @@ func TestAddonManifestsAreUsable(t *testing.T) {
 				for _, entry := range anyList(spec["containers"]) {
 					image := str(entry.(map[string]any), "image")
 					images++
-					if !strings.Contains(image, ".m.daocloud.io/") {
+					if !strings.Contains(image, ".m.daocloud.io/") && !strings.HasPrefix(image, "quay.nju.edu.cn/") {
 						t.Fatalf("%s: image %s is not on the first mirror", addon.ID, image)
 					}
 				}

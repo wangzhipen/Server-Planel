@@ -43,8 +43,11 @@ function useAction(cluster: K8sCluster, resource: K8sResource, object: K8sObject
 type Open = null | "scale" | "image" | "restart" | "history" | "yaml" | "copy" | "sidecar" | "suspend" | "resume" | "cordon" | "uncordon" | "expand" | "migrate" | "config";
 
 /** The edit actions for one object, as allowed by its kind. */
-export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, onDeleted }: {
-  cluster: K8sCluster; resource: K8sResource; object: K8sObject; managedBy?: string; readOnly: boolean; nodes?: number; onDeleted: () => void;
+export function ObjectActions({ cluster, resource, object, managedBy, readOnly, nodes, pods, onDeleted }: {
+  cluster: K8sCluster; resource: K8sResource; object: K8sObject; managedBy?: string; readOnly: boolean; nodes?: number;
+  /** The pods the detail found (for a claim: the pods mounting it). */
+  pods?: K8sObject[];
+  onDeleted: () => void;
 }) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -60,27 +63,43 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
   const workload = templated || kind === "CronJob" || kind === "Job";
   const remove = async (dataLoss = false) => {
     const name = meta(object).name || "";
+    const namespace = meta(object).namespace || "";
     const holdsData = kind === "PersistentVolumeClaim" || kind === "Namespace";
     // Cluster-wide objects and namespaces are confirmed by typing the name.
     const typedName = !resource.namespaced ? name : "";
-    const ok = await confirm(
-      holdsData && dataLoss
-        ? localize("其中有回收策略为 Delete 的存储：删除后存储卷和数据会一起删除，无法恢复。", "It holds volumes reclaimed with Delete: their data is deleted too and cannot be recovered.")
-        : !resource.namespaced
-          ? localize("删除集群级对象 {kind} {name}，会影响整个集群。", "Delete the cluster-wide {kind} {name}; this affects the whole cluster.", { kind, name })
-          : localize("删除 {kind} {name}。由它创建的对象（如 Pod）也会一起删除。", "Delete {kind} {name}. Objects it created (such as pods) are deleted too.", { kind, name }),
-      { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true, requireText: typedName || undefined },
-    );
+    // What deleting it takes with it, said in the first step: a claim's
+    // data and the pods holding it, a namespace's claims.
+    let claims: K8sObject[] = [];
+    if (kind === "Namespace") {
+      try { claims = ((await v8Api.listK8sResources(cluster.id, "persistentvolumeclaims", { query: { namespace: name } })).items || []) as K8sObject[]; } catch { /* listed by the server's own check instead */ }
+    }
+    const users = kind === "PersistentVolumeClaim" ? (pods || []).map((pod) => meta(pod).name).filter(Boolean) : [];
+    if (holdsData && (kind === "PersistentVolumeClaim" || claims.length)) dataLoss = true;
+    const message = kind === "PersistentVolumeClaim"
+      ? localize("删除存储申请 {name}。存储类型的回收策略为 Delete 时（local-path 默认如此），存储卷和其中的数据会一起删除，无法恢复。", "Delete volume claim {name}. With a Delete reclaim policy (local-path's default), the volume and its data are deleted too and cannot be recovered.", { name })
+        + (users.length ? localize("它正被 {pods} 使用：要等这些 Pod 停止后才会真正删除。", " Pods {pods} use it: the delete completes once they stop.", { pods: users.join(", ") }) : "")
+      : kind === "Namespace"
+        ? localize("删除命名空间 {name} 及其中的全部对象。", "Delete namespace {name} and everything in it.", { name })
+          + (claims.length ? localize("其中的存储申请 {list} 若回收策略为 Delete，数据会一起删除，无法恢复。", " Its claims {list} lose their data if reclaimed with Delete; this cannot be undone.", { list: claims.map((claim) => `${meta(claim).name}（${claim.status?.capacity?.storage || claim.spec?.resources?.requests?.storage || "?"}）`).join("、") }) : "")
+        : holdsData && dataLoss
+          ? localize("其中有回收策略为 Delete 的存储：删除后存储卷和数据会一起删除，无法恢复。", "It holds volumes reclaimed with Delete: their data is deleted too and cannot be recovered.")
+          : !resource.namespaced
+            ? localize("删除集群级对象 {kind} {name}，会影响整个集群。", "Delete the cluster-wide {kind} {name}; this affects the whole cluster.", { kind, name })
+            : kind === "Pod"
+              ? localize("删除 Pod {name}。由负载管理的 Pod 会被自动重新创建。", "Delete pod {name}. A pod managed by a workload is recreated.", { name })
+              : workload
+                ? localize("删除 {kind} {name}，它创建的 Pod 也会一起删除。", "Delete {kind} {name}; the pods it created are deleted too.", { kind, name })
+                : localize("删除 {kind} {name}。", "Delete {kind} {name}.", { kind, name });
+    const ok = await confirm(message, { title: localize("确认删除？", "Delete?"), confirmLabel: localize("删除", "Delete"), destructive: true, requireText: typedName || undefined });
     if (!ok) return;
     try {
-      const response = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace: meta(object).namespace || "", name, confirmDataLoss: dataLoss, confirmName: typedName });
+      const response = await v8Api.deleteK8sObject(cluster.id, { resource: resource.name, namespace, name, confirmDataLoss: dataLoss, confirmName: typedName });
       if (!response.success) throw new Error((response as { message?: string }).message || "delete failed");
-      toast(localize("已删除", "Deleted"));
+      toast(users.length || kind === "Namespace" ? localize("已提交删除", "Delete requested") : localize("已删除", "Deleted"), users.length ? localize("等使用它的 Pod 停止后完成", "Completes once the pods using it stop") : undefined);
       onDeleted();
     } catch (reason) {
       const message = errorMessage(reason, t);
       if (holdsData && !dataLoss && /confirm the data loss/.test(message)) return remove(true);
-      const namespace = meta(object).namespace || "";
       if (admin && namespace && isSystemLockError(message)) {
         const retry = await confirm(
           localize("{ns} 是系统命名空间，默认只读。临时解锁 15 分钟并继续删除？", "{ns} is a read-only system namespace. Unlock it for 15 minutes and delete?", { ns: namespace }),
@@ -160,7 +179,8 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       {open === "scale" && <ScaleDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "image" && <ImageDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "restart" && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: "restart" }} title={localize("重启 {name}", "Restart {name}", { name: meta(object).name || "" })} onClose={() => setOpen(null)} />}
-      {(open === "cordon" || open === "uncordon") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "cordon" ? localize("停止调度：新的 Pod 不再分配到这个节点，已有 Pod 不受影响", "Cordon: no new pods land on this node; running pods stay") : localize("恢复调度", "Uncordon")} onClose={() => setOpen(null)} />}
+      {(open === "cordon" || open === "uncordon") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "cordon" ? localize("停止调度：新的 Pod 不再分配到这个节点，已有 Pod 不受影响", "Cordon: no new pods land on this node; running pods stay") : localize("恢复调度", "Uncordon")}
+        description={open === "cordon" && (nodes ?? 1) <= 1 ? localize("这是集群里唯一的节点：停止调度后，新建或重建的 Pod 将无处可去，一直等待调度，直到恢复调度。", "This is the cluster's only node: new or recreated pods will have nowhere to go and wait until it is uncordoned.") : undefined} onClose={() => setOpen(null)} />}
       {(open === "suspend" || open === "resume") && <QuickReview cluster={cluster} resource={resource} object={object} payload={{ action: open }} title={open === "suspend" ? localize("暂停定时任务", "Suspend") : localize("恢复定时任务", "Resume")} onClose={() => setOpen(null)} />}
       {open === "history" && <HistoryDialog cluster={cluster} resource={resource} object={object} onClose={() => setOpen(null)} />}
       {open === "yaml" && <YamlEdit cluster={cluster} object={object} onClose={() => setOpen(null)} />}

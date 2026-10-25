@@ -65,7 +65,22 @@ function setConnectionState(value: boolean) {
   }
 }
 
+// Every host reports metrics every few seconds; refreshing the reads they
+// touch on each sample restarted (and aborted) the same requests in a loop.
+// Metrics refreshes are coalesced to one per interval per host.
+const METRICS_REFRESH_MS = 15_000;
+const metricsTimers = new Map<string, number>();
+
 function invalidateForEvent(event: RuntimeEvent) {
+  if (event.type === "host.metrics_changed") {
+    const host = event.hostId || "";
+    if (metricsTimers.has(host) || typeof window === "undefined") return;
+    metricsTimers.set(host, window.setTimeout(() => {
+      metricsTimers.delete(host);
+      invalidateAsyncCache((key) => runtimeEventInvalidatesKey(event, key));
+    }, METRICS_REFRESH_MS));
+    return;
+  }
   invalidateAsyncCache((key) => runtimeEventInvalidatesKey(event,key));
 }
 

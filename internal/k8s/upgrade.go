@@ -174,7 +174,9 @@ func (s *Service) UpgradeInfo(ctx context.Context, user hosts.User, clusterID st
 		`if [ -d "$D/etcd" ]; then echo "@@DATASTORE etcd"; elif [ -f "$D/state.db" ]; then echo "@@DATASTORE sqlite"; else echo "@@DATASTORE external"; fi`,
 		listNodes,
 		`M=$(echo "$V" | cut -d. -f2)`,
-		`for C in stable latest "v1.$M" "v1.$((M+1))"; do R=$(curl -sf -m 15 "https://rancher-mirror.rancher.cn/k3s/channels/$C" 2>/dev/null | head -c 40); echo "@@CHANNEL $C $R"; done`,
+		// The four channel lookups run side by side: one after another, a
+		// slow mirror kept the dialog waiting up to a minute.
+		`W=$(mktemp -d); for C in stable latest "v1.$M" "v1.$((M+1))"; do (R=$(curl -sf -m 8 "https://rancher-mirror.rancher.cn/k3s/channels/$C" 2>/dev/null | head -c 40); echo "@@CHANNEL $C $R" > "$W/$C") & done; wait; cat "$W"/* 2>/dev/null; rm -rf "$W"`,
 	), 2*time.Minute)
 	if err != nil {
 		return UpgradeInfo{}, fmt.Errorf("无法读取集群版本：%w", err)

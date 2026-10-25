@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
@@ -200,17 +201,33 @@ func (h *K8sHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "detail": detail})
 }
 
+// maxWatchStreams bounds one multiplexed watch connection.
+const maxWatchStreams = 32
+
 // Watch streams list changes as server-sent events. The browser's
 // EventSource reconnects on its own; every connection starts with a RESET.
+//
+// With streams=resource:namespace,... one connection carries several lists,
+// each event tagged with its stream: the panel runs over HTTP/1.1, where a
+// browser opens at most six connections to it, and one connection per list
+// left no room for ordinary requests. A stream the user may not watch gets
+// a STATUS event instead of failing the connection.
 func (h *K8sHandler) Watch(c *gin.Context) {
 	actor, ok := h.actor(c)
 	if !ok {
 		return
 	}
-	events, cancel, err := h.service.Subscribe(c.Request.Context(), actor, c.Param("clusterId"), c.Query("resource"), c.Query("namespace"))
-	if err != nil {
-		writeK8sError(c, err)
-		return
+	var events <-chan k8s.Event
+	var cancel func()
+	if streams := c.Query("streams"); streams != "" {
+		events, cancel = h.subscribeStreams(c, actor, strings.Split(streams, ","))
+	} else {
+		var err error
+		events, cancel, err = h.service.Subscribe(c.Request.Context(), actor, c.Param("clusterId"), c.Query("resource"), c.Query("namespace"))
+		if err != nil {
+			writeK8sError(c, err)
+			return
+		}
 	}
 	defer cancel()
 	c.Header("Content-Type", "text/event-stream; charset=utf-8")
@@ -252,6 +269,89 @@ func (h *K8sHandler) Watch(c *gin.Context) {
 			}
 			if flusher != nil {
 				flusher.Flush()
+			}
+		}
+	}
+}
+
+// subscribeStreams subscribes every "resource:namespace" stream (checked in
+// parallel: each permission check may be a round trip to the cluster) and
+// merges them into one channel. The merged channel closes when any stream
+// closes (a slow subscriber): the browser then reconnects and gets fresh
+// RESETs for all of them.
+func (h *K8sHandler) subscribeStreams(c *gin.Context, actor hosts.User, names []string) (<-chan k8s.Event, func()) {
+	seen := map[string]bool{}
+	var streams []string
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] && len(streams) < maxWatchStreams {
+			seen[name] = true
+			streams = append(streams, name)
+		}
+	}
+	type subscription struct {
+		events <-chan k8s.Event
+		cancel func()
+		err    error
+	}
+	subscriptions := make([]subscription, len(streams))
+	var wait sync.WaitGroup
+	for index, name := range streams {
+		wait.Add(1)
+		go func(index int, name string) {
+			defer wait.Done()
+			resource, namespace, _ := strings.Cut(name, ":")
+			events, cancel, err := h.service.Subscribe(c.Request.Context(), actor, c.Param("clusterId"), resource, namespace)
+			subscriptions[index] = subscription{events, cancel, err}
+		}(index, name)
+	}
+	wait.Wait()
+
+	out := make(chan k8s.Event, 256)
+	done := make(chan struct{})
+	var once sync.Once
+	stop := func() { once.Do(func() { close(done) }) }
+	var forwarders sync.WaitGroup
+	for index, sub := range subscriptions {
+		stream := streams[index]
+		if sub.err != nil {
+			out <- k8s.Event{Stream: stream, Type: "STATUS", Message: sub.err.Error()}
+			continue
+		}
+		forwarders.Add(1)
+		go func(events <-chan k8s.Event) {
+			defer forwarders.Done()
+			for {
+				select {
+				case <-done:
+					return
+				case event, open := <-events:
+					if !open {
+						stop()
+						return
+					}
+					event.Stream = stream
+					select {
+					case out <- event:
+					case <-done:
+						return
+					}
+				}
+			}
+		}(sub.events)
+	}
+	go func() {
+		<-done
+		forwarders.Wait()
+		close(out)
+	}()
+	// Nothing to forward (every stream refused): keep the connection open so
+	// the browser does not reconnect in a loop; the STATUS events explain.
+	return out, func() {
+		stop()
+		for _, sub := range subscriptions {
+			if sub.cancel != nil {
+				sub.cancel()
 			}
 		}
 	}

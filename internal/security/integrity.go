@@ -426,11 +426,7 @@ func integrityEvents(hostID string, report IntegrityReport) []Event {
 func (s *Service) runScript(ctx context.Context, hostID, name, body string, timeout time.Duration) (string, error) {
 	script := asRoot(body)
 	if len(script) > 3800 {
-		path := workDir + "/" + name + ".sh"
-		if err := s.ensureFile(ctx, hostID, path, body); err != nil {
-			return "", err
-		}
-		script = asRoot("sh " + path)
+		return s.runHelper(ctx, hostID, workDir+"/"+name+".sh", body, "", timeout)
 	}
 	output, _, err := s.run(ctx, hostID, script, timeout)
 	return output, err

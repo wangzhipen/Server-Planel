@@ -7,6 +7,10 @@ export function runtimeEventInvalidatesKey(event: InvalidationEvent, key: string
   const host=(event.hostId || "").toLowerCase();
   if (host && value.includes("host-") && !value.includes(host)) return false;
   const includes=(...families: string[])=>families.some((family)=>value.includes(family));
+  // Kubernetes reads come from the cluster (live watches or their own
+  // refresh), never from host events: "k8s-monitoring" must not reload on
+  // every host metrics sample.
+  if (value.includes("k8s-") && !type.startsWith("task.")) return false;
   if (type.startsWith("task.")) {
     if (includes("task")) return true;
     if (!["task.completed","task.failed","task.cancelled"].includes(type)) return false;

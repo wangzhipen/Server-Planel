@@ -49,6 +49,12 @@ type Service struct {
 	started  bool
 	token    *string
 	alertMu  sync.Mutex
+	// quota is the last Globalping quota answer (or failure), reused for a
+	// minute: from mainland China the API often does not answer at all, and
+	// every page visit waited the full timeout for it.
+	quota      map[string]any
+	quotaErr   error
+	quotaUntil time.Time
 }
 
 func NewService(store *Store) *Service {
@@ -102,7 +108,7 @@ func (s *Service) SaveSettings(ctx context.Context, publicNodes *bool, token *st
 			return Settings{}, err
 		}
 		s.mu.Lock()
-		s.token = &value
+		s.token, s.quotaUntil = &value, time.Time{}
 		s.mu.Unlock()
 	}
 	return s.Settings(ctx), nil
@@ -140,9 +146,23 @@ func (s *Service) PublicQuota(ctx context.Context) (map[string]any, error) {
 	if s.Public == nil {
 		return nil, fmt.Errorf("%w: public nodes are not configured", ErrInvalid)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	s.mu.Lock()
+	if time.Now().Before(s.quotaUntil) {
+		quota, err := s.quota, s.quotaErr
+		s.mu.Unlock()
+		return quota, err
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return s.Public.Quota(ctx)
+	quota, err := s.Public.Quota(ctx)
+	if ctx.Err() == context.Canceled {
+		return quota, err // the caller left; not an answer worth keeping
+	}
+	s.mu.Lock()
+	s.quota, s.quotaErr, s.quotaUntil = quota, err, time.Now().Add(time.Minute)
+	s.mu.Unlock()
+	return quota, err
 }
 
 func (s *Service) now() time.Time {

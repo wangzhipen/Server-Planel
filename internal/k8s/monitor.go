@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"sort"
 	"strconv"
@@ -104,10 +105,21 @@ func (s *Service) MonitorPreflight(ctx context.Context, user hosts.User, cluster
 	}
 	out := Preflight{Tiers: Tiers, FreeDiskMB: -1}
 	var nodes, pods, classes, services list
-	_ = client.Do(ctx, Request{Path: "/api/v1/nodes"}, &nodes)
-	_ = client.Do(ctx, Request{Path: "/api/v1/pods", Query: url.Values{"limit": {"2000"}}}, &pods)
-	_ = client.Do(ctx, Request{Path: "/apis/storage.k8s.io/v1/storageclasses"}, &classes)
-	_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"2000"}}}, &services)
+	freeDisk := -1
+	fetches := []func(){
+		func() { _ = client.Do(ctx, Request{Path: "/api/v1/nodes"}, &nodes) },
+		func() { _ = client.Do(ctx, Request{Path: "/api/v1/pods", Query: url.Values{"limit": {"2000"}}}, &pods) },
+		func() { _ = client.Do(ctx, Request{Path: "/apis/storage.k8s.io/v1/storageclasses"}, &classes) },
+		func() {
+			_ = client.Do(ctx, Request{Path: "/api/v1/services", Query: url.Values{"limit": {"2000"}}}, &services)
+		},
+	}
+	if cluster.Mode == "agent" {
+		// Read alongside the lists; only used when there is a default
+		// storage class, which is not known yet.
+		fetches = append(fetches, func() { freeDisk = s.nodeDiskFreeMB(ctx, user, cluster) })
+	}
+	concurrently(fetches...)
 	// Free memory: the best node's allocatable minus what its pods request.
 	requested := map[string]int64{}
 	for _, pod := range pods.Items {
@@ -148,7 +160,7 @@ func (s *Service) MonitorPreflight(ctx context.Context, user hosts.User, cluster
 		}
 	}
 	if cluster.Mode == "agent" && out.DefaultStorage != "" {
-		out.FreeDiskMB = s.nodeDiskFreeMB(ctx, user, cluster)
+		out.FreeDiskMB = freeDisk
 	}
 	add := func(code string, ok, warn bool, zh, en string) {
 		out.Checks = append(out.Checks, Check{Code: code, OK: ok, Warn: warn, Zh: zh, En: en})
@@ -347,18 +359,27 @@ func (s *Service) switchMonitorImage(ctx context.Context, user hosts.User, clust
 			template["initContainers"] = inits
 		}
 		patch["spec"] = map[string]any{"template": map[string]any{"spec": template}}
-		plan, err := s.plan(ctx, user, clusterID, []map[string]any{patch}, true)
-		if err != nil || plan.Blocked {
-			return
+		// Only the images change: a strategic merge patch merges containers
+		// by name. Applied as the panel's own manifest, this partial object
+		// (no selector, no other fields) was refused, and nothing said so.
+		event := app + ": " + image + " → " + next
+		plan, err := s.planWith(ctx, user, clusterID, []map[string]any{patch}, planOptions{PanelSystem: true, Merge: true})
+		if err == nil && plan.Blocked {
+			err = fmt.Errorf("%w: %s", ErrDenied, blockedReason(plan))
 		}
-		var confirmed []string
-		for _, need := range plan.Decision.Confirmations {
-			confirmed = append(confirmed, fmt.Sprintf("%d:%s", need.Index, need.Code))
+		if err == nil {
+			var confirmed []string
+			for _, need := range plan.Decision.Confirmations {
+				confirmed = append(confirmed, fmt.Sprintf("%d:%s", need.Index, need.Code))
+			}
+			_, err = s.Apply(ctx, user, clusterID, ApplyInput{Objects: []map[string]any{patch}, Digest: plan.Digest, Confirmed: confirmed, TakeOver: true, PanelSystem: true, Merge: true, Action: "k8s.monitoring.mirror"})
 		}
-		if _, err := s.Apply(ctx, user, clusterID, ApplyInput{Objects: []map[string]any{patch}, Confirmed: confirmed, TakeOver: true, PanelSystem: true, Action: "k8s.monitoring.mirror"}); err == nil {
-			config.Events = append(config.Events, s.now().Format("01-02 15:04")+" "+app+": "+image+" → "+next)
-			_ = s.Store.saveMonitorConfig(ctx, clusterID, config)
+		if err != nil {
+			log.Printf("k8s monitoring %s: switching %s failed: %v", clusterID, event, err)
+			event += "（换源失败：" + translate(err).Error() + "）"
 		}
+		config.Events = append(config.Events, s.now().Format("01-02 15:04")+" "+event)
+		_ = s.Store.saveMonitorConfig(ctx, clusterID, config)
 	}
 }
 
@@ -481,14 +502,46 @@ func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID 
 	if config.Mode == "" {
 		return out, nil
 	}
-	if config.Mode == "deployed" {
-		for _, kind := range []string{"deployments", "daemonsets"} {
-			resource, _ := LookupResource(kind)
-			var items list
-			if client.Do(ctx, Request{Path: resource.Path(SystemNamespace, ""), Query: url.Values{"labelSelector": {monitorLabel + "=" + monitorPart}}}, &items) != nil {
+	deployed := config.Mode == "deployed"
+	kinds := []string{"deployments", "daemonsets"}
+	workloads := make([]list, len(kinds))
+	workloadsOK := make([]bool, len(kinds))
+	var pods list
+	var podsErr, buildErr error
+	var info struct {
+		Data struct {
+			Version string `json:"version"`
+		} `json:"data"`
+	}
+	fetches := []func(){
+		func() {
+			if buildErr = client.Do(ctx, Request{Path: promPath(config, "api/v1/status/buildinfo")}, &info); buildErr == nil {
+				out.Targets = monitorTargets(ctx, client, config)
+			}
+		},
+	}
+	if deployed {
+		for index, kind := range kinds {
+			fetches = append(fetches, func() {
+				resource, _ := LookupResource(kind)
+				workloadsOK[index] = client.Do(ctx, Request{Path: resource.Path(SystemNamespace, ""), Query: url.Values{"labelSelector": {monitorLabel + "=" + monitorPart}}}, &workloads[index]) == nil
+			})
+		}
+		fetches = append(fetches, func() {
+			podsErr = client.Do(ctx, Request{Path: "/api/v1/namespaces/" + SystemNamespace + "/pods", Query: url.Values{"labelSelector": {monitorLabel + "=" + monitorPart}}}, &pods)
+		})
+		if all {
+			fetches = append(fetches, func() { out.ConfigOutdated = monitorConfigOutdated(ctx, client) })
+		}
+	}
+	concurrently(fetches...)
+	if deployed {
+		for index, kind := range kinds {
+			if !workloadsOK[index] {
 				continue
 			}
-			for _, item := range items.Items {
+			resource, _ := LookupResource(kind)
+			for _, item := range workloads[index].Items {
 				item["kind"] = resource.Kind
 				ready := replicasOf(item)
 				component := Component{Name: str(item, "metadata", "name"), Kind: resource.Kind, Ready: ready[0], Desired: ready[1]}
@@ -498,8 +551,7 @@ func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID 
 				out.Components = append(out.Components, component)
 			}
 		}
-		var pods list
-		if client.Do(ctx, Request{Path: "/api/v1/namespaces/" + SystemNamespace + "/pods", Query: url.Values{"labelSelector": {monitorLabel + "=" + monitorPart}}}, &pods) == nil {
+		if podsErr == nil {
 			for _, diagnosis := range Diagnose(map[string]any{"kind": "Deployment"}, pods.Items, nil) {
 				for index := range out.Components {
 					if strings.HasPrefix(diagnosis.Subject, out.Components[index].Name) && out.Components[index].Problem == "" {
@@ -510,19 +562,10 @@ func (s *Service) MonitorStatus(ctx context.Context, user hosts.User, clusterID 
 		}
 		sort.Slice(out.Components, func(i, j int) bool { return out.Components[i].Name < out.Components[j].Name })
 	}
-	var info struct {
-		Data struct {
-			Version string `json:"version"`
-		} `json:"data"`
-	}
-	if err := client.Do(ctx, Request{Path: promPath(config, "api/v1/status/buildinfo")}, &info); err != nil {
-		out.Message = translate(err).Error()
+	if buildErr != nil {
+		out.Message = translate(buildErr).Error()
 	} else {
 		out.Reachable, out.Version = true, info.Data.Version
-		out.Targets = monitorTargets(ctx, client, config)
-	}
-	if config.Mode == "deployed" && all {
-		out.ConfigOutdated = monitorConfigOutdated(ctx, client)
 	}
 	return out, nil
 }

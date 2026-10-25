@@ -33,22 +33,25 @@ export function DiffView({ diff }: { diff: string }) {
  * it only after the user has seen it. Every confirmation the policy asks for
  * is a separate checkbox; taking over fields managed elsewhere is too.
  */
-export function ChangeReview({ title, description, preview, apply, onClose, onApplied }: {
+export function ChangeReview({ title, description, preview, initialPlan, apply, onClose, onApplied }: {
   title: string;
   description?: string;
   preview: () => Promise<Plan>;
+  /** A plan the caller already has (its own preview step): shown as is, not dry-run again. */
+  initialPlan?: Plan;
   apply: (options: ApplyOptions) => Promise<ApplyResult[]>;
   onClose: () => void;
   onApplied?: (results: ApplyResult[]) => void;
 }) {
   const { t } = useI18n();
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(initialPlan || null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(!initialPlan);
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [takeOver, setTakeOver] = useState(false);
   const [results, setResults] = useState<ApplyResult[] | null>(null);
   useEffect(() => {
+    if (initialPlan) return;
     let active = true;
     setBusy(true);
     preview().then((value) => { if (active) setPlan(value); }).catch((reason) => { if (active) setError(errorMessage(reason, t)); }).finally(() => { if (active) setBusy(false); });
@@ -80,7 +83,7 @@ export function ChangeReview({ title, description, preview, apply, onClose, onAp
       <DialogContent className="max-w-3xl [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description || localize("集群已按你的权限试运行了这次修改，下面是将要发生的变化。", "The cluster dry-ran this change with your permissions; this is what will change.")}</DialogDescription>
+          <DialogDescription>{description || (plan ? localize("集群已按你的权限试运行了这次修改，下面是将要发生的变化。", "The cluster dry-ran this change with your permissions; this is what will change.") : localize("正在按你的权限试运行这次修改…", "Dry-running this change with your permissions…"))}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4 text-sm">
           {busy && !plan && !error && <p className="text-muted-foreground">{localize("正在试运行…", "Dry-running…")}</p>}
@@ -145,8 +148,10 @@ export function ChangeReview({ title, description, preview, apply, onClose, onAp
               {!changed && <p className="text-muted-foreground">{localize("没有需要修改的内容。", "Nothing to change.")}</p>}
             </>
           )}
-          {error && <p className="whitespace-pre-wrap rounded-md bg-destructive/10 px-3 py-2 text-destructive">{error}</p>}
         </DialogBody>
+        {/* Outside the scrolling body: under a long preview an error at
+            its end was out of view, and a failed apply looked like nothing. */}
+        {error && <p role="alert" className="max-h-32 shrink-0 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy && Boolean(plan)}>{results ? localize("完成", "Done") : localize("取消", "Cancel")}</Button>
           {!results && <Button onClick={submit} disabled={!ready || busy}>{busy && plan ? localize("正在提交…", "Applying…") : localize("确认提交", "Apply")}</Button>}

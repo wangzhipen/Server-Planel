@@ -127,7 +127,10 @@ func (s *Service) NodeJoinInfo(ctx context.Context, user hosts.User, clusterID s
 		return JoinInfo{}, err
 	}
 	result, err := s.Exec.Run(ctx, user, cluster.HostID, scriptLines(
-		`echo "@@IPS $(hostname -I 2>/dev/null)"`,
+		// Addresses with their interfaces: bridges of Docker, CNI and
+		// libvirt (docker0, br-…, cni0, flannel…) are not reachable from
+		// another host. Without ip, hostname -I has no names to go by.
+		`if command -v ip >/dev/null 2>&1; then ip -o -4 addr show scope global 2>/dev/null | awk '{split($4,a,"/"); print "@@ADDR "$2" "a[1]}'; else for A in $(hostname -I 2>/dev/null); do echo "@@ADDR - $A"; done; fi`,
 		`echo "@@VERSION $(/usr/local/bin/k3s --version 2>/dev/null | head -n1 | awk '{print $3}')"`,
 		listNodes,
 	), time.Minute)
@@ -143,17 +146,35 @@ func (s *Service) NodeJoinInfo(ctx context.Context, user hosts.User, clusterID s
 			info.Addresses = append(info.Addresses, value)
 		}
 	}
-	for _, ip := range strings.Fields(outputValue(result.Output, "@@IPS")) {
-		// Pod and service networks of the cluster itself are not reachable
-		// from another host.
-		if address, err := netip.ParseAddr(ip); err == nil && address.Is4() && !strings.HasPrefix(ip, "10.42.") && !strings.HasPrefix(ip, "10.43.") && !strings.HasPrefix(ip, "172.17.") {
-			add(ip)
+	// The address the panel itself reaches the server by comes first.
+	if host, err := s.Hosts.AuthorizeHost(user, cluster.HostID); err == nil {
+		if address, err := netip.ParseAddr(host.Address); err == nil && address.Is4() && !address.IsLoopback() {
+			add(host.Address)
 		}
 	}
-	if host, err := s.Hosts.AuthorizeHost(user, cluster.HostID); err == nil {
-		add(host.Address)
+	for _, line := range strings.Split(strings.ReplaceAll(result.Output, "\r", ""), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 3 || fields[0] != "@@ADDR" || bridgeInterface(fields[1]) {
+			continue
+		}
+		// Pod and service networks of the cluster itself are not reachable
+		// from another host either.
+		if address, err := netip.ParseAddr(fields[2]); err == nil && address.Is4() && !address.IsLoopback() && !strings.HasPrefix(fields[2], "10.42.") && !strings.HasPrefix(fields[2], "10.43.") {
+			add(fields[2])
+		}
 	}
 	return info, nil
+}
+
+// bridgeInterface is a host-local bridge or tunnel interface (containers,
+// CNI, VMs), whose address other machines cannot reach.
+func bridgeInterface(name string) bool {
+	for _, prefix := range []string{"docker", "br-", "cni", "flannel", "veth", "cali", "vxlan", "kube-", "virbr", "tun", "tailscale", "wg", "lxc", "podman"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // StartNodeJoin installs a K3s agent on another host and joins it.

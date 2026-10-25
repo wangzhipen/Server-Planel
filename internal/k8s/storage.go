@@ -94,18 +94,21 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 	all, projects := s.visibleNamespaces(ctx, user, cluster)
 	as := s.Identity(ctx, user)
 	out := StorageMap{Classes: []StorageClass{}, Volumes: []Volume{}, Claims: []Claim{}}
-	read := func(name string, target *list) {
-		resource, _ := LookupResource(name)
-		if err := client.Do(ctx, Request{Path: resource.Path("", ""), Query: url.Values{"limit": {"2000"}}, As: as}, target); err != nil {
-			out.Errors = append(out.Errors, name+": "+translate(err).Error())
+	var mu sync.Mutex
+	read := func(name string, target *list) func() {
+		return func() {
+			resource, _ := LookupResource(name)
+			if err := client.Do(ctx, Request{Path: resource.Path("", ""), Query: url.Values{"limit": {"2000"}}, As: as}, target); err != nil {
+				mu.Lock()
+				out.Errors = append(out.Errors, name+": "+translate(err).Error())
+				mu.Unlock()
+			}
 		}
 	}
 	var classes, volumes, claims, pods, sets list
-	read("storageclasses", &classes)
-	read("persistentvolumes", &volumes)
-	read("persistentvolumeclaims", &claims)
-	read("pods", &pods)
-	read("statefulsets", &sets)
+	var reported map[string]claimUsage
+	concurrently(read("storageclasses", &classes), read("persistentvolumes", &volumes), read("persistentvolumeclaims", &claims), read("pods", &pods), read("statefulsets", &sets),
+		func() { reported = s.promUsage(ctx, client, cluster) })
 
 	expandable := map[string]bool{}
 	for _, item := range classes.Items {
@@ -204,7 +207,6 @@ func (s *Service) Storage(ctx context.Context, user hosts.User, clusterID string
 	if measured != nil {
 		out.Disks = append(out.Disks, measured.disks...)
 	}
-	reported := s.promUsage(ctx, client, cluster)
 	byVolume := map[string]Volume{}
 	for _, volume := range out.Volumes {
 		byVolume[volume.Name] = volume

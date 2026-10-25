@@ -37,7 +37,7 @@ func TestMonitorStackPolicy(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 	}
-	if next := nextMirror("quay.m.daocloud.io/prometheus/prometheus:v2.55.1"); next != "quay.nju.edu.cn/prometheus/prometheus:v2.55.1" {
+	if next := nextMirror("quay.nju.edu.cn/prometheus/prometheus:v2.55.1"); next != "quay.m.daocloud.io/prometheus/prometheus:v2.55.1" {
 		t.Fatalf("next mirror %q", next)
 	}
 	if nextMirror("registry.k8s.io/x:1") != "" {

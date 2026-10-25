@@ -216,13 +216,26 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 		}
 	}
 	plan := Plan{Digest: digest(objects), Objects: []ObjectPlan{}}
+	// Every object's current state and dry run are independent reads: they
+	// run side by side (a cluster behind a remote Agent answers each a
+	// round trip later, so one after another a 14-object change took a
+	// minute to preview).
+	currents := make([]map[string]any, len(objects))
+	forEach(len(objects), planParallel, func(i int) { currents[i], _ = s.current(ctx, client, objects[i]) })
+	known := map[string]map[string]any{}
+	for i, object := range objects {
+		known[objectKey(object)] = currents[i]
+	}
 	policy := s.PolicyFor(ctx, user, cluster, client)
 	policy.PanelSystem, policy.HelmRelease = options.PanelSystem, options.HelmRelease
-	plan.Decision = Evaluate(policy, objects)
-	currents := make([]map[string]any, len(objects))
-	for i, object := range objects {
-		currents[i], _ = s.current(ctx, client, object)
+	lookup := policy.Current
+	policy.Current = func(object map[string]any) map[string]any {
+		if current, ok := known[objectKey(object)]; ok {
+			return current
+		}
+		return lookup(object)
 	}
+	plan.Decision = Evaluate(policy, objects)
 	plan.Checks = s.businessChecks(ctx, client, cluster, objects, currents)
 	for _, check := range plan.Checks {
 		if strings.HasPrefix(check.Code, "BLOCK_") {
@@ -233,35 +246,52 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 		plan.Blocked = true
 		return plan, nil
 	}
-	as := s.Identity(ctx, user)
+	// Namespaces this change creates: a dry run of an object inside one
+	// fails (the namespace is not stored by a dry run), so those objects
+	// are previewed as written and checked when they are applied.
+	creating := map[string]bool{}
 	for i, object := range objects {
+		if str(object, "kind") == "Namespace" && currents[i] == nil {
+			creating[str(object, "metadata", "name")] = true
+		}
+	}
+	as := s.Identity(ctx, user)
+	items := make([]ObjectPlan, len(objects))
+	errs := make([]error, len(objects))
+	forEach(len(objects), planParallel, func(i int) {
+		object := objects[i]
 		item := ObjectPlan{Kind: str(object, "kind"), Namespace: str(object, "metadata", "namespace"), Name: str(object, "metadata", "name"), Action: "create"}
 		if currents[i] != nil {
 			item.Action = "update"
 		}
+		defer func() { items[i] = item }()
+		if currents[i] == nil && creating[item.Namespace] {
+			item.Diff, item.ChangedSecretKeys = diffObjects(nil, object)
+			return
+		}
 		if options.ReplaceTemplate {
 			result, err := replaceTemplate(ctx, client, as, object, true)
 			if err != nil {
-				return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+				errs[i] = fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+				return
 			}
 			item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
 			if item.Diff == "" {
 				item.Action = "unchanged"
 			}
-			plan.Objects = append(plan.Objects, item)
-			continue
+			return
 		}
 		if options.Merge {
 			result, err := mergeObject(ctx, client, as, object, true)
 			if err != nil {
-				return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+				errs[i] = fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+				return
 			}
 			item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
 			if currents[i] != nil && item.Diff == "" {
 				item.Action = "unchanged"
 			}
-			plan.Objects = append(plan.Objects, item)
-			continue
+			return
 		}
 		result, err := applyObject(ctx, client, as, object, true, false)
 		if err != nil {
@@ -271,15 +301,29 @@ func (s *Service) planWith(ctx context.Context, user hosts.User, clusterID strin
 			}
 		}
 		if err != nil {
-			return plan, fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+			errs[i] = fmt.Errorf("%s %s: %w", item.Kind, item.Name, translate(err))
+			return
 		}
 		item.Diff, item.ChangedSecretKeys = diffObjects(currents[i], result)
 		if currents[i] != nil && item.Diff == "" && len(item.ChangedSecretKeys) == 0 {
 			item.Action = "unchanged"
 		}
-		plan.Objects = append(plan.Objects, item)
+	})
+	for i := range objects {
+		if errs[i] != nil {
+			plan.Objects = items[:i]
+			return plan, errs[i]
+		}
 	}
+	plan.Objects = items
 	return plan, nil
+}
+
+// planParallel bounds how many reads one preview sends to a cluster at once.
+const planParallel = 8
+
+func objectKey(object map[string]any) string {
+	return str(object, "apiVersion") + "|" + str(object, "kind") + "|" + str(object, "metadata", "namespace") + "|" + str(object, "metadata", "name")
 }
 
 // Apply re-checks everything and then writes (steps 3 to 10).
@@ -336,7 +380,20 @@ func (s *Service) write(ctx context.Context, user hosts.User, cluster Cluster, c
 	}
 	var results []Result
 	var failed error
+	// Namespaces go first: the objects inside one cannot be written before
+	// it exists, whatever order the YAML lists them in.
+	order := make([]int, 0, to-from)
 	for i := from; i < to; i++ {
+		if str(input.Objects[i], "kind") == "Namespace" {
+			order = append(order, i)
+		}
+	}
+	for i := from; i < to; i++ {
+		if str(input.Objects[i], "kind") != "Namespace" {
+			order = append(order, i)
+		}
+	}
+	for _, i := range order {
 		object := input.Objects[i]
 		item := plan.Objects[i]
 		result := Result{Kind: item.Kind, Namespace: item.Namespace, Name: item.Name, Action: item.Action}

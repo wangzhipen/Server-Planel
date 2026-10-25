@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useV8Query } from "@/hooks/use-v8-query";
-import { localize } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
   autoscalable, buildObjects, copyForm, emptyContainer, emptyForm, emptyVolume, formFromObjects, HOSTNAME_LABEL, singleNodeStorage, validate,
@@ -17,6 +18,7 @@ import { QuantityInput } from "./k8s-quantity";
 import { ChangeReview, type Plan } from "./k8s-change";
 import { useK8sLive } from "./k8s-data";
 import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
+import { SYSTEM_NAMESPACES } from "./k8s-unlock";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -81,6 +83,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
   const pullSecrets = useV8Query(`k8s-registries:${cluster.id}:${form.namespace}`, async (signal) => ((await v8Api.listK8sRegistries(cluster.id, { signal, query: { namespace: form.namespace } })).registries || []) as Array<{ name: string; servers: string[] }>, [cluster.id, form.namespace], { enabled: Boolean(form.namespace), staleWhileRevalidate: true });
   const [sidecar, setSidecar] = useState<ContainerForm>(() => emptyContainer("sidecar"));
   const [view, setView] = useState<"form" | "yaml">("form");
+  const { t } = useI18n();
   const [yaml, setYaml] = useState("");
   const [yamlError, setYamlError] = useState("");
   const [preview, setPreview] = useState("");
@@ -103,16 +106,35 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
   }, [mode, from, sidecar]);
   const objects = useMemo(() => mode === "sidecar" ? sidecarObjects : buildObjects(form), [mode, sidecarObjects, form]);
   const problems = mode === "sidecar" ? (sidecar.name && sidecar.image.trim() ? [] : ["sidecar"]) : validate(form);
-  // Live YAML beside the form (rendered by the panel, debounced).
+  // Live YAML beside the form (rendered by the panel, debounced; a newer
+  // edit cancels the request still on its way, so they never pile up).
   useEffect(() => {
     if (view !== "form") return;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      v8Api.convertK8sYAML({ objects }).then((response) => setPreview(response.yaml || "")).catch(() => undefined);
+      v8Api.convertK8sYAML({ objects }, { signal: controller.signal }).then((response) => setPreview(response.yaml || "")).catch(() => undefined);
     }, 300);
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [objects, view]);
-  const toYaml = () => { setYaml(preview); setYamlError(""); setView("yaml"); };
+  // The YAML the form produced when switching over: unchanged, switching
+  // back keeps the form as it was instead of parsing it again.
+  const [generated, setGenerated] = useState("");
+  const toYaml = async () => {
+    setYamlError("");
+    let text = preview;
+    try {
+      const response = await v8Api.convertK8sYAML({ objects });
+      if (!response.success) throw new Error(response.message || "convert failed");
+      text = response.yaml || "";
+    } catch (reason) {
+      if (!text) { setYamlError(errorMessage(reason, t)); }
+    }
+    setYaml(text);
+    setGenerated(text);
+    setView("yaml");
+  };
   const toForm = async () => {
+    if (!yaml.trim() || yaml === generated) { setYamlError(""); setView("form"); return; }
     try {
       const response = await v8Api.convertK8sYAML({ yaml });
       if (!response.success) { setYamlError(response.message || ""); return; }
@@ -140,7 +162,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
         <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
-            <DialogDescription>{localize("每一项都可选，没填的使用安全的默认值。右侧是实时生成的 YAML。", "Everything is optional with safe defaults. The YAML on the right updates live.")}</DialogDescription>
+            <DialogDescription>{localize("每一项都可选，没填的使用安全的默认值。生成的 YAML 随填写实时更新（宽屏在右侧，窄屏切到「YAML」查看）。", "Everything is optional with safe defaults. The generated YAML updates live (on the right on wide screens, under “YAML” on narrow ones).")}</DialogDescription>
           </DialogHeader>
           <DialogBody>
             <div className="mb-3 flex items-center gap-2">
@@ -175,7 +197,8 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                           <Label text={localize("名称", "Name")} hint={localize("小写字母、数字和 -", "lowercase letters, digits and -")}><input className={field} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
                           <Label text={localize("命名空间", "Namespace")}>
                             <select className={field} value={form.namespace} onChange={(event) => set({ namespace: event.target.value })}>
-                              {sortObjects(namespaces.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
+                              {/* System namespaces last, marked: apps rarely belong there. */}
+                              {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
                               {!namespaces.items.some((item) => meta(item).name === form.namespace) && <option value={form.namespace}>{form.namespace}</option>}
                             </select>
                           </Label>

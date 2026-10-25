@@ -354,3 +354,22 @@ func TestDatabaseScriptsParse(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleNextRun(t *testing.T) {
+	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.Local)
+	hourly := BackupSchedule{Enabled: true, EveryHours: 6, LastRun: now.Add(-2 * time.Hour)}
+	if next, ok := hourly.next(now); !ok || !next.Equal(now.Add(4*time.Hour)) {
+		t.Fatalf("hourly next = %v", next)
+	}
+	daily := BackupSchedule{Enabled: true, EveryHours: 24, At: "03:00", LastRun: time.Date(2026, 10, 25, 3, 0, 5, 0, time.Local)}
+	if next, ok := daily.next(now); !ok || !next.Equal(time.Date(2026, 10, 26, 3, 0, 0, 0, time.Local)) {
+		t.Fatalf("daily next = %v", next)
+	}
+	later := BackupSchedule{Enabled: true, EveryHours: 24, At: "18:30", LastRun: time.Date(2026, 10, 24, 18, 30, 0, 0, time.Local)}
+	if next, _ := later.next(now); !next.Equal(time.Date(2026, 10, 25, 18, 30, 0, 0, time.Local)) {
+		t.Fatalf("later today next = %v", next)
+	}
+	if _, ok := (BackupSchedule{EveryHours: 6}).next(now); ok {
+		t.Fatal("a disabled schedule has no next run")
+	}
+}

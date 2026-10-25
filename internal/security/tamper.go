@@ -157,10 +157,7 @@ func validTamperRoot(root string) error {
 }
 
 func (s *Service) tamper(ctx context.Context, hostID, args string, timeout time.Duration) (string, error) {
-	if err := s.ensureFile(ctx, hostID, tamperHelperPath, tamperHelper); err != nil {
-		return "", err
-	}
-	output, _, err := s.run(ctx, hostID, asRoot("sh "+tamperHelperPath+" "+args), timeout)
+	output, err := s.runHelper(ctx, hostID, tamperHelperPath, tamperHelper, args, timeout)
 	if err != nil {
 		return "", err
 	}

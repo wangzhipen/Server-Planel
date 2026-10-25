@@ -1641,7 +1641,15 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
-  const suggestions = scopeHost
+  // Opened from the Kubernetes pages: questions about the clusters.
+  const suggestions = !scopeHost && initialSource.includes("/k8s")
+    ? [
+        tx("检查集群的健康状况，列出未就绪或反复重启的 Pod 和原因", "Check the clusters and list pods that are not ready or keep restarting, with causes"),
+        tx("有哪些负载的副本没有全部就绪？为什么？", "Which workloads are not fully ready, and why?"),
+        tx("集群的节点资源还够吗？哪些项目用得最多？", "Do the nodes have enough resources? Which projects use the most?"),
+        tx("最近的 Warning 事件说明了什么问题？", "What do the recent warning events point to?"),
+      ]
+    : scopeHost
     ? [
         tx("给这台主机做一次全面体检，列出风险和建议", "Give this host a full check-up and list risks"),
         tx("CPU 或内存为什么偏高？找出原因", "Why is CPU or memory high? Find the cause"),

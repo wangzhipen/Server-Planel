@@ -86,10 +86,7 @@ func (s *Service) updateGuardHost(ctx context.Context, hostID string, change fun
 }
 
 func (s *Service) guard(ctx context.Context, hostID, args string, timeout time.Duration) (string, error) {
-	if err := s.ensureFile(ctx, hostID, guardHelperPath, guardHelper); err != nil {
-		return "", err
-	}
-	output, _, err := s.run(ctx, hostID, asRoot("sh "+guardHelperPath+" "+args), timeout)
+	output, err := s.runHelper(ctx, hostID, guardHelperPath, guardHelper, args, timeout)
 	if err != nil {
 		return "", err
 	}

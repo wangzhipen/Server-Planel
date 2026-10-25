@@ -110,13 +110,23 @@ func (s *Service) ConfigUsers(ctx context.Context, user hosts.User, clusterID, k
 
 func (s *Service) configUsers(ctx context.Context, client *Client, as *Identity, kind, namespace, name string) []ConfigUser {
 	var out []ConfigUser
-	for _, resourceName := range []string{"deployments", "statefulsets", "daemonsets", "cronjobs"} {
+	kinds := []string{"deployments", "statefulsets", "daemonsets", "cronjobs"}
+	lists := make([]list, len(kinds))
+	failed := make([]bool, len(kinds))
+	fetches := make([]func(), len(kinds))
+	for index, resourceName := range kinds {
+		fetches[index] = func() {
+			resource, _ := LookupResource(resourceName)
+			failed[index] = client.Do(ctx, Request{Path: resource.Path(namespace, ""), Query: url.Values{"limit": {"500"}}, As: as}, &lists[index]) != nil
+		}
+	}
+	concurrently(fetches...)
+	for index, resourceName := range kinds {
 		resource, _ := LookupResource(resourceName)
-		var items list
-		if client.Do(ctx, Request{Path: resource.Path(namespace, ""), Query: url.Values{"limit": {"500"}}, As: as}, &items) != nil {
+		if failed[index] {
 			continue
 		}
-		for _, item := range items.Items {
+		for _, item := range lists[index].Items {
 			item["kind"] = resource.Kind
 			if how := usesConfig(item, kind, name); how != "" {
 				out = append(out, ConfigUser{Kind: resource.Kind, Name: str(item, "metadata", "name"), How: how})

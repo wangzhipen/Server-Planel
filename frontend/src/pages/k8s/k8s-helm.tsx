@@ -210,6 +210,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
   if (review && check) return (
     <ChangeReview title={check.upgrade ? localize("升级 {name} 到第 {n} 版", "Upgrade {name} to revision {n}", { name, n: check.revision }) : localize("安装 {name}", "Install {name}", { name })}
       description={check.removed.length ? localize("会删除：{list}", "Will delete: {list}", { list: check.removed.map((item) => `${item.kind}/${item.name}`).join(", ") }) : localize("完成后写入 Helm 的版本记录。", "A Helm release record is written afterwards.")}
+      initialPlan={check.plan}
       preview={async (): Promise<Plan> => {
         const response = await v8Api.planK8sHelm(cluster.id, payload);
         if (!response.success || !response.result) throw new Error(response.message || "preview failed");

@@ -119,8 +119,10 @@ type BackupSchedule struct {
 	Snapshot   bool      `json:"snapshot,omitempty"`
 	Enabled    bool      `json:"enabled"`
 	LastRun    time.Time `json:"lastRun,omitempty"`
-	CreatedBy  string    `json:"createdBy"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	// NextRun is when the schedule runs next (listed only, not stored).
+	NextRun   *time.Time `json:"nextRun,omitempty"`
+	CreatedBy string     `json:"createdBy"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 func (s Store) saveJSON(ctx context.Context, query string, args ...any) error {
@@ -1427,7 +1429,39 @@ func (s *Service) Schedules(ctx context.Context, user hosts.User) ([]BackupSched
 	if user.Role != RoleAdmin {
 		return nil, ErrDenied
 	}
-	return s.Store.schedules(ctx)
+	schedules, err := s.Store.schedules(ctx)
+	now := s.now()
+	for index := range schedules {
+		if next, ok := schedules[index].next(now); ok {
+			schedules[index].NextRun = &next
+		}
+	}
+	return schedules, err
+}
+
+// next is the first time from now on that due will report.
+func (schedule BackupSchedule) next(now time.Time) (time.Time, bool) {
+	if !schedule.Enabled || schedule.EveryHours < 1 {
+		return time.Time{}, false
+	}
+	every := time.Duration(schedule.EveryHours) * time.Hour
+	if schedule.At != "" && schedule.EveryHours >= 24 && len(schedule.At) == 5 {
+		hour, _ := strconv.Atoi(schedule.At[:2])
+		minute, _ := strconv.Atoi(schedule.At[3:])
+		local := now.Local()
+		slot := time.Date(local.Year(), local.Month(), local.Day(), hour, minute, 0, 0, time.Local)
+		for slot.Before(now) && !schedule.due(now) || !schedule.LastRun.IsZero() && slot.Sub(schedule.LastRun) < every-time.Hour {
+			slot = slot.Add(24 * time.Hour)
+		}
+		if schedule.due(now) {
+			return now, true
+		}
+		return slot, true
+	}
+	if schedule.LastRun.IsZero() || schedule.due(now) {
+		return now, true
+	}
+	return schedule.LastRun.Add(every), true
 }
 
 // due reports whether a schedule should run now.

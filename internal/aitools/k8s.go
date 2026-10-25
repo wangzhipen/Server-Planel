@@ -127,9 +127,103 @@ func summarize(item map[string]any) map[string]any {
 		}
 		out["metadata"] = meta
 	}
-	for _, key := range []string{"spec", "status", "data", "type", "reason", "message", "involvedObject", "count", "lastTimestamp"} {
+	for _, key := range []string{"data", "type", "reason", "message", "involvedObject", "count", "lastTimestamp"} {
 		if value, ok := item[key]; ok {
 			out[key] = value
+		}
+	}
+	// Whole specs and statuses (volumes, tolerations, probes, managed
+	// fields of every pod) made one list cost tens of thousands of tokens;
+	// what a diagnosis needs is kept, other kinds keep theirs as they are.
+	spec, _ := item["spec"].(map[string]any)
+	status, _ := item["status"].(map[string]any)
+	switch item["kind"] {
+	case "Pod":
+		out["spec"] = pick(spec, "nodeName", "restartPolicy")
+		out["spec"].(map[string]any)["containers"] = compactContainers(spec["containers"])
+		compact := pick(status, "phase", "reason", "message", "podIP", "startTime")
+		compact["conditions"] = failingConditions(status["conditions"])
+		var containers []map[string]any
+		for _, entry := range anyItems(status["containerStatuses"]) {
+			containers = append(containers, pick(entry, "name", "ready", "restartCount", "state", "lastState"))
+		}
+		compact["containerStatuses"] = containers
+		out["status"] = compact
+	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob":
+		compact := pick(spec, "replicas", "selector", "strategy", "updateStrategy", "schedule", "suspend")
+		if template, ok := spec["template"].(map[string]any); ok {
+			if inner, ok := template["spec"].(map[string]any); ok {
+				compact["containers"] = compactContainers(inner["containers"])
+			}
+		}
+		out["spec"] = compact
+		statusOut := pick(status, "replicas", "readyReplicas", "availableReplicas", "updatedReplicas", "unavailableReplicas", "numberReady", "desiredNumberScheduled", "active", "succeeded", "failed", "lastScheduleTime")
+		statusOut["conditions"] = failingConditions(status["conditions"])
+		out["status"] = statusOut
+	default:
+		if spec != nil {
+			out["spec"] = spec
+		}
+		if status != nil {
+			out["status"] = status
+		}
+	}
+	return out
+}
+
+func pick(source map[string]any, keys ...string) map[string]any {
+	out := map[string]any{}
+	for _, key := range keys {
+		if value, ok := source[key]; ok && value != nil {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+func anyItems(value any) []map[string]any {
+	var out []map[string]any
+	list, _ := value.([]any)
+	for _, entry := range list {
+		if item, ok := entry.(map[string]any); ok {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// compactContainers keeps each container's name, image, resources and
+// ports, and only the names of its environment variables.
+func compactContainers(value any) []map[string]any {
+	var out []map[string]any
+	for _, container := range anyItems(value) {
+		item := pick(container, "name", "image", "resources", "ports", "command", "args")
+		var env []string
+		for _, variable := range anyItems(container["env"]) {
+			if name, ok := variable["name"].(string); ok {
+				env = append(env, name)
+			}
+		}
+		if len(env) > 0 {
+			item["env"] = env
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// failingConditions are the conditions that are not in their good state.
+func failingConditions(value any) []map[string]any {
+	var out []map[string]any
+	for _, condition := range anyItems(value) {
+		kind, _ := condition["type"].(string)
+		state, _ := condition["status"].(string)
+		bad := state != "True"
+		if kind == "ReplicaFailure" || kind == "Failed" || kind == "Suspended" {
+			bad = state == "True"
+		}
+		if bad {
+			out = append(out, pick(condition, "type", "status", "reason", "message"))
 		}
 	}
 	return out

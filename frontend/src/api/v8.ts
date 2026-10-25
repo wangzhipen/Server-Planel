@@ -281,8 +281,8 @@ export function selectAIProvider(data: V8AIProviderList | undefined): V8AIProvid
 }
 
 /** Server-sent events for a live K8s list (see k8s.watch). */
-export function v8K8sWatchURL(clusterId: string, resource: string, namespace = "") {
-  const query = new URLSearchParams({ resource });
-  if (namespace) query.set("namespace", namespace);
+/** One watch connection for several lists, each "resource:namespace". */
+export function v8K8sWatchStreamsURL(clusterId: string, streams: string[]) {
+  const query = new URLSearchParams({ streams: streams.join(",") });
   return `/api/v8/k8s/clusters/${encodeURIComponent(clusterId)}/watch?${query}`;
 }

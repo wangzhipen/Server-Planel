@@ -269,8 +269,9 @@ type Service struct {
 	Software *software.Service
 	Catalog  *market.Discoverer
 
-	mu     sync.Mutex
-	probes map[string]probeResult
+	mu         sync.Mutex
+	probes     map[string]probeResult
+	refreshing map[string]bool
 }
 
 type probeResult struct {
@@ -303,6 +304,39 @@ func (s *Service) facts(ctx context.Context, user hosts.User, host hosts.Host, r
 	if ok && !refresh && time.Since(cached.at) < maxAge {
 		return cached.facts, cached.at, nil
 	}
+	// An older answer is shown at once and refreshed behind it: the probe
+	// waits for every download source to answer, which takes seconds.
+	if ok && !refresh && time.Since(cached.at) < 30*time.Minute {
+		s.refreshFacts(ctx, user, host)
+		return cached.facts, cached.at, nil
+	}
+	return s.probeFacts(ctx, user, host)
+}
+
+func (s *Service) refreshFacts(ctx context.Context, user hosts.User, host hosts.Host) {
+	s.mu.Lock()
+	if s.refreshing == nil {
+		s.refreshing = map[string]bool{}
+	}
+	busy := s.refreshing[host.ID]
+	s.refreshing[host.ID] = true
+	s.mu.Unlock()
+	if busy {
+		return
+	}
+	go func() {
+		defer func() {
+			s.mu.Lock()
+			delete(s.refreshing, host.ID)
+			s.mu.Unlock()
+		}()
+		background, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		_, _, _ = s.probeFacts(background, user, host)
+	}()
+}
+
+func (s *Service) probeFacts(ctx context.Context, user hosts.User, host hosts.Host) (market.Facts, time.Time, error) {
 	result, err := s.Ops.Run(ctx, user, host.ID, protocol.OperationRequest{Area: "market", Action: "probe"})
 	if err != nil {
 		return market.Facts{}, time.Time{}, err

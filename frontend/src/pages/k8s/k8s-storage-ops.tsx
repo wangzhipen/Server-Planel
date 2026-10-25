@@ -11,8 +11,9 @@ import { invalidateAsyncCache, useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
-import { useSession } from "./k8s-data";
-import { age, meta, type K8sCluster, type K8sObject } from "./k8s-format";
+import { useK8sLive, useSession } from "./k8s-data";
+import { age, meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
+import { ObjectsReview } from "./k8s-network";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -26,6 +27,11 @@ export function ExpandDialog({ cluster, claim, onClose }: { cluster: K8sCluster;
   const [size, setSize] = useState(current);
   const [review, setReview] = useState(false);
   const target = { namespace: meta(claim).namespace || "", name: meta(claim).name || "" };
+  // Only classes that allow volume expansion can grow a claim (local-path
+  // cannot): say so up front instead of after the preview fails.
+  const className = claim.spec?.storageClassName || "";
+  const storageClass = useV8Query(`k8s-storageclass:${cluster.id}:${className}`, async (signal) => ((await v8Api.getK8sResource(cluster.id, "storageclasses", className, { signal })).detail as { object?: K8sObject }).object || null, [cluster.id, className], { enabled: className !== "" });
+  const expandable = storageClass.data ? storageClass.data.allowVolumeExpansion === true : null;
   if (review) return (
     <ChangeReview title={localize("扩容 {name}：{from} → {to}", "Expand {name}: {from} → {to}", { name: target.name, from: current, to: size })}
       description={localize("存储只能扩大不能缩小。有的存储驱动需要重启使用它的 Pod 才会生效。", "Volumes can grow but not shrink; some drivers apply it when the pod restarts.")}
@@ -46,11 +52,15 @@ export function ExpandDialog({ cluster, claim, onClose }: { cluster: K8sCluster;
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>{localize("扩容存储", "Expand volume")}</DialogTitle><DialogDescription>{localize("当前容量 {size}", "Current size {size}", { size: current })}</DialogDescription></DialogHeader>
         <DialogBody>
-          <label className="block space-y-1 text-sm"><span className="font-medium">{localize("新容量", "New size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="20Gi" /></label>
+          {expandable === false ? (
+            <p className="rounded-md bg-warning/10 px-3 py-2 text-sm">{localize("存储类型 {name} 不支持扩容。要更大的空间，请在使用它的负载上用「更换存储」迁移到一块更大的存储。", "Storage class {name} cannot expand volumes. For more space, use “Move storage” on the workload that uses it to migrate to a larger volume.", { name: className })}</p>
+          ) : (
+            <label className="block space-y-1 text-sm"><span className="font-medium">{localize("新容量", "New size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="20Gi" /></label>
+          )}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
-          <Button disabled={!size || size === current} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+          <Button disabled={!size || size === current || expandable === false} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -238,9 +248,11 @@ export function TaskView({ cluster, taskId }: { cluster: K8sCluster; taskId: str
   );
 }
 
-/** All long tasks of a cluster. */
-export function TaskList({ cluster }: { cluster: K8sCluster }) {
-  const tasks = useV8Query(`k8s-tasks:${cluster.id}`, async (signal) => ((await v8Api.listK8sTasks(cluster.id, { signal })).tasks || []) as Task[], [cluster.id], { staleWhileRevalidate: true });
+/** A cluster's long tasks, or only those of some kinds (the storage tab
+ * lists storage migrations, not K3s upgrades). */
+export function TaskList({ cluster, kinds }: { cluster: K8sCluster; kinds?: string[] }) {
+  const all = useV8Query(`k8s-tasks:${cluster.id}`, async (signal) => ((await v8Api.listK8sTasks(cluster.id, { signal })).tasks || []) as Task[], [cluster.id], { staleWhileRevalidate: true });
+  const tasks = { data: all.data?.filter((task) => !kinds || kinds.includes(task.kind)) };
   const [open, setOpen] = useState<string | null>(null);
   if (!tasks.data?.length) return <p className="py-6 text-center text-sm text-muted-foreground">{localize("还没有长任务（存储迁移等会出现在这里）", "No long tasks yet (storage migrations appear here)")}</p>;
   return (
@@ -259,5 +271,138 @@ export function TaskList({ cluster }: { cluster: K8sCluster }) {
         );
       })}
     </ul>
+  );
+}
+
+/** A new volume claim: name, namespace, size, storage class and access mode. */
+export function NewClaimDialog({ cluster, namespace: initialNamespace, onClose }: { cluster: K8sCluster; namespace: string; onClose: () => void }) {
+  const namespaces = useK8sLive(cluster.id, "namespaces", "");
+  const classes = useK8sLive(cluster.id, "storageclasses", "");
+  const defaultClass = classes.items.find((item) => meta(item).annotations?.["storageclass.kubernetes.io/is-default-class"] === "true");
+  const [name, setName] = useState("");
+  const [namespace, setNamespace] = useState(initialNamespace || "default");
+  const [size, setSize] = useState("1Gi");
+  const [storageClass, setStorageClass] = useState("");
+  const [mode, setMode] = useState("ReadWriteOnce");
+  const [review, setReview] = useState(false);
+  const valid = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name) && /^\d+(\.\d+)?(Ki|Mi|Gi|Ti)$/.test(size);
+  const chosen = classes.items.find((item) => meta(item).name === (storageClass || meta(defaultClass || {}).name));
+  // local-path and other node-local drivers mount on one node only.
+  const singleNode = /local-path|hostpath|local/i.test(String(chosen?.provisioner || ""));
+  const object: K8sObject = {
+    apiVersion: "v1", kind: "PersistentVolumeClaim",
+    metadata: { name, namespace } as K8sObject,
+    spec: { accessModes: [mode], resources: { requests: { storage: size } }, ...(storageClass ? { storageClassName: storageClass } : {}) },
+  };
+  if (review) return <ObjectsReview cluster={cluster} objects={[object]} title={localize("创建存储申请 {name}", "Create volume claim {name}", { name })} onClose={() => setReview(false)} onApplied={() => window.setTimeout(onClose, 1200)} />;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{localize("新建存储申请", "New volume claim")}</DialogTitle>
+          <DialogDescription>{localize("创建后在负载的存储设置里挂载它。", "Mount it from a workload's storage settings afterwards.")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
+          <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} placeholder="data" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
+            <select className={field} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
+              {sortObjects(namespaces.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
+              {!namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
+            </select>
+          </label>
+          <label className="block space-y-1"><span className="font-medium">{localize("容量", "Size")}</span><input className={field} value={size} onChange={(event) => setSize(event.target.value.trim())} placeholder="10Gi" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("存储类型", "Storage class")}</span>
+            <select className={field} value={storageClass} onChange={(event) => setStorageClass(event.target.value)}>
+              <option value="">{defaultClass ? localize("默认（{name}）", "Default ({name})", { name: meta(defaultClass).name || "" }) : localize("集群默认", "Cluster default")}</option>
+              {sortObjects(classes.items).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("访问模式", "Access mode")}</span>
+            <select className={field} value={mode} onChange={(event) => setMode(event.target.value)}>
+              <option value="ReadWriteOnce">{localize("单节点读写（最常用）", "One node read-write (most common)")}</option>
+              <option value="ReadWriteMany">{localize("多节点读写（需要 NFS 等共享存储）", "Many nodes read-write (needs shared storage such as NFS)")}</option>
+              <option value="ReadOnlyMany">{localize("多节点只读", "Many nodes read-only")}</option>
+            </select>
+          </label>
+          {singleNode && mode !== "ReadWriteOnce" && <p className="rounded-md bg-warning/10 px-3 py-2 text-xs sm:col-span-2">{localize("所选存储类型只能挂在一个节点上，不支持多节点访问，创建后会一直等待。", "The chosen storage class mounts on one node only; a many-node claim would wait forever.")}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
+          <Button disabled={!valid} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Shared storage on an NFS export: the NFS subdir provisioner (one folder
+ * per claim on the export) and a storage class for it. Claims then mount on
+ * any node, unlike local-path. */
+export function NfsStorageDialog({ cluster, onClose }: { cluster: K8sCluster; onClose: () => void }) {
+  const [server, setServer] = useState("");
+  const [path, setPath] = useState("/srv/nfs");
+  const [name, setName] = useState("nfs");
+  const [makeDefault, setMakeDefault] = useState(false);
+  const [review, setReview] = useState(false);
+  const valid = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name) && /^[A-Za-z0-9.-]+$/.test(server) && path.startsWith("/");
+  const namespace = "sp-nfs";
+  const app = `nfs-${name}`.slice(0, 50);
+  const provisioner = `server-panel.io/nfs-${name}`;
+  const labels = { app, "app.kubernetes.io/managed-by": "server-panel" };
+  const objects: K8sObject[] = [
+    { apiVersion: "v1", kind: "Namespace", metadata: { name: namespace, labels: { "app.kubernetes.io/managed-by": "server-panel" } } },
+    { apiVersion: "v1", kind: "ServiceAccount", metadata: { name: app, namespace } },
+    { apiVersion: "rbac.authorization.k8s.io/v1", kind: "ClusterRole", metadata: { name: `${app}-runner` }, rules: [
+      { apiGroups: [""], resources: ["nodes"], verbs: ["get", "list", "watch"] },
+      { apiGroups: [""], resources: ["persistentvolumes"], verbs: ["get", "list", "watch", "create", "delete"] },
+      { apiGroups: [""], resources: ["persistentvolumeclaims"], verbs: ["get", "list", "watch", "update"] },
+      { apiGroups: ["storage.k8s.io"], resources: ["storageclasses"], verbs: ["get", "list", "watch"] },
+      { apiGroups: [""], resources: ["events"], verbs: ["create", "update", "patch"] },
+    ] },
+    { apiVersion: "rbac.authorization.k8s.io/v1", kind: "ClusterRoleBinding", metadata: { name: `${app}-runner` }, subjects: [{ kind: "ServiceAccount", name: app, namespace }], roleRef: { kind: "ClusterRole", name: `${app}-runner`, apiGroup: "rbac.authorization.k8s.io" } },
+    { apiVersion: "rbac.authorization.k8s.io/v1", kind: "Role", metadata: { name: `${app}-leader`, namespace }, rules: [
+      { apiGroups: [""], resources: ["endpoints"], verbs: ["get", "list", "watch", "create", "update", "patch"] },
+      { apiGroups: ["coordination.k8s.io"], resources: ["leases"], verbs: ["get", "list", "watch", "create", "update", "patch"] },
+    ] },
+    { apiVersion: "rbac.authorization.k8s.io/v1", kind: "RoleBinding", metadata: { name: `${app}-leader`, namespace }, subjects: [{ kind: "ServiceAccount", name: app, namespace }], roleRef: { kind: "Role", name: `${app}-leader`, apiGroup: "rbac.authorization.k8s.io" } },
+    { apiVersion: "apps/v1", kind: "Deployment", metadata: { name: app, namespace, labels }, spec: {
+      replicas: 1, strategy: { type: "Recreate" }, selector: { matchLabels: { app } },
+      template: { metadata: { labels }, spec: {
+        serviceAccountName: app,
+        containers: [{
+          name: "provisioner", image: "k8s.m.daocloud.io/sig-storage/nfs-subdir-external-provisioner:v4.0.2",
+          env: [{ name: "PROVISIONER_NAME", value: provisioner }, { name: "NFS_SERVER", value: server }, { name: "NFS_PATH", value: path }],
+          volumeMounts: [{ name: "nfs-root", mountPath: "/persistentvolumes" }],
+          resources: { requests: { cpu: "10m", memory: "32Mi" }, limits: { cpu: "200m", memory: "128Mi" } },
+        }],
+        volumes: [{ name: "nfs-root", nfs: { server, path } }],
+      } },
+    } },
+    { apiVersion: "storage.k8s.io/v1", kind: "StorageClass", metadata: { name, ...(makeDefault ? { annotations: { "storageclass.kubernetes.io/is-default-class": "true" } } : {}) },
+      provisioner, reclaimPolicy: "Delete", allowVolumeExpansion: true, volumeBindingMode: "Immediate",
+      // A deleted claim's folder is renamed archived-..., not removed.
+      parameters: { archiveOnDelete: "true" } },
+  ];
+  if (review) return <ObjectsReview cluster={cluster} objects={objects} title={localize("添加 NFS 共享存储 {name}", "Add NFS shared storage {name}", { name })} description={localize("在 {ns} 里部署 NFS 分配器，并创建存储类型 {name}。", "Deploys the NFS provisioner in {ns} and creates the storage class {name}.", { ns: namespace, name })} onClose={() => setReview(false)} onApplied={() => window.setTimeout(onClose, 1200)} />;
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{localize("添加 NFS 共享存储", "Add NFS shared storage")}</DialogTitle>
+          <DialogDescription>{localize("每个存储申请在 NFS 共享目录里得到一个子目录，可以挂在任何节点上（local-path 的数据只在一个节点上）。NFS 服务可以用软件市场在面板主机上安装。", "Each claim gets a folder on the NFS export and mounts on any node (local-path data lives on one node). The software market can install an NFS server on a panel host.")}</DialogDescription>
+        </DialogHeader>
+        <DialogBody className="grid gap-3 text-sm sm:grid-cols-2">
+          <label className="block space-y-1"><span className="font-medium">{localize("NFS 服务器地址", "NFS server")}</span><input className={field} value={server} onChange={(event) => setServer(event.target.value.trim())} placeholder="192.168.1.10" /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("共享目录", "Export path")}</span><input className={field} value={path} onChange={(event) => setPath(event.target.value.trim())} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("存储类型名称", "Storage class name")}</span><input className={field} value={name} onChange={(event) => setName(event.target.value.trim().toLowerCase())} /></label>
+          <label className="flex items-center gap-2 self-end pb-2"><input type="checkbox" checked={makeDefault} onChange={(event) => setMakeDefault(event.target.checked)} />{localize("设为默认存储类型", "Make it the default class")}</label>
+          <p className="rounded-md bg-muted px-3 py-2 text-xs sm:col-span-2">{localize("每个节点都要装 NFS 客户端（RHEL/Rocky：nfs-utils；Debian/Ubuntu：nfs-common），NFS 服务要允许各节点地址读写（如 /etc/exports 里 rw,no_root_squash）。", "Every node needs the NFS client (RHEL/Rocky: nfs-utils; Debian/Ubuntu: nfs-common), and the export must allow the nodes read-write (e.g. rw,no_root_squash in /etc/exports).")}</p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{localize("取消", "Cancel")}</Button>
+          <Button disabled={!valid} onClick={() => setReview(true)}>{localize("预览变更", "Preview")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

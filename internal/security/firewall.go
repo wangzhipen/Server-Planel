@@ -403,20 +403,25 @@ func (s *Service) ensureHelper(ctx context.Context, hostID string) error {
 	return nil
 }
 
-// ensureFile uploads a file only when the host's copy is missing or differs.
-func (s *Service) ensureFile(ctx context.Context, hostID, path, content string) error {
+// runHelper runs a helper script the panel keeps on the host, checking in
+// the same command that the copy there is the current one: a check before
+// every call doubled each security page's round trips to the host. A
+// missing or outdated copy is written and the call made again.
+func (s *Service) runHelper(ctx context.Context, hostID, path, content, args string, timeout time.Duration) (string, error) {
 	if !strings.HasPrefix(path, workDir+"/") || strings.ContainsAny(path, "'\" ;&|$`\\") {
-		return ErrInvalid
+		return "", ErrInvalid
 	}
 	sum := sha256.Sum256([]byte(content))
-	output, _, err := s.run(ctx, hostID, `S=""; [ "$(id -u)" = 0 ] || S="sudo -n"; $S sh -c 'sha256sum `+path+` 2>/dev/null' | cut -c1-64`, 30*time.Second)
-	if err != nil {
-		return err
+	script := `[ "$(sha256sum ` + path + ` 2>/dev/null | cut -c1-64)" = "` + hex.EncodeToString(sum[:]) + `" ] || { echo __STALE_HELPER__; exit 0; }; sh ` + path + " " + args
+	output, _, err := s.run(ctx, hostID, asRoot(script), timeout)
+	if err != nil || !strings.Contains(output, "__STALE_HELPER__") {
+		return output, err
 	}
-	if strings.Contains(output, hex.EncodeToString(sum[:])) {
-		return nil
+	if err := s.putFile(ctx, hostID, path, content); err != nil {
+		return "", err
 	}
-	return s.putFile(ctx, hostID, path, content)
+	output, _, err = s.run(ctx, hostID, asRoot("sh "+path+" "+args), timeout)
+	return output, err
 }
 
 // putFile writes a file on the host (root-only, mode 700) in chunks small

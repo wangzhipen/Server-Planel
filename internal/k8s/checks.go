@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"sync"
 	"time"
 
@@ -83,11 +84,38 @@ func (s *Service) businessChecks(ctx context.Context, client *Client, cluster Cl
 				if hpa := s.autoscalerFor(ctx, client, namespace, kind, name); hpa != "" {
 					out = append(out, finding("WARN_HPA", fmt.Sprintf("副本数由自动伸缩 %s 控制，手动修改会被改回；请改它的上下限", hpa), fmt.Sprintf("replicas are controlled by autoscaler %s and will be reverted; change its range instead", hpa)))
 				}
+				// The API server accepts the new count; a project quota then
+				// stops the extra pods without a word in the workload's list.
+				if more := intOf(dig(object, "spec", "replicas"), 1) - intOf(dig(current, "spec", "replicas"), 1); more > 0 {
+					if quota, used, hard := podQuota(ctx, client, namespace); quota != "" && used+more > hard {
+						out = append(out, finding("WARN_QUOTA_PODS", fmt.Sprintf("项目配额 %s 只允许 %d 个 Pod，已用 %d 个：多出的副本会创建不出来（可以先在项目设置里调高 Pod 上限）", quota, hard, used), fmt.Sprintf("project quota %s allows %d pods and %d are used: the extra replicas will not be created (raise the pod limit in the project settings first)", quota, hard, used)))
+					}
+				}
 			}
 		}
 	}
 	out = append(out, s.taskChecks(ctx, cluster, objects)...)
 	return append(out, s.capacityChecks(ctx, client, objects, currents)...)
+}
+
+// podQuota is the namespace's tightest pod quota: its name, pods used, limit.
+func podQuota(ctx context.Context, client *Client, namespace string) (string, int, int) {
+	var quotas list
+	if client.Do(ctx, Request{Path: "/api/v1/namespaces/" + namespace + "/resourcequotas"}, &quotas) != nil {
+		return "", 0, 0
+	}
+	name, used, hard := "", 0, 0
+	for _, quota := range quotas.Items {
+		limit, err := strconv.Atoi(fmt.Sprint(dig(quota, "status", "hard", "pods")))
+		if err != nil {
+			continue
+		}
+		inUse, _ := strconv.Atoi(fmt.Sprint(dig(quota, "status", "used", "pods")))
+		if name == "" || limit-inUse < hard-used {
+			name, used, hard = str(quota, "metadata", "name"), inUse, limit
+		}
+	}
+	return name, used, hard
 }
 
 func (s *Service) readClaim(ctx context.Context, client *Client, namespace, name string) map[string]any {

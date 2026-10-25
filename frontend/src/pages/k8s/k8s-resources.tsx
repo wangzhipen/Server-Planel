@@ -17,7 +17,7 @@ import { K8sLogs } from "./k8s-logs";
 import { NetworkOverview, RegistryList } from "./k8s-network";
 import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
-import { TaskList } from "./k8s-storage-ops";
+import { NewClaimDialog, NfsStorageDialog, TaskList } from "./k8s-storage-ops";
 import { K8sFiles } from "./k8s-files";
 import { K8sTerminal } from "./k8s-terminal";
 import { NodeSummary, type NodeUsage } from "./k8s-node-detail";
@@ -48,7 +48,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   // The storage tab opens on its overview (usage and what mounts what).
   // Some categories open on an overview chip and end with an extra view.
   const lead = category === "storage" ? { id: "map", zh: "总览与用量", en: "Overview & usage" } : category === "network" ? { id: "overview", zh: "总览与发布", en: "Overview & publishing" } : null;
-  const trail = category === "storage" ? { id: "tasks", zh: "任务", en: "Tasks" } : category === "config" ? { id: "registries", zh: "镜像仓库凭据", en: "Registry credentials" } : null;
+  const trail = category === "storage" ? { id: "tasks", zh: "存储任务", en: "Storage tasks" } : category === "config" ? { id: "registries", zh: "镜像仓库凭据", en: "Registry credentials" } : null;
   const view = lead && (!resource || resource === lead.id) ? lead.id : trail && resource === trail.id ? trail.id : "";
   const showMap = view === "map";
   const showTasks = view === "tasks";
@@ -66,7 +66,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   const readOnly = session.data?.user?.role === "readonly" || !session.data;
   // "Deploy to K8s" from the software market arrives as ?import=<app>.
   const [importing, setImporting] = useState(() => new URLSearchParams(window.location.search).get("import") || "");
-  const [creating, setCreating] = useState<null | "app" | "yaml" | "ConfigMap" | "Secret">(null);
+  const [creating, setCreating] = useState<null | "app" | "yaml" | "ConfigMap" | "Secret" | "claim" | "nfs">(null);
   if (!active) return null;
   return (
     <div className="space-y-3">
@@ -92,7 +92,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
       </div>
       {view === "overview" ? <NetworkOverview cluster={cluster} admin={session.data?.user?.role === "admin"} readOnly={readOnly} />
         : view === "registries" ? <RegistryList cluster={cluster} readOnly={readOnly} />
-        : showTasks ? <TaskList cluster={cluster} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
+        : showTasks ? <TaskList cluster={cluster} kinds={["migrate"]} /> : showMap ? <StorageMap cluster={cluster} onOpenClaim={(claimNamespace, name) => { setNamespace(claimNamespace); pendingQuery.current = name; onResource("persistentvolumeclaims"); }} /> : <>
       <div className="flex flex-wrap items-center gap-2">
         {active.namespaced && (
           <select className={cn(control, "max-w-[14rem]")} value={namespace} onChange={(event) => setNamespace(event.target.value)} aria-label={localize("命名空间", "Namespace")}>
@@ -108,6 +108,8 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
         <div className="flex flex-wrap gap-2 max-md:grid max-md:w-full max-md:grid-cols-2 [&>button]:max-md:w-full">
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
         {!readOnly && category === "workloads" && <Button size="sm" variant="outline" onClick={() => setImporting("-")}><Store className="h-4 w-4" />{localize("从软件市场部署", "From the market")}</Button>}
+        {session.data?.user?.role === "admin" && (active.name === "storageclasses" || active.name === "csidrivers") && <Button size="sm" onClick={() => setCreating("nfs")}><Plus className="h-4 w-4" />{localize("添加 NFS 共享存储", "Add NFS storage")}</Button>}
+        {!readOnly && active.name === "persistentvolumeclaims" && <Button size="sm" onClick={() => setCreating("claim")}><Plus className="h-4 w-4" />{localize("新建存储申请", "New volume claim")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" onClick={() => setCreating("ConfigMap")}><Plus className="h-4 w-4" />{localize("新建配置", "New ConfigMap")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" variant="outline" onClick={() => setCreating("Secret")}><Plus className="h-4 w-4" />{localize("新建密钥", "New secret")}</Button>}
         {!readOnly && <Button size="sm" variant="outline" onClick={() => setCreating("yaml")}><FileCode2 className="h-4 w-4" />{localize("导入 YAML", "Apply YAML")}</Button>}
@@ -118,6 +120,8 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
       {selected && <DetailDrawer cluster={cluster} resource={active} object={selected} readOnly={readOnly} nodes={nodes.items.length} onClose={() => setSelected(null)} />}
       {creating === "app" && <CreateWorkload cluster={cluster} namespace={namespace || "default"} nodes={nodes.items.length} onClose={() => setCreating(null)} />}
       {creating === "yaml" && <YamlEdit cluster={cluster} onClose={() => setCreating(null)} />}
+      {creating === "nfs" && <NfsStorageDialog cluster={cluster} onClose={() => setCreating(null)} />}
+      {creating === "claim" && <NewClaimDialog cluster={cluster} namespace={namespace} onClose={() => setCreating(null)} />}
       {importing && !readOnly && <ImportApp cluster={cluster} initial={importing === "-" ? "" : importing} onClose={() => { setImporting(""); if (window.location.search.includes("import=")) window.history.replaceState(null, "", window.location.pathname); }} />}
       {(creating === "ConfigMap" || creating === "Secret") && <ConfigEditor cluster={cluster} kind={creating} namespace={namespace || "default"} admin={session.data?.user?.role === "admin"} onClose={() => setCreating(null)} />}
     </div>
@@ -221,10 +225,23 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
     const response = await v8Api.getK8sResource(cluster.id, resource.name, name, { signal, query: namespace ? { namespace } : {} });
     return response.detail as Detail;
   }, [cluster.id, resource.name, namespace, name], { timeoutMs: 30_000 });
-  const current = detail.data?.object || object;
+  // The drawer follows the live list: after an action (cordon, scale …) it
+  // shows the new state at once instead of the copy read when it opened,
+  // and reads its events and pods again shortly after.
+  const live = useK8sLive(cluster.id, resource.name, namespace, resource.name !== "events");
+  const liveObject = live.items.find((item) => meta(item).uid === meta(object).uid);
+  const liveVersion = String(liveObject?.metadata?.resourceVersion || "");
+  const detailVersion = String(detail.data?.object?.metadata?.resourceVersion || "");
+  const current = liveObject && (!detail.data || Number(liveVersion) > Number(detailVersion)) ? { ...liveObject, kind: resource.kind } : detail.data?.object || object;
+  const reloadDetail = detail.reload;
+  useEffect(() => {
+    if (!liveVersion || !detailVersion || liveVersion === detailVersion) return;
+    const timer = window.setTimeout(reloadDetail, 2_000);
+    return () => window.clearTimeout(timer);
+  }, [liveVersion, detailVersion, reloadDetail]);
   const [logContainer, setLogContainer] = useState("");
   // Logs and terminals belong to pods: the pod itself, or a workload's pods.
-  const logPods: K8sObject[] = resource.kind === "Pod" ? [current] : resource.kind === "Node" ? [] : detail.data?.pods || [];
+  const logPods: K8sObject[] = resource.kind === "Pod" ? [current] : resource.kind === "Node" || resource.kind === "PersistentVolumeClaim" ? [] : detail.data?.pods || [];
   const selectedPod = logPods.find((pod) => meta(pod).name === logPod) || logPods[0];
   const copy = async () => {
     try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
@@ -243,7 +260,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
           <Button size="sm" variant="ghost" onClick={onClose} aria-label={localize("关闭", "Close")}><X className="h-4 w-4" /></Button>
         </div>
         {detail.data?.managedBy && <p className="rounded-md bg-muted px-3 py-2 text-xs">{localize("这个对象由 {tool} 管理，面板里只读；请在 {tool} 里修改。", "Managed by {tool}: read-only here; change it in {tool}.", { tool: detail.data.managedBy })}</p>}
-        {detail.data && <ObjectActions cluster={cluster} resource={resource} object={current} managedBy={detail.data.managedBy} readOnly={readOnly || resource.kind === "Event"} nodes={nodes} onDeleted={onClose} />}
+        {detail.data && <ObjectActions cluster={cluster} resource={resource} object={current} managedBy={detail.data.managedBy} readOnly={readOnly || resource.kind === "Event"} nodes={nodes} pods={detail.data.pods} onDeleted={onClose} />}
         <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5 max-md:grid max-md:w-full max-md:grid-cols-3">
           {tabButton("summary", localize("概要", "Summary"))}
           {tabButton("yaml", "YAML")}
@@ -327,10 +344,19 @@ function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
           <Row label={localize("状态", "Status")}><Cell value={podStatus(object)} /> <span className="text-xs text-muted-foreground">{localize("就绪 {r} · 重启 {n} 次", "ready {r} · {n} restarts", { r: readyCount(object), n: restarts(object) })}</span></Row>
           <Row label={localize("节点", "Node")}>{object.spec?.nodeName || "—"} {object.status?.podIP ? `· ${object.status.podIP}` : ""}</Row>
         </>}
+        {object.kind === "PersistentVolumeClaim" && <>
+          <Row label={localize("状态", "Status")}>{m.deletionTimestamp ? <span className="text-warning">{pods?.length ? localize("删除中：等使用它的 Pod 停止后才会真正删除", "Deleting: waits until the pods using it stop") : localize("删除中", "Deleting")}</span> : <Cell value={object.status?.phase || "—"} />}</Row>
+          <Row label={localize("容量", "Capacity")}>{object.status?.capacity?.storage || "—"}{object.spec?.resources?.requests?.storage && object.spec.resources.requests.storage !== object.status?.capacity?.storage ? ` · ${localize("申请 {size}", "requested {size}", { size: object.spec.resources.requests.storage })}` : ""}</Row>
+          <Row label={localize("存储类型", "Storage class")}>{object.spec?.storageClassName || "—"}</Row>
+          <Row label={localize("访问模式", "Access modes")}>{(object.spec?.accessModes || []).map(accessModeLabel).join("、") || "—"}</Row>
+          <Row label={localize("绑定的卷", "Volume")}><span className="font-mono text-xs">{object.spec?.volumeName || "—"}</span></Row>
+          <Row label={localize("使用它的 Pod", "Used by")}>{pods === undefined ? "…" : pods.length ? pods.map((pod) => meta(pod).name).join(", ") : localize("没有 Pod 在用", "No pod uses it")}</Row>
+        </>}
+        {conditionProblems(object).map((item) => <Row key={item.type} label={localize("异常", "Problem")}><span className="text-warning">{item.text}</span></Row>)}
         {images(object).length > 0 && <Row label={localize("镜像", "Images")}>{images(object).map((image) => <span key={image} className="block font-mono text-xs">{image}</span>)}</Row>}
         <Row label={localize("标签", "Labels")}><Chips values={m.labels} /></Row>
         <Row label={localize("注解", "Annotations")}><Chips values={m.annotations} /></Row>
-        {(object.kind === "ConfigMap" || object.kind === "Secret") && <Row label={localize("键", "Keys")}>{Object.keys({ ...(object.data || {}), ...(object.binaryData || {}) }).join(", ") || "—"}</Row>}
+        {(object.kind === "ConfigMap" || object.kind === "Secret") && <Row label={localize("键", "Keys")}>{Object.keys({ ...(object.data || {}), ...(object.binaryData || {}) }).join(", ") || "—"}{object.kind === "Secret" && Object.keys(object.data || {}).length > 0 && <span className="block text-xs text-muted-foreground">{localize("值已隐藏；要查看，点上方「编辑键值」，再点键旁的眼睛按钮（会记入审计）。", "Values are hidden; to see one, choose “Edit keys” above, then the eye button next to the key (audited).")}</span>}</Row>}
       </div>
       {spec?.containers?.length ? (
         <div className="space-y-2">
@@ -356,7 +382,7 @@ function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
           })}
         </div>
       ) : null}
-      {pods && (
+      {pods && object.kind !== "PersistentVolumeClaim" && (
         <div className="space-y-2">
           <p className="text-sm font-medium">{localize("Pod（{n}）", "Pods ({n})", { n: pods.length })}</p>
           <ul className="divide-y rounded-lg border">
@@ -372,6 +398,30 @@ function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
       )}
     </div>
   );
+}
+
+function accessModeLabel(mode: string) {
+  if (mode === "ReadWriteOnce") return localize("单节点读写", "one node read-write");
+  if (mode === "ReadWriteOncePod") return localize("单 Pod 读写", "one pod read-write");
+  if (mode === "ReadOnlyMany") return localize("多节点只读", "many nodes read-only");
+  if (mode === "ReadWriteMany") return localize("多节点读写", "many nodes read-write");
+  return mode;
+}
+
+/** Conditions that explain why a workload is not where it should be (a quota
+ * that stops new pods shows only here and on its ReplicaSet). */
+export function conditionProblems(object: K8sObject): Array<{ type: string; text: string }> {
+  const out: Array<{ type: string; text: string }> = [];
+  for (const condition of (object.status?.conditions || []) as Array<{ type: string; status: string; reason?: string; message?: string }>) {
+    const bad = (condition.type === "ReplicaFailure" && condition.status === "True") || (condition.type === "Progressing" && condition.status === "False") || (condition.type === "Available" && condition.status === "False" && object.kind !== "Pod");
+    if (!bad) continue;
+    const quota = (condition.message || "").match(/exceeded quota: ([^,]+), requested: ([^,]+), used: ([^,]+), limited: (.+)$/);
+    const text = quota
+      ? localize("超出项目配额 {quota}：申请 {requested}，已用 {used}，上限 {limited}", "Over project quota {quota}: requested {requested}, used {used}, limit {limited}", { quota: quota[1], requested: quota[2], used: quota[3], limited: quota[4] })
+      : `${condition.reason || condition.type}${condition.message ? `：${condition.message}` : ""}`;
+    out.push({ type: condition.type, text });
+  }
+  return out;
 }
 
 function Events({ events }: { events: K8sObject[] }) {

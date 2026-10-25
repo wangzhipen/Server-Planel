@@ -188,7 +188,8 @@ export function columnsFor(resource: K8sResource): Column[] {
         { key: "keys", zh: "键", en: "Keys", value: (o) => Object.keys({ ...(o.data || {}), ...(o.binaryData || {}) }).length, mobile: true },
       ];
       case "PersistentVolumeClaim": return [
-        { key: "status", zh: "状态", en: "Status", value: (o) => ({ text: o.status?.phase || "", tone: o.status?.phase === "Bound" ? "success" : o.status?.phase === "Lost" ? "danger" : "warning" }), mobile: true },
+        // A claim being deleted stays Bound until the pods using it stop.
+        { key: "status", zh: "状态", en: "Status", value: (o) => meta(o).deletionTimestamp ? { text: localize("删除中（等待 Pod 释放）", "Deleting (waiting for pods)"), tone: "warning" } : ({ text: o.status?.phase || "", tone: o.status?.phase === "Bound" ? "success" : o.status?.phase === "Lost" ? "danger" : "warning" }), mobile: true },
         { key: "size", zh: "容量", en: "Size", value: (o) => o.status?.capacity?.storage || o.spec?.resources?.requests?.storage || "", mobile: true },
         { key: "class", zh: "存储类型", en: "Class", value: (o) => o.spec?.storageClassName || "" },
         { key: "mode", zh: "访问模式", en: "Access", value: (o) => (o.spec?.accessModes || []).join(", ") },
@@ -203,9 +204,9 @@ export function columnsFor(resource: K8sResource): Column[] {
       ];
       case "StorageClass": return [
         { key: "provisioner", zh: "驱动", en: "Provisioner", value: (o) => o.provisioner || "", mobile: true },
-        { key: "default", zh: "默认", en: "Default", value: (o) => (o.metadata?.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true" ? localize("默认", "default") : "") },
+        { key: "default", zh: "默认", en: "Default", value: (o) => (o.metadata?.annotations?.["storageclass.kubernetes.io/is-default-class"] === "true" ? localize("默认", "default") : ""), mobile: true },
         { key: "expand", zh: "可扩容", en: "Expandable", value: (o) => (o.allowVolumeExpansion ? localize("是", "yes") : localize("否", "no")) },
-        { key: "reclaim", zh: "回收策略", en: "Reclaim", value: (o) => o.reclaimPolicy || "" },
+        { key: "reclaim", zh: "回收策略", en: "Reclaim", value: (o) => ((o.reclaimPolicy || "Delete") === "Delete" ? { text: localize("Delete（删申请即删数据）", "Delete (data goes with the claim)"), tone: "warning" } : o.reclaimPolicy), mobile: true },
       ];
       case "Node": return [
         { key: "status", zh: "状态", en: "Status", value: (o) => nodeReady(o), mobile: true },

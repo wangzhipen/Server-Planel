@@ -96,14 +96,14 @@ func TestGuardLoginAlertsLearnThenReportNewAddresses(t *testing.T) {
 			}
 		}
 		switch {
-		case strings.Contains(script, "sha256sum "+workDir):
-			return scriptDigest(guardHelper), 0, nil
 		case strings.Contains(script, "guard.sh events"):
 			return "SIZE\t0\n", 0, nil
 		case strings.Contains(script, "guard.sh logins"):
 			return logins, 0, nil
 		case strings.Contains(script, "guard.sh watch-on"), strings.Contains(script, "guard.sh status"):
 			return "IPT\tyes\nTIMER\tactive\nWATCH\tactive\nLOGSIZE\t0\n__OK__\n", 0, nil
+		case strings.Contains(script, "sha256sum "+workDir):
+			return scriptDigest(guardHelper), 0, nil
 		}
 		return "", 0, nil
 	}

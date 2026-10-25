@@ -11,8 +11,9 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { localize, useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { ChangeReview, type ApplyResult, type Plan } from "./k8s-change";
-import { meta, type K8sCluster, type K8sObject } from "./k8s-format";
-import { useSession } from "./k8s-data";
+import { meta, sortObjects, type K8sCluster, type K8sObject } from "./k8s-format";
+import { useK8sLive, useSession } from "./k8s-data";
+import { SYSTEM_NAMESPACES } from "./k8s-unlock";
 
 const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline-none focus:ring-2 focus:ring-ring";
 
@@ -23,10 +24,13 @@ type Row = { key: string; value: string; original: string; known: boolean; chang
  * values never come to the browser unless an administrator reveals one;
  * keys left untouched keep their stored value.
  */
-export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose }: {
+export function ConfigEditor({ cluster, kind, object, namespace: initialNamespace, admin, onClose }: {
   cluster: K8sCluster; kind: "ConfigMap" | "Secret"; object?: K8sObject; namespace: string; admin: boolean; onClose: () => void;
 }) {
   const { t } = useI18n();
+  // A new one asks where it goes (the list's filter only suggests it).
+  const [namespace, setNamespace] = useState(initialNamespace);
+  const namespaces = useK8sLive(cluster.id, "namespaces", "", !object);
   const { toast } = useToast();
   const secret = kind === "Secret";
   const [name, setName] = useState(meta(object || {}).name || "");
@@ -85,6 +89,14 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
         <DialogBody className="space-y-3 text-sm">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
+            {!object && (
+              <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
+                <select className={field} value={namespace} onChange={(event) => setNamespace(event.target.value)}>
+                  {[...sortObjects(namespaces.items)].sort((a, b) => Number(SYSTEM_NAMESPACES.has(meta(a).name || "")) - Number(SYSTEM_NAMESPACES.has(meta(b).name || ""))).map((item) => <option key={meta(item).name} value={meta(item).name}>{meta(item).name}{SYSTEM_NAMESPACES.has(meta(item).name || "") ? localize("（系统）", " (system)") : ""}</option>)}
+                  {!namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
+                </select>
+              </label>
+            )}
             {secret && !object && (
               <label className="block space-y-1"><span className="font-medium">{localize("类型", "Type")}</span>
                 <select className={field} value={type} onChange={(event) => setType(event.target.value)}>

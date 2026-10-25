@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Archive, Cloud, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -19,7 +19,7 @@ const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline
 
 type Volume = { claim: string; method: string; size: number; raw: number; storageClass?: string; capacity?: string };
 type Backup = { id: string; clusterId: string; clusterName: string; namespace: string; target: string; state: string; error?: string; quiesce: boolean; objects: number; volumes: Volume[]; size: number; scheduleId?: string; taskId?: string; createdAt: string };
-type Schedule = { id: string; clusterId: string; namespace: string; target: string; everyHours: number; at?: string; keep: number; quiesce: boolean; snapshot?: boolean; enabled: boolean; lastRun?: string };
+type Schedule = { id: string; clusterId: string; namespace: string; target: string; everyHours: number; at?: string; keep: number; quiesce: boolean; snapshot?: boolean; enabled: boolean; lastRun?: string; nextRun?: string };
 type Target = { id: string; name: string; endpoint: string; region?: string; bucket: string; prefix?: string; accessKey: string; pathStyle: boolean };
 type Data = { backups: Backup[]; schedules: Schedule[]; targets: Target[]; local: boolean };
 
@@ -103,6 +103,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
                 <span className="font-medium">{item.namespace}</span>
                 <span className="text-xs text-muted-foreground">{item.everyHours >= 24 ? localize("每 {d} 天 {at}", "every {d} day(s) at {at}", { d: item.everyHours / 24, at: item.at || "" }) : localize("每 {h} 小时", "every {h} h", { h: item.everyHours })} · {localize("保留 {n} 份", "keep {n}", { n: item.keep })} · {targetName(item.target)}{item.quiesce ? localize(" · 暂停负载", " · quiesce") : ""}</span>
                 {!item.enabled && <Badge variant="secondary">{localize("已停用", "Disabled")}</Badge>}
+                <ScheduleRuns schedule={item} backups={backups} />
                 <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSchedule(item)}>{localize("编辑", "Edit")}</Button>
               </li>
             ))}
@@ -217,7 +218,16 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
   const classes = useK8sLive(cluster.id, "storageclasses", "");
   const used = Array.from(new Set(backup.volumes.map((volume) => volume.storageClass || "")));
   const classNames = sortObjects(classes.items).map((item) => meta(item).name || "");
+  const namespaces = useK8sLive(cluster.id, "namespaces", "");
+  const exists = (name: string) => namespaces.items.some((item) => meta(item).name === name);
+  // Restoring into the source cluster defaults to a copy beside the original;
+  // when the original is gone (disaster recovery) back to its own name.
+  const [edited, setEdited] = useState(false);
   const [namespace, setNamespace] = useState(backup.clusterId === cluster.id ? `${backup.namespace}-restore`.slice(0, 63) : backup.namespace);
+  useEffect(() => {
+    if (!edited && namespaces.synced && backup.clusterId === cluster.id && !exists(backup.namespace)) setNamespace(backup.namespace);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namespaces.synced, namespaces.items, edited]);
   const [mapping, setMapping] = useState<Record<string, string>>(() => Object.fromEntries(used.map((name) => [name, name])));
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -233,7 +243,8 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
       setBusy(false);
     }
   };
-  const overwrite = backup.clusterId === cluster.id && namespace === backup.namespace;
+  // Only a namespace that exists here is overwritten.
+  const overwrite = namespaces.synced && exists(namespace);
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
@@ -242,7 +253,8 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
           <DialogDescription>{localize("先创建存储申请并写回文件，再恢复对象，最后导入数据库。已存在的同名对象会被覆盖。", "Claims are created and filled first, then the objects are restored and the databases imported. Objects with the same names are overwritten.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <label className="block space-y-1"><span className="font-medium">{localize("恢复到命名空间", "Target namespace")}</span><input className={field} value={namespace} onChange={(event) => setNamespace(event.target.value.trim().toLowerCase())} /></label>
+          <label className="block space-y-1"><span className="font-medium">{localize("恢复到命名空间", "Target namespace")}</span><input className={field} value={namespace} onChange={(event) => { setEdited(true); setNamespace(event.target.value.trim().toLowerCase()); }} /></label>
+          {namespaces.synced && !exists(namespace) && <p className="text-xs text-muted-foreground">{localize("命名空间 {ns} 不存在，恢复时会新建。", "Namespace {ns} does not exist; the restore creates it.", { ns: namespace })}</p>}
           {used.length > 0 && (
             <div className="space-y-1.5">
               <span className="font-medium">{localize("存储类型对应", "Storage class mapping")}</span>
@@ -273,6 +285,19 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
   );
 }
 
+/** When a schedule ran last (and how that backup ended) and runs next. */
+function ScheduleRuns({ schedule, backups }: { schedule: Schedule; backups: Backup[] }) {
+  const last = backups.filter((backup) => backup.scheduleId === schedule.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const when = (value: string) => new Date(value).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="basis-full text-xs text-muted-foreground">
+      {last ? localize("上次 {time}：", "Last {time}: ", { time: when(last.createdAt) }) : schedule.lastRun && !schedule.lastRun.startsWith("0001") ? localize("上次 {time}", "Last {time}", { time: when(schedule.lastRun) }) : localize("还没运行过", "Not run yet")}
+      {last && <span className={last.state === "failed" ? "text-destructive" : last.state === "done" ? "text-success" : ""}>{last.state === "done" ? localize("成功", "succeeded") : last.state === "failed" ? localize("失败", "failed") + (last.error ? `（${last.error}）` : "") : localize("进行中", "running")}</span>}
+      {schedule.enabled && schedule.nextRun ? localize(" · 下次 {time}", " · next {time}", { time: when(schedule.nextRun) }) : ""}
+    </span>
+  );
+}
+
 function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sCluster; schedule?: Schedule; targets: Target[]; onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -299,7 +324,9 @@ function ScheduleDialog({ cluster, schedule, targets, onClose }: { cluster: K8sC
   };
   const remove = async () => {
     try {
-      await v8Api.deleteK8sBackupSchedule({ id: schedule!.id });
+      const response = await v8Api.deleteK8sBackupSchedule({ id: schedule!.id });
+      if (!response.success) throw new Error((response as { message?: string }).message || "delete failed");
+      invalidateAsyncCache(KEY);
       onClose();
     } catch (reason) {
       toast(localize("删除失败", "Delete failed"), errorMessage(reason, t));

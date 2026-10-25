@@ -455,6 +455,11 @@ func (h *DatabaseHandler) requestFromInput(ctx context.Context, input generated.
 	if h.credentials == nil {
 		return protocol.DatabaseRequest{}, func() {}, databaseservice.ErrUnavailable
 	}
+	if strings.TrimSpace(input.CredentialId) == "" {
+		// A request without a credential is the caller's mistake (400), not
+		// an unexplained server failure (502).
+		return protocol.DatabaseRequest{}, func() {}, databaseservice.ErrInvalid
+	}
 	secret, err := h.credentials.Resolve(strings.TrimSpace(input.CredentialId))
 	if err != nil {
 		return protocol.DatabaseRequest{}, func() {}, err

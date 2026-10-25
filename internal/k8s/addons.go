@@ -34,10 +34,11 @@ type Addon struct {
 }
 
 var Addons = []Addon{
-	{ID: "ingress-nginx", Name: "ingress-nginx", Version: "v1.11.3", Namespace: "ingress-nginx", file: "addons/ingress-nginx-v1.11.3.yaml.gz",
-		Zh: "Ingress 控制器，按域名把请求转给服务（节点端口方式，可由面板 Nginx 转发）", En: "Ingress controller routing requests by domain (node ports; the panel's Nginx can forward to it)"},
+	// Traefik first: ingress-nginx is no longer maintained upstream.
 	{ID: "traefik", Name: "Traefik", Version: "v3.1.6", Namespace: "traefik", file: "addons/traefik-v3.1.6.yaml.gz",
-		Zh: "Traefik Ingress 控制器（ingress-nginx 的替代，按域名转发；节点端口方式，可由面板 Nginx 转发）", En: "Traefik ingress controller (an alternative to ingress-nginx; node ports, the panel's Nginx can forward to it)"},
+		Zh: "推荐。Traefik Ingress 控制器，按域名把请求转给服务（节点端口方式，可由面板 Nginx 转发）", En: "Recommended. Traefik ingress controller routing requests by domain (node ports; the panel's Nginx can forward to it)"},
+	{ID: "ingress-nginx", Name: "ingress-nginx", Version: "v1.11.3", Namespace: "ingress-nginx", file: "addons/ingress-nginx-v1.11.3.yaml.gz",
+		Zh: "已停止维护（上游 2026 年 3 月起不再更新），新集群请用 Traefik；仅为已在用它的集群保留", En: "No longer maintained (upstream stopped in March 2026); use Traefik for new clusters. Kept for clusters already using it"},
 	{ID: "cert-manager", Name: "cert-manager", Version: "v1.15.3", Namespace: "cert-manager", file: "addons/cert-manager-v1.15.3.yaml.gz",
 		Zh: "在集群里自动申请和续期 HTTPS 证书（Let's Encrypt）", En: "Issues and renews HTTPS certificates inside the cluster (Let's Encrypt)"},
 }
