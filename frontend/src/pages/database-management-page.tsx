@@ -11,6 +11,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { DatabaseOps } from "@/pages/database-ops";
+import { RedisManager } from "@/pages/redis-manager";
 import { DatabaseDataBrowser } from "@/pages/database-data-browser";
 import { GrantsEditor, PgGrantsEditor, PG_LEVELS, PRESETS } from "@/pages/database-grants";
 import { Button } from "@/components/ui/button";
@@ -507,6 +508,8 @@ export function DatabaseManagementPage({
           )}
         </CardContent>
       </Card>
+
+      {hostId && ready && !/windows/i.test(String((host as { os?: string } | undefined)?.os || "")) && <RedisManager hostId={hostId} />}
 
       <Dialog open={Boolean(pending)} onOpenChange={(open) => !open && !acting && setPending(null)}>
         <DialogContent className={pending?.kind === "grants" && engine === "mysql" ? "max-w-2xl" : undefined}>

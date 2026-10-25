@@ -63,6 +63,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
 	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/panellog"
+	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
 	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
@@ -1315,6 +1316,9 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	if s.services.HostExec != nil {
+		v8api.RegisterRedisRoutes(gateway.API(), &v8api.RedisHandler{Redis: &redisadmin.Service{Run: s.services.HostExec.Run}, Credentials: s.services.Credentials, Audit: s.services.Audit})
+	}
 	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
 	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec()})
 	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
@@ -1396,6 +1400,9 @@ func apiRateLimit() int {
 // independent from Gin route registration so the contract coverage test can
 // verify every generated V8 route is fail-closed and authorized.
 func v8RoutePermission(path, method string) (string, bool) {
+	if rest, ok := strings.CutPrefix(path, "/api/v8/hosts/"); ok && strings.HasSuffix(rest, "/redis") && strings.Count(rest, "/") == 1 && rest != "/redis" && method == http.MethodPost {
+		return "host-access", true
+	}
 	if path == "/api/v8/vmlab/images" || path == "/api/v8/vmlab/capacity" || path == "/api/v8/vmlab/instances" || path == "/api/v8/vmlab/networks" {
 		if method == http.MethodGet {
 			return "authenticated", true
