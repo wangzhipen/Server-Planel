@@ -551,6 +551,7 @@ schema:
     fields:
       addon: string
       remove: boolean?
+      upgrade: boolean?
       email: string?
   V8K8sRouteInput:
     fields:

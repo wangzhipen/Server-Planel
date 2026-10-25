@@ -48,7 +48,7 @@ func (h *K8sHandler) Addon(c *gin.Context) {
 		badRequest(c, "invalid request")
 		return
 	}
-	task, err := h.service.StartAddon(c.Request.Context(), actor, c.Param("clusterId"), k8s.AddonParams{Addon: input.Addon, Remove: input.Remove, Email: strings.TrimSpace(input.Email)})
+	task, err := h.service.StartAddon(c.Request.Context(), actor, c.Param("clusterId"), k8s.AddonParams{Addon: input.Addon, Remove: input.Remove, Upgrade: input.Upgrade, Email: strings.TrimSpace(input.Email)})
 	if err != nil {
 		writeChangeError(c, err, nil)
 		return

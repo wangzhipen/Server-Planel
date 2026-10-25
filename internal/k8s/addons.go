@@ -43,8 +43,12 @@ var Addons = []Addon{
 		Zh: "在集群里自动申请和续期 HTTPS 证书（Let's Encrypt）", En: "Issues and renews HTTPS certificates inside the cluster (Let's Encrypt)"},
 }
 
-// AddonLabel marks every object the panel installed for an add-on.
-const AddonLabel = "server-panel.io/addon"
+// AddonLabel marks every object the panel installed for an add-on;
+// AddonVersionLabel records which version.
+const (
+	AddonLabel        = "server-panel.io/addon"
+	AddonVersionLabel = "server-panel.io/addon-version"
+)
 
 // IssuerName is the ClusterIssuer the panel creates with cert-manager.
 const IssuerName = "sp-letsencrypt"
@@ -89,6 +93,7 @@ func addonObjects(addon Addon, mirror int) ([]map[string]any, error) {
 			metadata["labels"] = labels
 		}
 		labels[AddonLabel] = addon.ID
+		labels[AddonVersionLabel] = addon.Version
 		for _, spec := range podSpecs(object) {
 			for _, key := range []string{"containers", "initContainers"} {
 				for _, entry := range anyList(spec[key]) {
@@ -146,6 +151,65 @@ type AddonStatus struct {
 	State string `json:"state"`
 	Ready string `json:"ready,omitempty"` // "2/3" deployments ready
 	Task  string `json:"task,omitempty"`  // running install/remove task
+	// Installed is the version in the cluster; Upgradable when the panel
+	// ships a newer one (Version) for an add-on it installed.
+	Installed  string `json:"installed,omitempty"`
+	Upgradable bool   `json:"upgradable,omitempty"`
+}
+
+// installedAddonVersion reads the version label, or for installs older than
+// the label, the tag of the add-on's first deployment image.
+func installedAddonVersion(namespace map[string]any, deployments []map[string]any) string {
+	if version := str(namespace, "metadata", "labels", AddonVersionLabel); version != "" {
+		return version
+	}
+	for _, item := range deployments {
+		for _, entry := range anyList(dig(item, "spec", "template", "spec", "containers")) {
+			container, _ := entry.(map[string]any)
+			image, _ := container["image"].(string)
+			if at := strings.Index(image, "@"); at >= 0 {
+				image = image[:at]
+			}
+			if colon := strings.LastIndex(image, ":"); colon > strings.LastIndex(image, "/") {
+				tag := image[colon+1:]
+				if !strings.HasPrefix(tag, "v") {
+					tag = "v" + tag
+				}
+				return tag
+			}
+		}
+	}
+	return ""
+}
+
+// olderVersion reports whether version a ("v1.2.3") is below b.
+func olderVersion(a, b string) bool {
+	parse := func(value string) []int {
+		parts := strings.FieldsFunc(strings.TrimPrefix(value, "v"), func(r rune) bool { return r == '.' || r == '-' || r == '+' })
+		numbers := []int{}
+		for _, part := range parts {
+			number, err := strconv.Atoi(part)
+			if err != nil {
+				break
+			}
+			numbers = append(numbers, number)
+		}
+		return numbers
+	}
+	left, right := parse(a), parse(b)
+	for index := 0; index < max(len(left), len(right)); index++ {
+		l, r := 0, 0
+		if index < len(left) {
+			l = left[index]
+		}
+		if index < len(right) {
+			r = right[index]
+		}
+		if l != r {
+			return l < r
+		}
+	}
+	return false
 }
 
 func (s *Service) addonStatus(ctx context.Context, client *Client, clusterID string, addon Addon) AddonStatus {
@@ -180,6 +244,7 @@ func (s *Service) addonStatus(ctx context.Context, client *Client, clusterID str
 		}
 	}
 	status.Ready = fmt.Sprintf("%d/%d", ready, len(deployments.Items))
+	status.Installed = installedAddonVersion(namespace, deployments.Items)
 	if status.Task != "" {
 		return status
 	}
@@ -191,6 +256,7 @@ func (s *Service) addonStatus(ctx context.Context, client *Client, clusterID str
 	default:
 		status.State = "degraded"
 	}
+	status.Upgradable = status.State != "foreign" && status.Installed != "" && olderVersion(status.Installed, addon.Version)
 	return status
 }
 
@@ -198,6 +264,8 @@ func (s *Service) addonStatus(ctx context.Context, client *Client, clusterID str
 type AddonParams struct {
 	Addon  string `json:"addon"`
 	Remove bool   `json:"remove,omitempty"`
+	// Upgrade moves a panel-installed add-on to the version the panel ships.
+	Upgrade bool `json:"upgrade,omitempty"`
 	// Email is the ACME account contact for the cert-manager issuer.
 	Email string `json:"email,omitempty"`
 }
@@ -228,6 +296,13 @@ func (s *Service) StartAddon(ctx context.Context, user hosts.User, clusterID str
 		return Task{}, fmt.Errorf("%w: %s is already being changed", ErrInvalid, addon.Name)
 	}
 	title := "安装 " + addon.Name
+	if params.Upgrade {
+		if params.Remove || !status.Upgradable {
+			return Task{}, fmt.Errorf("%w: %s has no newer version to upgrade to", ErrInvalid, addon.Name)
+		}
+		title = "升级 " + addon.Name + " " + status.Installed + " → " + addon.Version
+		return s.startTask(ctx, user, cluster, "addon", title, params, false, "addon/"+addon.Name)
+	}
 	if params.Remove {
 		if status.State == "foreign" {
 			return Task{}, fmt.Errorf("%w: %s was not installed by the panel; remove it with the tool that installed it", ErrDenied, addon.Name)
@@ -265,12 +340,17 @@ func (a *addonTask) steps() []string {
 	if a.params.Remove {
 		return []string{"删除 " + a.addon.Name + " 的全部对象"}
 	}
+	if a.params.Upgrade {
+		return []string{"写入 " + a.addon.Name + " " + a.addon.Version + " 的对象（覆盖旧版本）", "等待新版本就绪（镜像拉取失败时自动换镜像源）"}
+	}
 	return []string{"写入 " + a.addon.Name + " " + a.addon.Version + " 的对象", "等待组件就绪（镜像拉取失败时自动换镜像源）", "收尾配置"}
 }
 
-// An install rolls back completely if it fails; a removal only goes forward.
+// An install rolls back completely if it fails; a removal only goes forward,
+// and so does an upgrade (the old version's manifest is not shipped any
+// more): a failed upgrade stops and can be resumed.
 func (a *addonTask) pointOfNoReturn() int {
-	if a.params.Remove {
+	if a.params.Remove || a.params.Upgrade {
 		return 0
 	}
 	return 3
@@ -291,7 +371,7 @@ func (a *addonTask) run(ctx context.Context, t *taskContext, step int) error {
 	case 1:
 		return a.waitReady(ctx, t)
 	default:
-		if a.addon.ID == "cert-manager" {
+		if a.addon.ID == "cert-manager" && !a.params.Upgrade {
 			return a.createIssuer(ctx, t)
 		}
 		return nil
@@ -440,6 +520,9 @@ func (a *addonTask) createIssuer(ctx context.Context, t *taskContext) error {
 }
 
 func (a *addonTask) rollback(ctx context.Context, t *taskContext) error {
+	if a.params.Upgrade {
+		return nil
+	}
 	return a.remove(ctx, t)
 }
 

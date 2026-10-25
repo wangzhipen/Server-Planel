@@ -24,7 +24,7 @@ const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline
 
 type Controller = { name: string; namespace: string; class: string; type: string; httpNodePort?: number; httpsNodePort?: number; external?: string[] };
 type Route = { domain: string; namespace: string; ingress: string; target: string; https: boolean; cert?: string };
-type Addon = { id: string; name: string; version: string; namespace: string; zh: string; en: string; state: "missing" | "installing" | "ready" | "degraded" | "foreign"; ready?: string; task?: string };
+type Addon = { id: string; name: string; version: string; namespace: string; zh: string; en: string; state: "missing" | "installing" | "ready" | "degraded" | "foreign"; ready?: string; task?: string; installed?: string; upgradable?: boolean };
 type Exposed = { namespace: string; name: string; type: string; ports: Array<{ name?: string; port: number; nodePort?: number; protocol: string }>; external?: string[] };
 export type Network = {
   path: "A" | "B" | "C"; controllers: Controller[]; classes: string[]; defaultClass?: string; addons: Addon[];
@@ -62,7 +62,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
   const network = useNetwork(cluster);
   const ingresses = useK8sLive(cluster.id, "ingresses", "");
   const services = useK8sLive(cluster.id, "services", "");
-  const [addon, setAddon] = useState<{ addon: Addon; remove: boolean } | null>(null);
+  const [addon, setAddon] = useState<{ addon: Addon; remove: boolean; upgrade?: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
   const [publishing, setPublishing] = useState<{ ingress: K8sObject; host: string } | null>(null);
   const [securing, setSecuring] = useState<{ ingress: K8sObject; host: string } | null>(null);
@@ -108,7 +108,8 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
             <div key={item.id} className="space-y-1.5 rounded-lg border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{item.name}</span>
-                <span className="text-xs text-muted-foreground">{item.version}</span>
+                <span className="text-xs text-muted-foreground">{item.installed && item.installed !== item.version ? item.installed : item.version}</span>
+                {item.upgradable && <Badge variant="warning">{localize("可升级到 {v}", "{v} available", { v: item.version })}</Badge>}
                 <AddonBadge addon={item} />
               </div>
               <p className="text-xs text-muted-foreground">{localize(item.zh, item.en)}</p>
@@ -116,6 +117,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
                 <div className="flex gap-2">
                   {item.state === "missing" && <Button size="sm" onClick={() => setAddon({ addon: item, remove: false })}>{localize("安装", "Install")}</Button>}
                   {item.state === "installing" && item.task && <Button size="sm" variant="outline" onClick={() => setAddon({ addon: item, remove: false })}>{localize("查看进度", "Progress")}</Button>}
+                  {item.upgradable && <Button size="sm" onClick={() => setAddon({ addon: item, remove: false, upgrade: true })}>{localize("升级", "Upgrade")}</Button>}
                   {(item.state === "ready" || item.state === "degraded") && <Button size="sm" variant="outline" className="text-destructive" onClick={() => setAddon({ addon: item, remove: true })}>{localize("卸载", "Remove")}</Button>}
                 </div>
               )}
@@ -202,7 +204,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
         </section>
       )}
 
-      {addon && <AddonDialog cluster={cluster} addon={addon.addon} remove={addon.remove} onClose={() => { setAddon(null); reload(); }} />}
+      {addon && <AddonDialog cluster={cluster} addon={addon.addon} remove={addon.remove} upgrade={addon.upgrade} onClose={() => { setAddon(null); reload(); }} />}
       {creating && <SiteDialog cluster={cluster} network={data} services={services.items} onClose={() => setCreating(false)} onPublished={reload} />}
       {publishing && <PublishDialog cluster={cluster} ingress={publishing.ingress} host={publishing.host} onClose={() => setPublishing(null)} onDone={reload} />}
       {securing && <HttpsReview cluster={cluster} ingress={securing.ingress} host={securing.host} issuerReady={data.issuers.some((issuer) => issuer.name === ISSUER && issuer.ready)} onClose={() => setSecuring(null)} />}
@@ -221,7 +223,7 @@ function AddonBadge({ addon }: { addon: Addon }) {
   }
 }
 
-function AddonDialog({ cluster, addon, remove, onClose }: { cluster: K8sCluster; addon: Addon; remove: boolean; onClose: () => void }) {
+function AddonDialog({ cluster, addon, remove, upgrade = false, onClose }: { cluster: K8sCluster; addon: Addon; remove: boolean; upgrade?: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [email, setEmail] = useState("");
@@ -231,7 +233,7 @@ function AddonDialog({ cluster, addon, remove, onClose }: { cluster: K8sCluster;
   const start = async () => {
     setBusy(true);
     try {
-      const response = await v8Api.runK8sAddon(cluster.id, { addon: addon.id, remove, email: email.trim() });
+      const response = await v8Api.runK8sAddon(cluster.id, { addon: addon.id, remove, upgrade, email: email.trim() });
       if (!response.success || !response.task) throw new Error(response.message || "failed");
       setTaskId((response.task as { id: string }).id);
       invalidateAsyncCache(`k8s-tasks:${cluster.id}`);
@@ -245,26 +247,28 @@ function AddonDialog({ cluster, addon, remove, onClose }: { cluster: K8sCluster;
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl [&>*]:min-w-0">
         <DialogHeader>
-          <DialogTitle>{remove ? localize("卸载 {name}", "Remove {name}", { name: addon.name }) : localize("安装 {name} {version}", "Install {name} {version}", { name: addon.name, version: addon.version })}</DialogTitle>
-          <DialogDescription>{remove
+          <DialogTitle>{upgrade ? localize("升级 {name}：{from} → {to}", "Upgrade {name}: {from} → {to}", { name: addon.name, from: addon.installed || "", to: addon.version }) : remove ? localize("卸载 {name}", "Remove {name}", { name: addon.name }) : localize("安装 {name} {version}", "Install {name} {version}", { name: addon.name, version: addon.version })}</DialogTitle>
+          <DialogDescription>{upgrade
+            ? localize("用新版本的对象覆盖旧版本并等待就绪，期间组件会滚动重启。旧版本无法自动退回：失败时任务停下，处理后可以继续。", "Overwrites the old version's objects with the new ones and waits until ready; the add-on restarts in a rolling way. The old version cannot be restored automatically: on a failure the task stops and can be resumed.")
+            : remove
             ? addon.id === "cert-manager" ? localize("会删除证书组件和它的自定义资源：集群里由它签发的证书对象会一起删除（已签出的证书密钥保留）。", "Removes cert-manager and its custom resources: certificate objects go too (issued certificate secrets stay).") : localize("会删除 Ingress 控制器：依赖它的域名访问会中断。", "Removes the ingress controller: sites routed through it stop working.")
             : localize("会在集群里创建命名空间 {ns}、集群级权限和准入钩子。镜像默认从国内镜像源拉取，拉不到时自动换源；失败会自动回退。", "Creates the {ns} namespace, cluster-wide roles and admission webhooks. Images come from a mirror first and switch automatically; a failure rolls back.", { ns: addon.namespace })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
           {taskId ? <TaskView cluster={cluster} taskId={taskId} /> : <>
-            {!remove && addon.id === "cert-manager" && (
+            {!remove && !upgrade && addon.id === "cert-manager" && (
               <label className="block space-y-1">
                 <span className="font-medium">{localize("证书联系邮箱（可选）", "Contact email (optional)")}</span>
                 <input className={field} type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" />
                 <span className="text-xs text-muted-foreground">{localize("Let's Encrypt 用它发送到期提醒；会同时创建签发方 {issuer}。", "Let's Encrypt sends expiry notices to it; the {issuer} issuer is created too.", { issuer: ISSUER })}</span>
               </label>
             )}
-            <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />{remove ? localize("我确认卸载", "I confirm the removal") : localize("我确认在集群里创建这些集群级对象", "I confirm creating these cluster-wide objects")}</label>
+            <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />{upgrade ? localize("我确认升级", "I confirm the upgrade") : remove ? localize("我确认卸载", "I confirm the removal") : localize("我确认在集群里创建这些集群级对象", "I confirm creating these cluster-wide objects")}</label>
           </>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{taskId ? localize("关闭", "Close") : localize("取消", "Cancel")}</Button>
-          {!taskId && <Button variant={remove ? "destructive" : "default"} disabled={!agreed || busy} onClick={start}>{remove ? localize("卸载", "Remove") : localize("开始安装", "Install")}</Button>}
+          {!taskId && <Button variant={remove ? "destructive" : "default"} disabled={!agreed || busy} onClick={start}>{upgrade ? localize("开始升级", "Upgrade") : remove ? localize("卸载", "Remove") : localize("开始安装", "Install")}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
