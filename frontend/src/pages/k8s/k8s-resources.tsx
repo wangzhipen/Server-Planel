@@ -19,6 +19,7 @@ import { ConfigEditor } from "./k8s-config";
 import { StorageMap } from "./k8s-storage";
 import { TaskList } from "./k8s-storage-ops";
 import { K8sTerminal } from "./k8s-terminal";
+import { NodeSummary, type NodeUsage } from "./k8s-node-detail";
 import { useK8sLive, useSession } from "./k8s-data";
 import {
   age, columnsFor, images, meta, podStatus, readyCount, restarts, searchText, sortObjects,
@@ -99,15 +100,17 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
             {namespace && !namespaces.items.some((item) => meta(item).name === namespace) && <option value={namespace}>{namespace}</option>}
           </select>
         )}
-        <label className="relative min-w-[12rem] flex-1">
+        <label className="relative min-w-[12rem] flex-1 max-md:basis-full">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <input className={cn(control, "w-full pl-8")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={localize("按名称、标签或镜像搜索", "Search by name, label or image")} />
         </label>
+        <div className="no-scrollbar flex gap-2 max-md:-mx-1 max-md:w-full max-md:overflow-x-auto max-md:px-1 [&>button]:shrink-0">
         {!readOnly && category === "workloads" && <Button size="sm" onClick={() => setCreating("app")}><Plus className="h-4 w-4" />{localize("创建应用", "Create app")}</Button>}
         {!readOnly && category === "workloads" && <Button size="sm" variant="outline" onClick={() => setImporting("-")}><Store className="h-4 w-4" />{localize("从软件市场部署", "From the market")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" onClick={() => setCreating("ConfigMap")}><Plus className="h-4 w-4" />{localize("新建配置", "New ConfigMap")}</Button>}
         {!readOnly && category === "config" && <Button size="sm" variant="outline" onClick={() => setCreating("Secret")}><Plus className="h-4 w-4" />{localize("新建密钥", "New secret")}</Button>}
         {!readOnly && <Button size="sm" variant="outline" onClick={() => setCreating("yaml")}><FileCode2 className="h-4 w-4" />{localize("导入 YAML", "Apply YAML")}</Button>}
+        </div>
       </div>
       <ResourceTable key={`${active.name}:${namespace}`} cluster={cluster} resource={active} namespace={active.namespaced ? namespace : ""} query={query} onSelect={setSelected} />
       </>}
@@ -204,7 +207,7 @@ function MobileRow({ item, columns, now, onClick }: { item: K8sObject; columns: 
 }
 
 type Diagnosis = { code: string; severity: "error" | "warning"; subject: string; zh: string; en: string; fixZh: string; fixEn: string; action?: string; detail?: string };
-type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string; diagnoses?: Diagnosis[] };
+type Detail = { object: K8sObject; yaml: string; events: K8sObject[]; pods?: K8sObject[]; managedBy?: string; diagnoses?: Diagnosis[]; usage?: NodeUsage };
 
 function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: { cluster: K8sCluster; resource: K8sResource; object: K8sObject; readOnly: boolean; nodes: number; onClose: () => void }) {
   const { toast } = useToast();
@@ -220,7 +223,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
   const current = detail.data?.object || object;
   const [logContainer, setLogContainer] = useState("");
   // Logs and terminals belong to pods: the pod itself, or a workload's pods.
-  const logPods: K8sObject[] = resource.kind === "Pod" ? [current] : detail.data?.pods || [];
+  const logPods: K8sObject[] = resource.kind === "Pod" ? [current] : resource.kind === "Node" ? [] : detail.data?.pods || [];
   const selectedPod = logPods.find((pod) => meta(pod).name === logPod) || logPods[0];
   const copy = async () => {
     try { await navigator.clipboard.writeText(detail.data?.yaml || ""); toast(localize("已复制", "Copied")); } catch { /* clipboard unavailable */ }
@@ -276,7 +279,7 @@ function DetailDrawer({ cluster, resource, object, readOnly, nodes, onClose }: {
               : <K8sTerminal key={meta(selectedPod).name} cluster={cluster} namespace={namespace} pod={meta(selectedPod).name || ""} containers={containersOf(selectedPod)} canDebug={!readOnly} />}
           </div>
         )}
-        {tab === "summary" && <Summary object={current} pods={detail.data?.pods} />}
+        {tab === "summary" && (resource.kind === "Node" ? <NodeSummary node={current} pods={detail.data?.pods} usage={detail.data?.usage} /> : <Summary object={current} pods={detail.data?.pods} />)}
         {tab === "yaml" && (
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
+import { ArrowRightLeft, Ban, CircleCheck, Copy, History, KeyRound, Layers, Maximize2, Pause, Play, RotateCcw, Scale, SquarePen, Trash2, Container, HardDrive } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -101,16 +101,35 @@ export function ObjectActions({ cluster, resource, object, managedBy, readOnly, 
       toast(localize("删除失败", "Delete failed"), message);
     }
   };
+  // Draining moves every pod off a node (before maintenance or removal).
+  const drain = async () => {
+    const name = meta(object).name || "";
+    const ok = await confirm(
+      localize("先停止调度节点 {name}，再把上面的 Pod 逐个驱逐到其他节点（守护进程集和静态 Pod 保留；受中断预算保护的 Pod 会跳过并列出）。单节点集群腾空后这些 Pod 会处于等待调度状态，直到恢复调度。", "Cordon node {name}, then evict its pods to other nodes one by one (DaemonSet and static pods stay; pods protected by a disruption budget are listed instead). On a single-node cluster they wait until the node is uncordoned.", { name }),
+      { title: localize("腾空节点？", "Drain the node?"), confirmLabel: localize("腾空", "Drain"), destructive: true, requireText: name },
+    );
+    if (!ok) return;
+    try {
+      const response = await v8Api.runK8sAction(cluster.id, { resource: "nodes", namespace: "", name, action: "drain" }) as { success: boolean; message?: string; drain?: { evicted: string[]; skipped: string[]; failed: string[] } };
+      if (!response.success || !response.drain) throw new Error(response.message || "drain failed");
+      const { evicted, skipped, failed } = response.drain;
+      toast(failed.length ? localize("部分 Pod 未能驱逐", "Some pods were not evicted") : localize("节点已腾空", "Node drained"),
+        localize("驱逐 {e} 个，保留 {s} 个，失败 {f} 个", "{e} evicted, {s} kept, {f} failed", { e: evicted.length, s: skipped.length, f: failed.length }) + (failed.length ? "：" + failed.slice(0, 3).join("；") : ""));
+    } catch (reason) {
+      toast(localize("腾空失败", "Drain failed"), errorMessage(reason, t));
+    }
+  };
   if (managedBy) return null;
   const button = (key: Open, icon: React.ReactNode, label: string) => <Button size="sm" variant="outline" onClick={() => setOpen(key)}>{icon}{label}</Button>;
   return (
     <div className="space-y-2">
     <SystemNamespaceLock clusterId={cluster.id} namespace={meta(object).namespace || ""} admin={admin} />
-    <div className="flex flex-wrap gap-2">
+    <div className="no-scrollbar flex flex-wrap gap-2 max-md:-mx-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-1 [&>button]:shrink-0">
       {scalable && button("scale", <Scale className="h-4 w-4" />, localize("调整副本", "Scale"))}
       {(templated || kind === "CronJob") && button("image", <Layers className="h-4 w-4" />, localize("更新镜像", "Update image"))}
       {templated && button("restart", <RotateCcw className="h-4 w-4" />, localize("重启", "Restart"))}
       {historic && button("history", <History className="h-4 w-4" />, localize("历史与回滚", "History"))}
+      {kind === "Node" && admin && <Button size="sm" variant="outline" onClick={() => void drain()}><ArrowRightLeft className="h-4 w-4" />{localize("腾空节点", "Drain")}</Button>}
       {kind === "Node" && (object.spec?.unschedulable ? button("uncordon", <CircleCheck className="h-4 w-4" />, localize("恢复调度", "Uncordon")) : button("cordon", <Ban className="h-4 w-4" />, localize("停止调度", "Cordon")))}
       {kind === "CronJob" && (object.spec?.suspend ? button("resume", <Play className="h-4 w-4" />, localize("恢复", "Resume")) : button("suspend", <Pause className="h-4 w-4" />, localize("暂停", "Suspend")))}
       {workload && kind !== "Job" && button("sidecar", <Container className="h-4 w-4" />, localize("加一个容器", "Add container"))}

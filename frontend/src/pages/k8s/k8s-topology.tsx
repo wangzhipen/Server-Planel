@@ -24,7 +24,7 @@ const toneClass: Record<Tone, string> = {
 
 /** The workload a pod belongs to: a ReplicaSet's hash suffix is dropped so
  * a Deployment's pods group under the Deployment's name. */
-function ownerOf(pod: K8sObject) {
+export function ownerOf(pod: K8sObject) {
   const owner = meta(pod).ownerReferences?.[0];
   if (!owner) return localize("独立 Pod", "Standalone");
   if (owner.kind === "ReplicaSet") return owner.name.replace(/-[a-z0-9]{6,10}$/, "");
@@ -133,7 +133,7 @@ function PodTiles({ pods, onSelect }: { pods: K8sObject[]; onSelect: (pod: K8sOb
   );
 }
 
-function PodSheet({ cluster, pod, onClose }: { cluster: K8sCluster; pod: K8sObject; onClose: () => void }) {
+export function PodSheet({ cluster, pod, onClose }: { cluster: K8sCluster; pod: K8sObject; onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();

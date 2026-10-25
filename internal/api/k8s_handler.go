@@ -349,6 +349,21 @@ func (h *K8sHandler) Action(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request"})
 		return
 	}
+	// Draining evicts pods rather than writing an object: there is no
+	// patch to preview, the page confirms the pod list instead.
+	if input.Action == "drain" {
+		if input.Resource != "nodes" {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "only nodes can be drained"})
+			return
+		}
+		result, err := h.service.Drain(c.Request.Context(), actor, c.Param("clusterId"), input.Name)
+		if err != nil {
+			writeK8sError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true, "drain": result})
+		return
+	}
 	if !input.Preview && input.Digest == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "preview the change first (digest is required)"})
 		return

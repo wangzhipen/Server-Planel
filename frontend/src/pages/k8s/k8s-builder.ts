@@ -2,10 +2,18 @@ import type { K8sObject } from "./k8s-format";
 
 export type WorkloadKind = "Deployment" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob" | "Pod";
 export type EnvVar = { name: string; value: string; secret?: { name: string; key: string } };
-export type Probe = { type: "none" | "http" | "tcp"; path: string; port: number };
+export type Probe = {
+  type: "none" | "http" | "tcp" | "exec"; path: string; port: number;
+  /** exec: the command whose exit code 0 means healthy. */
+  command?: string;
+  /** Seconds before the first liveness check, between checks, and failed checks before a restart. */
+  delay?: number; period?: number; failures?: number;
+};
+/** Every key of a ConfigMap or Secret as environment variables. */
+export type EnvFrom = { kind: "configMap" | "secret"; name: string };
 export type ContainerForm = {
   name: string; image: string; command: string; args: string;
-  ports: number[]; env: EnvVar[];
+  ports: number[]; env: EnvVar[]; envFrom?: EnvFrom[];
   cpuRequest: string; cpuLimit: string; memoryRequest: string; memoryLimit: string;
   probe: Probe;
 };
@@ -20,6 +28,8 @@ export type Autoscale = { enabled: boolean; min: number; max: number; cpu: numbe
 export type AccessForm = { type: "none" | "ClusterIP" | "NodePort" | "Ingress"; port: number; nodePort: number; host: string; path: string; ingressClass: string };
 export type AppForm = {
   kind: WorkloadKind; name: string; namespace: string; replicas: number; schedule: string;
+  /** CronJob: what happens when a run is still going at the next time. */
+  concurrency?: "Allow" | "Forbid" | "Replace";
   containers: ContainerForm[]; volumes: VolumeForm[]; access: AccessForm;
   strategy: "RollingUpdate" | "Recreate" | "auto"; restartPolicy: "Always" | "OnFailure" | "Never";
   imagePullSecret: string; labels: Record<string, string>;
@@ -128,9 +138,21 @@ function resources(container: ContainerForm) {
 }
 
 function probe(value: Probe) {
-  if (value.type === "http") return { httpGet: { path: value.path || "/", port: value.port }, initialDelaySeconds: 5, periodSeconds: 10 };
-  if (value.type === "tcp") return { tcpSocket: { port: value.port }, initialDelaySeconds: 5, periodSeconds: 10 };
+  const timing = { initialDelaySeconds: 5, periodSeconds: value.period || 10, failureThreshold: value.failures || 3 };
+  if (value.type === "http") return { httpGet: { path: value.path || "/", port: value.port }, ...timing };
+  if (value.type === "tcp") return { tcpSocket: { port: value.port }, ...timing };
+  if (value.type === "exec" && words(value.command || "")) return { exec: { command: words(value.command || "") }, ...timing };
   return undefined;
+}
+
+/** Reads a container's checks back into the form. */
+export function probeForm(container: K8sObject): Probe {
+  const check = container.readinessProbe || container.livenessProbe;
+  const timing = { delay: container.livenessProbe?.initialDelaySeconds, period: check?.periodSeconds, failures: check?.failureThreshold };
+  if (check?.httpGet) return { type: "http", path: check.httpGet.path || "/", port: Number(check.httpGet.port) || 80, ...timing };
+  if (check?.tcpSocket) return { type: "tcp", path: "/", port: Number(check.tcpSocket.port) || 80, ...timing };
+  if (check?.exec?.command?.length) return { type: "exec", path: "/", port: 80, command: (check.exec.command as string[]).map((word) => (/\s/.test(word) ? JSON.stringify(word) : word)).join(" "), ...timing };
+  return { type: "none", path: "/", port: 80 };
 }
 
 const words = (text: string) => text.trim() ? (text.trim().match(/"[^"]*"|'[^']*'|\S+/g) || []).map((word) => word.replace(/^["']|["']$/g, "")) : undefined;
@@ -157,10 +179,12 @@ export function buildObjects(form: AppForm): K8sObject[] {
     if (container.ports.length) out.ports = container.ports.map((port) => ({ containerPort: port })); else delete out.ports;
     const env = container.env.filter((item) => item.name).map((item) => item.secret ? { name: item.name, valueFrom: { secretKeyRef: { name: item.secret.name, key: item.secret.key } } } : { name: item.name, value: item.value });
     if (env.length) out.env = env; else delete out.env;
+    const envFrom = (container.envFrom || []).filter((item) => item.name.trim()).map((item) => item.kind === "secret" ? { secretRef: { name: item.name.trim() } } : { configMapRef: { name: item.name.trim() } });
+    if (envFrom.length) out.envFrom = envFrom; else delete out.envFrom;
     const limits = resources(container);
     if (limits) out.resources = limits; else delete out.resources;
     const check = probe(container.probe);
-    if (check) { out.readinessProbe = check; out.livenessProbe = { ...check, initialDelaySeconds: 15 }; } else { delete out.readinessProbe; delete out.livenessProbe; }
+    if (check) { out.readinessProbe = check; out.livenessProbe = { ...check, initialDelaySeconds: container.probe.delay || 15 }; } else { delete out.readinessProbe; delete out.livenessProbe; }
     const mounts = form.volumes.map((volume) => ({ name: volume.name, mountPath: volume.mountPath, ...(volume.readOnly ? { readOnly: true } : {}) }));
     if (mounts.length) out.volumeMounts = mounts; else delete out.volumeMounts;
     return out;
@@ -208,7 +232,7 @@ export function buildObjects(form: AppForm): K8sObject[] {
   switch (form.kind) {
     case "Pod": spec = podSpec; break;
     case "Job": spec = { ...(base.spec || {}), template }; delete spec.selector; break;
-    case "CronJob": spec = { ...(base.spec || {}), schedule: form.schedule.trim(), jobTemplate: { spec: { ...(base.spec?.jobTemplate?.spec || {}), template } } }; break;
+    case "CronJob": spec = { ...(base.spec || {}), schedule: form.schedule.trim(), concurrencyPolicy: form.concurrency || base.spec?.concurrencyPolicy || "Forbid", jobTemplate: { spec: { ...(base.spec?.jobTemplate?.spec || {}), template } } }; break;
     default: {
       spec = { ...(base.spec || {}), selector: { matchLabels: base.spec?.selector?.matchLabels || selector }, template };
       // The copied selector must still match the template.
@@ -270,7 +294,7 @@ export function formFromObjects(objects: K8sObject[], fallbackNamespace = "defau
   form.base = workload;
   const spec = workload.kind === "Pod" ? workload.spec : workload.kind === "CronJob" ? workload.spec?.jobTemplate?.spec?.template?.spec : workload.spec?.template?.spec;
   form.replicas = workload.spec?.replicas ?? 1;
-  if (workload.kind === "CronJob") form.schedule = workload.spec?.schedule || form.schedule;
+  if (workload.kind === "CronJob") { form.schedule = workload.spec?.schedule || form.schedule; form.concurrency = workload.spec?.concurrencyPolicy || "Allow"; }
   const strategy = workload.spec?.strategy?.type;
   form.strategy = strategy === "Recreate" || strategy === "RollingUpdate" ? strategy : "auto";
   if (spec?.restartPolicy) form.restartPolicy = spec.restartPolicy;
@@ -283,7 +307,6 @@ export function formFromObjects(objects: K8sObject[], fallbackNamespace = "defau
     form.autoscale = { enabled: true, min: autoscaler.spec?.minReplicas ?? 1, max: autoscaler.spec?.maxReplicas ?? 3, cpu: cpu ?? 80 };
   }
   form.containers = (spec?.containers || []).map((container: K8sObject) => {
-    const check = container.readinessProbe || container.livenessProbe;
     return {
       ...emptyContainer(container.name),
       image: container.image || "",
@@ -293,7 +316,8 @@ export function formFromObjects(objects: K8sObject[], fallbackNamespace = "defau
       env: (container.env || []).map((item: K8sObject) => item.valueFrom?.secretKeyRef ? { name: item.name, value: "", secret: { name: item.valueFrom.secretKeyRef.name, key: item.valueFrom.secretKeyRef.key } } : { name: item.name, value: item.value ?? "" }),
       cpuRequest: container.resources?.requests?.cpu || "", cpuLimit: container.resources?.limits?.cpu || "",
       memoryRequest: container.resources?.requests?.memory || "", memoryLimit: container.resources?.limits?.memory || "",
-      probe: check?.httpGet ? { type: "http", path: check.httpGet.path || "/", port: Number(check.httpGet.port) || 80 } : check?.tcpSocket ? { type: "tcp", path: "/", port: Number(check.tcpSocket.port) || 80 } : { type: "none", path: "/", port: 80 },
+      envFrom: (container.envFrom || []).map((item: K8sObject) => item.secretRef ? { kind: "secret", name: item.secretRef.name } : { kind: "configMap", name: item.configMapRef?.name || "" }).filter((item: EnvFrom) => item.name),
+      probe: probeForm(container),
     } as ContainerForm;
   });
   const firstMounts: K8sObject[] = spec?.containers?.[0]?.volumeMounts || [];

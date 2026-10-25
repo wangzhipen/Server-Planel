@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -383,4 +384,81 @@ func (s *Service) Delete(ctx context.Context, user hosts.User, clusterID string,
 	}
 	s.audit(ctx, user, "k8s.delete", cluster, outcome, fmt.Sprintf("%s %s/%s", resource.Kind, target.Namespace, target.Name))
 	return translate(err)
+}
+
+// DrainResult is what happened to each pod when a node was drained.
+type DrainResult struct {
+	Evicted []string `json:"evicted"`
+	Skipped []string `json:"skipped"`
+	Failed  []string `json:"failed"`
+}
+
+// Drain cordons a node and evicts its pods through the Eviction API, the
+// way kubectl drain does: DaemonSet and static pods stay, and a pod whose
+// disruption budget forbids leaving now is reported instead of forced.
+func (s *Service) Drain(ctx context.Context, user hosts.User, clusterID, node string) (DrainResult, error) {
+	out := DrainResult{Evicted: []string{}, Skipped: []string{}, Failed: []string{}}
+	if user.Role != RoleAdmin {
+		return out, fmt.Errorf("%w: only administrators can drain nodes", ErrDenied)
+	}
+	cluster, resource, client, err := s.resolve(ctx, user, clusterID, "nodes")
+	if err != nil {
+		return out, err
+	}
+	if !segment.MatchString(node) {
+		return out, ErrInvalid
+	}
+	as := s.Identity(ctx, user)
+	cordon := map[string]any{"apiVersion": "v1", "kind": "Node", "metadata": map[string]any{"name": node}, "spec": map[string]any{"unschedulable": true}}
+	if _, err := mergeObject(ctx, client, as, cordon, false); err != nil {
+		return out, translate(err)
+	}
+	pods, _ := LookupResource("pods")
+	var list struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := client.Do(ctx, Request{Path: pods.Path("", ""), Query: url.Values{"fieldSelector": {"spec.nodeName=" + node}, "limit": {"500"}}, As: as}, &list); err != nil {
+		return out, translate(err)
+	}
+	for _, pod := range list.Items {
+		namespace, name := str(pod, "metadata", "namespace"), str(pod, "metadata", "name")
+		label := namespace + "/" + name
+		owners, _ := dig(pod, "metadata", "ownerReferences").([]any)
+		daemon := false
+		for _, entry := range owners {
+			owner, _ := entry.(map[string]any)
+			if owner["kind"] == "DaemonSet" {
+				daemon = true
+			}
+		}
+		phase := str(pod, "status", "phase")
+		switch {
+		case daemon:
+			out.Skipped = append(out.Skipped, label+" (DaemonSet)")
+			continue
+		case str(pod, "metadata", "annotations", "kubernetes.io/config.mirror") != "":
+			out.Skipped = append(out.Skipped, label+" (static)")
+			continue
+		case phase == "Succeeded" || phase == "Failed":
+			out.Skipped = append(out.Skipped, label+" ("+phase+")")
+			continue
+		}
+		body, _ := json.Marshal(map[string]any{"apiVersion": "policy/v1", "kind": "Eviction", "metadata": map[string]any{"name": name, "namespace": namespace}})
+		err := client.Do(ctx, Request{Method: "POST", Path: pods.Path(namespace, name) + "/eviction", Body: body, ContentType: "application/json", As: as}, nil)
+		var status *StatusError
+		switch {
+		case err == nil:
+			out.Evicted = append(out.Evicted, label)
+		case errors.As(err, &status) && status.Code == 429:
+			out.Failed = append(out.Failed, label+": disruption budget does not allow it now")
+		default:
+			out.Failed = append(out.Failed, label+": "+translate(err).Error())
+		}
+	}
+	outcome := "success"
+	if len(out.Failed) > 0 {
+		outcome = "failed"
+	}
+	s.audit(ctx, user, "k8s.node.drain", cluster, outcome, fmt.Sprintf("%s %s: %d evicted, %d skipped, %d failed", resource.Kind, node, len(out.Evicted), len(out.Skipped), len(out.Failed)))
+	return out, nil
 }

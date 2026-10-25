@@ -11,6 +11,23 @@ describe("k8s builder", () => {
     return form;
   };
 
+  it("builds command checks, imported env and the CronJob overlap policy, and reads them back", () => {
+    const form = base();
+    form.kind = "CronJob";
+    form.concurrency = "Replace";
+    form.containers[0].probe = { type: "exec", path: "/", port: 80, command: "pg_isready -U postgres", delay: 40, period: 20, failures: 5 };
+    form.containers[0].envFrom = [{ kind: "secret", name: "db" }, { kind: "configMap", name: "settings" }];
+    const [job] = buildObjects(form);
+    expect(job.spec.concurrencyPolicy).toBe("Replace");
+    const container = job.spec.jobTemplate.spec.template.spec.containers[0];
+    expect(container.livenessProbe).toMatchObject({ exec: { command: ["pg_isready", "-U", "postgres"] }, initialDelaySeconds: 40, periodSeconds: 20, failureThreshold: 5 });
+    expect(container.envFrom).toEqual([{ secretRef: { name: "db" } }, { configMapRef: { name: "settings" } }]);
+    const back = formFromObjects([job])!;
+    expect(back.concurrency).toBe("Replace");
+    expect(back.containers[0].probe).toMatchObject({ type: "exec", command: "pg_isready -U postgres", delay: 40, failures: 5 });
+    expect(back.containers[0].envFrom).toEqual([{ kind: "secret", name: "db" }, { kind: "configMap", name: "settings" }]);
+  });
+
   it("builds a deployment with a claim, a service and an ingress", () => {
     const form = base();
     form.replicas = 2;
@@ -48,7 +65,7 @@ describe("k8s builder", () => {
     expect(again.name).toBe("web");
     expect(again.containers[0].env).toEqual(form.containers[0].env);
     expect(again.containers[0].memoryLimit).toBe("512Mi");
-    expect(again.containers[0].probe).toEqual({ type: "http", path: "/healthz", port: 80 });
+    expect(again.containers[0].probe).toMatchObject({ type: "http", path: "/healthz", port: 80 });
     expect(again.access.type).toBe("NodePort");
     expect(again.access.nodePort).toBe(30080);
     expect(buildObjects(again)).toEqual(buildObjects({ ...form, base: again.base }));

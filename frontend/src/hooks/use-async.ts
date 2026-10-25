@@ -42,6 +42,8 @@ type Factory<T> = (() => Promise<T>) | ((signal: AbortSignal) => Promise<T>);
 
 interface InFlightEntry<T> {
   promise: Promise<T>;
+  // Where the entry is filed; it moves when the anonymous namespace is renamed.
+  key?: string;
   subscribers: number;
   cancel: () => void;
   signal: AbortSignal;
@@ -72,6 +74,23 @@ function staleState<T>(options: UseAsyncOptions<T>): AsyncState<T> | undefined {
 export function setAsyncCacheNamespace(namespace: string) {
   const next = namespace.trim() || "anonymous";
   if (next === cacheNamespace) return;
+  if (cacheNamespace === "anonymous") {
+    // The first page load reads before the session names the user, but with
+    // that user's cookie: hand those reads over instead of discarding them,
+    // or every first-screen request went out twice.
+    const from = "anonymous:";
+    for (const map of [inFlight, responseCache] as Map<string, unknown>[]) {
+      for (const [key, value] of [...map]) {
+        if (!key.startsWith(from)) continue;
+        map.delete(key);
+        const moved = `${next}:${key.slice(from.length)}`;
+        map.set(moved, value);
+        if (map === inFlight) (value as InFlightEntry<unknown>).key = moved;
+      }
+    }
+    cacheNamespace = next;
+    return;
+  }
   cacheNamespace = next;
   for (const entry of inFlight.values()) entry.cancel();
   inFlight.clear();
@@ -347,6 +366,7 @@ export function useAsync<T>(
           subscribers: 0,
           signal: sharedController.signal,
           cancel: () => sharedController.abort(),
+          key: dedupKey,
         };
         if (dedupKey) inFlight.set(dedupKey, created as InFlightEntry<unknown>);
         return created;
@@ -355,11 +375,12 @@ export function useAsync<T>(
     const promise = entry.promise;
     promise
       .then((data) => {
-        if (dedupKey && inFlight.get(dedupKey) === entry)
-          inFlight.delete(dedupKey);
+        if (entry.key && inFlight.get(entry.key) === entry)
+          inFlight.delete(entry.key);
         if (!gate.isCurrent(request.token)) return;
-        if (dedupKey && cacheTtlMs > 0) {
-          responseCache.set(dedupKey, { data, cachedAt: Date.now() });
+        const cacheKey = scopedKey(options.dedupKey);
+        if (cacheKey && cacheTtlMs > 0) {
+          responseCache.set(cacheKey, { data, cachedAt: Date.now() });
         }
         const empty = options.isEmpty?.(data) === true;
         setState({
@@ -370,8 +391,8 @@ export function useAsync<T>(
         });
       })
       .catch((error: unknown) => {
-        if (dedupKey && inFlight.get(dedupKey) === entry)
-          inFlight.delete(dedupKey);
+        if (entry.key && inFlight.get(entry.key) === entry)
+          inFlight.delete(entry.key);
         if (!gate.isCurrent(request.token) || isAbort(error, entry.signal))
           return;
         setState({
@@ -386,8 +407,8 @@ export function useAsync<T>(
       entry.subscribers = Math.max(0, entry.subscribers - 1);
       if (entry.subscribers === 0) {
         entry.cancel();
-        if (dedupKey && inFlight.get(dedupKey) === entry)
-          inFlight.delete(dedupKey);
+        if (entry.key && inFlight.get(entry.key) === entry)
+          inFlight.delete(entry.key);
       }
     };
     // The factory is intentionally supplied by the page seam; dependencies describe its inputs.

@@ -114,6 +114,14 @@ type Detail struct {
 	ManagedBy string `json:"managedBy,omitempty"`
 	// Diagnoses explain failures found in the object, its pods and events.
 	Diagnoses []Diagnosis `json:"diagnoses"`
+	// Usage is a node's live CPU and memory use (metrics-server), when known.
+	Usage *NodeUsage `json:"usage,omitempty"`
+}
+
+// NodeUsage is what a node uses now, as Kubernetes quantities.
+type NodeUsage struct {
+	CPU    string `json:"cpu"`
+	Memory string `json:"memory"`
 }
 
 // Get reads one object as the user.
@@ -151,8 +159,26 @@ func (s *Service) Get(ctx context.Context, user hosts.User, clusterID, resourceN
 			}
 		}
 	}
+	if resource.Kind == "Node" {
+		// A node shows every pod scheduled on it and its live usage.
+		pods, _ := LookupResource("pods")
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		if err := client.Do(ctx, Request{Path: pods.Path("", ""), Query: url.Values{"fieldSelector": {"spec.nodeName=" + name}, "limit": {"500"}}, As: as}, &list); err == nil {
+			detail.Pods = []map[string]any{}
+			for _, pod := range list.Items {
+				pod["kind"], pod["apiVersion"] = "Pod", "v1"
+				detail.Pods = append(detail.Pods, Redact(pod))
+			}
+		}
+		var metrics map[string]any
+		if client.Do(ctx, Request{Path: "/apis/metrics.k8s.io/v1beta1/nodes/" + name, As: as}, &metrics) == nil {
+			detail.Usage = &NodeUsage{CPU: str(metrics, "usage", "cpu"), Memory: str(metrics, "usage", "memory")}
+		}
+	}
 	events := detail.Events
-	if len(detail.Pods) > 0 {
+	if len(detail.Pods) > 0 && resource.Kind != "Node" {
 		// Scheduling and mount failures are reported on the pods.
 		names := map[string]bool{}
 		for _, pod := range detail.Pods {

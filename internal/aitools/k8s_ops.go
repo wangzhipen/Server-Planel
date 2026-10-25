@@ -46,12 +46,12 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 		},
 		{
 			Name: "k8s_node_manage", ReadOnly: false, Risk: "L2", RiskFor: k8sNodeRisk,
-			Description: "调整面板主机上 K3s 集群的节点数量：join 把另一台面板管理的 Linux 主机作为工作节点加入（安装与主节点同版本的 K3s Agent），" +
-				"remove 先腾空再移出一个工作节点（可同时卸载该主机上的 K3s Agent）。两者都是后台任务，返回任务 ID，进度在集群设置 › 节点里查看。" +
+			Description: "调整集群节点：join 把另一台面板管理的 Linux 主机作为工作节点加入（安装与主节点同版本的 K3s Agent），" +
+				"remove 先腾空再移出一个工作节点（可同时卸载该主机上的 K3s Agent）。drain 只腾空节点（停止调度并把 Pod 驱逐到其他节点，用于维护前），节点留在集群里。两者都是后台任务，返回任务 ID，进度在集群设置 › 节点里查看。" +
 				"replace=true 会先卸载目标主机上已有的单节点 K3s（其中的负载和数据会丢失）。只支持面板主机上通过 Agent 接入的 K3s 集群。",
 			Parameters: object(map[string]any{
 				"clusterId": clusterIDHelp(),
-				"action":    map[string]any{"type": "string", "enum": []string{"join", "remove"}},
+				"action":    map[string]any{"type": "string", "enum": []string{"join", "remove", "drain"}},
 				"hostId":    str("join：要加入的主机 ID（list_hosts）；remove：可选，同时卸载这台主机上的 K3s Agent"),
 				"node":      str("remove：节点名（k8s_list resource=nodes）"),
 				"address":   str("join：可选，新节点连接主节点用的地址，默认第一个可用地址"),
@@ -65,7 +65,7 @@ func (d *Deps) k8sOpTools() []ai.LocalTool {
 }
 
 func k8sNodeRisk(arguments map[string]any) string {
-	if replace, _ := arguments["replace"].(bool); arg(arguments, "action") == "remove" || replace {
+	if replace, _ := arguments["replace"].(bool); arg(arguments, "action") == "remove" || arg(arguments, "action") == "drain" || replace {
 		return "L3"
 	}
 	return "L2"
@@ -75,6 +75,13 @@ func (d *Deps) k8sPrepareNode(ctx context.Context, call ai.LocalCall) (string, m
 	clusterID := arg(call.Arguments, "clusterId")
 	if err := k8sAllows(ctx, clusterID, "", false); err != nil {
 		return "", nil, err
+	}
+	// Draining works on any cluster; joining and removing need K3s on a host.
+	if arg(call.Arguments, "action") == "drain" {
+		if arg(call.Arguments, "node") == "" {
+			return "", nil, errors.New("drain needs node")
+		}
+		return "腾空节点 " + arg(call.Arguments, "node") + "：停止调度，并把上面的 Pod 驱逐到其他节点（守护进程集和静态 Pod 保留）", nil, nil
 	}
 	info, err := d.K8s.NodeJoinInfo(ctx, d.k8sUser(ctx, call), clusterID)
 	if err != nil {
@@ -123,6 +130,9 @@ func (d *Deps) k8sRunNode(ctx context.Context, call ai.LocalCall) (any, error) {
 		return nil, err
 	}
 	user := d.k8sUser(ctx, call)
+	if arg(call.Arguments, "action") == "drain" {
+		return d.K8s.Drain(ctx, user, clusterID, arg(call.Arguments, "node"))
+	}
 	var task k8s.Task
 	var err error
 	if arg(call.Arguments, "action") == "join" {

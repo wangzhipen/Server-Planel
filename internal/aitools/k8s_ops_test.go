@@ -15,6 +15,7 @@ func TestK8sOpRisk(t *testing.T) {
 		{k8sNodeRisk(map[string]any{"action": "join"}), "L2"},
 		{k8sNodeRisk(map[string]any{"action": "join", "replace": true}), "L3"},
 		{k8sNodeRisk(map[string]any{"action": "remove"}), "L3"},
+		{k8sNodeRisk(map[string]any{"action": "drain"}), "L3"},
 	}
 	for index, item := range cases {
 		if item.risk != item.want {

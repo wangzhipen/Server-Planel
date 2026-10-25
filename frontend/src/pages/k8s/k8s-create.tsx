@@ -22,6 +22,31 @@ const field = "h-9 w-full rounded-md border bg-background px-2.5 text-sm outline
 
 type StorageInfo = { classes: Array<{ name: string; default: boolean; provisioner: string }>; claims: Array<{ namespace: string; name: string; phase: string; requested: string; accessModes: string[]; pods: string[] }> };
 
+
+/** Common environment variables, one click each. */
+const ENV_PRESETS = [
+  { name: "TZ", value: "Asia/Shanghai", zh: "时区设为北京时间（日志和定时与本地一致）", en: "China time zone for logs and timers" },
+  { name: "LANG", value: "C.UTF-8", zh: "UTF-8 编码，避免中文乱码", en: "UTF-8 locale" },
+  { name: "JAVA_OPTS", value: "-XX:MaxRAMPercentage=75", zh: "Java 按容器内存上限自动调整堆大小", en: "Java heap follows the container memory limit" },
+];
+
+/** Requests–limits sizes for typical services. */
+const RESOURCE_PRESETS = [
+  { id: "s", zh: "小", en: "Small", cpuRequest: "100m", cpuLimit: "500m", memoryRequest: "128Mi", memoryLimit: "256Mi" },
+  { id: "m", zh: "中", en: "Medium", cpuRequest: "250m", cpuLimit: "1", memoryRequest: "256Mi", memoryLimit: "1Gi" },
+  { id: "l", zh: "大", en: "Large", cpuRequest: "500m", cpuLimit: "2", memoryRequest: "1Gi", memoryLimit: "4Gi" },
+];
+
+/** Schedules people ask for most (cluster time, usually UTC). */
+const CRON_PRESETS = [
+  { value: "*/5 * * * *", zh: "每 5 分钟", en: "Every 5 min" },
+  { value: "0 * * * *", zh: "每小时", en: "Hourly" },
+  { value: "0 19 * * *", zh: "每天北京时间 3 点", en: "Daily 03:00 China" },
+  { value: "0 3 * * *", zh: "每天 UTC 3 点", en: "Daily 03:00 UTC" },
+  { value: "0 19 * * 0", zh: "每周一北京时间 3 点", en: "Mondays 03:00 China" },
+  { value: "0 19 1 * *", zh: "每月 2 日北京时间 3 点", en: "Monthly, 2nd 03:00 China" },
+];
+
 function Label({ text, hint, children }: { text: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1 text-sm">
@@ -155,7 +180,23 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                             </select>
                           </Label>
                         </div>
-                        {form.kind === "CronJob" && <Label text={localize("执行计划（cron）", "Schedule (cron)")} hint={localize("例如 0 3 * * * 表示每天凌晨 3 点", "e.g. 0 3 * * * runs daily at 03:00")}><input className={field} value={form.schedule} onChange={(event) => set({ schedule: event.target.value })} /></Label>}
+                        {form.kind === "CronJob" && <>
+                          <Label text={localize("执行计划（cron）", "Schedule (cron)")} hint={localize("分 时 日 月 周；按集群时区（通常是 UTC，比北京时间晚 8 小时）", "minute hour day month weekday, in the cluster time zone (usually UTC)")}>
+                            <div className="space-y-1.5">
+                              <input className={field} value={form.schedule} onChange={(event) => set({ schedule: event.target.value })} />
+                              <div className="flex flex-wrap gap-1">
+                                {CRON_PRESETS.map((preset) => <Button key={preset.value} type="button" size="sm" variant={form.schedule.trim() === preset.value ? "default" : "outline"} className="h-7 text-xs" onClick={() => set({ schedule: preset.value })}>{localize(preset.zh, preset.en)}</Button>)}
+                              </div>
+                            </div>
+                          </Label>
+                          <Label text={localize("上一次还没跑完时", "If the last run is still going")}>
+                            <select className={field} value={form.concurrency || "Forbid"} onChange={(event) => set({ concurrency: event.target.value as "Allow" | "Forbid" | "Replace" })}>
+                              <option value="Forbid">{localize("跳过这一次（推荐，避免重复执行）", "Skip this run (recommended)")}</option>
+                              <option value="Replace">{localize("停掉上一次，开始新的", "Stop the last run and start anew")}</option>
+                              <option value="Allow">{localize("同时运行", "Run both")}</option>
+                            </select>
+                          </Label>
+                        </>}
                       </Section>
                       <Section title={localize("2. 镜像与容器", "2. Image and containers")}>
                         {form.containers.map((container, index) => (
@@ -356,12 +397,36 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
                 <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ env: value.env.filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
-            <Button size="sm" variant="ghost" onClick={() => set({ env: [...value.env, { name: "", value: "" }] })}><Plus className="h-4 w-4" />{localize("添加", "Add")}</Button>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button size="sm" variant="ghost" onClick={() => set({ env: [...value.env, { name: "", value: "" }] })}><Plus className="h-4 w-4" />{localize("添加", "Add")}</Button>
+              {ENV_PRESETS.map((preset) => (
+                <Button key={preset.name} size="sm" variant="outline" className="h-7 text-xs" disabled={value.env.some((item) => item.name === preset.name)} title={localize(preset.zh, preset.en)}
+                  onClick={() => set({ env: [...value.env, { name: preset.name, value: preset.value }] })}>+ {preset.name}</Button>
+              ))}
+            </div>
+            {(value.envFrom || []).map((item, index) => (
+              <div key={index} className="flex gap-2">
+                <select className={cn(field, "w-36 shrink-0")} value={item.kind} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, kind: event.target.value as "configMap" | "secret" } : e) })} aria-label={localize("来源", "Source")}>
+                  <option value="configMap">{localize("整个配置", "Whole ConfigMap")}</option>
+                  <option value="secret">{localize("整个密钥", "Whole Secret")}</option>
+                </select>
+                <input className={field} value={item.name} placeholder={localize("名称", "name")} onChange={(event) => set({ envFrom: (value.envFrom || []).map((e, i) => i === index ? { ...e, name: event.target.value } : e) })} />
+                <Button size="sm" variant="ghost" aria-label={localize("删除", "Remove")} onClick={() => set({ envFrom: (value.envFrom || []).filter((_, i) => i !== index) })}><Trash2 className="h-4 w-4" /></Button>
+              </div>
+            ))}
+            <Button size="sm" variant="ghost" onClick={() => set({ envFrom: [...(value.envFrom || []), { kind: "configMap", name: "" }] })}><Plus className="h-4 w-4" />{localize("导入整个配置或密钥", "Import a whole ConfigMap or Secret")}</Button>
             <p className="text-xs text-muted-foreground">{localize("密码一类的值请放进「配置 → 密钥」，再在 YAML 里用 secretKeyRef 引用，不要明文写在这里。", "Put passwords in a Secret and reference it with secretKeyRef instead of plain values.")}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text={localize("启动命令（可选）", "Command (optional)")}><input className={field} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
             <Label text={localize("参数（可选）", "Args (optional)")}><input className={field} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            <span className="text-muted-foreground">{localize("资源规格：", "Size: ")}</span>
+            {RESOURCE_PRESETS.map((preset) => (
+              <Button key={preset.id} size="sm" variant={value.cpuRequest === preset.cpuRequest && value.memoryLimit === preset.memoryLimit ? "default" : "outline"} className="h-7 text-xs" title={`CPU ${preset.cpuRequest}–${preset.cpuLimit} · ${localize("内存", "memory")} ${preset.memoryRequest}–${preset.memoryLimit}`}
+                onClick={() => set({ cpuRequest: preset.cpuRequest, cpuLimit: preset.cpuLimit, memoryRequest: preset.memoryRequest, memoryLimit: preset.memoryLimit })}>{localize(preset.zh, preset.en)}</Button>
+            ))}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Label text={localize("CPU 预留", "CPU request")}><QuantityInput kind="cpu" value={value.cpuRequest} onChange={(cpuRequest) => set({ cpuRequest })} /></Label>
@@ -375,11 +440,20 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
                 <option value="none">{localize("不检查", "None")}</option>
                 <option value="http">HTTP</option>
                 <option value="tcp">TCP</option>
+                <option value="exec">{localize("执行命令", "Command")}</option>
               </select>
             </Label>
-            {value.probe.type !== "none" && <Label text={localize("端口", "Port")}><input type="number" className={field} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
+            {value.probe.type === "exec" && <div className="sm:col-span-2"><Label text={localize("检查命令（退出码 0 表示健康）", "Command (exit code 0 = healthy)")}><input className={field} value={value.probe.command || ""} placeholder="pg_isready -U postgres" onChange={(event) => set({ probe: { ...value.probe, command: event.target.value } })} /></Label></div>}
+            {value.probe.type !== "none" && value.probe.type !== "exec" && <Label text={localize("端口", "Port")}><input type="number" className={field} value={value.probe.port} onChange={(event) => set({ probe: { ...value.probe, port: Number(event.target.value) || 80 } })} /></Label>}
             {value.probe.type === "http" && <Label text={localize("路径", "Path")}><input className={field} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
           </div>
+          {value.probe.type !== "none" && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Label text={localize("启动后多久开始检查（秒）", "First check after (s)")} hint={localize("启动慢的应用（如 Java）调大，避免还没启动完就被重启", "Raise it for slow starters (e.g. Java) so they are not restarted while starting")}><input type="number" min={1} className={field} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
+              <Label text={localize("检查间隔（秒）", "Every (s)")}><input type="number" min={1} className={field} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
+              <Label text={localize("连续失败几次重启", "Restart after failures")}><input type="number" min={1} className={field} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
+            </div>
+          )}
         </div>
       )}
     </div>
