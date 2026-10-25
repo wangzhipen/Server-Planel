@@ -203,6 +203,9 @@ func ServerTimingMiddleware() gin.HandlerFunc {
 // parsing and response mapping only; business behavior belongs behind it.
 func (g *Gateway) API() *gin.RouterGroup { return g.group }
 
+// Routes lists the registered routes (for policy coverage tests).
+func (g *Gateway) Routes() gin.RoutesInfo { return g.engine.Routes() }
+
 // WebSocket registers a protected V8 stream. The concrete handler owns the
 // upgrade and stream lifecycle; Gin only supplies the authenticated request.
 func (g *Gateway) WebSocket(path string, handler http.Handler) {
