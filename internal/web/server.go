@@ -61,6 +61,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
@@ -163,6 +164,8 @@ type Services struct {
 	Alerts               *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.
 	AlertHub *alerthub.Hub
+	// Runbooks runs runbooks' executable steps as tasks.
+	Runbooks *runbook.Runner
 	// Insight: disk forecasts and anomalies against each host's normal.
 	Insight  *insight.Analyzer
 	Settings             *settings.Service
@@ -1282,7 +1285,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight})
-	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, Audit: s.services.Audit})
+	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
 	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
 	if s.services.Settings != nil {
 		databaseHandler.WithConnectionStore(s.services.Settings.Store)
@@ -1870,6 +1873,9 @@ func v8RoutePermission(path, method string) (string, bool) {
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/traces/"); ok && rest != "" && !strings.Contains(rest, "/") {
 			return "admin", method == http.MethodGet
+		}
+		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/runbooks/"); ok && strings.HasSuffix(rest, "/run") && strings.Count(rest, "/") == 1 && rest != "/run" {
+			return "admin", method == http.MethodPost
 		}
 		if rest, ok := strings.CutPrefix(path, "/api/v8/ai/tasks/"); ok && strings.HasSuffix(rest, "/run") && strings.Count(rest, "/") == 1 {
 			return "admin", method == http.MethodPost

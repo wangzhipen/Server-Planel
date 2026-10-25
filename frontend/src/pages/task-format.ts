@@ -29,7 +29,7 @@ export function taskTitle(name: string) {
   return text;
 }
 
-export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s"];
+export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s", "runbook"];
 
 export function taskSourceLabel(source: string) {
   const labels: Record<string, [string, string]> = {
@@ -43,6 +43,7 @@ export function taskSourceLabel(source: string) {
     batch: ["批量操作", "Batch"],
     database: ["数据库", "Databases"],
     vmlab: ["虚拟机", "VM lab"],
+    runbook: ["预案", "Runbooks"],
     k8s: ["K8s 集群", "K8s clusters"],
   };
   const label = labels[String(source || "").toLowerCase()];

@@ -4,20 +4,26 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 )
 
 // A Runbook is a written procedure (预案) for a recurring job or incident:
 // "disk almost full", "nginx returns 502", "rotate a certificate". The AI
 // follows its steps on a chosen host, batching the changes into one plan.
 type Runbook struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description,omitempty"`
-	Steps       string    `json:"steps"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Steps       string `json:"steps"`
+	// Actions are the executable form: commands with a check and a rollback
+	// each, run in order on a host after the administrator approves them.
+	Actions   []runbook.Step `json:"actions,omitempty"`
+	UpdatedAt time.Time      `json:"updatedAt"`
 }
 
 const (
@@ -50,7 +56,12 @@ func (s *Service) SetRunbooks(ctx context.Context, items []Runbook) ([]Runbook, 
 		item.Name = clipRunes(strings.TrimSpace(item.Name), maxRunbookName)
 		item.Description = clipRunes(strings.TrimSpace(item.Description), maxRunbookDetail)
 		item.Steps = clipRunes(strings.TrimSpace(item.Steps), maxRunbookSteps)
-		if item.Name == "" || item.Steps == "" {
+		actions, err := runbook.Normalize(item.Actions)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		item.Actions = actions
+		if item.Name == "" || item.Steps == "" && len(item.Actions) == 0 {
 			continue
 		}
 		old, known := previous[item.ID]
@@ -58,7 +69,7 @@ func (s *Service) SetRunbooks(ctx context.Context, items []Runbook) ([]Runbook, 
 			item.ID = newRunbookID()
 		}
 		item.UpdatedAt = old.UpdatedAt
-		if !known || old.Name != item.Name || old.Description != item.Description || old.Steps != item.Steps {
+		if !known || old.Name != item.Name || old.Description != item.Description || old.Steps != item.Steps || !sameActions(old.Actions, item.Actions) {
 			item.UpdatedAt = now
 		}
 		out = append(out, item)
@@ -76,6 +87,10 @@ func (s *Service) SaveRunbook(ctx context.Context, item Runbook) (Runbook, error
 	for index := range items {
 		if strings.EqualFold(items[index].Name, strings.TrimSpace(item.Name)) {
 			item.ID = items[index].ID
+			// The AI writes the text form; executable steps stay.
+			if len(item.Actions) == 0 {
+				item.Actions = items[index].Actions
+			}
 			items[index] = item
 			replaced = true
 		}
@@ -133,6 +148,12 @@ func (s *Service) runbookTools(admin bool) []LocalTool {
 		})
 	}
 	return tools
+}
+
+func sameActions(a, b []runbook.Step) bool {
+	left, _ := json.Marshal(a)
+	right, _ := json.Marshal(b)
+	return string(left) == string(right)
 }
 
 func newRunbookID() string {

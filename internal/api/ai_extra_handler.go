@@ -12,7 +12,9 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/aiops"
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/mcpserver"
+	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	"github.com/dapenginfo/server-panel-v4/internal/server"
 	aiservice "github.com/dapenginfo/server-panel-v4/internal/service/ai"
 	"github.com/gin-gonic/gin"
@@ -28,7 +30,9 @@ type AIExtraHandler struct {
 	Automation  *aiauto.Service
 	Knowledge   *aiops.KnowledgeStore
 	MCPClient   *mcpserver.Client
-	Audit       *audit.Service
+	// Runbooks runs a runbook's executable steps on a host.
+	RunbookRunner *runbook.Runner
+	Audit         *audit.Service
 }
 
 func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
@@ -47,6 +51,7 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.POST(generated.GinPath("ai.task.run"), h.RunScheduledTask)
 	group.GET(generated.GinPath("ai.runbooks"), h.Runbooks)
 	group.PUT(generated.GinPath("ai.runbooks.update"), h.SaveRunbooks)
+	group.POST("/ai/runbooks/:runbookId/run", h.RunRunbook)
 	group.GET(generated.GinPath("ai.reports"), h.Reports)
 	group.GET(generated.GinPath("ai.report.detail"), h.Report)
 	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
@@ -718,6 +723,49 @@ func (h *AIExtraHandler) Runbooks(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "runbooks": h.Core.Runbooks(c.Request.Context())})
 }
 
+// RunRunbook executes a runbook's steps on one host as a task. The request
+// carries the approval: confirm must be true and the step count must match
+// what the administrator reviewed.
+func (h *AIExtraHandler) RunRunbook(c *gin.Context) {
+	principal, ok := h.admin(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		HostID  string `json:"hostId"`
+		Steps   int    `json:"steps"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm || strings.TrimSpace(input.HostID) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "pick a host and confirm the steps"})
+		return
+	}
+	var book core.Runbook
+	for _, item := range h.Core.Runbooks(c.Request.Context()) {
+		if item.ID == c.Param("runbookId") {
+			book = item
+		}
+	}
+	if book.ID == "" {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "runbook not found"})
+		return
+	}
+	if len(book.Actions) == 0 || len(book.Actions) != input.Steps {
+		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "the runbook's steps changed; review them again"})
+		return
+	}
+	task, err := h.RunbookRunner.Start(c.Request.Context(), hosts.User{ID: principal.ID, Role: principal.Role}, book.Name, input.HostID, book.Actions)
+	h.record(c, principal, "ai.runbook.run", book.Name+" @ "+input.HostID, err)
+	switch {
+	case errors.Is(err, runbook.ErrInvalid):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+	case err != nil:
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": err.Error()})
+	default:
+		c.JSON(http.StatusAccepted, gin.H{"success": true, "task": task})
+	}
+}
+
 func (h *AIExtraHandler) SaveRunbooks(c *gin.Context) {
 	principal, ok := h.admin(c)
 	if !ok {
@@ -733,7 +781,7 @@ func (h *AIExtraHandler) SaveRunbooks(c *gin.Context) {
 	runbooks, err := h.Core.SetRunbooks(c.Request.Context(), input.Runbooks)
 	h.record(c, principal, "ai.runbooks.update", "runbooks", err)
 	if errors.Is(err, core.ErrInvalid) {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "at most 50 runbooks"})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "at most 50 runbooks, 30 steps each, commands up to 4000 characters"})
 		return
 	}
 	if err != nil {

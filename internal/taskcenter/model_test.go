@@ -15,7 +15,7 @@ func TestOperationSourceRoundTripIsClosedAndDurable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decoded.HostID != "host-1" || decoded.Request != original {
+	if decoded.HostID != "host-1" || !reflect.DeepEqual(decoded.Request, original) {
 		t.Fatalf("decoded operation = %#v", decoded)
 	}
 	if _, err := DecodeOperationSource("sshd"); err == nil {
