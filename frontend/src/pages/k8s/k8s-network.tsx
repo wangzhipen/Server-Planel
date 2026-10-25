@@ -92,7 +92,7 @@ export function NetworkOverview({ cluster, admin, readOnly }: { cluster: K8sClus
 
       <section className="space-y-2">
         <h4 className="text-sm font-medium">{localize("集群组件", "Cluster add-ons")}</h4>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {data.addons.map((item) => (
             <div key={item.id} className="space-y-1.5 rounded-lg border p-3 text-sm">
               <div className="flex flex-wrap items-center gap-2">

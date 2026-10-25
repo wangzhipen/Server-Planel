@@ -171,7 +171,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                             </button>
                           ))}
                         </div>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           <Label text={localize("名称", "Name")} hint={localize("小写字母、数字和 -", "lowercase letters, digits and -")}><input className={field} value={form.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} placeholder="my-app" /></Label>
                           <Label text={localize("命名空间", "Namespace")}>
                             <select className={field} value={form.namespace} onChange={(event) => set({ namespace: event.target.value })}>
@@ -238,7 +238,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                       </Section>
                       {form.kind !== "Job" && form.kind !== "CronJob" && (
                         <Section title={localize("5. 访问方式", "5. Access")}>
-                          <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Label text={localize("方式", "Type")}>
                               <select className={field} value={form.access.type} onChange={(event) => set({ access: { ...form.access, type: event.target.value as AppForm["access"]["type"] } })}>
                                 <option value="none">{localize("不对外提供", "None")}</option>
@@ -257,7 +257,7 @@ export function CreateWorkload({ cluster, namespace, from, mode = "create", node
                         </Section>
                       )}
                       <Section title={localize("6. 高级", "6. Advanced")}>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                           {form.kind === "Deployment" && (
                             <Label text={localize("更新方式", "Update strategy")}>
                               <select className={field} value={form.strategy} onChange={(event) => set({ strategy: event.target.value as AppForm["strategy"] })}>
@@ -376,7 +376,7 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-[10rem_1fr]">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[10rem_1fr]">
         <Label text={localize("容器名", "Container")}><input className={field} value={value.name} onChange={(event) => set({ name: event.target.value.toLowerCase() })} /></Label>
         <ImageInput cluster={cluster} namespace={namespace} pullSecret={pullSecret} value={value.image} onChange={(image) => set({ image })} />
       </div>
@@ -417,7 +417,7 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
             <Button size="sm" variant="ghost" onClick={() => set({ envFrom: [...(value.envFrom || []), { kind: "configMap", name: "" }] })}><Plus className="h-4 w-4" />{localize("导入整个配置或密钥", "Import a whole ConfigMap or Secret")}</Button>
             <p className="text-xs text-muted-foreground">{localize("密码一类的值请放进「配置 → 密钥」，再在 YAML 里用 secretKeyRef 引用，不要明文写在这里。", "Put passwords in a Secret and reference it with secretKeyRef instead of plain values.")}</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Label text={localize("启动命令（可选）", "Command (optional)")}><input className={field} value={value.command} onChange={(event) => set({ command: event.target.value })} /></Label>
             <Label text={localize("参数（可选）", "Args (optional)")}><input className={field} value={value.args} onChange={(event) => set({ args: event.target.value })} /></Label>
           </div>
@@ -428,13 +428,13 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
                 onClick={() => set({ cpuRequest: preset.cpuRequest, cpuLimit: preset.cpuLimit, memoryRequest: preset.memoryRequest, memoryLimit: preset.memoryLimit })}>{localize(preset.zh, preset.en)}</Button>
             ))}
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Label text={localize("CPU 预留", "CPU request")}><QuantityInput kind="cpu" value={value.cpuRequest} onChange={(cpuRequest) => set({ cpuRequest })} /></Label>
             <Label text={localize("CPU 上限", "CPU limit")}><QuantityInput kind="cpu" value={value.cpuLimit} onChange={(cpuLimit) => set({ cpuLimit })} /></Label>
             <Label text={localize("内存预留", "Memory request")}><QuantityInput kind="memory" value={value.memoryRequest} onChange={(memoryRequest) => set({ memoryRequest })} /></Label>
             <Label text={localize("内存上限", "Memory limit")}><QuantityInput kind="memory" value={value.memoryLimit} onChange={(memoryLimit) => set({ memoryLimit })} /></Label>
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Label text={localize("健康检查", "Health check")}>
               <select className={field} value={value.probe.type} onChange={(event) => set({ probe: { ...value.probe, type: event.target.value as ContainerForm["probe"]["type"], port: value.ports[0] || value.probe.port } })}>
                 <option value="none">{localize("不检查", "None")}</option>
@@ -448,7 +448,7 @@ function ContainerEditor({ cluster, namespace, pullSecret, value, onChange }: { 
             {value.probe.type === "http" && <Label text={localize("路径", "Path")}><input className={field} value={value.probe.path} onChange={(event) => set({ probe: { ...value.probe, path: event.target.value } })} /></Label>}
           </div>
           {value.probe.type !== "none" && (
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Label text={localize("启动后多久开始检查（秒）", "First check after (s)")} hint={localize("启动慢的应用（如 Java）调大，避免还没启动完就被重启", "Raise it for slow starters (e.g. Java) so they are not restarted while starting")}><input type="number" min={1} className={field} value={value.probe.delay || 15} onChange={(event) => set({ probe: { ...value.probe, delay: Number(event.target.value) || 15 } })} /></Label>
               <Label text={localize("检查间隔（秒）", "Every (s)")}><input type="number" min={1} className={field} value={value.probe.period || 10} onChange={(event) => set({ probe: { ...value.probe, period: Number(event.target.value) || 10 } })} /></Label>
               <Label text={localize("连续失败几次重启", "Restart after failures")}><input type="number" min={1} className={field} value={value.probe.failures || 3} onChange={(event) => set({ probe: { ...value.probe, failures: Number(event.target.value) || 3 } })} /></Label>
@@ -477,7 +477,7 @@ function VolumeEditor({ value, kind, replicas, multiNode, claims, classes, onCha
   };
   return (
     <div className="space-y-3 rounded-lg border p-3">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Label text={localize("来源", "Source")}>
           <select className={field} value={value.source} onChange={(event) => set({ source: event.target.value as VolumeForm["source"] })}>
             <option value="newClaim">{kind === "StatefulSet" ? localize("每个副本一块新存储", "New storage per replica") : localize("新建存储", "New storage")}</option>
@@ -503,7 +503,7 @@ function VolumeEditor({ value, kind, replicas, multiNode, claims, classes, onCha
         </Label>
       )}
       {value.source === "newClaim" && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Label text={localize("存储类型", "Storage class")}>
             <select className={field} value={value.storageClass} onChange={(event) => set({ storageClass: event.target.value })}>
               <option value="">{localize("默认", "Default")}{classes.find((item) => item.default) ? `（${classes.find((item) => item.default)!.name}）` : ""}</option>

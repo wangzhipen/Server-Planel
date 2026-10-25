@@ -83,7 +83,7 @@ export function ConfigEditor({ cluster, kind, object, namespace, admin, onClose 
           <DialogDescription>{secret ? localize("密钥的值默认隐藏。没有改动的键保持原值；管理员和项目允许的运维成员可以逐个显示原值（会记入审计）。", "Values stay hidden; untouched keys keep their value. Administrators, and operators the project allows, can reveal one at a time (audited).") : localize("修改后可以让使用它的负载重新部署，以读取新值。", "Workloads using it can be redeployed to read the new values.")}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3 text-sm">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1"><span className="font-medium">{localize("名称", "Name")}</span><input className={field} value={name} disabled={Boolean(object)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
             {secret && !object && (
               <label className="block space-y-1"><span className="font-medium">{localize("类型", "Type")}</span>

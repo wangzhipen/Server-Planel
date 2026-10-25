@@ -234,7 +234,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
             </div>
           ) : (<>
             {!upgrade && (
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {CATALOG.map((item) => (
                   <button key={item.id} type="button" onClick={() => choose(item)} className={cn("rounded-lg border p-3 text-left", catalog?.id === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
                     <p className="font-medium">{item.name}</p><p className="text-xs text-muted-foreground">{localize(item.zh, item.en)}</p>
@@ -249,7 +249,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
               </div>
             )}
             {picked === "custom" && (
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="block space-y-1 sm:col-span-2"><span className="font-medium">{localize("仓库地址", "Repository")}</span><input className={field} value={source.repo} disabled={Boolean(upgrade?.source.repo)} onChange={(event) => setSource({ ...source, repo: event.target.value.trim() })} placeholder={localize("https://charts.example.com 或 oci://registry/path/chart", "https://charts.example.com or oci://registry/path/chart")} /></label>
                 <label className="block space-y-1"><span className="font-medium">{localize("Chart 名称", "Chart")}</span><input className={field} value={source.chart} disabled={Boolean(upgrade?.source.repo) || source.repo.startsWith("oci://")} onChange={(event) => setSource({ ...source, chart: event.target.value.trim() })} placeholder={source.repo.startsWith("oci://") ? localize("（OCI 地址已包含）", "(in the OCI address)") : "minio"} /></label>
               </div>
@@ -261,7 +261,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
               </label>
             )}
             {picked && (<>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="block space-y-1"><span className="font-medium">{localize("应用名称", "Release name")}</span><input className={field} value={name} disabled={Boolean(upgrade)} onChange={(event) => setName(event.target.value.toLowerCase())} /></label>
                 <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span>
                   <input className={field} list="helm-namespaces" value={namespace} disabled={Boolean(upgrade)} onChange={(event) => setNamespace(event.target.value.trim())} />
@@ -279,7 +279,7 @@ function InstallDialog({ cluster, upgrade, onClose, onDone }: { cluster: K8sClus
                 )}
               </div>
               {catalog && !valuesTouched && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {catalog.fields.map((item) => (
                     <label key={item.path} className="block space-y-1"><span className="font-medium">{localize(item.zh, item.en)}</span>
                       {item.kind === "select"

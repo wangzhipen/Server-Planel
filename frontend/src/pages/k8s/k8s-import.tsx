@@ -71,7 +71,7 @@ export function ImportApp({ cluster, initial, onClose }: { cluster: K8sCluster; 
               ))}
             </div>
             {app?.problems.length ? <div className="rounded-md bg-destructive/10 px-3 py-2 text-destructive">{app.problems.map((item, index) => <p key={index}>{localize(item.zh, item.en)}</p>)}</div> : null}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block space-y-1"><span className="font-medium">{localize("命名空间", "Namespace")}</span><input className={field} value={namespace} onChange={(event) => setNamespace(event.target.value.trim().toLowerCase())} /></label>
               <label className="flex items-end gap-2 pb-2"><input type="checkbox" checked={mirror} onChange={(event) => setMirror(event.target.checked)} />{localize("镜像从国内镜像源拉取", "Pull images through a mirror")}</label>
             </div>

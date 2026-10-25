@@ -66,7 +66,7 @@ export function StorageMap({ cluster, onOpenClaim }: { cluster: K8sCluster; onOp
         </div>
       ) : null}
       {data.disks?.length ? (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {data.disks.map((disk) => {
             const used = disk.total - disk.available;
             const percent = disk.total ? Math.round((used / disk.total) * 100) : 0;

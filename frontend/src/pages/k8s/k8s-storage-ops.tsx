@@ -133,7 +133,7 @@ export function MigrateDialog({ cluster, workload, onClose }: { cluster: K8sClus
           {task ? <TaskView cluster={cluster} taskId={task.id} /> : (
             <>
               {volumes.length === 0 ? <p className="text-muted-foreground">{localize("这个负载没有挂载存储申请。", "This workload mounts no claims.")}</p> : (
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="block space-y-1"><span className="font-medium">{statefulSet ? localize("存储模板", "Claim template") : localize("卷", "Volume")}</span>
                     <select className={field} value={volume} onChange={(event) => setVolume(event.target.value)}>{volumes.map((name) => <option key={name}>{name}</option>)}</select></label>
                   <label className="block space-y-1"><span className="font-medium">{localize("目标存储类型", "Target class")}</span>

@@ -54,7 +54,7 @@ export function K8sProjects({ cluster }: { cluster: K8sCluster }) {
         <p className="text-sm text-muted-foreground">{localize("项目就是命名空间。可以设置资源上限、容器默认限制和成员；成员权限由集群执行（运维成员可修改项目里的负载和配置，查看成员只读）。", "A project is a namespace with quotas, default limits and members; the cluster enforces membership (operators change workloads and config, viewers read).")}</p>
         {admin && <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}><Plus className="h-4 w-4" />{localize("新建项目", "New project")}</Button>}
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
         {(projects.data || []).map((project) => (
           <Card key={project.name}><CardContent className="space-y-3 pt-5">
             <div className="flex items-center gap-2">

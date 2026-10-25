@@ -73,16 +73,16 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
 
       <Card><CardContent className="space-y-3 pt-5">
         <p className="text-sm font-medium">{localize("节点", "Nodes")}</p>
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {data.nodes.map((node) => (
-            <div key={node.name} className="space-y-2 rounded-lg border p-3">
+            <div key={node.name} className="min-w-0 space-y-2 rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-sm font-medium">{node.name}</p>
                 <Badge variant={!node.ready ? "danger" : node.unschedulable ? "warning" : "success"}>{!node.ready ? "NotReady" : node.unschedulable ? localize("已停止调度", "Cordoned") : "Ready"}</Badge>
               </div>
               <p className="truncate text-xs text-muted-foreground">{[node.roles.join(", ") || localize("工作节点", "worker"), node.internalIp, node.kubeletVersion, node.osImage].filter(Boolean).join(" · ")}</p>
               {node.cpuUsage ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>*]:min-w-0">
                   <Meter label={`CPU ${formatCores(cores(node.cpuUsage))} / ${formatCores(cores(node.cpu))}`} used={cores(node.cpuUsage)} total={cores(node.cpu)} />
                   <Meter label={`${localize("内存", "Memory")} ${formatBytes(bytes(node.memoryUsage))} / ${formatBytes(bytes(node.memory))}`} used={bytes(node.memoryUsage)} total={bytes(node.memory)} />
                 </div>
@@ -104,7 +104,7 @@ export function K8sOverview({ cluster, onOpen }: { cluster: K8sCluster; onOpen: 
           {caps.podSecurity?.length ? <Badge variant="outline">{localize("Pod 安全策略：", "Pod security: ")}{caps.podSecurity.join(", ")}</Badge> : null}
         </div>
         {caps.storageClasses?.length ? (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {caps.storageClasses.map((item) => (
               <div key={item.name} className="rounded-md bg-muted/50 px-3 py-2 text-xs">
                 <p className="font-medium">{item.name}{item.default ? localize("（默认）", " (default)") : ""}</p>

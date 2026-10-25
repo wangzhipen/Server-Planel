@@ -133,7 +133,7 @@ function MonitoringSetup({ cluster, onDone }: { cluster: K8sCluster; onDone: () 
             </li>
           ))}
         </ul>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {data.tiers.map((item) => (
             <button key={item.id} type="button" disabled={!fits(item)} onClick={() => setTier(item.id)}
               className={cn("rounded-lg border p-3 text-left text-sm disabled:opacity-50", chosen === item.id ? "border-primary bg-primary/5" : "hover:bg-muted/50")}>
@@ -281,9 +281,9 @@ function MonitoringView({ cluster, status, admin, onRefresh }: { cluster: K8sClu
       ) : null}
       {status.targets?.length ? <ScrapeHealth targets={status.targets} /> : null}
       {status.components?.length ? (
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {status.components.map((item) => (
-            <div key={item.name} className="rounded-lg border p-2.5 text-xs">
+            <div key={item.name} className="min-w-0 rounded-lg border p-2.5 text-xs">
               <p className="flex items-center justify-between font-medium">{item.name}<Badge variant={item.ready >= item.desired && item.desired > 0 ? "success" : "warning"}>{item.ready}/{item.desired}</Badge></p>
               <p className="mt-1 truncate font-mono text-muted-foreground" title={item.images.join(", ")}>{item.images.join(", ")}</p>
               {item.problem && <p className="mt-1 text-warning">{item.problem}</p>}
