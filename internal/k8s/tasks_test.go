@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/relay"
 )
 
 type fakeRun struct {
@@ -210,5 +212,46 @@ func TestTaskLocks(t *testing.T) {
 	}
 	if plan, _ := service.Plan(ctx, admin, cluster.ID, []map[string]any{scale}); plan.Blocked {
 		t.Fatalf("free again: %+v", plan.Checks)
+	}
+}
+
+type offlineRun struct {
+	fakeRun
+	offline int
+}
+
+func (f *offlineRun) run(_ context.Context, _ *taskContext, step int) error {
+	f.ran = append(f.ran, step)
+	if f.offline > 0 {
+		f.offline--
+		return fmt.Errorf("升级控制节点失败：%w", relay.ErrRelayUnavailable)
+	}
+	return nil
+}
+
+func TestTaskStepWaitsForAgent(t *testing.T) {
+	service, _, _ := newTestService(t)
+	defer func(wait, poll time.Duration) { agentWait, agentPoll = wait, poll }(agentWait, agentPoll)
+	agentWait, agentPoll = time.Second, time.Millisecond
+	task := &taskContext{service: service, task: &Task{ID: "t-agent"}}
+
+	runner := &offlineRun{offline: 3}
+	if err := task.runStep(context.Background(), runner, 2); err != nil {
+		t.Fatalf("step failed although the agent came back: %v", err)
+	}
+	if len(runner.ran) != 4 || len(task.task.Log) != 1 {
+		t.Fatalf("ran %v, log %v", runner.ran, task.task.Log)
+	}
+
+	agentWait = 20 * time.Millisecond
+	gone := &offlineRun{offline: 1 << 20}
+	if err := task.runStep(context.Background(), gone, 2); !errors.Is(err, relay.ErrRelayUnavailable) {
+		t.Fatalf("an agent that never returns must fail the step, got %v", err)
+	}
+
+	other := &fakeRun{failAt: 1}
+	fakeFailed[1] = false
+	if err := task.runStep(context.Background(), other, 1); err == nil || len(other.ran) != 1 {
+		t.Fatalf("other errors must not be retried: %v %v", err, other.ran)
 	}
 }

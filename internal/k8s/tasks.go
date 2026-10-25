@@ -3,11 +3,14 @@ package k8s
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/relay"
 	"github.com/google/uuid"
 )
 
@@ -278,7 +281,7 @@ func (s *Service) runTask(task Task) {
 		if task.Step < runner.pointOfNoReturn() {
 			stepCancels.Store(task.ID, stopStep)
 		}
-		err := runner.run(stepCtx, t, task.Step)
+		err := t.runStep(stepCtx, runner, task.Step)
 		stepCancels.Delete(task.ID)
 		stopStep()
 		if err != nil && t.cancelled() && task.Step < runner.pointOfNoReturn() {
@@ -376,4 +379,35 @@ func (s *Service) TaskAction(ctx context.Context, user hosts.User, clusterID, id
 		return task, err
 	}
 	return task, nil
+}
+
+// agentWait is how long a step waits for a host's Agent to come back: after
+// a panel restart the Agents reconnect within a minute or so, and a task that
+// resumes first must not fail past its point of no return for that.
+var agentWait, agentPoll = 5 * time.Minute, 5 * time.Second
+
+// runStep runs a step, running it again while the Agent it needs is offline.
+// The relay refuses before anything runs on the host, so the retry is safe.
+func (t *taskContext) runStep(ctx context.Context, runner taskRunner, step int) error {
+	deadline := time.Now().Add(agentWait)
+	logged := false
+	for {
+		err := runner.run(ctx, t, step)
+		if !agentOffline(err) || time.Now().After(deadline) {
+			return err
+		}
+		if !logged {
+			logged = true
+			t.logf("主机 Agent 暂时不在线，等待重连后重试（最多 %d 分钟）", int(agentWait.Minutes()))
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(agentPoll):
+		}
+	}
+}
+
+func agentOffline(err error) bool {
+	return err != nil && (errors.Is(err, relay.ErrRelayUnavailable) || strings.Contains(err.Error(), relay.ErrRelayUnavailable.Error()))
 }
