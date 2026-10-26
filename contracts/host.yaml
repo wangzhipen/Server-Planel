@@ -87,6 +87,17 @@ routes:
     request: V8ServiceActionRequest
     response: V8ServiceActionResult
     permission: host-access
+  - name: hosts.services.ignored-failures
+    method: GET
+    path: /api/v8/hosts/{hostId}/services/ignored-failures
+    response: V8IgnoredFailures
+    permission: host-access
+  - name: hosts.service.ignore-failure
+    method: PUT
+    path: /api/v8/hosts/{hostId}/services/{serviceName}/ignore-failure
+    request: V8IgnoreFailureRequest
+    response: V8IgnoredFailures
+    permission: admin
   - name: terminal.batch.start
     method: POST
     path: /api/v8/batch-exec
@@ -310,6 +321,15 @@ schema:
       service: string
       readOnly: boolean
       lines: string[]
+  V8IgnoredFailures:
+    fields:
+      success: boolean
+      hostId: string
+      services: string[]
+      builtIn: string[]
+  V8IgnoreFailureRequest:
+    fields:
+      ignore: boolean
   V8ServiceRestartRequest:
     fields:
       confirm: boolean

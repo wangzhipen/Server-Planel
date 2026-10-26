@@ -84,6 +84,32 @@ func HostDisks(disks []DiskSample) []DiskSample {
 	return out
 }
 
+// harmlessFailures are services that fail on most hosts without anything
+// being wrong: the IPMI driver and crash-kernel arming on cloud VMs, and
+// mcelog on AMD processors it does not support.
+var harmlessFailures = map[string]bool{"ipmi": true, "kdump": true, "mcelog": true}
+
+// HarmlessFailures lists the failures ignored on every host.
+func HarmlessFailures() []string { return []string{"ipmi", "kdump", "mcelog"} }
+
+// HostFailedServices drops the harmless failures and the ones the operator
+// ignores on this host.
+func HostFailedServices(failed, ignored []string) []string {
+	skip := map[string]bool{}
+	for _, name := range ignored {
+		skip[strings.TrimSuffix(name, ".service")] = true
+	}
+	out := failed[:0:0]
+	for _, name := range failed {
+		name = strings.TrimSuffix(name, ".service")
+		if harmlessFailures[name] || skip[name] {
+			continue
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
 func containerMount(mount string) bool {
 	for _, prefix := range []string{"/var/lib/docker/", "/var/lib/containers/", "/var/lib/containerd/", "/run/containerd/", "/run/k3s/", "/var/lib/kubelet/", "/var/lib/rancher/k3s/agent/containerd/", "/snap/", "/var/snap/"} {
 		if strings.HasPrefix(mount, prefix) {

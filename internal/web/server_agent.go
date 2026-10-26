@@ -588,13 +588,22 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 			hostName = host.Name
 		}
 	}
+	changed := false
 	if skew, ok := agentClockSkew(payload.Timestamp, time.Now()); ok {
 		agentClocks.observe(s.services.AlertHub, payload.HostID, hostName, skew)
 		if corrected := correctedSampleTime(normalizedSample.CapturedAt, skew); !corrected.Equal(normalizedSample.CapturedAt) {
-			normalizedSample.CapturedAt = corrected
-			if raw, marshalErr := json.Marshal(normalizedSample); marshalErr == nil {
-				payload.Sample = raw
-			}
+			normalizedSample.CapturedAt, changed = corrected, true
+		}
+	}
+	if len(normalizedSample.FailedServices) > 0 {
+		kept := monitoring.HostFailedServices(normalizedSample.FailedServices, ignoredFailures.of(request.Context(), s.services.Settings, payload.HostID))
+		if len(kept) != len(normalizedSample.FailedServices) {
+			normalizedSample.FailedServices, changed = kept, true
+		}
+	}
+	if changed {
+		if raw, marshalErr := json.Marshal(normalizedSample); marshalErr == nil {
+			payload.Sample = raw
 		}
 	}
 	previousStatus := ""

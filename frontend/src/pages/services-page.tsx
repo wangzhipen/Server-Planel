@@ -12,6 +12,8 @@ import {
   Clipboard,
   Download,
   Search,
+  EyeOff,
+  Eye,
 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { ServiceActionDialog, type ServiceActionReport, type ServiceActionRun } from "@/pages/service-action-dialog";
@@ -56,6 +58,10 @@ function requireSuccess<T extends { success?: boolean }>(
 
 function isRunning(status?: string) {
   return status === "active" || status === "running" || status === "reloading";
+}
+
+function baseName(name: string) {
+  return name.replace(/\.service$/, "");
 }
 
 function isFailed(status?: string) {
@@ -117,6 +123,31 @@ export function ServicesPage({
       dedupKey: activeHostId ? `services-list:${activeHostId}` : undefined,
     },
   );
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
+  // Failures that do not count: the operator's list for this host and the
+  // panel's built-in harmless ones (IPMI and kdump on cloud VMs, mcelog on AMD).
+  const ignored = useV8Query(
+    (signal) => activeHostId
+      ? v8Api.call("GET", `/api/v8/hosts/${encodeURIComponent(activeHostId)}/services/ignored-failures`, undefined, { signal }) as Promise<{ services?: string[]; builtIn?: string[] }>
+      : Promise.resolve(undefined),
+    [activeHostId],
+    { enabled: Boolean(activeHostId), passSignal: true, dedupKey: activeHostId ? `ignored-failures:${activeHostId}` : undefined },
+  );
+  const ignoredNames = useMemo(() => new Set([...(ignored.data?.services || []), ...(ignored.data?.builtIn || [])]), [ignored.data]);
+  const [ignoring, setIgnoring] = useState("");
+  async function toggleIgnore(name: string, ignore: boolean) {
+    if (!activeHostId) return;
+    setIgnoring(name);
+    try {
+      await v8Api.call("PUT", `/api/v8/hosts/${encodeURIComponent(activeHostId)}/services/${encodeURIComponent(name)}/ignore-failure`, { ignore });
+      ignored.reload();
+    } catch (error) {
+      toast(localize("无法保存", "Could not save"), errorMessage(error, t));
+    } finally {
+      setIgnoring("");
+    }
+  }
   const capabilities = useV8Query(
     (signal) =>
       activeHostId
@@ -239,7 +270,7 @@ export function ServicesPage({
   // plumbing, not services the operator manages.
   const serviceList = useMemo(() => (services.data?.services || []).filter((service) => !/^(server-panel-agent-upgrade-|sp-market-)/.test(service.name)), [services.data]);
   const runningCount = serviceList.filter((service) => isRunning(service.status)).length;
-  const failedCount = serviceList.filter((service) => isFailed(service.status)).length;
+  const failedCount = serviceList.filter((service) => isFailed(service.status) && !ignoredNames.has(baseName(service.name))).length;
   const visibleServices = useMemo(() => {
     const query = serviceQuery.trim().toLowerCase();
     return serviceList
@@ -332,12 +363,15 @@ export function ServicesPage({
                 const serviceStatus = service.status || "unknown";
                 const running = isRunning(serviceStatus);
                 const isProtected = service.managementPolicy === "protected";
+                const failedIgnored = isFailed(serviceStatus) && ignoredNames.has(baseName(name));
+                const builtInIgnored = (ignored.data?.builtIn || []).includes(baseName(name));
                 return (
                   <li key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-3 py-2 max-sm:grid-cols-1">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className={`h-2 w-2 shrink-0 rounded-full ${running ? "bg-success" : isFailed(serviceStatus) ? "bg-destructive" : "bg-muted-foreground/40"}`} />
                       <span className="min-w-0 truncate font-mono text-sm" title={name}>{name}</span>
-                      <Badge variant={statusVariant(serviceStatus)} className="shrink-0">{statusLabel(serviceStatus, t)}</Badge>
+                      <Badge variant={failedIgnored ? "secondary" : statusVariant(serviceStatus)} className="shrink-0">{statusLabel(serviceStatus, t)}</Badge>
+                      {failedIgnored && <span className="shrink-0 text-xs text-muted-foreground" title={builtInIgnored ? localize("这类服务在大多数主机上失败也无影响，面板默认不计入", "This service fails harmlessly on most hosts; the panel never counts it") : localize("已忽略：不计入失败服务数、告警和健康检查", "Ignored: not counted in failed services, alerts or health checks")}>{localize("已忽略", "Ignored")}</span>}
                       {isProtected && (
                         <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={localize("保障主机连通与面板运行的系统服务，禁止在面板中操作", "System service that keeps the host and panel reachable; actions are blocked")}>
                           <ShieldCheck className="h-3.5 w-3.5" />{localize("受保护", "Protected")}
@@ -357,6 +391,11 @@ export function ServicesPage({
                       ) : (
                         <Button variant="ghost" size="sm" disabled={busy || !service.canStart} onClick={() => setPending({ service: name, action: "start", phase: "confirm" })}>
                           <Play className="h-4 w-4" />{t("common.start")}
+                        </Button>
+                      )}
+                      {isAdmin && isFailed(serviceStatus) && !builtInIgnored && (
+                        <Button variant="ghost" size="sm" disabled={ignoring === name} title={failedIgnored ? localize("重新计入失败服务数和告警", "Count this failure again") : localize("不再计入失败服务数、告警和健康检查", "Stop counting this failure in alerts and health checks")} onClick={() => void toggleIgnore(baseName(name), !failedIgnored)}>
+                          {failedIgnored ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}{failedIgnored ? localize("取消忽略", "Unignore") : localize("忽略失败", "Ignore")}
                         </Button>
                       )}
                       <Button variant="ghost" size="sm" disabled={!effectiveHostReady || !service.canViewLogs} onClick={() => setLogsService(name)}>

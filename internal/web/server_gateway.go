@@ -306,6 +306,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	// Registered without the command channel too (they answer 503), so every
 	// contract route is served.
 	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
+	v8api.RegisterFailedServicesRoutes(gateway.API(), &v8api.FailedServicesHandler{Settings: s.services.Settings, Hosts: s.services.Hosts, BuiltIn: monitoring.HarmlessFailures(), Changed: ignoredFailures.forget})
 	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
 	if s.services.HostExec != nil {
 		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run}
