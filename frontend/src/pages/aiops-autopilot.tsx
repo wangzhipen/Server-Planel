@@ -1,0 +1,213 @@
+import { useEffect, useState } from "react";
+import { BellRing, ChevronRight, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise } from "lucide-react";
+
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useToast } from "@/components/ui/toast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { errorMessage } from "@/errors";
+import { useI18n } from "@/i18n";
+import { cn } from "@/lib/utils";
+
+type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
+type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string };
+type Autonomy = { actions: Record<string, string>; hosts: string[] };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; autonomy: Autonomy; lastBriefAt?: string };
+type Template = { id: string; name: string; description: string; category: string; steps: number };
+type Channel = { id: string; name: string; type?: string; enabled?: boolean };
+type HostOption = { id: string; name?: string; address?: string };
+
+/** Where an item of the brief leads. */
+function itemPath(item: BriefItem) {
+  switch (item.kind) {
+    case "alert":
+      return "/alerts";
+    case "disk":
+      return item.hostId ? `/hosts/${encodeURIComponent(item.hostId)}` : "/alerts";
+    case "cert":
+      return "/websites";
+    case "task":
+      return "/tasks";
+    default:
+      return "/hosts";
+  }
+}
+
+const stateTone = { calm: "text-success", attention: "text-warning", trouble: "text-destructive" } as const;
+const levelDot: Record<string, string> = { critical: "bg-destructive", warning: "bg-warning", info: "bg-muted-foreground/50" };
+
+/** BriefCard: the panel in one look — health score, the few things worth a look today and what happened without you. Administrators only. */
+export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [showAll, setShowAll] = useState(false);
+  const [sending, setSending] = useState(false);
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
+  const result = useV8Query<{ brief?: Brief }>((signal) => v8Api.call("GET", "/api/v8/aiops/brief", undefined, { signal }), [], { passSignal: true, enabled: isAdmin, staleWhileRevalidate: true, dedupKey: "aiops-brief" });
+  const brief = result.data?.brief;
+  if (!isAdmin || !brief) return null;
+  const stateText = { calm: tx("一切正常", "All good"), attention: tx("需要关注", "Worth a look"), trouble: tx("有严重问题", "Something is wrong") }[brief.state];
+  const items = showAll ? brief.items : brief.items.slice(0, 3);
+  async function send() {
+    setSending(true);
+    try {
+      const response = await v8Api.call<{ sent?: number }>("POST", "/api/v8/aiops/brief/send");
+      toast(response.sent ? tx("已推送", "Sent") : tx("没有可用的通知渠道", "No channel to send to"), response.sent ? tx("简报已发到 {n} 个渠道", "The brief went to {n} channels", { n: response.sent }) : tx("在「系统设置 → 通知」里添加渠道并订阅 AI 消息", "Add a channel under Settings → Notifications and subscribe it to AI messages"));
+    } catch (error) {
+      toast(tx("推送失败", "Could not send"), errorMessage(error, t));
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <section aria-label={tx("今日简报", "Today's brief")} className={cn("rounded-2xl border bg-card p-4 shadow-sm", brief.state === "trouble" && "border-destructive/40 bg-destructive/[0.03]")}>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-3">
+          <div className={cn("grid h-14 w-14 place-items-center rounded-full border-4 num text-lg font-semibold", brief.state === "calm" ? "border-success/40" : brief.state === "attention" ? "border-warning/40" : "border-destructive/40")} aria-label={tx("健康分 {n}", "Health score {n}", { n: brief.score })}>{brief.score}</div>
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-semibold"><Sunrise className="h-4 w-4 text-primary" />{tx("今日简报", "Today's brief")}</p>
+            <p className={cn("text-sm", stateTone[brief.state])}>{stateText}{brief.items.length ? tx(" · {n} 件事值得看看", " · {n} things worth a look", { n: brief.items.length }) : ""}</p>
+          </div>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => void send()} disabled={sending} title={tx("把这份简报推送到通知渠道", "Send this brief to your channels")}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("推送", "Send")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate("/alerts?tab=autopilot")}>{tx("设置", "Settings")}</Button>
+        </div>
+      </div>
+      {brief.items.length > 0 ? (
+        <ul className="mt-3 divide-y rounded-xl border">
+          {items.map((item, index) => (
+            <li key={`${item.kind}-${index}`}>
+              <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/40" onClick={() => onNavigate(itemPath(item))}>
+                <span className={cn("h-2 w-2 shrink-0 rounded-full", levelDot[item.level] || levelDot.info)} aria-hidden />
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span>{item.detail && <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </button>
+            </li>
+          ))}
+          {brief.items.length > 3 && <li><button type="button" className="w-full px-3 py-1.5 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("另外 {n} 项", "{n} more", { n: brief.items.length - 3 })}</button></li>}
+        </ul>
+      ) : <p className="mt-3 text-sm text-muted-foreground">{tx("今天没有需要你处理的事。", "Nothing needs you today.")}</p>}
+      {brief.overnight.length > 0 && (
+        <div className="mt-3 space-y-1 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground/80">{tx("过去 24 小时面板替你做了什么", "What the panel did in the last 24 hours")}</p>
+          {brief.overnight.map((line, index) => <p key={index} className="flex gap-1.5"><Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-primary" />{line}</p>)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+const hours = Array.from({ length: 24 }, (_, hour) => hour);
+
+/** AutopilotSettings: the daily brief, quiet hours and which fixes the panel may run by itself. */
+export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; hostName: (id?: string) => string }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const result = useV8Query<{ settings?: Settings; templates?: Template[] }>((signal) => v8Api.call("GET", "/api/v8/aiops/settings", undefined, { signal }), [], { passSignal: true, dedupKey: "aiops-settings" });
+  const channels = useV8Query<{ channels?: Channel[] }>((signal) => v8Api.call("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels" });
+  const [draft, setDraft] = useState<Settings | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (result.data?.settings && !draft) setDraft(result.data.settings); }, [result.data, draft]);
+  const templates = result.data?.templates || [];
+  if (result.error) return <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>;
+  if (!draft) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
+  const set = (change: (value: Settings) => Settings) => setDraft((value) => value ? change(structuredClone(value)) : value);
+  const autoCount = Object.values(draft.autonomy.actions).filter((value) => value === "auto").length;
+  async function save() {
+    if (!draft) return;
+    setBusy(true);
+    try {
+      const response = await v8Api.call<{ settings: Settings }>("PUT", "/api/v8/aiops/settings", draft);
+      setDraft(response.settings);
+      toast(tx("已保存", "Saved"), tx("新设置立即生效", "The new settings apply now"));
+    } catch (error) {
+      toast(tx("保存失败", "Could not save"), errorMessage(error, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const field = "h-9 rounded-md border bg-background px-2 text-sm";
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Sunrise className="h-4 w-4 text-primary" />{tx("每日简报", "Daily brief")}</CardTitle>
+          <CardDescription>{tx("每天固定时间推送一份简报：健康分、今天要注意的事、过去 24 小时面板替你做了什么。首页始终显示最新的简报。", "Once a day: the health score, what is worth a look today and what the panel did in the last 24 hours. The dashboard always shows the latest.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={draft.brief.enabled} onChange={(event) => set((value) => { value.brief.enabled = event.target.checked; return value; })} />{tx("每天", "Every day at")}
+            <select className={field} value={draft.brief.hour} disabled={!draft.brief.enabled} onChange={(event) => set((value) => { value.brief.hour = Number(event.target.value); return value; })}>{hours.map((hour) => <option key={hour} value={hour}>{String(hour).padStart(2, "0")}:00</option>)}</select>
+            {tx("推送简报", "send the brief")}
+          </label>
+          <div className="space-y-1.5">
+            <p className="text-xs text-muted-foreground">{tx("推送到（不选则发到所有订阅了 AI 消息的渠道）", "Send to (none picked: every channel subscribed to AI messages)")}</p>
+            <div className="flex flex-wrap gap-2">
+              {(channels.data?.channels || []).map((channel) => (
+                <label key={channel.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={draft.brief.channels.includes(channel.id)} onChange={(event) => set((value) => { value.brief.channels = event.target.checked ? [...value.brief.channels, channel.id] : value.brief.channels.filter((id) => id !== channel.id); return value; })} />{channel.name}</label>
+              ))}
+              {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Moon className="h-4 w-4 text-primary" />{tx("免打扰时段", "Quiet hours")}</CardTitle>
+          <CardDescription>{tx("这段时间只推送严重告警；其他告警照常记录，写进第二天的简报。", "Only critical alerts are sent in this window; the rest are recorded and go into the next brief.")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <label className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" checked={draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.enabled = event.target.checked; return value; })} />{tx("从", "From")}
+            <input type="time" className={field} value={draft.quiet.start} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.start = event.target.value; return value; })} />
+            {tx("到", "to")}
+            <input type="time" className={field} value={draft.quiet.end} disabled={!draft.quiet.enabled} onChange={(event) => set((value) => { value.quiet.end = event.target.value; return value; })} />
+            <span className="text-xs text-muted-foreground">{tx("（结束早于开始表示到第二天）", "(an end before the start means the next day)")}</span>
+          </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-primary" />{tx("自动处置", "Automatic fixes")}{autoCount > 0 && <Badge variant="warning">{tx("{n} 类已开启", "{n} on", { n: autoCount })}</Badge>}</CardTitle>
+          <CardDescription>{tx("告警触发时，面板可以自己运行对应的内置预案，做完确认告警是否恢复，并通知你结果。只对下面勾选的主机生效；同一台主机上的同一种处置 6 小时内只自动做一次。", "When an alert fires, the panel can run the matching built-in runbook itself, check that the alert clears and tell you. Only on the hosts ticked below, and the same fix runs by itself at most once in 6 hours per host.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <ul className="divide-y rounded-xl border">
+            {templates.map((template) => (
+              <li key={template.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+                <div className="min-w-0 flex-1 basis-64">
+                  <p className="text-sm font-medium">{template.name}</p>
+                  <p className="text-xs text-muted-foreground">{template.description} · {tx("{n} 步", "{n} steps", { n: template.steps })}</p>
+                </div>
+                <div className="flex overflow-hidden rounded-md border text-xs" role="radiogroup" aria-label={template.name}>
+                  {(["suggest", "auto"] as const).map((mode) => (
+                    <button key={mode} type="button" role="radio" aria-checked={draft.autonomy.actions[template.category] === mode} className={cn("px-3 py-1.5", draft.autonomy.actions[template.category] === mode ? (mode === "auto" ? "bg-warning/20 font-medium" : "bg-muted font-medium") : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.actions[template.category] = mode; return value; })}>
+                      {mode === "auto" ? tx("自动执行并通知", "Run and tell me") : tx("只建议", "Suggest only")}
+                    </button>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-1.5 text-sm font-medium"><BellRing className="h-4 w-4 text-muted-foreground" />{tx("允许自动处置的主机", "Hosts the panel may fix by itself")}</p>
+            <p className="text-xs text-muted-foreground">{tx("生产机建议不勾选，让它们始终先问你。", "Leave production hosts unticked so they always ask first.")}</p>
+            <div className="flex flex-wrap gap-2">
+              {hosts.map((host) => (
+                <label key={host.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={draft.autonomy.hosts.includes(host.id)} onChange={(event) => set((value) => { value.autonomy.hosts = event.target.checked ? [...value.autonomy.hosts, host.id] : value.autonomy.hosts.filter((id) => id !== host.id); return value; })} />{hostName(host.id)}</label>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="flex justify-end">
+        <Button onClick={() => void save()} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}{tx("保存", "Save")}</Button>
+      </div>
+    </div>
+  );
+}

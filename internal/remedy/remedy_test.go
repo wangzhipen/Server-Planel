@@ -67,7 +67,7 @@ func TestSuggestFindsTheAnalysisAndTheRunbookThatFit(t *testing.T) {
 	if got.Analysis == nil || got.Analysis.Summary != "Docker 镜像占满了磁盘" {
 		t.Fatalf("analysis %+v", got.Analysis)
 	}
-	if len(got.Runbooks) != 1 || got.Runbooks[0].ID != "rb-disk" || len(got.Runbooks[0].Steps) != 2 {
+	if len(got.Runbooks) != 2 || got.Runbooks[0].ID != "rb-disk" || len(got.Runbooks[0].Steps) != 2 || got.Runbooks[1].ID != "builtin:disk-cleanup" || !got.Runbooks[1].Builtin {
 		t.Fatalf("runbooks %+v", got.Runbooks)
 	}
 	if limited := service.Suggest(context.Background(), event, false); len(limited.Runbooks) != 0 {

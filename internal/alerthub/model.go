@@ -118,6 +118,8 @@ type Remediation struct {
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 	// Learned: the fix went into the knowledge base.
 	Learned bool `json:"learned,omitempty"`
+	// Auto: the panel ran it by itself (autonomy settings).
+	Auto bool `json:"auto,omitempty"`
 }
 
 // Window is a recurring period in the panel server's local time.

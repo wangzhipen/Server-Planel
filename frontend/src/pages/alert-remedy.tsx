@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
 type Step = { title: string; command: string; check?: string; rollback?: string };
-type RemedyRunbook = { id: string; name: string; description?: string; procedure?: string; steps: Step[]; score: number };
+type RemedyRunbook = { id: string; name: string; description?: string; procedure?: string; steps: Step[]; score: number; builtin?: boolean };
 type Analysis = { id: string; summary?: string; content: string; status: string; createdAt: string };
 type KnowledgeHit = { id: string; problem: string; solution: string; confirmed: boolean };
 type Suggestions = { analysis?: Analysis; knowledge?: KnowledgeHit[]; runbooks?: RemedyRunbook[] };
@@ -145,7 +145,7 @@ export function RemedyPanel({ event, isAdmin, hosts, hostName, onNavigate, onCha
         {runbooks.length ? <ul className="space-y-1">{runbooks.map((book) => (
           <li key={book.id} className="flex flex-wrap items-center gap-2 rounded bg-muted/40 px-2 py-1.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{book.name}</p>
+              <p className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{book.name}</span>{book.builtin && <Badge variant="secondary" className="h-5 shrink-0">{tx("内置", "Built-in")}</Badge>}</p>
               <p className="truncate text-xs text-muted-foreground">{book.description || (book.steps.length ? tx("{n} 个可执行步骤，失败自动回滚", "{n} executable steps, rolled back on failure", { n: book.steps.length }) : tx("文字步骤", "Written steps"))}</p>
             </div>
             {book.steps.length

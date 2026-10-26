@@ -12,6 +12,7 @@ import (
 	"log"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/ai"
@@ -37,6 +38,10 @@ type Runbook struct {
 	Procedure   string         `json:"procedure,omitempty"`
 	Steps       []runbook.Step `json:"steps"`
 	Score       float64        `json:"score"`
+	// Builtin: one of the panel's own runbooks; Category its autonomy
+	// setting.
+	Builtin  bool   `json:"builtin,omitempty"`
+	Category string `json:"category,omitempty"`
 }
 
 // Analysis is the AI's automatic analysis of the alert.
@@ -67,12 +72,24 @@ type Service struct {
 	Tasks interface {
 		Get(ctx context.Context, userID, role, id string) (taskcenter.Task, error)
 	}
+	// Autonomy reads which fixes the panel may run by itself, and where.
+	Autonomy func(ctx context.Context) Autonomy
 	// Poll is how often a run and then the alert are checked (default 15s);
 	// VerifyFor how long the alert may take to clear after the run
 	// (default 10 minutes).
 	Poll      time.Duration
 	VerifyFor time.Duration
 	Now       func() time.Time
+
+	mu   sync.Mutex
+	auto map[string]time.Time
+}
+
+// Autonomy is what the panel may fix by itself: per category "auto" (run
+// and tell) or anything else (suggest only), and only on the listed hosts.
+type Autonomy struct {
+	Actions map[string]string `json:"actions"`
+	Hosts   []string          `json:"hosts"`
 }
 
 func (s *Service) now() time.Time {
@@ -117,23 +134,49 @@ func (s *Service) Suggest(ctx context.Context, event alerthub.Event, admin bool)
 	if s.Reports != nil {
 		out.Analysis = s.analysis(ctx, event)
 	}
-	if admin && s.Runbooks != nil {
+	if admin {
 		tokens := textmatch.Tokens(text)
-		for _, book := range s.Runbooks(ctx) {
+		strong, hasStrong := strongMatch(event.Source, event.Title)
+		for _, book := range s.books(ctx) {
 			score := 0.7*textmatch.Relevance(tokens, book.Name+" "+book.Description) + 0.3*textmatch.Relevance(tokens, book.Name+" "+book.Description+" "+book.Steps)
+			_, builtin := template(book.ID)
+			if hasStrong && book.ID == strong.ID {
+				score += 0.5
+			}
 			if score < 0.15 {
 				continue
+			}
+			if !builtin {
+				// The administrator's own runbook for the problem comes
+				// before the built-in one: it was written for these hosts.
+				score++
 			}
 			steps := book.Actions
 			if steps == nil {
 				steps = []runbook.Step{}
 			}
-			out.Runbooks = append(out.Runbooks, Runbook{ID: book.ID, Name: book.Name, Description: book.Description, Procedure: book.Steps, Steps: steps, Score: float64(int(score*1000)) / 1000})
+			item := Runbook{ID: book.ID, Name: book.Name, Description: book.Description, Procedure: book.Steps, Steps: steps, Score: float64(int(score*1000)) / 1000}
+			if builtin, ok := template(book.ID); ok {
+				item.Builtin, item.Category = true, builtin.Category
+			}
+			out.Runbooks = append(out.Runbooks, item)
 		}
 		sort.SliceStable(out.Runbooks, func(i, j int) bool { return out.Runbooks[i].Score > out.Runbooks[j].Score })
 		if len(out.Runbooks) > 3 {
 			out.Runbooks = out.Runbooks[:3]
 		}
+	}
+	return out
+}
+
+// books is the administrator's runbooks, then the built-in ones.
+func (s *Service) books(ctx context.Context) []ai.Runbook {
+	out := []ai.Runbook{}
+	if s.Runbooks != nil {
+		out = append(out, s.Runbooks(ctx)...)
+	}
+	for _, item := range templates {
+		out = append(out, item.Runbook)
 	}
 	return out
 }
@@ -158,7 +201,7 @@ func (s *Service) analysis(ctx context.Context, event alerthub.Event) *Analysis 
 // Remediate runs a runbook against a firing alert. steps is the number of
 // steps the administrator reviewed; a runbook changed since is refused.
 func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub.Event, runbookID, hostID string, steps int) (alerthub.Event, taskcenter.Task, error) {
-	if s.Hub == nil || s.Runner == nil || s.Runbooks == nil {
+	if s.Hub == nil || s.Runner == nil {
 		return event, taskcenter.Task{}, errors.New("remediation is unavailable")
 	}
 	if event.State != alerthub.Firing {
@@ -172,7 +215,7 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 		return event, taskcenter.Task{}, fmt.Errorf("%w: pick a host", ErrInvalid)
 	}
 	var book ai.Runbook
-	for _, item := range s.Runbooks(ctx) {
+	for _, item := range s.books(ctx) {
 		if item.ID == runbookID {
 			book = item
 		}
@@ -187,7 +230,7 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 	if err != nil {
 		return event, taskcenter.Task{}, err
 	}
-	remediation := alerthub.Remediation{TaskID: task.ID, RunbookID: book.ID, RunbookName: book.Name, HostID: hostID, By: user.ID, Status: "running", StartedAt: s.now()}
+	remediation := alerthub.Remediation{TaskID: task.ID, RunbookID: book.ID, RunbookName: book.Name, HostID: hostID, By: user.ID, Status: "running", StartedAt: s.now(), Auto: user.ID == autoUser.ID}
 	updated, err := s.Hub.SetRemediation(ctx, event.ID, remediation)
 	if err != nil {
 		return event, task, err
@@ -245,6 +288,47 @@ func (s *Service) follow(user hosts.User, event alerthub.Event, remediation aler
 	}
 	record("unresolved")
 	s.Hub.Notice("warning", "处置后告警仍未恢复 / Alert still firing after the fix", fmt.Sprintf("预案「%s」执行完成，但告警「%s」在 %d 分钟内没有恢复，需要人工查看。\nThe runbook finished but the alert has not cleared; please take a look.", book.Name, event.Title, int(s.verifyFor().Minutes())))
+}
+
+// autoUser runs the fixes the autonomy settings allow.
+var autoUser = hosts.User{ID: "aiops-auto", Role: "admin"}
+
+// autoCooldown keeps the panel from running the same fix on a host again
+// and again when it does not help.
+const autoCooldown = 6 * time.Hour
+
+// Auto runs the built-in fix for a new alert when the autonomy settings let
+// the panel do it by itself on that host, and says so.
+func (s *Service) Auto(event alerthub.Event) {
+	if s == nil || s.Autonomy == nil || s.Hub == nil || event.State != alerthub.Firing || event.HostID == "" || event.Source == alerthub.SourceIncident {
+		return
+	}
+	builtin, ok := strongMatch(event.Source, event.Title)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	settings := s.Autonomy(ctx)
+	if settings.Actions[builtin.Category] != "auto" || !contains(settings.Hosts, event.HostID) {
+		return
+	}
+	key := event.HostID + "\x00" + builtin.ID
+	s.mu.Lock()
+	if s.auto == nil {
+		s.auto = map[string]time.Time{}
+	}
+	if at, ok := s.auto[key]; ok && s.now().Sub(at) < autoCooldown {
+		s.mu.Unlock()
+		return
+	}
+	s.auto[key] = s.now()
+	s.mu.Unlock()
+	if _, _, err := s.Remediate(ctx, autoUser, event, builtin.ID, event.HostID, len(builtin.Actions)); err != nil {
+		log.Printf("remedy: automatic fix for %s: %v", event.ID, err)
+		return
+	}
+	s.Hub.Notice("info", "AI 已自动处置 / Fixing automatically · "+event.Title, fmt.Sprintf("按你的自动处置设置，正在执行「%s」，执行完会确认告警是否恢复；没恢复会再通知你。\nRunning \"%s\" as your autonomy settings allow; you will hear if the alert does not clear.", builtin.Name, builtin.Name))
 }
 
 // maxRun bounds how long a run is followed (the runner's step timeouts end

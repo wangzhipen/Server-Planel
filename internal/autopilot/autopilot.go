@@ -1,0 +1,185 @@
+// Package autopilot holds the settings that let the panel look after the
+// hosts quietly: the daily brief (a health score and the few things worth a
+// look today, on the dashboard and pushed once a morning), quiet hours (only
+// critical alerts are sent at night; the rest wait for the brief) and the
+// autonomy settings (which fixes the panel may run by itself, and where).
+package autopilot
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/remedy"
+)
+
+var ErrInvalid = errors.New("invalid autopilot settings")
+
+const settingsKey = "aiops.autopilot"
+
+// BriefSettings: the daily brief is pushed at Hour (panel local time) to
+// Channels (every channel subscribed to AI messages when empty).
+type BriefSettings struct {
+	Enabled  bool     `json:"enabled"`
+	Hour     int      `json:"hour"`
+	Channels []string `json:"channels"`
+}
+
+// QuietSettings: between Start and End (panel local time, "HH:MM"; an End
+// at or before Start ends the next day) only critical alerts are sent.
+type QuietSettings struct {
+	Enabled bool   `json:"enabled"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+}
+
+type Settings struct {
+	Brief    BriefSettings   `json:"brief"`
+	Quiet    QuietSettings   `json:"quiet"`
+	Autonomy remedy.Autonomy `json:"autonomy"`
+	// LastBriefAt is when the brief was last pushed.
+	LastBriefAt *time.Time `json:"lastBriefAt,omitempty"`
+}
+
+var clockPattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+func (s Settings) normalized() Settings {
+	if s.Brief.Hour < 0 || s.Brief.Hour > 23 {
+		s.Brief.Hour = 8
+	}
+	if s.Brief.Channels == nil {
+		s.Brief.Channels = []string{}
+	}
+	if !clockPattern.MatchString(s.Quiet.Start) {
+		s.Quiet.Start = "23:00"
+	}
+	if !clockPattern.MatchString(s.Quiet.End) {
+		s.Quiet.End = "08:00"
+	}
+	actions := map[string]string{}
+	for _, category := range remedy.Categories {
+		actions[category] = "suggest"
+		if s.Autonomy.Actions[category] == "auto" {
+			actions[category] = "auto"
+		}
+	}
+	s.Autonomy.Actions = actions
+	if s.Autonomy.Hosts == nil {
+		s.Autonomy.Hosts = []string{}
+	}
+	sort.Strings(s.Autonomy.Hosts)
+	return s
+}
+
+// Store keeps the settings (the panel settings table).
+type Store interface {
+	GetJSON(ctx context.Context, key string, target any) (bool, error)
+	SetJSON(ctx context.Context, key string, value any) error
+}
+
+type Service struct {
+	Store    Store
+	Location *time.Location
+	// Brief sources; each is optional.
+	Sources Sources
+	// Notify pushes the brief; it returns how many deliveries started.
+	Notify func(level, title, text string, channels []string) int
+	Now    func() time.Time
+
+	mu       sync.Mutex
+	cached   *Settings
+	cachedAt time.Time
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Service) location() *time.Location {
+	if s.Location != nil {
+		return s.Location
+	}
+	return time.Local
+}
+
+// Settings reads the settings (cached for 30 seconds: quiet hours and
+// autonomy are asked for each alert).
+func (s *Service) Settings(ctx context.Context) Settings {
+	s.mu.Lock()
+	if s.cached != nil && s.now().Sub(s.cachedAt) < 30*time.Second {
+		value := *s.cached
+		s.mu.Unlock()
+		return value
+	}
+	s.mu.Unlock()
+	var value Settings
+	if s.Store != nil {
+		_, _ = s.Store.GetJSON(ctx, settingsKey, &value)
+	}
+	value = value.normalized()
+	s.mu.Lock()
+	s.cached, s.cachedAt = &value, s.now()
+	s.mu.Unlock()
+	return value
+}
+
+// Save stores new settings; the brief's last push time is kept.
+func (s *Service) Save(ctx context.Context, value Settings) (Settings, error) {
+	if s.Store == nil {
+		return Settings{}, errors.New("settings are unavailable")
+	}
+	if value.Quiet.Start != "" && !clockPattern.MatchString(value.Quiet.Start) || value.Quiet.End != "" && !clockPattern.MatchString(value.Quiet.End) {
+		return Settings{}, fmt.Errorf("%w: quiet hours are HH:MM", ErrInvalid)
+	}
+	if value.Brief.Hour < 0 || value.Brief.Hour > 23 {
+		return Settings{}, fmt.Errorf("%w: the brief hour is 0-23", ErrInvalid)
+	}
+	if len(value.Autonomy.Hosts) > 500 || len(value.Brief.Channels) > 50 {
+		return Settings{}, fmt.Errorf("%w: too many hosts or channels", ErrInvalid)
+	}
+	value.LastBriefAt = s.Settings(ctx).LastBriefAt
+	value = value.normalized()
+	if err := s.Store.SetJSON(ctx, settingsKey, value); err != nil {
+		return Settings{}, err
+	}
+	s.mu.Lock()
+	s.cached, s.cachedAt = &value, s.now()
+	s.mu.Unlock()
+	return value, nil
+}
+
+// Autonomy is the autonomy part of the settings (for the remedy service).
+func (s *Service) Autonomy(ctx context.Context) remedy.Autonomy {
+	return s.Settings(ctx).Autonomy
+}
+
+// Quiet reports whether an alert of this level waits for the brief now.
+func (s *Service) Quiet(level string, at time.Time) bool {
+	if level == "critical" {
+		return false
+	}
+	quiet := s.Settings(context.Background()).Quiet
+	return quiet.Enabled && inWindow(quiet.Start, quiet.End, at.In(s.location()))
+}
+
+// inWindow reports whether the local clock time of at falls between start
+// and end ("HH:MM"; an end at or before the start ends the next day).
+func inWindow(start, end string, at time.Time) bool {
+	minutes := func(value string) int {
+		var hour, minute int
+		_, _ = fmt.Sscanf(value, "%d:%d", &hour, &minute)
+		return hour*60 + minute
+	}
+	from, to, now := minutes(start), minutes(end), at.Hour()*60+at.Minute()
+	if from < to {
+		return now >= from && now < to
+	}
+	return now >= from || now < to
+}

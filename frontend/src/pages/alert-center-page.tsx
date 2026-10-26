@@ -16,6 +16,7 @@ import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { MaintenanceBar, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
+import { AutopilotSettings } from "@/pages/aiops-autopilot";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -67,7 +68,9 @@ const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_dis
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences">("events");
+  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences" | "autopilot">(() => (new URLSearchParams(window.location.search).get("tab") === "autopilot" ? "autopilot" : "events"));
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
   const [refresh, setRefresh] = useState(0);
   const reload = () => setRefresh((value) => value + 1);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
@@ -85,6 +88,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
           <Button variant={tab === "insights" ? "default" : "outline"} onClick={() => setTab("insights")}>{tx("趋势与异常", "Trends")}</Button>
           <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
           <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
+          {isAdmin && <Button variant={tab === "autopilot" ? "default" : "outline"} onClick={() => setTab("autopilot")}>{tx("简报与自动处置", "Brief & autopilot")}</Button>}
           <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
         </div>
       </div>
@@ -92,6 +96,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
       {tab === "insights" && <InsightsTab tx={tx} refresh={refresh} hostName={hostName} />}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
+      {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}
     </div>
   );
 }

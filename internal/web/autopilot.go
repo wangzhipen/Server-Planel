@@ -1,0 +1,128 @@
+package web
+
+import (
+	"context"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
+	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
+	"github.com/dapenginfo/server-panel-v4/internal/notification"
+	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+)
+
+// newAutopilot builds the daily brief, quiet hours and autonomy settings
+// over the panel's own state.
+func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
+	service := &autopilot.Service{Location: time.Local}
+	if services.Settings != nil {
+		service.Store = services.Settings
+	}
+	if channels := services.NotifyChannels; channels != nil {
+		service.Notify = func(level, title, text string, chosen []string) int {
+			return channels.Notify(notification.Message{Kind: notification.EventAI, Level: level, Title: title, Text: text, Channels: chosen})
+		}
+	}
+	sources := autopilot.Sources{Hub: hub}
+	if resolver := services.Hosts; resolver != nil {
+		sources.HostName = func(hostID string) string {
+			host, err := resolver.AuthorizeHost(alertHubUser, hostID)
+			if err != nil {
+				return ""
+			}
+			return host.Name
+		}
+	}
+	if analyzer := services.Insight; analyzer != nil {
+		sources.DiskForecasts = func() map[string]float64 {
+			out := map[string]float64{}
+			for _, item := range analyzer.Results(nil) {
+				if item.Disk != nil && item.Disk.DaysLeft > 0 {
+					out[item.HostID] = item.Disk.DaysLeft
+				}
+			}
+			return out
+		}
+	}
+	if certificates := services.SiteSSL; certificates != nil {
+		sources.Certificates = func(ctx context.Context) []autopilot.Certificate {
+			items, err := certificates.List(ctx, "")
+			if err != nil {
+				return nil
+			}
+			out := []autopilot.Certificate{}
+			for _, item := range items {
+				expires, _ := time.Parse(time.RFC3339, item.NotAfter)
+				out = append(out, autopilot.Certificate{Domain: item.Domain, HostID: item.HostID, NotAfter: expires, Failed: item.State == "failed"})
+			}
+			return out
+		}
+	}
+	if tasks := services.TaskCenter; tasks != nil {
+		sources.FailedTasks = func(ctx context.Context, since time.Time) []autopilot.FailedTask {
+			items, _, err := tasks.List(ctx, alertHubUser.ID, alertHubUser.Role, taskcenter.Filter{Status: taskcenter.Failed, Limit: 50})
+			if err != nil {
+				return nil
+			}
+			out := []autopilot.FailedTask{}
+			for _, item := range items {
+				if item.FinishedAt.After(since) {
+					out = append(out, autopilot.FailedTask{ID: item.ID, Name: item.Name, Error: item.ErrorMessage, At: item.FinishedAt})
+				}
+			}
+			return out
+		}
+	}
+	if security := services.Security; security != nil {
+		sources.OutdatedAgents = func(ctx context.Context) []string {
+			rows, _, err := security.AgentVersions(ctx)
+			if err != nil {
+				return nil
+			}
+			names := []string{}
+			for _, row := range rows {
+				if row.Upgradable {
+					names = append(names, row.Name)
+				}
+			}
+			return names
+		}
+	}
+	if core := services.AI; core != nil {
+		sources.Inspection = func(ctx context.Context, since time.Time) string {
+			reports, err := core.Reports(ctx, "inspection", 5)
+			if err != nil {
+				return ""
+			}
+			for _, report := range reports {
+				if report.Status == "success" && report.CreatedAt.After(since) && report.Summary != "" {
+					return report.Summary
+				}
+			}
+			return ""
+		}
+	}
+	service.Sources = sources
+	return service
+}
+
+// wireAutopilot connects quiet hours and automatic fixes to the alert hub
+// and starts the daily brief.
+func wireAutopilot(services *Services, hub *alerthub.Hub) {
+	if services.Autopilot == nil {
+		services.Autopilot = newAutopilot(*services, hub)
+	}
+	if services.Remedies == nil {
+		services.Remedies = newRemedies(*services)
+	}
+	if hub == nil {
+		return
+	}
+	if services.Settings != nil {
+		hub.Quiet = services.Autopilot.Quiet
+		services.Remedies.Autonomy = services.Autopilot.Autonomy
+		hub.OnFiring = services.Remedies.Auto
+	}
+	if services.Database != nil {
+		services.Autopilot.Start(context.Background())
+	}
+}

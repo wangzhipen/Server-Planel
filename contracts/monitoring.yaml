@@ -115,6 +115,27 @@ routes:
     path: /api/v8/alert-center/maintenance/{hostId}
     response: V8Result
     permission: admin
+  - name: aiops.brief
+    method: GET
+    path: /api/v8/aiops/brief
+    response: V8AIOpsBrief
+    permission: admin
+  - name: aiops.brief.send
+    method: POST
+    path: /api/v8/aiops/brief/send
+    response: V8AIOpsBrief
+    permission: admin
+  - name: aiops.settings
+    method: GET
+    path: /api/v8/aiops/settings
+    response: V8AIOpsSettings
+    permission: admin
+  - name: aiops.settings.save
+    method: PUT
+    path: /api/v8/aiops/settings
+    request: object
+    response: V8AIOpsSettings
+    permission: admin
 schema:
   V8MonitoringStatus:
     fields:
@@ -187,6 +208,16 @@ schema:
       hostId: string
       steps: integer
       confirm: boolean
+  V8AIOpsBrief:
+    fields:
+      success: boolean
+      brief: object
+      sent: integer?
+  V8AIOpsSettings:
+    fields:
+      success: boolean
+      settings: object
+      templates: object[]?
   V8AlertCenterMaintenanceRequest:
     fields:
       hostId: string

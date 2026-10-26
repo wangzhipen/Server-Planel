@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/autopilot"
+	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"io/fs"
 	"log"
 	"net"
@@ -163,6 +165,10 @@ type Services struct {
 	Runbooks *runbook.Runner
 	// Batches runs one command on several hosts as a task.
 	Batches *batchexec.Service
+	// Remedies suggests and runs fixes for alerts; Autopilot is the daily
+	// brief, quiet hours and the autonomy settings.
+	Remedies  *remedy.Service
+	Autopilot *autopilot.Service
 	// Insight: disk forecasts and anomalies against each host's normal.
 	Insight              *insight.Analyzer
 	Settings             *settings.Service
@@ -733,6 +739,7 @@ func NewServer(services Services) *Server {
 		services.Batches = newBatchExec(services)
 		services.Batches.Register()
 	}
+	wireAutopilot(&services, services.AlertHub)
 	if services.TaskCenter != nil && services.Database != nil {
 		go func() {
 			if _, err := services.TaskCenter.RecoverInterrupted(context.Background()); err != nil {

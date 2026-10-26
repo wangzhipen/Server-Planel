@@ -37,6 +37,12 @@ type Hub struct {
 	// GroupHold is how long a new alert of a Group waits for others of its
 	// group before it is notified (default 45 seconds).
 	GroupHold time.Duration
+	// Quiet reports whether an alert of this level stays unsent now (quiet
+	// hours); it is recorded and goes into the daily brief.
+	Quiet func(level string, now time.Time) bool
+	// OnFiring hears every new alert that fires and is not silenced or held
+	// back (automatic fixes start here).
+	OnFiring func(Event)
 	Now      func() time.Time
 	// GroupWindow merges repeats of the same alert (default 10 minutes).
 	GroupWindow time.Duration
@@ -199,6 +205,8 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 		decision.Grouped = true
 	case event.AckAt != nil && !escalated:
 		decision.Grouped = true
+	case !found && len(signal.Channels) == 0 && h.Quiet != nil && h.Quiet(signal.Level, now):
+		event.Suppressed, decision.Suppressed = "quiet", "quiet"
 	default:
 		sent, held := h.send(signal, now)
 		decision.Sent = sent
@@ -212,6 +220,9 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	}
 	if err := h.Store.SaveEvent(ctx, event); err != nil {
 		log.Printf("alert hub: save: %v", err)
+	}
+	if !found && event.State == Firing && silence == "" && event.Suppressed != "host_offline" && h.OnFiring != nil {
+		go h.OnFiring(event)
 	}
 	return decision
 }

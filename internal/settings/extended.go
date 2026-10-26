@@ -259,3 +259,14 @@ func (s *Service) ImportAll(ctx context.Context, document Export, includeSecurit
 	}
 	return applied, nil
 }
+
+// GetJSON reads a setting stored as JSON into target; found is false when
+// it was never saved.
+func (s *Service) GetJSON(ctx context.Context, key string, target any) (bool, error) {
+	return s.getJSON(ctx, key, target)
+}
+
+// SetJSON stores a setting as JSON.
+func (s *Service) SetJSON(ctx context.Context, key string, value any) error {
+	return s.setJSON(ctx, key, value)
+}

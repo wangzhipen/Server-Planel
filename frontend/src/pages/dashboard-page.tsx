@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { DashboardAttention } from "./dashboard-attention";
+import { BriefCard } from "./aiops-autopilot";
 import { FolderOpen, Plus, RefreshCw, Server, ShieldAlert, TerminalSquare } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { taskTitle } from "@/pages/task-format";
@@ -231,6 +232,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       </header>
 
       <MFAReminder onNavigate={onNavigate} />
+      <BriefCard onNavigate={onNavigate} />
       <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
