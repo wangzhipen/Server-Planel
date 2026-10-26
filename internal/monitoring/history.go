@@ -172,6 +172,7 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 	if err != nil {
 		return Sample{}, err
 	}
+	sample.Disk = HostDisks(sample.Disk)
 	if sample.CPU.Cores > 0 {
 		s.mu.Lock()
 		if s.cores == nil {

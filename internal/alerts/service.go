@@ -215,6 +215,47 @@ func (s *Service) Evaluate(ctx context.Context, user hosts.User, hostID string, 
 				return err
 			}
 		}
+		if rule.Metric == "disk_percent" {
+			if err := s.resolveVanishedMounts(ctx, rule, host.ID, values); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// resolveVanishedMounts closes a rule's alerts on mounts the host no longer
+// reports (an unmounted disk, a removed container's overlay): with no new
+// value they could never recover.
+func (s *Service) resolveVanishedMounts(ctx context.Context, rule Rule, hostID string, current map[string]float64) error {
+	open := []Instance{}
+	for _, state := range []State{Firing, Pending} {
+		items, _, err := s.Store.ListInstances(ctx, Filter{HostID: hostID, State: string(state), Limit: 500})
+		if err != nil {
+			return err
+		}
+		open = append(open, items...)
+	}
+	now := s.now()
+	for _, item := range open {
+		if item.RuleID != rule.ID || item.MountPoint == "" || item.State == Resolved {
+			continue
+		}
+		if _, present := current[item.MountPoint]; present {
+			continue
+		}
+		wasFiring := item.State == Firing
+		item.State, item.ResolvedAt, item.ResolvedReason = Resolved, now, "挂载点已不存在 / mount point is gone"
+		updated, err := s.Store.UpdateInstance(ctx, item)
+		if err != nil {
+			return err
+		}
+		if wasFiring {
+			s.transition(updated, Resolved)
+		}
+		if err := s.Store.AppendEvent(ctx, Event{InstanceID: updated.ID, Type: Resolved, Message: updated.ResolvedReason, OccurredAt: now, CreatedAt: now}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -415,7 +456,7 @@ func metricValues(metric string, sample monitoring.Sample) map[string]float64 {
 		return map[string]float64{"": float64(len(sample.FailedServices))}
 	case "disk_percent":
 		values := map[string]float64{}
-		for _, disk := range sample.Disk {
+		for _, disk := range monitoring.HostDisks(sample.Disk) {
 			values[disk.Mount] = disk.Usage
 		}
 		return values

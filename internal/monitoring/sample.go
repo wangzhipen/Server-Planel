@@ -68,6 +68,31 @@ type LoadSample struct {
 	Five    float64 `json:"five"`
 	Fifteen float64 `json:"fifteen"`
 }
+// HostDisks drops container and package mounts (Docker and containerd
+// overlays, Kubernetes pod volumes, snaps, overlay or squashfs file systems):
+// they show the backing disk again or are read-only images, and a container
+// that stops takes its mount away. Disk usage, forecasts and disk alerts are
+// about the host's own file systems.
+func HostDisks(disks []DiskSample) []DiskSample {
+	out := disks[:0:0]
+	for _, disk := range disks {
+		if containerMount(disk.Mount) || disk.Filesystem == "overlay" || disk.Filesystem == "squashfs" || strings.HasPrefix(disk.Filesystem, "/dev/loop") {
+			continue
+		}
+		out = append(out, disk)
+	}
+	return out
+}
+
+func containerMount(mount string) bool {
+	for _, prefix := range []string{"/var/lib/docker/", "/var/lib/containers/", "/var/lib/containerd/", "/run/containerd/", "/run/k3s/", "/var/lib/kubelet/", "/var/lib/rancher/k3s/agent/containerd/", "/snap/", "/var/snap/"} {
+		if strings.HasPrefix(mount, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 type DiskSample struct {
 	Filesystem string  `json:"filesystem"`
 	Mount      string  `json:"mount"`

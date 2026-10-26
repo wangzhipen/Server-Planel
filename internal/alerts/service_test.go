@@ -97,3 +97,40 @@ func TestEvaluateAllMarksUnavailableAgentAndResolvesOnRecovery(t *testing.T) {
 		t.Fatalf("recovered alert = %#v, %v", item, err)
 	}
 }
+
+func TestDiskAlertOnAVanishedMountResolves(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", Enabled: true})
+	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"linux"}})
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "alerts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteRepository(migrations.Database()))
+	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	service.Now = func() time.Time { return now }
+	user := hosts.User{ID: "member", Role: "member"}
+	rule, err := service.CreateRule(context.Background(), user, RuleInput{Name: "Disk", HostID: "linux", Metric: "disk_percent", Operator: ">=", Threshold: 85, Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := monitoring.Sample{Disk: []monitoring.DiskSample{{Mount: "/", Usage: 40}, {Mount: "/data", Usage: 96}, {Mount: "/var/lib/docker/overlay2/abc/merged", Filesystem: "overlay", Usage: 97}}}
+	if err := service.Evaluate(context.Background(), user, "linux", full); err != nil {
+		t.Fatal(err)
+	}
+	item, err := service.Store.GetActive(context.Background(), rule.ID, "linux", "/data")
+	if err != nil || item.State != Firing {
+		t.Fatalf("firing=%#v err=%v", item, err)
+	}
+	if _, err := service.Store.GetActive(context.Background(), rule.ID, "linux", "/var/lib/docker/overlay2/abc/merged"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("container overlay alerted: %v", err)
+	}
+	now = now.Add(time.Minute)
+	if err := service.Evaluate(context.Background(), user, "linux", monitoring.Sample{Disk: []monitoring.DiskSample{{Mount: "/", Usage: 40}}}); err != nil {
+		t.Fatal(err)
+	}
+	item, err = service.Store.GetInstance(context.Background(), item.ID)
+	if err != nil || item.State != Resolved || item.ResolvedReason == "" {
+		t.Fatalf("vanished mount=%#v err=%v", item, err)
+	}
+}
