@@ -582,6 +582,21 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
 		return
 	}
+	hostName := ""
+	if s.services.Hosts != nil {
+		if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
+			hostName = host.Name
+		}
+	}
+	if skew, ok := agentClockSkew(payload.Timestamp, time.Now()); ok {
+		agentClocks.observe(s.services.AlertHub, payload.HostID, hostName, skew)
+		if corrected := correctedSampleTime(normalizedSample.CapturedAt, skew); !corrected.Equal(normalizedSample.CapturedAt) {
+			normalizedSample.CapturedAt = corrected
+			if raw, marshalErr := json.Marshal(normalizedSample); marshalErr == nil {
+				payload.Sample = raw
+			}
+		}
+	}
 	previousStatus := ""
 	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
 		previousStatus = previous.Status
@@ -595,12 +610,6 @@ func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request)
 	// bounded Prometheus registry after durable Agent liveness is updated;
 	// monitoring_samples remains migration-only and is never written here.
 	if s.services.Metrics != nil {
-		hostName := ""
-		if s.services.Hosts != nil {
-			if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
-				hostName = host.Name
-			}
-		}
 		normalizedSample.Source = "agent"
 		normalizedSample.ConnectionStatus = record.Status
 		if ingestErr := s.services.Metrics.RecordSample(payload.HostID, hostName, normalizedSample); ingestErr != nil {
