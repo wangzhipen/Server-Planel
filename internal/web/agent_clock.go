@@ -53,11 +53,21 @@ func (c *clockSkews) observe(hub *alerthub.Hub, hostID, hostName string, skew ti
 	}
 	off := skew.Abs() >= clockSkewAlert
 	c.mu.Lock()
-	changed := c.firing[hostID] != off
+	was, seen := c.firing[hostID]
 	c.firing[hostID] = off
 	c.mu.Unlock()
-	if !changed {
+	if seen && was == off {
 		return
+	}
+	if !seen && !off {
+		// First report since start-up: close an alert an earlier run left
+		// open, and say nothing for a host that was always in sync.
+		if hub.Store == nil {
+			return
+		}
+		if _, open, err := hub.Store.Active(context.Background(), "clock", hostID); err != nil || !open {
+			return
+		}
 	}
 	if hostName == "" {
 		hostName = hostID

@@ -35,3 +35,20 @@ func TestAgentClockSkewCorrectsSamplesAndAlertsOnce(t *testing.T) {
 		t.Fatalf("still open after the clock was fixed: %+v", open)
 	}
 }
+
+func TestAgentClockAlertLeftOpenByAnEarlierRunResolves(t *testing.T) {
+	ctx := context.Background()
+	hub := &alerthub.Hub{Store: alerthub.NewMemoryStore()}
+	(&clockSkews{firing: map[string]bool{}}).observe(hub, "h1", "web03", 7*time.Hour)
+	// After a restart the host reports in sync: the old alert closes.
+	restarted := &clockSkews{firing: map[string]bool{}}
+	restarted.observe(hub, "h1", "web03", time.Second)
+	if open, _, _ := hub.List(ctx, alerthub.Filter{State: alerthub.Firing}); len(open) != 0 {
+		t.Fatalf("still open after restart: %+v", open)
+	}
+	// A host that was always in sync records nothing.
+	restarted.observe(hub, "h2", "web01", time.Second)
+	if all, _, _ := hub.List(ctx, alerthub.Filter{}); len(all) != 1 {
+		t.Fatalf("events %+v", all)
+	}
+}
