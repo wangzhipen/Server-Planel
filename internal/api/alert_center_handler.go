@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -117,6 +118,7 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 		events = events[start:min(len(events), start+limit)]
 	}
 	if err != nil {
+		log.Printf("alert center list failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "告警列表暂时不可用"})
 		return
 	}

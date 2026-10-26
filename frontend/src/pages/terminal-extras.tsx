@@ -120,7 +120,8 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [items, setItems] = useState<Recording[] | null>(null);
-  const [enabled, setEnabled] = useState(true);
+  // null until the setting has loaded, so the box never shows a guess.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [allHosts, setAllHosts] = useState(false);
   const [playing, setPlaying] = useState<Recording | null>(null);
   const load = () => {
@@ -157,7 +158,7 @@ export function RecordingsDialog({ open, onOpenChange, hostId }: { open: boolean
         </DialogHeader>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-4 text-sm">
-            <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的终端会话", "Record new terminal sessions")}</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={enabled === true} disabled={enabled === null} onChange={(event) => void toggle(event.target.checked)} />{tx("录制新的终端会话", "Record new terminal sessions")}</label>
             {hostId && <label className="flex items-center gap-2"><input type="checkbox" checked={allHosts} onChange={(event) => setAllHosts(event.target.checked)} />{tx("显示所有主机", "All hosts")}</label>}
           </div>
           {playing && <CastPlayer key={playing.id} recording={playing} />}
