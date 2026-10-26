@@ -2,6 +2,7 @@ package alerthub
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -171,5 +172,37 @@ func TestAcknowledgeStopsReminders(t *testing.T) {
 	now = now.Add(time.Hour)
 	if again := hub.Fire(ctx, Signal{Source: "monitor", Key: "cpu", Title: "cpu"}); again.Sent != 0 {
 		t.Fatalf("acknowledged alert repeated: %+v", again)
+	}
+}
+
+func TestReconcileClosesDuplicatesAndAlertsTheSourceEnded(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemoryStore()
+	base := time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC)
+	for index, item := range []Event{
+		{ID: "old", Source: "monitor", Key: "offline:web01", State: Firing, LastAt: base},
+		{ID: "new", Source: "monitor", Key: "offline:web01", State: Firing, LastAt: base.Add(time.Hour)},
+		{ID: "live", Source: "monitor", Key: "offline:web03", State: Firing, LastAt: base},
+		{ID: "k8s-old", Source: "k8s", Key: "cluster", State: Firing, LastAt: base},
+		{ID: "k8s-new", Source: "k8s", Key: "cluster", State: Firing, LastAt: base.Add(time.Minute)},
+	} {
+		item.FirstAt = item.LastAt
+		if err := store.SaveEvent(ctx, item); err != nil {
+			t.Fatal(index, err)
+		}
+	}
+	hub := &Hub{Store: store, Now: func() time.Time { return base.Add(2 * time.Hour) }}
+	resolved, err := hub.Reconcile(ctx, map[string]func(string) bool{"monitor": func(key string) bool { return key == "offline:web03" }})
+	if err != nil || resolved != 3 {
+		t.Fatalf("resolved=%d err=%v", resolved, err)
+	}
+	open, _, _ := store.ListEvents(ctx, Filter{State: Firing})
+	ids := []string{}
+	for _, event := range open {
+		ids = append(ids, event.ID)
+	}
+	sort.Strings(ids)
+	if strings.Join(ids, ",") != "k8s-new,live" {
+		t.Fatalf("still open: %v", ids)
 	}
 }

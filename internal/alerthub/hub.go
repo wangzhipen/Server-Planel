@@ -481,3 +481,43 @@ func (h *Hub) Start(ctx context.Context) {
 		}
 	}()
 }
+
+// Reconcile resolves open alerts that can no longer close by themselves:
+// older copies of an alert that is open more than once (left when the store
+// could not find the open one), and alerts of a source whose own state says
+// they are over (stillFiring answers for each source it knows; a source it
+// does not know is left alone). It returns how many it resolved.
+func (h *Hub) Reconcile(ctx context.Context, stillFiring map[string]func(key string) bool) (int, error) {
+	if h == nil || h.Store == nil {
+		return 0, nil
+	}
+	items, _, err := h.Store.ListEvents(ctx, Filter{State: Firing, Limit: 500})
+	if err != nil {
+		return 0, err
+	}
+	now := h.now()
+	newest := map[string]Event{}
+	for _, event := range items {
+		group := event.Source + "\x00" + event.Key
+		if current, ok := newest[group]; !ok || event.LastAt.After(current.LastAt) {
+			newest[group] = event
+		}
+	}
+	resolved := 0
+	for _, event := range items {
+		duplicate := newest[event.Source+"\x00"+event.Key].ID != event.ID
+		over := false
+		if check, ok := stillFiring[event.Source]; ok && check != nil {
+			over = !check(event.Key)
+		}
+		if !duplicate && !over {
+			continue
+		}
+		event.State, event.ResolvedAt, event.LastAt = Resolved, &now, now
+		if err := h.Store.SaveEvent(ctx, event); err != nil {
+			return resolved, err
+		}
+		resolved++
+	}
+	return resolved, nil
+}

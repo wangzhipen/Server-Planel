@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -45,8 +46,36 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
+		go reconcileAlertHub(hub, services.Alerts)
 	}
 	return hub
+}
+
+// reconcileAlertHub closes, once after start-up, the alerts left open by
+// earlier versions: duplicates, and host-rule alerts the rule engine no
+// longer has firing. It waits for the engine's first evaluations.
+func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service) {
+	time.Sleep(3 * time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	checks := map[string]func(string) bool{}
+	if service != nil {
+		items, _, err := service.List(ctx, alertHubUser, alerts.Filter{State: string(alerts.Firing), Limit: 500})
+		if err != nil {
+			log.Printf("alert hub reconcile: %v", err)
+			return
+		}
+		firing := map[string]bool{}
+		for _, item := range items {
+			firing[monitorAlertKey(item)] = true
+		}
+		checks["monitor"] = func(key string) bool { return firing[key] }
+	}
+	if resolved, err := hub.Reconcile(ctx, checks); err != nil {
+		log.Printf("alert hub reconcile: %v", err)
+	} else if resolved > 0 {
+		log.Printf("alert hub reconcile: closed %d stale alerts", resolved)
+	}
 }
 
 // offlineHosts reads the firing "Agent offline" alerts, cached for 30
