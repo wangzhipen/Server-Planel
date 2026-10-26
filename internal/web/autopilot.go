@@ -101,6 +101,34 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			return ""
 		}
 	}
+	if probes := services.Probe; probes != nil {
+		sources.Budgets = func(ctx context.Context) []autopilot.Budget {
+			checks, err := probes.List(ctx)
+			if err != nil {
+				return nil
+			}
+			out := []autopilot.Budget{}
+			for _, check := range checks {
+				if check.Enabled && check.Budget != nil {
+					out = append(out, autopilot.Budget{Name: check.Name, Target: check.Budget.Target, Remaining: check.Budget.Remaining})
+				}
+			}
+			return out
+		}
+	}
+	if analyzer := services.Insight; analyzer != nil {
+		sources.Capacity = func(ctx context.Context) (grow, spare []string) {
+			for _, row := range analyzer.Capacity(ctx, nil) {
+				switch row.Verdict {
+				case "grow":
+					grow = append(grow, row.Name)
+				case "spare":
+					spare = append(spare, row.Name)
+				}
+			}
+			return grow, spare
+		}
+	}
 	if knowledge := services.AIKnowledge; knowledge != nil {
 		sources.PendingKnowledge = knowledge.Pending
 	}

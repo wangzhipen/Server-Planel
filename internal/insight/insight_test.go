@@ -131,3 +131,51 @@ func TestFirstCheckResolvesAlertsLeftOpenByAnEarlierRun(t *testing.T) {
 		t.Fatalf("resolved again: %v", resolved)
 	}
 }
+
+func TestAnomaliesKnowEachHourOfTheDay(t *testing.T) {
+	// A nightly job: CPU 85 % every day at 02:00 local time, 20 % otherwise.
+	start := time.Date(2026, 10, 20, 0, 0, 0, 0, time.Local)
+	points := []monitoring.HistoryPoint{}
+	for hour := 0; hour < 24*7; hour++ {
+		at := start.Add(time.Duration(hour) * time.Hour)
+		cpu := 20.0
+		if at.Hour() == 2 {
+			cpu = 85
+		}
+		points = append(points, monitoring.HistoryPoint{CapturedAt: at, CPU: monitoring.Metric{Average: cpu}, Memory: monitoring.Metric{Average: 40}})
+	}
+	nightly := append(append([]monitoring.HistoryPoint{}, points...), monitoring.HistoryPoint{CapturedAt: start.Add(7*24*time.Hour + 2*time.Hour), CPU: monitoring.Metric{Average: 88}, Memory: monitoring.Metric{Average: 40}})
+	if got := Anomalies(nightly, 0); len(got) != 0 {
+		t.Fatalf("the nightly job was flagged: %+v", got)
+	}
+	afternoon := append(append([]monitoring.HistoryPoint{}, points...), monitoring.HistoryPoint{CapturedAt: start.Add(7*24*time.Hour + 14*time.Hour), CPU: monitoring.Metric{Average: 88}, Memory: monitoring.Metric{Average: 40}})
+	got := Anomalies(afternoon, 0)
+	if len(got) != 1 || got[0].Metric != "cpu" || got[0].HourBaseline == nil || *got[0].HourBaseline != 20 {
+		t.Fatalf("88 %% at 14:00: %+v", got)
+	}
+}
+
+func TestCapacityTellsGrowFromSpare(t *testing.T) {
+	filling := series(60, func(index int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{CPU: monitoring.Metric{Average: 30, Maximum: 60}, Memory: monitoring.Metric{Average: 50, Maximum: 60}, DiskUsage: monitoring.Metric{Average: 60 + float64(index)*0.5}}
+	})
+	for index := range filling {
+		filling[index].CapturedAt = filling[0].CapturedAt.Add(time.Duration(index) * 12 * time.Hour)
+	}
+	row, ok := CapacityOf(filling)
+	if !ok || row.Verdict != "grow" || row.Reasons[0] != "disk" || row.DiskFullDays <= 0 || row.DiskFullDays > 60 {
+		t.Fatalf("filling disk: %+v", row)
+	}
+	idle := series(60, func(int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{CPU: monitoring.Metric{Average: 3, Maximum: 10}, Memory: monitoring.Metric{Average: 20, Maximum: 25}, DiskUsage: monitoring.Metric{Average: 30}}
+	})
+	for index := range idle {
+		idle[index].CapturedAt = idle[0].CapturedAt.Add(time.Duration(index) * 12 * time.Hour)
+	}
+	if row, ok := CapacityOf(idle); !ok || row.Verdict != "spare" {
+		t.Fatalf("idle host: %+v", row)
+	}
+	if _, ok := CapacityOf(idle[:3]); ok {
+		t.Fatal("three samples are not a month")
+	}
+}

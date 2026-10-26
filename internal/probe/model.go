@@ -76,6 +76,9 @@ type Rules struct {
 	CertDays  int    `json:"certDays,omitempty"`  // certificate expiring within this many days
 	// Availability alerts when the 24-hour availability drops below it (percent).
 	Availability float64 `json:"availability,omitempty"`
+	// SLO is the 30-day availability promised (percent, e.g. 99.9); the
+	// downtime it allows is the error budget.
+	SLO float64 `json:"slo,omitempty"`
 	// Notify lists the alert types to send: down, recover, slow, cert,
 	// availability, schedule. Empty means all but schedule.
 	Notify []string `json:"notify,omitempty"`
@@ -391,7 +394,7 @@ func (c Check) normalize() (Check, error) {
 	default:
 		c.Rules.Quorum = "majority"
 	}
-	if c.Rules.LatencyMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 || c.Rules.Availability < 0 || c.Rules.Availability > 100 {
+	if c.Rules.LatencyMs < 0 || c.Rules.CertDays < 0 || c.Rules.CertDays > 365 || c.Rules.Availability < 0 || c.Rules.Availability > 100 || c.Rules.SLO < 0 || c.Rules.SLO >= 100 || (c.Rules.SLO > 0 && c.Rules.SLO < 50) {
 		return c, ErrInvalid
 	}
 	for _, kind := range c.Rules.Notify {

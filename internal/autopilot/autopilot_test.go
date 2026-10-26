@@ -147,3 +147,26 @@ func TestBriefAsksToConfirmKnowledgeAndWarnsOnTheAIBudget(t *testing.T) {
 		t.Fatalf("the budget warning should come first: %+v", brief.Items)
 	}
 }
+
+func TestTheFirstBriefOfTheMonthCarriesTheCapacityReview(t *testing.T) {
+	now := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	service := &Service{Store: memoryStore{}, Location: time.UTC, Now: func() time.Time { return now }, Sources: Sources{
+		Budgets:  func(context.Context) []Budget { return []Budget{{Name: "shop", Target: 99.9, Remaining: -20}, {Name: "blog", Target: 99, Remaining: 80}} },
+		Capacity: func(context.Context) ([]string, []string) { return []string{"web01"}, []string{"lab"} },
+	}}
+	brief := service.Brief(context.Background())
+	kinds := map[string]int{}
+	for _, item := range brief.Items {
+		kinds[item.Kind]++
+	}
+	if kinds["slo"] != 1 || kinds["capacity"] != 1 {
+		t.Fatalf("items = %+v", brief.Items)
+	}
+	if len(brief.Overnight) != 1 || !strings.Contains(brief.Overnight[0], "web01") || !strings.Contains(brief.Overnight[0], "lab") {
+		t.Fatalf("overnight = %+v", brief.Overnight)
+	}
+	now = now.AddDate(0, 0, 1)
+	if brief := service.Brief(context.Background()); len(brief.Overnight) != 0 {
+		t.Fatalf("the review is monthly: %+v", brief.Overnight)
+	}
+}

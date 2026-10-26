@@ -60,6 +60,7 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.noise"), handler.Noise)
 	group.GET(generated.GinPath("alerts.center.host.timeline"), handler.HostTimeline)
 	group.GET(generated.GinPath("alerts.center.host.impact"), handler.HostImpact)
+	group.GET(generated.GinPath("alerts.center.capacity"), handler.Capacity)
 	group.DELETE(generated.GinPath("alerts.center.maintenance.end"), handler.EndMaintenance)
 }
 
@@ -73,6 +74,19 @@ func (h *AlertCenterHandler) Insights(c *gin.Context) {
 	items := []insight.HostInsight{}
 	if h.Insight != nil {
 		items = h.Insight.Results(h.visible(actor))
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
+// Capacity is the 30-day capacity review of the hosts the actor may see.
+func (h *AlertCenterHandler) Capacity(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	items := []insight.Capacity{}
+	if h.Insight != nil {
+		items = h.Insight.Capacity(c.Request.Context(), h.visible(actor))
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
 }

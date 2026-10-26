@@ -29,6 +29,9 @@ type Anomaly struct {
 	Value    float64 `json:"value"`
 	Baseline float64 `json:"baseline"`
 	Spread   float64 `json:"spread"`
+	// HourBaseline is the normal for this hour of the day, when the week
+	// had enough samples of it.
+	HourBaseline *float64 `json:"hourBaseline,omitempty"`
 }
 
 type HostInsight struct {
@@ -98,12 +101,25 @@ func diskSlope(points []monitoring.HistoryPoint) (float64, bool) {
 // averages over days). A metric is anomalous when it is above the mean by
 // three standard deviations, half again the mean, and a floor that keeps an
 // idle host's jump from 2 % to 9 % quiet.
+//
+// When the week holds at least three samples from the same hour of the day
+// as the newest, the value must also stand out against that hour's own
+// normal: a nightly backup's CPU at 2 a.m. is not news.
 func Anomalies(points []monitoring.HistoryPoint, cores float64) []Anomaly {
 	out := []Anomaly{}
 	if len(points) < 48 {
 		return out
 	}
 	latest, history := points[len(points)-1], points[:len(points)-1]
+	sameHour := []monitoring.HistoryPoint{}
+	if !latest.CapturedAt.IsZero() {
+		hour := latest.CapturedAt.Local().Hour()
+		for _, point := range history {
+			if !point.CapturedAt.IsZero() && point.CapturedAt.Local().Hour() == hour {
+				sameHour = append(sameHour, point)
+			}
+		}
+	}
 	type check struct {
 		name  string
 		value func(monitoring.HistoryPoint) float64
@@ -125,11 +141,35 @@ func Anomalies(points []monitoring.HistoryPoint, cores float64) []Anomaly {
 		}
 		mean, spread := meanAndSpread(values)
 		value := check.value(latest)
-		if value >= check.floor && value > mean+3*math.Max(spread, 1) && value > mean*1.5 {
-			out = append(out, Anomaly{Metric: check.name, Value: round(value), Baseline: round(mean), Spread: round(spread)})
+		if value < check.floor || value <= mean+3*math.Max(spread, 1) || value <= mean*1.5 {
+			continue
 		}
+		anomaly := Anomaly{Metric: check.name, Value: round(value), Baseline: round(mean), Spread: round(spread)}
+		if len(sameHour) >= 3 {
+			hourly := []float64{}
+			for _, point := range sameHour {
+				hourly = append(hourly, check.value(point))
+			}
+			hourMean, hourSpread := meanAndSpread(hourly)
+			if value <= hourMean+3*math.Max(hourSpread, 1) || value <= hourMean*1.3 {
+				continue
+			}
+			normal := round(hourMean)
+			anomaly.HourBaseline = &normal
+		}
+		out = append(out, anomaly)
 	}
 	return out
+}
+
+func anomalyText(anomaly Anomaly) string {
+	text := fmt.Sprintf("最近一小时 %.1f，过去 7 天平常约 %.1f（波动 ±%.1f）", anomaly.Value, anomaly.Baseline, anomaly.Spread)
+	english := fmt.Sprintf("Last hour %.1f; normal over 7 days about %.1f (±%.1f)", anomaly.Value, anomaly.Baseline, anomaly.Spread)
+	if anomaly.HourBaseline != nil {
+		text += fmt.Sprintf("，每天这个时段平常约 %.1f", *anomaly.HourBaseline)
+		english += fmt.Sprintf(", about %.1f at this hour of the day", *anomaly.HourBaseline)
+	}
+	return text + "。\n" + english + "."
 }
 
 func meanAndSpread(values []float64) (float64, float64) {
@@ -176,6 +216,9 @@ type Analyzer struct {
 	mu      sync.Mutex
 	results map[string]HostInsight
 	firing  map[string]bool
+	// capacity is the last 30-day review (see Capacity).
+	capacity   []Capacity
+	capacityAt time.Time
 }
 
 func (a *Analyzer) now() time.Time {
@@ -222,7 +265,7 @@ func (a *Analyzer) Check(ctx context.Context) {
 				firing[key] = true
 				a.fire(ctx, Signal{Key: key, Level: "warning", HostID: host.ID,
 					Title: fmt.Sprintf("%s %s 明显高于平常 %s far above normal", host.Name, metricName(anomaly.Metric), anomaly.Metric),
-					Text:  fmt.Sprintf("最近一小时 %.1f，过去 7 天平常约 %.1f（波动 ±%.1f）。\nLast hour %.1f; normal over 7 days about %.1f (±%.1f).", anomaly.Value, anomaly.Baseline, anomaly.Spread, anomaly.Value, anomaly.Baseline, anomaly.Spread)})
+					Text:  anomalyText(anomaly)})
 			}
 		}
 		results[host.ID] = insight

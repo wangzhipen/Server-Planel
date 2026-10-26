@@ -130,6 +130,11 @@ routes:
     path: /api/v8/alert-center/hosts/{hostId}/impact
     response: V8AlertCenterHostImpact
     permission: authenticated
+  - name: alerts.center.capacity
+    method: GET
+    path: /api/v8/alert-center/capacity
+    response: V8AlertCenterCapacity
+    permission: authenticated
   - name: aiops.brief
     method: GET
     path: /api/v8/aiops/brief
@@ -233,6 +238,10 @@ schema:
       items: object[]
       hours: integer
   V8AlertCenterHostImpact:
+    fields:
+      success: boolean
+      items: object[]
+  V8AlertCenterCapacity:
     fields:
       success: boolean
       items: object[]

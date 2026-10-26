@@ -18,6 +18,7 @@ import { askAI, askPrompts } from "@/lib/ask-ai";
 import { MaintenanceBar, NoiseCard, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
 import { AutopilotSettings } from "@/pages/aiops-autopilot";
 import { HostImpact } from "@/pages/host-story";
+import { CapacityReport } from "@/pages/capacity-report";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -69,7 +70,7 @@ const binaryMetrics = new Set(["collection_failed", "agent_offline", "tunnel_dis
 
 export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences" | "autopilot">(() => (new URLSearchParams(window.location.search).get("tab") === "autopilot" ? "autopilot" : "events"));
+  const [tab, setTab] = useState<"events" | "insights" | "rules" | "silences" | "autopilot">(() => (linkedTab(new URLSearchParams(window.location.search).get("tab"))));
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user?.role === "admin";
   const [refresh, setRefresh] = useState(0);
@@ -94,7 +95,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
         </div>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
-      {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /></div>}
+      {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /><CapacityReport refresh={refresh} onNavigate={onNavigate} /></div>}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}
@@ -301,7 +302,7 @@ const emptyRule: V8AlertCenterRuleInput = { name: "", hostId: "", metric: "cpu_p
 type HostInsight = {
   hostId: string;
   disk?: { usage: number; perDay: number; daysLeft: number; basedOnDays: number };
-  anomalies: Array<{ metric: string; value: number; baseline: number; spread: number }>;
+  anomalies: Array<{ metric: string; value: number; baseline: number; spread: number; hourBaseline?: number }>;
   checkedAt: string;
 };
 
@@ -317,7 +318,7 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
     <Card>
       <CardHeader>
         <CardTitle>{tx("趋势与异常", "Trends & anomalies")}</CardTitle>
-        <CardDescription>{tx("每 30 分钟按监控历史分析一次：磁盘按最近 3 天的增长速度预测写满时间（7 天内告警，2 天内严重）；CPU、内存、负载与该主机过去 7 天的平常水平比较，明显偏高时告警。数据不足一天的主机暂不预测。", "Analysed from the monitoring history every 30 minutes: the disk is projected from the last 3 days of growth (warning within 7 days, critical within 2); CPU, memory and load are compared with the host's own normal over the past 7 days. Hosts with less than a day of history are not projected yet.")}</CardDescription>
+        <CardDescription>{tx("每 30 分钟按监控历史分析一次：磁盘按最近 3 天的增长速度预测写满时间（7 天内告警，2 天内严重）；CPU、内存、负载与该主机过去 7 天的平常水平比较，也和每天同一时段比较（夜间备份这类定时高峰不算异常），明显偏高时告警。数据不足一天的主机暂不预测。", "Analysed from the monitoring history every 30 minutes: the disk is projected from the last 3 days of growth (warning within 7 days, critical within 2); CPU, memory and load are compared with the host's own normal over the past 7 days and at the same hour of the day (so a nightly backup's peak is not an anomaly). Hosts with less than a day of history are not projected yet.")}</CardDescription>
       </CardHeader>
       <CardContent>
         {result.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(result.error, t)}</p>}
@@ -334,7 +335,7 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
                   {" · "}{tx("分析于", "checked")} {formatTimestamp(item.checkedAt)}
                 </p>
                 {item.anomalies.map((anomaly) => (
-                  <p key={anomaly.metric} className="text-xs text-amber-600 dark:text-amber-400">{tx("{m} 最近一小时 {v}，平常约 {b}（±{s}）", "{m} last hour {v}, normally about {b} (±{s})", { m: metricName(anomaly.metric), v: anomaly.value.toFixed(1), b: anomaly.baseline.toFixed(1), s: anomaly.spread.toFixed(1) })}</p>
+                  <p key={anomaly.metric} className="text-xs text-amber-600 dark:text-amber-400">{tx("{m} 最近一小时 {v}，平常约 {b}（±{s}）", "{m} last hour {v}, normally about {b} (±{s})", { m: metricName(anomaly.metric), v: anomaly.value.toFixed(1), b: anomaly.baseline.toFixed(1), s: anomaly.spread.toFixed(1) })}{anomaly.hourBaseline !== undefined ? tx("，每天这个时段平常约 {h}", "; about {h} at this hour of the day", { h: anomaly.hourBaseline.toFixed(1) }) : ""}</p>
                 ))}
               </div>
               <div className="flex shrink-0 flex-wrap gap-1.5">
@@ -558,4 +559,9 @@ function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh
 function impactHosts(event: AlertEvent) {
   const ids = event.hostId ? [event.hostId] : (event.members || []).map((member) => member.hostId || "").filter(Boolean);
   return [...new Set(ids)].slice(0, 3);
+}
+
+/** The tab a link (?tab=…) opens: the brief links to insights and the autopilot settings. */
+function linkedTab(value: string | null): "events" | "insights" | "autopilot" {
+  return value === "autopilot" || value === "insights" ? value : "events";
 }

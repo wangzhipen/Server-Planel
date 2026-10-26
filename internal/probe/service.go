@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -332,6 +333,35 @@ type CheckView struct {
 	AvgMs24h        float64   `json:"avgMs24h"`
 	Recent          []float64 `json:"recent"` // run latency, -1 = failed, -2 = no node could run; oldest first
 	InMaintenance   bool      `json:"inMaintenance,omitempty"`
+	// Budget is the error budget left under the SLO, when one is set.
+	Budget *ErrorBudget `json:"budget,omitempty"`
+}
+
+// ErrorBudget is the downtime an SLO allows over the last 30 days (or since
+// the check was created, when that is sooner) and how much of it is gone.
+type ErrorBudget struct {
+	Target         float64 `json:"target"`
+	Days           float64 `json:"days"`
+	AllowedMinutes float64 `json:"allowedMinutes"`
+	UsedMinutes    float64 `json:"usedMinutes"`
+	// Remaining is the share of the budget left, in percent; below zero
+	// once the SLO is broken.
+	Remaining float64 `json:"remaining"`
+}
+
+// errorBudget measures the budget of an SLO from the availability over the
+// window, which is at most 30 days and at least an hour.
+func errorBudget(target, availability float64, window time.Duration) *ErrorBudget {
+	window = min(max(window, time.Hour), 30*24*time.Hour)
+	minutes := window.Minutes()
+	budget := &ErrorBudget{Target: target, Days: math.Round(window.Hours()/24*10) / 10}
+	budget.AllowedMinutes = math.Round(minutes*(100-target)/100*10) / 10
+	budget.UsedMinutes = math.Round(minutes*(100-availability)/100*10) / 10
+	budget.Remaining = 100
+	if budget.AllowedMinutes > 0 {
+		budget.Remaining = math.Round((budget.AllowedMinutes-budget.UsedMinutes)/budget.AllowedMinutes*1000) / 10
+	}
+	return budget
 }
 
 func (s *Service) view(ctx context.Context, check Check) CheckView {
@@ -340,6 +370,9 @@ func (s *Service) view(ctx context.Context, check Check) CheckView {
 	view.Availability24h, view.AvgMs24h, _ = s.Store.Availability(ctx, check.ID, now.Add(-24*time.Hour))
 	view.Availability7d, _, _ = s.Store.Availability(ctx, check.ID, now.Add(-7*24*time.Hour))
 	view.Availability30d, _, _ = s.Store.Availability(ctx, check.ID, now.Add(-30*24*time.Hour))
+	if check.Rules.SLO > 0 && view.Availability30d >= 0 {
+		view.Budget = errorBudget(check.Rules.SLO, view.Availability30d, now.Sub(check.CreatedAt))
+	}
 	if runs, err := s.Store.Results(ctx, check.ID, now.Add(-24*time.Hour), 2000); err == nil {
 		for _, result := range runs {
 			if result.Node != RunNode {

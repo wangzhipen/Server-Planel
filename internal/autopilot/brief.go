@@ -27,9 +27,21 @@ type Sources struct {
 	Inspection func(ctx context.Context, since time.Time) string
 	// PendingKnowledge counts what the AI learned that nobody checked yet.
 	PendingKnowledge func() int
+	// Budgets are the probes with an SLO whose error budget is mostly gone.
+	Budgets func(ctx context.Context) []Budget
+	// Capacity names the hosts that need more room and the ones with much
+	// more than they use, over the last 30 days.
+	Capacity func(ctx context.Context) (grow, spare []string)
 	// AIUsage is this month's tokens and the monthly budget (0: none).
 	AIUsage  func(ctx context.Context) (used, budget int64)
 	HostName func(hostID string) string
+}
+
+// Budget is a probe's SLO error budget: Remaining is the percent left.
+type Budget struct {
+	Name      string
+	Target    float64
+	Remaining float64
 }
 
 // Usage is this month's AI tokens against the budget.
@@ -213,6 +225,36 @@ func (s *Service) Brief(ctx context.Context) Brief {
 	if s.Sources.Inspection != nil {
 		if verdict := s.Sources.Inspection(ctx, day); verdict != "" {
 			out.Overnight = append(out.Overnight, "AI 巡检："+verdict)
+		}
+	}
+	if s.Sources.Budgets != nil {
+		for _, budget := range s.Sources.Budgets(ctx) {
+			switch {
+			case budget.Remaining <= 0:
+				out.Items = append(out.Items, Item{Kind: "slo", Level: "warning", Title: fmt.Sprintf("%s 未达成 %.2f%% 的可用率目标", budget.Name, budget.Target), Detail: "30 天内可故障时间已用完，变更前先想想"})
+			case budget.Remaining < 25:
+				out.Items = append(out.Items, Item{Kind: "slo", Level: "info", Title: fmt.Sprintf("%s 可故障时间只剩 %.0f%%", budget.Name, budget.Remaining), Detail: fmt.Sprintf("目标 %.2f%%", budget.Target)})
+			}
+		}
+	}
+	if s.Sources.Capacity != nil {
+		grow, spare := s.Sources.Capacity(ctx)
+		if len(grow) > 0 {
+			out.Items = append(out.Items, Item{Kind: "capacity", Level: "info", Title: fmt.Sprintf("%d 台主机资源吃紧，建议扩容", len(grow)), Detail: strings.Join(grow, "、")})
+		}
+		// The first brief of the month carries the monthly capacity review.
+		if now.In(s.location()).Day() == 1 && len(grow)+len(spare) > 0 {
+			line := "容量月报："
+			if len(grow) > 0 {
+				line += "建议扩容 " + strings.Join(grow, "、")
+			}
+			if len(spare) > 0 {
+				if len(grow) > 0 {
+					line += "；"
+				}
+				line += "资源富余可缩容 " + strings.Join(spare, "、")
+			}
+			out.Overnight = append(out.Overnight, line)
 		}
 	}
 	if s.Sources.PendingKnowledge != nil {

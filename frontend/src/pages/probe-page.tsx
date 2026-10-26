@@ -18,8 +18,9 @@ import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, t
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
 
-type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; notify?: string[]; channels?: string[] };
-export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[] };
+type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; slo?: number; notify?: string[]; channels?: string[] };
+type ErrorBudget = { target: number; days: number; allowedMinutes: number; usedMinutes: number; remaining: number };
+export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[]; budget?: ErrorBudget };
 type Incident = { id: string; checkId: string; kind: string; startedAt: string; resolvedAt?: string; reason: string };
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
 type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[]; nodeStats?: NodeStat[] };
@@ -138,6 +139,10 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
             )}
             <label className="space-y-1 text-xs text-muted-foreground">{tx("24 小时可用率低于（%）时告警，留空不检查", "Alert when 24h availability drops below (%), empty = off")}
               <input className={inputClass} inputMode="decimal" value={draft.rules.availability || ""} placeholder="99.5" onChange={(event) => rule({ availability: Math.min(100, Number(event.target.value) || 0) })} />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">{tx("可用率目标 SLO（30 天，%），留空不设", "Availability target, SLO (30 days, %), empty = none")}
+              <input className={inputClass} inputMode="decimal" value={draft.rules.slo || ""} placeholder="99.9" onChange={(event) => rule({ slo: Math.min(99.999, Number(event.target.value) || 0) })} />
+              <span className="block text-[11px]">{tx("设定后会算出 30 天内还允许故障多少分钟（错误预算），快用完时写进每日简报。", "The panel then works out how many minutes of downtime 30 days still allow (the error budget) and says so in the daily brief when it runs low.")}</span>
             </label>
             <label className="space-y-1 text-xs text-muted-foreground">{tx("监控期限", "Watch until")}
               <div className="flex gap-2">
@@ -262,6 +267,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {[[tx("24 小时可用率", "24h availability"), pct(data.availability24h)], [tx("7 天", "7 days"), pct(data.availability7d)], [tx("30 天", "30 days"), pct(data.availability30d)], [tx("24 小时平均响应", "24h average"), fmtMs(data.avgMs24h)]].map(([label, value]) => <div key={label} className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value}</p></div>)}
             </div>
+            {data.budget && <BudgetBar budget={data.budget} tx={tx} />}
             {[data.certNotice, data.availNotice].filter(Boolean).map((notice) => <p key={notice} className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{notice}</p>)}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -461,7 +467,7 @@ export function ProbePage() {
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{check.lastSummary}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </button>
                   <div className="w-52 max-w-full overflow-hidden" title={tx("最近 48 次：高度为响应时间，红色失败，灰色未执行", "Last 48 runs: height = response time, red = failed, grey = not run")}><RunBars recent={check.recent} /></div>
-                  <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p></div>
+                  <div className="w-24 text-right text-xs tabular-nums"><p className="font-medium">{pct(check.availability24h)}</p><p className="text-muted-foreground">{fmtMs(check.avgMs24h)}</p>{check.budget && <p className={cn(budgetTone(check.budget.remaining))} title={tx("SLO {t}% 的错误预算剩余", "Error budget left under the {t}% SLO", { t: check.budget.target })}>{tx("预算 {n}%", "budget {n}%", { n: Math.round(check.budget.remaining) })}</p>}</div>
                   {muting === check.id ? (
                     <div className="flex items-center gap-1">
                       <span className="text-xs text-muted-foreground">{tx("静默", "Mute")}</span>
@@ -495,3 +501,23 @@ export function ProbePage() {
   );
 }
 
+
+function budgetTone(remaining: number) {
+  return remaining <= 0 ? "text-destructive" : remaining < 25 ? "text-warning" : "text-muted-foreground";
+}
+
+/** BudgetBar: the downtime the SLO allows over the window and how much of it is gone. */
+function BudgetBar({ budget, tx }: { budget: ErrorBudget; tx: Tx }) {
+  const left = Math.max(0, budget.allowedMinutes - budget.usedMinutes);
+  const minutes = (value: number) => value >= 120 ? tx("{n} 小时", "{n} h", { n: (value / 60).toFixed(1) }) : tx("{n} 分钟", "{n} min", { n: value.toFixed(value < 10 ? 1 : 0) });
+  return (
+    <div className="space-y-1.5 rounded-lg border p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <span className="font-medium">{tx("错误预算（SLO {t}%）", "Error budget (SLO {t}%)", { t: budget.target })}</span>
+        <span className={cn("tabular-nums", budgetTone(budget.remaining))}>{budget.remaining <= 0 ? tx("已用完，超出 {m}", "Used up, over by {m}", { m: minutes(budget.usedMinutes - budget.allowedMinutes) }) : tx("还可故障 {m}（剩 {p}%）", "{m} of downtime left ({p}%)", { m: minutes(left), p: Math.round(budget.remaining) })}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", budget.remaining <= 0 ? "bg-destructive" : budget.remaining < 25 ? "bg-warning" : "bg-success")} style={{ width: `${Math.max(0, Math.min(100, budget.remaining))}%` }} /></div>
+      <p className="text-xs text-muted-foreground">{tx("过去 {d} 天允许故障 {a}，已故障 {u}。", "The last {d} days allow {a} of downtime; {u} used.", { d: budget.days, a: minutes(budget.allowedMinutes), u: minutes(budget.usedMinutes) })}</p>
+    </div>
+  );
+}

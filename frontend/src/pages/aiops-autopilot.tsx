@@ -32,6 +32,10 @@ function itemPath(item: BriefItem) {
       return "/websites";
     case "task":
       return "/tasks";
+    case "slo":
+      return "/probe";
+    case "capacity":
+      return "/alerts?tab=insights";
     case "knowledge":
       return "/ai?ops=knowledge";
     case "ai":
