@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 
 	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
@@ -16,8 +17,8 @@ type BatchExecHandler struct {
 }
 
 func RegisterBatchExecRoutes(group *gin.RouterGroup, handler *BatchExecHandler) {
-	group.POST("/batch-exec", handler.Start)
-	group.GET("/batch-exec/:batchId", handler.Get)
+	group.POST(generated.GinPath("terminal.batch.start"), handler.Start)
+	group.GET(generated.GinPath("terminal.batch.detail"), handler.Get)
 }
 
 func (h *BatchExecHandler) admin(c *gin.Context) (hosts.User, bool) {

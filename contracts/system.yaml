@@ -67,6 +67,11 @@ routes:
     request: V8NotifyChannelTest
     response: V8Result
     permission: admin
+  - name: settings.panel.logs
+    method: GET
+    path: /api/v8/settings/panel-logs
+    response: V8PanelLogs
+    permission: admin
 schema:
   V8SystemSettings:
     fields:
@@ -119,3 +124,7 @@ schema:
   V8NotifyChannelTest:
     fields:
       channelId: string
+  V8PanelLogs:
+    fields:
+      success: boolean
+      entries: object[]

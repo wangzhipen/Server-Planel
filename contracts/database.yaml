@@ -114,6 +114,12 @@ routes:
     request: V8DatabaseRequest
     response: V8DatabaseResult
     permission: host-access
+  - name: database.redis
+    method: POST
+    path: /api/v8/hosts/{hostId}/redis
+    request: V8RedisRequest
+    response: V8RedisResult
+    permission: host-access
 schema:
   V8DatabaseConnectionSettings:
     fields:
@@ -179,3 +185,19 @@ schema:
     fields:
       success: boolean
       backups: object[]
+  V8RedisRequest:
+    fields:
+      action: string
+      conn: object
+      cursor: string?
+      pattern: string?
+      count: integer?
+      key: string?
+      value: string?
+      seconds: integer?
+      confirm: boolean?
+  V8RedisResult:
+    fields:
+      success: boolean
+      result: any?
+      message: string?

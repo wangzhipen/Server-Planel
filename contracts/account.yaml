@@ -153,6 +153,22 @@ routes:
     request: V8SecuritySettingsInput
     response: V8SecuritySettings
     permission: admin
+  - name: account.api.tokens
+    method: GET
+    path: /api/v8/account/api-tokens
+    response: V8APITokenList
+    permission: authenticated
+  - name: account.api.token.create
+    method: POST
+    path: /api/v8/account/api-tokens
+    request: V8APITokenInput
+    response: V8APITokenCreated
+    permission: authenticated
+  - name: account.api.token.delete
+    method: DELETE
+    path: /api/v8/account/api-tokens/{tokenId}
+    response: V8APITokenDeleted
+    permission: authenticated
 schema:
   V8AccountProfile:
     fields:
@@ -250,3 +266,20 @@ schema:
   V8SecuritySettingsInput:
     fields:
       policy: object
+  V8APITokenList:
+    fields:
+      success: boolean
+      tokens: object[]
+  V8APITokenInput:
+    fields:
+      name: string
+      readOnly: boolean?
+      days: integer?
+  V8APITokenCreated:
+    fields:
+      success: boolean
+      token: object
+      secret: string
+  V8APITokenDeleted:
+    fields:
+      success: boolean

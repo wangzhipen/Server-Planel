@@ -309,6 +309,18 @@ routes:
     path: /api/v8/ai/traces/{requestId}
     response: V8AITraceResult
     permission: admin
+  - name: ai.runbook.run
+    method: POST
+    path: /api/v8/ai/runbooks/{runbookId}/run
+    request: V8AIRunbookRunRequest
+    response: V8AIRunbookRunResult
+    permission: admin
+  - name: ai.report.feedback
+    method: POST
+    path: /api/v8/ai/reports/{reportId}/feedback
+    request: V8AIReportFeedback
+    response: V8AIReportFeedbackResult
+    permission: admin
 schema:
   V8AITraces:
     fields:
@@ -524,3 +536,20 @@ schema:
   V8AIKnowledgeConfirmInput:
     fields:
       confirmed: boolean
+  V8AIRunbookRunRequest:
+    fields:
+      hostId: string
+      steps: integer?
+      confirm: boolean
+  V8AIRunbookRunResult:
+    fields:
+      success: boolean
+      task: object
+  V8AIReportFeedback:
+    fields:
+      feedback: string
+      note: string?
+  V8AIReportFeedbackResult:
+    fields:
+      success: boolean
+      report: object?

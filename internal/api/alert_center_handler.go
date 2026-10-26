@@ -45,9 +45,9 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.rules"), handler.Rules)
 	group.POST(generated.GinPath("alerts.center.rule.save"), handler.SaveRule)
 	group.DELETE(generated.GinPath("alerts.center.rule.delete"), handler.DeleteRule)
-	group.GET("/alert-center/insights", handler.Insights)
-	group.GET("/alert-center/events/:eventId/context", handler.EventContext)
-	group.GET("/alert-center/log-clusters", handler.LogClusters)
+	group.GET(generated.GinPath("alerts.center.insights"), handler.Insights)
+	group.GET(generated.GinPath("alerts.center.event.context"), handler.EventContext)
+	group.GET(generated.GinPath("alerts.center.log.clusters"), handler.LogClusters)
 }
 
 // Insights is the last disk forecast and anomaly check of the hosts the

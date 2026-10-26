@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 	"strconv"
 
@@ -21,10 +22,10 @@ type TermRecHandler struct {
 }
 
 func RegisterTermRecRoutes(group *gin.RouterGroup, handler *TermRecHandler) {
-	group.GET("/terminal/recordings", handler.List)
-	group.GET("/terminal/recordings/:recordingId/cast", handler.Cast)
-	group.DELETE("/terminal/recordings/:recordingId", handler.Delete)
-	group.PUT("/terminal/recording-settings", handler.Settings)
+	group.GET(generated.GinPath("terminal.recordings"), handler.List)
+	group.GET(generated.GinPath("terminal.recording.cast"), handler.Cast)
+	group.DELETE(generated.GinPath("terminal.recording.delete"), handler.Delete)
+	group.PUT(generated.GinPath("terminal.recording.settings"), handler.Settings)
 }
 
 func (h *TermRecHandler) admin(c *gin.Context) (server.Principal, bool) {

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 	"os"
 	"strconv"
@@ -37,7 +38,7 @@ func RegisterPanelBackupRoutes(group *gin.RouterGroup, handler *PanelBackupHandl
 	group.GET("/settings/upgrade-check", handler.UpgradeCheck)
 	group.GET("/settings/panel-release", handler.ReleaseInfo)
 	group.POST("/settings/panel-release/rollback", handler.Rollback)
-	group.GET("/settings/panel-logs", handler.PanelLogs)
+	group.GET(generated.GinPath("settings.panel.logs"), handler.PanelLogs)
 }
 
 // PanelLogs returns the panel's recent log lines: ?level=warn|error, ?q=

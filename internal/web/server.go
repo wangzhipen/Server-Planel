@@ -1331,10 +1331,14 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	// Registered without the command channel too (they answer 503), so every
+	// contract route is served.
+	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
+	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
 	if s.services.HostExec != nil {
-		v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
-		v8api.RegisterRedisRoutes(gateway.API(), &v8api.RedisHandler{Redis: &redisadmin.Service{Run: s.services.HostExec.Run}, Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit})
+		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run}
 	}
+	v8api.RegisterRedisRoutes(gateway.API(), redis)
 	v8api.RegisterTermRecRoutes(gateway.API(), &v8api.TermRecHandler{Store: s.services.TermRec, Audit: s.services.Audit, SetEnabled: func(c *gin.Context, enabled bool) error {
 		if s.services.Settings == nil || s.services.Settings.Store == nil {
 			return errors.New("settings are unavailable")

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 	"strings"
 
@@ -19,9 +20,9 @@ type APITokenHandler struct {
 }
 
 func RegisterAPITokenRoutes(group *gin.RouterGroup, handler *APITokenHandler) {
-	group.GET("/account/api-tokens", handler.List)
-	group.POST("/account/api-tokens", handler.Create)
-	group.DELETE("/account/api-tokens/:tokenId", handler.Delete)
+	group.GET(generated.GinPath("account.api.tokens"), handler.List)
+	group.POST(generated.GinPath("account.api.token.create"), handler.Create)
+	group.DELETE(generated.GinPath("account.api.token.delete"), handler.Delete)
 }
 
 func (h *APITokenHandler) principal(c *gin.Context) (server.Principal, bool) {

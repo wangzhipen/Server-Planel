@@ -87,6 +87,38 @@ routes:
     request: V8ServiceActionRequest
     response: V8ServiceActionResult
     permission: host-access
+  - name: terminal.batch.start
+    method: POST
+    path: /api/v8/batch-exec
+    request: V8BatchExecRequest
+    response: V8BatchExecResult
+    permission: admin
+  - name: terminal.batch.detail
+    method: GET
+    path: /api/v8/batch-exec/{batchId}
+    response: V8BatchExecResult
+    permission: admin
+  - name: terminal.recordings
+    method: GET
+    path: /api/v8/terminal/recordings
+    response: V8TerminalRecordingList
+    permission: admin
+  - name: terminal.recording.cast
+    method: GET
+    path: /api/v8/terminal/recordings/{recordingId}/cast
+    response: any
+    permission: admin
+  - name: terminal.recording.delete
+    method: DELETE
+    path: /api/v8/terminal/recordings/{recordingId}
+    response: V8TerminalRecordingResult
+    permission: admin
+  - name: terminal.recording.settings
+    method: PUT
+    path: /api/v8/terminal/recording-settings
+    request: V8TerminalRecordingSettings
+    response: V8TerminalRecordingResult
+    permission: admin
 schema:
   V8FileRead:
     fields:
@@ -310,3 +342,25 @@ schema:
       tunnelStatus: string?
       activeSessions: integer?
       relayConfigured: boolean?
+  V8BatchExecRequest:
+    fields:
+      hostIds: string[]
+      command: string
+      timeoutSeconds: integer?
+      confirm: boolean
+  V8BatchExecResult:
+    fields:
+      success: boolean
+      batch: object
+  V8TerminalRecordingList:
+    fields:
+      success: boolean
+      recordings: object[]
+      enabled: boolean
+  V8TerminalRecordingSettings:
+    fields:
+      enabled: boolean
+  V8TerminalRecordingResult:
+    fields:
+      success: boolean
+      enabled: boolean?

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 )
 
@@ -41,5 +42,25 @@ func TestEveryRegisteredV8RouteHasPolicy(t *testing.T) {
 	}
 	if checked < 100 {
 		t.Fatalf("only %d routes checked", checked)
+	}
+}
+
+// Contract routes take their permission from the contract alone; a
+// hand-written rule for one would be dead code that drifts.
+func TestNoHandWrittenRuleForContractRoutes(t *testing.T) {
+	for _, route := range generated.Routes() {
+		segments := strings.Split(route.Path, "/")
+		for index, segment := range segments {
+			if strings.HasPrefix(segment, "{") {
+				segments[index] = "x1"
+			}
+		}
+		path := strings.Join(segments, "/")
+		if strings.HasPrefix(path, "/ws/") {
+			continue
+		}
+		if _, ok := handWrittenRoutePermission(path, route.Method); ok {
+			t.Errorf("%s %s is in the contract and also has a hand-written rule", route.Method, route.Path)
+		}
 	}
 }

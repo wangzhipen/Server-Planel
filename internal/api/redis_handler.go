@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"net/http"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ type RedisHandler struct {
 }
 
 func RegisterRedisRoutes(group *gin.RouterGroup, handler *RedisHandler) {
-	group.POST("/hosts/:hostId/redis", handler.Handle)
+	group.POST(generated.GinPath("database.redis"), handler.Handle)
 }
 
 type redisInput struct {

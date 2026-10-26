@@ -7,7 +7,7 @@ import (
 
 func TestDatabaseDataReadOnlyPolicyIsActionSpecific(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodPut} {
-		permission, ok := v8DatabaseRoutePermission("/api/v8/hosts/host-1/database/connection", method)
+		permission, ok := v8RoutePermission("/api/v8/hosts/host-1/database/connection", method)
 		if !ok || permission != "host-access" {
 			t.Fatal("connection settings bypass host authorization")
 		}
@@ -20,7 +20,7 @@ func TestDatabaseDataReadOnlyPolicyIsActionSpecific(t *testing.T) {
 		if !readOnlyAllowed(p, http.MethodPost) {
 			t.Fatal("closed read denied", p)
 		}
-		permission, ok := v8DatabaseRoutePermission(p, http.MethodPost)
+		permission, ok := v8RoutePermission(p, http.MethodPost)
 		if !ok || permission != "host-access" {
 			t.Fatal("read bypassed host permission", p)
 		}

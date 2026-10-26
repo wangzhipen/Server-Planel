@@ -78,6 +78,21 @@ routes:
     path: /api/v8/alert-center/rules/{ruleId}
     response: V8Result
     permission: authenticated
+  - name: alerts.center.insights
+    method: GET
+    path: /api/v8/alert-center/insights
+    response: V8AlertCenterInsights
+    permission: authenticated
+  - name: alerts.center.event.context
+    method: GET
+    path: /api/v8/alert-center/events/{eventId}/context
+    response: V8AlertCenterEventContext
+    permission: authenticated
+  - name: alerts.center.log.clusters
+    method: GET
+    path: /api/v8/alert-center/log-clusters
+    response: V8AlertCenterLogClusters
+    permission: authenticated
 schema:
   V8MonitoringStatus:
     fields:
@@ -219,3 +234,21 @@ schema:
     fields:
       success: boolean
       rule: V8AlertCenterRule
+  V8AlertCenterInsights:
+    fields:
+      success: boolean
+      items: object[]
+  V8AlertCenterEventContext:
+    fields:
+      success: boolean
+      event: V8AlertCenterEvent
+      timeline: object[]
+      related: integer
+      changes: integer
+  V8AlertCenterLogClusters:
+    fields:
+      success: boolean
+      hours: integer
+      lines: integer
+      clusters: object[]
+      limited: boolean?
