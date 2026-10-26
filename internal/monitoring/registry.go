@@ -420,7 +420,7 @@ func (r *PrometheusHistoryRepository) History(ctx context.Context, hostID string
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[index], errs[index] = r.Client.QueryRange(ctx, metric.name, hostID, rangeValue.Name)
+			results[index], errs[index] = r.Client.QueryWindow(ctx, metric.name, hostID, rangeValue)
 		}()
 	}
 	wg.Wait()

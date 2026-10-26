@@ -183,12 +183,22 @@ func (c *PrometheusClient) QueryName(ctx context.Context, name, hostID string) (
 }
 
 func (c *PrometheusClient) QueryRange(ctx context.Context, metric MetricName, hostID, rawRange string) (PrometheusRange, error) {
+	rangeValue := ParseHistoryRange(rawRange)
+	if strings.TrimSpace(rawRange) != "" && rangeValue.Name != strings.TrimSpace(rawRange) {
+		return PrometheusRange{}, errors.New("unsupported Prometheus range")
+	}
+	return c.QueryWindow(ctx, metric, hostID, rangeValue)
+}
+
+// QueryWindow reads a metric over rangeValue's duration at its bucket step;
+// callers inside the panel (the insight analyser's 3-day and hourly 7-day
+// windows) pass ranges the browser cannot ask for.
+func (c *PrometheusClient) QueryWindow(ctx context.Context, metric MetricName, hostID string, rangeValue HistoryRange) (PrometheusRange, error) {
 	query, err := fixedQuery(metric, hostID)
 	if err != nil {
 		return PrometheusRange{}, err
 	}
-	rangeValue := ParseHistoryRange(rawRange)
-	if strings.TrimSpace(rawRange) != "" && rangeValue.Name != strings.TrimSpace(rawRange) {
+	if rangeValue.Duration <= 0 || rangeValue.Bucket <= 0 || rangeValue.Duration/rangeValue.Bucket > 11000 {
 		return PrometheusRange{}, errors.New("unsupported Prometheus range")
 	}
 	end := time.Now().UTC()
