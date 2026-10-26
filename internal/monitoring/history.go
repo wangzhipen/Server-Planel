@@ -64,6 +64,18 @@ type Service struct {
 	mu            sync.Mutex
 	samplerCancel context.CancelFunc
 	samplerDone   chan struct{}
+	cores         map[string]int
+}
+
+// Cores is the CPU core count of a host's latest sample, or 0 before the
+// first sample.
+func (s *Service) Cores(hostID string) int {
+	if s == nil {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cores[hostID]
 }
 
 const samplerConcurrency = 8
@@ -159,6 +171,14 @@ func (s *Service) Current(ctx context.Context, user hosts.User, hostID string) (
 	sample, err := s.Collector.Collect(ctx, user, hostID)
 	if err != nil {
 		return Sample{}, err
+	}
+	if sample.CPU.Cores > 0 {
+		s.mu.Lock()
+		if s.cores == nil {
+			s.cores = map[string]int{}
+		}
+		s.cores[hostID] = sample.CPU.Cores
+		s.mu.Unlock()
 	}
 	if s.HistoryDB != nil {
 		if err := s.HistoryDB.Save(ctx, hostID, sample); err != nil {

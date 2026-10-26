@@ -235,7 +235,7 @@ type LogCluster = { pattern: string; count: number; sample: string; first?: stri
 function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; hostName: (id?: string) => string }) {
   const { t } = useI18n();
   const [hours, setHours] = useState(24);
-  const result = useV8Query<{ clusters: LogCluster[]; lines: number }>((signal) => v8Api.call("GET", `/api/v8/alert-center/log-clusters?hostId=${encodeURIComponent(hostId)}&hours=${hours}`, undefined, { signal }), [hostId, hours], { passSignal: true, dedupKey: `log-clusters-${hostId}-${hours}` });
+  const result = useV8Query<{ clusters: LogCluster[]; lines: number; limited?: boolean }>((signal) => v8Api.call("GET", `/api/v8/alert-center/log-clusters?hostId=${encodeURIComponent(hostId)}&hours=${hours}`, undefined, { signal }), [hostId, hours], { passSignal: true, dedupKey: `log-clusters-${hostId}-${hours}` });
   const clusters = result.data?.clusters || [];
   function analyse() {
     const text = clusters.map((cluster) => `×${cluster.count} ${cluster.first || ""}${cluster.last && cluster.last !== cluster.first ? ` ~ ${cluster.last}` : ""}\n  ${cluster.sample}`).join("\n");
@@ -251,7 +251,8 @@ function LogClusters({ hostId, tx, hostName }: { hostId: string; tx: Tx; hostNam
         {clusters.length > 0 && <Button size="sm" variant="outline" onClick={analyse}>{tx("交给 AI 分析", "Analyse with AI")}</Button>}
       </div>
       {result.error && <p className="text-xs text-destructive">{errorMessage(result.error, t)}</p>}
-      {!result.loading && !result.error && clusters.length === 0 && <p className="text-xs text-muted-foreground">{tx("没有读到错误日志（Agent 账号可能没有读取系统日志的权限）。", "No error logs were read (the Agent account may not be allowed to read the system journal).")}</p>}
+      {result.data?.limited && <p className="text-xs text-amber-600 dark:text-amber-400">{tx("这台主机的 Agent 还没有读取系统日志的权限，只能看到它自己的日志。在「主机」页的「Agent 版本」里升级一次 Agent 即可获得权限。", "This host's Agent cannot read the system journal yet and sees only its own logs. Upgrade the Agent once under Agent versions on the Hosts page to grant it.")}</p>}
+      {!result.loading && !result.error && !result.data?.limited && clusters.length === 0 && <p className="text-xs text-muted-foreground">{tx("这段时间没有错误日志。", "No error logs in this period.")}</p>}
       <ul className="max-h-80 space-y-1 overflow-y-auto text-xs">
         {clusters.map((cluster) => (
           <li key={cluster.pattern} className="rounded bg-background p-1.5">

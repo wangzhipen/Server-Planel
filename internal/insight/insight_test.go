@@ -49,6 +49,17 @@ func TestAnomalies(t *testing.T) {
 	if len(got) != 1 || got[0].Metric != "cpu" {
 		t.Fatalf("spike: %+v", got)
 	}
+	points[len(points)-1].CPU.Average = 21
+	points[len(points)-1].Load.Average = 6
+	if got := Anomalies(points, 32); len(got) != 0 {
+		t.Fatalf("load 6 on 32 cores flagged: %+v", got)
+	}
+	if got := Anomalies(points, 0); len(got) != 0 {
+		t.Fatalf("load judged without a core count: %+v", got)
+	}
+	if got := Anomalies(points, 2); len(got) != 1 || got[0].Metric != "load" {
+		t.Fatalf("load 6 on 2 cores: %+v", got)
+	}
 }
 
 func TestAnalyzerFiresAndResolves(t *testing.T) {

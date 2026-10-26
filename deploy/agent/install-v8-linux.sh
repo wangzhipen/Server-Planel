@@ -116,6 +116,12 @@ ReadWriteDirectories=/etc/server-panel-agent-v8 /opt/server-panel/apps/.server-p
 [Install]
 WantedBy=multi-user.target
 UNIT
+# Reading the system journal (error logs for alerts) needs the journal group;
+# a drop-in so hosts without that group still start the unit.
+if getent group systemd-journal >/dev/null 2>&1; then
+  mkdir -p "/etc/systemd/system/$SERVICE.d"
+  printf '[Service]\nSupplementaryGroups=systemd-journal\n' > "/etc/systemd/system/$SERVICE.d/50-journal.conf"
+fi
 install -o root -g root -m 0644 "$(dirname "$0")/../systemd/server-panel-software-broker.service" /etc/systemd/system/server-panel-software-broker.service
 systemctl daemon-reload
 was_active=no

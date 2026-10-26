@@ -86,17 +86,19 @@ func Anomalies(points []monitoring.HistoryPoint, cores float64) []Anomaly {
 		return out
 	}
 	latest, history := points[len(points)-1], points[:len(points)-1]
-	if cores <= 0 {
-		cores = 1
-	}
-	checks := []struct {
+	type check struct {
 		name  string
 		value func(monitoring.HistoryPoint) float64
 		floor float64
-	}{
+	}
+	checks := []check{
 		{"cpu", func(point monitoring.HistoryPoint) float64 { return point.CPU.Average }, 60},
 		{"memory", func(point monitoring.HistoryPoint) float64 { return point.Memory.Average }, 80},
-		{"load", func(point monitoring.HistoryPoint) float64 { return point.Load.Average }, cores * 1.5},
+	}
+	// Load only means something against the core count; until a sample has
+	// reported it, load is left out rather than judged as a one-core host.
+	if cores > 0 {
+		checks = append(checks, check{"load", func(point monitoring.HistoryPoint) float64 { return point.Load.Average }, cores * 1.5})
 	}
 	for _, check := range checks {
 		values := []float64{}

@@ -298,6 +298,15 @@ restore() {
 }
 BROKER_UNITS_DONE=""
 [ -z "$DO_BROKER" ] || BROKER_UNITS_DONE=$BROKER_UNITS
+# Agents installed before the journal drop-in get it now, so they can read
+# error logs; hosts without the systemd-journal group are left as they are.
+if getent group systemd-journal >/dev/null 2>&1; then
+  for u in $UNITS; do
+    [ -f "/etc/systemd/system/$u.d/50-journal.conf" ] && continue
+    mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nSupplementaryGroups=systemd-journal\n' > "/etc/systemd/system/$u.d/50-journal.conf" && log "$u 加入 systemd-journal 组以读取系统日志"
+  done
+  systemctl daemon-reload
+fi
 since=$(date '+%Y-%m-%d %H:%M:%S')
 log "重启服务"
 systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本"; }

@@ -15,9 +15,12 @@ import (
 )
 
 // RedisHandler serves the Redis manager of a host. The gateway has already
-// checked the caller's access to the host.
+// checked that the caller can see the host; reads (summary, keys, values,
+// slow queries) need no more, changes need operate permission.
 type RedisHandler struct {
-	Redis       *redisadmin.Service
+	Redis *redisadmin.Service
+	// Levels tells the caller's permission on the host apart for changes.
+	Levels      hosts.LevelChecker
 	Credentials interface {
 		ResolveForUser(id, ownerID, role string) (credentials.Secret, error)
 	}
@@ -36,6 +39,9 @@ type redisInput struct {
 		DB           int    `json:"db"`
 		Container    string `json:"container"`
 		CredentialID string `json:"credentialId"`
+		// Password is sent with each request by accounts that cannot store
+		// credentials (read-only auditors); it is never stored.
+		Password string `json:"password"`
 	} `json:"conn"`
 	Cursor  string `json:"cursor"`
 	Pattern string `json:"pattern"`
@@ -75,6 +81,8 @@ func (h *RedisHandler) Handle(c *gin.Context) {
 			return
 		}
 		conn.Password = secret.Password
+	} else {
+		conn.Password = input.Conn.Password
 	}
 	hostID := c.Param("hostId")
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 45*time.Second)
@@ -95,6 +103,10 @@ func (h *RedisHandler) Handle(c *gin.Context) {
 	case "delete", "expire", "set":
 		if actor.Role == "readonly" {
 			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "read-only account"})
+			return
+		}
+		if err := hosts.RequireLevel(h.Levels, actor, hostID, hosts.LevelOperate); err != nil {
+			c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "this needs operate permission on the host"})
 			return
 		}
 		if !input.Confirm {

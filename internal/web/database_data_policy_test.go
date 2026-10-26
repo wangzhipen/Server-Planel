@@ -31,3 +31,12 @@ func TestDatabaseDataReadOnlyPolicyIsActionSpecific(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyMayPostRedisReadsButNotOtherHostRoutes(t *testing.T) {
+	if !readOnlyAllowed("/api/v8/hosts/host-1/redis", http.MethodPost) {
+		t.Fatal("read-only accounts cannot reach the Redis manager")
+	}
+	if readOnlyAllowed("/api/v8/hosts/host-1/redis/x", http.MethodPost) || readOnlyAllowed("/api/v8/hosts//redis", http.MethodPost) {
+		t.Fatal("redis read-only exception is too broad")
+	}
+}

@@ -119,11 +119,16 @@ func (h *AlertCenterHandler) EventContext(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "event": event, "timeline": timeline, "related": counts["related"], "changes": counts["change"]})
 }
 
+// limitedMarker is printed first when the account running the command can
+// only see its own journal (an Agent installed before it joined the
+// systemd-journal group).
+const limitedMarker = "__SP_JOURNAL_LIMITED__"
+
 // logClusterCommand reads error-level journal lines, or error lines of the
 // classic syslog files on hosts without a readable journal.
 func logClusterCommand(hours int) string {
 	since := strconv.Itoa(hours)
-	return `if command -v journalctl >/dev/null 2>&1 && journalctl -q -n 1 >/dev/null 2>&1; then journalctl -q -p err --since "-` + since + `h" --no-pager -o short-iso -n 5000 2>/dev/null; else for f in /var/log/syslog /var/log/messages; do [ -r "$f" ] && tail -n 20000 "$f" | grep -iE "error|fail|fatal|crit|panic" | tail -n 5000; done; fi`
+	return `[ "$(id -u)" = 0 ] || id -nG 2>/dev/null | grep -qwE 'systemd-journal|adm|wheel' || echo ` + limitedMarker + `; if command -v journalctl >/dev/null 2>&1 && journalctl -q -n 1 >/dev/null 2>&1; then journalctl -q -p err --since "-` + since + `h" --no-pager -o short-iso -n 5000 2>/dev/null; else for f in /var/log/syslog /var/log/messages; do [ -r "$f" ] && tail -n 20000 "$f" | grep -iE "error|fail|fatal|crit|panic" | tail -n 5000; done; fi`
 }
 
 // LogClusters groups a host's recent error log lines by message.
@@ -167,11 +172,12 @@ func (h *AlertCenterHandler) LogClusters(c *gin.Context) {
 		c.JSON(status, gin.H{"success": false, "message": err.Error()})
 		return
 	}
-	lines := strings.Split(result.Output, "\n")
+	output, limited := strings.CutPrefix(result.Output, limitedMarker+"\n")
+	lines := strings.Split(output, "\n")
 	clusters := logcluster.Group(lines, 50)
 	total := 0
 	for _, cluster := range clusters {
 		total += cluster.Count
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "hours": hours, "lines": total, "clusters": clusters})
+	c.JSON(http.StatusOK, gin.H{"success": true, "hours": hours, "lines": total, "clusters": clusters, "limited": limited})
 }

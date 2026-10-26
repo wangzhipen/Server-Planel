@@ -133,7 +133,7 @@ func startInsight(services Services, hub *alerthub.Hub) *insight.Analyzer {
 			out := []insight.Host{}
 			for _, host := range items {
 				if host.Enabled && (hub.HostDown == nil || !hub.HostDown(host.ID)) {
-					out = append(out, insight.Host{ID: host.ID, Name: host.Name})
+					out = append(out, insight.Host{ID: host.ID, Name: host.Name, Cores: float64(service.Cores(host.ID))})
 				}
 			}
 			return out

@@ -792,6 +792,12 @@ func readOnlyAllowed(path, method string) bool {
 		if len(parts) == 4 && parts[0] != "" && parts[1] == "database" && parts[2] == "data" && (parts[3] == "tables" || parts[3] == "columns" || parts[3] == "query") {
 			return true
 		}
+		// The Redis manager carries reads and changes in one POST; its
+		// handler refuses changes from read-only accounts and view-level
+		// members.
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "redis" {
+			return true
+		}
 	}
 	if strings.HasPrefix(path, "/ws/") {
 		return false

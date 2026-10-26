@@ -9,8 +9,11 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatBytes, formatTimestamp } from "@/lib/formatters";
+import { useSession } from "@/pages/k8s/k8s-data";
 
-type Conn = { host: string; port: number; db: number; container: string; credentialId: string };
+// password is only set for read-only accounts, which cannot store
+// credentials; it stays in this page's memory and is never saved.
+type Conn = { host: string; port: number; db: number; container: string; credentialId: string; password?: string };
 type Info = { version: string; role: string; mode: string; uptimeSeconds: number; clients: number; usedMemory: number; peakMemory: number; maxMemory: number; evictionPolicy: string; opsPerSecond: number; hitRate: number; keyspace: Record<string, number>; aof: boolean; lastSave: number; lastSaveOk: boolean };
 type Key = { name: string; type: string; ttlMs: number };
 type Value = { type: string; ttlMs: number; length: number; value?: string; items?: unknown[] };
@@ -48,6 +51,8 @@ export function RedisManager({ hostId }: { hostId: string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
+  const session = useSession();
+  const readOnly = (session.data as { user?: { role?: string } } | undefined)?.user?.role === "readonly";
   const [conn, setConn] = useState<Conn | null>(() => readConn(hostId));
   const [form, setForm] = useState({ host: "127.0.0.1", port: "6379", container: "", password: "" });
   const [connecting, setConnecting] = useState(false);
@@ -139,7 +144,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
     setConnecting(true);
     try {
       let credentialId = "";
-      if (form.password) {
+      if (form.password && !readOnly) {
         // The password is kept as a panel credential (encrypted), like the
         // MySQL login; the browser only remembers its id.
         const id = `db-redis-${hostId}`.replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 120);
@@ -154,9 +159,11 @@ export function RedisManager({ hostId }: { hostId: string }) {
         }
         credentialId = stored?.credential?.id || id;
       }
-      const next: Conn = { host: form.host.trim() || "127.0.0.1", port, db: 0, container: form.container.trim(), credentialId };
+      const next: Conn = { host: form.host.trim() || "127.0.0.1", port, db: 0, container: form.container.trim(), credentialId, ...(readOnly && form.password ? { password: form.password } : {}) };
       await call<Info>("info", {}, next);
-      try { window.localStorage.setItem(storageKey(hostId), JSON.stringify(next)); } catch { /* per-browser convenience only */ }
+      const remembered: Conn = { ...next };
+      delete remembered.password;
+      try { window.localStorage.setItem(storageKey(hostId), JSON.stringify(remembered)); } catch { /* per-browser convenience only */ }
       setForm({ ...form, password: "" });
       setConn(next);
     } catch (failure) {
@@ -180,7 +187,7 @@ export function RedisManager({ hostId }: { hostId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <CardTitle className="flex items-center gap-2"><Database className="h-4 w-4 text-primary" />Redis</CardTitle>
-          <CardDescription>{tx("通过主机上的 redis-cli 管理（Redis 在容器里时填容器名）。密码作为面板凭据加密保存。", "Managed with redis-cli on the host (give the container name when Redis runs in Docker). The password is kept as an encrypted panel credential.")}</CardDescription>
+          <CardDescription>{readOnly ? tx("通过主机上的 redis-cli 查看（Redis 在容器里时填容器名）。只读账号只能查看；密码只保留在本页，不会保存。", "Viewed with redis-cli on the host (give the container name when Redis runs in Docker). Read-only accounts can only look; the password stays on this page and is never saved.") : tx("通过主机上的 redis-cli 管理（Redis 在容器里时填容器名）。密码作为面板凭据加密保存。", "Managed with redis-cli on the host (give the container name when Redis runs in Docker). The password is kept as an encrypted panel credential.")}</CardDescription>
         </div>
         {conn && <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => { void loadInfo(); void scan(true); }}><RefreshCw className="h-3.5 w-3.5" />{tx("刷新", "Refresh")}</Button><Button size="sm" variant="ghost" onClick={disconnect}>{tx("断开", "Disconnect")}</Button></div>}
       </div>
@@ -264,9 +271,9 @@ export function RedisManager({ hostId }: { hostId: string }) {
                     <span className="text-xs text-muted-foreground">{tx("长度 {n}", "length {n}", { n: value.length })} · {ttlText(value.ttlMs, tx)}</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {value.type === "string" && draft === null && value.length <= 4096 && <Button size="sm" variant="outline" onClick={() => setDraft(value.value || "")}>{tx("编辑", "Edit")}</Button>}
-                    <Button size="sm" variant="outline" onClick={() => { const input = window.prompt(tx("过期时间（秒），0 表示永不过期", "Expiry in seconds; 0 for none"), value.ttlMs > 0 ? String(Math.round(value.ttlMs / 1000)) : "0"); if (input !== null && /^\d+$/.test(input.trim())) void edit("expire", { seconds: Number(input.trim()) }, tx("已更新过期时间", "Expiry updated")); }}>{tx("过期时间", "Expiry")}</Button>
-                    <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(tx("删除键「{key}」？此操作无法撤销。", "Delete the key \"{key}\"? This cannot be undone.", { key: selected }), { destructive: true, confirmLabel: tx("删除", "Delete") })) void edit("delete", {}, tx("已删除", "Deleted")); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>
+                    {!readOnly && value.type === "string" && draft === null && value.length <= 4096 && <Button size="sm" variant="outline" onClick={() => setDraft(value.value || "")}>{tx("编辑", "Edit")}</Button>}
+                    {!readOnly && <Button size="sm" variant="outline" onClick={() => { const input = window.prompt(tx("过期时间（秒），0 表示永不过期", "Expiry in seconds; 0 for none"), value.ttlMs > 0 ? String(Math.round(value.ttlMs / 1000)) : "0"); if (input !== null && /^\d+$/.test(input.trim())) void edit("expire", { seconds: Number(input.trim()) }, tx("已更新过期时间", "Expiry updated")); }}>{tx("过期时间", "Expiry")}</Button>}
+                    {!readOnly && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => { if (await confirm(tx("删除键「{key}」？此操作无法撤销。", "Delete the key \"{key}\"? This cannot be undone.", { key: selected }), { destructive: true, confirmLabel: tx("删除", "Delete") })) void edit("delete", {}, tx("已删除", "Deleted")); }}><Trash2 className="h-3.5 w-3.5" />{tx("删除", "Delete")}</Button>}
                   </div>
                   {draft !== null ? (
                     <div className="space-y-2">
