@@ -39,7 +39,10 @@ type HostInsight struct {
 }
 
 // DiskForecast fits a straight line to the disk usage (least squares) of
-// the given points, oldest first. It needs a day of samples.
+// the given points, oldest first. It needs a day of samples. The growth used
+// is the smaller of the whole window's and its second half's: one burst of
+// writes (a batch of images pulled) raises the whole window's line, but
+// when the disk has not kept growing since, it is not filling up.
 func DiskForecast(points []monitoring.HistoryPoint) (Forecast, bool) {
 	usable := []monitoring.HistoryPoint{}
 	for _, point := range points {
@@ -55,18 +58,13 @@ func DiskForecast(points []monitoring.HistoryPoint) (Forecast, bool) {
 	if span < 1 {
 		return Forecast{}, false
 	}
-	var sumX, sumY, sumXY, sumXX float64
-	for _, point := range usable {
-		x := point.CapturedAt.Sub(start).Hours() / 24
-		y := point.DiskUsage.Average
-		sumX, sumY, sumXY, sumXX = sumX+x, sumY+y, sumXY+x*y, sumXX+x*x
-	}
-	count := float64(len(usable))
-	denominator := count*sumXX - sumX*sumX
-	if denominator == 0 {
+	slope, ok := diskSlope(usable)
+	if !ok {
 		return Forecast{}, false
 	}
-	slope := (count*sumXY - sumX*sumY) / denominator
+	if recent, ok := diskSlope(usable[len(usable)/2:]); ok && recent < slope {
+		slope = recent
+	}
 	current := usable[len(usable)-1].DiskUsage.Average
 	forecast := Forecast{Usage: round(current), PerDay: round(slope), BasedOnDays: round(span)}
 	// Under 0.05 points a day is noise (a disk that fills in five years).
@@ -74,6 +72,26 @@ func DiskForecast(points []monitoring.HistoryPoint) (Forecast, bool) {
 		forecast.DaysLeft = round((100 - current) / slope)
 	}
 	return forecast, true
+}
+
+// diskSlope is the least-squares growth of disk usage in points a day.
+func diskSlope(points []monitoring.HistoryPoint) (float64, bool) {
+	if len(points) < 6 {
+		return 0, false
+	}
+	start := points[0].CapturedAt
+	var sumX, sumY, sumXY, sumXX float64
+	for _, point := range points {
+		x := point.CapturedAt.Sub(start).Hours() / 24
+		y := point.DiskUsage.Average
+		sumX, sumY, sumXY, sumXX = sumX+x, sumY+y, sumXY+x*y, sumXX+x*x
+	}
+	count := float64(len(points))
+	denominator := count*sumXX - sumX*sumX
+	if denominator == 0 {
+		return 0, false
+	}
+	return (count*sumXY - sumX*sumY) / denominator, true
 }
 
 // Anomalies compares the newest point with the ones before it (hourly
@@ -190,7 +208,7 @@ func (a *Analyzer) Check(ctx context.Context) {
 					firing[host.ID+":disk-forecast"] = true
 					a.fire(ctx, Signal{Key: host.ID + ":disk-forecast", Level: level, HostID: host.ID,
 						Title: fmt.Sprintf("%s 磁盘预计 %.1f 天后写满 Disk full in about %.1f days", host.Name, forecast.DaysLeft, forecast.DaysLeft),
-						Text:  fmt.Sprintf("当前使用 %.1f%%，最近 %.1f 天平均每天增长 %.2f 个百分点。\nUsage %.1f%%, growing %.2f points a day over the last %.1f days.", forecast.Usage, forecast.BasedOnDays, forecast.PerDay, forecast.Usage, forecast.PerDay, forecast.BasedOnDays)})
+						Text:  fmt.Sprintf("当前使用 %.1f%%，最近 %.1f 天平均每天增长 %.2f 个百分点。\n常见可清理的空间：Docker 未使用的镜像和构建缓存（docker system df 查看）、旧日志（journalctl --vacuum-size）、软件包缓存。\nUsage %.1f%%, growing %.2f points a day over the last %.1f days.\nOften reclaimable: unused Docker images and build cache (see docker system df), old logs (journalctl --vacuum-size), package caches.", forecast.Usage, forecast.BasedOnDays, forecast.PerDay, forecast.Usage, forecast.PerDay, forecast.BasedOnDays)})
 				}
 			}
 		}

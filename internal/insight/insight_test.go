@@ -91,3 +91,17 @@ func TestAnalyzerFiresAndResolves(t *testing.T) {
 		t.Fatalf("results=%+v", results)
 	}
 }
+
+func TestDiskForecastIgnoresAFinishedBurst(t *testing.T) {
+	// 60 % for a day and a half, a jump to 77 % (images pulled), flat since.
+	burst := series(72, func(hour int) monitoring.HistoryPoint {
+		usage := 60.0
+		if hour >= 36 {
+			usage = 77
+		}
+		return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: usage}}
+	})
+	if forecast, ok := DiskForecast(burst); !ok || forecast.DaysLeft != 0 {
+		t.Fatalf("a finished burst forecast a full disk: %+v", forecast)
+	}
+}
