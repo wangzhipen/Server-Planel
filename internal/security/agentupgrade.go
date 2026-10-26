@@ -47,6 +47,9 @@ type AgentVersionRow struct {
 	Upgradable bool   `json:"upgradable"`
 	Reason     string `json:"reason,omitempty"`
 	Job        *Job   `json:"job,omitempty"`
+	// LastFailure is the host's latest upgrade when it failed and the host
+	// is still behind.
+	LastFailure *UpgradeFailure `json:"lastFailure,omitempty"`
 	// ClockSkewSeconds: the host's clock is this many seconds behind the
 	// panel's (negative: ahead).
 	ClockSkewSeconds int64 `json:"clockSkewSeconds,omitempty"`
@@ -61,6 +64,18 @@ var (
 )
 
 const agentUpgradeTool = "agent-upgrade"
+
+// UpgradeFailure is a failed Agent upgrade. Unchanged: it failed before the
+// host's Agent was touched, so the host runs its old version as before.
+type UpgradeFailure struct {
+	At        time.Time `json:"at"`
+	Error     string    `json:"error"`
+	Unchanged bool      `json:"unchanged"`
+}
+
+// upgradeUnchangedNote ends the message of an upgrade that failed before the
+// host's Agent was touched.
+const upgradeUnchangedNote = "，未做任何改动"
 
 // sameAgentCode reports whether two Agent versions carry the same source
 // fingerprint ("v1.1.0-abc-r80+0123456789").
@@ -89,11 +104,18 @@ func (s *Service) release() (AgentRelease, error) {
 func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRelease, error) {
 	release, releaseErr := s.release()
 	rows := []AgentVersionRow{}
-	running := map[string]*Job{}
-	if jobs, err := s.Store.Jobs(ctx, "", true, 100); err == nil {
+	running, latest := map[string]*Job{}, map[string]Job{}
+	if jobs, err := s.Store.Jobs(ctx, "", false, 300); err == nil {
 		for index := range jobs {
-			if jobs[index].Tool == agentUpgradeTool {
-				running[jobs[index].HostID] = &jobs[index]
+			job := jobs[index]
+			if job.Tool != agentUpgradeTool {
+				continue
+			}
+			if job.Status == "running" && running[job.HostID] == nil {
+				running[job.HostID] = &jobs[index]
+			}
+			if _, seen := latest[job.HostID]; !seen {
+				latest[job.HostID] = job
 			}
 		}
 	}
@@ -127,6 +149,13 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 			}
 		}
 		row.Job = running[host.ID]
+		if job, ok := latest[host.ID]; ok && row.Upgradable && row.Job == nil && (job.Status == "failed" || job.Status == "cancelled") {
+			at := job.StartedAt
+			if job.FinishedAt != nil {
+				at = *job.FinishedAt
+			}
+			row.LastFailure = &UpgradeFailure{At: at, Error: job.Error, Unchanged: strings.Contains(job.Error, strings.TrimPrefix(upgradeUnchangedNote, "，"))}
+		}
 		rows = append(rows, row)
 	}
 	return rows, release, nil

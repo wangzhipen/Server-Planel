@@ -47,6 +47,13 @@ function snap(point: Point): Point {
   return clamp({ x, y: point.y }, LAUNCHER, LAUNCHER);
 }
 
+const CONTROLS = "button, a[href], input, select, textarea, [role=button], [role=tab]";
+// Whether the launcher at point would cover a control of the page.
+function coversControl(point: Point, own: (node: Element) => boolean) {
+  return [[0.5, 0.5], [0.12, 0.5], [0.88, 0.5], [0.5, 0.12], [0.5, 0.88]].some(([fx, fy]) =>
+    document.elementsFromPoint(point.x + LAUNCHER * fx, point.y + LAUNCHER * fy).some((node) => !own(node) && node.closest(CONTROLS) !== null));
+}
+
 /**
  * Moves an element with pointer events. Position updates go straight to the
  * element's transform inside requestAnimationFrame, so dragging never
@@ -109,16 +116,19 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const windowRef = useRef<HTMLDivElement | null>(null);
   const launcher = useRef<Point>(stored.current.launcher || { x: 0, y: 0 });
+  // Where the user put the launcher; it shows elsewhere only while that spot
+  // covers a control of the page.
+  const home = useRef<Point>(launcher.current);
   const panel = useRef<Point>(stored.current.window || { x: 0, y: 0 });
   // Mount the conversation on first open and keep it, so closing the window
   // does not drop the chat or an answer that is still streaming.
   const [mounted, setMounted] = useState(open);
   useEffect(() => { if (open) setMounted(true); }, [open]);
 
-  const save = () => writeStored({ launcher: launcher.current, window: panel.current });
+  const save = () => writeStored({ launcher: home.current, window: panel.current });
   const launcherDrag = useDraggable(launcherRef, launcher, () => ({ width: LAUNCHER, height: LAUNCHER }), (point, moved) => {
     if (!moved) { onOpenChange(!open); return; }
-    launcher.current = snap(point);
+    launcher.current = home.current = snap(point);
     launcherDrag.apply(launcher.current, true);
     save();
   });
@@ -128,7 +138,7 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
   useLayoutEffect(() => {
     const place = () => {
       const { width, height } = windowSize();
-      launcher.current = stored.current.launcher ? snap(launcher.current) : snap({ x: window.innerWidth, y: window.innerHeight - LAUNCHER - 96 });
+      launcher.current = home.current = stored.current.launcher ? snap(home.current) : snap({ x: window.innerWidth, y: window.innerHeight - LAUNCHER - 96 });
       panel.current = stored.current.window ? clamp(panel.current, width, height) : clamp({ x: window.innerWidth - width - 24, y: window.innerHeight - height - 24 }, width, height);
       launcherDrag.apply(launcher.current);
       windowDrag.apply(panel.current);
@@ -139,6 +149,26 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, [launcherDrag, windowDrag]);
+  // On a narrow page a button at the right edge (such as "Create token")
+  // can sit under the launcher: after scrolling or a page change the
+  // launcher steps up or down to the nearest spot that covers nothing.
+  useEffect(() => {
+    if (hidden) return;
+    let timer = 0;
+    const own = (node: Element) => Boolean(launcherRef.current?.contains(node) || windowRef.current?.contains(node));
+    const dodge = () => {
+      const candidates = [0, -1, 1, -2, 2, -3, 3].map((step) => snap({ x: home.current.x, y: home.current.y + step * (LAUNCHER + MARGIN) }));
+      const next = candidates.find((point) => !coversControl(point, own)) || home.current;
+      if (next.x === launcher.current.x && next.y === launcher.current.y) return;
+      launcher.current = next;
+      launcherDrag.apply(next, true);
+    };
+    const later = () => { window.clearTimeout(timer); timer = window.setTimeout(dodge, 150); };
+    later();
+    window.addEventListener("scroll", later, { capture: true, passive: true });
+    window.addEventListener("resize", later);
+    return () => { window.clearTimeout(timer); window.removeEventListener("scroll", later, { capture: true }); window.removeEventListener("resize", later); };
+  }, [context, hidden, launcherDrag]);
   useLayoutEffect(() => {
     // Open next to the launcher when the window has no remembered position.
     if (!open) return;

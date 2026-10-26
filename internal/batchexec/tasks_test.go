@@ -56,7 +56,7 @@ func TestBatchIsATaskWithAStagePerHost(t *testing.T) {
 	}
 	service.Register()
 	user := hosts.User{ID: "u1", Role: "admin"}
-	batch, err := service.Start(user, []string{"a", "b"}, "uptime", 10)
+	batch, err := service.Start(user, []string{"a", "b"}, "uptime", 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestBatchCancelStopsRemainingHosts(t *testing.T) {
 		},
 	}
 	service.Register()
-	batch, err := service.Start(hosts.User{ID: "u1", Role: "admin"}, ids, "sleep 100", 10)
+	batch, err := service.Start(hosts.User{ID: "u1", Role: "admin"}, ids, "sleep 100", 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}

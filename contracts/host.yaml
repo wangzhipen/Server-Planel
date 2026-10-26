@@ -367,6 +367,7 @@ schema:
       hostIds: string[]
       command: string
       timeoutSeconds: integer?
+      asRoot: boolean?
       confirm: boolean
   V8BatchExecResult:
     fields:

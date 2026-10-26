@@ -1,6 +1,8 @@
 package aitools
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -23,11 +25,18 @@ func TestJobScriptsRunStatusAndStop(t *testing.T) {
 	}
 	dir := filepath.ToSlash(t.TempDir())
 	id := newJobID()
-	if out := runShell(t, jobStartScript(dir, id, "echo 'it''s' working; sleep 1; echo done; exit 3", 5)); !strings.Contains(out, "STARTED") {
+	// The job waits for a file the test writes, so a slow machine cannot see
+	// it finished before the first status check.
+	release := filepath.Join(t.TempDir(), "go")
+	command := fmt.Sprintf("echo 'it''s' working; until [ -f '%s' ]; do sleep 1; done; echo done; exit 3", filepath.ToSlash(release))
+	if out := runShell(t, jobStartScript(dir, id, command, 5)); !strings.Contains(out, "STARTED") {
 		t.Fatalf("start: %s", out)
 	}
 	if out := runShell(t, jobStatusScript(dir, id, 10)); !strings.HasPrefix(out, "RUNNING") {
 		t.Fatalf("a fresh job is running: %s", out)
+	}
+	if err := os.WriteFile(release, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	var out string

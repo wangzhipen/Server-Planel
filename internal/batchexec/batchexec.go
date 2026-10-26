@@ -50,18 +50,22 @@ type Batch struct {
 	UserID    string    `json:"userId"`
 	Command   string    `json:"command"`
 	CreatedAt time.Time `json:"createdAt"`
+	Root      bool      `json:"root,omitempty"`
 	Done      bool      `json:"done"`
 	Cancelled bool      `json:"cancelled,omitempty"`
 	Results   []Result  `json:"results"`
 }
 
 type Service struct {
-	Exec  func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
-	Hosts interface {
+	Exec func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
+	// ExecRoot runs the command as root; on a host whose Agent runs as its
+	// own unprivileged user, Exec does not.
+	ExecRoot func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
+	Hosts    interface {
 		AccessibleHosts(hosts.User) ([]hosts.Host, error)
 	}
 	// Record audits each host's run.
-	Record func(user hosts.User, hostID, command string, result hostexec.Result, err error)
+	Record func(user hosts.User, hostID, command string, root bool, result hostexec.Result, err error)
 	// Tasks, when set, keeps every run as a task (source "batch").
 	Tasks *taskcenter.Service
 
@@ -78,11 +82,14 @@ func (s *Service) Register() {
 	}
 }
 
-// Start runs command on hostIDs in the background.
-func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeoutSeconds int) (Batch, error) {
+// Start runs command on hostIDs in the background, as root when root is set.
+func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeoutSeconds int, root bool) (Batch, error) {
 	command = strings.TrimSpace(command)
 	if s == nil || s.Exec == nil || s.Hosts == nil {
 		return Batch{}, errors.New("batch commands are unavailable")
+	}
+	if root && s.ExecRoot == nil {
+		return Batch{}, errors.New("running as root is unavailable")
 	}
 	if command == "" || len(command) > 8000 {
 		return Batch{}, fmt.Errorf("%w: command", ErrInvalid)
@@ -120,9 +127,13 @@ func (s *Service) Start(user hosts.User, hostIDs []string, command string, timeo
 	if len(results) == 0 || len(results) > maxHosts {
 		return Batch{}, fmt.Errorf("%w: pick 1 to %d hosts", ErrInvalid, maxHosts)
 	}
-	batch := &Batch{UserID: user.ID, Command: command, CreatedAt: time.Now().UTC(), Results: results}
+	batch := &Batch{UserID: user.ID, Command: command, CreatedAt: time.Now().UTC(), Root: root, Results: results}
 	if s.Tasks != nil {
-		task, err := s.Tasks.Create(context.Background(), taskcenter.Task{UserID: user.ID, Source: taskcenter.SourceBatch, Name: clipBytes(fmt.Sprintf("多主机命令 · %d 台 · %s", len(results), firstLine(command)), 200)})
+		label := "多主机命令"
+		if root {
+			label = "多主机命令（root）"
+		}
+		task, err := s.Tasks.Create(context.Background(), taskcenter.Task{UserID: user.ID, Source: taskcenter.SourceBatch, Name: clipBytes(fmt.Sprintf("%s · %d 台 · %s", label, len(results), firstLine(command)), 200)})
 		if err != nil {
 			return Batch{}, err
 		}
@@ -166,6 +177,10 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 		change(&value)
 		_, _ = s.Tasks.SetStage(background, user.ID, "admin", value)
 	}
+	exec := s.Exec
+	if batch.Root {
+		exec = s.ExecRoot
+	}
 	var finished int
 	slots := make(chan struct{}, concurrency)
 	var wait sync.WaitGroup
@@ -187,10 +202,10 @@ func (s *Service) run(ctx context.Context, user hosts.User, batch *Batch, timeou
 			stage(index, func(value *taskcenter.Stage) { value.Status, value.StartedAt = "running", time.Now() })
 			hostID := batch.Results[index].HostID
 			runCtx, cancel := context.WithTimeout(ctx, timeout+30*time.Second)
-			outcome, err := s.Exec(runCtx, user, hostID, batch.Command, timeout)
+			outcome, err := exec(runCtx, user, hostID, batch.Command, timeout)
 			cancel()
 			if s.Record != nil {
-				s.Record(user, hostID, batch.Command, outcome, err)
+				s.Record(user, hostID, batch.Command, batch.Root, outcome, err)
 			}
 			var done Result
 			s.update(batch, index, func(result *Result) {

@@ -436,6 +436,7 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "已是最新版本，无需升级", nil
 		}
 		if err != nil {
+			s.recordUpgradeRefused(ctx, hostID, by, err)
 			return "", upgradeUnchanged{err}
 		}
 		return s.waitAgentUpgrade(job)
@@ -656,6 +657,19 @@ func (s *Service) waitAgentUpgrade(job Job) (string, error) {
 		}
 	}
 	return "", errors.New("升级超时")
+}
+
+// recordUpgradeRefused keeps an upgrade that could not start as a failed
+// job, so the host's row says why it is still behind.
+func (s *Service) recordUpgradeRefused(ctx context.Context, hostID, by string, cause error) {
+	if errors.Is(cause, ErrBusy) {
+		return
+	}
+	now := s.now()
+	job := Job{ID: "sec-" + newID(), HostID: hostID, Tool: agentUpgradeTool, Status: "running", StartedBy: by, StartedAt: now}
+	if s.Store.InsertJob(ctx, job) == nil {
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, clip("无法开始升级："+cause.Error(), 400)+upgradeUnchangedNote, now)
+	}
 }
 
 // upgradeUnchanged is an Agent upgrade that failed before the host's Agent

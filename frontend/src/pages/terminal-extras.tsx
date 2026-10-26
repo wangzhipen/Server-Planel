@@ -13,7 +13,7 @@ import { formatTimestamp } from "@/lib/formatters";
 
 type HostRow = { id: string; name?: string; address?: string; enabled?: boolean; os?: string };
 type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
-type Batch = { id: string; command: string; done: boolean; cancelled?: boolean; results: BatchResult[] };
+type Batch = { id: string; command: string; root?: boolean; done: boolean; cancelled?: boolean; results: BatchResult[] };
 
 /** BatchExecDialog: one command on several hosts, eight at a time. */
 export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostRow[]; initialHostId?: string }) {
@@ -23,6 +23,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   const [command, setCommand] = useState("");
   const [timeout, setTimeoutSeconds] = useState(120);
   const [approved, setApproved] = useState(false);
+  const [asRoot, setAsRoot] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [expanded, setExpanded] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +40,7 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
   async function run() {
     setBusy(true);
     try {
-      const response = await v8Api.call<{ batch: Batch }>("POST", "/api/v8/batch-exec", { hostIds: selected, command: command.trim(), timeoutSeconds: timeout, confirm: true });
+      const response = await v8Api.call<{ batch: Batch }>("POST", "/api/v8/batch-exec", { hostIds: selected, command: command.trim(), timeoutSeconds: timeout, asRoot, confirm: true });
       setBatch(response.batch);
       setApproved(false);
     } catch (failure) {
@@ -82,7 +83,8 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
           <textarea className="min-h-20 w-full rounded-md border bg-background p-2 font-mono text-sm" value={command} maxLength={8000} onChange={(event) => setCommand(event.target.value)} placeholder={tx("例如：df -h /  （Windows 主机用 PowerShell 语法）", "e.g. df -h /  (PowerShell syntax on Windows hosts)")} />
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm">{tx("单台超时", "Timeout per host")}<select className="h-8 rounded-md border bg-background px-2 text-sm" value={timeout} onChange={(event) => setTimeoutSeconds(Number(event.target.value))}><option value={30}>30s</option><option value={120}>2 min</option><option value={600}>10 min</option><option value={1800}>30 min</option></select></label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />{tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
+            <label className="flex items-center gap-2 text-sm" title={tx("专用 Agent 平时以普通用户执行命令；勾选后经 root 通道执行，每台主机的执行都记入审计", "Dedicated Agents run commands as their own user; this runs them as root, and every host's run is audited")}><input type="checkbox" checked={asRoot} onChange={(event) => { setAsRoot(event.target.checked); setApproved(false); }} />{tx("以 root 运行", "Run as root")}</label>
+            <label className={`flex items-center gap-2 text-sm ${asRoot ? "text-amber-600 dark:text-amber-400" : ""}`}><input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />{asRoot ? tx("我确认以 root 身份在 {n} 台主机上执行这条命令", "I confirm running this command as root on {n} hosts", { n: selected.length }) : tx("我确认在 {n} 台主机上执行这条命令", "I confirm running this command on {n} hosts", { n: selected.length })}</label>
             <Button className="ml-auto" disabled={busy || !approved || !selected.length || !command.trim() || (batch !== null && !batch.done)} onClick={() => void run()}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}{tx("执行", "Run")}</Button>
           </div>
           {batch && (

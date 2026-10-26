@@ -138,3 +138,30 @@ func TestClipKeepsWholeCharacters(t *testing.T) {
 		t.Fatalf("clip=%q", got)
 	}
 }
+
+func TestAHostWhoseUpgradeCouldNotStartSaysWhy(t *testing.T) {
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	release := AgentRelease{Version: "v1.1.0-new-r73", AgentSHA: strings.Repeat("c", 64), WindowsSHA: strings.Repeat("d", 64)}
+	service.AgentRelease = func() AgentRelease { return release }
+	service.Hosts = func(context.Context) []HostRef {
+		return []HostRef{{ID: "win", Name: "win", Mode: "agent", OS: "Windows 11", Enabled: true}}
+	}
+	service.Agent = func(context.Context, string) (AgentInfo, error) {
+		return AgentInfo{AgentID: "agent-1", Version: "v1.1.0-old-r40", Status: "online"}, nil
+	}
+	service.WindowsUpgrade = func(context.Context, string, string) error { return errors.New("agent tunnel session is unavailable") }
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", "", []string{"win"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTask(t, tasks, task.ID)
+	rows, _, err := service.AgentVersions(ctx)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+	failure := rows[0].LastFailure
+	if !rows[0].Upgradable || failure == nil || !failure.Unchanged || !strings.Contains(failure.Error, "tunnel") {
+		t.Fatalf("row %+v failure %+v", rows[0], failure)
+	}
+}

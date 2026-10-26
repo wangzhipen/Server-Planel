@@ -47,13 +47,14 @@ func (h *BatchExecHandler) Start(c *gin.Context) {
 		HostIDs        []string `json:"hostIds"`
 		Command        string   `json:"command"`
 		TimeoutSeconds int      `json:"timeoutSeconds"`
+		AsRoot         bool     `json:"asRoot"`
 		Confirm        bool     `json:"confirm"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil || !input.Confirm {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "pick hosts, a command and confirm"})
 		return
 	}
-	batch, err := h.Batches.Start(user, input.HostIDs, input.Command, input.TimeoutSeconds)
+	batch, err := h.Batches.Start(user, input.HostIDs, input.Command, input.TimeoutSeconds, input.AsRoot)
 	if errors.Is(err, batchexec.ErrInvalid) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
 		return
