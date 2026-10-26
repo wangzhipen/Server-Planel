@@ -92,6 +92,7 @@ func (h *Hub) flushGroup(name string) {
 		return
 	case 1:
 		event, signal := members[0], signals[0]
+		signal.Link = h.link(event.ID)
 		_, held := h.send(signal, now)
 		event.NotifiedAt = &now
 		if held {
@@ -110,7 +111,7 @@ func (h *Hub) flushGroup(name string) {
 		event.IncidentID, event.NotifiedAt = incident.ID, &now
 		h.save(ctx, event)
 	}
-	signal := Signal{Source: SourceIncident, Key: incident.Key, Level: incident.Level, Title: incident.Title, Text: incident.Text}
+	signal := Signal{Source: SourceIncident, Key: incident.Key, Level: incident.Level, Title: incident.Title, Text: incident.Text, Link: h.link(incident.ID)}
 	if _, held := h.send(signal, now); held {
 		incident.Suppressed = "storm"
 		h.save(ctx, incident)
@@ -309,7 +310,7 @@ func (h *Hub) releaseEnded(ctx context.Context, now time.Time) {
 			if event.Silenced != name || event.NotifiedAt != nil || event.IncidentID != "" {
 				continue
 			}
-			signal := Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID}
+			signal := Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text, HostID: event.HostID, Link: h.link(event.ID)}
 			if h.silenceFor(ctx, signal, now) != "" {
 				continue
 			}

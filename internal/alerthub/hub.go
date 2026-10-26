@@ -43,6 +43,9 @@ type Hub struct {
 	// OnFiring hears every new alert that fires and is not silenced or held
 	// back (automatic fixes start here).
 	OnFiring func(Event)
+	// Link is where an alert opens in the panel ("" when the panel does not
+	// know its address); messages carry it so a phone can open the alert.
+	Link func(eventID string) string
 	Now      func() time.Time
 	// GroupWindow merges repeats of the same alert (default 10 minutes).
 	GroupWindow time.Duration
@@ -72,6 +75,13 @@ func (h *Hub) now() time.Time {
 		return h.Now().UTC()
 	}
 	return time.Now().UTC()
+}
+
+func (h *Hub) link(eventID string) string {
+	if h.Link == nil {
+		return ""
+	}
+	return h.Link(eventID)
 }
 
 func (h *Hub) groupWindow() time.Duration {
@@ -208,6 +218,7 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	case !found && len(signal.Channels) == 0 && h.Quiet != nil && h.Quiet(signal.Level, now):
 		event.Suppressed, decision.Suppressed = "quiet", "quiet"
 	default:
+		signal.Link = h.link(event.ID)
 		sent, held := h.send(signal, now)
 		decision.Sent = sent
 		if held {
@@ -290,7 +301,11 @@ func messageOf(signal Signal) Message {
 	if signal.Resolved {
 		level = "resolved"
 	}
-	return Message{Kind: kind, Level: level, Title: signal.Title, Text: signal.Text, Channels: signal.Channels, Done: signal.Done}
+	text := signal.Text
+	if signal.Link != "" && !signal.Resolved {
+		text += "\n\n打开处理 / Open: " + signal.Link
+	}
+	return Message{Kind: kind, Level: level, Title: signal.Title, Text: text, Channels: signal.Channels, Done: signal.Done}
 }
 
 // send delivers at once, or holds the signal for the minute's digest when

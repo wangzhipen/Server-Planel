@@ -248,6 +248,9 @@ func (s *Service) SendBrief(ctx context.Context) (Brief, int) {
 		return brief, 0
 	}
 	title, text := brief.Text()
+	if base := s.Settings(ctx).PanelURL; base != "" {
+		text += "\n\n打开面板 / Open: " + base + "/"
+	}
 	level := "info"
 	if brief.State == "trouble" {
 		level = "warning"

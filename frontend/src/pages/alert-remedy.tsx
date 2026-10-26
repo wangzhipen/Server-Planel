@@ -20,7 +20,7 @@ type RemedyRunbook = { id: string; name: string; description?: string; procedure
 type Analysis = { id: string; summary?: string; content: string; status: string; createdAt: string };
 type KnowledgeHit = { id: string; problem: string; solution: string; confirmed: boolean };
 type Suggestions = { analysis?: Analysis; knowledge?: KnowledgeHit[]; runbooks?: RemedyRunbook[] };
-export type Remediation = { taskId: string; runbookId: string; runbookName: string; hostId: string; status: string; startedAt: string; learned?: boolean };
+export type Remediation = { taskId: string; runbookId: string; runbookName: string; hostId: string; status: string; startedAt: string; learned?: boolean; auto?: boolean };
 export type AlertEvent = Omit<V8AlertCenterEvent, "members" | "remediation"> & { members?: AlertEvent[]; remediation?: Remediation };
 
 /** Short "until" time: today's as HH:mm, a later day's with its date. */
@@ -62,7 +62,8 @@ function RemediationStatus({ remediation, event, hostName, onNavigate }: { remed
     case "verifying":
       return line(<Loader2 className="h-4 w-4 animate-spin text-primary" />, tx("预案已执行完，正在确认告警是否恢复（最多 10 分钟）", "The runbook finished; checking that the alert clears (up to 10 minutes)"), "bg-primary/5");
     case "verified":
-      return line(<CheckCircle2 className="h-4 w-4 text-success" />, remediation.learned ? tx("已验证：执行「{name}」后告警恢复，这次处置已记入知识库", "Verified: the alert cleared after \"{name}\"; the fix is now in the knowledge base", { name }) : tx("已验证：执行「{name}」后告警恢复", "Verified: the alert cleared after \"{name}\"", { name }), "bg-success/10");
+      return line(<CheckCircle2 className="h-4 w-4 text-success" />, remediation.learned ? tx("已验证：执行「{name}」后告警恢复，这次处置已记入知识库", "Verified: the alert cleared after \"{name}\"; the fix is now in the knowledge base", { name }) : tx("已验证：执行「{name}」后告警恢复", "Verified: the alert cleared after \"{name}\"", { name }), "bg-success/10",
+        <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => askAI({ prompt: askPrompts.postmortem(event.title, `${event.firstAt} ${tx("告警触发", "alert fired")}: ${event.title}\n${remediation.startedAt} ${tx("执行预案", "ran runbook")} "${name}" @ ${hostName(remediation.hostId)}${remediation.auto ? tx("（自动）", " (automatic)") : ""}\n${event.resolvedAt || ""} ${tx("告警恢复", "alert cleared")}`), hostId: remediation.hostId || undefined })}><Sparkles className="h-3.5 w-3.5" />{tx("生成复盘", "Write a postmortem")}</Button>);
     case "unresolved":
       return line(<AlertTriangle className="h-4 w-4 text-warning" />, tx("「{name}」执行完成，但告警没有恢复", "\"{name}\" finished but the alert has not cleared", { name }), "bg-warning/10",
         <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => askAI({ prompt: askPrompts.alert(`${event.title}\n${event.text}\n\n${tx("已执行预案「{name}」，但告警仍未恢复。", "The runbook \"{name}\" ran but the alert is still firing.", { name })}`), hostId: remediation.hostId || undefined })}><Sparkles className="h-3.5 w-3.5" />{tx("让 AI 继续排查", "Ask AI to dig further")}</Button>);
@@ -319,4 +320,44 @@ export function HostMaintenance({ hostId }: { hostId: string }) {
       </DialogContent>
     </Dialog>
   </>;
+}
+
+type NoiseItem = { source: string; key: string; title: string; hostId?: string; count: number; brief: number; notified: number; kind: "flapping" | "frequent"; last: string };
+
+/** NoiseCard: alerts of the last 30 days that fire often and mostly clear by themselves, with a way to quiet them. */
+export function NoiseCard({ refresh, hostName, onRules, onChanged }: { refresh: number; hostName: (id?: string) => string; onRules: () => void; onChanged: () => void }) {
+  const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const result = useV8Query<{ items?: NoiseItem[] }>((signal) => v8Api.call("GET", "/api/v8/alert-center/noise", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-noise" });
+  const items = result.data?.items || [];
+  if (!items.length) return null;
+  async function silence(item: NoiseItem) {
+    try {
+      const ends = new Date(Date.now() + 7 * 86_400_000).toISOString();
+      await v8Api.call("POST", "/api/v8/alert-center/silences", { name: tx("降噪 7 天：{title}", "Quiet 7 days: {title}", { title: item.title.slice(0, 50) }), sources: [item.source], hostIds: item.hostId ? [item.hostId] : [], match: item.key.length <= 200 ? item.key : "", endsAt: ends, enabled: true });
+      toast(tx("已静默 7 天", "Quiet for 7 days"), tx("这条告警照常记录，只是不再通知", "It is still recorded, just not sent"));
+      onChanged();
+    } catch (error) {
+      toast(tx("静默失败", "Could not silence"), errorMessage(error, t));
+    }
+  }
+  return (
+    <section className="space-y-2 rounded-xl border border-warning/30 bg-warning/[0.04] p-3" aria-label={tx("降噪建议", "Noise")}>
+      <p className="text-sm font-medium">{tx("降噪建议：这些告警最近经常触发，多半很快自己恢复", "Worth tuning: these alerts fire often and mostly clear by themselves")}</p>
+      <ul className="divide-y rounded-lg border bg-background">
+        {items.map((item) => (
+          <li key={`${item.source}-${item.key}`} className="flex flex-wrap items-center gap-2 px-3 py-2">
+            <div className="min-w-0 flex-1 basis-64">
+              <p className="truncate text-sm">{item.title}{item.hostId ? <span className="text-muted-foreground"> · {hostName(item.hostId)}</span> : null}</p>
+              <p className="text-xs text-muted-foreground">{item.kind === "flapping"
+                ? tx("30 天触发 {n} 次，其中 {b} 次 5 分钟内自己恢复。建议把持续时间调长（如 5 → 15 分钟）或调高阈值。", "{n} times in 30 days, {b} cleared within 5 minutes. Lengthen the duration (say 5 → 15 minutes) or raise the threshold.", { n: item.count, b: item.brief })
+                : tx("30 天触发 {n} 次。如果它反映的是正常负载，调高阈值；如果是真问题，给它写个预案。", "{n} times in 30 days. If it is normal load, raise the threshold; if it is a real problem, give it a runbook.", { n: item.count })}</p>
+            </div>
+            {item.source === "monitor" && <Button size="sm" variant="outline" onClick={onRules}>{tx("调整规则", "Tune the rule")}</Button>}
+            <Button size="sm" variant="ghost" onClick={() => void silence(item)}>{tx("静默 7 天", "Quiet 7 days")}</Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }

@@ -156,3 +156,10 @@ func TestTelegramBarkAndNtfyDelivery(t *testing.T) {
 		t.Fatal("telegram without a chat accepted")
 	}
 }
+
+func TestChannelMinimumLevel(t *testing.T) {
+	critical := Channel{MinLevel: "critical"}
+	if loudEnough(critical, "warning") || !loudEnough(critical, "critical") || !loudEnough(critical, "resolved") || !loudEnough(Channel{}, "info") {
+		t.Fatal("minimum level wrong")
+	}
+}

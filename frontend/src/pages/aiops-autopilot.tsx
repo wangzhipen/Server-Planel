@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BellRing, ChevronRight, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise } from "lucide-react";
+import { BellRing, ChevronRight, Link2, Loader2, Moon, Save, Send, ShieldCheck, Sparkles, Sunrise } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
 type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string };
 type Autonomy = { actions: Record<string, string>; hosts: string[] };
-type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; autonomy: Autonomy; lastBriefAt?: string };
+type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
 type Channel = { id: string; name: string; type?: string; enabled?: boolean };
 type HostOption = { id: string; name?: string; address?: string };
@@ -23,7 +23,7 @@ type HostOption = { id: string; name?: string; address?: string };
 function itemPath(item: BriefItem) {
   switch (item.kind) {
     case "alert":
-      return "/alerts";
+      return item.eventId ? `/alerts?event=${encodeURIComponent(item.eventId)}` : "/alerts";
     case "disk":
       return item.hostId ? `/hosts/${encodeURIComponent(item.hostId)}` : "/alerts";
     case "cert":
@@ -73,6 +73,7 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
           </div>
         </div>
         <div className="ml-auto flex gap-2">
+          {brief.state === "trouble" && brief.items[0] && <Button size="sm" variant="destructive" onClick={() => onNavigate(itemPath(brief.items[0]))}>{tx("去处理", "Deal with it")}</Button>}
           <Button size="sm" variant="ghost" onClick={() => void send()} disabled={sending} title={tx("把这份简报推送到通知渠道", "Send this brief to your channels")}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{tx("推送", "Send")}</Button>
           <Button size="sm" variant="ghost" onClick={() => onNavigate("/alerts?tab=autopilot")}>{tx("设置", "Settings")}</Button>
         </div>
@@ -107,11 +108,14 @@ const hours = Array.from({ length: 24 }, (_, hour) => hour);
 export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; hostName: (id?: string) => string }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
-  const result = useV8Query<{ settings?: Settings; templates?: Template[] }>((signal) => v8Api.call("GET", "/api/v8/aiops/settings", undefined, { signal }), [], { passSignal: true, dedupKey: "aiops-settings" });
+  const result = useV8Query<{ settings?: Settings; templates?: Template[]; suggestedPanelUrl?: string }>((signal) => v8Api.call("GET", "/api/v8/aiops/settings", undefined, { signal }), [], { passSignal: true, dedupKey: "aiops-settings" });
   const channels = useV8Query<{ channels?: Channel[] }>((signal) => v8Api.call("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels" });
   const [draft, setDraft] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (result.data?.settings && !draft) setDraft(result.data.settings); }, [result.data, draft]);
+  useEffect(() => {
+    // A panel address never set starts as the one this browser uses.
+    if (result.data?.settings && !draft) setDraft({ ...result.data.settings, panelUrl: result.data.settings.panelUrl || result.data.suggestedPanelUrl || "" });
+  }, [result.data, draft]);
   const templates = result.data?.templates || [];
   if (result.error) return <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>;
   if (!draft) return <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
@@ -152,6 +156,17 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
               {!channels.data?.channels?.length && <p className="text-sm text-muted-foreground">{tx("还没有通知渠道，在「系统设置 → 通知」里添加。", "No channels yet; add one under Settings → Notifications.")}</p>}
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2"><Link2 className="h-4 w-4 text-primary" />{tx("通知里的链接", "Links in messages")}</CardTitle>
+          <CardDescription>{tx("告警通知末尾会带一个“打开处理”链接，在手机上点开就是这条告警和它的处置建议（需要先登录）。填你平时打开面板用的地址。", "Alert messages end with an Open link to the alert and what to do about it (after signing in). Use the address you open the panel at.")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <input className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm font-mono" value={draft.panelUrl} onChange={(event) => set((value) => { value.panelUrl = event.target.value; return value; })} placeholder="https://panel.example.com" />
+          <p className="mt-1 text-xs text-muted-foreground">{tx("留空则通知里不带链接。", "Leave empty for no links.")}</p>
         </CardContent>
       </Card>
 

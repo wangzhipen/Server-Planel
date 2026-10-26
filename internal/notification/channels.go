@@ -67,7 +67,11 @@ type Channel struct {
 	From         string   `json:"from,omitempty"`
 	To           []string `json:"to,omitempty"`
 	// ChatID is the Telegram chat (user, group or @channel) to post to.
-	ChatID     string `json:"chatId,omitempty"`
+	ChatID string `json:"chatId,omitempty"`
+	// MinLevel keeps lower messages off this channel: "warning" or
+	// "critical" (empty: everything it subscribes to). Recoveries always
+	// pass, so a problem it heard of is also heard resolved.
+	MinLevel   string `json:"minLevel,omitempty"`
 	LastStatus string `json:"lastStatus,omitempty"`
 	LastError  string `json:"lastError,omitempty"`
 	LastAt     string `json:"lastAt,omitempty"`
@@ -217,6 +221,9 @@ func (c *Channels) Replace(ctx context.Context, incoming []Channel) ([]PublicCha
 			}
 		}
 		item.Events = events
+		if item.MinLevel != "warning" && item.MinLevel != "critical" {
+			item.MinLevel = ""
+		}
 		for _, field := range []struct {
 			value *string
 			old   string
@@ -364,7 +371,7 @@ func (c *Channels) Notify(message Message) int {
 	}
 	sent := 0
 	for _, item := range items {
-		if !item.Enabled || len(chosen) > 0 && !chosen[item.ID] || len(chosen) == 0 && !subscribed(item, message.Kind) {
+		if !item.Enabled || len(chosen) > 0 && !chosen[item.ID] || len(chosen) == 0 && !subscribed(item, message.Kind) || !loudEnough(item, message.Level) {
 			continue
 		}
 		select {
@@ -443,6 +450,24 @@ func truncate(value string, limit int) string {
 		limit--
 	}
 	return value[:limit]
+}
+
+// loudEnough reports whether a message of this level may go to a channel
+// with a minimum level.
+func loudEnough(item Channel, level string) bool {
+	rank := func(value string) int {
+		switch value {
+		case "critical", "error", "failed":
+			return 3
+		case "warning":
+			return 2
+		}
+		return 1
+	}
+	if item.MinLevel == "" || level == "resolved" || level == "success" {
+		return true
+	}
+	return rank(level) >= rank(item.MinLevel)
 }
 
 func levelMark(level string) string {

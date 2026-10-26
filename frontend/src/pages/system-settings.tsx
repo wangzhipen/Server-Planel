@@ -110,7 +110,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
 
 interface Channel {
   id: string; type: string; name: string; enabled: boolean; events: string[];
-  url?: string; secret?: string; chatId?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
+  url?: string; secret?: string; chatId?: string; minLevel?: string; smtpHost?: string; smtpPort?: number; smtpUser?: string; smtpPassword?: string; smtpSecurity?: string; from?: string; to?: string[];
   urlHint?: string; hasUrl?: boolean; hasSecret?: boolean; hasSmtpPassword?: boolean; lastStatus?: string; lastError?: string; lastAt?: string;
 }
 
@@ -195,6 +195,15 @@ export function ChannelsSection() {
               <label key={kind} className="flex items-center gap-1"><input type="checkbox" checked={item.events.includes(kind)} onChange={() => update(index, { events: item.events.includes(kind) ? item.events.filter((e) => e !== kind) : [...item.events, kind] })} />{eventLabel[kind]}</label>
             ))}
           </div>
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">{tx("最低级别：", "At least:")}</span>
+            <select className="h-8 rounded-md border bg-background px-2 text-sm" value={item.minLevel || ""} onChange={(e) => update(index, { minLevel: e.target.value })}>
+              <option value="">{tx("全部消息", "Everything")}</option>
+              <option value="warning">{tx("警告及以上", "Warnings and up")}</option>
+              <option value="critical">{tx("只收严重告警", "Critical only")}</option>
+            </select>
+            <span className="text-xs text-muted-foreground">{tx("短信、电话这类强提醒渠道建议只收严重告警；恢复通知总会送达。", "For loud channels such as SMS, critical only is a good choice; recoveries always get through.")}</span>
+          </label>
         </div>
       ))}
       <div className="flex flex-wrap gap-2">

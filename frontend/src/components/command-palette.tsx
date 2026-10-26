@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CornerDownLeft, FolderOpen, Plus, Search, Server, TerminalSquare } from "lucide-react";
+import { CornerDownLeft, FolderOpen, Plus, Search, Server, Sparkles, TerminalSquare } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { APP_ROUTES } from "@/app/routes";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { askAI } from "@/lib/ask-ai";
 
 type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string };
 
-/** Ctrl/⌘+K: jump to any page, host workspace or common action. */
+/** The host of the page in view (/hosts/{id}/…), so a question is about it. */
+function currentHostId() {
+  const match = /^\/hosts\/([^/?#]+)/.exec(window.location.pathname);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+/** Ctrl/⌘+K: ask the AI anything, or jump to any page, host workspace or common action. */
 export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
   const [open, setOpen] = useState(false);
@@ -65,11 +72,16 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return items.filter((item) => !item.id.includes(":terminal") && !item.id.includes(":files")).slice(0, 40);
-    return items.filter((item) => {
+    const matches = items.filter((item) => {
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
     }).slice(0, 40);
-  }, [items, query]);
+    // A question goes to the AI: first when nothing matches or it reads like
+    // a sentence, last otherwise.
+    const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
+    const sentence = query.trim().length >= 8 || /[?？吗么呢怎为何]/.test(query);
+    return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
+  }, [items, query, tx]);
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => {
@@ -79,6 +91,10 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   function choose(item: Item | undefined) {
     if (!item) return;
     setOpen(false);
+    if (item.id === "ask-ai") {
+      askAI({ prompt: query.trim(), hostId: currentHostId() });
+      return;
+    }
     onNavigate(item.path);
   }
 
@@ -98,7 +114,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
               else if (event.key === "ArrowUp") { event.preventDefault(); setIndex((value) => Math.max(0, value - 1)); }
               else if (event.key === "Enter") { event.preventDefault(); choose(filtered[index]); }
             }}
-            placeholder={tx("搜索页面、服务器或操作…", "Search pages, servers or actions…")}
+            placeholder={tx("问 AI，或搜索页面、服务器、操作…", "Ask the AI, or search pages, servers, actions…")}
             className="field-bare h-12 w-full border-0 bg-transparent text-sm"
           />
         </div>

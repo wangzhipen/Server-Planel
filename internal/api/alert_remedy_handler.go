@@ -159,3 +159,20 @@ func outcomeOf(err error) string {
 	}
 	return "success"
 }
+
+// Noise lists the alerts of the last 30 days that fire often and mostly
+// clear by themselves, worth a looser rule or a silence.
+func (h *AlertCenterHandler) Noise(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	allowed := h.visible(actor)
+	items := []alerthub.Noise{}
+	for _, item := range h.Hub.Noise(c.Request.Context()) {
+		if allowed == nil || item.HostID == "" || allowed[item.HostID] {
+			items = append(items, item)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}

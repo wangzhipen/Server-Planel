@@ -9,8 +9,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,11 +43,17 @@ type Settings struct {
 	Brief    BriefSettings   `json:"brief"`
 	Quiet    QuietSettings   `json:"quiet"`
 	Autonomy remedy.Autonomy `json:"autonomy"`
+	// PanelURL is the address the panel is opened at ("https://panel.example
+	// .com"); messages link to it so an alert opens from a phone.
+	PanelURL string `json:"panelUrl"`
 	// LastBriefAt is when the brief was last pushed.
 	LastBriefAt *time.Time `json:"lastBriefAt,omitempty"`
 }
 
-var clockPattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+var (
+	clockPattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+	urlPattern   = regexp.MustCompile(`^https?://[A-Za-z0-9.\-\[\]:]+(/[A-Za-z0-9._~\-/]*)?$`)
+)
 
 func (s Settings) normalized() Settings {
 	if s.Brief.Hour < 0 || s.Brief.Hour > 23 {
@@ -141,6 +149,10 @@ func (s *Service) Save(ctx context.Context, value Settings) (Settings, error) {
 	if value.Brief.Hour < 0 || value.Brief.Hour > 23 {
 		return Settings{}, fmt.Errorf("%w: the brief hour is 0-23", ErrInvalid)
 	}
+	value.PanelURL = strings.TrimRight(strings.TrimSpace(value.PanelURL), "/")
+	if value.PanelURL != "" && (len(value.PanelURL) > 200 || !urlPattern.MatchString(value.PanelURL)) {
+		return Settings{}, fmt.Errorf("%w: the panel address is http(s)://host[:port]", ErrInvalid)
+	}
 	if len(value.Autonomy.Hosts) > 500 || len(value.Brief.Channels) > 50 {
 		return Settings{}, fmt.Errorf("%w: too many hosts or channels", ErrInvalid)
 	}
@@ -158,6 +170,15 @@ func (s *Service) Save(ctx context.Context, value Settings) (Settings, error) {
 // Autonomy is the autonomy part of the settings (for the remedy service).
 func (s *Service) Autonomy(ctx context.Context) remedy.Autonomy {
 	return s.Settings(ctx).Autonomy
+}
+
+// Link is where an alert opens in the panel, if its address is known.
+func (s *Service) Link(eventID string) string {
+	base := s.Settings(context.Background()).PanelURL
+	if base == "" || eventID == "" {
+		return ""
+	}
+	return base + "/alerts?event=" + url.QueryEscape(eventID)
 }
 
 // Quiet reports whether an alert of this level waits for the brief now.

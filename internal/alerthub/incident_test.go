@@ -194,3 +194,32 @@ func TestMaintenanceKeepsAHostQuietAndSpeaksUpAfter(t *testing.T) {
 		t.Fatal("maintenance longer than 7 days accepted")
 	}
 }
+
+func TestMessagesLinkToTheAlert(t *testing.T) {
+	ctx := context.Background()
+	sent := &sentLog{}
+	hub := &Hub{Store: NewMemoryStore(), Send: sent.send, Link: func(id string) string { return "https://panel.test/alerts?event=" + id }}
+	decision := hub.Fire(ctx, Signal{Source: "monitor", Key: "cpu", Level: Warning, Title: "CPU", Text: "high", HostID: "h1"})
+	hub.Fire(ctx, Signal{Source: "monitor", Key: "cpu", Resolved: true})
+	if len(sent.messages) != 2 || !strings.HasSuffix(sent.messages[0].Text, "https://panel.test/alerts?event="+decision.EventID) || strings.Contains(sent.messages[1].Text, "https://") {
+		t.Fatalf("messages %+v", sent.messages)
+	}
+}
+
+func TestNoiseFindsAlertsThatClearByThemselves(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 27, 12, 0, 0, 0, time.UTC)
+	hub := &Hub{Store: NewMemoryStore(), Now: func() time.Time { return now }}
+	for i := 0; i < 6; i++ {
+		hub.Fire(ctx, Signal{Source: "monitor", Key: "load:h1", Level: Warning, Title: "负载高", HostID: "h1"})
+		now = now.Add(2 * time.Minute)
+		hub.Fire(ctx, Signal{Source: "monitor", Key: "load:h1", Resolved: true})
+		hub.Fire(ctx, Signal{Source: "monitor", Key: "disk:h1", Level: Warning, Title: "磁盘", HostID: "h1"})
+		now = now.Add(time.Hour)
+		hub.Fire(ctx, Signal{Source: "monitor", Key: "disk:h1", Resolved: true})
+	}
+	noise := hub.Noise(ctx)
+	if len(noise) != 1 || noise[0].Key != "load:h1" || noise[0].Kind != "flapping" || noise[0].Count != 6 || noise[0].Brief != 6 {
+		t.Fatalf("noise %+v", noise)
+	}
+}

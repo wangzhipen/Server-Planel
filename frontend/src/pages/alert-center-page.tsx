@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Trash2 } from "lucide-react";
+import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Sparkles, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import type { V8AlertCenterEvent, V8AlertCenterEvents, V8AlertCenterRule, V8AlertCenterRuleInput, V8AlertCenterRules, V8AlertCenterSilence, V8AlertCenterSilences } from "@/api/generated/v8";
@@ -15,7 +15,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
-import { MaintenanceBar, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
+import { MaintenanceBar, NoiseCard, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
 import { AutopilotSettings } from "@/pages/aiops-autopilot";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -93,7 +93,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
         </div>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
-      {tab === "insights" && <InsightsTab tx={tx} refresh={refresh} hostName={hostName} />}
+      {tab === "insights" && <div className="space-y-4"><NoiseCard refresh={refresh} hostName={hostName} onRules={() => setTab("rules")} onChanged={reload} /><InsightsTab tx={tx} refresh={refresh} hostName={hostName} /></div>}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "autopilot" && isAdmin && <AutopilotSettings hosts={hostOptions} hostName={hostName} />}
@@ -104,12 +104,14 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
 function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const [state, setState] = useState("firing");
+  // A message's Open link (?event=…) shows that alert, opened.
+  const focus = useMemo(() => new URLSearchParams(window.location.search).get("event") || "", []);
+  const [state, setState] = useState(focus ? "" : "firing");
   const [source, setSource] = useState("");
   const [level, setLevel] = useState("");
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
-  const [open, setOpen] = useState("");
+  const [open, setOpen] = useState(focus);
   const [busy, setBusy] = useState("");
   const params = new URLSearchParams();
   if (state) params.set("state", state);
@@ -338,6 +340,7 @@ function InsightsTab({ tx, refresh, hostName }: { tx: Tx; refresh: number; hostN
                   ? <Badge variant={item.disk.daysLeft <= 2 ? "danger" : item.disk.daysLeft <= 7 ? "warning" : "secondary"}>{tx("约 {d} 天写满", "Full in ~{d} days", { d: item.disk.daysLeft >= 100 ? Math.round(item.disk.daysLeft) : item.disk.daysLeft.toFixed(1) })}</Badge>
                   : item.disk && <Badge variant="success">{tx("磁盘未增长", "Disk not growing")}</Badge>}
                 {item.anomalies.length > 0 ? <Badge variant="warning">{tx("{n} 项异常", "{n} anomalies", { n: item.anomalies.length })}</Badge> : <Badge variant="secondary">{tx("指标正常", "Metrics normal")}</Badge>}
+                {(item.anomalies.length > 0 || (item.disk && item.disk.daysLeft > 0 && item.disk.daysLeft <= 30)) && <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => askAI({ hostId: item.hostId, prompt: tx("请解释主机 {h} 的这些趋势和异常：是什么造成的、有没有风险、要不要处理、怎么处理。先用只读工具查证据。", "Explain these trends and anomalies on {h}: what causes them, whether they are a risk, and whether and how to deal with them. Gather evidence with read-only tools first.", { h: hostName(item.hostId) }) + "\n```\n" + [item.disk ? `disk ${item.disk.usage.toFixed(1)}% ${item.disk.perDay.toFixed(2)}/day, full in ${item.disk.daysLeft.toFixed(1)} days` : "", ...item.anomalies.map((anomaly) => `${anomaly.metric} last hour ${anomaly.value.toFixed(1)}, normally ${anomaly.baseline.toFixed(1)} ±${anomaly.spread.toFixed(1)}`)].filter(Boolean).join("\n") + "\n```" })}><Sparkles className="h-3 w-3" />{tx("解释", "Explain")}</Button>}
                 <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => setLogsFor(logsFor === item.hostId ? "" : item.hostId)}>{tx("错误日志聚类", "Error log groups")}</Button>
               </div>
               {logsFor === item.hostId && <div className="sm:basis-full"><LogClusters hostId={item.hostId} tx={tx} hostName={hostName} /></div>}

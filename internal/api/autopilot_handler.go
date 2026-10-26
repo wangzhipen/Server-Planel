@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
@@ -73,7 +74,20 @@ func (h *AutopilotHandler) Settings(c *gin.Context) {
 	for _, item := range remedy.Templates() {
 		templates = append(templates, runbookTemplateView{ID: item.ID, Name: item.Name, Description: item.Description, Category: item.Category, Steps: len(item.Actions)})
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "settings": h.Autopilot.Settings(c.Request.Context()), "templates": templates})
+	c.JSON(http.StatusOK, gin.H{"success": true, "settings": h.Autopilot.Settings(c.Request.Context()), "templates": templates, "suggestedPanelUrl": requestBaseURL(c)})
+}
+
+// requestBaseURL is the address the browser opened the panel at.
+func requestBaseURL(c *gin.Context) string {
+	scheme := "http"
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := c.Request.Host
+	if forwarded := strings.TrimSpace(strings.Split(c.GetHeader("X-Forwarded-Host"), ",")[0]); forwarded != "" {
+		host = forwarded
+	}
+	return scheme + "://" + host
 }
 
 func (h *AutopilotHandler) SaveSettings(c *gin.Context) {
