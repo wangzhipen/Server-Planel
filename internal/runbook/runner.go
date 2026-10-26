@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -315,9 +316,16 @@ func (a adapter) RecoverInterrupted(ctx context.Context, _ hosts.User, task task
 	return a.runner.Tasks.Transition(ctx, task.UserID, "admin", task.ID, taskcenter.Interrupted, "面板重启时预案正在执行，请检查主机状态后重新执行")
 }
 
+// clip cuts value to at most limit bytes on a character boundary: the Task
+// Center limits stage names and messages in bytes, and Chinese characters
+// take three each.
 func clip(value string, limit int) string {
-	if len([]rune(value)) <= limit {
+	if len(value) <= limit {
 		return value
 	}
-	return string([]rune(value)[:limit]) + "…"
+	cut := limit - len("…")
+	for cut > 0 && !utf8.RuneStart(value[cut]) {
+		cut--
+	}
+	return value[:cut] + "…"
 }

@@ -117,3 +117,23 @@ func TestNormalize(t *testing.T) {
 		t.Fatal("too many steps accepted")
 	}
 }
+
+// The Task Center limits stage names in bytes; long Chinese titles must still
+// leave every stage recorded.
+func TestRunnerKeepsLongChineseTitlesWithinStageLimits(t *testing.T) {
+	tasks := testTasks(t)
+	host := &fakeHost{}
+	runner := &Runner{Tasks: tasks, Exec: host.exec}
+	title := strings.Repeat("检查磁盘空间", 30)
+	task, err := runner.Start(context.Background(), hosts.User{ID: "u1", Role: "admin"}, strings.Repeat("预案", 100), "h1", []Step{{Title: title, Command: "one"}, {Title: title, Command: "two"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final := waitTerminal(t, tasks, task.ID); final.Status != taskcenter.Success {
+		t.Fatalf("task=%+v", final)
+	}
+	stages, _ := tasks.Stages(context.Background(), "u1", "admin", task.ID)
+	if len(stages) != 2 || stages[0].Status != "success" || stages[1].Status != "success" || len(stages[0].Name) > 128 {
+		t.Fatalf("stages=%+v", stages)
+	}
+}
