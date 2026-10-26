@@ -29,6 +29,16 @@ const guardHelperPath = workDir + "/guard.sh"
 
 var ErrGuardUnavailable = errors.New("iptables is not available on this host")
 
+// ErrNoRoot: the Agent runs as a non-root user under systemd's
+// NoNewPrivileges, so sudo cannot raise it and root-only checks cannot run.
+var ErrNoRoot = errors.New("Agent 不是以 root 运行，且服务设置了 NoNewPrivileges，sudo 无法提权；请让 Agent 以 root 运行或去掉该设置 / the Agent is not root and NoNewPrivileges blocks sudo")
+
+// rootRefused reports whether a host's output says sudo could not raise the
+// account to root.
+func rootRefused(output string) bool {
+	return strings.Contains(output, "no new privileges") || strings.Contains(output, "sudo: a password is required")
+}
+
 // GuardBlock is one blocked address.
 type GuardBlock struct {
 	IP        string     `json:"ip"`
@@ -89,6 +99,9 @@ func (s *Service) guard(ctx context.Context, hostID, args string, timeout time.D
 	output, err := s.runHelper(ctx, hostID, guardHelperPath, guardHelper, args, timeout)
 	if err != nil {
 		return "", err
+	}
+	if rootRefused(output) {
+		return output, ErrNoRoot
 	}
 	if index := strings.Index(output, "__FAILED__"); index >= 0 {
 		reason := strings.TrimSpace(output[index+len("__FAILED__"):])
@@ -501,13 +514,26 @@ func (s *Service) pollAllGuard(ctx context.Context, settings Settings) {
 	state.mu.Unlock()
 	go func() {
 		defer guardPolling.Unlock()
+		var managed map[string]bool // nil: the host list could not be read
+		if s.Hosts != nil {
+			if list := s.Hosts(ctx); len(list) > 0 {
+				managed = map[string]bool{}
+				for _, host := range list {
+					managed[host.ID] = host.Enabled
+				}
+			}
+		}
 		for hostID, host := range s.guardHosts(ctx) {
-			if s.agentOffline(ctx, hostID) {
+			// A removed or disabled host keeps its guard settings, but is
+			// not polled; nor, for a while, is one where sudo is refused.
+			if (managed != nil && !managed[hostID]) || s.agentOffline(ctx, hostID) || rootBlocked(hostID, now) {
 				continue
 			}
 			if host.Watch || host.Logins {
 				pollCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-				logPollFailure("guard", hostID, s.PollGuard(pollCtx, hostID, logins))
+				err := s.PollGuard(pollCtx, hostID, logins)
+				logPollFailure("guard", hostID, err)
+				noteRootRefused(hostID, err, now)
 				cancel()
 			}
 			if web {

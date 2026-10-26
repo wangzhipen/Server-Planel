@@ -52,3 +52,27 @@ func (s *Service) agentOffline(ctx context.Context, hostID string) bool {
 }
 
 var errHostOffline = errors.New("host agent is offline")
+
+// rootRefusals holds back the background polls of a host where sudo is
+// refused (ErrNoRoot) for half an hour: the 30-second guard poll would
+// otherwise fail the same way on every round.
+var rootRefusals = struct {
+	sync.Mutex
+	until map[string]time.Time
+}{until: map[string]time.Time{}}
+
+func noteRootRefused(hostID string, err error, now time.Time) {
+	rootRefusals.Lock()
+	defer rootRefusals.Unlock()
+	if errors.Is(err, ErrNoRoot) {
+		rootRefusals.until[hostID] = now.Add(30 * time.Minute)
+	} else {
+		delete(rootRefusals.until, hostID)
+	}
+}
+
+func rootBlocked(hostID string, now time.Time) bool {
+	rootRefusals.Lock()
+	defer rootRefusals.Unlock()
+	return now.Before(rootRefusals.until[hostID])
+}
