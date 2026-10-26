@@ -172,6 +172,7 @@ function CastPlayer({ recording }: { recording: Recording }) {
   const events = useRef<CastEvent[]>([]);
   const position = useRef(0);
   const clock = useRef(0);
+  const size = useRef({ cols: 120, rows: 32 });
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState(2);
   const [progress, setProgress] = useState(0);
@@ -185,7 +186,13 @@ function CastPlayer({ recording }: { recording: Recording }) {
       .then((response) => response.text())
       .then((text) => {
         const lines = text.split("\n").filter(Boolean);
-        events.current = lines.slice(1).map((line) => { try { return JSON.parse(line) as CastEvent; } catch { return null; } }).filter((event): event is CastEvent => Array.isArray(event) && event[1] === "o");
+        try {
+          const header = JSON.parse(lines[0] || "{}") as { width?: number; height?: number };
+          if (header.width && header.height) size.current = { cols: header.width, rows: header.height };
+        } catch { /* keep the default size */ }
+        term.resize(size.current.cols, size.current.rows);
+        // "o" is output, "r" a terminal size change ("COLSxROWS").
+        events.current = lines.slice(1).map((line) => { try { return JSON.parse(line) as CastEvent; } catch { return null; } }).filter((event): event is CastEvent => Array.isArray(event) && (event[1] === "o" || event[1] === "r"));
         setLoading(false);
       })
       .catch(() => setLoading(false));
@@ -201,7 +208,13 @@ function CastPlayer({ recording }: { recording: Recording }) {
       // Long idle gaps are skipped down to a second.
       if (position.current < list.length && list[position.current][0] - clock.current > 1) clock.current = list[position.current][0] - 1;
       while (position.current < list.length && list[position.current][0] <= clock.current) {
-        terminal.current?.write(list[position.current][2]);
+        const [, kind, data] = list[position.current];
+        if (kind === "r") {
+          const [cols, rows] = data.split("x").map(Number);
+          if (cols > 1 && rows > 1) terminal.current?.resize(cols, rows);
+        } else {
+          terminal.current?.write(data);
+        }
         position.current += 1;
       }
       setProgress(list.length ? position.current / list.length : 1);
@@ -212,6 +225,7 @@ function CastPlayer({ recording }: { recording: Recording }) {
 
   function restart() {
     terminal.current?.reset();
+    terminal.current?.resize(size.current.cols, size.current.rows);
     position.current = 0;
     clock.current = 0;
     setProgress(0);
@@ -226,7 +240,7 @@ function CastPlayer({ recording }: { recording: Recording }) {
         <select className="h-8 rounded-md border bg-background px-2 text-sm" value={speed} onChange={(event) => setSpeed(Number(event.target.value))} aria-label={tx("速度", "Speed")}><option value={1}>1×</option><option value={2}>2×</option><option value={4}>4×</option><option value={8}>8×</option></select>
         <span className="text-xs tabular-nums text-muted-foreground">{Math.round(progress * 100)}%</span>
       </div>
-      <div ref={container} className="overflow-hidden rounded-md border bg-[#0b1220] p-1" />
+      <div ref={container} className="overflow-x-auto rounded-md border bg-[#0b1220] p-1" />
       {loading && <p className="text-xs text-muted-foreground">{tx("正在读取录像…", "Loading the recording…")}</p>}
     </div>
   );

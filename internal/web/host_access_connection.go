@@ -22,10 +22,19 @@ type hostAccessWriter struct {
 	recorder *termrec.Recorder
 }
 
-// recordingConn hands what the server writes to a terminal recorder.
+// recordingConn hands what the server writes, and the browser's size
+// changes, to a terminal recorder.
 type recordingConn struct {
 	net.Conn
 	recorder *termrec.Recorder
+}
+
+func (c recordingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.recorder.ClientBytes(p[:n])
+	}
+	return n, err
 }
 
 func (c recordingConn) Write(p []byte) (int, error) {

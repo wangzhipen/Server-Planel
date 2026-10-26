@@ -86,3 +86,33 @@ func TestEmptySessionLeavesNothing(t *testing.T) {
 		t.Fatal("recorded while disabled")
 	}
 }
+
+func masked(payload []byte) []byte {
+	key := []byte{1, 2, 3, 4}
+	head := []byte{0x81, 0x80 | byte(len(payload))}
+	head = append(head, key...)
+	for index, value := range payload {
+		head = append(head, value^key[index%4])
+	}
+	return head
+}
+
+func TestRecorderKeepsTerminalSize(t *testing.T) {
+	store := &Store{Dir: t.TempDir()}
+	recorder := store.Start(Meta{HostID: "h1"})
+	recorder.ClientBytes(masked([]byte(`{"type":"resize","cols":200,"rows":50}`)))
+	recorder.ServerBytes(append([]byte("HTTP/1.1 101 Switching Protocols\r\n\r\n"), frame(0x1, true, []byte(`{"type":"output","data":"a"}`))...))
+	recorder.ClientBytes(masked([]byte(`{"type":"input","data":"secret"}`)))
+	recorder.ClientBytes(masked([]byte(`{"type":"resize","cols":80,"rows":24}`)))
+	recorder.ServerBytes(frame(0x1, true, []byte(`{"type":"output","data":"b"}`)))
+	recorder.Close()
+	_, path, err := store.Get(store.List("h1", 1)[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 4 || !strings.Contains(lines[0], `"width":200`) || !strings.Contains(lines[0], `"height":50`) || !strings.Contains(lines[2], `"r","80x24"`) || strings.Contains(string(raw), "secret") {
+		t.Fatalf("cast:\n%s", raw)
+	}
+}

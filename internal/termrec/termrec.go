@@ -78,10 +78,8 @@ func (s *Store) Start(meta Meta) *Recorder {
 	if err != nil {
 		return nil
 	}
-	header, _ := json.Marshal(map[string]any{"version": 2, "width": 120, "height": 32, "timestamp": meta.StartedAt.Unix(), "title": meta.HostName, "env": map[string]string{"TERM": "xterm-256color"}})
 	writer := bufio.NewWriterSize(file, 32*1024)
-	_, _ = writer.Write(append(header, '\n'))
-	recorder := &Recorder{store: s, meta: meta, file: file, writer: writer, started: time.Now()}
+	recorder := &Recorder{store: s, meta: meta, file: file, writer: writer, started: time.Now(), cols: 120, rows: 32, client: frameParser{upgraded: true}}
 	_ = s.writeMeta(meta)
 	return recorder
 }
@@ -169,6 +167,60 @@ type Recorder struct {
 	mu      sync.Mutex
 	closed  bool
 	parser  frameParser
+	// client reads the browser's messages for terminal size changes only;
+	// keystrokes are never recorded.
+	client     frameParser
+	cols, rows int
+	// The header (with the size) is written with the first output, so a
+	// size the browser sends right after connecting is the starting size.
+	headerDone bool
+}
+
+func (r *Recorder) header() {
+	if r.headerDone {
+		return
+	}
+	r.headerDone = true
+	header, _ := json.Marshal(map[string]any{"version": 2, "width": r.cols, "height": r.rows, "timestamp": r.meta.StartedAt.Unix(), "title": r.meta.HostName, "env": map[string]string{"TERM": "xterm-256color"}})
+	_, _ = r.writer.Write(append(header, '\n'))
+}
+
+// ClientBytes takes what the browser sent (WebSocket frames) and records
+// terminal size changes in it.
+func (r *Recorder) ClientBytes(p []byte) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	for _, message := range r.client.feed(p) {
+		cols, rows, ok := TerminalResize(message)
+		if !ok || cols == r.cols && rows == r.rows {
+			continue
+		}
+		r.cols, r.rows = cols, rows
+		if r.headerDone && !r.meta.Truncated {
+			line, _ := json.Marshal([]any{float64(time.Since(r.started).Microseconds()) / 1e6, "r", fmt.Sprintf("%dx%d", cols, rows)})
+			_, _ = r.writer.Write(append(line, '\n'))
+		}
+	}
+}
+
+// TerminalResize reads {"type":"resize","cols":…,"rows":…} from a browser
+// message.
+func TerminalResize(message []byte) (int, int, bool) {
+	var frame struct {
+		Type string `json:"type"`
+		Cols int    `json:"cols"`
+		Rows int    `json:"rows"`
+	}
+	if json.Unmarshal(message, &frame) != nil || frame.Type != "resize" || frame.Cols < 2 || frame.Rows < 2 || frame.Cols > 1000 || frame.Rows > 500 {
+		return 0, 0, false
+	}
+	return frame.Cols, frame.Rows, true
 }
 
 // ServerBytes takes what the server sent the browser (after the WebSocket
@@ -197,6 +249,7 @@ func (r *Recorder) output(text string) {
 		r.meta.Truncated = true
 		return
 	}
+	r.header()
 	line, _ := json.Marshal([]any{float64(time.Since(r.started).Microseconds()) / 1e6, "o", text})
 	_, _ = r.writer.Write(append(line, '\n'))
 	r.meta.Bytes += int64(len(text))
