@@ -1,4 +1,4 @@
-import{j as e}from"./react-vendor.js";import{g as i,u as n,L as m,K as o}from"../index.js";/**
+import{j as e}from"./react-vendor.js";import{g as i,u as n,L as m,N as o}from"../index.js";/**
  * @license lucide-react v0.468.0 - ISC
  *
  * This source code is licensed under the ISC license.
