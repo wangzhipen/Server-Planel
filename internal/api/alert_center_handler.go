@@ -16,6 +16,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,6 +35,8 @@ type AlertCenterHandler struct {
 	// ReadRoute tells the gateway's read-only routes (searches and queries
 	// sent as POST) from changes, for the timeline's change entries.
 	ReadRoute func(path, method string) bool
+	// Remedies suggests fixes for an alert and runs them.
+	Remedies *remedy.Service
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -49,6 +52,10 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.insights"), handler.Insights)
 	group.GET(generated.GinPath("alerts.center.event.context"), handler.EventContext)
 	group.GET(generated.GinPath("alerts.center.log.clusters"), handler.LogClusters)
+	group.GET(generated.GinPath("alerts.center.event.remedy"), handler.Remedy)
+	group.POST(generated.GinPath("alerts.center.event.remediate"), handler.Remediate)
+	group.POST(generated.GinPath("alerts.center.maintenance.start"), handler.StartMaintenance)
+	group.DELETE(generated.GinPath("alerts.center.maintenance.end"), handler.EndMaintenance)
 }
 
 // Insights is the last disk forecast and anomaly check of the hosts the
@@ -90,7 +97,7 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 	}
 	limit, _ := strconv.Atoi(c.Query("limit"))
 	offset, _ := strconv.Atoi(c.Query("offset"))
-	filter := alerthub.Filter{Source: c.Query("source"), State: c.Query("state"), Level: c.Query("level"), HostID: c.Query("hostId"), Query: c.Query("q"), Limit: limit, Offset: offset}
+	filter := alerthub.Filter{Source: c.Query("source"), State: c.Query("state"), Level: c.Query("level"), HostID: c.Query("hostId"), Query: c.Query("q"), IncidentID: c.Query("incidentId"), TopLevel: c.Query("topLevel") == "1", Limit: limit, Offset: offset}
 	allowed := h.visible(actor)
 	var events []alerthub.Event
 	var total int
@@ -124,6 +131,17 @@ func (h *AlertCenterHandler) Events(c *gin.Context) {
 	}
 	if events == nil {
 		events = []alerthub.Event{}
+	}
+	// An incident carries its alerts, so the list can show them under it.
+	for index := range events {
+		if events[index].Source != alerthub.SourceIncident {
+			continue
+		}
+		for _, member := range h.Hub.Members(c.Request.Context(), events[index].ID) {
+			if canSee(allowed, member) {
+				events[index].Members = append(events[index].Members, member)
+			}
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "events": events, "total": total, "summary": h.Hub.Summary(c.Request.Context())})
 }

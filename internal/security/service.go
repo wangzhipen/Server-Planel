@@ -22,6 +22,9 @@ type Notifier func(level, title, text string)
 type Service struct {
 	Store  *Store
 	Notify Notifier
+	// ChangeWindow keeps a host's alerts quiet while an operation restarts
+	// things on it (started) and lets them speak again after (finished).
+	ChangeWindow func(hostID, operation string, started bool)
 	Now    func() time.Time
 	// Runner and Hosts connect the engine to managed hosts; without them
 	// the Security Center still records panel events.

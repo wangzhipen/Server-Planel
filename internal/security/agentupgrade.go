@@ -216,7 +216,13 @@ func (s *Service) StartAgentUpgrade(ctx context.Context, hostID, by string) (Job
 	} else if err := s.startJob(ctx, hostID, job.ID, agentUpgradeBody(info.AgentID, release)); err != nil {
 		return Job{}, err
 	}
-	return job, s.Store.InsertJob(ctx, job)
+	if err := s.Store.InsertJob(ctx, job); err != nil {
+		return job, err
+	}
+	if s.ChangeWindow != nil {
+		s.ChangeWindow(hostID, "Agent 升级", true)
+	}
+	return job, nil
 }
 
 func (s *Service) windowsHost(ctx context.Context, hostID string) bool {
@@ -430,6 +436,13 @@ const (
 // restarts the host cannot be reached; that is expected and only the
 // overall deadline ends the job.
 func (s *Service) pollAgentUpgrade(ctx context.Context, job Job, now time.Time) {
+	if s.ChangeWindow != nil {
+		defer func() {
+			if current, err := s.Store.Job(ctx, job.ID); err == nil && current.Status != "running" {
+				s.ChangeWindow(job.HostID, "Agent 升级", false)
+			}
+		}()
+	}
 	if s.windowsHost(ctx, job.HostID) {
 		if s.Agent != nil {
 			if info, err := s.Agent(ctx, job.HostID); err == nil && info.Version == job.Scope {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BellOff, Check, CheckCheck, Pencil, Plus, RefreshCw, Siren, Trash2 } from "lucide-react";
+import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
 import type { V8AlertCenterEvent, V8AlertCenterEvents, V8AlertCenterRule, V8AlertCenterRuleInput, V8AlertCenterRules, V8AlertCenterSilence, V8AlertCenterSilences } from "@/api/generated/v8";
@@ -15,6 +15,7 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
+import { MaintenanceBar, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -33,6 +34,7 @@ export function sourceLabel(source: string, tx: Tx) {
     cron: tx("定时任务", "Cron"),
     backup: tx("备份", "Backups"),
     site: tx("网站证书", "Certificates"),
+    incident: tx("关联事件", "Incident"),
   } as Record<string, string>)[source] || source;
 }
 
@@ -86,7 +88,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
           <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
         </div>
       </div>
-      {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
+      {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}
       {tab === "insights" && <InsightsTab tx={tx} refresh={refresh} hostName={hostName} />}
       {tab === "rules" && <RulesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
       {tab === "silences" && <SilencesTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} />}
@@ -94,7 +96,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
   );
 }
 
-function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
+function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilences }: { tx: Tx; refresh: number; reload: () => void; hosts: HostOption[]; hostName: (id?: string) => string; onNavigate: (path: string) => void; onSilences: () => void }) {
   const { t } = useI18n();
   const { toast } = useToast();
   const [state, setState] = useState("firing");
@@ -109,12 +111,27 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
   if (source) params.set("source", source);
   if (level) params.set("level", level);
   if (query.trim()) params.set("q", query.trim());
+  // An incident stands for its alerts; they are listed under it.
+  params.set("topLevel", "1");
   params.set("limit", String(pageSize));
   params.set("offset", String(offset));
   const qs = params.toString();
   const events = useV8Query<V8AlertCenterEvents>((signal) => v8Api.call("GET", `/api/v8/alert-center/events?${qs}`, undefined, { signal }), [refresh, qs], { passSignal: true, dedupKey: `alert-center-${qs}` });
+  const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
+  const isAdmin = session.data?.user?.role === "admin";
+  const silences = useV8Query<V8AlertCenterSilences>((signal) => v8Api.call("GET", "/api/v8/alert-center/silences", undefined, { signal }), [refresh], { passSignal: true, dedupKey: "alert-silences" });
   const summary = events.data?.summary;
-  const items = events.data?.events || [];
+  const items = (events.data?.events || []) as AlertEvent[];
+
+  async function endMaintenance(hostId: string) {
+    try {
+      await v8Api.call("DELETE", `/api/v8/alert-center/maintenance/${encodeURIComponent(hostId)}`);
+      toast(tx("已结束维护", "Maintenance ended"), tx("仍在告警的问题会在 1 分钟内补发通知", "Alerts still firing are sent within a minute"));
+      reload();
+    } catch (error) {
+      toast(tx("无法结束维护", "Could not end maintenance"), errorMessage(error, t));
+    }
+  }
 
   async function act(event: V8AlertCenterEvent, action: "ack" | "close") {
     setBusy(event.id);
@@ -150,6 +167,7 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
     { label: tx("生效的静默", "Active silences"), value: summary?.activeSilences ?? 0, tone: "" },
   ];
   return <>
+    <MaintenanceBar silences={silences.data?.silences || []} hostName={hostName} isAdmin={isAdmin} onEnd={(hostId) => void endMaintenance(hostId)} />
     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">{tiles.map((tile) => <Card key={tile.label}><CardContent className="px-4 py-3"><p className="text-xs text-muted-foreground">{tile.label}</p><p className={`num mt-1 text-xl font-semibold ${tile.tone}`}>{tile.value}</p></CardContent></Card>)}</section>
     <Card>
       <CardHeader className="space-y-3">
@@ -165,8 +183,8 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
-              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}<span className="truncate font-medium">{event.title}</span>{event.count > 1 && <Badge variant="secondary">×{event.count}</Badge>}</div>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">{sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
+              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{event.title}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}</div>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
             </button>
             <div className="flex flex-wrap gap-1">
               {event.state === "firing" && !event.ackAt && <Button size="sm" variant="ghost" onClick={() => void act(event, "ack")} disabled={busy === event.id}><Check className="h-3.5 w-3.5" />{tx("确认", "Acknowledge")}</Button>}
@@ -176,6 +194,10 @@ function EventsTab({ tx, refresh, reload, hostName, onNavigate, onSilences }: { 
           </div>
           {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
+            {event.members && event.members.length > 0 && <ul className="space-y-1 rounded-md border bg-background p-2 text-xs" aria-label={tx("事件中的告警", "Alerts in this incident")}>
+              {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{member.title}</span>{member.hostId && <button type="button" className="text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(member.hostId || "")}`)}>{hostName(member.hostId)}</button>}</li>)}
+            </ul>}
+            {(event.state === "firing" || event.remediation) && <RemedyPanel event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />}
             <EventTimeline event={event} tx={tx} hostName={hostName} />
             <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
             <div className="flex flex-wrap gap-2">
@@ -488,7 +510,7 @@ function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh
     <CardContent>
       {silences.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(silences.error, t)}</p>}
       {items.length ? <ul className="divide-y rounded-xl border">{items.map((silence) => <li key={silence.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
-        <div className="min-w-0 flex-1 basis-72"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{silence.name}</span>{silence.active ? <Badge variant="warning">{tx("生效中", "Active")}</Badge> : <Badge variant="secondary">{silence.enabled ? tx("未在生效时段", "Not active now") : tx("已停用", "Disabled")}</Badge>}<Badge variant="secondary">{silence.windows?.length ? tx("维护窗口", "Window") : tx("临时", "One-off")}</Badge></div><p className="mt-0.5 text-xs text-muted-foreground">{describe(silence)}</p></div>
+        <div className="min-w-0 flex-1 basis-72"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{silence.name}</span>{silence.kind === "maintenance" && <Badge variant="secondary">{tx("主机维护", "Maintenance")}</Badge>}{silence.kind === "change" && <Badge variant="secondary">{tx("变更自动静默", "Change window")}</Badge>}{silence.active ? <Badge variant="warning">{tx("生效中", "Active")}</Badge> : <Badge variant="secondary">{silence.enabled ? tx("未在生效时段", "Not active now") : tx("已停用", "Disabled")}</Badge>}<Badge variant="secondary">{silence.windows?.length ? tx("维护窗口", "Window") : tx("临时", "One-off")}</Badge></div><p className="mt-0.5 text-xs text-muted-foreground">{describe(silence)}</p></div>
         <div className="flex gap-1">
           <Button size="sm" variant="ghost" onClick={() => setDraft({ ...silence, mode: silence.windows?.length ? "window" : "once", startsAt: toLocalInput(silence.startsAt), endsAt: toLocalInput(silence.endsAt) })}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
           <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" aria-label={tx("删除", "Delete")} onClick={() => void remove(silence)}><Trash2 className="h-3.5 w-3.5" /></Button>

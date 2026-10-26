@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 	"sort"
 	"strconv"
@@ -76,6 +77,12 @@ func (f Filter) keep(event Event) bool {
 		return false
 	}
 	if f.HostID != "" && event.HostID != f.HostID {
+		return false
+	}
+	if f.IncidentID != "" && event.IncidentID != f.IncidentID {
+		return false
+	}
+	if f.TopLevel && event.IncidentID != "" {
 		return false
 	}
 	if q := strings.ToLower(strings.TrimSpace(f.Query)); q != "" && !strings.Contains(strings.ToLower(event.Title+" "+event.Text), q) {
@@ -156,18 +163,46 @@ func (m *memoryStore) DeleteSilence(_ context.Context, id string) error {
 
 type sqlStore struct{ db *sql.DB }
 
-func NewPostgresStore(db *sql.DB) Store { return &sqlStore{db: db} }
+// NewPostgresStore also adds the columns newer than the table (idempotent;
+// the upgrade's schema step adds them too).
+func NewPostgresStore(db *sql.DB) Store {
+	if db != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for _, column := range []string{"incident_id", "remediation"} {
+			if _, err := db.ExecContext(ctx, `ALTER TABLE alert_hub_events ADD COLUMN IF NOT EXISTS `+column+` text NOT NULL DEFAULT ''`); err != nil {
+				log.Printf("alert hub: add column %s: %v", column, err)
+			}
+		}
+	}
+	return &sqlStore{db: db}
+}
 
-const eventColumns = `id,source,key,level,title,text,host_id,state,count,first_at,last_at,resolved_at,notified_at,silenced,suppressed,ack_by,ack_at`
+const eventColumns = `id,source,key,level,title,text,host_id,state,count,first_at,last_at,resolved_at,notified_at,silenced,suppressed,ack_by,ack_at,incident_id,remediation`
 
 func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	var event Event
 	var resolved, notified, acked dbtime.Time
-	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked); err != nil {
+	var remediation string
+	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked, &event.IncidentID, &remediation); err != nil {
 		return Event{}, err
+	}
+	if remediation != "" {
+		var value Remediation
+		if json.Unmarshal([]byte(remediation), &value) == nil {
+			event.Remediation = &value
+		}
 	}
 	event.ResolvedAt, event.NotifiedAt, event.AckAt = resolved.Ptr(), notified.Ptr(), acked.Ptr()
 	return event, nil
+}
+
+func remediationText(value *Remediation) string {
+	if value == nil {
+		return ""
+	}
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
 }
 
 func timePtr(value sql.NullTime) *time.Time {
@@ -194,9 +229,9 @@ func (s *sqlStore) Active(ctx context.Context, source, key string) (Event, bool,
 }
 
 func (s *sqlStore) SaveEvent(ctx context.Context, e Event) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO alert_hub_events(`+eventColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-ON CONFLICT(id) DO UPDATE SET level=EXCLUDED.level, title=EXCLUDED.title, text=EXCLUDED.text, host_id=EXCLUDED.host_id, state=EXCLUDED.state, count=EXCLUDED.count, last_at=EXCLUDED.last_at, resolved_at=EXCLUDED.resolved_at, notified_at=EXCLUDED.notified_at, silenced=EXCLUDED.silenced, suppressed=EXCLUDED.suppressed, ack_by=EXCLUDED.ack_by, ack_at=EXCLUDED.ack_at`,
-		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt))
+	_, err := s.db.ExecContext(ctx, `INSERT INTO alert_hub_events(`+eventColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+ON CONFLICT(id) DO UPDATE SET level=EXCLUDED.level, title=EXCLUDED.title, text=EXCLUDED.text, host_id=EXCLUDED.host_id, state=EXCLUDED.state, count=EXCLUDED.count, last_at=EXCLUDED.last_at, resolved_at=EXCLUDED.resolved_at, notified_at=EXCLUDED.notified_at, silenced=EXCLUDED.silenced, suppressed=EXCLUDED.suppressed, ack_by=EXCLUDED.ack_by, ack_at=EXCLUDED.ack_at, incident_id=EXCLUDED.incident_id, remediation=EXCLUDED.remediation`,
+		e.ID, e.Source, e.Key, e.Level, e.Title, e.Text, e.HostID, e.State, e.Count, e.FirstAt.UTC(), e.LastAt.UTC(), nullTime(e.ResolvedAt), nullTime(e.NotifiedAt), e.Silenced, e.Suppressed, e.AckBy, nullTime(e.AckAt), e.IncidentID, remediationText(e.Remediation))
 	return err
 }
 
@@ -225,6 +260,12 @@ func (s *sqlStore) ListEvents(ctx context.Context, filter Filter) ([]Event, int,
 	}
 	if filter.HostID != "" {
 		add("host_id=?", filter.HostID)
+	}
+	if filter.IncidentID != "" {
+		add("incident_id=?", filter.IncidentID)
+	}
+	if filter.TopLevel {
+		where = append(where, "incident_id=''")
 	}
 	if q := strings.TrimSpace(filter.Query); q != "" {
 		// Both placeholders become the same $n.
@@ -273,6 +314,7 @@ type silenceDoc struct {
 	HostIDs []string `json:"hostIds,omitempty"`
 	Match   string   `json:"match,omitempty"`
 	Windows []Window `json:"windows,omitempty"`
+	Kind    string   `json:"kind,omitempty"`
 }
 
 func (s *sqlStore) ListSilences(ctx context.Context) ([]Silence, error) {
@@ -291,7 +333,7 @@ func (s *sqlStore) ListSilences(ctx context.Context) ([]Silence, error) {
 		}
 		var doc silenceDoc
 		_ = json.Unmarshal([]byte(spec), &doc)
-		silence.Sources, silence.HostIDs, silence.Match, silence.Windows = doc.Sources, doc.HostIDs, doc.Match, doc.Windows
+		silence.Sources, silence.HostIDs, silence.Match, silence.Windows, silence.Kind = doc.Sources, doc.HostIDs, doc.Match, doc.Windows, doc.Kind
 		silence.StartsAt, silence.EndsAt = starts.Ptr(), ends.Ptr()
 		items = append(items, silence)
 	}
@@ -299,7 +341,7 @@ func (s *sqlStore) ListSilences(ctx context.Context) ([]Silence, error) {
 }
 
 func (s *sqlStore) SaveSilence(ctx context.Context, silence Silence) error {
-	spec, err := json.Marshal(silenceDoc{Sources: silence.Sources, HostIDs: silence.HostIDs, Match: silence.Match, Windows: silence.Windows})
+	spec, err := json.Marshal(silenceDoc{Sources: silence.Sources, HostIDs: silence.HostIDs, Match: silence.Match, Windows: silence.Windows, Kind: silence.Kind})
 	if err != nil {
 		return err
 	}

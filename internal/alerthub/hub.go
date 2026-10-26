@@ -32,6 +32,11 @@ type Hub struct {
 	Analyze func(Signal)
 	// HostDown reports whether a host is currently unreachable.
 	HostDown func(hostID string) bool
+	// HostLabel names a host and its address for incident titles.
+	HostLabel func(hostID string) (name, address string)
+	// GroupHold is how long a new alert of a Group waits for others of its
+	// group before it is notified (default 45 seconds).
+	GroupHold time.Duration
 	Now      func() time.Time
 	// GroupWindow merges repeats of the same alert (default 10 minutes).
 	GroupWindow time.Duration
@@ -42,7 +47,9 @@ type Hub struct {
 	mu      sync.Mutex
 	sentAt  []time.Time
 	held    []Signal
-	flusher *time.Timer
+	flusher  *time.Timer
+	groups   map[string]*heldGroup
+	released map[string]bool
 }
 
 // Decision says what happened to a signal.
@@ -132,6 +139,11 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 			active.State, active.ResolvedAt, active.LastAt = Resolved, &now, now
 			_ = h.Store.SaveEvent(ctx, active)
 			decision.EventID = active.ID
+			// An incident's alert: the incident says when all are over.
+			if active.IncidentID != "" {
+				h.memberResolved(ctx, active.IncidentID, now)
+				return decision
+			}
 			// Only a person who heard about the alert hears it resolved.
 			if active.NotifiedAt == nil {
 				return decision
@@ -168,6 +180,21 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 	case silence != "":
 	case signal.HostID != "" && !signal.HostDown && h.HostDown != nil && h.HostDown(signal.HostID):
 		event.Suppressed, decision.Suppressed = "host_offline", "host_offline"
+	case event.IncidentID != "":
+		// A repeat of an incident's alert: the incident speaks for it.
+		decision.Grouped = true
+	case signal.Group != "" && signal.Level != Info && (!found || h.isHeld(event.ID)):
+		decision.Grouped = true
+		if found {
+			break
+		}
+		if incident, ok := h.openIncident(ctx, signal.Group, now); ok {
+			event.IncidentID, event.NotifiedAt = incident.ID, &now
+			h.joinIncident(ctx, signal.Group, incident, event)
+			break
+		}
+		// Saved below before the hold can end.
+		defer h.hold(signal, event.ID)
 	case found && !escalated && event.NotifiedAt != nil && ((event.State == Firing && !signal.Repeat) || now.Sub(*event.NotifiedAt) < h.groupWindow()):
 		decision.Grouped = true
 	case event.AckAt != nil && !escalated:
@@ -198,7 +225,7 @@ func (h *Hub) Remind(ctx context.Context, signal Signal) int {
 	signal.Level = normalizeLevel(signal.Level)
 	now := h.now()
 	if h.Store != nil {
-		if active, found, _ := h.Store.Active(ctx, signal.Source, signal.Key); found && (active.AckAt != nil || active.Suppressed == "host_offline") {
+		if active, found, _ := h.Store.Active(ctx, signal.Source, signal.Key); found && (active.AckAt != nil || active.Suppressed == "host_offline" || active.IncidentID != "") {
 			return 0
 		}
 	}
@@ -340,6 +367,9 @@ func (h *Hub) Acknowledge(ctx context.Context, id, user string) (Event, error) {
 	}
 	now := h.now()
 	event.AckBy, event.AckAt = user, &now
+	if event.Source == SourceIncident {
+		h.setMembers(ctx, event.ID, func(member *Event) { member.AckBy, member.AckAt = user, &now })
+	}
 	return event, h.Store.SaveEvent(ctx, event)
 }
 
@@ -355,7 +385,16 @@ func (h *Hub) Close(ctx context.Context, id string) (Event, error) {
 	}
 	now := h.now()
 	event.State, event.ResolvedAt = Resolved, &now
-	return event, h.Store.SaveEvent(ctx, event)
+	if err := h.Store.SaveEvent(ctx, event); err != nil {
+		return event, err
+	}
+	switch {
+	case event.Source == SourceIncident:
+		h.setMembers(ctx, event.ID, func(member *Event) { member.State, member.ResolvedAt = Resolved, &now })
+	case event.IncidentID != "":
+		h.memberResolved(ctx, event.IncidentID, now)
+	}
+	return event, nil
 }
 
 func (h *Hub) Summary(ctx context.Context) Summary {
@@ -368,6 +407,10 @@ func (h *Hub) Summary(ctx context.Context) Summary {
 		return summary
 	}
 	for _, event := range items {
+		if event.IncidentID != "" {
+			// Counted once, as its incident.
+			continue
+		}
 		summary.Firing++
 		summary.BySource[event.Source]++
 		switch event.Level {
@@ -471,6 +514,18 @@ func (h *Hub) Start(ctx context.Context) {
 		return
 	}
 	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				h.releaseEnded(ctx, h.now())
+			}
+		}
+	}()
+	go func() {
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for {
@@ -478,6 +533,7 @@ func (h *Hub) Start(ctx context.Context) {
 			if _, err := h.Store.PurgeEvents(ctx, now.AddDate(0, 0, -90), now.AddDate(0, 0, -30)); err != nil {
 				log.Printf("alert hub purge: %v", err)
 			}
+			h.purgeManagedSilences(ctx, now)
 			select {
 			case <-ctx.Done():
 				return
@@ -511,12 +567,22 @@ func (h *Hub) Reconcile(ctx context.Context, snapshot time.Time, stillFiring map
 			newest[group] = event
 		}
 	}
+	withMembers := map[string]bool{}
+	for _, event := range items {
+		if event.IncidentID != "" {
+			withMembers[event.IncidentID] = true
+		}
+	}
 	resolved := 0
 	for _, event := range items {
 		duplicate := newest[event.Source+"\x00"+event.Key].ID != event.ID
 		over := false
 		if check, ok := stillFiring[event.Source]; ok && check != nil && event.LastAt.Before(snapshot) {
 			over = !check(event.Key)
+		}
+		if event.Source == SourceIncident && event.LastAt.Before(snapshot) {
+			// An incident none of whose alerts fires any more.
+			over = !withMembers[event.ID]
 		}
 		if !duplicate && !over {
 			continue

@@ -93,6 +93,28 @@ routes:
     path: /api/v8/alert-center/log-clusters
     response: V8AlertCenterLogClusters
     permission: authenticated
+  - name: alerts.center.event.remedy
+    method: GET
+    path: /api/v8/alert-center/events/{eventId}/remedy
+    response: V8AlertCenterRemedy
+    permission: authenticated
+  - name: alerts.center.event.remediate
+    method: POST
+    path: /api/v8/alert-center/events/{eventId}/remediate
+    request: V8AlertCenterRemediateRequest
+    response: V8AlertCenterRemediateResult
+    permission: admin
+  - name: alerts.center.maintenance.start
+    method: POST
+    path: /api/v8/alert-center/maintenance
+    request: V8AlertCenterMaintenanceRequest
+    response: V8AlertCenterSilenceResult
+    permission: admin
+  - name: alerts.center.maintenance.end
+    method: DELETE
+    path: /api/v8/alert-center/maintenance/{hostId}
+    response: V8Result
+    permission: admin
 schema:
   V8MonitoringStatus:
     fields:
@@ -151,6 +173,30 @@ schema:
       suppressed: string?
       ackBy: string?
       ackAt: string?
+      incidentId: string?
+      members: object[]?
+      remediation: object?
+  V8AlertCenterRemedy:
+    fields:
+      success: boolean
+      suggestions: object
+      event: object
+  V8AlertCenterRemediateRequest:
+    fields:
+      runbookId: string
+      hostId: string
+      steps: integer
+      confirm: boolean
+  V8AlertCenterMaintenanceRequest:
+    fields:
+      hostId: string
+      minutes: integer
+      note: string?
+  V8AlertCenterRemediateResult:
+    fields:
+      success: boolean
+      event: object
+      task: object
   V8AlertCenterSummary:
     fields:
       firing: integer
@@ -187,6 +233,7 @@ schema:
       windows: V8AlertCenterWindow[]?
       enabled: boolean
       active: boolean?
+      kind: string?
       createdBy: string?
       createdAt: string?
       updatedAt: string?

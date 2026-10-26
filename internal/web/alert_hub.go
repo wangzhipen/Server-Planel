@@ -20,6 +20,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
+	"github.com/dapenginfo/server-panel-v4/internal/remedy"
 )
 
 var alertHubUser = hosts.User{ID: "alert-hub", Role: "admin"}
@@ -40,11 +41,26 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if automation := services.AIAutomation; automation != nil {
 		hub.Analyze = func(signal alerthub.Signal) {
-			automation.OnAlert(aiauto.Alert{Source: signal.Source, Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: signal.Text, HostID: signal.HostID})
+			source := signal.Source
+			if source == alerthub.SourceIncident {
+				// Incidents are made of host alerts: the host-alert setting
+				// decides whether they are analysed.
+				source = "monitor"
+			}
+			automation.OnAlert(aiauto.Alert{Source: source, Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: signal.Text, HostID: signal.HostID})
 		}
 	}
 	if services.Alerts != nil {
 		hub.HostDown = offlineHosts(services.Alerts)
+	}
+	if resolver := services.Hosts; resolver != nil {
+		hub.HostLabel = func(hostID string) (string, string) {
+			host, err := resolver.AuthorizeHost(alertHubUser, hostID)
+			if err != nil {
+				return "", ""
+			}
+			return host.Name, host.Address
+		}
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
@@ -97,6 +113,19 @@ func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters 
 	} else if resolved > 0 {
 		log.Printf("alert hub reconcile: closed %d stale alerts", resolved)
 	}
+}
+
+// newRemedies suggests fixes for alerts (AI analysis, knowledge base,
+// runbooks) and runs the runbook an administrator picks.
+func newRemedies(services Services) *remedy.Service {
+	service := &remedy.Service{Hub: services.AlertHub, Knowledge: services.AIKnowledge}
+	if services.AI != nil {
+		service.Runbooks, service.Reports = services.AI.Runbooks, services.AI.Reports
+	}
+	if services.Runbooks != nil && services.TaskCenter != nil {
+		service.Runner, service.Tasks = services.Runbooks, services.TaskCenter
+	}
+	return service
 }
 
 func k8sAlertKey(key string) bool {

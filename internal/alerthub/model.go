@@ -24,6 +24,14 @@ const (
 	Info     = "info"
 )
 
+// SourceIncident is the source of an incident: several alerts of one Group
+// that fired together, notified and analysed once as one problem.
+const SourceIncident = "incident"
+
+// GroupHostDown groups hosts that go offline together (a network or
+// upstream outage more often than several separate failures).
+const GroupHostDown = "host_down"
+
 // States of an alert in the list.
 const (
 	Firing   = "firing"
@@ -59,6 +67,10 @@ type Signal struct {
 	// Otherwise a firing alert notifies once until it resolves or gets
 	// worse; reminders are the host rules' job.
 	Repeat bool
+	// Group is a correlation class (GroupHostDown): a new alert of a group
+	// waits a moment (Hub.GroupHold) for others of its group, and two or
+	// more that fire together become one incident.
+	Group string
 }
 
 // Event is one alert in the list.
@@ -82,6 +94,30 @@ type Event struct {
 	Suppressed string     `json:"suppressed,omitempty"`
 	AckBy      string     `json:"ackBy,omitempty"`
 	AckAt      *time.Time `json:"ackAt,omitempty"`
+	// IncidentID is the incident this alert is part of; the incident is
+	// notified, acknowledged and resolved for it.
+	IncidentID string `json:"incidentId,omitempty"`
+	// Members is filled on an incident read for the list: its alerts.
+	Members []Event `json:"members,omitempty"`
+	// Remediation is the fix run for this alert from the alert center.
+	Remediation *Remediation `json:"remediation,omitempty"`
+}
+
+// Remediation is a runbook run against an alert and what came of it.
+type Remediation struct {
+	TaskID      string `json:"taskId"`
+	RunbookID   string `json:"runbookId"`
+	RunbookName string `json:"runbookName"`
+	HostID      string `json:"hostId"`
+	By          string `json:"by"`
+	// Status: running (the runbook), verifying (waiting for the alert to
+	// clear), verified (it cleared), unresolved (it did not), failed or
+	// cancelled (the runbook did not finish; its steps were rolled back).
+	Status    string     `json:"status"`
+	StartedAt time.Time  `json:"startedAt"`
+	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	// Learned: the fix went into the knowledge base.
+	Learned bool `json:"learned,omitempty"`
 }
 
 // Window is a recurring period in the panel server's local time.
@@ -104,6 +140,10 @@ type Silence struct {
 	EndsAt   *time.Time `json:"endsAt,omitempty"`
 	Windows  []Window   `json:"windows,omitempty"`
 	Enabled  bool       `json:"enabled"`
+	// Kind marks a silence the panel manages: "maintenance" (a host put
+	// into maintenance) or "change" (an operation that restarts things on
+	// the host, such as an Agent upgrade). Empty: one a person made.
+	Kind string `json:"kind,omitempty"`
 	// Active is computed for the list.
 	Active    bool      `json:"active"`
 	CreatedBy string    `json:"createdBy,omitempty"`
@@ -118,8 +158,12 @@ type Filter struct {
 	Level  string
 	HostID string
 	Query  string
-	Limit  int
-	Offset int
+	// IncidentID lists one incident's alerts; TopLevel leaves out alerts
+	// that are part of an incident (the incident stands for them).
+	IncidentID string
+	TopLevel   bool
+	Limit      int
+	Offset     int
 }
 
 // Summary is the header of the alert center and the dashboard tile.

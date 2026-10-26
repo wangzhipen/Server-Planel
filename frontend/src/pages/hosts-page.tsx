@@ -54,6 +54,7 @@ import { appPath } from "@/app/routes";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { AgentUpgradePanel, AgentVersionDetail, friendlyVersion } from "@/pages/agent-upgrade";
+import { HostMaintenance } from "@/pages/alert-remedy";
 import { formatTimestamp } from "@/lib/formatters";
 
 function requireSuccess<T extends { success: boolean }>(
@@ -753,11 +754,14 @@ export function HostsPage({
                   {selectedHost?.address || t("hosts.selectHint")}
                 </CardDescription>
               </div>
-              {capabilities.data && (
-                <Badge variant={statusVariant(capabilities.data.agent.status)}>
-                  {statusLabel(capabilities.data.agent.status, t)}
-                </Badge>
-              )}
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {selectedHost?.id && selectedHost.enabled !== false && <HostMaintenance hostId={selectedHost.id} />}
+                {capabilities.data && (
+                  <Badge variant={statusVariant(capabilities.data.agent.status)}>
+                    {statusLabel(capabilities.data.agent.status, t)}
+                  </Badge>
+                )}
+              </div>
             </div>
           </CardHeader>
           <CardContent>

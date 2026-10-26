@@ -494,7 +494,12 @@ func NewServer(services Services) *Server {
 				return
 			}
 			message := alertMessage(item, state)
-			hub.Fire(context.Background(), alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, Resolved: state == alerts.Resolved, HostDown: item.Metric == "agent_offline"})
+			signal := alerthub.Signal{Source: "monitor", Key: monitorAlertKey(item), Kind: message.Kind, Level: message.Level, Title: message.Title, Text: message.Text, HostID: item.HostID, Resolved: state == alerts.Resolved, HostDown: item.Metric == "agent_offline"}
+			if signal.HostDown {
+				// Hosts that go offline together become one incident.
+				signal.Group = alerthub.GroupHostDown
+			}
+			hub.Fire(context.Background(), signal)
 		}
 		services.Alerts.OnReminder = func(item alerts.Instance, count int, firing time.Duration) {
 			message := alertReminderMessage(item, count, firing)
@@ -535,6 +540,20 @@ func NewServer(services Services) *Server {
 	if services.Security != nil && services.Security.Notify == nil {
 		services.Security.Notify = func(level, title, text string) {
 			hub.Fire(context.Background(), alerthub.Signal{Source: "security", Key: title, Kind: notification.EventSecurity, Level: level, Title: title, Text: stamped(text), Repeat: true})
+		}
+	}
+	if services.Security != nil && services.Security.ChangeWindow == nil {
+		services.Security.ChangeWindow = func(hostID, operation string, started bool) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if started {
+				if _, err := hub.Maintain(ctx, hostID, alerthub.KindChange, operation, time.Now().Add(25*time.Minute), "panel"); err != nil {
+					log.Printf("alert hub: change window for %s: %v", hostID, err)
+				}
+				return
+			}
+			// The restarted Agent needs a moment to report in again.
+			_ = hub.EndMaintenance(ctx, hostID, alerthub.KindChange, 3*time.Minute)
 		}
 	}
 	if services.Probe != nil && services.Probe.Notify == nil {

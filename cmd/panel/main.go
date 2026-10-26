@@ -938,8 +938,9 @@ func main() {
 	databaseBackups := databaseservice.NewPostgresBackupStore(database)
 	databaseService.SetBackupStore(databaseBackups)
 	// Runbooks: approved, structured steps run as a task, rolled back on a
-	// failure.
-	runbookRunner := &runbook.Runner{Tasks: taskCenterService, Exec: hostExecutor.Run, Hosts: hostResolver, Record: func(ctx context.Context, user hosts.User, hostID, command string, result hostexec.Result, err error) {
+	// failure. They run as root: an administrator reviewed every command,
+	// and fixes (restarting a service, freeing disk) need it.
+	runbookRunner := &runbook.Runner{Tasks: taskCenterService, Exec: hostExecutor.RunRoot, Hosts: hostResolver, Record: func(ctx context.Context, user hosts.User, hostID, command string, result hostexec.Result, err error) {
 		outcome := "success"
 		if err != nil || result.ExitCode != 0 {
 			outcome = "failed"
