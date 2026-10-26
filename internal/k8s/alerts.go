@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -263,7 +264,13 @@ func (s *Service) transition(ctx context.Context, cluster Cluster, code, zh, en,
 	defer alertMu.Unlock()
 	id := alertID(cluster.ID, code, subject)
 	current := Alert{}
-	existing, _ := s.Store.alerts(ctx, cluster.ID, false)
+	existing, err := s.Store.alerts(ctx, cluster.ID, false)
+	if err != nil {
+		// Without the open alerts this round could fire a duplicate or miss
+		// a recovery; the next round tries again.
+		log.Printf("k8s: alerts of %s: %v", cluster.Name, err)
+		return
+	}
 	for _, item := range existing {
 		if item.ID == id {
 			current = item

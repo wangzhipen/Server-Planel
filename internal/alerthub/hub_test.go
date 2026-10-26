@@ -192,7 +192,7 @@ func TestReconcileClosesDuplicatesAndAlertsTheSourceEnded(t *testing.T) {
 		}
 	}
 	hub := &Hub{Store: store, Now: func() time.Time { return base.Add(2 * time.Hour) }}
-	resolved, err := hub.Reconcile(ctx, map[string]func(string) bool{"monitor": func(key string) bool { return key == "offline:web03" }})
+	resolved, err := hub.Reconcile(ctx, base.Add(2*time.Hour), map[string]func(string) bool{"monitor": func(key string) bool { return key == "offline:web03" }})
 	if err != nil || resolved != 3 {
 		t.Fatalf("resolved=%d err=%v", resolved, err)
 	}
@@ -204,5 +204,18 @@ func TestReconcileClosesDuplicatesAndAlertsTheSourceEnded(t *testing.T) {
 	sort.Strings(ids)
 	if strings.Join(ids, ",") != "k8s-new,live" {
 		t.Fatalf("still open: %v", ids)
+	}
+	// An alert that fired after the source was read is left open.
+	_ = store.SaveEvent(ctx, Event{ID: "late", Source: "monitor", Key: "offline:web02", State: Firing, FirstAt: base.Add(3 * time.Hour), LastAt: base.Add(3 * time.Hour)})
+	if resolved, _ := hub.Reconcile(ctx, base.Add(2*time.Hour), map[string]func(string) bool{"monitor": func(string) bool { return false }}); resolved != 1 {
+		t.Fatalf("resolved %d, want only the old web03 alert", resolved)
+	}
+}
+
+func TestResolvedWithNoOpenAlertSendsNothing(t *testing.T) {
+	now := time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC)
+	hub, rec := newHub(&now)
+	if done := hub.Fire(context.Background(), Signal{Source: "clock", Key: "h1", Resolved: true, Title: "clock ok"}); done.Sent != 0 || rec.count() != 0 {
+		t.Fatalf("resolution of nothing was sent: %+v", done)
 	}
 }

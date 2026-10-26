@@ -123,6 +123,11 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 
 	if signal.Resolved {
 		decision := Decision{Silenced: silence}
+		if !found && err == nil {
+			// Nothing open under this key (already closed, or never
+			// recorded): a "resolved" message would answer no alert.
+			return decision
+		}
 		if found {
 			active.State, active.ResolvedAt, active.LastAt = Resolved, &now, now
 			_ = h.Store.SaveEvent(ctx, active)
@@ -487,7 +492,10 @@ func (h *Hub) Start(ctx context.Context) {
 // could not find the open one), and alerts of a source whose own state says
 // they are over (stillFiring answers for each source it knows; a source it
 // does not know is left alone). It returns how many it resolved.
-func (h *Hub) Reconcile(ctx context.Context, stillFiring map[string]func(key string) bool) (int, error) {
+//
+// The checks describe the sources at snapshot time: an alert fired or
+// repeated since then is newer than the check and is left open.
+func (h *Hub) Reconcile(ctx context.Context, snapshot time.Time, stillFiring map[string]func(key string) bool) (int, error) {
 	if h == nil || h.Store == nil {
 		return 0, nil
 	}
@@ -507,7 +515,7 @@ func (h *Hub) Reconcile(ctx context.Context, stillFiring map[string]func(key str
 	for _, event := range items {
 		duplicate := newest[event.Source+"\x00"+event.Key].ID != event.ID
 		over := false
-		if check, ok := stillFiring[event.Source]; ok && check != nil {
+		if check, ok := stillFiring[event.Source]; ok && check != nil && event.LastAt.Before(snapshot) {
 			over = !check(event.Key)
 		}
 		if !duplicate && !over {

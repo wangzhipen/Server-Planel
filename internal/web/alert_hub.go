@@ -53,15 +53,24 @@ func newAlertHub(services Services) *alerthub.Hub {
 	return hub
 }
 
-// reconcileAlertHub closes, once after start-up, the alerts left open by
-// earlier versions: duplicates, and host-rule alerts the rule engine no
-// longer has firing, and cluster alerts the K8s module has resolved. It
-// waits for the engine's first evaluations.
+// reconcileAlertHub closes alerts whose recovery was lost (a restart, a
+// store that could not be read): duplicates, host-rule alerts the rule
+// engine no longer has firing, cluster alerts the K8s module has resolved
+// and clock alerts of hosts back in sync. It first runs once the engine has
+// evaluated after start-up, then every hour.
 func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service) {
 	time.Sleep(3 * time.Minute)
+	for {
+		reconcileAlertHubOnce(hub, service, clusters)
+		time.Sleep(time.Hour)
+	}
+}
+
+func reconcileAlertHubOnce(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	checks := map[string]func(string) bool{}
+	snapshot := time.Now()
+	checks := map[string]func(string) bool{"clock": agentClocks.stillOff}
 	if service != nil {
 		items, _, err := service.List(ctx, alertHubUser, alerts.Filter{State: string(alerts.Firing), Limit: 500})
 		if err != nil {
@@ -83,7 +92,7 @@ func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s
 			checks["k8s"] = func(key string) bool { return firing[key] || !k8sAlertKey(key) }
 		}
 	}
-	if resolved, err := hub.Reconcile(ctx, checks); err != nil {
+	if resolved, err := hub.Reconcile(ctx, snapshot, checks); err != nil {
 		log.Printf("alert hub reconcile: %v", err)
 	} else if resolved > 0 {
 		log.Printf("alert hub reconcile: closed %d stale alerts", resolved)
