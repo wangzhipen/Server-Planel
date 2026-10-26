@@ -627,7 +627,7 @@ func main() {
 		securityService = security.NewService(securityStore, nil)
 		securityUser := hosts.User{ID: "security-engine", Role: "admin"}
 		securityService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
-			result, err := hostExecutor.Run(ctx, securityUser, hostID, script, timeout)
+			result, err := hostExecutor.RunRoot(ctx, securityUser, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		}
 		securityService.Hosts = func(context.Context) []security.HostRef {
@@ -729,7 +729,7 @@ func main() {
 		siteSSLService = sitessl.NewService(sslStore)
 		sslUser := hosts.User{ID: "ssl-engine", Role: "admin"}
 		siteSSLService.Runner = func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
-			result, err := hostExecutor.Run(ctx, sslUser, hostID, script, timeout)
+			result, err := hostExecutor.RunRoot(ctx, sslUser, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		}
 		siteSSLService.HostName = func(hostID string) string {
@@ -759,7 +759,7 @@ func main() {
 	desktopUser := hosts.User{ID: "desktop-accounts", Role: "admin"}
 	desktopAccountService := &desktopaccounts.Service{
 		Runner: func(ctx context.Context, hostID, script string, timeout time.Duration) (string, int, error) {
-			result, err := hostExecutor.Run(ctx, desktopUser, hostID, script, timeout)
+			result, err := hostExecutor.RunRoot(ctx, desktopUser, hostID, script, timeout)
 			return result.Output, result.ExitCode, err
 		},
 		Windows: func(ctx context.Context, hostID string, request protocol.OperationRequest) (string, error) {

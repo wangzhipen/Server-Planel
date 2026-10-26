@@ -66,6 +66,19 @@ type Executor struct {
 // the configured SSH user for Direct hosts, the unprivileged Agent account for
 // Agent hosts). stderr is merged into the output.
 func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	return e.run(ctx, user, hostID, command, timeout, false)
+}
+
+// RunRoot is Run for work that needs root. On Agent hosts it skips the fast
+// exec channel, which runs as the Agent account: a dedicated V8 Agent is not
+// root and its unit sets NoNewPrivileges, so sudo cannot raise it, while its
+// shell is the root login shell of the root broker. Direct hosts run as
+// their SSH account, as with Run.
+func (e *Executor) RunRoot(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	return e.run(ctx, user, hostID, command, timeout, true)
+}
+
+func (e *Executor) run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, root bool) (Result, error) {
 	command = strings.TrimSpace(command)
 	if command == "" || len(command) > 8192 || strings.ContainsRune(command, 0) {
 		return Result{}, ErrInvalid
@@ -86,7 +99,7 @@ func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command str
 	started := time.Now()
 	var result Result
 	if strings.EqualFold(host.ConnectionMode, "agent") {
-		result, err = e.runAgent(ctx, user, host.ID, command, timeout, IsWindows(host.OS))
+		result, err = e.runAgent(ctx, user, host.ID, command, timeout, IsWindows(host.OS), root)
 	} else {
 		result, err = e.runDirect(ctx, user, host.ID, command, timeout)
 	}
@@ -155,12 +168,12 @@ func (e *Executor) runDirect(ctx context.Context, user hosts.User, hostID, comma
 	return result, nil
 }
 
-func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, windows bool) (Result, error) {
+func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, windows, root bool) (Result, error) {
 	result := Result{Transport: "agent-shell", ExitCode: -1}
 	if e.Sessions == nil || e.Tunnel == nil {
 		return result, ErrUnavailable
 	}
-	if !windows && fastAllowed(hostID) {
+	if !windows && !root && fastAllowed(hostID) {
 		fast, err := e.runAgentFast(ctx, user, hostID, command, timeout)
 		if !errors.Is(err, errNoFast) {
 			return fast, err
