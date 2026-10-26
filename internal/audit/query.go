@@ -34,6 +34,17 @@ var systemNoise = []string{
 	"host_operation.services.reload", "host_operation.services.enable", "host_operation.services.disable",
 }
 
+// IsNoise reports whether action is one of the high-volume records that say
+// nothing a person did.
+func IsNoise(action string) bool {
+	for _, noise := range systemNoise {
+		if action == noise {
+			return true
+		}
+	}
+	return false
+}
+
 // Summary counts what a filtered audit view holds.
 type Summary struct {
 	Total   int `json:"total"`

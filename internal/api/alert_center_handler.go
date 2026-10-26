@@ -30,6 +30,9 @@ type AlertCenterHandler struct {
 	// Audit supplies the changes before an alert; Exec reads a host's logs.
 	Audit *audit.Service
 	Exec  func(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (hostexec.Result, error)
+	// ReadRoute tells the gateway's read-only routes (searches and queries
+	// sent as POST) from changes, for the timeline's change entries.
+	ReadRoute func(path, method string) bool
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {

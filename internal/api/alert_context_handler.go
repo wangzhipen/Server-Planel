@@ -37,7 +37,7 @@ type TimelineItem struct {
 // the same source, for an alert without a host) from 30 minutes before to
 // 30 minutes after it started, and the changes recorded in that host's audit
 // log from 30 minutes before it until it started.
-func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Event) []TimelineItem {
+func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Event, readRoute func(path, method string) bool) []TimelineItem {
 	from, to := event.FirstAt.Add(-correlationWindow), event.FirstAt.Add(correlationWindow)
 	items := []TimelineItem{{At: event.FirstAt, Kind: "alert", Title: event.Title, Detail: event.Text, Level: event.Level, ID: event.ID, HostID: event.HostID}}
 	if event.ResolvedAt != nil {
@@ -50,7 +50,7 @@ func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Ev
 		items = append(items, TimelineItem{At: other.FirstAt, Kind: "related", Title: other.Title, Detail: clipText(other.Text, 400), Level: other.Level, ID: other.ID, HostID: other.HostID})
 	}
 	for _, change := range changes {
-		if change.CreatedAt.Before(from) || change.CreatedAt.After(event.FirstAt) || readOnlyAuditAction(change.Action) {
+		if change.CreatedAt.Before(from) || change.CreatedAt.After(event.FirstAt) || !isChange(change, changes, readRoute) {
 			continue
 		}
 		who := change.Username
@@ -58,21 +58,55 @@ func Correlate(event alerthub.Event, others []alerthub.Event, changes []audit.Ev
 			who = change.UserID
 		}
 		detail := strings.TrimSpace(strings.Join([]string{who, change.Target, change.Outcome}, " · "))
-		items = append(items, TimelineItem{At: change.CreatedAt, Kind: "change", Title: change.Action, Detail: clipText(detail, 400), HostID: change.HostID})
+		title := change.Action
+		if title == "api.v8.request" {
+			title = change.Message
+		}
+		items = append(items, TimelineItem{At: change.CreatedAt, Kind: "change", Title: title, Detail: clipText(detail, 400), HostID: change.HostID})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].At.Before(items[j].At) })
 	return items
 }
 
-// readOnlyAuditAction drops records of looking rather than changing.
-func readOnlyAuditAction(action string) bool {
-	action = strings.ToLower(action)
-	for _, word := range []string{".read", ".list", ".view", ".get", ".status", ".query", ".preview", ".download", "login", "logout", ".search"} {
-		if strings.Contains(action, word) {
-			return true
+// isChange keeps the audit records that changed something on the host: a
+// successful, named action that is not a read or a session record, or a
+// gateway request that wrote (not GET, not one of the read-only POST routes)
+// when no named action of the same person sits right next to it.
+func isChange(change audit.Event, all []audit.Event, readRoute func(path, method string) bool) bool {
+	if change.Outcome != "" && change.Outcome != "success" {
+		return false
+	}
+	if change.Action == "api.v8.request" {
+		method, path, _ := strings.Cut(change.Message, " ")
+		path, _, _ = strings.Cut(path, " ")
+		switch method {
+		case "POST", "PUT", "PATCH", "DELETE":
+		default:
+			return false
+		}
+		if readRoute != nil && readRoute(path, method) {
+			return false
+		}
+		for _, other := range all {
+			if other.Action != "api.v8.request" && other.UserID == change.UserID && other.CreatedAt.Sub(change.CreatedAt).Abs() <= 10*time.Second {
+				return false
+			}
+		}
+		return true
+	}
+	if audit.IsNoise(change.Action) {
+		return false
+	}
+	action := strings.ToLower(change.Action)
+	if strings.HasPrefix(action, "auth.") || strings.Contains(action, ".session.") {
+		return false
+	}
+	for _, word := range []string{".read", ".list", ".view", ".get", ".status", ".query", ".preview", ".download", ".search", ".test", ".scan", ".check", ".inspect", ".logs"} {
+		if strings.HasSuffix(action, word) || strings.Contains(action, word+".") || strings.Contains(action, word+"_") {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 func clipText(value string, limit int) string {
@@ -111,7 +145,7 @@ func (h *AlertCenterHandler) EventContext(c *gin.Context) {
 	if h.Audit != nil && actor.Role == "admin" {
 		changes, _ = h.Audit.List(ctx, audit.Filter{HostID: event.HostID, Since: event.FirstAt.Add(-correlationWindow), Until: event.FirstAt, Limit: 200})
 	}
-	timeline := Correlate(event, visibleOthers, changes)
+	timeline := Correlate(event, visibleOthers, changes, h.ReadRoute)
 	counts := map[string]int{}
 	for _, item := range timeline {
 		counts[item.Kind]++
