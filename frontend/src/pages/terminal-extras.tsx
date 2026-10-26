@@ -12,8 +12,8 @@ import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 
 type HostRow = { id: string; name?: string; address?: string; enabled?: boolean; os?: string };
-type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed"; exitCode: number; output?: string; error?: string; durationMs: number };
-type Batch = { id: string; command: string; done: boolean; results: BatchResult[] };
+type BatchResult = { hostId: string; hostName: string; state: "queued" | "running" | "success" | "failed" | "cancelled"; exitCode: number; output?: string; error?: string; durationMs: number };
+type Batch = { id: string; command: string; done: boolean; cancelled?: boolean; results: BatchResult[] };
 
 /** BatchExecDialog: one command on several hosts, eight at a time. */
 export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { open: boolean; onOpenChange: (open: boolean) => void; hosts: HostRow[]; initialHostId?: string }) {
@@ -49,13 +49,22 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
     }
   }
 
+  async function stop() {
+    if (!batch) return;
+    try {
+      await v8Api.cancelTask(batch.id);
+    } catch (failure) {
+      toast(tx("取消失败", "Cancel failed"), errorMessage(failure, t));
+    }
+  }
+
   const finished = batch?.results.filter((item) => item.state === "success" || item.state === "failed").length || 0;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>{tx("在多台主机上执行", "Run on several hosts")}</DialogTitle>
-          <DialogDescription>{tx("同一条命令在所选主机上并行执行（每次 8 台），逐台显示输出和退出码；每台的执行都写入审计。结果保留 1 小时。", "The same command runs on the chosen hosts in parallel (eight at a time), with each host's output and exit code; every run is audited. Results are kept for an hour.")}</DialogDescription>
+          <DialogDescription>{tx("同一条命令在所选主机上并行执行（每次 8 台），逐台显示输出和退出码；每台的执行都写入审计。每次执行也是任务中心里的一个任务，可在那里查看和取消；完整输出在本页保留 1 小时。", "The same command runs on the chosen hosts in parallel (eight at a time), with each host's output and exit code; every run is audited. Each run is also a task in the Task Center, where it can be followed and cancelled; the full output stays here for an hour.")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="max-h-40 overflow-y-auto rounded-md border p-2">
@@ -78,14 +87,19 @@ export function BatchExecDialog({ open, onOpenChange, hosts, initialHostId }: { 
           </div>
           {batch && (
             <div className="space-y-1.5">
-              <p className="text-xs text-muted-foreground">{batch.done ? tx("完成：成功 {ok}，失败 {bad}", "Done: {ok} succeeded, {bad} failed", { ok: batch.results.filter((item) => item.state === "success").length, bad: batch.results.filter((item) => item.state === "failed").length }) : tx("执行中 {n}/{total}", "Running {n}/{total}", { n: finished, total: batch.results.length })}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="min-w-0 flex-1 text-xs text-muted-foreground">{batch.done ? (batch.cancelled ? tx("已取消：成功 {ok}，失败 {bad}", "Cancelled: {ok} succeeded, {bad} failed", { ok: batch.results.filter((item) => item.state === "success").length, bad: batch.results.filter((item) => item.state === "failed").length }) : tx("完成：成功 {ok}，失败 {bad}", "Done: {ok} succeeded, {bad} failed", { ok: batch.results.filter((item) => item.state === "success").length, bad: batch.results.filter((item) => item.state === "failed").length })) : tx("执行中 {n}/{total}", "Running {n}/{total}", { n: finished, total: batch.results.length })}</p>
+                {!batch.done && <Button size="sm" variant="outline" onClick={() => void stop()}>{tx("取消", "Cancel")}</Button>}
+                <a className="text-xs text-primary hover:underline" href={appPath("/tasks")}>{tx("在任务中心查看", "Open in Task Center")}</a>
+              </div>
               <ul className="max-h-80 divide-y overflow-y-auto rounded-md border text-sm">
                 {batch.results.map((item) => (
                   <li key={item.hostId}>
                     <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted" onClick={() => setExpanded(expanded === item.hostId ? "" : item.hostId)}>
-                      {item.state === "running" || item.state === "queued" ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : <span className={`h-2 w-2 rounded-full ${item.state === "success" ? "bg-emerald-500" : "bg-destructive"}`} />}
+                      {item.state === "running" || item.state === "queued" ? <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" /> : <span className={`h-2 w-2 rounded-full ${item.state === "success" ? "bg-emerald-500" : item.state === "cancelled" ? "bg-muted-foreground" : "bg-destructive"}`} />}
                       <span className="min-w-0 flex-1 truncate">{item.hostName}</span>
                       {(item.state === "success" || item.state === "failed") && <span className="text-xs text-muted-foreground">exit {item.exitCode} · {(item.durationMs / 1000).toFixed(1)}s</span>}
+                      {item.state === "cancelled" && <span className="text-xs text-muted-foreground">{tx("已取消", "Cancelled")}</span>}
                     </button>
                     {expanded === item.hostId && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all bg-muted/40 px-3 py-2 font-mono text-xs">{item.error ? `${item.error}\n` : ""}{item.output || tx("（无输出）", "(no output)")}</pre>}
                   </li>

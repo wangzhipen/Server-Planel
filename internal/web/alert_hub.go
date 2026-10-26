@@ -157,13 +157,14 @@ func (s *Server) hostExec() func(ctx context.Context, user hosts.User, hostID, c
 // termRecSettingKey turns terminal recording off ("off"); it is on otherwise.
 const termRecSettingKey = "terminal.recording"
 
-// batchExec runs one command on several hosts; each host's run is audited.
-func (s *Server) batchExec() *batchexec.Service {
-	return &batchexec.Service{Exec: s.services.HostExec.Run, Hosts: s.services.Hosts, Record: func(user hosts.User, hostID, command string, result hostexec.Result, err error) {
+// newBatchExec runs one command on several hosts as a task; each host's
+// run is audited.
+func newBatchExec(services Services) *batchexec.Service {
+	return &batchexec.Service{Exec: services.HostExec.Run, Hosts: services.Hosts, Tasks: services.TaskCenter, Record: func(user hosts.User, hostID, command string, result hostexec.Result, err error) {
 		outcome := "success"
 		if err != nil || result.ExitCode != 0 {
 			outcome = "failed"
 		}
-		audit.RecordBestEffort(context.Background(), s.services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: "terminal.batch_exec", HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
+		audit.RecordBestEffort(context.Background(), services.Audit, audit.Event{UserID: user.ID, Role: user.Role, Action: "terminal.batch_exec", HostID: hostID, Target: command, Outcome: outcome, Message: hostexec.Describe(result)})
 	}}
 }

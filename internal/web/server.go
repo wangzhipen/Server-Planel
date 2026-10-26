@@ -38,11 +38,13 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/alerthub"
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
 	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
+	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
 	"github.com/dapenginfo/server-panel-v4/internal/appcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/auth"
 	"github.com/dapenginfo/server-panel-v4/internal/backup"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/batchexec"
 	"github.com/dapenginfo/server-panel-v4/internal/contract"
 	"github.com/dapenginfo/server-panel-v4/internal/credentials"
 	"github.com/dapenginfo/server-panel-v4/internal/cronlog"
@@ -60,11 +62,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
-	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
-	"github.com/dapenginfo/server-panel-v4/internal/panellog"
-	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
-	"github.com/dapenginfo/server-panel-v4/internal/runbook"
-	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
@@ -76,12 +73,15 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
+	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
+	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
@@ -99,6 +99,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/smoke"
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/gin-gonic/gin"
@@ -156,15 +157,15 @@ type Services struct {
 	PanelTLS        *paneltls.Manager
 	AgentTransports *paneltls.Transports
 	// Smoke is the post-upgrade gate upgrade.sh calls on loopback.
-	Smoke                *smoke.Runner
-	SiteSSL              *sitessl.Service
-	CronLogs             *cronlog.Service
-	DockerStats          *dockerstats.Service
-	DesktopAccounts      *desktopaccounts.Service
-	AIAutomation         *aiauto.Service
-	MCPClient            *mcpserver.Client
-	MCPServer            *mcpserver.Server
-	Alerts               *alerts.Service
+	Smoke           *smoke.Runner
+	SiteSSL         *sitessl.Service
+	CronLogs        *cronlog.Service
+	DockerStats     *dockerstats.Service
+	DesktopAccounts *desktopaccounts.Service
+	AIAutomation    *aiauto.Service
+	MCPClient       *mcpserver.Client
+	MCPServer       *mcpserver.Server
+	Alerts          *alerts.Service
 	// AlertHub is the one path every alert takes to the channels and the AI.
 	AlertHub *alerthub.Hub
 	// APITokens are personal bearer tokens for scripts and tools.
@@ -177,8 +178,10 @@ type Services struct {
 	HostExec *hostexec.Executor
 	// Runbooks runs runbooks' executable steps as tasks.
 	Runbooks *runbook.Runner
+	// Batches runs one command on several hosts as a task.
+	Batches *batchexec.Service
 	// Insight: disk forecasts and anomalies against each host's normal.
-	Insight  *insight.Analyzer
+	Insight              *insight.Analyzer
 	Settings             *settings.Service
 	AI                   *ai.Service
 	AIOps                *aiops.Service
@@ -721,6 +724,12 @@ func NewServer(services Services) *Server {
 		if services.Database != nil {
 			offsite.Start(context.Background())
 		}
+	}
+	if services.HostExec != nil && services.Batches == nil {
+		// Registered before recovery so a run cut off by a restart is marked
+		// by its own adapter.
+		services.Batches = newBatchExec(services)
+		services.Batches.Register()
 	}
 	if services.TaskCenter != nil && services.Database != nil {
 		go func() {
@@ -1323,7 +1332,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
 	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
 	if s.services.HostExec != nil {
-		v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.batchExec()})
+		v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
 		v8api.RegisterRedisRoutes(gateway.API(), &v8api.RedisHandler{Redis: &redisadmin.Service{Run: s.services.HostExec.Run}, Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit})
 	}
 	v8api.RegisterTermRecRoutes(gateway.API(), &v8api.TermRecHandler{Store: s.services.TermRec, Audit: s.services.Audit, SetEnabled: func(c *gin.Context, enabled bool) error {
