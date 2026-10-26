@@ -1,0 +1,667 @@
+package web
+
+// Agent enrollment and the Agent-facing HTTP endpoints (register, heartbeat,
+// metrics, inventory, relay credential) and the Windows installer.
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agent"
+	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/inventory"
+	"github.com/dapenginfo/server-panel-v4/internal/logcenter"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/probe"
+	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+)
+
+func (s *Server) requestAgentInventory(ctx context.Context, user hosts.User, hostID string) ([]inventory.Item, error) {
+	if s.services.AgentSessions == nil || s.services.AgentTunnel == nil {
+		return nil, errors.New("agent tunnel unavailable")
+	}
+	session, err := s.services.AgentSessions.Open(ctx, user, hostID, agentsession.Inventory)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentSessions.Close(session.ID)
+	channel, err := s.services.AgentTunnel.Open(session)
+	if err != nil {
+		return nil, err
+	}
+	defer s.services.AgentTunnel.Close(session.ID)
+	payload, _ := json.Marshal(protocol.InventoryCommand{Action: "collect"})
+	if err = channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Inventory), Payload: payload}); err != nil {
+		return nil, err
+	}
+	for {
+		frame, receiveErr := channel.Receive(ctx)
+		if receiveErr != nil {
+			return nil, receiveErr
+		}
+		if frame.Type == "error" {
+			return nil, errors.New(frame.Error)
+		}
+		if frame.Type != "data" {
+			continue
+		}
+		var response protocol.InventoryResponse
+		if err := json.Unmarshal(frame.Payload, &response); err != nil || !response.Success {
+			if response.Error == "" {
+				return nil, errors.New("agent inventory response is invalid")
+			}
+			return nil, errors.New(response.Error)
+		}
+		items := make([]inventory.Item, 0, len(response.Inventory))
+		for _, item := range response.Inventory {
+			items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+		}
+		return items, nil
+	}
+}
+
+func (s *Server) persistInventory(ctx context.Context, hostID string, items []inventory.Item) error {
+	previous, err := s.services.Inventory.List(ctx, hostID)
+	if err != nil {
+		return err
+	}
+	if err = s.services.Inventory.Replace(ctx, hostID, items); err != nil {
+		return err
+	}
+	// Agents refresh their inventory every few seconds; only the first
+	// discovery is an event worth keeping (refreshes were ~10k rows a day).
+	if len(previous) > 0 {
+		return nil
+	}
+	if s.services.Audit != nil {
+		_ = s.services.Audit.Record(ctx, audit.Event{UserID: "agent", Username: "agent", Role: "agent", Action: "host.inventory.discover", HostID: hostID, Target: "source=agent", Outcome: "success", Message: "inventory discovered"})
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(ctx, logcenter.Entry{Source: "agent", Level: "info", HostID: hostID, Message: "agent inventory received"})
+	}
+	return nil
+}
+
+// credentialAPI is intentionally write-only from the browser's perspective:
+// secrets are encrypted by the server and only the public reference is
+// returned. Host records store the reference, never the credential material.
+
+func (s *Server) agentRegistrationToken(writer http.ResponseWriter, request *http.Request, hostID string) {
+	if request.Method != http.MethodPost || strings.Trim(hostID, "/") == "" {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil || user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, strings.Trim(hostID, "/"))
+	if err != nil || s.services.Agents == nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent host is unavailable")
+		return
+	}
+	record, id, token, err := s.services.Agents.Issue(request.Context(), host, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "could not issue registration token")
+		return
+	}
+	_ = record
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	network := s.runtimeMetadataForRequest(request)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "agentId": id, "hostId": host.ID, "registrationToken": token, "expiresInSeconds": 900, "installCommand": s.windowsInstallCommand(request, token, host.ID, id), "linuxInstallCommand": s.linuxInstallCommand(request, token, host.ID, id), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+}
+
+// agentEnrollmentToken issues a one-time capability without requiring a pre-created Host.
+func (s *Server) agentEnrollmentToken(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	cookie, err := request.Cookie(sessionCookie)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if user.Role != "admin" {
+		writeAPIError(writer, http.StatusForbidden, "admin access required")
+		return
+	}
+	token, enrollment, err := s.services.Agents.IssueEnrollment(request.Context(), user.ID, 15*time.Minute)
+	if err != nil {
+		writeAPIError(writer, http.StatusInternalServerError, "could not issue enrollment token")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	network := s.runtimeMetadataForRequest(request)
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "registrationToken": token, "expiresAt": enrollment.ExpiresAt, "installCommand": s.windowsInstallCommand(request, token, "", ""), "linuxInstallCommand": s.linuxInstallCommand(request, token, "", ""), "panelScheme": network.PanelScheme, "panelBaseURL": network.PanelBaseURL, "websocketScheme": network.WebsocketScheme, "agentEndpoint": network.AgentEndpoint})
+}
+
+// windowsInstallCommand is the PowerShell one-liner shown with a token. A
+// host-bound token (re-registration) must be presented with its Host and
+// Agent IDs; without them the panel treats it as a generic enrollment.
+func (s *Server) windowsInstallCommand(request *http.Request, token, hostID, agentID string) string {
+	network := s.runtimeMetadataForRequest(request)
+	panelURL := network.PanelBaseURL
+	if panelURL == "" {
+		return ""
+	}
+	agentURI, agentSHA := strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_URI")), strings.TrimSpace(os.Getenv("PANEL_V4_WINDOWS_AGENT_SHA256"))
+	if agentURI == "" && agentSHA == "" {
+		// The release carries a Windows Agent built from the same commit.
+		agentURI, agentSHA = panelURL+"/agent/windows/server-panel-agent.exe", artifactSHA256(filepath.Join(releaseRoot(), "server-panel-agent.exe"))
+	}
+	if !validArtifactURL(agentURI) || !validSHA256(agentSHA) {
+		return ""
+	}
+	bootstrapURL := panelURL + "/agent/windows/bootstrap.ps1"
+	ids := ""
+	if hostID != "" {
+		ids += " -HostId " + powerShellSingleQuote(hostID)
+	}
+	if agentID != "" {
+		ids += " -AgentId " + powerShellSingleQuote(agentID)
+	}
+	// A self-signed HTTPS panel: pin its certificate for the downloads and
+	// hand it to the Agent.
+	pin := ""
+	if pem := s.selfSignedPanelPEM(panelURL); pem != "" {
+		if thumbprint := certificateSHA1(pem); thumbprint != "" {
+			pin = "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; [Net.ServicePointManager]::ServerCertificateValidationCallback={param($a,$c) $c.GetCertHashString() -eq '" + thumbprint + "'}; "
+			ids += " -PanelCaPem " + powerShellSingleQuote(base64.StdEncoding.EncodeToString([]byte(pem)))
+		}
+	}
+	// Run from an administrator PowerShell; -ExecutionPolicy Bypass covers
+	// machines whose policy blocks downloaded scripts.
+	return pin + "$p=Join-Path $env:TEMP ('server-panel-agent-install-'+[guid]::NewGuid().ToString('N')+'.ps1'); Invoke-WebRequest -UseBasicParsing " + powerShellSingleQuote(bootstrapURL) + " -OutFile $p; powershell -NoProfile -ExecutionPolicy Bypass -File $p -PanelUrl " + powerShellSingleQuote(panelURL) + " -AgentUri " + powerShellSingleQuote(agentURI) + " -AgentSha256 " + powerShellSingleQuote(agentSHA) + " -RegistrationToken " + powerShellSingleQuote(token) + ids + "; Remove-Item $p"
+}
+
+// windowsAgentArtifact serves the release's Windows Agent executable.
+func (s *Server) windowsAgentArtifact(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	path := filepath.Join(releaseRoot(), "server-panel-agent.exe")
+	if _, err := os.Stat(path); err != nil {
+		writeAPIError(writer, http.StatusNotFound, "the Windows Agent is not part of this release")
+		return
+	}
+	writer.Header().Set("Content-Type", "application/octet-stream")
+	writer.Header().Set("Cache-Control", "no-store")
+	if digest := artifactSHA256(path); digest != "" {
+		writer.Header().Set("X-Checksum-Sha256", digest)
+	}
+	http.ServeFile(writer, request, path)
+}
+
+func powerShellSingleQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
+}
+
+func validArtifactURL(raw string) bool {
+	value, err := url.Parse(raw)
+	return err == nil && (value.Scheme == "http" || value.Scheme == "https") && value.Host != "" && value.User == nil && value.Fragment == ""
+}
+
+func validSHA256(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
+	for _, character := range value {
+		if !(character >= '0' && character <= '9') && !(character >= 'a' && character <= 'f') && !(character >= 'A' && character <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) windowsBootstrapScript(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := os.ReadFile(filepath.Join(releaseRoot(), "deploy", "agent", "install-windows.ps1"))
+	if err != nil {
+		body, err = os.ReadFile(filepath.Join("deploy", "agent", "install-windows.ps1"))
+	}
+	if err != nil {
+		writeAPIError(writer, http.StatusNotFound, "Windows bootstrap is unavailable")
+		return
+	}
+	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	writer.Header().Set("Cache-Control", "no-store")
+	_, _ = writer.Write(body)
+}
+
+func decodeAgentRequest(writer http.ResponseWriter, request *http.Request, destination any) bool {
+	request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+	if request.Header.Get("Content-Type") != "" && !strings.Contains(request.Header.Get("Content-Type"), "application/json") {
+		writeAPIError(writer, http.StatusUnsupportedMediaType, "JSON is required")
+		return false
+	}
+	if json.NewDecoder(request.Body).Decode(destination) != nil {
+		writeAPIError(writer, http.StatusBadRequest, "invalid agent payload")
+		return false
+	}
+	return true
+}
+
+func validEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.HostID == "" || value.AgentVersion == "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+
+func validEnrollmentEnvelope(value protocol.Envelope) bool {
+	if value.ProtocolVersion != protocol.Version || value.AgentID == "" || value.AgentVersion == "" || value.HostID != "" || value.Timestamp == "" {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, value.Timestamp)
+	return err == nil
+}
+
+func observedRemoteAddress(request *http.Request) string {
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err == nil {
+		return host
+	}
+	return strings.TrimSpace(request.RemoteAddr)
+}
+
+func agentCredential(request *http.Request) string {
+	value := request.Header.Get("Authorization")
+	if !strings.HasPrefix(value, "Agent ") {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(value, "Agent "))
+}
+
+func (s *Server) agentRegister(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Agents == nil {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var payload protocol.RegisterRequest
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) && !validEnrollmentEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid registration envelope")
+		return
+	}
+	if s.services.Database != nil {
+		var agentCount int
+		if countErr := s.services.Database.QueryRowContext(request.Context(), "SELECT COUNT(*) FROM agents").Scan(&agentCount); countErr == nil {
+			if licenseErr := s.validateLicenseCapacity(request.Context(), agentCount+1, 0); licenseErr != nil {
+				writeAPIError(writer, http.StatusForbidden, "license agent limit exceeded")
+				return
+			}
+		}
+	}
+	if payload.HostID == "" {
+		result, host, err := s.services.Agents.RegisterEnrollment(request.Context(), payload, s.services.ProxyPolicy.ClientAddress(request))
+		if err != nil {
+			writeAPIError(writer, http.StatusUnauthorized, "agent enrollment rejected")
+			return
+		}
+		relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+		if relayErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+			return
+		}
+		writer.Header().Set("Cache-Control", "no-store")
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential, "host": map[string]any{"name": host.Name, "address": host.Address, "connectionMode": "agent"}}
+		if relayCredential != "" {
+			s.addRelayEnrollment(response, relayCredential)
+		}
+		_ = json.NewEncoder(writer).Encode(response)
+		return
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID)
+	if err != nil {
+		writeAPIError(writer, http.StatusForbidden, "agent host is unavailable")
+		return
+	}
+	result, err := s.services.Agents.Register(request.Context(), payload, host)
+	if err != nil {
+		writeAPIError(writer, http.StatusUnauthorized, "agent registration rejected")
+		return
+	}
+	relayCredential, relayErr := s.registerRelayAgent(request.Context(), result, payload.Identity)
+	if relayErr != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay registration failed")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	response := map[string]any{"success": true, "agentId": result.AgentID, "hostId": result.HostID, "credential": result.Credential}
+	if relayCredential != "" {
+		s.addRelayEnrollment(response, relayCredential)
+	}
+	_ = json.NewEncoder(writer).Encode(response)
+}
+
+func (s *Server) registerRelayAgent(ctx context.Context, result protocol.RegisterResponse, identity protocol.Identity) (string, error) {
+	if s == nil || strings.TrimSpace(s.services.RelayRegisterURL) == "" || strings.TrimSpace(s.services.RelayPanelCredential) == "" || result.AgentID == "" || result.HostID == "" || identity.MachineID == "" {
+		if s != nil && (strings.TrimSpace(s.services.RelayRegisterURL) != "" || strings.TrimSpace(s.services.RelayPanelCredential) != "") {
+			return "", errors.New("relay registration configuration is incomplete")
+		}
+		return "", nil
+	}
+	body, err := json.Marshal(map[string]string{"agentId": result.AgentID, "hostId": result.HostID, "machineId": identity.MachineID})
+	if err != nil {
+		return "", err
+	}
+	relayEndpoint, err := remote.ValidateRelayEndpoint(strings.TrimSpace(s.services.RelayRegisterURL))
+	if err != nil {
+		return "", err
+	}
+	// Registration is an HTTPS request even when the same Relay endpoint is
+	// advertised as WSS for tunnel upgrades.
+	relayEndpoint.Scheme = "https"
+	relayEndpoint.Path = strings.TrimRight(relayEndpoint.Path, "/") + "/relay/v8/agent/register"
+	relayEndpoint.RawQuery = ""
+	relayEndpoint.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, relayEndpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.services.RelayPanelCredential)
+	req.Header.Set("X-V8-Actor", "panel")
+	req.Header.Set("X-V8-Audience", "relay-panel")
+	req.Header.Set("X-V8-Scope", "tunnel:panel")
+	transport, err := remote.NewHTTPTransport(remote.ProxyConfig{TrustedCAPEM: s.services.RelayTrustedCAPEM})
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: transport}
+	response, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return "", fmt.Errorf("relay registration rejected: %s", response.Status)
+	}
+	var decoded struct {
+		RelayCredential string `json:"relayCredential"`
+	}
+	if json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&decoded) != nil {
+		return "", errors.New("relay registration response is invalid")
+	}
+	if strings.TrimSpace(decoded.RelayCredential) == "" {
+		return "", errors.New("relay registration returned no credential")
+	}
+	return strings.TrimSpace(decoded.RelayCredential), nil
+}
+
+func (s *Server) authenticatedAgent(request *http.Request, envelope protocol.Envelope) (hosts.Host, bool) {
+	host, _, ok := s.authenticatedAgentRecord(request, envelope)
+	return host, ok
+}
+
+func (s *Server) authenticatedAgentRecord(request *http.Request, envelope protocol.Envelope) (hosts.Host, agent.Record, bool) {
+	if !validEnvelope(envelope) || s.services.Agents == nil {
+		return hosts.Host{}, agent.Record{}, false
+	}
+	record, err := s.services.Agents.Authenticate(request.Context(), envelope.AgentID, agentCredential(request), envelope.HostID)
+	if err != nil || record.HostID != envelope.HostID {
+		return hosts.Host{}, agent.Record{}, false
+	}
+	host, err := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, envelope.HostID)
+	if err != nil || host.ConnectionMode != "agent" || !host.Enabled {
+		return hosts.Host{}, agent.Record{}, false
+	}
+	return host, record, true
+}
+
+func hasAgentCapability(capabilities []string, wanted string) bool {
+	for _, capability := range capabilities {
+		if strings.EqualFold(strings.TrimSpace(capability), wanted) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) agentHeartbeat(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid heartbeat envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	previousStatus := ""
+	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
+		previousStatus = previous.Status
+	}
+	record, err := s.services.Agents.Heartbeat(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "heartbeat failed")
+		return
+	}
+	// The probe map places hosts behind NAT where their heartbeats come from.
+	clientAddress := s.services.ProxyPolicy.ClientAddress(request)
+	probe.ObserveNodeAddress(payload.HostID, clientAddress)
+	secure := s.services.ProxyPolicy.IsHTTPS(request)
+	if ip := net.ParseIP(clientAddress); ip != nil && ip.IsLoopback() {
+		secure = true // the panel's own server
+	}
+	if s.services.AgentTransports != nil {
+		s.services.AgentTransports.Observe(payload.HostID, secure)
+	}
+	if s.services.HostConnections != nil {
+		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
+	}
+	if s.services.Alerts != nil {
+		// A successful authenticated heartbeat is the authoritative recovery
+		// signal for Agent-offline rules; no browser timer is involved.
+		_ = s.services.Alerts.EvaluateAvailability(request.Context(), hosts.User{ID: "agent", Role: "admin"}, payload.HostID, "agent_offline", true)
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent heartbeat received"})
+	}
+	s.PublishRuntimeEvent("agent.changed")
+	if previousStatus != "online" {
+		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
+	}
+	answer := map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)}
+	// An Agent on plain HTTP is told where the HTTPS panel is and which
+	// certificate it presents; current Agents verify it and switch.
+	if !secure && s.services.PanelTLS != nil {
+		// The certificate served at the address this Agent already uses.
+		pemText, _ := s.services.PanelTLS.PinFor(s.services.PanelTLS.HTTPSURL(request.Host))
+		answer["httpsPort"], answer["httpsCaPem"] = s.services.PanelTLS.Port, pemText
+	}
+	_ = json.NewEncoder(writer).Encode(answer)
+}
+
+// agentRelayCredential lets an already authenticated Agent recover a volatile
+// Relay credential after the Relay process restarts. Relay registration is
+// intentionally in-memory, so the Agent must be able to refresh this
+// transport-only secret without consuming a new enrollment token or changing
+// its durable Panel credential/identity.
+func (s *Server) agentRelayCredential(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.HeartbeatRequest
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid relay credential envelope")
+		return
+	}
+	host, record, ok := s.authenticatedAgentRecord(request, payload.Envelope)
+	if !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	credential, err := s.registerRelayAgent(request.Context(), protocol.RegisterResponse{AgentID: record.AgentID, HostID: host.ID}, payload.Identity)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "relay credential refresh failed")
+		return
+	}
+	if strings.TrimSpace(credential) == "" {
+		writeAPIError(writer, http.StatusServiceUnavailable, "relay is not configured")
+		return
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "relayCredential": credential, "agentId": record.AgentID, "hostId": host.ID})
+}
+
+func (s *Server) agentMetrics(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	var payload protocol.MetricsRequest
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid metrics envelope")
+		return
+	}
+	if _, ok := s.authenticatedAgent(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	}
+	var normalizedSample monitoring.Sample
+	if err := json.Unmarshal(payload.Sample, &normalizedSample); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
+		return
+	}
+	if err := monitoring.ValidateSample(normalizedSample); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "metrics sample is invalid")
+		return
+	}
+	previousStatus := ""
+	if previous, readErr := s.services.Agents.ByHost(request.Context(), payload.HostID); readErr == nil {
+		previousStatus = previous.Status
+	}
+	record, err := s.services.Agents.SaveMetrics(request.Context(), payload)
+	if err != nil {
+		writeAPIError(writer, http.StatusBadGateway, "metrics failed")
+		return
+	}
+	// The Agent payload is the V8 telemetry ingress. Normalize it into the
+	// bounded Prometheus registry after durable Agent liveness is updated;
+	// monitoring_samples remains migration-only and is never written here.
+	if s.services.Metrics != nil {
+		hostName := ""
+		if s.services.Hosts != nil {
+			if host, hostErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: "agent", Role: "admin"}, payload.HostID); hostErr == nil {
+				hostName = host.Name
+			}
+		}
+		normalizedSample.Source = "agent"
+		normalizedSample.ConnectionStatus = record.Status
+		if ingestErr := s.services.Metrics.RecordSample(payload.HostID, hostName, normalizedSample); ingestErr != nil {
+			writeAPIError(writer, http.StatusBadGateway, "metrics normalization failed")
+			return
+		}
+	}
+	if s.services.HostConnections != nil {
+		s.services.HostConnections.ObserveAgent(payload.HostID, payload.AgentID, true, 0, nil)
+	}
+	if s.services.LogCenter != nil {
+		_ = s.services.LogCenter.Record(request.Context(), logcenter.Entry{Source: "agent", Level: "info", HostID: payload.HostID, Message: "agent metrics received"})
+	}
+	s.PublishRuntimeEvent("agent.changed")
+	s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostMetricsChanged)
+	if previousStatus != "online" {
+		s.PublishHostRuntimeEvent(payload.HostID, runtimecontract.RuntimeEventHostOnline)
+	}
+	_ = json.NewEncoder(writer).Encode(map[string]any{"success": true, "status": record.Status, "agentVersion": record.Version, "protocolVersion": protocol.Version, "protocolCompatible": agentVersionCompatible(record.Version)})
+}
+
+func (s *Server) agentInventory(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost || s.services.Inventory == nil {
+		writeAPIError(writer, http.StatusServiceUnavailable, "host inventory unavailable")
+		return
+	}
+	var payload protocol.InventoryRequest
+	if !decodeAgentRequest(writer, request, &payload) {
+		return
+	}
+	if !validEnvelope(payload.Envelope) {
+		writeAPIError(writer, http.StatusBadRequest, "invalid inventory envelope")
+		return
+	}
+	if _, record, ok := s.authenticatedAgentRecord(request, payload.Envelope); !ok {
+		writeAPIError(writer, http.StatusUnauthorized, "agent credential rejected")
+		return
+	} else if !hasAgentCapability(record.Identity.Capabilities, "inventory") {
+		writeAPIError(writer, http.StatusForbidden, "agent inventory capability is not registered")
+		return
+	}
+	items := make([]inventory.Item, 0, len(payload.Inventory))
+	for _, item := range payload.Inventory {
+		items = append(items, inventory.Item{Category: item.Category, Key: item.Key, Value: item.Value})
+	}
+	if err := s.persistInventory(request.Context(), payload.HostID, items); err != nil {
+		writeAPIError(writer, http.StatusBadRequest, "agent inventory is invalid")
+		return
+	}
+	s.PublishRuntimeEvent("host.capabilities_changed")
+	_ = json.NewEncoder(writer).Encode(protocol.InventoryResponse{Success: true, Accepted: len(items)})
+}
+
+// addRelayEnrollment tells a newly registered Agent which Relay to fall back
+// to and which CA signs it, alongside its Relay-only credential.
+func (s *Server) addRelayEnrollment(response map[string]any, relayCredential string) {
+	response["relayCredential"] = relayCredential
+	if endpoints := splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")); len(endpoints) > 0 {
+		response["relayEndpoints"] = endpoints
+	}
+	if pem := strings.TrimSpace(s.services.RelayTrustedCAPEM); pem != "" {
+		response["trustedCaPem"] = s.services.RelayTrustedCAPEM
+	}
+}

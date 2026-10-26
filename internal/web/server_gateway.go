@@ -1,0 +1,644 @@
+package web
+
+// The protected V8 gateway: its authentication, per-route authorization and
+// auditing, the host scope of a request, and the WebSocket guards.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
+	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
+	v8api "github.com/dapenginfo/server-panel-v4/internal/api"
+	"github.com/dapenginfo/server-panel-v4/internal/apitoken"
+	"github.com/dapenginfo/server-panel-v4/internal/auth"
+	"github.com/dapenginfo/server-panel-v4/internal/contract"
+	deploymentruntime "github.com/dapenginfo/server-panel-v4/internal/deployment"
+	"github.com/dapenginfo/server-panel-v4/internal/directfile"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
+	"github.com/dapenginfo/server-panel-v4/internal/panelbackup"
+	"github.com/dapenginfo/server-panel-v4/internal/redisadmin"
+	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
+	runtimecontract "github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
+	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
+	aiv8service "github.com/dapenginfo/server-panel-v4/internal/service/ai"
+	dashboardv8service "github.com/dapenginfo/server-panel-v4/internal/service/dashboard"
+	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
+	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
+	mcpv8service "github.com/dapenginfo/server-panel-v4/internal/service/mcp"
+	pluginv8service "github.com/dapenginfo/server-panel-v4/internal/service/plugin"
+	"github.com/dapenginfo/server-panel-v4/internal/software"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
+	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+)
+
+func (s *Server) newV8Gateway() *v8server.Gateway {
+	var authenticate v8server.Authenticator
+	if s.services.Auth != nil {
+		authenticate = func(ctx context.Context, request *http.Request) (v8server.Principal, error) {
+			// The AI's panel_api tools call the gateway in-process as the
+			// user they act for (see CallAPIAs); remote clients cannot set
+			// a request context value.
+			if principal, ok := aiCaller(request); ok {
+				return principal, nil
+			}
+			// Personal API tokens act as their owner; a read-only token
+			// only reads.
+			if bearer := strings.TrimSpace(strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")); strings.HasPrefix(bearer, apitoken.Prefix) && s.services.APITokens != nil {
+				token, err := s.services.APITokens.Verify(ctx, bearer)
+				if err != nil {
+					return v8server.Principal{}, err
+				}
+				if token.ReadOnly && request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodOptions {
+					return v8server.Principal{}, errors.New("read-only API token")
+				}
+				user, err := s.services.Auth.User(ctx, token.UserID)
+				if err != nil {
+					return v8server.Principal{}, err
+				}
+				restricted := ""
+				if user.MustChangePassword {
+					restricted = "password"
+				}
+				return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
+			}
+			cookie, err := request.Cookie(sessionCookie)
+			if err != nil {
+				return v8server.Principal{}, err
+			}
+			user, err := s.services.Auth.CurrentUser(ctx, cookie.Value)
+			if err != nil {
+				return v8server.Principal{}, err
+			}
+			restricted := ""
+			if user.MustChangePassword {
+				restricted = "password"
+			} else if user.MFASetupRequired {
+				restricted = "mfa"
+			}
+			return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
+		}
+	}
+	authorize := func(ctx context.Context, principal v8server.Principal, request *http.Request) error {
+		path := request.URL.Path
+		actor := hosts.User{ID: principal.ID, Role: principal.Role}
+		permission, covered := v8RoutePermission(path, request.Method)
+		if !covered {
+			return errors.New("V8 route permission is not configured")
+		}
+		if principal.Restricted != "" && !restrictedAccountAllowed(path) {
+			if principal.Restricted == "mfa" {
+				return errors.New("two-factor authentication must be enabled first")
+			}
+			return errors.New("password change required")
+		}
+		if principal.Role == auth.RoleReadOnly && !readOnlyAllowed(path, request.Method) {
+			return errors.New("read-only account")
+		}
+		switch permission {
+		case "authenticated":
+			return nil
+		case "admin":
+			if principal.Role != "admin" {
+				return errors.New("admin access required")
+			}
+			return nil
+		case "host-access":
+			if s.services.Hosts == nil {
+				return errors.New("host permission is unavailable")
+			}
+			hostID := v8RequestHostID(request)
+			if hostID != "" {
+				request.Header.Set("X-V8-Host-ID", hostID)
+			}
+			if hostID == "" {
+				return errors.New("host id is required")
+			}
+			if _, err := s.services.Hosts.AuthorizeHost(actor, hostID); err != nil {
+				return err
+			}
+			// The user's level on this host (role cap and grants) must cover
+			// the route: reads need view, changes operate, deletes and the
+			// root terminal manage. Routes that mix reads and writes in one
+			// POST check the action in their service.
+			if need := hostRouteLevel(path, request.Method); need > hosts.LevelView {
+				level, err := s.services.Hosts.HostLevel(actor, hostID)
+				if err != nil {
+					return err
+				}
+				if level < need {
+					return fmt.Errorf("this needs %s permission on the host; yours is %s", need, level)
+				}
+			}
+			return nil
+		default:
+			return errors.New("V8 route permission is not configured")
+		}
+	}
+	auditRequest := func(ctx context.Context, principal v8server.Principal, request *http.Request, status int) {
+		if s.services.Audit == nil {
+			return
+		}
+		// Successful reads (page loads, polling) are not audited: they would
+		// add two database writes to every response and bury the changes and
+		// failures the audit log is for.
+		if (request.Method == http.MethodGet || request.Method == http.MethodHead) && status < http.StatusBadRequest {
+			return
+		}
+		hostID := ""
+		if strings.HasPrefix(request.URL.Path, "/api/v8/hosts/") || strings.HasPrefix(request.URL.Path, "/api/v8/software/") || request.URL.Path == "/api/v8/ai/diagnostics" || request.URL.Path == "/api/v8/ai/diagnostics/stream" || request.URL.Path == "/api/v8/mcp/invoke" {
+			hostID = v8RequestHostID(request)
+		}
+		if hostID == "" {
+			hostID = strings.TrimSpace(request.Header.Get("X-V8-Host-ID"))
+		}
+		outcome := "success"
+		message := request.Method + " " + request.URL.Path
+		if status >= http.StatusBadRequest {
+			outcome = "failed"
+			message += fmt.Sprintf(" → %d", status)
+			if reason := v8server.FailureMessage(ctx); reason != "" {
+				message += " " + reason
+			}
+		}
+		s.recordAudit(ctx, auth.User{ID: principal.ID, Username: principal.Username, Role: principal.Role}, "api.v8.request", hostID, request.URL.Path, outcome, message)
+	}
+	gateway := v8server.NewGateway(v8server.Config{
+		Public:              s.mux,
+		Authenticate:        authenticate,
+		Authorize:           authorize,
+		Audit:               auditRequest,
+		APIContractHash:     contract.Hash(),
+		APIVersion:          "v8",
+		APIVersionHash:      runtimecontract.APIVersionHash(),
+		RateLimit:           v8server.NewRateLimiter(apiRateLimit(), time.Minute),
+		TrustContractHeader: true,
+	})
+	service := hostservice.NewHostService(hostrepository.NewAccessAdapter(s.services.Hosts), s.services.HostManager)
+	if s.services.Credentials != nil {
+		service.SetCredentialResolver(s.services.Credentials)
+	}
+	service.SetAudit(func(ctx context.Context, actor hosts.User, action, target, outcome, message string) {
+		s.recordAudit(ctx, auth.User{ID: actor.ID, Role: actor.Role}, action, target, target, outcome, message)
+	})
+	hostHandler := v8api.NewHostHandler(service, s.agentCapabilities)
+	hostHandler.SetTunnelObserver(s.services.AgentTunnel)
+	hostHandler.SetPlatformSnapshotStore(software.NewPostgresPlatformSnapshotStore(s.services.Database))
+	v8api.RegisterHostRoutes(gateway.API(), hostHandler)
+	v8api.RegisterHostOperationRoutes(gateway.API(), v8api.NewHostOperationHandler(s.services.Operations))
+	v8api.RegisterMonitoringRoutes(gateway.API(), v8api.NewMonitoringHandler(s.services.Hosts, s.services.Monitor))
+	var monitoringHistory interface {
+		History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+	}
+	if historian, ok := s.services.Monitor.(interface {
+		History(context.Context, string, string) ([]monitoring.HistoryPoint, error)
+	}); ok {
+		monitoringHistory = historian
+	}
+	var observability *monitoring.ObservabilityService
+	if s.services.Hosts != nil {
+		var prometheusClient *monitoring.PrometheusClient
+		if s.services.Prometheus != nil {
+			prometheusClient = s.services.Prometheus.Client
+		}
+		observability = monitoring.NewObservabilityService(s.services.Hosts, s.services.Monitor, prometheusClient)
+		if history, ok := s.services.Monitor.(*monitoring.Service); ok {
+			observability.History = history
+		}
+	}
+	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts})
+	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
+	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
+	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
+	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpService))
+	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)))
+	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
+	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
+	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))
+	v8api.RegisterVMLabRoutes(gateway.API(), v8api.NewVMLabHandler(s.services.VMLab))
+	v8api.RegisterCredentialRoutes(gateway.API(), v8api.NewCredentialHandler(s.services.Credentials, s.services.Credentials))
+	var aiProviders interface {
+		List(context.Context) []ai.ProviderPublic
+		Get(context.Context, string) (ai.ProviderPublic, bool)
+		Save(context.Context, string, ai.ProviderInput) (ai.ProviderPublic, error)
+		Delete(context.Context, string) error
+		Test(context.Context, string) error
+	}
+	if s.services.AI != nil {
+		aiProviders = s.services.AI.ProviderStore()
+	}
+	v8api.RegisterAIRoutes(gateway.API(), v8api.NewAIHandler(aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), s.services.AIOps))
+	sessionHandler := v8api.NewSessionHandler()
+	sessionHandler.Theme = func(ctx context.Context) string {
+		if s.services.Settings == nil {
+			return ""
+		}
+		value, _ := s.services.Settings.LoginPageSettings(ctx)
+		return value.Theme
+	}
+	v8api.RegisterSessionRoutes(gateway.API(), sessionHandler)
+	fileDownloads := v8api.NewFileDownloadHandler(func(ctx context.Context, actor hosts.User, hostID, remotePath, destination string) (int64, string, error) {
+		if s.services.HostConnections == nil {
+			return 0, "", errors.New("host connection service unavailable")
+		}
+		selected, err := s.services.HostConnections.Select(ctx, actor, hostID)
+		if err != nil {
+			return 0, "", err
+		}
+		if selected.ConnectionMode == "agent" {
+			workspace := &deploymentruntime.AgentFileWorkspace{Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel}
+			return workspace.DownloadVerified(ctx, actor, hostID, remotePath, destination)
+		}
+		if direct, ok := s.services.DirectFiles.(*directfile.Handler); ok {
+			return direct.Download(ctx, actor, hostID, remotePath, destination)
+		}
+		return 0, "", errors.New("file download transport unavailable")
+	})
+	gateway.API().GET("/hosts/:hostId/files/download", fileDownloads.Serve)
+
+	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
+	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {
+		return map[string]any{"version": s.runtimeMeta.ServerVersion, "commit": s.runtimeMeta.BuildCommit, "schemaVersion": s.runtimeMeta.DatabaseSchemaVersion, "relayEndpoints": splitList(os.Getenv("PANEL_V8_RELAY_ENDPOINTS")), "bind": os.Getenv("PANEL_V4_BIND"), "trustedProxies": splitList(os.Getenv("PANEL_V4_TRUSTED_PROXY_CIDRS"))}
+	})
+	systemHandler.ClientAddress = s.services.ProxyPolicy.ClientAddress
+	v8api.RegisterSystemRoutes(gateway.API(), systemHandler)
+	v8api.RegisterAccountRoutes(gateway.API(), v8api.NewAccountHandler(s.services.Auth, s.services.HostMeta, s.services.Hosts, s.services.Settings, s.services.Audit, s.services.ProxyPolicy.ClientAddress, func(request *http.Request) string {
+		if cookie, err := request.Cookie(sessionCookie); err == nil {
+			return cookie.Value
+		}
+		return ""
+	}))
+	v8api.RegisterDiagnosticsRoutes(gateway.API(), v8api.NewDiagnosticsHandler(s.services.Database, s.services.DatabasePath))
+	v8api.RegisterNotificationRoutes(gateway.API(), v8api.NewNotificationHandler(s.services.Notifications, s.services.Audit))
+	v8api.RegisterSoftwareRoutes(gateway.API(), v8api.NewSoftwareHandler(s.services.Software))
+	v8api.RegisterMarketRoutes(gateway.API(), v8api.NewMarketHandler(s.services.Market))
+	k8sHandler := v8api.NewK8sHandler(s.services.K8s)
+	v8api.RegisterK8sRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sChangeRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sStreamRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sMonitoringRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sOpsRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sNetworkRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sHelmRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterK8sConvertRoutes(gateway.API())
+	v8api.RegisterK8sBackupRoutes(gateway.API(), k8sHandler)
+	v8api.RegisterPortMapRoutes(gateway.API(), v8api.NewPortMapHandler(s.services.PortMap, s.services.Audit, s.services.ProxyPolicy.ClientAddress))
+	v8api.RegisterSecurityRoutes(gateway.API(), v8api.NewSecurityHandler(s.services.Security, s.services.Audit))
+	v8api.RegisterProbeRoutes(gateway.API(), v8api.NewProbeHandler(s.services.Probe, s.services.Audit))
+	v8api.RegisterPanelHTTPSRoutes(gateway.API(), &v8api.PanelHTTPSHandler{TLS: s.services.PanelTLS, Transports: s.services.AgentTransports, Audit: s.services.Audit})
+	v8api.RegisterPanelBackupRoutes(gateway.API(), &v8api.PanelBackupHandler{Store: panelbackup.Store{Dir: os.Getenv("PANEL_BACKUP_DIR")}, Smoke: s.services.Smoke, Audit: s.services.Audit, Logs: s.services.PanelLog})
+	v8api.RegisterDesktopAccountRoutes(gateway.API(), v8api.NewDesktopAccountsHandler(s.services.DesktopAccounts, s.services.Audit))
+	v8api.RegisterSiteSSLRoutes(gateway.API(), v8api.NewSiteSSLHandler(s.services.SiteSSL, s.services.Audit))
+	v8api.RegisterCronLogRoutes(gateway.API(), v8api.NewCronLogHandler(s.services.CronLogs, s.services.Audit, s.services.DockerStats))
+	// Registered without the command channel too (they answer 503), so every
+	// contract route is served.
+	v8api.RegisterBatchExecRoutes(gateway.API(), &v8api.BatchExecHandler{Batches: s.services.Batches})
+	redis := &v8api.RedisHandler{Levels: s.services.Hosts, Credentials: s.services.Credentials, Audit: s.services.Audit}
+	if s.services.HostExec != nil {
+		redis.Redis = &redisadmin.Service{Run: s.services.HostExec.Run}
+	}
+	v8api.RegisterRedisRoutes(gateway.API(), redis)
+	v8api.RegisterTermRecRoutes(gateway.API(), &v8api.TermRecHandler{Store: s.services.TermRec, Audit: s.services.Audit, SetEnabled: func(c *gin.Context, enabled bool) error {
+		if s.services.Settings == nil || s.services.Settings.Store == nil {
+			return errors.New("settings are unavailable")
+		}
+		return s.services.Settings.Store.SetMany(c.Request.Context(), map[string]string{termRecSettingKey: map[bool]string{true: "on", false: "off"}[enabled]})
+	}})
+	v8api.RegisterAPITokenRoutes(gateway.API(), &v8api.APITokenHandler{Tokens: s.services.APITokens, Audit: s.services.Audit})
+	v8api.RegisterAlertCenterRoutes(gateway.API(), &v8api.AlertCenterHandler{Hub: s.services.AlertHub, Alerts: s.services.Alerts, Hosts: s.services.Hosts, Insight: s.services.Insight, Audit: s.services.Audit, Exec: s.hostExec(), ReadRoute: readOnlyAllowed})
+	v8api.RegisterAIExtraRoutes(gateway.API(), &v8api.AIExtraHandler{Core: s.services.AI, Diagnostics: aiv8service.NewService(s.services.AI, aiProviders, s.services.Hosts, s.services.Audit), Automation: s.services.AIAutomation, Knowledge: s.services.AIKnowledge, MCPClient: s.services.MCPClient, RunbookRunner: s.services.Runbooks, Audit: s.services.Audit})
+	databaseHandler := v8api.NewDatabaseHandler(s.services.DatabaseService, s.services.Credentials, s.services.DatabaseBackups, s.services.TaskCenter)
+	if s.services.Settings != nil {
+		databaseHandler.WithConnectionStore(s.services.Settings.Store)
+	}
+	v8api.RegisterDatabaseRoutes(gateway.API(), databaseHandler)
+	desktopHandler := v8api.NewDesktopHandler(s.services.RemoteDesktop)
+	if s.services.BrowserRDP != nil {
+		desktopHandler.WithRDPRenderer(s.services.BrowserRDP.Available)
+	}
+	v8api.RegisterDesktopRoutes(gateway.API(), desktopHandler)
+	// Browser WebSockets use the same protected V8 gateway as HTTP requests.
+	// The protocol guard still owns the upgrade and host admission details,
+	// while Gateway supplies request IDs, contract headers and rate limiting.
+	browserHandler := &agenttunnel.BrowserHandler{Auth: s.services.Auth, Sessions: s.services.AgentSessions, Tunnel: s.services.AgentTunnel, HostConnections: s.services.HostConnections, Agents: s.services.Agents, Desktop: s.services.RemoteDesktop, Audit: s.services.Audit}
+	if s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/agent", s.v8WebSocketGuard(browserHandler))
+	}
+	// Keep the desktop path registered even in a reduced test/development
+	// server; the handler then returns an explicit unavailable response rather
+	// than a misleading 404 for a valid V8 contract route.
+	gateway.WebSocket("/desktop/:sessionId", s.v8WebSocketGuard(&agenttunnel.DesktopPathHandler{Browser: browserHandler, Auth: s.services.Auth, Desktop: s.services.RemoteDesktop, Direct: s.services.DirectDesktopDial, RDP: s.services.BrowserRDP}))
+	// The VM console is a separate serial channel from desktop sessions. It is
+	// authorized against the VM record itself so Host workspace unlinking does
+	// not change instance ownership.
+	gateway.WebSocket("/vmlab/instances/:instanceId/console", s.v8WebSocketGuard(&vmlabConsoleHandler{Service: s.services.VMLab, Audit: s.services.Audit, Sessions: newVMLabConsoleLimiter(4, 32)}))
+	// Container terminals are authorized per cluster by the K8s service and
+	// the cluster's RBAC, not by host.
+	gateway.WebSocket("/k8s/clusters/:clusterId/terminal", s.v8WebSocketGuard(&k8sTerminalHandler{Service: s.services.K8s}))
+	if s.services.Terminal != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/terminal", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.Terminal, Agent: browserHandler, Purpose: string(agentsession.Shell)}))
+	} else if s.services.Terminal != nil {
+		// Reduced fixture servers retain the direct handler, while the real
+		// runtime always installs the unified connection entrypoint above.
+		gateway.WebSocket("/terminal", s.v8WebSocketGuard(s.services.Terminal))
+	}
+	if s.services.DirectFiles != nil && s.services.HostConnections != nil && s.services.AgentTunnel != nil && s.services.AgentSessions != nil {
+		gateway.WebSocket("/files", s.v8WebSocketGuard(&hostWebSocket{Auth: s.services.Auth, Connections: s.services.HostConnections, Direct: s.services.DirectFiles, Agent: browserHandler, Purpose: string(agentsession.File)}))
+	} else if s.services.DirectFiles != nil {
+		gateway.WebSocket("/files", s.v8WebSocketGuard(s.services.DirectFiles))
+	}
+	// Runtime metadata is part of the protected V8 surface. Keeping it behind
+	// the same gateway ensures the frontend never needs an unversioned endpoint.
+	gateway.API().GET("/runtime", func(c *gin.Context) { s.runtimeAPI(c.Writer, c.Request) })
+	gateway.API().GET("/runtime/modules", func(c *gin.Context) { s.moduleReadinessAPI(c.Writer, c.Request) })
+	gateway.API().GET("/runtime/events", func(c *gin.Context) { s.runtimeEventsAPI(c.Writer, c.Request) })
+	// Agent enrollment and bootstrap are protected V8 operations too. Register
+	// them on the gateway so they share the same V8 admission policy;
+	// otherwise the V8-only router would return a misleading 404.
+	gateway.API().POST("/agent/enrollment-token", func(c *gin.Context) { s.agentEnrollmentToken(c.Writer, c.Request) })
+	// Re-enrollment is host-bound so an administrator can upgrade an existing
+	// legacy Agent without allowing a generic enrollment token to claim a
+	// machine identity already present in the inventory.
+	gateway.API().POST("/hosts/:hostId/agent/enrollment-token", func(c *gin.Context) { s.agentRegistrationToken(c.Writer, c.Request, c.Param("hostId")) })
+	gateway.API().GET("/agent/windows/bootstrap.ps1", func(c *gin.Context) { s.windowsBootstrapScript(c.Writer, c.Request) })
+	return gateway
+}
+
+// defaultAPIRateLimit is per client per minute. A single host page issues
+// 15-20 reads plus background polling, so a few quick route changes used to
+// exhaust a 120/min budget and turn ordinary browsing into 429 errors.
+// Sign-in keeps its own much stricter limiter.
+const defaultAPIRateLimit = 1200
+
+// apiRateLimit keeps the gateway safe by default while allowing a controlled
+// acceptance or reverse-proxy deployment to tune the budget. Invalid values
+// fail closed to the default rather than silently disabling admission control.
+func apiRateLimit() int {
+	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv("PANEL_V8_API_RATE_LIMIT")))
+	if err != nil || value < 1 || value > 10000 {
+		return defaultAPIRateLimit
+	}
+	return value
+}
+
+// readOnlyAllowed: read-only accounts may read everything they can see, use
+// their own account, and chat with the assistant (which then only gets
+// read-only tools). Interactive channels (terminal, files, desktop, VM
+// console) are refused because they can change the host.
+// hostRouteLevel is the host permission a host route needs at the gateway.
+func hostRouteLevel(path, method string) hosts.Level {
+	switch {
+	case path == "/ws/v8/terminal":
+		return hosts.LevelManage
+	case strings.HasPrefix(path, "/ws/"):
+		return hosts.LevelOperate
+	case method == http.MethodDelete:
+		return hosts.LevelManage
+	case method == http.MethodPost && strings.HasSuffix(path, "/market/uninstall"):
+		return hosts.LevelManage
+	}
+	if strings.HasPrefix(path, "/api/v8/hosts/") {
+		parts := strings.Split(strings.TrimPrefix(path, "/api/v8/hosts/"), "/")
+		// Operations and Docker carry reads and changes in one POST; the
+		// operations and Docker services check each action's level.
+		if len(parts) >= 2 && (parts[1] == "operations" || parts[1] == "docker") {
+			return hosts.LevelView
+		}
+	}
+	if readOnlyAllowed(path, method) {
+		return hosts.LevelView
+	}
+	return hosts.LevelOperate
+}
+
+func v8HostID(path string) string {
+	const prefix = "/api/v8/hosts/"
+	if !strings.HasPrefix(path, prefix) {
+		return ""
+	}
+	remainder := strings.Trim(strings.TrimPrefix(path, prefix), "/")
+	if remainder == "" {
+		return ""
+	}
+	return strings.Split(remainder, "/")[0]
+}
+
+// v8RequestHostID resolves the host scope in the same order used by the
+// generated V8 clients: resource paths first, then a GET query parameter or
+// a JSON body for operations that carry hostId in their payload. Reading the
+// body is bounded and restores it so the typed handler can decode it again.
+func v8RequestHostID(request *http.Request) string {
+	if request == nil {
+		return ""
+	}
+	if hostID := v8HostID(request.URL.Path); hostID != "" {
+		return hostID
+	}
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		if hostID := v8BodyHostID(request); hostID != "" {
+			return hostID
+		}
+	}
+	return strings.TrimSpace(request.URL.Query().Get("hostId"))
+}
+
+func v8BodyHostID(request *http.Request) string {
+	if request == nil || request.Body == nil {
+		return ""
+	}
+	payload, err := io.ReadAll(io.LimitReader(request.Body, 1<<20))
+	if err != nil {
+		return ""
+	}
+	_ = request.Body.Close()
+	request.Body = io.NopCloser(bytes.NewReader(payload))
+	var input struct {
+		HostID string `json:"hostId"`
+	}
+	if json.Unmarshal(payload, &input) != nil {
+		return ""
+	}
+	return strings.TrimSpace(input.HostID)
+}
+
+// v8WebSocketGuard is the HTTP-side admission boundary for the three V8
+// browser sockets. Their upgraded connection cannot traverse Gin middleware,
+// so authentication, host authorization, request identity, rate limiting and
+// audit admission are enforced before the protocol-specific handler runs.
+func (s *Server) v8WebSocketGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || !strings.EqualFold(strings.TrimSpace(request.Header.Get("Upgrade")), "websocket") {
+			writer.Header().Set("Allow", http.MethodGet)
+			writeAPIError(writer, http.StatusUpgradeRequired, "V8 WebSocket upgrade required")
+			return
+		}
+		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
+		if requestID == "" {
+			requestID = uuid.NewString()
+		}
+		writer.Header().Set("X-Request-ID", requestID)
+		writer.Header().Set("X-API-Version", "v8")
+		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())
+		writer.Header().Set("X-API-Contract-Hash", contract.Hash())
+		if s.v8WSRateLimit != nil && !s.v8WSRateLimit.Allow(request) {
+			writer.Header().Set("Content-Type", "application/json")
+			writer.WriteHeader(http.StatusTooManyRequests)
+			_, _ = writer.Write([]byte(`{"success":false,"message":"rate limit exceeded"}`))
+			return
+		}
+		if s.services.Auth == nil {
+			writeAPIError(writer, http.StatusServiceUnavailable, "authentication is unavailable")
+			return
+		}
+		cookie, err := request.Cookie(sessionCookie)
+		if err != nil {
+			writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		user, err := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+		if err != nil {
+			writeAPIError(writer, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		hostID := strings.TrimSpace(request.URL.Query().Get("hostId"))
+		desktopPath := strings.HasPrefix(request.URL.Path, "/ws/v8/desktop/")
+		vmConsolePath := strings.HasPrefix(request.URL.Path, "/ws/v8/vmlab/instances/")
+		k8sPath := strings.HasPrefix(request.URL.Path, "/ws/v8/k8s/")
+		if desktopPath {
+			if s.services.RemoteDesktop == nil {
+				writeAPIError(writer, http.StatusServiceUnavailable, "desktop gateway unavailable")
+				return
+			}
+			session, sessionErr := s.services.RemoteDesktop.Get(user.ID, strings.TrimPrefix(request.URL.Path, "/ws/v8/desktop/"))
+			if sessionErr != nil {
+				writeAPIError(writer, http.StatusNotFound, "desktop session unavailable")
+				return
+			}
+			hostID = session.HostID
+		}
+		var consoleInstance vmlab.Instance
+		if vmConsolePath {
+			instanceID := vmlabConsoleInstanceID(request.URL.Path)
+			if instanceID == "" || s.services.VMLab == nil {
+				writeAPIError(writer, http.StatusNotFound, "virtual machine console was not found")
+				return
+			}
+			consoleInstance, err = s.services.VMLab.AuthorizeConsole(request.Context(), hosts.User{ID: user.ID, Role: user.Role}, instanceID)
+			if err != nil {
+				status, message := http.StatusForbidden, "access to this virtual machine is denied"
+				if errors.Is(err, vmlab.ErrNotFound) {
+					status, message = http.StatusNotFound, "virtual machine console was not found"
+				} else if errors.Is(err, vmlab.ErrConflict) {
+					status, message = http.StatusConflict, "virtual machine is not running"
+				} else if errors.Is(err, vmlab.ErrUnavailable) {
+					status, message = http.StatusServiceUnavailable, "virtual machine console is unavailable"
+				}
+				s.recordAudit(request.Context(), user, "ws.v8.connect", instanceID, request.URL.Path, "failed", "VM console access denied or unavailable")
+				writeAPIError(writer, status, message)
+				return
+			}
+			hostID = consoleInstance.HostID
+		}
+		if hostID == "" && !desktopPath && !vmConsolePath && !k8sPath {
+			s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host id is required")
+			writeAPIError(writer, http.StatusBadRequest, "host id is required")
+			return
+		}
+		if s.services.Hosts == nil && !vmConsolePath && !k8sPath {
+			writeAPIError(writer, http.StatusServiceUnavailable, "host authorization is unavailable")
+			return
+		}
+		var authorizedHost hosts.Host
+		if !vmConsolePath && !k8sPath {
+			if authorizedHost, err = s.services.Hosts.AuthorizeHost(hosts.User{ID: user.ID, Role: user.Role}, hostID); err != nil {
+				s.recordAudit(request.Context(), user, "ws.v8.connect", hostID, request.URL.Path, "failed", "host access denied")
+				writeAPIError(writer, http.StatusForbidden, "host access denied")
+				return
+			}
+		}
+		request = request.WithContext(context.WithValue(request.Context(), v8WebSocketUserKey{}, hosts.User{ID: user.ID, Role: user.Role}))
+		target := hostID
+		if vmConsolePath {
+			target = consoleInstance.ID
+		}
+		s.recordAudit(request.Context(), user, "ws.v8.connect", target, request.URL.Path, "success", "V8 WebSocket admitted")
+		if hostID != "" && !vmConsolePath {
+			guard := &hostAccessWriter{ResponseWriter: writer, allowed: func() bool {
+				current, authErr := s.services.Auth.CurrentUser(request.Context(), cookie.Value)
+				if authErr != nil || s.services.Hosts == nil {
+					return false
+				}
+				_, accessErr := s.services.Hosts.AuthorizeHost(hosts.User{ID: current.ID, Role: current.Role}, hostID)
+				return accessErr == nil
+			}}
+			defer func() {
+				if guard.connection != nil {
+					_ = guard.connection.Close()
+				}
+			}()
+			// Terminal sessions are recorded (output only) when enabled.
+			if request.URL.Path == "/ws/v8/terminal" && s.services.TermRec != nil {
+				name := authorizedHost.Name
+				if name == "" {
+					name = authorizedHost.Address
+				}
+				guard.recorder = s.services.TermRec.Start(termrec.Meta{UserID: user.ID, Username: user.Username, HostID: hostID, HostName: name})
+				defer guard.recorder.Close()
+			}
+			next.ServeHTTP(guard, request)
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
+
+// v8AgentGuard is the protocol admission boundary for browser-independent
+// Agent traffic. Agent credentials remain the handler's authentication
+// responsibility, while this guard provides the same bounded request
+// correlation, rate limiting, contract negotiation, and fail-closed method
+// checks as the browser V8 gateway.
+func (s *Server) v8AgentGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodPost && request.URL.Path != "/agent/v8/tunnel" {
+			writer.Header().Set("Allow", http.MethodPost)
+			writeAPIError(writer, http.StatusMethodNotAllowed, "V8 Agent method not allowed")
+			return
+		}
+		requestID := strings.TrimSpace(request.Header.Get("X-Request-ID"))
+		if requestID == "" {
+			requestID = uuid.NewString()
+		}
+		writer.Header().Set("X-Request-ID", requestID)
+		writer.Header().Set("X-API-Version", "v8")
+		writer.Header().Set("X-API-Version-Hash", runtimecontract.APIVersionHash())
+		writer.Header().Set("X-API-Contract-Hash", contract.Hash())
+		if provided := strings.TrimSpace(request.Header.Get("X-API-Contract-Hash")); provided != "" && provided != contract.Hash() {
+			writeAPIError(writer, http.StatusConflict, "API contract mismatch")
+			return
+		}
+		rateKey := ""
+		if agentID := strings.TrimSpace(request.Header.Get("X-V8-Agent-ID")); agentID != "" {
+			rateKey = "agent:" + agentID
+		} else if agentID := strings.TrimSpace(request.URL.Query().Get("agentId")); agentID != "" {
+			rateKey = "agent:" + agentID
+		}
+		if s.v8AgentRateLimit != nil && !s.v8AgentRateLimit.AllowKey(request, rateKey) {
+			writeAPIError(writer, http.StatusTooManyRequests, "rate limit exceeded")
+			return
+		}
+		next.ServeHTTP(writer, request)
+	})
+}
