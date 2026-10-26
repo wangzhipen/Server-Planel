@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -173,6 +175,119 @@ func (h *AlertCenterHandler) Noise(c *gin.Context) {
 		if allowed == nil || item.HostID == "" || allowed[item.HostID] {
 			items = append(items, item)
 		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
+// HostTimeline is one host's story over the last hours, newest first:
+// alerts that fired and cleared, fixes that ran, maintenance and change
+// windows, and (for administrators) the changes made on it.
+func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	hostID := c.Param("hostId")
+	if allowed := h.visible(actor); allowed != nil && !allowed[hostID] {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
+		return
+	}
+	hours, _ := strconv.Atoi(c.Query("hours"))
+	if hours <= 0 || hours > 24*14 {
+		hours = 24
+	}
+	ctx := c.Request.Context()
+	until := time.Now().UTC()
+	since := until.Add(-time.Duration(hours) * time.Hour)
+	items := []TimelineItem{}
+	events, _, _ := h.Hub.List(ctx, alerthub.Filter{HostID: hostID, Limit: 500})
+	for _, event := range events {
+		if event.FirstAt.After(since) {
+			items = append(items, TimelineItem{At: event.FirstAt, Kind: "alert", Title: event.Title, Detail: clipText(event.Text, 300), Level: event.Level, ID: event.ID, HostID: hostID})
+		}
+		if event.ResolvedAt != nil && event.ResolvedAt.After(since) {
+			items = append(items, TimelineItem{At: *event.ResolvedAt, Kind: "resolved", Title: event.Title, ID: event.ID, HostID: hostID})
+		}
+		if fix := event.Remediation; fix != nil && fix.StartedAt.After(since) {
+			who := "手动"
+			if fix.Auto {
+				who = "自动"
+			}
+			items = append(items, TimelineItem{At: fix.StartedAt, Kind: "fix", Title: fix.RunbookName, Detail: who + " · " + fix.Status, ID: event.ID, HostID: hostID})
+		}
+	}
+	if silences, err := h.Hub.Silences(ctx); err == nil {
+		for _, silence := range silences {
+			if silence.Kind == "" || len(silence.HostIDs) != 1 || silence.HostIDs[0] != hostID || silence.StartsAt == nil || silence.StartsAt.Before(since) {
+				continue
+			}
+			detail := ""
+			if silence.EndsAt != nil {
+				detail = silence.EndsAt.UTC().Format(time.RFC3339)
+			}
+			items = append(items, TimelineItem{At: *silence.StartsAt, Kind: "maintenance", Title: silence.Name, Detail: detail, HostID: hostID})
+		}
+	}
+	if h.Audit != nil && actor.Role == "admin" {
+		changes, _ := h.Audit.List(ctx, audit.Filter{HostID: hostID, Since: since, Until: until, Limit: 300})
+		for _, change := range changes {
+			if !isChange(change, changes, h.ReadRoute) {
+				continue
+			}
+			who := change.Username
+			if who == "" {
+				who = change.UserID
+			}
+			title := change.Action
+			if title == "api.v8.request" {
+				title = change.Message
+			}
+			items = append(items, TimelineItem{At: change.CreatedAt, Kind: "change", Title: title, Detail: clipText(strings.TrimSpace(strings.Join([]string{who, change.Target}, " · ")), 300), HostID: hostID})
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].At.After(items[j].At) })
+	if len(items) > 300 {
+		items = items[:300]
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "hours": hours})
+}
+
+// ImpactItem is one thing that depends on a host.
+type ImpactItem struct {
+	// Kind: site, probe, cluster, app or container.
+	Kind         string  `json:"kind"`
+	Name         string  `json:"name"`
+	Detail       string  `json:"detail,omitempty"`
+	State        string  `json:"state,omitempty"`
+	Link         string  `json:"link,omitempty"`
+	Availability float64 `json:"availability,omitempty"`
+}
+
+// HostImpact answers "what breaks if this host is down".
+func (h *AlertCenterHandler) HostImpact(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	hostID := c.Param("hostId")
+	address := ""
+	found := false
+	if h.Hosts != nil {
+		items, _ := h.Hosts.AccessibleHosts(actor)
+		for _, item := range items {
+			if item.ID == hostID {
+				address, found = item.Address, true
+				break
+			}
+		}
+	}
+	if !found {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "host not found"})
+		return
+	}
+	items := []ImpactItem{}
+	if h.Impact != nil {
+		items = h.Impact(c.Request.Context(), actor, hostID, address)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
 }

@@ -37,6 +37,8 @@ type AlertCenterHandler struct {
 	ReadRoute func(path, method string) bool
 	// Remedies suggests fixes for an alert and runs them.
 	Remedies *remedy.Service
+	// Impact lists what depends on a host.
+	Impact func(ctx context.Context, user hosts.User, hostID, address string) []ImpactItem
 }
 
 func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandler) {
@@ -56,6 +58,8 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.POST(generated.GinPath("alerts.center.event.remediate"), handler.Remediate)
 	group.POST(generated.GinPath("alerts.center.maintenance.start"), handler.StartMaintenance)
 	group.GET(generated.GinPath("alerts.center.noise"), handler.Noise)
+	group.GET(generated.GinPath("alerts.center.host.timeline"), handler.HostTimeline)
+	group.GET(generated.GinPath("alerts.center.host.impact"), handler.HostImpact)
 	group.DELETE(generated.GinPath("alerts.center.maintenance.end"), handler.EndMaintenance)
 }
 

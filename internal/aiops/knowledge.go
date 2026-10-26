@@ -72,6 +72,17 @@ func (s *KnowledgeStore) add(problem, solution, analysis string, confirmed bool)
 	return item, nil
 }
 
+// Pending counts the entries nobody has confirmed yet.
+func (s *KnowledgeStore) Pending() int {
+	count := 0
+	for _, item := range s.List(200) {
+		if !item.Confirmed {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *KnowledgeStore) List(limit int) []KnowledgeEntry {
 	if limit <= 0 || limit > 200 {
 		limit = 50

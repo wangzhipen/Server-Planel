@@ -101,6 +101,14 @@ func newAutopilot(services Services, hub *alerthub.Hub) *autopilot.Service {
 			return ""
 		}
 	}
+	if knowledge := services.AIKnowledge; knowledge != nil {
+		sources.PendingKnowledge = knowledge.Pending
+	}
+	if core := services.AI; core != nil {
+		sources.AIUsage = func(ctx context.Context) (int64, int64) {
+			return core.MonthTokens(ctx), core.Budget(ctx).MonthlyTokens
+		}
+	}
 	service.Sources = sources
 	return service
 }

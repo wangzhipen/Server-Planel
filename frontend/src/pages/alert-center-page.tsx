@@ -17,6 +17,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { MaintenanceBar, NoiseCard, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
 import { AutopilotSettings } from "@/pages/aiops-autopilot";
+import { HostImpact } from "@/pages/host-story";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -204,6 +205,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
             {event.members && event.members.length > 0 && <ul className="space-y-1 rounded-md border bg-background p-2 text-xs" aria-label={tx("事件中的告警", "Alerts in this incident")}>
               {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{member.title}</span>{member.hostId && <button type="button" className="text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(member.hostId || "")}`)}>{hostName(member.hostId)}</button>}</li>)}
             </ul>}
+            {event.state === "firing" && impactHosts(event).map((hostId) => <div key={hostId} className="space-y-0.5">{impactHosts(event).length > 1 && <p className="text-xs font-medium">{hostName(hostId)}</p>}<HostImpact hostId={hostId} onNavigate={onNavigate} compact /></div>)}
             {(event.state === "firing" || event.remediation) && <RemedyPanel event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />}
             <EventTimeline event={event} tx={tx} hostName={hostName} />
             <p className="text-xs text-muted-foreground">{event.notifiedAt ? tx("已通知于 {time}", "Notified at {time}", { time: formatTimestamp(event.notifiedAt) }) : tx("没有发出通知（静默、抑制或合并）", "No notification was sent (silenced, held back or merged)")}{event.ackBy ? ` · ${tx("确认人", "acknowledged by")} ${event.ackBy}` : ""}{event.resolvedAt ? ` · ${tx("恢复于", "resolved")} ${formatTimestamp(event.resolvedAt)}` : ""}</p>
@@ -550,4 +552,10 @@ function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh
       </DialogContent>
     </Dialog>
   </Card>;
+}
+
+/** The hosts whose dependents a firing alert puts at risk: its own, or (for an incident) up to three of its members'. */
+function impactHosts(event: AlertEvent) {
+  const ids = event.hostId ? [event.hostId] : (event.members || []).map((member) => member.hostId || "").filter(Boolean);
+  return [...new Set(ids)].slice(0, 3);
 }

@@ -120,6 +120,16 @@ routes:
     path: /api/v8/alert-center/noise
     response: V8AlertCenterNoise
     permission: authenticated
+  - name: alerts.center.host.timeline
+    method: GET
+    path: /api/v8/alert-center/hosts/{hostId}/timeline
+    response: V8AlertCenterHostTimeline
+    permission: authenticated
+  - name: alerts.center.host.impact
+    method: GET
+    path: /api/v8/alert-center/hosts/{hostId}/impact
+    response: V8AlertCenterHostImpact
+    permission: authenticated
   - name: aiops.brief
     method: GET
     path: /api/v8/aiops/brief
@@ -214,6 +224,15 @@ schema:
       steps: integer
       confirm: boolean
   V8AlertCenterNoise:
+    fields:
+      success: boolean
+      items: object[]
+  V8AlertCenterHostTimeline:
+    fields:
+      success: boolean
+      items: object[]
+      hours: integer
+  V8AlertCenterHostImpact:
     fields:
       success: boolean
       items: object[]

@@ -291,6 +291,14 @@ func (s *Service) SetBudget(ctx context.Context, budget Budget) (Budget, error) 
 	return budget, s.SetSetting(ctx, "budget", budget)
 }
 
+// MonthTokens is the tokens used since the start of this month.
+func (s *Service) MonthTokens(ctx context.Context) int64 {
+	if s.ready() != nil {
+		return 0
+	}
+	return s.monthTokens(ctx)
+}
+
 func (s *Service) monthTokens(ctx context.Context) int64 {
 	var total int64
 	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_records WHERE created_at >= ?`, formatTime(monthStart(s.cfg.Now()))).Scan(&total)

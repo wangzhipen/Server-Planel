@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { formatTokens } from "@/components/ai-usage-panel";
+import { useHostMeta } from "@/components/host-groups";
 import { cn } from "@/lib/utils";
 
 type BriefItem = { kind: string; level: string; title: string; detail?: string; hostId?: string; eventId?: string };
-type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string };
+type Brief = { score: number; state: "calm" | "attention" | "trouble"; items: BriefItem[]; overnight: string[]; firing: number; generatedAt: string; ai?: { used: number; budget: number } };
 type Autonomy = { actions: Record<string, string>; hosts: string[] };
 type Settings = { brief: { enabled: boolean; hour: number; channels: string[] }; quiet: { enabled: boolean; start: string; end: string }; autonomy: Autonomy; panelUrl: string; lastBriefAt?: string };
 type Template = { id: string; name: string; description: string; category: string; steps: number };
@@ -30,6 +32,10 @@ function itemPath(item: BriefItem) {
       return "/websites";
     case "task":
       return "/tasks";
+    case "knowledge":
+      return "/ai?ops=knowledge";
+    case "ai":
+      return "/ai";
     default:
       return "/hosts";
   }
@@ -92,6 +98,7 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
           {brief.items.length > 3 && <li><button type="button" className="w-full px-3 py-1.5 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("另外 {n} 项", "{n} more", { n: brief.items.length - 3 })}</button></li>}
         </ul>
       ) : <p className="mt-3 text-sm text-muted-foreground">{tx("今天没有需要你处理的事。", "Nothing needs you today.")}</p>}
+      {brief.ai && brief.ai.used > 0 && <AIUsageLine used={brief.ai.used} budget={brief.ai.budget} />}
       {brief.overnight.length > 0 && (
         <div className="mt-3 space-y-1 text-xs text-muted-foreground">
           <p className="font-medium text-foreground/80">{tx("过去 24 小时面板替你做了什么", "What the panel did in the last 24 hours")}</p>
@@ -99,6 +106,20 @@ export function BriefCard({ onNavigate }: { onNavigate: (path: string) => void }
         </div>
       )}
     </section>
+  );
+}
+
+/** This month's AI tokens, against the budget when there is one. */
+function AIUsageLine({ used, budget }: { used: number; budget: number }) {
+  const { tx } = useI18n();
+  const percent = budget > 0 ? Math.min(100, Math.round((used * 100) / budget)) : 0;
+  const tokens = formatTokens;
+  return (
+    <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+      <span className="shrink-0">{tx("AI 本月用量", "AI this month")}</span>
+      {budget > 0 && <span className="h-1.5 w-28 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full rounded-full", percent >= 100 ? "bg-destructive" : percent >= 80 ? "bg-warning" : "bg-primary/70")} style={{ width: `${percent}%` }} /></span>}
+      <span className="num">{budget > 0 ? `${tokens(used)} / ${tokens(budget)}` : tokens(used)}</span>
+    </div>
   );
 }
 
@@ -112,6 +133,7 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
   const channels = useV8Query<{ channels?: Channel[] }>((signal) => v8Api.call("GET", "/api/v8/notifications/channels", undefined, { signal }), [], { passSignal: true, dedupKey: "notification-channels" });
   const [draft, setDraft] = useState<Settings | null>(null);
   const [busy, setBusy] = useState(false);
+  const meta = useHostMeta();
   useEffect(() => {
     // A panel address never set starts as the one this browser uses.
     if (result.data?.settings && !draft) setDraft({ ...result.data.settings, panelUrl: result.data.settings.panelUrl || result.data.suggestedPanelUrl || "" });
@@ -211,6 +233,22 @@ export function AutopilotSettings({ hosts, hostName }: { hosts: HostOption[]; ho
           <div className="space-y-1.5">
             <p className="flex items-center gap-1.5 text-sm font-medium"><BellRing className="h-4 w-4 text-muted-foreground" />{tx("允许自动处置的主机", "Hosts the panel may fix by itself")}</p>
             <p className="text-xs text-muted-foreground">{tx("生产机建议不勾选，让它们始终先问你。", "Leave production hosts unticked so they always ask first.")}</p>
+            {meta.groups.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">{tx("按分组：", "By group:")}</span>
+                {meta.groups.map((group) => {
+                  const members = hosts.filter((host) => meta.byHost.get(host.id)?.group?.id === group.id).map((host) => host.id);
+                  if (!members.length) return null;
+                  const all = members.every((id) => draft.autonomy.hosts.includes(id));
+                  const some = !all && members.some((id) => draft.autonomy.hosts.includes(id));
+                  return (
+                    <button key={group.id} type="button" aria-pressed={all} title={all ? tx("取消这个分组的全部主机", "Untick every host in this group") : tx("勾选这个分组的全部主机", "Tick every host in this group")} className={cn("rounded-full border px-2.5 py-0.5 text-xs", all ? "border-primary bg-primary/10 text-primary" : some ? "border-primary/40" : "hover:bg-muted/50")} onClick={() => set((value) => { value.autonomy.hosts = all ? value.autonomy.hosts.filter((id) => !members.includes(id)) : [...new Set([...value.autonomy.hosts, ...members])]; return value; })}>
+                      {group.name} <span className="num text-muted-foreground">{members.filter((id) => draft.autonomy.hosts.includes(id)).length}/{members.length}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {hosts.map((host) => (
                 <label key={host.id} className="flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm"><input type="checkbox" checked={draft.autonomy.hosts.includes(host.id)} onChange={(event) => set((value) => { value.autonomy.hosts = event.target.checked ? [...value.autonomy.hosts, host.id] : value.autonomy.hosts.filter((id) => id !== host.id); return value; })} />{hostName(host.id)}</label>

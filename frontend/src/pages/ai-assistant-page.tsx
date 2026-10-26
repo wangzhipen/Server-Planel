@@ -1028,8 +1028,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [opsOpen, setOpsOpen] = useState(false);
-  const [opsTab, setOpsTab] = useState<string | undefined>(undefined);
+  // ?ops=knowledge (from the daily brief) opens that part of the AI ops center.
+  const linkedOps = useMemo(() => docked ? null : new URLSearchParams(window.location.search).get("ops"), [docked]);
+  const [opsOpen, setOpsOpen] = useState(Boolean(linkedOps));
+  const [opsTab, setOpsTab] = useState<string | undefined>(linkedOps || undefined);
   const [traceQuery, setTraceQuery] = useState<string | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);

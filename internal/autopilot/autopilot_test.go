@@ -125,3 +125,25 @@ func TestTheBriefIsPushedOnceADayAtItsHour(t *testing.T) {
 		t.Fatalf("next day: sent %d", sent)
 	}
 }
+
+func TestBriefAsksToConfirmKnowledgeAndWarnsOnTheAIBudget(t *testing.T) {
+	now := time.Date(2026, 10, 27, 9, 0, 0, 0, time.UTC)
+	service := &Service{Store: memoryStore{}, Location: time.UTC, Now: func() time.Time { return now }, Sources: Sources{
+		PendingKnowledge: func() int { return 3 },
+		AIUsage:          func(context.Context) (int64, int64) { return 900, 1000 },
+	}}
+	brief := service.Brief(context.Background())
+	if brief.AI == nil || brief.AI.Used != 900 || brief.AI.Budget != 1000 {
+		t.Fatalf("usage = %+v", brief.AI)
+	}
+	kinds := map[string]string{}
+	for _, item := range brief.Items {
+		kinds[item.Kind] = item.Level
+	}
+	if kinds["ai"] != "warning" || kinds["knowledge"] != "info" {
+		t.Fatalf("items = %+v", brief.Items)
+	}
+	if brief.Items[0].Kind != "ai" {
+		t.Fatalf("the budget warning should come first: %+v", brief.Items)
+	}
+}

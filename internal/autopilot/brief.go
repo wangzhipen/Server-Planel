@@ -25,7 +25,17 @@ type Sources struct {
 	// Inspection is the newest AI inspection since the time given (its
 	// one-line verdict), if any.
 	Inspection func(ctx context.Context, since time.Time) string
-	HostName   func(hostID string) string
+	// PendingKnowledge counts what the AI learned that nobody checked yet.
+	PendingKnowledge func() int
+	// AIUsage is this month's tokens and the monthly budget (0: none).
+	AIUsage  func(ctx context.Context) (used, budget int64)
+	HostName func(hostID string) string
+}
+
+// Usage is this month's AI tokens against the budget.
+type Usage struct {
+	Used   int64 `json:"used"`
+	Budget int64 `json:"budget"`
 }
 
 type Certificate struct {
@@ -64,6 +74,8 @@ type Brief struct {
 	Overnight   []string  `json:"overnight"`
 	Firing      int       `json:"firing"`
 	GeneratedAt time.Time `json:"generatedAt"`
+	// AI is this month's AI use, when it is known.
+	AI *Usage `json:"ai,omitempty"`
 }
 
 func (s *Service) hostName(id string) string {
@@ -201,6 +213,22 @@ func (s *Service) Brief(ctx context.Context) Brief {
 	if s.Sources.Inspection != nil {
 		if verdict := s.Sources.Inspection(ctx, day); verdict != "" {
 			out.Overnight = append(out.Overnight, "AI 巡检："+verdict)
+		}
+	}
+	if s.Sources.PendingKnowledge != nil {
+		if count := s.Sources.PendingKnowledge(); count > 0 {
+			out.Items = append(out.Items, Item{Kind: "knowledge", Level: "info", Title: fmt.Sprintf("%d 条 AI 总结的经验等你确认", count), Detail: "确认后，相似告警会优先采用这些经验"})
+		}
+	}
+	if s.Sources.AIUsage != nil {
+		used, budget := s.Sources.AIUsage(ctx)
+		out.AI = &Usage{Used: used, Budget: budget}
+		if budget > 0 && used*100 >= budget*80 {
+			level := "warning"
+			if used >= budget {
+				level = "critical"
+			}
+			out.Items = append(out.Items, Item{Kind: "ai", Level: level, Title: fmt.Sprintf("AI 本月用量已到预算的 %d%%", used*100/budget), Detail: "用完后 AI 分析会暂停，直到下个月或调高预算"})
 		}
 	}
 	sort.SliceStable(out.Items, func(i, j int) bool { return rank(out.Items[i].Level) > rank(out.Items[j].Level) })

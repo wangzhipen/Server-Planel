@@ -55,6 +55,7 @@ import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { AgentUpgradePanel, AgentVersionDetail, friendlyVersion } from "@/pages/agent-upgrade";
 import { HostMaintenance } from "@/pages/alert-remedy";
+import { HostImpact, HostTimeline } from "@/pages/host-story";
 import { formatTimestamp } from "@/lib/formatters";
 
 function requireSuccess<T extends { success: boolean }>(
@@ -789,6 +790,12 @@ export function HostsPage({
                   <TabsTrigger value="software">
                     {t("hosts.softwareDiscovery")}
                   </TabsTrigger>
+                  <TabsTrigger value="timeline">
+                    {localize("时间线", "Timeline")}
+                  </TabsTrigger>
+                  <TabsTrigger value="impact">
+                    {localize("影响面", "Impact")}
+                  </TabsTrigger>
                 </TabsList>
                 <TabsContent value="system">
                   <SystemOverview
@@ -803,6 +810,12 @@ export function HostsPage({
                 </TabsContent>
                 <TabsContent value="software">
                   <SoftwareTable capabilities={capabilities.data} />
+                </TabsContent>
+                <TabsContent value="timeline">
+                  <HostTimeline hostId={selectedHostId} hostName={selectedHost?.name || selectedHostId} onNavigate={onNavigate} />
+                </TabsContent>
+                <TabsContent value="impact">
+                  <HostImpact hostId={selectedHostId} onNavigate={onNavigate} />
                 </TabsContent>
               </Tabs>
             )}
