@@ -199,6 +199,17 @@ func startInsight(services Services, hub *alerthub.Hub) *insight.Analyzer {
 		Fire: func(ctx context.Context, signal insight.Signal) {
 			hub.Fire(ctx, alerthub.Signal{Source: "insight", Key: signal.Key, Level: signal.Level, Title: signal.Title, Text: stamped(signal.Text), HostID: signal.HostID, Resolved: signal.Resolved})
 		},
+		OpenKeys: func(ctx context.Context) []string {
+			events, _, err := hub.List(ctx, alerthub.Filter{Source: "insight", State: alerthub.Firing, Limit: 500})
+			if err != nil {
+				return nil
+			}
+			keys := make([]string, 0, len(events))
+			for _, event := range events {
+				keys = append(keys, event.Key)
+			}
+			return keys
+		},
 	}
 	analyzer.Start(context.Background())
 	return analyzer

@@ -28,7 +28,9 @@ func TestDiskForecast(t *testing.T) {
 	if !ok || forecast.PerDay < 0.99 || forecast.PerDay > 1.01 || forecast.DaysLeft < 29 || forecast.DaysLeft > 31 {
 		t.Fatalf("forecast=%+v ok=%v", forecast, ok)
 	}
-	flat := series(72, func(int) monitoring.HistoryPoint { return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: 50}} })
+	flat := series(72, func(int) monitoring.HistoryPoint {
+		return monitoring.HistoryPoint{DiskUsage: monitoring.Metric{Average: 50}}
+	})
 	if forecast, ok := DiskForecast(flat); !ok || forecast.DaysLeft != 0 {
 		t.Fatalf("a flat disk never fills: %+v", forecast)
 	}
@@ -103,5 +105,29 @@ func TestDiskForecastIgnoresAFinishedBurst(t *testing.T) {
 	})
 	if forecast, ok := DiskForecast(burst); !ok || forecast.DaysLeft != 0 {
 		t.Fatalf("a finished burst forecast a full disk: %+v", forecast)
+	}
+}
+
+func TestFirstCheckResolvesAlertsLeftOpenByAnEarlierRun(t *testing.T) {
+	resolved := []string{}
+	analyzer := &Analyzer{
+		History: func(context.Context, string, monitoring.HistoryRange, time.Time) ([]monitoring.HistoryPoint, error) {
+			return nil, nil
+		},
+		Hosts: func(context.Context) []Host { return []Host{{ID: "h1", Name: "web03"}} },
+		Fire: func(_ context.Context, signal Signal) {
+			if signal.Resolved {
+				resolved = append(resolved, signal.Key)
+			}
+		},
+		OpenKeys: func(context.Context) []string { return []string{"h1:disk-forecast"} },
+	}
+	analyzer.Check(context.Background())
+	if len(resolved) != 1 || resolved[0] != "h1:disk-forecast" {
+		t.Fatalf("resolved %v", resolved)
+	}
+	analyzer.Check(context.Background())
+	if len(resolved) != 1 {
+		t.Fatalf("resolved again: %v", resolved)
 	}
 }

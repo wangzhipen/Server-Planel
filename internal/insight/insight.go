@@ -167,6 +167,9 @@ type Analyzer struct {
 	History  func(ctx context.Context, hostID string, window monitoring.HistoryRange, now time.Time) ([]monitoring.HistoryPoint, error)
 	Hosts    func(ctx context.Context) []Host
 	Fire     func(ctx context.Context, signal Signal)
+	// OpenKeys lists the analyzer's alerts still open from an earlier run,
+	// so the first check after a restart can resolve the ones that ended.
+	OpenKeys func(ctx context.Context) []string
 	Interval time.Duration
 	Now      func() time.Time
 
@@ -225,9 +228,15 @@ func (a *Analyzer) Check(ctx context.Context) {
 		results[host.ID] = insight
 	}
 	a.mu.Lock()
-	previous := a.firing
+	previous, first := a.firing, a.firing == nil
 	a.results, a.firing = results, firing
 	a.mu.Unlock()
+	if first && a.OpenKeys != nil {
+		previous = map[string]bool{}
+		for _, key := range a.OpenKeys(ctx) {
+			previous[key] = true
+		}
+	}
 	for key := range previous {
 		if !firing[key] {
 			hostID := key[:len(key)-len(suffixAfterColon(key))-1]
