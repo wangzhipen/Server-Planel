@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -161,11 +162,11 @@ const eventColumns = `id,source,key,level,title,text,host_id,state,count,first_a
 
 func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	var event Event
-	var resolved, notified, acked sql.NullTime
-	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, &event.FirstAt, &event.LastAt, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked); err != nil {
+	var resolved, notified, acked dbtime.Time
+	if err := row.Scan(&event.ID, &event.Source, &event.Key, &event.Level, &event.Title, &event.Text, &event.HostID, &event.State, &event.Count, dbtime.Into{Target: &event.FirstAt}, dbtime.Into{Target: &event.LastAt}, &resolved, &notified, &event.Silenced, &event.Suppressed, &event.AckBy, &acked); err != nil {
 		return Event{}, err
 	}
-	event.ResolvedAt, event.NotifiedAt, event.AckAt = timePtr(resolved), timePtr(notified), timePtr(acked)
+	event.ResolvedAt, event.NotifiedAt, event.AckAt = resolved.Ptr(), notified.Ptr(), acked.Ptr()
 	return event, nil
 }
 
@@ -284,14 +285,14 @@ func (s *sqlStore) ListSilences(ctx context.Context) ([]Silence, error) {
 	for rows.Next() {
 		var silence Silence
 		var spec string
-		var starts, ends sql.NullTime
-		if err := rows.Scan(&silence.ID, &silence.Name, &spec, &starts, &ends, &silence.Enabled, &silence.CreatedBy, &silence.CreatedAt, &silence.UpdatedAt); err != nil {
+		var starts, ends dbtime.Time
+		if err := rows.Scan(&silence.ID, &silence.Name, &spec, &starts, &ends, &silence.Enabled, &silence.CreatedBy, dbtime.Into{Target: &silence.CreatedAt}, dbtime.Into{Target: &silence.UpdatedAt}); err != nil {
 			return nil, err
 		}
 		var doc silenceDoc
 		_ = json.Unmarshal([]byte(spec), &doc)
 		silence.Sources, silence.HostIDs, silence.Match, silence.Windows = doc.Sources, doc.HostIDs, doc.Match, doc.Windows
-		silence.StartsAt, silence.EndsAt = timePtr(starts), timePtr(ends)
+		silence.StartsAt, silence.EndsAt = starts.Ptr(), ends.Ptr()
 		items = append(items, silence)
 	}
 	return items, rows.Err()

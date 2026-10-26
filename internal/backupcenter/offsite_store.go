@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/dbtime"
 	"sort"
 	"sync"
 	"time"
@@ -147,17 +148,14 @@ const offsiteTargetColumns = `id,name,kind,config,secret,enabled,last_check_at,l
 func scanTarget(row interface{ Scan(...any) error }) (OffsiteTarget, string, error) {
 	var target OffsiteTarget
 	var config, secret string
-	var checked sql.NullTime
-	if err := row.Scan(&target.ID, &target.Name, &target.Kind, &config, &secret, &target.Enabled, &checked, &target.LastError, &target.CreatedAt, &target.UpdatedAt); err != nil {
+	var checked dbtime.Time
+	if err := row.Scan(&target.ID, &target.Name, &target.Kind, &config, &secret, &target.Enabled, &checked, &target.LastError, dbtime.Into{Target: &target.CreatedAt}, dbtime.Into{Target: &target.UpdatedAt}); err != nil {
 		return OffsiteTarget{}, "", err
 	}
 	var parsed offsiteConfig
 	_ = json.Unmarshal([]byte(config), &parsed)
 	parsed.apply(&target)
-	if checked.Valid {
-		value := checked.Time
-		target.LastCheckAt = &value
-	}
+	target.LastCheckAt = checked.Ptr()
 	return target, secret, nil
 }
 
@@ -217,18 +215,11 @@ func (s *sqlOffsiteStore) ListCopies(ctx context.Context, targetID string) ([]Of
 	items := []OffsiteCopy{}
 	for rows.Next() {
 		var item OffsiteCopy
-		var uploaded, next sql.NullTime
-		if err := rows.Scan(&item.ID, &item.TargetID, &item.Kind, &item.Ref, &item.Name, &item.RemoteKey, &item.Size, &item.Encrypted, &item.State, &item.Attempts, &item.Error, &item.CreatedAt, &item.UpdatedAt, &uploaded, &next); err != nil {
+		var uploaded, next dbtime.Time
+		if err := rows.Scan(&item.ID, &item.TargetID, &item.Kind, &item.Ref, &item.Name, &item.RemoteKey, &item.Size, &item.Encrypted, &item.State, &item.Attempts, &item.Error, dbtime.Into{Target: &item.CreatedAt}, dbtime.Into{Target: &item.UpdatedAt}, &uploaded, &next); err != nil {
 			return nil, err
 		}
-		if uploaded.Valid {
-			value := uploaded.Time
-			item.UploadedAt = &value
-		}
-		if next.Valid {
-			value := next.Time
-			item.NextAttemptAt = &value
-		}
+		item.UploadedAt, item.NextAttemptAt = uploaded.Ptr(), next.Ptr()
 		items = append(items, item)
 	}
 	return items, rows.Err()
