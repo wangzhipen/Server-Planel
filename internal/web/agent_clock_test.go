@@ -21,12 +21,13 @@ func TestAgentClockSkewCorrectsSamplesAndAlertsOnce(t *testing.T) {
 	if got := correctedSampleTime(now.Add(-20*time.Second), 20*time.Second); !got.Equal(now.Add(-20 * time.Second)) {
 		t.Fatal("a small offset must be left alone")
 	}
-	hub := &alerthub.Hub{Store: alerthub.NewMemoryStore()}
+	// The host looks offline because of its clock: the alert is not held back.
+	hub := &alerthub.Hub{Store: alerthub.NewMemoryStore(), HostDown: func(string) bool { return true }}
 	clocks := &clockSkews{firing: map[string]bool{}}
 	clocks.observe(hub, "h1", "web03", skew)
 	clocks.observe(hub, "h1", "web03", skew)
 	open, _, _ := hub.List(context.Background(), alerthub.Filter{State: alerthub.Firing})
-	if len(open) != 1 || open[0].Source != "clock" {
+	if len(open) != 1 || open[0].Source != "clock" || open[0].Suppressed != "" {
 		t.Fatalf("open=%+v", open)
 	}
 	clocks.observe(hub, "h1", "web03", 3*time.Second)

@@ -62,7 +62,9 @@ func (c *clockSkews) observe(hub *alerthub.Hub, hostID, hostName string, skew ti
 	if hostName == "" {
 		hostName = hostID
 	}
-	signal := alerthub.Signal{Source: "clock", Key: hostID, HostID: hostID, Level: "warning", NoAI: true}
+	// HostDown: a wrong clock is what makes the host look offline, so the
+	// host-offline rule must not hold this alert back.
+	signal := alerthub.Signal{Source: "clock", Key: hostID, HostID: hostID, Level: "warning", NoAI: true, HostDown: true}
 	if off {
 		direction, englishDirection := "慢", "behind"
 		if skew < 0 {
