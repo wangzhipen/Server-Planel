@@ -24,6 +24,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // External notification channels: DingTalk / WeCom / Feishu group robots,
@@ -435,6 +436,11 @@ func (c *Channels) record(ctx context.Context, id string, sendErr error) {
 func truncate(value string, limit int) string {
 	if len(value) <= limit {
 		return value
+	}
+	// Cut on a character boundary: half a Chinese character is invalid
+	// UTF-8, which PostgreSQL refuses to store.
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
 	}
 	return value[:limit]
 }

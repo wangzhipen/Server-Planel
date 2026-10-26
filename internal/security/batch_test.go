@@ -27,13 +27,14 @@ func waitTask(t *testing.T, tasks *taskcenter.Service, id string) taskcenter.Tas
 	return taskcenter.Task{}
 }
 
-func TestBatchRunsHostsIsolatesFailuresAndRetriesOnlyFailedHosts(t *testing.T) {
+func newBatchService(t *testing.T) (*Service, *taskcenter.Service) {
+	t.Helper()
 	ctx := context.Background()
 	database, err := migration.Open(filepath.Join(t.TempDir(), "panel.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	t.Cleanup(func() { database.Close() })
 	db := database.Database()
 	if _, err := db.Exec(`INSERT INTO users (id,username,role,password_salt,password_hash,enabled,created_at,updated_at) VALUES ('u1','u1','admin','salt','hash',1,'2026-01-01','2026-01-01')`); err != nil {
 		t.Fatal(err)
@@ -58,6 +59,12 @@ func TestBatchRunsHostsIsolatesFailuresAndRetriesOnlyFailedHosts(t *testing.T) {
 	service := NewService(store, nil)
 	service.Tasks = tasks
 	tasks.RegisterSourceAdapter(taskcenter.SourceSecurity, TaskAdapter{Service: service})
+	return service, tasks
+}
+
+func TestBatchRunsHostsIsolatesFailuresAndRetriesOnlyFailedHosts(t *testing.T) {
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
 	service.Hosts = func(context.Context) []HostRef {
 		return []HostRef{{ID: "good", Name: "good", Enabled: true}, {ID: "bad", Name: "bad", Enabled: true}}
 	}
@@ -98,5 +105,36 @@ func TestBatchRunsHostsIsolatesFailuresAndRetriesOnlyFailedHosts(t *testing.T) {
 	again := waitTask(t, tasks, retried.ID)
 	if again.Status != taskcenter.Success || calls["good"] != before {
 		t.Fatalf("retry=%+v goodCalls=%d->%d", again, before, calls["good"])
+	}
+}
+
+func TestAgentUpgradeBatchGoesOnPastAHostThatFailedBeforeAnyChange(t *testing.T) {
+	ctx := context.Background()
+	service, tasks := newBatchService(t)
+	release := AgentRelease{Version: "v1.1.0-new-r73", AgentSHA: strings.Repeat("c", 64)}
+	service.AgentRelease = func() AgentRelease { return release }
+	service.Hosts = func(context.Context) []HostRef {
+		return []HostRef{{ID: "off", Name: "off", Mode: "agent", Enabled: true}, {ID: "current", Name: "current", Mode: "agent", Enabled: true}}
+	}
+	service.Agent = func(_ context.Context, id string) (AgentInfo, error) {
+		if id == "off" {
+			return AgentInfo{AgentID: "agent-1", Version: "v1.1.0-old-r40", Status: "offline"}, nil
+		}
+		return AgentInfo{AgentID: "agent-2", Version: release.Version, Status: "online"}, nil
+	}
+	task, err := service.StartBatch(ctx, hosts.User{ID: "u1", Role: "admin"}, "u1", "agent-upgrade", "", []string{"off", "current"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := waitTask(t, tasks, task.ID)
+	stages, _ := tasks.Stages(ctx, "u1", "admin", task.ID)
+	if done.Status != taskcenter.Failed || len(stages) != 2 || stages[0].Status != "failed" || stages[1].Status != "success" {
+		t.Fatalf("task=%+v stages=%+v", done, stages)
+	}
+}
+
+func TestClipKeepsWholeCharacters(t *testing.T) {
+	if got := clip("升级失败", 5); got != "升" {
+		t.Fatalf("clip=%q", got)
 	}
 }

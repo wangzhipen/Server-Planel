@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 )
@@ -433,6 +434,11 @@ func (s *Service) ObserveLogin(ctx context.Context, o LoginObservation) {
 func clip(value string, limit int) string {
 	value = strings.TrimSpace(value)
 	if len(value) > limit {
+		// Cut on a character boundary: half a Chinese character is invalid
+		// UTF-8, which PostgreSQL refuses to store.
+		for limit > 0 && !utf8.RuneStart(value[limit]) {
+			limit--
+		}
 		return value[:limit]
 	}
 	return value

@@ -221,8 +221,8 @@ finish() { printf '%s\n' "$2" > "$R.msg"; log "$2"; printf '%s\n' "$1" > "$R.rc"
 BIN=""
 BROKER=/usr/local/sbin/server-panel-docker-broker
 DRILL=/etc/server-panel-agent-upgrade.drill
-command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd"
-command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum"
+command -v systemctl >/dev/null 2>&1 || finish 11 "主机没有 systemd，未做任何改动"
+command -v sha256sum >/dev/null 2>&1 || finish 11 "主机没有 sha256sum，未做任何改动"
 # Any Agent binary under /usr/local/libexec counts (the standard
 # server-panel-v8 directory, or a versioned one from a manual install); the
 # one to upgrade is the binary of the unit whose config holds this Agent's ID.
@@ -245,9 +245,9 @@ for u in $(systemctl list-units --type=service --all --no-legend 'server-panel*'
     URL=$(sed -n 's/.*"panelUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$cfg" | head -n 1)
   fi
 done
-[ -n "$ALL_UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务"
+[ -n "$ALL_UNITS" ] || finish 12 "没有找到正在运行该 Agent 的服务，未做任何改动"
 [ -n "$OUR_UNIT" ] || finish 13 "没有找到与面板记录一致的 Agent 配置，未做任何改动"
-[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "Agent 程序（$BIN）不是普通可执行文件，请用主机页面的安装命令重新安装"
+[ -x "$BIN" ] && [ ! -L "$BIN" ] || finish 10 "Agent 程序（$BIN）不是普通可执行文件，请用主机页面的安装命令重新安装，未做任何改动"
 # Only the services running this same binary are restarted; an Agent of
 # another panel on the host keeps its own binary and keeps running.
 for u in $ALL_UNITS; do
@@ -257,11 +257,11 @@ for u in $ALL_UNITS; do
   cfg=$(printf '%s' "$exec_line" | sed -n 's/.*--config \([^ ;]*\).*/\1/p')
   [ -n "$cfg" ] && [ -f "$cfg" ] && CONFIGS="$CONFIGS $cfg"
 done
-case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效";; esac
+case "$URL" in http://*|https://*) ;; *) finish 13 "Agent 配置里的面板地址无效，未做任何改动";; esac
 URL=${URL%/}
 log "运行该 Agent 的服务：$UNITS（连接本面板：$OUR_UNIT）"
 avail=$(df -Pk "$D" | awk 'NR==2 {print $4}')
-[ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB）"
+[ "${avail:-0}" -gt 204800 ] || finish 14 "磁盘空间不足（需要至少 200 MB），未做任何改动"
 # Downloads are checked against the panel's SHA-256 below, so the panel's own
 # (possibly self-signed) HTTPS certificate is accepted here.
 fetch() {

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Panel-node probes run in the panel process, without privileges, guarded
@@ -189,6 +190,11 @@ func friendlyNetError(err error) string {
 func clip(text string, limit int) string {
 	if len(text) <= limit {
 		return text
+	}
+	// Cut on a character boundary: half a Chinese character is invalid
+	// UTF-8, which PostgreSQL refuses to store.
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
 	}
 	return text[:limit] + "…"
 }

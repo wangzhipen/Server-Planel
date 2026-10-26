@@ -231,8 +231,10 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 		mu.Unlock()
 		_, _ = s.Tasks.UpdateFields(background, actor.ID, "admin", task.ID, taskcenter.Running, progress, message, "")
 	}
-	// Agent upgrades run one host at a time and stop at the first failure,
-	// so a bad release never reaches the whole fleet.
+	// Agent upgrades run one host at a time and stop at the first host where
+	// the new version failed, so a bad release never reaches the whole fleet.
+	// A host that failed before anything changed (offline, no access, a
+	// check before the swap) does not stop the others.
 	concurrency, serial, stopped := batchConcurrency, batch.Action == "agent-upgrade", false
 	if serial {
 		concurrency = 1
@@ -280,7 +282,8 @@ func (s *Service) runBatch(ctx context.Context, actor hosts.User, batch Batch, t
 					firstFailure = name + "：" + clip(message, 300)
 				}
 				failed++
-				if serial {
+				var unchanged upgradeUnchanged
+				if serial && !errors.As(err, &unchanged) {
 					stopped = true
 				}
 			default:
@@ -433,7 +436,7 @@ func (s *Service) runHostAction(ctx context.Context, hostID, action, param, by s
 			return "已是最新版本，无需升级", nil
 		}
 		if err != nil {
-			return "", err
+			return "", upgradeUnchanged{err}
 		}
 		return s.waitAgentUpgrade(job)
 	case "vuln":
@@ -646,8 +649,17 @@ func (s *Service) waitAgentUpgrade(job Job) (string, error) {
 		case "done":
 			return jobSummaryText(current), nil
 		case "failed", "cancelled":
+			if strings.Contains(current.Error, "未做任何改动") {
+				return "", upgradeUnchanged{errors.New(current.Error)}
+			}
 			return "", errors.New(current.Error)
 		}
 	}
 	return "", errors.New("升级超时")
 }
+
+// upgradeUnchanged is an Agent upgrade that failed before the host's Agent
+// was touched.
+type upgradeUnchanged struct{ error }
+
+func (e upgradeUnchanged) Unwrap() error { return e.error }
