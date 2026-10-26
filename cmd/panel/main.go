@@ -647,7 +647,8 @@ func main() {
 			if err != nil {
 				return security.AgentInfo{}, err
 			}
-			return security.AgentInfo{AgentID: record.AgentID, Version: record.Version, Status: record.Status, LastHeartbeat: record.LastHeartbeat}, nil
+			skew, _ := web.AgentClockSkew(hostID)
+			return security.AgentInfo{AgentID: record.AgentID, Version: record.Version, Status: record.Status, LastHeartbeat: record.LastHeartbeat, ClockSkew: skew}, nil
 		}
 		securityService.AgentRelease = func() security.AgentRelease {
 			return security.AgentRelease{Version: runtimecontract.AgentVersion(), AgentSHA: web.LinuxAgentArtifactSHA256("server-panel-agent"), BrokerSHA: web.LinuxAgentArtifactSHA256("server-panel-docker-broker"), WindowsSHA: web.WindowsAgentArtifactSHA256()}

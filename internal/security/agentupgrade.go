@@ -24,6 +24,9 @@ type AgentInfo struct {
 	Version       string    `json:"version"`
 	Status        string    `json:"status"`
 	LastHeartbeat time.Time `json:"lastHeartbeat"`
+	// ClockSkew is how far the host's clock is behind the panel's
+	// (negative: ahead), from its latest report; zero when unknown.
+	ClockSkew time.Duration `json:"-"`
 }
 
 type AgentRelease struct {
@@ -44,6 +47,9 @@ type AgentVersionRow struct {
 	Upgradable bool   `json:"upgradable"`
 	Reason     string `json:"reason,omitempty"`
 	Job        *Job   `json:"job,omitempty"`
+	// ClockSkewSeconds: the host's clock is this many seconds behind the
+	// panel's (negative: ahead).
+	ClockSkewSeconds int64 `json:"clockSkewSeconds,omitempty"`
 }
 
 var (
@@ -104,7 +110,7 @@ func (s *Service) AgentVersions(ctx context.Context) ([]AgentVersionRow, AgentRe
 				row.Reason = "尚未注册 Agent"
 				break
 			}
-			row.Version, row.Status = info.Version, info.Status
+			row.Version, row.Status, row.ClockSkewSeconds = info.Version, info.Status, int64(info.ClockSkew.Seconds())
 			switch {
 			case releaseErr != nil:
 				row.Reason = releaseErr.Error()

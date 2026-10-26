@@ -23,9 +23,19 @@ const (
 type clockSkews struct {
 	mu     sync.Mutex
 	firing map[string]bool
+	skew   map[string]time.Duration
 }
 
 var agentClocks = &clockSkews{firing: map[string]bool{}}
+
+// AgentClockSkew is how far a host's clock was behind the panel's at its
+// latest Agent report (negative: ahead).
+func AgentClockSkew(hostID string) (time.Duration, bool) {
+	agentClocks.mu.Lock()
+	defer agentClocks.mu.Unlock()
+	skew, ok := agentClocks.skew[hostID]
+	return skew, ok
+}
 
 // agentClockSkew is how far the panel's clock is ahead of the Agent's
 // (negative when the Agent is ahead).
@@ -46,6 +56,15 @@ func correctedSampleTime(captured time.Time, skew time.Duration) time.Time {
 	return captured.Add(skew)
 }
 
+// stillOff answers the alert reconcile for a clock alert (keyed by host):
+// a host not heard from since start-up is left as it is.
+func (c *clockSkews) stillOff(hostID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	off, seen := c.firing[hostID]
+	return off || !seen
+}
+
 // observe raises or resolves the host's clock alert on a change.
 func (c *clockSkews) observe(hub *alerthub.Hub, hostID, hostName string, skew time.Duration) {
 	if hub == nil || hostID == "" {
@@ -53,6 +72,11 @@ func (c *clockSkews) observe(hub *alerthub.Hub, hostID, hostName string, skew ti
 	}
 	off := skew.Abs() >= clockSkewAlert
 	c.mu.Lock()
+	if c.skew == nil {
+		c.skew = map[string]time.Duration{}
+	}
+	// Network delay is counted in too; below a few seconds it is noise.
+	c.skew[hostID] = skew.Round(time.Second)
 	was, seen := c.firing[hostID]
 	c.firing[hostID] = off
 	c.mu.Unlock()

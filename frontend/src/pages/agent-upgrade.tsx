@@ -11,7 +11,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TaskProgress } from "@/pages/security-fleet";
 
-export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string } };
+export type AgentRow = { hostId: string; name: string; mode: string; version: string; status: string; upgradable: boolean; reason?: string; job?: { id: string; status: string }; clockSkewSeconds?: number };
+
+/** "慢了约 7 小时" for a host clock this many seconds behind the panel (negative: ahead); empty within a minute. */
+export function clockSkewText(seconds: number | undefined, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  const value = Math.abs(seconds || 0);
+  if (value < 60) return "";
+  const amount = value >= 7200 ? tx("{n} 小时", "{n} h", { n: Math.round(value / 3600) }) : tx("{n} 分钟", "{n} min", { n: Math.round(value / 60) });
+  return (seconds || 0) > 0 ? tx("主机时间比面板慢约 {a}", "Host clock about {a} behind the panel", { a: amount }) : tx("主机时间比面板快约 {a}", "Host clock about {a} ahead of the panel", { a: amount });
+}
 type Release = { version: string; agentSha256: string };
 
 export function readAgentVersions(value: unknown): { rows: AgentRow[]; release?: Release } {
@@ -103,6 +111,7 @@ export function AgentUpgradePanel() {
               <input type="checkbox" disabled={!row.upgradable || Boolean(row.job)} checked={selected.includes(row.hostId)} onChange={(event) => setSelected((value) => event.target.checked ? [...value, row.hostId] : value.filter((id) => id !== row.hostId))} />
               <span className="w-32 truncate font-medium">{row.name || row.hostId}</span>
               <span className="font-mono text-xs text-muted-foreground" title={row.version}>{friendlyVersion(row.version)}</span>
+              {clockSkewText(row.clockSkewSeconds, tx) && <span className="text-xs text-warning">{clockSkewText(row.clockSkewSeconds, tx)}</span>}
               <span className="ml-auto text-xs">{row.job ? <Badge variant="secondary"><Loader2 className="h-3 w-3 animate-spin" />{tx("升级中", "Upgrading")}</Badge> : row.upgradable ? <Badge variant="warning">{tx("可升级", "Upgrade available")}</Badge> : <span className="text-muted-foreground">{row.reason}</span>}</span>
             </label>
           ))}
@@ -134,6 +143,7 @@ export function AgentVersionDetail({ hostId, version, isAdmin }: { hostId: strin
         {row?.upgradable && !taskId && !row.job && <Button size="sm" variant="outline" className="ml-auto" onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级到 {v}", "Upgrade to {v}", { v: friendlyVersion(release?.version) })}</Button>}
         {row && !row.upgradable && row.reason && <span className="ml-auto text-xs text-muted-foreground">{row.reason}</span>}
       </div>
+      {clockSkewText(row?.clockSkewSeconds, tx) && <p className="mt-2 text-xs text-warning" title={tx("时间不准会让监控、证书校验和计划任务出错。在主机上执行 chronyc makestep 校准，并确认时间同步服务正常。", "A wrong clock breaks monitoring, certificate checks and scheduled jobs. Run chronyc makestep on the host and check the time service.")}>{clockSkewText(row?.clockSkewSeconds, tx)}{tx("，请在主机上同步时间（如 chronyc makestep）", "; sync the host's time (e.g. chronyc makestep)")}</p>}
       {taskId ? <div className="mt-3"><TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /></div> : null}
       <ConfirmUpgrade open={confirming} names={[row?.name || hostId]} version={release?.version || ""} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start([hostId]).then((ok) => ok && setConfirming(false))} />
     </div>
