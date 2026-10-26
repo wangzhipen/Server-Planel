@@ -252,8 +252,10 @@ func alertID(clusterID, code, subject string) string {
 type Notifier func(level, title, text string, resolved bool)
 
 // AlertSink receives cluster alerts with a stable key (cluster, rule and
-// subject), so the firing and the recovery of one alert are matched.
-type AlertSink func(key, level, title, text string, resolved bool)
+// subject), so the firing and the recovery of one alert are matched. hostID
+// is the host whose Agent reaches the cluster: while it is offline the
+// cluster cannot be reached either, and the host's own alert says so.
+type AlertSink func(key, hostID, level, title, text string, resolved bool)
 
 var alertMu sync.Mutex
 
@@ -319,10 +321,19 @@ func (s *Service) notify(cluster Cluster, alert Alert, resolved bool) {
 		level, title = "info", title+" 已恢复 / resolved"
 	}
 	if s.Alerts != nil {
-		s.Alerts(alertID(cluster.ID, alert.Code, alert.Subject), level, title, text, resolved)
+		s.Alerts(alertID(cluster.ID, alert.Code, alert.Subject), clusterAgentHost(cluster), level, title, text, resolved)
 		return
 	}
 	s.Notify(level, title, text, resolved)
+}
+
+// clusterAgentHost is the host whose Agent the panel reaches the cluster
+// through, if any.
+func clusterAgentHost(cluster Cluster) string {
+	if cluster.Mode == "agent" {
+		return cluster.HostID
+	}
+	return cluster.RelayHostID
 }
 
 // RunAlerts evaluates every cluster's rules once a minute.

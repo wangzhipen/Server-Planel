@@ -111,6 +111,19 @@ func TestAlertTransitions(t *testing.T) {
 	}
 }
 
+func TestClusterAlertsNameTheHostTheyAreReachedThrough(t *testing.T) {
+	service, _, cluster := newTestService(t)
+	cluster.Mode, cluster.HostID = "agent", "host-a"
+	var hosts []string
+	service.Alerts = func(_, hostID, _, _, _ string, _ bool) { hosts = append(hosts, hostID) }
+	service.transition(context.Background(), cluster, alertClusterLost, "集群失联", "Cluster unreachable", "", "critical", 1, true, 0)
+	relayed := Cluster{ID: "c2", Mode: "direct", RelayHostID: "host-r"}
+	direct := Cluster{ID: "c3", Mode: "direct"}
+	if len(hosts) != 1 || hosts[0] != "host-a" || clusterAgentHost(relayed) != "host-r" || clusterAgentHost(direct) != "" {
+		t.Fatalf("hosts %v relayed %q direct %q", hosts, clusterAgentHost(relayed), clusterAgentHost(direct))
+	}
+}
+
 func TestCustomMonitoringTier(t *testing.T) {
 	tier, ok := TierByID("custom:30:1024:20")
 	if !ok || tier.Retention != "30d" || tier.Storage != "20Gi" || tier.SizeLimit != "16384MB" || tier.MemoryMB != 1024 || tier.TotalMB != 1324 {

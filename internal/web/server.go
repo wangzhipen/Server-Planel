@@ -446,8 +446,8 @@ func NewServer(services Services) *Server {
 		services.K8s.Notify = func(level, title, text string, resolved bool) {
 			hub.Fire(context.Background(), alerthub.Signal{Source: "k8s", Key: title, Level: level, Title: title, Text: stamped(text), Resolved: resolved, NoAI: true})
 		}
-		services.K8s.Alerts = func(key, level, title, text string, resolved bool) {
-			hub.Fire(context.Background(), alerthub.Signal{Source: "k8s", Key: key, Level: level, Title: title, Text: stamped(text), Resolved: resolved})
+		services.K8s.Alerts = func(key, hostID, level, title, text string, resolved bool) {
+			hub.Fire(context.Background(), alerthub.Signal{Source: "k8s", Key: key, HostID: hostID, Level: level, Title: title, Text: stamped(text), Resolved: resolved})
 		}
 	}
 	// Sites the K8s module publishes through the panel's Nginx get their

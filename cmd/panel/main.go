@@ -660,7 +660,20 @@ func main() {
 			if err != nil {
 				return err
 			}
-			result, err := operationService.PowerShell(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, launcher, 60*time.Second)
+			// A host that has just come back online reports in before its
+			// command tunnel is up again: wait for the tunnel a little.
+			var result hostoperations.ExecResult
+			for {
+				result, err = operationService.PowerShell(ctx, hosts.User{ID: "agent-upgrade", Role: "admin"}, hostID, launcher, 60*time.Second)
+				if err == nil || (!errors.Is(err, agenttunnel.ErrSession) && !strings.Contains(err.Error(), agenttunnel.ErrSession.Error())) {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return err
+				case <-time.After(5 * time.Second):
+				}
+			}
 			if err != nil {
 				return err
 			}
