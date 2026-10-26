@@ -90,9 +90,15 @@ func TestAlertTransitions(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0], "等待调度") {
 		t.Fatalf("one notification when firing: %v", sent)
 	}
+	if keys, err := service.FiringAlertKeys(ctx); err != nil || !keys[alertID(cluster.ID, "POD_PENDING", "default/web-1")] {
+		t.Fatalf("firing keys %v err %v", keys, err)
+	}
 	now = now.Add(time.Minute)
 	step(false)
 	step(false)
+	if keys, _ := service.FiringAlertKeys(ctx); len(keys) != 0 {
+		t.Fatalf("resolved alert still listed as firing: %v", keys)
+	}
 	if len(sent) != 2 || !strings.Contains(sent[1], "已恢复") {
 		t.Fatalf("one notification on recovery: %v", sent)
 	}

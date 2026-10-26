@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/hex"
 	"log"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/insight"
+	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 )
@@ -46,15 +48,16 @@ func newAlertHub(services Services) *alerthub.Hub {
 	}
 	if services.Database != nil {
 		hub.Start(context.Background())
-		go reconcileAlertHub(hub, services.Alerts)
+		go reconcileAlertHub(hub, services.Alerts, services.K8s)
 	}
 	return hub
 }
 
 // reconcileAlertHub closes, once after start-up, the alerts left open by
 // earlier versions: duplicates, and host-rule alerts the rule engine no
-// longer has firing. It waits for the engine's first evaluations.
-func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service) {
+// longer has firing, and cluster alerts the K8s module has resolved. It
+// waits for the engine's first evaluations.
+func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service, clusters *k8s.Service) {
 	time.Sleep(3 * time.Minute)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -71,11 +74,28 @@ func reconcileAlertHub(hub *alerthub.Hub, service *alerts.Service) {
 		}
 		checks["monitor"] = func(key string) bool { return firing[key] }
 	}
+	if clusters != nil {
+		if firing, err := clusters.FiringAlertKeys(ctx); err != nil {
+			log.Printf("alert hub reconcile: %v", err)
+		} else {
+			// Cluster-wide notices are keyed by their title, not by a
+			// rule's alert ID, and are left alone.
+			checks["k8s"] = func(key string) bool { return firing[key] || !k8sAlertKey(key) }
+		}
+	}
 	if resolved, err := hub.Reconcile(ctx, checks); err != nil {
 		log.Printf("alert hub reconcile: %v", err)
 	} else if resolved > 0 {
 		log.Printf("alert hub reconcile: closed %d stale alerts", resolved)
 	}
+}
+
+func k8sAlertKey(key string) bool {
+	if len(key) != 24 {
+		return false
+	}
+	_, err := hex.DecodeString(key)
+	return err == nil
 }
 
 // offlineHosts reads the firing "Agent offline" alerts, cached for 30

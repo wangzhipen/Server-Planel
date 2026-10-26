@@ -416,3 +416,25 @@ func subjectOf(template string, labels map[string]string) string {
 	}
 	return strings.TrimSpace(out)
 }
+
+// FiringAlertKeys lists the alert-center keys of every cluster alert that is
+// firing, so the alert center can close copies whose recovery it missed.
+func (s *Service) FiringAlertKeys(ctx context.Context) (map[string]bool, error) {
+	clusters, err := s.Store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	firing := map[string]bool{}
+	for _, cluster := range clusters {
+		items, err := s.Store.alerts(ctx, cluster.ID, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			if item.State == "firing" {
+				firing[alertID(cluster.ID, item.Code, item.Subject)] = true
+			}
+		}
+	}
+	return firing, nil
+}
