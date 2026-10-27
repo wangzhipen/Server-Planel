@@ -10,7 +10,7 @@ import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
 import { loadNotificationFeed, readDismissed, type NotificationItem } from "@/pages/notifications-page";
 
-type InboxAlert = { id: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
+type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
 
 const levelDot: Record<string, string> = { critical: "bg-destructive", warning: "bg-warning", info: "bg-muted-foreground/50" };
 
@@ -31,7 +31,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     return () => { window.clearInterval(timer); stop(); };
   }, []);
   const alerts = useV8Query<InboxAlert[]>(
-    (signal) => v8Api.call<{ events?: InboxAlert[] }>("GET", "/api/v8/alert-center/events", undefined, { signal, query: { state: "firing", topLevel: 1, limit: 50 } }).then((response) => (response.events || []).filter((event) => !event.ackBy)),
+    (signal) => v8Api.call<{ events?: InboxAlert[] }>("GET", "/api/v8/alert-center/events?state=firing&topLevel=1&limit=50", undefined, { signal }).then((response) => (response.events || []).filter((event) => event.state === "firing" && !event.ackBy)),
     [],
     { passSignal: true, refresh: tick, dedupKey: "inbox-alerts", retry: 0 },
   );
