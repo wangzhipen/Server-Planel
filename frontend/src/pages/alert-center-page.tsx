@@ -18,6 +18,7 @@ import { askAI, askPrompts } from "@/lib/ask-ai";
 import { MaintenanceBar, NoiseCard, RemedyPanel, remediationBadge, type AlertEvent } from "@/pages/alert-remedy";
 import { AutopilotSettings } from "@/pages/aiops-autopilot";
 import { HostImpact } from "@/pages/host-story";
+import { inboxChanged } from "@/lib/inbox";
 import { CapacityReport } from "@/pages/capacity-report";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -147,6 +148,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
     try {
       await v8Api.call("POST", `/api/v8/alert-center/events/${encodeURIComponent(event.id)}/${action}`);
       toast(action === "ack" ? tx("已确认，不再提醒", "Acknowledged; no more reminders") : tx("已关闭", "Closed"), event.title);
+      inboxChanged();
       reload();
     } catch (error) {
       toast(tx("操作失败", "Action failed"), errorMessage(error, t));

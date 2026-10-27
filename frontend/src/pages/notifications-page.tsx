@@ -21,6 +21,7 @@ import { formatTimestamp } from "@/lib/formatters";
 import { taskTitle } from "@/pages/task-format";
 import { errorMessage } from "@/errors";
 import { withNotificationReadState } from "@/lib/notification-read-state";
+import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,7 +32,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-type NotificationItem = {
+export type NotificationItem = {
   id: string;
   title: string;
   detail: string;
@@ -41,7 +42,7 @@ type NotificationItem = {
 
 const dismissedKey = "server-panel-dismissed-notifications";
 
-function readDismissed(): Set<string> {
+export function readDismissed(): Set<string> {
   try {
     const value = JSON.parse(window.localStorage.getItem(dismissedKey) || "[]") as unknown;
     return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
@@ -92,105 +93,107 @@ function requireSuccess<T extends { success?: boolean }>(
   return response;
 }
 
+/** loadNotificationFeed reads what went wrong lately (failed tasks,
+ * deployments and backups, unhealthy apps) with the user's read state. The
+ * notifications page and the bell share it. */
+export async function loadNotificationFeed(signal: AbortSignal | undefined, t: ReturnType<typeof useI18n>["t"]) {
+  const [tasks, deployments, backups, applications, readState] = await Promise.allSettled([
+    v8Api
+      .listTasks({ signal })
+      .then((response) =>
+        requireSuccess(response, t("notifications.sourceFailed")),
+      ),
+    v8Api
+      .listDeployments({ signal })
+      .then((response) =>
+        requireSuccess(response, t("notifications.sourceFailed")),
+      ),
+    v8Api
+      .listBackupArtifacts({ signal })
+      .then((response) =>
+        requireSuccess(response, t("notifications.sourceFailed")),
+      ),
+    v8Api
+      .listAppInstances({ signal })
+      .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
+    v8Api
+      .getNotificationReadState({ signal })
+      .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
+  ]);
+  const alerts: NotificationItem[] = [];
+  // listHosts is a configuration inventory and does not expose live state.
+  // Do not infer an outage from enabled=false; live health belongs to the
+  // dashboard/monitor contracts and is intentionally not duplicated here.
+  if (tasks.status === "fulfilled")
+    for (const task of tasks.value.tasks) {
+      const data = record(task);
+      const status = data.status ?? data.state;
+      const id = stableID(data.id ?? data.ID);
+      if (isFailure(status) && id)
+        alerts.push({
+          id: `task:${id}`,
+          title: /interrupt/i.test(String(status)) ? localize("任务中断", "Task interrupted") : t("notifications.taskFailed"),
+          detail: [taskTitle(text(data.name ?? data.title ?? data.id)), data.message ? text(data.message) : "", formatTimestamp(data.createdAt)].filter((part) => part && part !== "—").join(" · "),
+          severity: "danger",
+          path: "/tasks",
+        });
+    }
+  if (deployments.status === "fulfilled")
+    for (const task of deployments.value.tasks) {
+      const data = record(task);
+      const status = data.status ?? data.state ?? data.phase;
+      const id = stableID(data.id ?? data.ID);
+      if (isFailure(status) && id)
+        alerts.push({
+          id: `deployment:${id}`,
+          title: t("notifications.deploymentFailed"),
+          detail: `${text(data.name ?? data.project ?? data.id)} · ${statusLabel(text(status), t)}`,
+          severity: "danger",
+          path: "/deployments",
+        });
+    }
+  if (backups.status === "fulfilled")
+    for (const backup of backups.value.artifacts) {
+      const data = record(backup);
+      const status = data.status ?? data.state;
+      const id = stableID(data.id ?? data.ID);
+      if (isFailure(status) && id)
+        alerts.push({
+          id: `backup:${id}`,
+          title: t("notifications.backupFailed"),
+          detail: `${text(data.name ?? data.id)} · ${statusLabel(text(status), t)}`,
+          severity: "danger",
+          path: "/backups",
+        });
+    }
+  if (applications.status === "fulfilled")
+    for (const application of applications.value.instances) {
+      const id = stableID(application.id);
+      if (id && (isFailure(application.status) || /degraded|unhealthy/i.test(String(application.health?.status || ""))))
+        alerts.push({
+          id: `application:${id}`,
+          title: t("notifications.applicationUnhealthy"),
+          detail: `${application.name} · ${statusLabel(text(application.status), t)}`,
+          severity: "danger",
+          path: `/apps/instances/${encodeURIComponent(id)}`,
+        });
+    }
+  const sourceErrors = [tasks, deployments, backups, applications, readState]
+    .filter((result) => result.status === "rejected")
+    .map((result) =>
+      result.status === "rejected" ? result.reason : undefined,
+    );
+  return { alerts, sourceErrors, readIds: readState.status === "fulfilled" ? readState.value.readIds : [] };
+}
+
 export function NotificationsPage({
   onNavigate,
 }: {
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
-  const snapshot = useV8Query(
-    async (signal) => {
-      const [tasks, deployments, backups, applications, readState] = await Promise.allSettled([
-        v8Api
-          .listTasks({ signal })
-          .then((response) =>
-            requireSuccess(response, t("notifications.sourceFailed")),
-          ),
-        v8Api
-          .listDeployments({ signal })
-          .then((response) =>
-            requireSuccess(response, t("notifications.sourceFailed")),
-          ),
-        v8Api
-          .listBackupArtifacts({ signal })
-          .then((response) =>
-            requireSuccess(response, t("notifications.sourceFailed")),
-          ),
-        v8Api
-          .listAppInstances({ signal })
-          .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
-        v8Api
-          .getNotificationReadState({ signal })
-          .then((response) => requireSuccess(response, t("notifications.sourceFailed"))),
-      ]);
-      const alerts: NotificationItem[] = [];
-      // listHosts is a configuration inventory and does not expose live state.
-      // Do not infer an outage from enabled=false; live health belongs to the
-      // dashboard/monitor contracts and is intentionally not duplicated here.
-      if (tasks.status === "fulfilled")
-        for (const task of tasks.value.tasks) {
-          const data = record(task);
-          const status = data.status ?? data.state;
-          const id = stableID(data.id ?? data.ID);
-          if (isFailure(status) && id)
-            alerts.push({
-              id: `task:${id}`,
-              title: /interrupt/i.test(String(status)) ? localize("任务中断", "Task interrupted") : t("notifications.taskFailed"),
-              detail: [taskTitle(text(data.name ?? data.title ?? data.id)), data.message ? text(data.message) : "", formatTimestamp(data.createdAt)].filter((part) => part && part !== "—").join(" · "),
-              severity: "danger",
-              path: "/tasks",
-            });
-        }
-      if (deployments.status === "fulfilled")
-        for (const task of deployments.value.tasks) {
-          const data = record(task);
-          const status = data.status ?? data.state ?? data.phase;
-          const id = stableID(data.id ?? data.ID);
-          if (isFailure(status) && id)
-            alerts.push({
-              id: `deployment:${id}`,
-              title: t("notifications.deploymentFailed"),
-              detail: `${text(data.name ?? data.project ?? data.id)} · ${statusLabel(text(status), t)}`,
-              severity: "danger",
-              path: "/deployments",
-            });
-        }
-      if (backups.status === "fulfilled")
-        for (const backup of backups.value.artifacts) {
-          const data = record(backup);
-          const status = data.status ?? data.state;
-          const id = stableID(data.id ?? data.ID);
-          if (isFailure(status) && id)
-            alerts.push({
-              id: `backup:${id}`,
-              title: t("notifications.backupFailed"),
-              detail: `${text(data.name ?? data.id)} · ${statusLabel(text(status), t)}`,
-              severity: "danger",
-              path: "/backups",
-            });
-        }
-      if (applications.status === "fulfilled")
-        for (const application of applications.value.instances) {
-          const id = stableID(application.id);
-          if (id && (isFailure(application.status) || /degraded|unhealthy/i.test(String(application.health?.status || ""))))
-            alerts.push({
-              id: `application:${id}`,
-              title: t("notifications.applicationUnhealthy"),
-              detail: `${application.name} · ${statusLabel(text(application.status), t)}`,
-              severity: "danger",
-              path: `/apps/instances/${encodeURIComponent(id)}`,
-            });
-        }
-      const sourceErrors = [tasks, deployments, backups, applications, readState]
-        .filter((result) => result.status === "rejected")
-        .map((result) =>
-          result.status === "rejected" ? result.reason : undefined,
-        );
-      return { alerts, sourceErrors, readIds: readState.status === "fulfilled" ? readState.value.readIds : [] };
-    },
-    [],
-    { passSignal: true, dedupKey: "notifications" },
-  );
+  const snapshot = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, dedupKey: "notifications" });
+  useEffect(() => onInboxChanged(() => snapshot.reload()), [snapshot.reload]);
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [mutationError, setMutationError] = useState<unknown>(null);
@@ -206,8 +209,8 @@ export function NotificationsPage({
   // Removed notifications stay hidden on this device until their source
   // reports a new problem (a new id) or the user restores them.
   const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
-  const dismiss = (ids: string[]) => setDismissed((current) => { const next = new Set([...current, ...ids]); writeDismissed(next); return next; });
-  const restore = () => { writeDismissed(new Set()); setDismissed(new Set()); };
+  const dismiss = (ids: string[]) => setDismissed((current) => { const next = new Set([...current, ...ids]); writeDismissed(next); inboxChanged(); return next; });
+  const restore = () => { writeDismissed(new Set()); setDismissed(new Set()); inboxChanged(); };
   const hiddenCount = alerts.filter((alert) => dismissed.has(alert.id)).length;
   const shown = alerts.filter((alert) => !dismissed.has(alert.id));
   const readShown = shown.filter((alert) => readIds.has(alert.id));
@@ -226,6 +229,7 @@ export function NotificationsPage({
         ? await v8Api.markNotificationRead({ notificationId })
         : await v8Api.markNotificationUnread(notificationId);
       requireSuccess(response, t("notifications.sourceFailed"));
+      inboxChanged();
       if (mutationVersion.current === version) {
         setReadIds(new Set(response.readIds));
         return true;
@@ -254,6 +258,7 @@ export function NotificationsPage({
     try {
       const response = await v8Api.markAllNotificationsRead({ notificationIds: alerts.map((alert) => alert.id) });
       requireSuccess(response, t("notifications.sourceFailed"));
+      inboxChanged();
       if (mutationVersion.current === version) setReadIds(new Set(response.readIds));
     } catch (error) {
       if (mutationVersion.current === version) setReadIds(previous);

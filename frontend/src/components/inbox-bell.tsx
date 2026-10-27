@@ -1,0 +1,163 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Bell, BellRing, CheckCheck, ChevronRight, Inbox, Loader2 } from "lucide-react";
+import { v8Api } from "@/api/v8";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useI18n } from "@/i18n";
+import { errorMessage } from "@/errors";
+import { useToast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
+import { inboxChanged, onInboxChanged } from "@/lib/inbox";
+import { cn } from "@/lib/utils";
+import { loadNotificationFeed, readDismissed, type NotificationItem } from "@/pages/notifications-page";
+
+type InboxAlert = { id: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
+
+const levelDot: Record<string, string> = { critical: "bg-destructive", warning: "bg-warning", info: "bg-muted-foreground/50" };
+
+/** InboxBell: the header bell. It opens in place with the alerts nobody has
+ * acknowledged and the notifications not yet read; an item leads to its
+ * page, and one click clears them all. */
+export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { t, tx } = useI18n();
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [clearing, setClearing] = useState(false);
+  const [dismissed, setDismissed] = useState(() => readDismissed());
+  const root = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((value) => value + 1), 60_000);
+    const stop = onInboxChanged(() => { setDismissed(readDismissed()); setTick((value) => value + 1); });
+    return () => { window.clearInterval(timer); stop(); };
+  }, []);
+  const alerts = useV8Query<InboxAlert[]>(
+    (signal) => v8Api.call<{ events?: InboxAlert[] }>("GET", "/api/v8/alert-center/events", undefined, { signal, query: { state: "firing", topLevel: 1, limit: 50 } }).then((response) => (response.events || []).filter((event) => !event.ackBy)),
+    [],
+    { passSignal: true, refresh: tick, dedupKey: "inbox-alerts", retry: 0 },
+  );
+  const feed = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, refresh: tick, dedupKey: "notifications", retry: 0 });
+  const unacked = alerts.data || [];
+  const unread = useMemo(() => {
+    const read = new Set(feed.data?.readIds || []);
+    return (feed.data?.alerts || []).filter((item) => !read.has(item.id) && !dismissed.has(item.id));
+  }, [feed.data, dismissed]);
+  const total = unacked.length + unread.length;
+
+  // Close on a click outside or Escape; open again loads the latest.
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => { if (root.current && !root.current.contains(event.target as Node)) setOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", escape); };
+  }, [open]);
+  const toggle = () => { if (!open) setTick((value) => value + 1); setOpen((value) => !value); };
+  const go = (path: string) => { setOpen(false); onNavigate(path); };
+  const openNotification = async (item: NotificationItem) => {
+    go(item.path);
+    try {
+      await v8Api.markNotificationRead({ notificationId: item.id });
+      inboxChanged();
+    } catch {
+      // Reading it is a convenience; the page still opens.
+    }
+  };
+  const clearAll = async () => {
+    setClearing(true);
+    try {
+      const [acked] = await Promise.all([
+        unacked.length ? v8Api.call<{ acknowledged?: number }>("POST", "/api/v8/alert-center/events/ack-all") : Promise.resolve({ acknowledged: 0 }),
+        unread.length ? v8Api.markAllNotificationsRead({ notificationIds: [...(feed.data?.readIds || []), ...unread.map((item) => item.id)] }) : Promise.resolve(null),
+      ]);
+      inboxChanged();
+      toast(tx("已全部清除", "All cleared"), acked.acknowledged ? tx("{n} 条告警已确认，仍在告警中心里跟踪到恢复", "{n} alerts acknowledged; the alert center keeps tracking them until they clear", { n: acked.acknowledged }) : tx("通知已全部标为已读", "Every notification is marked read"));
+    } catch (error) {
+      toast(tx("清除失败", "Could not clear"), errorMessage(error, t));
+    } finally {
+      setClearing(false);
+    }
+  };
+  const ago = (value: string) => {
+    const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60000));
+    if (minutes < 1) return tx("刚刚", "just now");
+    if (minutes < 60) return tx("{n} 分钟前", "{n} min ago", { n: minutes });
+    if (minutes < 1440) return tx("{n} 小时前", "{n} h ago", { n: Math.round(minutes / 60) });
+    return tx("{n} 天前", "{n} d ago", { n: Math.round(minutes / 1440) });
+  };
+  const loading = (alerts.loading && !alerts.data) || (feed.loading && !feed.data);
+
+  return (
+    <div ref={root} className="relative">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="relative"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={total ? tx("通知（{n} 条待处理）", "Notifications ({n} to look at)", { n: total }) : t("header.notifications")}
+        title={total ? tx("{n} 条待处理", "{n} to look at", { n: total }) : undefined}
+        onClick={toggle}
+      >
+        {unacked.length ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+        {total > 0 && <span className={cn("absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-semibold leading-none", unacked.some((alert) => alert.level === "critical") || unread.length ? "bg-destructive text-destructive-foreground" : "bg-warning text-white")}>{total > 99 ? "99+" : total}</span>}
+      </Button>
+      {open && (
+        <div role="dialog" aria-label={tx("通知", "Notifications")} className="fixed inset-x-2 top-14 z-50 overflow-hidden rounded-2xl border bg-card shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[24rem]">
+          <div className="flex items-center gap-2 border-b px-4 py-3">
+            <p className="flex-1 text-sm font-semibold">{tx("通知", "Notifications")}{total > 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{tx("{n} 条待处理", "{n} to look at", { n: total })}</span>}</p>
+            <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!total || clearing} onClick={() => void clearAll()}>{clearing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />}{tx("全部清除", "Clear all")}</Button>
+          </div>
+          <div className="max-h-[min(70vh,28rem)] overflow-y-auto">
+            {loading ? (
+              <div className="space-y-2 p-4">{Array.from({ length: 3 }, (_, index) => <div key={index} className="h-10 animate-pulse rounded-lg bg-muted/60" />)}</div>
+            ) : !total ? (
+              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground"><Inbox className="h-7 w-7 opacity-40" />{tx("都处理完了，没有需要你看的。", "All done. Nothing needs you.")}</div>
+            ) : (
+              <>
+                {unacked.length > 0 && (
+                  <section>
+                    <p className="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">{tx("告警 · {n}", "Alerts · {n}", { n: unacked.length })}</p>
+                    <ul className="divide-y">
+                      {unacked.slice(0, 8).map((alert) => (
+                        <li key={alert.id}>
+                          <button type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => go(`/alerts?event=${encodeURIComponent(alert.id)}`)}>
+                            <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", levelDot[alert.level] || levelDot.info)} aria-hidden />
+                            <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm">{alert.title}</span><span className="block text-xs text-muted-foreground">{ago(alert.lastAt)}{alert.count && alert.count > 1 ? tx(" · {n} 次", " · {n} times", { n: alert.count }) : ""}</span></span>
+                            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                          </button>
+                        </li>
+                      ))}
+                      {unacked.length > 8 && <li><button type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/alerts")}>{tx("另外 {n} 条告警", "{n} more alerts", { n: unacked.length - 8 })}</button></li>}
+                    </ul>
+                  </section>
+                )}
+                {unread.length > 0 && (
+                  <section>
+                    <p className="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">{tx("通知 · {n}", "Notifications · {n}", { n: unread.length })}</p>
+                    <ul className="divide-y">
+                      {unread.slice(0, 8).map((item) => (
+                        <li key={item.id}>
+                          <button type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => void openNotification(item)}>
+                            <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", item.severity === "danger" ? "bg-destructive" : item.severity === "warning" ? "bg-warning" : "bg-muted-foreground/50")} aria-hidden />
+                            <span className="min-w-0 flex-1"><span className="block truncate text-sm">{item.title}</span><span className="block truncate text-xs text-muted-foreground">{item.detail}</span></span>
+                            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+                          </button>
+                        </li>
+                      ))}
+                      {unread.length > 8 && <li><button type="button" className="w-full px-4 py-2 text-left text-xs text-primary hover:underline" onClick={() => go("/notifications")}>{tx("另外 {n} 条通知", "{n} more notifications", { n: unread.length - 8 })}</button></li>}
+                    </ul>
+                  </section>
+                )}
+              </>
+            )}
+          </div>
+          <div className="grid grid-cols-2 border-t text-xs">
+            <button type="button" className="px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/alerts")}>{tx("告警中心", "Alert center")}</button>
+            <button type="button" className="border-l px-4 py-2.5 text-muted-foreground hover:bg-muted/40 hover:text-foreground" onClick={() => go("/notifications")}>{tx("全部通知", "All notifications")}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

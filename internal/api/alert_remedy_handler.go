@@ -291,3 +291,30 @@ func (h *AlertCenterHandler) HostImpact(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
 }
+
+// AcknowledgeAll acknowledges every firing alert the actor may see that
+// nobody has acknowledged yet: the bell's "clear all". The alerts stay
+// firing in the alert center until they resolve.
+func (h *AlertCenterHandler) AcknowledgeAll(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	allowed := h.visible(actor)
+	events, _, err := h.Hub.List(ctx, alerthub.Filter{State: alerthub.Firing, TopLevel: true, Limit: 500})
+	if err != nil {
+		writeAlertHubError(c, err)
+		return
+	}
+	count := 0
+	for _, event := range events {
+		if event.AckBy != "" || !canSee(allowed, event) {
+			continue
+		}
+		if _, err := h.Hub.Acknowledge(ctx, event.ID, actor.ID); err == nil {
+			count++
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "acknowledged": count})
+}

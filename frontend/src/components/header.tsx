@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
 import { setPanelPalette } from "@/lib/preferences";
+import { InboxBell } from "@/components/inbox-bell";
 
 function requireSuccess<T extends { success?: boolean }>(
   response: T,
@@ -173,17 +174,7 @@ export function Header({
           <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground lg:inline">/</kbd>
         </button>
         <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative"
-          aria-label={firingAlerts.length ? tx("通知（{n} 条告警正在触发）", "Notifications ({n} alerts firing)", { n: firingAlerts.length }) : t("header.notifications")}
-          title={firingAlerts.length ? tx("{n} 条告警正在触发", "{n} alerts firing", { n: firingAlerts.length }) : undefined}
-          onClick={() => onNavigate("/notifications")}
-        >
-          <Bell className="h-4 w-4" />
-          {firingAlerts.length > 0 && <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-semibold leading-none text-destructive-foreground">{firingAlerts.length > 99 ? "99+" : firingAlerts.length}</span>}
-        </Button>
+        <InboxBell onNavigate={onNavigate} />
         {onToggleTasks && <Button data-testid="workbench-toggle-tasks" aria-pressed={tasksOpen} variant={tasksOpen ? "secondary" : "ghost"} size="icon" className="hidden sm:inline-flex" aria-label={t("nav.tasks.label")} title={t("nav.tasks.label")} onClick={onToggleTasks}><ListTodo className="h-4 w-4" /></Button>}
         <Button
           variant="ghost"

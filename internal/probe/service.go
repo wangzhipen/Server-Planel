@@ -429,7 +429,7 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
 			// The outages were of the old target: they end with it.
 			for _, kind := range []string{"down", "slow", "cert", "availability"} {
-				_, _ = s.Store.ResolveIncidents(ctx, check.ID, kind, now)
+				s.endOutage(ctx, previous, kind, now)
 			}
 		}
 		if previous.Enabled && !check.Enabled {
@@ -843,7 +843,8 @@ func (s *Service) Alerts(ctx context.Context, checkID string, limit int) ([]Aler
 // closeOrphanIncidents ends the outages that outlived their state: a probe
 // that is not down has no ongoing outage, and one that is neither down nor
 // slow is not slow. Older versions could leave them open when a probe's
-// target was edited mid-outage.
+// target was edited mid-outage. The alert center is told too; it ignores a
+// recovery for an alert that is not firing, so nothing is sent twice.
 func (s *Service) closeOrphanIncidents(ctx context.Context) {
 	checks, err := s.Store.Checks(ctx)
 	if err != nil {
@@ -852,11 +853,20 @@ func (s *Service) closeOrphanIncidents(ctx context.Context) {
 	now := s.now()
 	for _, check := range checks {
 		if check.State != "down" {
-			_, _ = s.Store.ResolveIncidents(ctx, check.ID, "down", now)
+			s.endOutage(ctx, check, "down", now)
 			if check.State != "slow" {
-				_, _ = s.Store.ResolveIncidents(ctx, check.ID, "slow", now)
+				s.endOutage(ctx, check, "slow", now)
 			}
 		}
+	}
+}
+
+// endOutage ends a probe's open incidents of one kind and clears the alert
+// they raised in the alert center, without a probe alert of its own.
+func (s *Service) endOutage(ctx context.Context, check Check, condition string, now time.Time) {
+	_, _ = s.Store.ResolveIncidents(ctx, check.ID, condition, now)
+	if s.Notify != nil {
+		s.Notify(Alert{Key: check.ID + ":" + condition, Level: "info", Title: "拨测恢复：" + check.Name, Text: fmt.Sprintf("目标 %s 的这次告警已结束。", check.Spec.Target), Resolved: true, Channels: check.Rules.Channels})
 	}
 }
 
@@ -870,17 +880,22 @@ func (s *Service) Start(ctx context.Context) {
 	}
 	s.started = true
 	s.mu.Unlock()
-	s.closeOrphanIncidents(ctx)
 	slots := make(chan struct{}, 8)
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
 		defer ticker.Stop()
 		lastPrune := time.Time{}
+		cleaned := false
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+			}
+			// On the first round, when the alert hub is connected.
+			if !cleaned {
+				cleaned = true
+				s.closeOrphanIncidents(ctx)
 			}
 			now := s.now()
 			if now.Sub(lastPrune) > time.Hour {

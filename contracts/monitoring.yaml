@@ -36,6 +36,11 @@ routes:
     path: /api/v8/alert-center/events
     response: V8AlertCenterEvents
     permission: authenticated
+  - name: alerts.center.events.ackAll
+    method: POST
+    path: /api/v8/alert-center/events/ack-all
+    response: V8AlertCenterAckAll
+    permission: authenticated
   - name: alerts.center.event.ack
     method: POST
     path: /api/v8/alert-center/events/{eventId}/ack
@@ -245,6 +250,10 @@ schema:
     fields:
       success: boolean
       items: object[]
+  V8AlertCenterAckAll:
+    fields:
+      success: boolean
+      acknowledged: integer
   V8AIOpsBrief:
     fields:
       success: boolean

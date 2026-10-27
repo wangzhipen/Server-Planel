@@ -194,11 +194,11 @@ export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; on
 
 function stateDot(state?: string) {
   switch ((state || "").toLowerCase()) {
-    case "up": case "active": case "running": case "connected": case "healthy": case "ok":
+    case "up": case "active": case "running": case "connected": case "healthy": case "ok": case "online": case "installed": case "deployed": case "ready":
       return "bg-success";
-    case "down": case "failed": case "error": case "stopped":
+    case "down": case "failed": case "error": case "stopped": case "offline": case "unreachable":
       return "bg-destructive";
-    case "slow": case "issuing": case "degraded":
+    case "slow": case "issuing": case "degraded": case "deploying": case "pending":
       return "bg-warning";
     default:
       return "bg-muted-foreground/40";

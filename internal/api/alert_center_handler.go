@@ -61,6 +61,7 @@ func RegisterAlertCenterRoutes(group *gin.RouterGroup, handler *AlertCenterHandl
 	group.GET(generated.GinPath("alerts.center.host.timeline"), handler.HostTimeline)
 	group.GET(generated.GinPath("alerts.center.host.impact"), handler.HostImpact)
 	group.GET(generated.GinPath("alerts.center.capacity"), handler.Capacity)
+	group.POST(generated.GinPath("alerts.center.events.ackAll"), handler.AcknowledgeAll)
 	group.DELETE(generated.GinPath("alerts.center.maintenance.end"), handler.EndMaintenance)
 }
 
