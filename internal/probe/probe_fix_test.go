@@ -107,3 +107,35 @@ func TestPollutionSeesALocalProxyInsteadOfPoisoning(t *testing.T) {
 		t.Fatalf("real poisoning was explained away: %s", reason)
 	}
 }
+
+// Editing the target ends the old target's outages, and outages a probe
+// outlived (it is up again) are closed on start.
+func TestOutagesDoNotOutliveTheirProbe(t *testing.T) {
+	ctx := context.Background()
+	service := newTestService(t)
+	check, err := service.Save(ctx, Check{Name: "t", Spec: Spec{Kind: KindTCP, Target: "example.com", Port: 443}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check.State = "down"
+	_ = service.Store.SaveCheck(ctx, check)
+	_ = service.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "down", StartedAt: service.now(), Reason: "x"})
+	check.Spec.Target = "example.org"
+	if _, err := service.Save(ctx, check); err != nil {
+		t.Fatal(err)
+	}
+	if incidents, _ := service.Store.Incidents(ctx, check.ID, 10); len(incidents) != 1 || incidents[0].ResolvedAt == nil {
+		t.Fatalf("the old target's outage stayed open: %+v", incidents)
+	}
+	saved, _ := service.Store.Check(ctx, check.ID)
+	saved.State = "up"
+	_ = service.Store.SaveCheck(ctx, saved)
+	_ = service.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "down", StartedAt: service.now(), Reason: "left open"})
+	service.closeOrphanIncidents(ctx)
+	incidents, _ := service.Store.Incidents(ctx, check.ID, 10)
+	for _, incident := range incidents {
+		if incident.ResolvedAt == nil {
+			t.Fatalf("an up probe still has an open outage: %+v", incident)
+		}
+	}
+}

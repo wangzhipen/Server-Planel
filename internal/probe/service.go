@@ -840,6 +840,26 @@ func (s *Service) Alerts(ctx context.Context, checkID string, limit int) ([]Aler
 	return s.Store.Alerts(ctx, checkID, limit)
 }
 
+// closeOrphanIncidents ends the outages that outlived their state: a probe
+// that is not down has no ongoing outage, and one that is neither down nor
+// slow is not slow. Older versions could leave them open when a probe's
+// target was edited mid-outage.
+func (s *Service) closeOrphanIncidents(ctx context.Context) {
+	checks, err := s.Store.Checks(ctx)
+	if err != nil {
+		return
+	}
+	now := s.now()
+	for _, check := range checks {
+		if check.State != "down" {
+			_, _ = s.Store.ResolveIncidents(ctx, check.ID, "down", now)
+			if check.State != "slow" {
+				_, _ = s.Store.ResolveIncidents(ctx, check.ID, "slow", now)
+			}
+		}
+	}
+}
+
 // Start runs due checks every 10 seconds, at most 8 at a time, and prunes
 // old data hourly.
 func (s *Service) Start(ctx context.Context) {
@@ -850,6 +870,7 @@ func (s *Service) Start(ctx context.Context) {
 	}
 	s.started = true
 	s.mu.Unlock()
+	s.closeOrphanIncidents(ctx)
 	slots := make(chan struct{}, 8)
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)

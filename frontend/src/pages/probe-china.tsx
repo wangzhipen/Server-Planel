@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { geoArea, geoContains, geoMercator, geoPath } from "d3-geo";
+import { geoArea, geoContains, geoDistance, geoMercator, geoPath } from "d3-geo";
 import type { Feature, FeatureCollection, Geometry } from "geojson";
-import { CheckCircle2, ChevronDown, Gauge, History, Loader2, Play, RefreshCw, Save, Search, Server, Square, X, Zap } from "lucide-react";
+import { CheckCircle2, ChevronDown, Crosshair, Gauge, History, Loader2, Play, RefreshCw, Save, Search, Server, Square, X, Zap } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
@@ -23,6 +23,11 @@ type Test = { spec: ProbeSpec; nodeIds: string[]; answers: Answer[]; pending: st
 
 const WIDTH = 640;
 const HEIGHT = 480;
+// The mainland fills the map; the South China Sea islands sit in the usual
+// inset at the bottom right.
+const MAINLAND: [number, number][] = [[73.5, 18.1], [135, 53.6]];
+const INSET = { x: WIDTH - 104, y: HEIGHT - 144, width: 96, height: 136 };
+const SOUTH_SEA: [number, number][] = [[107.5, 3.5], [122.5, 23.5]];
 const KINDS: Array<{ kind: Kind; zh: string; en: string; placeholder: string }> = [
   { kind: "http", zh: "网站测速", en: "Website", placeholder: "https://www.example.com" },
   { kind: "ping", zh: "PING", en: "Ping", placeholder: "www.example.com / 1.2.3.4" },
@@ -101,7 +106,7 @@ function cleanTarget(kind: Kind, raw: string) {
 }
 
 /** ChinaQuality: test a site from every node at once, or look at a saved probe, drawn over China like a speed test. */
-export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave }: { tick: number; nodes: ProbeNode[]; onRefresh: () => void; onSave: (spec: ProbeSpec, nodeIds: string[]) => void }) {
+export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave, onPlaceNodes }: { tick: number; nodes: ProbeNode[]; onRefresh: () => void; onSave: (spec: ProbeSpec, nodeIds: string[]) => void; onPlaceNodes?: () => void }) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const [china, setChina] = useState<Province[] | null>(chinaCache);
@@ -152,12 +157,27 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave }: { 
   const showingTest = test && (source === "test" || !source);
   const check = showingTest ? undefined : checks.find((item) => item.id === source) || checks.find((item) => item.links.some((link) => !link.skipped)) || checks[0];
 
-  const projection = useMemo(() => {
-    const land = (china || []).filter((province) => province.geometry.type !== "MultiLineString");
-    return geoMercator().fitExtent([[12, 12], [WIDTH - 12, HEIGHT - 12]], { type: "FeatureCollection", features: land } as FeatureCollection);
-  }, [china]);
+  const projection = useMemo(() => geoMercator().fitExtent([[10, 10], [WIDTH - 10, HEIGHT - 10]], { type: "MultiPoint", coordinates: MAINLAND }), []);
   const path = useMemo(() => geoPath(projection), [projection]);
-  const provinceAt = (geo?: GeoPoint) => (geo && china ? china.find((item) => item.geometry.type !== "MultiLineString" && geoContains(item, [geo.lon, geo.lat])) : undefined);
+  const insetPath = useMemo(() => geoPath(geoMercator().fitExtent([[INSET.x + 4, INSET.y + 4], [INSET.x + INSET.width - 4, INSET.y + INSET.height - 4]], { type: "MultiPoint", coordinates: SOUTH_SEA }).clipExtent([[INSET.x, INSET.y], [INSET.x + INSET.width, INSET.y + INSET.height]])), []);
+  // A node on the coast can fall just outside the simplified outline: it
+  // then belongs to the nearest province within about 150 km.
+  const provinceAt = (geo?: GeoPoint) => {
+    if (!geo || !china) return undefined;
+    const point: [number, number] = [geo.lon, geo.lat];
+    const land = china.filter((item) => item.geometry.type !== "MultiLineString");
+    const inside = land.find((item) => geoContains(item, point));
+    if (inside) return inside;
+    let best: Province | undefined;
+    let distance = 0.025;
+    for (const item of land) {
+      const center = item.properties.center;
+      if (!center) continue;
+      const away = geoDistance(point, center);
+      if (away < distance) { best = item; distance = away; }
+    }
+    return best;
+  };
 
   const answers: Answer[] = useMemo(() => {
     const place = (answer: Answer) => ({ ...answer, province: provinceAt(answer.geo) });
@@ -363,8 +383,13 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave }: { 
           {!china ? <div className="flex aspect-[4/3] items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : (
             <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="block h-auto w-full" role="img" aria-label={tx("中国地区访问质量", "Reachability across China")} onPointerLeave={() => setHover(null)}>
               <style>{"@keyframes cqpulse{0%,100%{opacity:1}50%{opacity:.45}}.cq-pending{animation:cqpulse 1.1s ease-in-out infinite}@keyframes cqping{0%{r:4;opacity:.8}100%{r:14;opacity:0}}.cq-ping{animation:cqping 1.4s ease-out infinite}"}</style>
+              <g aria-hidden>
+                <rect x={INSET.x} y={INSET.y} width={INSET.width} height={INSET.height} rx={4} fill="hsl(var(--card))" stroke="hsl(var(--border))" />
+                {china.map((province) => <path key={`inset-${province.properties.name || "jd"}`} d={insetPath(province) || ""} fill={province.geometry.type === "MultiLineString" ? "none" : fill(province)} stroke={province.geometry.type === "MultiLineString" ? "hsl(var(--muted-foreground))" : "hsl(var(--card))"} strokeWidth={province.geometry.type === "MultiLineString" ? 0.8 : 0.5} />)}
+                <text x={INSET.x + INSET.width - 6} y={INSET.y + INSET.height - 6} textAnchor="end" fontSize={9} fill="hsl(var(--muted-foreground))">{tx("南海诸岛", "South China Sea")}</text>
+              </g>
               {china.map((province) => province.geometry.type === "MultiLineString"
-                ? <path key="jd" d={path(province) || ""} fill="none" stroke="hsl(var(--muted-foreground))" strokeWidth={1} strokeOpacity={0.6} />
+                ? null
                 : (
                   <path key={province.properties.name} d={path(province) || ""} fill={fill(province)} stroke="hsl(var(--card))" strokeWidth={0.8}
                     className={cn("cursor-default transition-[fill,opacity] duration-500 hover:opacity-80", byProvince.get(province.properties.name)?.some((answer) => answer.pending) && "cq-pending")}
@@ -423,6 +448,7 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave }: { 
               </tbody>
             </table>
           ) : (
+            <>
             <ul className="divide-y text-sm">
               {(table === "nodes" ? [...answers].sort((a, b) => Number(Boolean(a.pending)) - Number(Boolean(b.pending)) || Number(!a.ok) - Number(!b.ok) || a.ms - b.ms) : abroad).map((answer) => (
                 <li key={answer.key} className="flex items-start gap-2 py-2">
@@ -431,8 +457,15 @@ export function ChinaQuality({ tick, nodes: pickerNodes, onRefresh, onSave }: { 
                   <span className={cn("shrink-0 tabular-nums", answer.ok ? "text-success" : answer.pending || answer.skipped ? "text-muted-foreground" : "text-destructive")}>{answer.pending ? "…" : answer.skipped ? tx("未执行", "n/a") : answer.ok ? seconds(answer.ms) : tx("失败", "failed")}</span>
                 </li>
               ))}
-              {table === "abroad" && !abroad.length && <li className="py-6 text-center text-xs text-muted-foreground">{tx("所有参与的节点都在国内", "Every node that took part is in China")}</li>}
-            </ul>
+                {table === "abroad" && !abroad.length && <li className="py-6 text-center text-xs text-muted-foreground">{tx("所有参与的节点都在国内", "Every node that took part is in China")}</li>}
+              </ul>
+              {table === "abroad" && abroad.some((answer) => !answer.geo) && (
+                <p className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">
+                  {tx("内网里的主机没有公网地址，面板没法自动知道它们在哪。标注一次位置，它们就会出现在地图上。", "Hosts on a private network have no public address to locate. Place them once and they appear on the map.")}
+                  {onPlaceNodes && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onPlaceNodes}><Crosshair className="h-3.5 w-3.5" />{tx("去标注位置", "Place them")}</Button>}
+                </p>
+              )}
+            </>
           )}
           {table === "regions" && done.some((answer) => !answer.ok) && (
             <div className="mt-3 space-y-1 rounded-lg bg-destructive/5 p-2 text-xs">

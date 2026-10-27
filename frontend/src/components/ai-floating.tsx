@@ -167,7 +167,13 @@ export function AIFloating({ open, onOpenChange, context, source, onOpenPage, hi
     later();
     window.addEventListener("scroll", later, { capture: true, passive: true });
     window.addEventListener("resize", later);
-    return () => { window.clearTimeout(timer); window.removeEventListener("scroll", later, { capture: true }); window.removeEventListener("resize", later); };
+    // Content that loads or changes under the launcher (a list arriving, a
+    // form growing) moves the controls without any scroll.
+    const content = typeof MutationObserver === "undefined" ? null : new MutationObserver((records) => {
+      if (records.some((record) => !launcherRef.current?.contains(record.target) && !windowRef.current?.contains(record.target))) later();
+    });
+    content?.observe(document.body, { childList: true, subtree: true });
+    return () => { window.clearTimeout(timer); content?.disconnect(); window.removeEventListener("scroll", later, { capture: true }); window.removeEventListener("resize", later); };
   }, [context, hidden, launcherDrag]);
   useLayoutEffect(() => {
     // Open next to the launcher when the window has no remembered position.

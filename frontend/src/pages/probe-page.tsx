@@ -533,7 +533,7 @@ function MapViews({ nodes, tick, onRefresh, onSave, tx }: { nodes: ProbeNode[]; 
       <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm" role="tablist">
         {(["china", "world"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</button>)}
       </div>
-      {scope === "china" ? <ChinaQuality tick={tick} nodes={nodes} onRefresh={onRefresh} onSave={onSave} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
+      {scope === "china" ? <ChinaQuality tick={tick} nodes={nodes} onRefresh={onRefresh} onSave={onSave} onPlaceNodes={() => setScope("world")} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
     </div>
   );
 }
