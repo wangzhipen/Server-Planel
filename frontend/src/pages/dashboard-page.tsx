@@ -222,10 +222,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <div className="min-w-0">
           <h1 className="!text-2xl font-semibold tracking-tight">{greeting()}{localize("，", ", ")}{username}</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
+            {/* No numbers before the first answer: "0 online, all clear" would be a false report. */}
+            {!overview.data ? (overview.error ? <span className="text-warning">{localize("暂时没有拿到服务器状态", "Server status is not in yet")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
             {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : attention ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention })}</span> : localize("一切正常", "All clear")}
+            </>}
           </p>
         </div>
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
@@ -277,7 +280,13 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
               </div>
             );
           })}
-          {!overview.loading && (
+          {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-2xl border bg-muted/40" />)}
+          {!overview.data && !overview.loading && overview.error && (
+            <button type="button" onClick={refresh} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
+              <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
+            </button>
+          )}
+          {overview.data && (
             <button type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
               <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
             </button>
@@ -300,7 +309,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
               </div>
             </div>
           </div>
-          <div className="mt-4">{!selectedTrendHost ? <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : trend.loading && !trendPoints.length ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : <TrendChart points={trendPoints} onShorterRange={range !== "1h" ? () => setRange("1h") : undefined} />}</div>
+          <div className="mt-4">{!overview.data ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : trend.loading && !trendPoints.length ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : <TrendChart points={trendPoints} onShorterRange={range !== "1h" ? () => setRange("1h") : undefined} />}</div>
         </Card>
 
         <Card className="min-w-0 rounded-2xl p-5">

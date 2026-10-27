@@ -35,7 +35,14 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     [],
     { passSignal: true, refresh: tick, dedupKey: "inbox-alerts", retry: 0 },
   );
-  const feed = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, refresh: tick, dedupKey: "notifications", retry: 0 });
+  // The notification sources are five requests: they wait until the page has
+  // loaded its own data (or the bell is opened) so they never queue ahead of it.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const feed = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, refresh: tick, dedupKey: "notifications", retry: 0, enabled: settled || open });
   const unacked = alerts.data || [];
   const unread = useMemo(() => {
     const read = new Set(feed.data?.readIds || []);
