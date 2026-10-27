@@ -55,7 +55,7 @@ func (h *ProbeHandler) Map(c *gin.Context) {
 		writeProbeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "map": view})
+	writeLargeJSON(c, http.StatusOK, gin.H{"success": true, "map": view})
 }
 
 // SetLocation pins a node on the map ({lat, lon, place}) or clears the pin
@@ -172,7 +172,7 @@ func (h *ProbeHandler) Check(c *gin.Context) {
 		writeProbeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "detail": detail})
+	writeLargeJSON(c, http.StatusOK, gin.H{"success": true, "detail": detail})
 }
 
 func (h *ProbeHandler) Save(c *gin.Context) {

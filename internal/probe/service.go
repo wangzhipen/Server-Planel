@@ -427,6 +427,10 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 		check.CreatedAt, check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice, check.SkipRuns, check.AvailNotice = previous.CreatedAt, previous.State, previous.StateSince, previous.LastRunAt, previous.FailRuns, previous.SlowRuns, previous.LastSummary, previous.CertNotice, previous.SkipRuns, previous.AvailNotice
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
+			// The outages were of the old target: they end with it.
+			for _, kind := range []string{"down", "slow", "cert", "availability"} {
+				_, _ = s.Store.ResolveIncidents(ctx, check.ID, kind, now)
+			}
 		}
 		if previous.Enabled && !check.Enabled {
 			if err := s.pause(ctx, &check, now); err != nil {
@@ -661,6 +665,9 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		setState("up")
 		s.alert(check, "recover", "info", "拨测恢复："+check.Name+" 响应恢复正常", check.LastSummary)
 	case !runFailed && check.State == "unknown":
+		// An outage left open (by a restart or an older edit) ends here.
+		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "down", now)
+		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "slow", now)
 		setState("up")
 	}
 	s.checkCertificate(ctx, &check, results, now)

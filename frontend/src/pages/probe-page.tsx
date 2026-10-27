@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
 import { ProbeMap } from "./probe-map";
+import { ChinaQuality } from "./probe-china";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
@@ -412,7 +413,7 @@ export function ProbePage() {
         </div>
       </div>
 
-      {view === "map" && <ProbeMap nodes={nodeList} tick={tick} onRefresh={() => setTick((value) => value + 1)} />}
+      {view === "map" && <MapViews nodes={nodeList} tick={tick} onRefresh={() => setTick((value) => value + 1)} tx={tx} />}
 
       {view === "test" && <QuickTest nodes={nodeList} onSave={(spec, nodeIds) => setDraft(newDraft(spec, nodeIds))} />}
 
@@ -518,6 +519,19 @@ function BudgetBar({ budget, tx }: { budget: ErrorBudget; tx: Tx }) {
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={cn("h-full rounded-full", budget.remaining <= 0 ? "bg-destructive" : budget.remaining < 25 ? "bg-warning" : "bg-success")} style={{ width: `${Math.max(0, Math.min(100, budget.remaining))}%` }} /></div>
       <p className="text-xs text-muted-foreground">{tx("过去 {d} 天允许故障 {a}，已故障 {u}。", "The last {d} days allow {a} of downtime; {u} used.", { d: budget.days, a: minutes(budget.allowedMinutes), u: minutes(budget.usedMinutes) })}</p>
+    </div>
+  );
+}
+
+/** MapViews: the speed-test view over China, or the world map with every node and target. */
+function MapViews({ nodes, tick, onRefresh, tx }: { nodes: ProbeNode[]; tick: number; onRefresh: () => void; tx: Tx }) {
+  const [scope, setScope] = useState<"china" | "world">("china");
+  return (
+    <div className="space-y-3">
+      <div className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm" role="tablist">
+        {(["china", "world"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</button>)}
+      </div>
+      {scope === "china" ? <ChinaQuality tick={tick} onRefresh={onRefresh} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
     </div>
   );
 }

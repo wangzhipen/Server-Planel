@@ -92,3 +92,18 @@ func TestPausingEndsIncidents(t *testing.T) {
 		t.Fatalf("incidents=%+v", incidents)
 	}
 }
+
+func TestPollutionSeesALocalProxyInsteadOfPoisoning(t *testing.T) {
+	fake := []*pollutionRow{{Kind: "silent", Replies: []dnsAnswer{{Ms: 46, Answers: []string{"198.18.0.77"}}}}}
+	if intercepted(fake) == "" {
+		t.Fatal("a fake-ip answer was taken for poisoning")
+	}
+	hijacked := []*pollutionRow{{Kind: "silent", Replies: []dnsAnswer{{Ms: 1.2, Answers: []string{"110.242.69.21"}}}}, {Kind: "silent", Replies: []dnsAnswer{{Ms: 1.3, Answers: []string{"110.242.69.21"}}}}}
+	if intercepted(hijacked) == "" {
+		t.Fatal("answers within a millisecond from addresses without DNS are the local network")
+	}
+	injected := []*pollutionRow{{Kind: "silent", Replies: []dnsAnswer{{Ms: 38, Answers: []string{"31.13.94.37"}}}}, {Kind: "foreign", Replies: []dnsAnswer{{Ms: 40, Answers: []string{"157.240.1.1"}}, {Ms: 180, Answers: []string{"142.250.1.1"}}}}}
+	if reason := intercepted(injected); reason != "" {
+		t.Fatalf("real poisoning was explained away: %s", reason)
+	}
+}

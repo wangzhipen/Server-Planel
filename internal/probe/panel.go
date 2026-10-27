@@ -181,6 +181,8 @@ func friendlyNetError(err error) string {
 		return "网络不可达"
 	case strings.Contains(text, "connection reset"):
 		return "连接被重置"
+	case text == "EOF", strings.HasSuffix(text, ": EOF"):
+		return "连接被对方关闭（握手未完成，可能被中间设备拦截）"
 	case strings.Contains(text, "certificate"), strings.Contains(text, "tls:"):
 		return "TLS 握手失败：" + clip(text, 160)
 	}

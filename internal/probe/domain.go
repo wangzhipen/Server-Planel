@@ -105,15 +105,62 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
-func checkPollution(ctx context.Context, spec Spec, result *Result) {
-	type probeRow struct {
-		Server  string      `json:"server"`
-		Name    string      `json:"name"`
-		Kind    string      `json:"kind"` // silent | foreign | domestic
-		Replies []dnsAnswer `json:"replies"`
-		Forged  bool        `json:"forged,omitempty"`
-		Error   string      `json:"error,omitempty"`
+// fakeIPRange is where proxies with a "fake-ip" DNS mode (Clash and the
+// like) hand out addresses.
+var fakeIPRange = &net.IPNet{IP: net.IPv4(198, 18, 0, 0), Mask: net.CIDRMask(15, 32)}
+
+// intercepted tells a node whose DNS is answered on its own machine or
+// network (a transparent proxy, or a router hijacking port 53) from real
+// poisoning. Either the answers are fake-ip addresses, or every address
+// asked, the ones that run no DNS included, gave one and the same answer
+// once: injected answers differ from query to query and the real resolver
+// still answers after them, while a local resolver answers everything
+// itself, exactly once. Such a node cannot judge poisoning.
+func intercepted(rows []*pollutionRow) string {
+	silentAnswered := false
+	answer := ""
+	same := true
+	for _, row := range rows {
+		for _, reply := range row.Replies {
+			for _, address := range reply.Answers {
+				if ip := net.ParseIP(address); ip != nil && fakeIPRange.Contains(ip) {
+					return "这个节点的 DNS 被本机或网关的代理接管（返回 fake-ip " + address + "），无法判断污染，请换一个节点检测"
+				}
+			}
+		}
+		if row.Kind == "domestic" || len(row.Replies) == 0 {
+			continue
+		}
+		silentAnswered = silentAnswered || row.Kind == "silent"
+		if len(row.Replies) > 1 {
+			same = false
+		}
+		set := append([]string{}, row.Replies[0].Answers...)
+		sort.Strings(set)
+		key := strings.Join(set, ",")
+		if answer == "" {
+			answer = key
+		} else if key != answer {
+			same = false
+		}
 	}
+	if silentAnswered && same {
+		return "这个节点的 DNS 查询被本地网络接管（不提供 DNS 的境外地址也回了同样的结果），无法判断污染，请换一个节点检测"
+	}
+	return ""
+}
+
+type pollutionRow struct {
+	Server  string      `json:"server"`
+	Name    string      `json:"name"`
+	Kind    string      `json:"kind"` // silent | foreign | domestic
+	Replies []dnsAnswer `json:"replies"`
+	Forged  bool        `json:"forged,omitempty"`
+	Error   string      `json:"error,omitempty"`
+}
+
+func checkPollution(ctx context.Context, spec Spec, result *Result) {
+	type probeRow = pollutionRow
 	rows := []*probeRow{}
 	for _, address := range silentAddresses {
 		rows = append(rows, &probeRow{Server: address, Name: "境外无 DNS 服务的地址", Kind: "silent"})
@@ -182,6 +229,12 @@ func checkPollution(ctx context.Context, spec Spec, result *Result) {
 				real = row.Replies[len(row.Replies)-1].Answers
 			}
 		}
+	}
+	if reason := intercepted(rows); reason != "" {
+		result.Skipped = true
+		result.Error = reason
+		result.Detail = map[string]any{"probes": rows, "intercepted": true}
+		return
 	}
 	polluted := len(evidence) > 0
 	if polluted {
