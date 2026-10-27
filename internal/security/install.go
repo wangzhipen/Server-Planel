@@ -26,12 +26,14 @@ func installJobBody(tool string) (string, error) {
 	if tool == "clamav" {
 		// The first signature download is large; a failure here is reported
 		// but does not fail the install (scans retry the update).
-		after = `command -v freshclam >/dev/null && { echo "== virus signatures"; $L freshclam | tail -n 5; }`
+		after = `command -v freshclam >/dev/null && $L freshclam | tail -n 5`
 	}
 	// The package manager runs at the lowest priority and, where systemd can,
 	// in a memory-capped scope: reading repository metadata on a small host
 	// can take hundreds of MB, and without a cap the whole host (the panel,
-	// sshd) starves instead of the install failing.
+	// sshd) starves instead of the install failing. A mirror EPEL that still
+	// cannot provide the package is taken out again, or every later dnf call
+	// would load its metadata.
 	return fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s; exec 2>&1
 A=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo); A=${A:-999}
 [ $A -lt 300 ] && { echo __LOWMEM__; exit 5; }
@@ -46,15 +48,15 @@ elif command -v dnf >/dev/null || command -v yum >/dev/null; then
     $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
     if ! rpm -q $RPM >/dev/null 2>&1; then
       . /etc/os-release; E=${VERSION_ID%%%%.*}; case $ID in alinux) E=$((E+5));; kylin) E=8;; esac
-      if [ "$E" -ge 8 ] 2>/dev/null; then B=/etc/server-panel-repo-backup; mkdir -p $B; mv /etc/yum.repos.d/epel*.repo $B/ 2>/dev/null; U=https://mirrors.aliyun.com/epel
-        printf '[epel]\nname=EPEL\nbaseurl=%%s/%%s/Everything/$basearch\ngpgkey=%%s/RPM-GPG-KEY-EPEL-%%s\n' $U $E $U $E >/etc/yum.repos.d/epel.repo; fi
-      $PM install -y $RPM | tail -n 9; rpm -q $RPM >/dev/null || exit 1
+      if [ "$E" -ge 8 ] 2>/dev/null; then B=/etc/server-panel-repo-backup; Y=/etc/yum.repos.d; mkdir -p $B; mv $Y/epel*.repo $B/ 2>/dev/null; U=https://mirrors.aliyun.com/epel
+        printf '[epel]\nname=EPEL\nbaseurl=%%s/%%s/Everything/$basearch\ngpgkey=%%s/RPM-GPG-KEY-EPEL-%%s\n' $U $E $U $E >$Y/epel.repo; fi
+      $PM install -y $RPM | tail -n 9; rpm -q $RPM >/dev/null || { [ "$B" ] && { rm -f $Y/epel.repo; mv $B/* $Y/; }; exit 1; }
     fi
   fi
 elif command -v apk >/dev/null; then
   $L apk add --no-cache $APK | tail -n 15 || exit 1
-else echo "__NOPM__ no supported package manager"; exit 4; fi
-command -v %s >/dev/null || { echo "the package installed but %s is not available"; exit 1; }
+else echo __NOPM__; exit 4; fi
+command -v %s >/dev/null || { echo "%s missing after install"; exit 1; }
 %s
 echo __INSTALLED__`, shellQuote(packages.rpm), shellQuote(packages.deb), shellQuote(packages.apk), packages.bin, packages.bin, after), nil
 }

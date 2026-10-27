@@ -118,6 +118,7 @@ func pollJobScript(job string) (string, error) {
 		return "", ErrInvalid
 	}
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
+[ ! -f "$D/$J.done" ] && P=$(cat "$D/$J.pid" 2>/dev/null) && [ "$P" ] && ! kill -0 "$P" 2>/dev/null && { echo "the job stopped without finishing (did the host restart?)" >> "$D/$J.out"; echo 255 > "$D/$J.done"; }
 if [ -f "$D/$J.done" ]; then echo "__DONE__ $(cat "$D/$J.done")"; tail -c 400000 "$D/$J.out"
 elif [ -f "$D/$J.sh" ]; then echo __RUNNING__
 else echo __UNKNOWN__; ls -la "$D" 2>&1 | tail -n 15; fi`, workDir, job)), nil
