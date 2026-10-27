@@ -160,7 +160,7 @@ func (h *ProbeHandler) Checks(c *gin.Context) {
 		writeProbeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "checks": checks, "incidents": incidents})
+	writeLargeJSON(c, http.StatusOK, gin.H{"success": true, "checks": checks, "incidents": incidents})
 }
 
 func (h *ProbeHandler) Check(c *gin.Context) {

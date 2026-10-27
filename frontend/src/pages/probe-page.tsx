@@ -390,7 +390,9 @@ export function ProbePage() {
   };
   const update = (check: ProbeCheck, patch: Partial<Draft> & { mutedUntil?: string }) => v8Api.updateProbeCheck(check.id, { name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, mutedUntil: check.mutedUntil, endAt: check.endAt || "", maintenance: check.maintenance || [], ...patch });
   const names = Object.fromEntries(list.map((check) => [check.id, check.name]));
-  const tabs: Array<[View, string]> = [["checks", tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["map", tx("全局地图", "Map")], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
+  // Until the first answer arrives there is no count to show, not a zero.
+  const firstLoad = !checks.data && !checks.error;
+  const tabs: Array<[View, string]> = [["checks", firstLoad ? tx("定时拨测", "Scheduled") : tx("定时拨测 ({n})", "Scheduled ({n})", { n: list.length })], ["map", tx("全局地图", "Map")], ["test", tx("立即检测", "Probe now")], ["domain", tx("域名检测", "Domain check")], ["incidents", openIncidents ? tx("故障记录（{n} 进行中）", "Incidents ({n} ongoing)", { n: openIncidents }) : tx("故障记录", "Incidents")], ["alerts", tx("告警记录", "Alerts")], ["status", tx("状态页", "Status pages")]];
   const standingLabel: Record<string, string> = { down: tx("故障", "Down"), schedule: tx("调度异常", "Not running"), slow: tx("变慢", "Slow"), pending: tx("等待首次检测", "Pending"), up: tx("正常", "Up"), maintenance: tx("维护中", "Maintenance"), paused: tx("已停用", "Paused") };
   return (
     <div className="space-y-5">
@@ -426,7 +428,7 @@ export function ProbePage() {
       {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : <AlertList alerts={alerts.data || []} />)}
 
       {view === "checks" && (
-        checks.error ? <p className="text-sm text-destructive">{errorMessage(checks.error, t)}</p> : !list.length ? (
+        checks.error ? <p className="text-sm text-destructive">{errorMessage(checks.error, t)}</p> : firstLoad ? <ChecksSkeleton /> : !list.length ? (
           <Card><CardContent className="space-y-3 py-10 text-center">
             <Radar className="mx-auto h-8 w-8 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">{tx("还没有定时拨测。可以先「立即检测」看看结果，再一键设为定时拨测。", "No scheduled probes yet. Try \"Probe now\" first, then schedule it in one click.")}</p>
@@ -532,6 +534,26 @@ function MapViews({ nodes, tick, onRefresh, onSave, tx }: { nodes: ProbeNode[]; 
         {(["china", "world"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={scope === value} onClick={() => setScope(value)} className={cn("h-8 rounded-md px-4", scope === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{value === "china" ? tx("访问质量", "Reachability") : tx("全球地图", "World map")}</button>)}
       </div>
       {scope === "china" ? <ChinaQuality tick={tick} nodes={nodes} onRefresh={onRefresh} onSave={onSave} /> : <ProbeMap nodes={nodes} tick={tick} onRefresh={onRefresh} />}
+    </div>
+  );
+}
+
+/** ChecksSkeleton: the shape of the probe list while it loads, so an empty list is never shown by mistake. */
+function ChecksSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 5 }, (_, index) => <div key={index} className="h-[68px] animate-pulse rounded-xl border bg-muted/40" />)}
+      </div>
+      <div className="divide-y rounded-xl border">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div key={index} className="flex items-center gap-4 px-4 py-4">
+            <div className="min-w-0 flex-1 space-y-2"><div className="h-4 w-40 animate-pulse rounded bg-muted" /><div className="h-3 w-64 max-w-full animate-pulse rounded bg-muted/70" /></div>
+            <div className="hidden h-8 w-52 animate-pulse rounded bg-muted/60 sm:block" />
+            <div className="h-8 w-16 animate-pulse rounded bg-muted/60" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, ServerCog, Wrench, Hammer, Package } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Boxes, CheckCircle2, ChevronRight, Container, Globe, History, Loader2, Radar, RefreshCw, ServerCog, Wrench, Hammer, Package } from "lucide-react";
 
-import { v8Api } from "@/api/v8";
+import { v8Api, type V8HostOperationRequest } from "@/api/v8";
+import { Button } from "@/components/ui/button";
+import { parseExistingSites, parseWebsiteList } from "@/pages/operations-pages";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { clip } from "@/lib/ask-ai";
@@ -87,17 +89,56 @@ function TimelineRow({ item, onNavigate }: { item: TimelineItem; onNavigate: (pa
 
 const impactIcon = { site: Globe, probe: Radar, cluster: Boxes, app: Package, container: Container } as const;
 
-/** HostImpact: what stops working if this host goes down. */
+type LiveState = "loading" | "done" | "error";
+type Live = { sites: ImpactItem[]; containers: ImpactItem[]; siteState: LiveState; containerState: LiveState; siteError?: string; containerError?: string };
+
+/** useLiveImpact reads what the panel does not keep, straight from the host:
+ * its websites (nginx) and running containers. Each part fills in when it
+ * answers, so a slow host never holds the rest of the view back. */
+function useLiveImpact(hostId: string, enabled: boolean, round: number) {
+  const { t } = useI18n();
+  const [live, setLive] = useState<Live>({ sites: [], containers: [], siteState: "loading", containerState: "loading" });
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    setLive({ sites: [], containers: [], siteState: "loading", containerState: "loading" });
+    const update = (change: Partial<Live>) => { if (!controller.signal.aborted) setLive((current) => ({ ...current, ...change })); };
+    v8Api.runHostOperation(hostId, "website", { area: "website", action: "list" } as V8HostOperationRequest, { signal: controller.signal })
+      .then((response) => {
+        const output = String((response.result as Record<string, unknown> | undefined)?.output ?? "");
+        const managed = parseWebsiteList(output).sites.map((site): ImpactItem => ({ kind: "site", name: site.domain, detail: site.proxy ? `→ ${site.proxy}` : site.root, state: site.enabled ? "active" : "stopped", link: "/websites" }));
+        const known = new Set(managed.map((site) => site.name));
+        const existing = parseExistingSites(output).filter((site) => site.names.length && !known.has(site.names[0])).map((site): ImpactItem => ({ kind: "site", name: site.names[0], detail: site.proxy ? `→ ${site.proxy}` : site.root || site.listen.join(" "), state: "active", link: "/websites" }));
+        update({ sites: [...managed, ...existing], siteState: "done" });
+      })
+      .catch((error) => update({ siteState: "error", siteError: errorMessage(error, t) }));
+    v8Api.getDockerSnapshot(hostId, { signal: controller.signal })
+      .then((snapshot) => update({ containers: (snapshot.containers || []).map((container): ImpactItem => ({ kind: "container", name: container.name, detail: [container.image, container.ports].filter(Boolean).join(" · "), state: /^up/i.test(container.status) ? "running" : "stopped", link: "/docker" })), containerState: "done" }))
+      .catch((error) => update({ containerState: "error", containerError: errorMessage(error, t) }));
+    return () => controller.abort();
+  }, [hostId, enabled, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  return live;
+}
+
+/** HostImpact: what stops working if this host goes down. The compact form
+ * (on an alert) shows only what the panel already knows; the full one also
+ * reads the host's websites and containers. */
 export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; onNavigate: (path: string) => void; compact?: boolean }) {
   const { tx, t } = useI18n();
-  const result = useV8Query<{ items?: ImpactItem[] }>((signal) => v8Api.call("GET", `/api/v8/alert-center/hosts/${encodeURIComponent(hostId)}/impact`, undefined, { signal }), [hostId], { passSignal: true, staleWhileRevalidate: true, dedupKey: `host-impact-${hostId}` });
-  const items = result.data?.items || [];
+  const [round, setRound] = useState(0);
+  const result = useV8Query<{ items?: ImpactItem[] }>((signal) => v8Api.call("GET", `/api/v8/alert-center/hosts/${encodeURIComponent(hostId)}/impact`, undefined, { signal }), [hostId, round], { passSignal: true, staleWhileRevalidate: true, dedupKey: `host-impact-${hostId}-${round}` });
+  const live = useLiveImpact(hostId, !compact, round);
+  const items = useMemo(() => {
+    const known = result.data?.items || [];
+    if (compact) return known;
+    const names = new Set(known.map((item) => `${item.kind}:${item.name}`));
+    return [...known, ...[...live.sites, ...live.containers].filter((item) => !names.has(`${item.kind}:${item.name}`))];
+  }, [result.data, live, compact]);
   const title = { site: tx("网站", "Sites"), probe: tx("拨测", "Probes"), cluster: tx("K8s 集群", "Clusters"), app: tx("应用", "Apps"), container: tx("容器", "Containers") };
-  if (result.loading && !result.data) return <div className="flex items-center gap-2 py-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在盘点这台主机上的服务…", "Finding what runs on this host…")}</div>;
-  if (result.error) return <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>;
-  if (!items.length) return <p className={cn("text-sm text-muted-foreground", !compact && "py-8 text-center")}>{tx("面板没有记录到依赖这台主机的网站、集群、应用或容器。", "The panel knows of no site, cluster, app or container that depends on this host.")}</p>;
-  const groups = (Object.keys(title) as ImpactItem["kind"][]).map((kind) => ({ kind, rows: items.filter((item) => item.kind === kind) })).filter((group) => group.rows.length);
   if (compact) {
+    if (result.loading && !result.data) return <div className="flex items-center gap-2 py-1 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在盘点受影响的服务…", "Finding what is affected…")}</div>;
+    if (!items.length) return null;
+    const groups = (Object.keys(title) as ImpactItem["kind"][]).map((kind) => ({ kind, rows: items.filter((item) => item.kind === kind) })).filter((group) => group.rows.length);
     return (
       <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
         <ServerCog className="h-3.5 w-3.5" />{tx("可能受影响：", "May be affected:")}
@@ -105,30 +146,48 @@ export function HostImpact({ hostId, onNavigate, compact }: { hostId: string; on
       </p>
     );
   }
+  // Sites and containers keep a section while they are being read.
+  const kinds = (Object.keys(title) as ImpactItem["kind"][]).filter((kind) => items.some((item) => item.kind === kind) || (kind === "site" && live.siteState === "loading") || (kind === "container" && live.containerState === "loading"));
+  const reading = live.siteState === "loading" || live.containerState === "loading" || (result.loading && !result.data);
+  const failures = [live.siteState === "error" ? tx("网站：{e}", "Sites: {e}", { e: live.siteError || "" }) : "", live.containerState === "error" ? tx("容器：{e}", "Containers: {e}", { e: live.containerError || "" }) : ""].filter(Boolean);
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">{tx("这台主机出问题时，下面这些会一起受影响。", "If this host has a problem, these go down with it.")}</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        {groups.map((group) => {
-          const Icon = impactIcon[group.kind];
-          return (
-            <section key={group.kind} className="rounded-xl border">
-              <p className="flex items-center gap-1.5 border-b px-3 py-2 text-sm font-medium"><Icon className="h-4 w-4 text-primary" />{title[group.kind]}<span className="num text-xs text-muted-foreground">{group.rows.length}</span></p>
-              <ul className="divide-y">
-                {group.rows.slice(0, 20).map((row, index) => (
-                  <li key={`${row.name}-${index}`}>
-                    <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/40" onClick={() => row.link && onNavigate(row.link)}>
-                      <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot(row.state))} aria-hidden />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm">{row.name}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</span>
-                      {row.availability ? <span className="num shrink-0 text-xs text-muted-foreground">{row.availability.toFixed(2)}%</span> : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">{tx("这台主机出问题时，下面这些会一起受影响。", "If this host has a problem, these go down with it.")}</p>
+        {reading ? <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" />{tx("正在读取主机上的网站和容器…", "Reading the host's sites and containers…")}</span>
+          : <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setRound((value) => value + 1)}><RefreshCw className="h-3.5 w-3.5" />{tx("重新盘点", "Check again")}</Button>}
       </div>
+      {result.error && <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>}
+      {!reading && !items.length ? (
+        <p className="py-8 text-center text-sm text-muted-foreground">{tx("没有发现依赖这台主机的网站、集群、应用或容器。", "Nothing found that depends on this host: no site, cluster, app or container.")}</p>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {kinds.map((kind) => {
+            const Icon = impactIcon[kind];
+            const rows = items.filter((item) => item.kind === kind);
+            const loading = (kind === "site" && live.siteState === "loading") || (kind === "container" && live.containerState === "loading");
+            return (
+              <section key={kind} className="rounded-xl border">
+                <p className="flex items-center gap-1.5 border-b px-3 py-2 text-sm font-medium"><Icon className="h-4 w-4 text-primary" />{title[kind]}<span className="num text-xs text-muted-foreground">{rows.length || ""}</span>{loading && <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-muted-foreground" />}</p>
+                <ul className="divide-y">
+                  {rows.slice(0, 20).map((row, index) => (
+                    <li key={`${row.name}-${index}`}>
+                      <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-muted/40" onClick={() => row.link && onNavigate(row.link)}>
+                        <span className={cn("h-2 w-2 shrink-0 rounded-full", stateDot(row.state))} aria-hidden />
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm">{row.name}</span>{row.detail && <span className="block truncate text-xs text-muted-foreground">{row.detail}</span>}</span>
+                        {row.availability ? <span className="num shrink-0 text-xs text-muted-foreground">{row.availability.toFixed(2)}%</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                  {rows.length > 20 && <li className="px-3 py-1.5 text-xs text-muted-foreground">{tx("另外 {n} 项", "{n} more", { n: rows.length - 20 })}</li>}
+                  {!rows.length && loading && Array.from({ length: 2 }, (_, index) => <li key={index} className="px-3 py-2"><div className="h-3.5 w-2/3 animate-pulse rounded bg-muted" /></li>)}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+      {failures.length > 0 && <p className="text-xs text-muted-foreground">{tx("有些没能读到：", "Some could not be read: ")}{failures.join("; ")}</p>}
     </div>
   );
 }
