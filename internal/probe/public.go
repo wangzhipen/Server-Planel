@@ -62,12 +62,14 @@ type Globalping struct {
 var errQuota = errors.New("公共节点本小时额度已用完")
 
 type gpProbe struct {
-	Continent string `json:"continent"`
-	Country   string `json:"country"`
-	State     string `json:"state"`
-	City      string `json:"city"`
-	ASN       int    `json:"asn"`
-	Network   string `json:"network"`
+	Continent string  `json:"continent"`
+	Country   string  `json:"country"`
+	State     string  `json:"state"`
+	City      string  `json:"city"`
+	ASN       int     `json:"asn"`
+	Network   string  `json:"network"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
 }
 
 type gpResult struct {
@@ -321,6 +323,9 @@ type gpStats struct {
 // probe is judged.
 func publicResult(spec Spec, item gpResult) Result {
 	result := Result{NodeName: probeName(item.Probe)}
+	if item.Probe.Latitude != 0 || item.Probe.Longitude != 0 {
+		result.Geo = &GeoPoint{Lat: item.Probe.Latitude, Lon: item.Probe.Longitude, Place: result.NodeName, Source: "auto"}
+	}
 	var common struct {
 		Status          string `json:"status"`
 		RawOutput       string `json:"rawOutput"`

@@ -142,6 +142,8 @@ type Result struct {
 	// Skipped means the node could not probe at all (offline host, quota,
 	// unsupported); it does not count against the target.
 	Skipped bool `json:"skipped,omitempty"`
+	// Geo is where a public probe stands (own nodes are placed by the map).
+	Geo *GeoPoint `json:"geo,omitempty"`
 }
 
 // Summary condenses one run over all nodes.
