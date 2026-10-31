@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock, FileText, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -78,7 +79,7 @@ function newDraft(scope: Scope): Draft {
 function timeText(value?: string) {
   if (!value) return "—";
   const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? value : at.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(at.getTime()) ? value : at.toLocaleString(uiLocale(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 export function ProductCronPage({ hostId, hostReady, hostReadyMessage }: ReadyProps = {}) {
@@ -308,7 +309,7 @@ function CronBody({ state }: { state: OperationState }) {
                       </div>
                       <p className="mt-1 truncate font-mono text-xs text-muted-foreground" title={command}>{command}</p>
                       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-                        {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
+                        {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(uiLocale(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
                         {logged ? run ? run.running ? <span className="inline-flex items-center gap-1 text-primary"><Loader2 className="h-3 w-3 animate-spin" />{tx("运行中（{t} 开始）", "Running (since {t})", { t: timeText(run.started) })}</span> : run.exitCode === 0 ? <span className="inline-flex items-center gap-1 text-success"><CheckCircle2 className="h-3 w-3" />{tx("上次成功 · {t}", "Last run OK · {t}", { t: timeText(run.finished) })}</span> : <span className="inline-flex items-center gap-1 text-destructive"><XCircle className="h-3 w-3" />{tx("上次失败（退出码 {c}）· {t}", "Last run failed (exit {c}) · {t}", { c: run.exitCode ?? "?", t: timeText(run.finished) })}</span> : <span>{tx("还没有执行记录", "No runs yet")}</span> : <span>{tx("未记录执行日志", "Run log off")}</span>}
                       </div>
                     </div>
@@ -346,7 +347,7 @@ function CronBody({ state }: { state: OperationState }) {
                           <span>{parsed ? describeExpr(entry.schedule, tx) : entry.schedule}</span>
                           {entry.user && <Badge variant="secondary">{entry.user}</Badge>}
                           {entry.file && <span className="font-mono">{entry.file}</span>}
-                          {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
+                          {next && <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" />{tx("下次 {t}", "Next {t}", { t: next.toLocaleString(uiLocale(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) })}</span>}
                         </div>
                         <p className="mt-1 break-all font-mono text-xs" title={entry.raw}>{entry.command}</p>
                       </div>
@@ -439,7 +440,7 @@ function TaskDialog({ draft, onChange, onClose, onSave, saving, taken, windows =
             </div>
             <p className="text-xs text-muted-foreground">
               <span className="font-mono">{expr}</span> · {describeExpr(expr, tx)}
-              {upcoming.length > 0 && <> · {tx("接下来：", "Next: ")}{upcoming.map((at) => at.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })).join("，")}</>}
+              {upcoming.length > 0 && <> · {tx("接下来：", "Next: ")}{upcoming.map((at) => at.toLocaleString(uiLocale(), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })).join("，")}</>}
               {plan.freq === "custom" && <span className="block">{tx("格式：分 时 日 月 周，例如 30 2 * * 1-5 表示工作日 02:30。时间按主机时区执行。", "Format: minute hour day month weekday, e.g. 30 2 * * 1-5 means weekdays at 02:30. Runs in the host's time zone.")}</span>}
             </p>
           </div>

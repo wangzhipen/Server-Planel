@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Copy, FileCode2, Lock, Plus, Search, Store, X } from "lucide-react";
 
@@ -341,7 +342,7 @@ function Summary({ object, pods }: { object: K8sObject; pods?: K8sObject[] }) {
   return (
     <div className="space-y-4">
       <div className="divide-y rounded-lg border px-3">
-        <Row label={localize("创建时间", "Created")}>{m.creationTimestamp ? `${new Date(m.creationTimestamp).toLocaleString()}（${age(m.creationTimestamp)}）` : "—"}</Row>
+        <Row label={localize("创建时间", "Created")}>{m.creationTimestamp ? `${new Date(m.creationTimestamp).toLocaleString(uiLocale())}（${age(m.creationTimestamp)}）` : "—"}</Row>
         {m.ownerReferences?.length ? <Row label={localize("所属", "Owner")}>{m.ownerReferences.map((owner) => `${owner.kind}/${owner.name}`).join(", ")}</Row> : null}
         {object.kind === "Pod" && <>
           <Row label={localize("状态", "Status")}><Cell value={podStatus(object)} /> <span className="text-xs text-muted-foreground">{localize("就绪 {r} · 重启 {n} 次", "ready {r} · {n} restarts", { r: readyCount(object), n: restarts(object) })}</span></Row>

@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
   ArrowDown,
@@ -444,7 +445,7 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { t
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5"><DiffText text={summary || tool.toolName} /></pre>
-          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作会修改主机或面板设置，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This changes a host or the panel settings. It runs only after you approve, and the result is sent back to the assistant.")}</p>
+          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作可能读取敏感内容，或修改主机、面板设置，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This may read sensitive content or change a host or the panel settings. It runs only after you approve, and the result is sent back to the assistant.")}</p>
           <div className="flex gap-2">
             <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{tx("确认执行", "Approve and run")}</Button>
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{tx("拒绝", "Reject")}</Button>
@@ -550,7 +551,7 @@ export function tokenLabel(value: number) {
 /** The conversation as Markdown, for keeping a record of how a problem was
  * handled: questions, answers, and each tool call with its outcome. */
 export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hostName: (id?: string) => string, exportedAt = new Date()) {
-  const lines: string[] = [`# ${title || tx("AI 对话", "AI conversation")}`, "", `> ${tx("导出时间", "Exported")}: ${exportedAt.toLocaleString()}`, ""];
+  const lines: string[] = [`# ${title || tx("AI 对话", "AI conversation")}`, "", `> ${tx("导出时间", "Exported")}: ${exportedAt.toLocaleString(uiLocale())}`, ""];
   for (const item of items) {
     if (item.role === "user") {
       lines.push(`## ${tx("提问", "Question")}`, "", item.content, "");

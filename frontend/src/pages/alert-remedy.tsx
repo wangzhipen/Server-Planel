@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, Loader2, Play, Sparkles, Wrench, XCircle } from "lucide-react";
 
@@ -28,7 +29,7 @@ export function untilText(value?: string) {
   if (!value) return "";
   const date = new Date(value);
   const sameDay = date.toDateString() === new Date().toDateString();
-  return sameDay ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : date.toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return sameDay ? date.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" }) : date.toLocaleString(uiLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 /** The badge on an alert's row while or after a fix ran for it. */

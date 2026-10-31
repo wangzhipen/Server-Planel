@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { AlertTriangle, CheckCircle2, Cpu, HardDrive, Network, Pause, Play, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -78,7 +79,7 @@ function tone(value: number | undefined, warn: number, danger: number): Tone {
   return value >= danger ? "danger" : value >= warn ? "warn" : "ok";
 }
 function clock(at: number) {
-  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return new Date(at).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 /** Ring gauge for a 0–100 utilisation value. */

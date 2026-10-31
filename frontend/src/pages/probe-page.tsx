@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellOff, Copy, ListPlus, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -213,8 +214,8 @@ export function LatencyChart({ series, names }: { series: Record<string, Array<{
           const line = series[key].filter((p) => p.ok).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" ");
           return <g key={key}><path d={line} fill="none" stroke={SERIES[index % SERIES.length]} strokeWidth={1.5} />{series[key].filter((p) => !p.ok).map((p, i) => <line key={i} x1={x(p.t)} x2={x(p.t)} y1={y(vmax)} y2={y(0)} stroke="var(--destructive, #ef4444)" strokeOpacity={0.35} />)}</g>;
         })}
-        <text x={pad} y={height - 4} className="fill-muted-foreground text-[10px]">{new Date(t0).toLocaleString()}</text>
-        <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{new Date(t1).toLocaleString()}</text>
+        <text x={pad} y={height - 4} className="fill-muted-foreground text-[10px]">{new Date(t0).toLocaleString(uiLocale())}</text>
+        <text x={width - 8} y={height - 4} textAnchor="end" className="fill-muted-foreground text-[10px]">{new Date(t1).toLocaleString(uiLocale())}</text>
       </svg>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
         {keys.map((key, index) => <span key={key} className="flex items-center gap-1.5"><span className="h-2 w-3 rounded-sm" style={{ background: SERIES[index % SERIES.length] }} />{names[key] || key}</span>)}

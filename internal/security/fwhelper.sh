@@ -12,7 +12,7 @@ detect() {
   if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then FW=firewalld
   elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then FW=ufw
   elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | grep -qE '^-P INPUT DROP|-j (DROP|REJECT)'; then FW=iptables
-  elif command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | grep -q 'hook input'; then FW=nftables
+  elif command -v nft >/dev/null 2>&1 && nft list ruleset 2>/dev/null | awk '/^table /{t=$2" "$3} /hook input/{print t}' | grep -qvE '^(ip|ip6) (filter|mangle|raw|security)$'; then FW=nftables
   fi
 }
 persist() { (service iptables save || netfilter-persistent save) >/dev/null 2>&1; }

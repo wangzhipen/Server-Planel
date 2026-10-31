@@ -1,3 +1,4 @@
+import { englishServerMessage } from "@/errors/server-messages";
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -778,7 +779,7 @@ function CatalogCard({
             <div key={item.id} className="rounded-lg border p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="font-medium">{item.name}</p>
+                  <p className="font-medium">{localize(item.name, englishServerMessage(item.name) || item.name)}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {item.id} · {item.version}
                   </p>
@@ -786,7 +787,7 @@ function CatalogCard({
                 <Badge variant="outline">{item.install.mode}</Badge>
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
-                {item.description}
+                {localize(item.description, englishServerMessage(item.description) || item.description)}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
                 {t("deployments.rollback")}: {item.rollback.mode}

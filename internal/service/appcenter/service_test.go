@@ -181,7 +181,7 @@ func TestPreflightAllowsLiveDirectSSHHostWithDockerCompose(t *testing.T) {
 		Capabilities: []string{"docker_management", "docker_compose"},
 	}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, appDockerStub{}, nil)
-	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "operator", Role: "operator"}, "nginx", "direct-host", map[string]int{"http": 38080})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestPreflightReportsIndependentImageResourceAndPortBlockersTogether(t *test
 	deployment := &appDeploymentStub{env: coredeployment.Environment{DirectConnection: true, OnlineKnown: true, Online: true, DockerInstalled: true, DockerRunning: true, ComposeAvailable: true, Architecture: "amd64", DiskBytes: 8 << 30, MemoryBytes: 2 << 30}}
 	docker := appDockerStub{responses: map[string][]protocol.DockerResponse{"project_policy_get": {{Success: true, Output: `{"images":["busybox:1.36"],"portMin":10240,"portMax":60000,"cpuMilli":50,"memoryMiB":32}`}}}}
 	s := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "host-1", Enabled: true, ConnectionMode: "direct"}}, deployment, docker, nil)
-	r, err := s.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "host-1", map[string]int{"http": 8080})
+	r, err := s.Preflight(context.Background(), hosts.User{ID: "operator", Role: "operator"}, "nginx", "host-1", map[string]int{"http": 8080})
 	if err != nil || r.CanInstall {
 		t.Fatalf("unexpected preflight: %+v %v", r, err)
 	}
@@ -233,7 +233,7 @@ func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBounds(t *te
 		"project_policy_get": {{Success: true, Output: `{"images":["public.ecr.aws/nginx/nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
 	}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "direct"}}, deployment, docker, nil)
-	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "operator", Role: "operator"}, "nginx", "direct-host", map[string]int{"http": 38080})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -795,7 +795,7 @@ func TestPreflightBlocksManagedProjectPolicyBelowApplicationResourceBoundsAgent(
 		"project_policy_get": {{Success: true, Output: `{"images":["public.ecr.aws/nginx/nginx:1.27.1"],"portMin":10240,"portMax":60000,"cpuMilli":100,"memoryMiB":64}`}},
 	}}
 	service := NewService(coreapp.NewOfficialTemplateRepository(), coreapp.NewMemoryInstanceRepository(), coreapp.NewMemorySecretVault(), appHostAccess{host: hosts.Host{ID: "direct-host", Enabled: true, ConnectionMode: "agent"}}, deployment, docker, nil)
-	result, err := service.Preflight(context.Background(), hosts.User{ID: "admin", Role: "admin"}, "nginx", "direct-host", map[string]int{"http": 38080})
+	result, err := service.Preflight(context.Background(), hosts.User{ID: "operator", Role: "operator"}, "nginx", "direct-host", map[string]int{"http": 38080})
 	if err != nil {
 		t.Fatal(err)
 	}

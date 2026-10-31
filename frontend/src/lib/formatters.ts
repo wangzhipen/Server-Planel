@@ -1,3 +1,4 @@
+import { storedLanguage } from "@/i18n";
 import { currentPreferences } from "@/lib/preferences";
 
 export function formatNumber(value: unknown, digits = 0) {
@@ -45,13 +46,18 @@ export function formatDuration(seconds: unknown) {
   return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${remaining}s` : `${remaining}s`;
 }
 
+// uiLocale is the locale for dates: the panel's language, not the browser's.
+export function uiLocale() {
+  return storedLanguage();
+}
+
 export function formatTimestamp(value: unknown) {
   if (!value) return "—";
   const date = new Date(String(value));
   if (Number.isNaN(date.getTime())) return "—";
   // Settings → General: 12/24-hour clock and seconds.
   const { hour12, showSeconds } = currentPreferences();
-  return new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: showSeconds ? "2-digit" : undefined, hour12 }).format(date);
+  return new Intl.DateTimeFormat(uiLocale(), { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: showSeconds ? "2-digit" : undefined, hour12 }).format(date);
 }
 
 export function validateNumberInput(value: string, bounds: { min?: number; max?: number; nullable?: boolean } = {}) {

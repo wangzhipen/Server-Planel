@@ -174,7 +174,7 @@ var dockerApps = []dockerApp{
 		notesZh: []string{"80/443 已被占用时会改用其他端口，此时它不能直接作为网站入口，需要先停用占用 80/443 的服务。"},
 		notesEn: []string{"If 80/443 are taken other ports are used, and it cannot be the site entry until those are freed."}},
 	// ----------------------------------------------------- databases & mq
-	{id: "mysql-docker", name: "MySQL（Docker）", tag: "8.4", tags: "db", mem: 1024, disk: 2048, site: "https://www.mysql.com/",
+	{id: "mysql-docker", name: "MySQL (Docker)", tag: "8.4", tags: "db", mem: 1024, disk: 2048, site: "https://www.mysql.com/",
 		zh: "容器版 MySQL 8.4 LTS，root 随机密码，数据保存在宿主机目录。", en: "MySQL 8.4 LTS in a container with a random root password.",
 		images: []string{"mysql:8.4"},
 		spec: composeSpec{Ports: []composePort{{3306, "MySQL", "MySQL", false}}, Secrets: 1, Wait: 180, YAML: `services:
@@ -189,7 +189,7 @@ var dockerApps = []dockerApp{
       - ${SP_DATA}/mysql:/var/lib/mysql
 `, Creds: []string{"用户 / user: root", "密码 / password: ${SP_PW1}", "连接 / connect: mysql -h 127.0.0.1 -P ${SP_PORT1} -uroot -p"}},
 		notesZh: []string{"端口对公网开放时请在云安全组中限制来源 IP。"}, notesEn: []string{"Restrict the source IPs in your cloud security group if the port is public."}},
-	{id: "mariadb-docker", name: "MariaDB（Docker）", tag: "11.4", tags: "db", mem: 512, disk: 2048, site: "https://mariadb.org/",
+	{id: "mariadb-docker", name: "MariaDB (Docker)", tag: "11.4", tags: "db", mem: 512, disk: 2048, site: "https://mariadb.org/",
 		zh: "容器版 MariaDB 11.4 LTS，兼容 MySQL。", en: "MariaDB 11.4 LTS in a container, MySQL compatible.",
 		images: []string{"mariadb:11.4"},
 		spec: composeSpec{Ports: []composePort{{3307, "MariaDB", "MariaDB", false}}, Secrets: 1, Wait: 180, YAML: `services:
@@ -203,7 +203,7 @@ var dockerApps = []dockerApp{
 ` + tz + `    volumes:
       - ${SP_DATA}/mysql:/var/lib/mysql
 `, Creds: []string{"用户 / user: root", "密码 / password: ${SP_PW1}"}}},
-	{id: "postgres-docker", name: "PostgreSQL（Docker）", tag: "16", tags: "db", mem: 512, disk: 2048, site: "https://www.postgresql.org/",
+	{id: "postgres-docker", name: "PostgreSQL (Docker)", tag: "16", tags: "db", mem: 512, disk: 2048, site: "https://www.postgresql.org/",
 		zh: "容器版 PostgreSQL 16，postgres 用户随机密码。", en: "PostgreSQL 16 in a container with a random password.",
 		images: []string{"postgres:16"},
 		spec: composeSpec{Ports: []composePort{{5433, "PostgreSQL", "PostgreSQL", false}}, Secrets: 1, Wait: 180, YAML: `services:
@@ -217,7 +217,7 @@ var dockerApps = []dockerApp{
 ` + tz + `    volumes:
       - ${SP_DATA}/pgdata:/var/lib/postgresql/data
 `, Creds: []string{"用户 / user: postgres", "密码 / password: ${SP_PW1}", "连接 / connect: psql -h 127.0.0.1 -p ${SP_PORT1} -U postgres"}}},
-	{id: "redis-docker", name: "Redis（Docker）", tag: "7.4", tags: "db", mem: 256, site: "https://redis.io/",
+	{id: "redis-docker", name: "Redis (Docker)", tag: "7.4", tags: "db", mem: 256, site: "https://redis.io/",
 		zh: "容器版 Redis 7.4，开启持久化和密码认证。", en: "Redis 7.4 in a container with persistence and a password.",
 		images: []string{"redis:7.4"},
 		spec: composeSpec{Ports: []composePort{{6380, "Redis", "Redis", false}}, Secrets: 1, Wait: 90, YAML: `services:
@@ -230,7 +230,7 @@ var dockerApps = []dockerApp{
     volumes:
       - ${SP_DATA}/data:/data
 `, Creds: []string{"密码 / password: ${SP_PW1}", "连接 / connect: redis-cli -p ${SP_PORT1} -a <password>"}}},
-	{id: "mongo-docker", name: "MongoDB（Docker）", tag: "7", tags: "db", mem: 1024, disk: 2048, avx: true, site: "https://www.mongodb.com/",
+	{id: "mongo-docker", name: "MongoDB (Docker)", tag: "7", tags: "db", mem: 1024, disk: 2048, avx: true, site: "https://www.mongodb.com/",
 		zh: "容器版 MongoDB 7，root 用户随机密码（需要 CPU 支持 AVX 指令集）。", en: "MongoDB 7 in a container with a random root password (needs AVX).",
 		images: []string{"mongo:7"},
 		spec: composeSpec{Ports: []composePort{{27018, "MongoDB", "MongoDB", false}}, Secrets: 1, Wait: 180, YAML: `services:
@@ -245,7 +245,7 @@ var dockerApps = []dockerApp{
 ` + tz + `    volumes:
       - ${SP_DATA}/db:/data/db
 `, Creds: []string{"用户 / user: root", "密码 / password: ${SP_PW1}", "连接 / connect: mongodb://root:<password>@127.0.0.1:${SP_PORT1}/"}}},
-	{id: "rabbitmq-docker", name: "RabbitMQ（Docker）", tag: "3.13", tags: "db", mem: 512, site: "https://www.rabbitmq.com/",
+	{id: "rabbitmq-docker", name: "RabbitMQ (Docker)", tag: "3.13", tags: "db", mem: 512, site: "https://www.rabbitmq.com/",
 		zh: "容器版 RabbitMQ 3.13，带网页管理后台。", en: "RabbitMQ 3.13 in a container with the management UI.",
 		images: []string{"rabbitmq:3.13-management"},
 		spec: composeSpec{Ports: []composePort{{15672, "管理后台", "Management UI", true}, {5672, "AMQP", "AMQP", false}}, Secrets: 1, Wait: 180, YAML: `services:
@@ -261,7 +261,7 @@ var dockerApps = []dockerApp{
 ` + tz + `    volumes:
       - ${SP_DATA}/data:/var/lib/rabbitmq
 `, Creds: []string{"用户 / user: admin", "密码 / password: ${SP_PW1}"}}},
-	{id: "kafka-docker", name: "Kafka（Docker）", tag: "3.9.0", tags: "db", mem: 1024, site: "https://kafka.apache.org/",
+	{id: "kafka-docker", name: "Kafka (Docker)", tag: "3.9.0", tags: "db", mem: 1024, site: "https://kafka.apache.org/",
 		zh: "Apache Kafka 单节点（KRaft 模式，无需 ZooKeeper）。", en: "Single-node Apache Kafka in KRaft mode (no ZooKeeper).",
 		images: []string{"apache/kafka:3.9.0"},
 		spec: composeSpec{Ports: []composePort{{9092, "Kafka", "Kafka", false}}, Wait: 180, YAML: `services:
@@ -272,7 +272,7 @@ var dockerApps = []dockerApp{
       - "${SP_PORT1}:9092"
 `},
 		notesZh: []string{"默认只适合本机访问（advertised listener 为 localhost），跨主机使用需修改监听配置。"}, notesEn: []string{"Advertises localhost; change the listeners for remote clients."}},
-	{id: "minio-docker", name: "MinIO（Docker）", tag: "latest", tags: "db media", mem: 512, disk: 2048, site: "https://min.io/",
+	{id: "minio-docker", name: "MinIO (Docker)", tag: "latest", tags: "db media", mem: 512, disk: 2048, site: "https://min.io/",
 		zh: "兼容 S3 的对象存储，带网页控制台。", en: "S3-compatible object storage with a web console.",
 		images: []string{"minio/minio:latest"},
 		spec: composeSpec{Ports: []composePort{{9001, "控制台", "Console", true}, {9000, "S3 API", "S3 API", false}}, Secrets: 1, Wait: 120, YAML: `services:
@@ -289,7 +289,7 @@ var dockerApps = []dockerApp{
 ` + tz + `    volumes:
       - ${SP_DATA}/data:/data
 `, Creds: []string{"用户 / user: admin", "密码 / password: ${SP_PW1}"}}},
-	{id: "memcached-docker", name: "Memcached（Docker）", tag: "1.6", tags: "db", mem: 128, site: "https://memcached.org/",
+	{id: "memcached-docker", name: "Memcached (Docker)", tag: "1.6", tags: "db", mem: 128, site: "https://memcached.org/",
 		zh: "容器版 Memcached 内存缓存。", en: "Memcached in a container.",
 		images: []string{"memcached:1.6"},
 		spec: composeSpec{Ports: []composePort{{11212, "Memcached", "Memcached", false}}, Wait: 60, YAML: `services:
@@ -300,7 +300,7 @@ var dockerApps = []dockerApp{
     ports:
       - "${SP_PORT1}:11211"
 `}},
-	{id: "elasticsearch-docker", name: "Elasticsearch（Docker）", tag: "8.15.3", tags: "db", mem: 2048, disk: 4096, site: "https://www.elastic.co/",
+	{id: "elasticsearch-docker", name: "Elasticsearch (Docker)", tag: "8.15.3", tags: "db", mem: 2048, disk: 4096, site: "https://www.elastic.co/",
 		zh: "单节点 Elasticsearch 8，开启安全认证（elastic 用户随机密码），堆内存 512 MB。", en: "Single-node Elasticsearch 8 with security on and a 512 MB heap.",
 		images: []string{"elasticsearch:8.15.3"},
 		spec: composeSpec{Ports: []composePort{{9200, "HTTP API", "HTTP API", false}}, Secrets: 1, Owners: map[string]string{"data": "1000:0"}, Wait: 300,
@@ -373,7 +373,7 @@ var dockerApps = []dockerApp{
       - ${SP_DATA}/data:/data
 `},
 		notesZh: []string{"安装后 5 分钟内打开网页创建管理员，超时需在已安装列表里重启它。"}, notesEn: []string{"Create the admin within 5 minutes of install, or restart it."}},
-	{id: "gitea-docker", name: "Gitea（Docker）", tag: "1.22", tags: "dev", mem: 512, site: "https://about.gitea.com/",
+	{id: "gitea-docker", name: "Gitea (Docker)", tag: "1.22", tags: "dev", mem: 512, site: "https://about.gitea.com/",
 		zh: "轻量自建 Git 代码托管（类似 GitHub），内置 SQLite。", en: "Lightweight self-hosted Git service with built-in SQLite.",
 		images: []string{"gitea/gitea:1.22"},
 		spec: composeSpec{Ports: []composePort{{3001, "网页", "Web", true}, {2222, "Git SSH", "Git SSH", false}}, Wait: 180, YAML: `services:
@@ -410,7 +410,7 @@ var dockerApps = []dockerApp{
 P=$(sed -n 's/^Password: //p' "$SP_DATA/config/initial_root_password" 2>/dev/null); [ -n "$P" ] && cred "root 初始密码 / initial root password: $P"`,
 			Creds: []string{"用户 / user: root"}},
 		notesZh: []string{"首次启动需要 3~5 分钟初始化，期间网页可能显示 502。"}, notesEn: []string{"The first start takes 3-5 minutes; expect 502 meanwhile."}},
-	{id: "jenkins-docker", name: "Jenkins（Docker）", tag: "lts-jdk17", tags: "dev", mem: 1024, disk: 2048, site: "https://www.jenkins.io/",
+	{id: "jenkins-docker", name: "Jenkins (Docker)", tag: "lts-jdk17", tags: "dev", mem: 1024, disk: 2048, site: "https://www.jenkins.io/",
 		zh: "经典的持续集成 / 持续部署（CI/CD）服务器。", en: "The classic CI/CD automation server.",
 		images: []string{"jenkins/jenkins:lts-jdk17"},
 		spec: composeSpec{Ports: []composePort{{8082, "网页", "Web", true}, {50000, "Agent 端口", "Agent port", false}}, Owners: map[string]string{"home": "1000:1000"}, Wait: 300, YAML: `services:
@@ -483,7 +483,7 @@ P=$(cat "$SP_DATA/data/admin.password" 2>/dev/null); [ -n "$P" ] && cred "admin 
       - ${SP_DATA}/data:/app/data
 `},
 		notesZh: []string{"首次访问创建管理员账号。"}, notesEn: []string{"Create the admin account on first visit."}},
-	{id: "grafana-docker", name: "Grafana（Docker）", tag: "11.3.0", tags: "monitor", mem: 256, site: "https://grafana.com/",
+	{id: "grafana-docker", name: "Grafana (Docker)", tag: "11.3.0", tags: "monitor", mem: 256, site: "https://grafana.com/",
 		zh: "可视化仪表盘，支持 Prometheus、MySQL 等数据源。", en: "Dashboards for Prometheus, MySQL and more.",
 		images: []string{"grafana/grafana:11.3.0"},
 		spec: composeSpec{Ports: []composePort{{3004, "网页", "Web", true}}, Secrets: 1, Owners: map[string]string{"data": "472:0"}, Wait: 120, YAML: `services:
@@ -497,7 +497,7 @@ P=$(cat "$SP_DATA/data/admin.password" 2>/dev/null); [ -n "$P" ] && cred "admin 
 ` + tz + `    volumes:
       - ${SP_DATA}/data:/var/lib/grafana
 `, Creds: []string{"用户 / user: admin", "密码 / password: ${SP_PW1}"}}},
-	{id: "prometheus-docker", name: "Prometheus（Docker）", tag: "v2.55.1", tags: "monitor", mem: 512, disk: 2048, site: "https://prometheus.io/",
+	{id: "prometheus-docker", name: "Prometheus (Docker)", tag: "v2.55.1", tags: "monitor", mem: 512, disk: 2048, site: "https://prometheus.io/",
 		zh: "时序数据库与监控系统，保留 15 天数据。", en: "Time-series monitoring, keeping 15 days of data.",
 		images: []string{"prom/prometheus:v2.55.1"},
 		spec: composeSpec{Ports: []composePort{{9091, "网页", "Web", true}}, Owners: map[string]string{"data": "65534:65534"}, Wait: 120, YAML: `services:

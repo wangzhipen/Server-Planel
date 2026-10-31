@@ -1,3 +1,4 @@
+import { englishServerMessage } from "@/errors/server-messages";
 import { localize } from "@/i18n";
 
 const dockerVerbs: Record<string, [string, string]> = {
@@ -26,7 +27,7 @@ export function taskTitle(name: string) {
     const [zh, en] = dockerVerbs[match[1]];
     return `${localize(zh, en)} ${match[2]}`.trim();
   }
-  return text;
+  return localize(text, englishServerMessage(text) || text);
 }
 
 export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s", "runbook"];

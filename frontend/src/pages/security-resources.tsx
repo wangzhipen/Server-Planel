@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
 import { Loader2, Pause, Play } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -61,7 +62,7 @@ export function ResourceMonitor({ hostId }: { hostId: string }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{tx("每 5 秒采样一次（每次取 1 秒内的变化）", "Sampled every 5 seconds (changes over 1 second)")}</span>
-        {data ? <span>· {new Date(data.sampledAt).toLocaleTimeString()}</span> : null}
+        {data ? <span>· {new Date(data.sampledAt).toLocaleTimeString(uiLocale())}</span> : null}
         {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
         <Button size="sm" variant="outline" className="ml-auto" onClick={() => setPaused((value) => !value)}>{paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}{paused ? tx("继续", "Resume") : tx("暂停", "Pause")}</Button>
       </div>

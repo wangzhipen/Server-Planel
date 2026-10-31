@@ -18,6 +18,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/agenttunnel"
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+	"github.com/dapenginfo/server-panel-v4/internal/market"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
 	"golang.org/x/crypto/ssh"
 )
@@ -697,22 +698,37 @@ const websiteListScript = `for f in /etc/nginx/conf.d/server-panel-*.conf /etc/n
   if [ -r "$rules" ]; then auth=$(sed -n 's/^# auth-user: *//p' "$rules" | head -n 1); allow=$(sed -n 's/^allow \(.*\);$/\1/p' "$rules" | tr '\n' ',' | sed 's/,$//'); rate=$(sed -n 's/^# rate: *//p' "$rules" | head -n 1); fi
   printf 'site\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$domain" "$enabled" "$port" "$root" "$proxy" "$name" "$k8s" "$kind" "$auth" "$allow" "$rate"
 done
-if command -v nginx >/dev/null 2>&1; then installed=installed; else installed=missing; fi
-state=$(systemctl is-active nginx 2>/dev/null); [ -n "$state" ] || state=unknown
+N=nginx; S=nginx
+if command -v nginx >/dev/null 2>&1; then installed=installed
+elif [ -x ` + marketNginx + `/sbin/nginx ]; then installed=installed; N=` + marketNginx + `/sbin/nginx; S=$(basename "$(ls /etc/systemd/system/sp-nginx-*.service 2>/dev/null | head -n 1)" .service)
+else installed=missing; fi
+state=$(systemctl is-active "$S" 2>/dev/null); [ -n "$state" ] || state=unknown
 # An nginx that is running but not on PATH belongs to another tool (BaoTa,
 # a source build under /www/server, ...). The panel must neither manage nor
 # reinstall it, because a second nginx would fight it for ports 80/443.
 foreign=
 if [ "$installed" = missing ]; then
-  for pid in $(pgrep -x nginx 2>/dev/null); do foreign=$(readlink "/proc/$pid/exe" 2>/dev/null); [ -n "$foreign" ] && break; done
+  # A container's nginx shows up here too, but it does not hold the host's ports.
+  for pid in $(pgrep -x nginx 2>/dev/null); do
+    grep -qE 'docker|containerd|kubepods|libpod|lxc' "/proc/$pid/cgroup" 2>/dev/null && continue
+    foreign=$(readlink "/proc/$pid/exe" 2>/dev/null); [ -n "$foreign" ] || foreign=nginx; break
+  done
   [ -n "$foreign" ] || foreign=$(ls /www/server/nginx/sbin/nginx 2>/dev/null)
-  [ -n "$foreign" ] || ! pgrep -x nginx >/dev/null 2>&1 || foreign=nginx
   [ -z "$foreign" ] || installed=foreign
 fi
 printf 'nginx\t%s\t%s\t%s\n' "$installed" "$state" "$foreign"
 # The whole effective configuration, so sites that existed before the panel
 # (or were written by hand) are visible too; each line is tagged "T<TAB>".
-if [ "$installed" = installed ]; then nginx -T 2>/dev/null | head -n 5000 | sed 's/^/T\t/'; fi`
+if [ "$installed" = installed ]; then "$N" -T 2>/dev/null | head -n 5000 | sed 's/^/T\t/'; fi`
+
+// marketNginx is where the software market keeps its Nginx.
+const marketNginx = market.AppsRoot + "/nginx/current"
+
+// adoptMarketNginx lets the website module, which works with the system layout
+// (nginx on PATH, the nginx unit, /etc/nginx/conf.d), run sites on the market
+// Nginx when the host has no other one. Uninstalling the market Nginx removes
+// the two links again.
+const adoptMarketNginx = `if ! command -v nginx >/dev/null 2>&1 && sudo -n test -x ` + marketNginx + `/sbin/nginx; then printf '%s' ` + "'" + `conf=` + marketNginx + `/conf/nginx.conf; grep -q /etc/nginx/conf.d/server-panel- "$conf" || sed -i "/^http *{/a\\    include /etc/nginx/conf.d/server-panel-*.conf;" "$conf"; mkdir -p /etc/nginx/conf.d /var/log/nginx; ln -sf ` + marketNginx + `/sbin/nginx /usr/sbin/nginx; unit=$(ls /etc/systemd/system/sp-nginx-*.service 2>/dev/null | head -n 1); if [ -n "$unit" ] && [ ! -e /etc/systemd/system/nginx.service ]; then ln -s "$unit" /etc/systemd/system/nginx.service; systemctl daemon-reload; fi` + "'" + ` | sudo -n sh; fi; `
 
 func websiteCommand(request protocol.OperationRequest) (string, error) {
 	if err := validateWebsiteRequest(request); err != nil {
@@ -749,7 +765,7 @@ func websiteCommand(request protocol.OperationRequest) (string, error) {
 			port = 80
 		}
 		content := websiteSiteContent(request, domain, slug, port)
-		prepareRoot := "command -v nginx >/dev/null 2>&1 || { echo 'nginx is not installed; install it from Software first' >&2; exit 1; }; "
+		prepareRoot := adoptMarketNginx + "command -v nginx >/dev/null 2>&1 || { echo 'nginx is not installed; install it from Software first' >&2; exit 1; }; "
 		if request.Proxy == "" {
 			prepareRoot += "root=" + shellQuote(request.Root) + "; if [ \"$(readlink -m -- \"$root\")\" != \"$root\" ]; then echo 'website root contains a symlink or unexpected path' >&2; exit 1; fi; "
 			if strings.HasPrefix(request.Root, "/home/") {

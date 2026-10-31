@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Plus, RefreshCw, Settings2, ShipWheel } from "lucide-react";
 
@@ -322,7 +323,7 @@ function ClusterSettingsDialog({ cluster, onClose, onChanged }: { cluster: K8sCl
                     <li key={item.en} className="flex justify-between gap-3">
                       <span>{localize(item.zh, item.en)}</span>
                       <span className={days < 7 ? "text-destructive" : days < 30 ? "text-amber-600" : "text-muted-foreground"}>
-                        {new Date(item.at!).toLocaleDateString()} · {days < 0 ? localize("已过期", "expired") : localize("剩 {days} 天", "{days} days left", { days })}
+                        {new Date(item.at!).toLocaleDateString(uiLocale())} · {days < 0 ? localize("已过期", "expired") : localize("剩 {days} 天", "{days} days left", { days })}
                       </span>
                     </li>
                   );

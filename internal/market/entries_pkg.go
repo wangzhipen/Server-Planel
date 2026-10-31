@@ -123,7 +123,7 @@ var packageApps = []pkgApp{
 	{id: "lsof", name: "lsof", cat: "tools", zh: "查看进程打开的文件与端口。", en: "Lists open files and ports per process.", rhel: "lsof", debian: "lsof", alpine: "lsof", bin: "lsof -v"},
 	{id: "vim", name: "Vim", cat: "tools", zh: "文本编辑器。", en: "Text editor.", rhel: "vim-enhanced", debian: "vim", alpine: "vim", bin: "vim"},
 	{id: "net-tools", name: "net-tools", cat: "tools", zh: "ifconfig / netstat / route 等传统网络命令。", en: "ifconfig, netstat, route and friends.", rhel: "net-tools", debian: "net-tools", alpine: "net-tools", bin: "netstat"},
-	{id: "dnsutils", name: "DNS 工具 (dig)", cat: "tools", zh: "dig / nslookup / host。", en: "dig, nslookup and host.", rhel: "bind-utils", debian: "dnsutils", alpine: "bind-tools", bin: "dig -v"},
+	{id: "dnsutils", name: "DNS tools (dig)", cat: "tools", zh: "dig / nslookup / host。", en: "dig, nslookup and host.", rhel: "bind-utils", debian: "dnsutils", alpine: "bind-tools", bin: "dig -v"},
 	{id: "traceroute", name: "traceroute", cat: "tools", zh: "路由追踪。", en: "Route tracing.", rhel: "traceroute", debian: "traceroute", alpine: "traceroute", bin: "traceroute"},
 	{id: "iftop", name: "iftop", cat: "tools", zh: "按连接实时查看网卡带宽。", en: "Live bandwidth per connection.", rhel: "iftop", debian: "iftop", alpine: "iftop", epel: true, bin: "iftop"},
 	{id: "ncdu", name: "ncdu", cat: "tools", zh: "交互式磁盘占用分析。", en: "Interactive disk usage analyser.", rhel: "ncdu", debian: "ncdu", alpine: "ncdu", epel: true, bin: "ncdu"},

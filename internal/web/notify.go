@@ -111,6 +111,9 @@ func (s *Server) taskMessage(event taskcenter.LifecycleEvent) notification.Messa
 	if event.Status == taskcenter.Success {
 		return notification.Message{Kind: notification.EventTaskSucceeded, Level: "success", Title: "任务完成 · " + name, Text: text}
 	}
+	if event.Status == taskcenter.Cancelled {
+		return notification.Message{Kind: notification.EventTaskFailed, Level: "warning", Title: "任务已取消 · " + name, Text: text}
+	}
 	return notification.Message{Kind: notification.EventTaskFailed, Level: "failed", Title: "任务失败 · " + name, Text: text}
 }
 

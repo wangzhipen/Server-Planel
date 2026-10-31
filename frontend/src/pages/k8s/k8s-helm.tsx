@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useMemo, useState } from "react";
 import { Package, Plus, RefreshCw, RotateCcw, Trash2, Upload, X } from "lucide-react";
 
@@ -378,7 +379,7 @@ function ReleaseDrawer({ cluster, release, readOnly, onClose, onChanged }: { clu
                 <li key={item.revision} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <span className="font-medium">{localize("第 {n} 版", "Rev {n}", { n: item.revision })}</span>
                   {statusBadge(item.status)}
-                  <span className="text-xs text-muted-foreground">{item.chart} {item.version} · {item.updated ? new Date(item.updated).toLocaleString() : ""} · {item.description}</span>
+                  <span className="text-xs text-muted-foreground">{item.chart} {item.version} · {item.updated ? new Date(item.updated).toLocaleString(uiLocale()) : ""} · {item.description}</span>
                   {!readOnly && item.revision !== data.revision && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setRollback(item.revision)}><RotateCcw className="h-4 w-4" />{localize("回滚到此版本", "Roll back")}</Button>}
                 </li>
               ))}

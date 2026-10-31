@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useRef, useState } from "react";
 import { ArrowUp, Download, File, FileSymlink, Folder, RefreshCw, Trash2, Upload } from "lucide-react";
 
@@ -177,7 +178,7 @@ export function K8sFiles({ cluster, namespace, pod, containers, object }: { clus
                   ? <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => go(joinPath(path, entry.name))}>{entry.name}</button>
                   : <span className="min-w-0 flex-1 truncate">{entry.name}</span>}
                 <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{entry.type === "file" ? formatBytes(entry.size) : ""}</span>
-                <span className="w-36 shrink-0 text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">{entry.modified ? new Date(entry.modified * 1000).toLocaleString() : ""}</span>
+                <span className="w-36 shrink-0 text-right text-xs tabular-nums text-muted-foreground max-sm:hidden">{entry.modified ? new Date(entry.modified * 1000).toLocaleString(uiLocale()) : ""}</span>
                 <span className="flex shrink-0 gap-0.5 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
                   {(entry.type === "file" || entry.type === "dir") && <Button size="sm" variant="ghost" className="h-7 w-7 p-0" title={entry.type === "dir" ? localize("打包下载（.tar）", "Download as .tar") : localize("下载", "Download")} aria-label={localize("下载", "Download")} onClick={() => download(entry)}><Download className="h-3.5 w-3.5" /></Button>}
                   <Button size="sm" variant="ghost" className="h-7 w-7 p-0 text-destructive" aria-label={localize("删除", "Delete")} onClick={() => void remove(entry)}><Trash2 className="h-3.5 w-3.5" /></Button>

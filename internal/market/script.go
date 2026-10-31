@@ -564,6 +564,9 @@ step "卸载 / uninstall: $APP $V"
 stage installing
 for u in $(echo "$SERVICES" | tr , ' '); do [ $HAS_SYSTEMD = 1 ] || break; systemctl disable --now "$u" >/dev/null 2>&1; info "stopped $u"
   case "$u" in sp-*) rm -f "/etc/systemd/system/$u.service";; esac; done
+# What the website module added so sites can run on the market Nginx.
+case "$(readlink /usr/sbin/nginx 2>/dev/null)" in "$BASE/$APP"/*) rm -f /usr/sbin/nginx;; esac
+case "$(readlink /etc/systemd/system/nginx.service 2>/dev/null)" in */sp-$APP-*) rm -f /etc/systemd/system/nginx.service;; esac
 [ $HAS_SYSTEMD = 1 ] && systemctl daemon-reload
 `)
 	if r.Uninstall != "" {
@@ -625,7 +628,9 @@ echo "probe=` + itoa(ProbeVersion) + `"
 echo "cgroup=$(stat -fc %T /sys/fs/cgroup 2>/dev/null)"
 grep -qw avx /proc/cpuinfo 2>/dev/null && echo "cpu.avx=1" || echo "cpu.avx=0"
 if command -v docker >/dev/null 2>&1; then echo "docker.version=$(docker --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
-  if docker compose version >/dev/null 2>&1; then echo "compose.version=$(docker compose version --short 2>/dev/null || docker compose version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
+  # The Agent's sandbox hides its home directory; a Docker config directory
+  # that cannot be read makes the CLI lose every plugin, so point it elsewhere.
+  if DOCKER_CONFIG=/tmp/.sp-docker docker compose version >/dev/null 2>&1; then echo "compose.version=$(DOCKER_CONFIG=/tmp/.sp-docker docker compose version --short 2>/dev/null || DOCKER_CONFIG=/tmp/.sp-docker docker compose version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1)"
   elif command -v docker-compose >/dev/null 2>&1; then echo "compose.version=$(docker-compose version --short 2>/dev/null)"; fi
   if systemctl is-active docker >/dev/null 2>&1 || [ -S /var/run/docker.sock ]; then echo docker.running=1; else echo docker.running=0; fi
 fi
@@ -635,7 +640,7 @@ for f in ` + StateRoot + `/installed/*; do [ -f "$f" ] && echo "installed=$(base
 sv() { v=$("$@" 2>&1 | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -n1); [ -n "$v" ] && echo "$v"; }
 for e in nodejs:node:-v python:python3:-V go:go:version php:php:-v ruby:ruby:-v rust:rustc:-V dotnet:dotnet:--version nginx:nginx:-v openresty:openresty:-v haproxy:haproxy:-v caddy:caddy:version mysql:mysqld:--version mariadb:mariadbd:--version postgresql:postgres:--version mongodb:mongod:--version redis:redis-server:-v memcached:memcached:-V jdk:java:-version; do
   a=${e%%:*}; r=${e#*:}; c=${r%%:*}; f=${r#*:}; P=$(command -v "$c" 2>/dev/null) || continue
-  case "$P" in ` + AppsRoot + `/*) continue;; esac; v=$(sv "$P" "$f") && echo "system=$a@$v"
+  case "$(readlink -f "$P" 2>/dev/null)" in ` + AppsRoot + `/*) continue;; esac; v=$(sv "$P" "$f") && echo "system=$a@$v"
 done
 # Any HTTP answer counts (a mirror's front page may be 403 or 404); only
 # no answer within 5 seconds does not (a blocked source never answers, and

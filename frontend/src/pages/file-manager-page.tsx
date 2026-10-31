@@ -241,6 +241,13 @@ function useFileHost(preferredHostId?: string) {
   };
 }
 
+// The Agent reports file errors in English.
+function fileFrameError(message: string) {
+  if (message === "this is a system directory and cannot be deleted or moved here") return localize("这是系统目录，不能在这里删除或移动", "This is a system directory and cannot be deleted or moved here");
+  if (message === "file path is denied") return localize("该路径不在主机允许访问的范围内", "This path is outside the host's allowed roots");
+  return message;
+}
+
 export function FileManagerPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
@@ -463,10 +470,10 @@ export function FileManagerPage({
     else
       pending.reject(
         new Error(
-          stringValue(
+          fileFrameError(stringValue(
             frame.error,
             stringValue(object(frame.payload).error, t("core.operationFailed")),
-          ),
+          )),
         ),
       );
     return true;
@@ -571,7 +578,7 @@ export function FileManagerPage({
         const frame = object(JSON.parse(event.data));
         if (frame.type === "error") {
           if (!settleFileRequest(frame))
-            setError(stringValue(frame.error, t("core.operationFailed")));
+            setError(fileFrameError(stringValue(frame.error, t("core.operationFailed"))));
           return;
         }
         if (frame.type !== "data") return;
@@ -1284,7 +1291,7 @@ export function FileManagerPage({
             <div>
               <CardTitle>{t("core.filePath")}</CardTitle>
               <CardDescription>
-                {path || t("core.disconnected")}
+                {path || (socket ? localize("正在读取…", "Reading…") : t("core.disconnected"))}
               </CardDescription>
             </div>
             <Badge data-testid="files-connection-status" variant={socket ? "success" : "secondary"}>

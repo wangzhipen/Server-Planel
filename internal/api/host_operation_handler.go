@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"log"
+	"strings"
 	"net/http"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
@@ -62,7 +63,7 @@ func (h *HostOperationHandler) Run(c *gin.Context) {
 		}
 		hash, err := htpasswd.APR1(input.AuthPassword)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host operation failed"})
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": hostOperationFailure(err)})
 			return
 		}
 		request.AuthHash = hash
@@ -105,4 +106,20 @@ func writeHostOperationError(c *gin.Context, err error) {
 		log.Printf("host operation %s on %s failed: %v", c.Param("area"), c.Param("hostId"), err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host operation failed"})
 	}
+}
+
+// hostOperationFailure carries the host's own reason to the browser, without
+// anything that looks like a credential.
+func hostOperationFailure(err error) string {
+	reason := strings.Join(strings.Fields(err.Error()), " ")
+	lower := strings.ToLower(reason)
+	for _, marker := range []string{"password", "passwd", "token", "secret", "api_key", "apikey", "authorization", "bearer ", "private key"} {
+		if strings.Contains(lower, marker) {
+			return "host operation failed"
+		}
+	}
+	if runes := []rune(reason); len(runes) > 300 {
+		reason = string(runes[len(runes)-300:])
+	}
+	return "host operation failed: " + reason
 }

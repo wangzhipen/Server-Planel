@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useMemo, useRef, useState } from "react";
 
 import { localize } from "@/i18n";
@@ -78,7 +79,7 @@ export function K8sChart({ title, unit, series, error }: { title: string; unit: 
           </svg>
           {hover !== null && (
             <div className="pointer-events-none absolute top-1 z-10 min-w-[10rem] rounded-md border bg-card p-2 text-xs shadow-elev2" style={sx(hover) > width / 2 ? { left: 60 } : { right: 8 }}>
-              <p className="mb-1 font-medium">{new Date(hover * 1000).toLocaleString()}</p>
+              <p className="mb-1 font-medium">{new Date(hover * 1000).toLocaleString(uiLocale())}</p>
               {shown.map((item, index) => {
                 const value = at(item, hover);
                 return value === undefined ? null : (

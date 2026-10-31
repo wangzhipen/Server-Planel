@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
 import { Archive, Cloud, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
@@ -47,7 +48,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
   const { backups, schedules, targets } = data.data;
   const targetName = (id: string) => id === "local" || !id ? localize("面板备份目录", "Panel backup folder") : targets.find((item) => item.id === id)?.name || id;
   const remove = async (backup: Backup) => {
-    if (!(await confirm(localize("删除 {ns} 在 {time} 的备份及其文件，无法恢复。", "Delete the backup of {ns} from {time} and its files. This cannot be undone.", { ns: backup.namespace, time: new Date(backup.createdAt).toLocaleString() }), { title: localize("删除备份？", "Delete backup?"), confirmLabel: localize("删除", "Delete"), destructive: true }))) return;
+    if (!(await confirm(localize("删除 {ns} 在 {time} 的备份及其文件，无法恢复。", "Delete the backup of {ns} from {time} and its files. This cannot be undone.", { ns: backup.namespace, time: new Date(backup.createdAt).toLocaleString(uiLocale()) }), { title: localize("删除备份？", "Delete backup?"), confirmLabel: localize("删除", "Delete"), destructive: true }))) return;
     try {
       const response = await v8Api.deleteK8sBackup({ id: backup.id });
       if (!response.success) throw new Error((response as { message?: string }).message || "failed");
@@ -79,7 +80,7 @@ export function K8sBackups({ cluster }: { cluster: K8sCluster }) {
                     {stateBadge(backup)}
                     {backup.scheduleId && <Badge variant="outline">{localize("定时", "Scheduled")}</Badge>}
                   </div>
-                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString()} · {formatBytes(backup.size)} · {localize("{n} 个对象", "{n} objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join("、") || localize("无存储", "no volumes")} · {targetName(backup.target)}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(backup.createdAt).toLocaleString(uiLocale())} · {formatBytes(backup.size)} · {localize("{n} 个对象", "{n} objects", { n: backup.objects })} · {backup.volumes.map((volume) => `${volume.claim}（${methodText(volume.method)}）`).join("、") || localize("无存储", "no volumes")} · {targetName(backup.target)}</p>
                   {backup.state === "failed" && backup.error && <p className="text-xs text-destructive">{backup.error}</p>}
                 </div>
                 {backup.state === "running" && backup.taskId && <Button size="sm" variant="ghost" onClick={() => setTask(backup.taskId!)}>{localize("进度", "Progress")}</Button>}
@@ -288,7 +289,7 @@ function RestoreDialog({ cluster, backup, onClose, onStarted }: { cluster: K8sCl
 /** When a schedule ran last (and how that backup ended) and runs next. */
 function ScheduleRuns({ schedule, backups }: { schedule: Schedule; backups: Backup[] }) {
   const last = backups.filter((backup) => backup.scheduleId === schedule.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const when = (value: string) => new Date(value).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const when = (value: string) => new Date(value).toLocaleString(uiLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <span className="basis-full text-xs text-muted-foreground">
       {last ? localize("上次 {time}：", "Last {time}: ", { time: when(last.createdAt) }) : schedule.lastRun && !schedule.lastRun.startsWith("0001") ? localize("上次 {time}", "Last {time}", { time: when(schedule.lastRun) }) : localize("还没运行过", "Not run yet")}

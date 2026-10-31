@@ -133,6 +133,7 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 	}
 	scalable := resource.Kind == "Deployment" || resource.Kind == "StatefulSet" || resource.Kind == "ReplicaSet"
 	templated := scalable || resource.Kind == "DaemonSet"
+	restartKey := strings.Join([]string{user.ID, cluster.ID, resource.Kind, input.Namespace, input.Name}, "/")
 	switch input.Action {
 	case "scale":
 		if !scalable || input.Replicas < 0 || input.Replicas > 1000 {
@@ -155,7 +156,7 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 			return ActionResult{}, fmt.Errorf("%w: %s cannot be restarted", ErrInvalid, resource.Kind)
 		}
 		// The same annotation kubectl rollout restart sets.
-		patch["spec"] = map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{"kubectl.kubernetes.io/restartedAt": s.now().Format(time.RFC3339)}}}}
+		patch["spec"] = map[string]any{"template": map[string]any{"metadata": map[string]any{"annotations": map[string]any{"kubectl.kubernetes.io/restartedAt": s.restartStamp(restartKey)}}}}
 	case "suspend", "resume":
 		if resource.Kind != "CronJob" {
 			return ActionResult{}, fmt.Errorf("%w: only CronJobs can be suspended", ErrInvalid)
@@ -186,7 +187,27 @@ func (s *Service) Act(ctx context.Context, user hosts.User, clusterID string, in
 		return ActionResult{Plan: &plan}, nil
 	}
 	results, err := s.Apply(ctx, user, cluster.ID, ApplyInput{Objects: objects, Digest: input.Digest, Confirmed: input.Confirmed, TakeOver: input.TakeOver, Action: "k8s." + input.Action, ReplaceTemplate: replace, Merge: !replace})
+	if err == nil && input.Action == "restart" {
+		s.restartStamps.Delete(restartKey)
+	}
 	return ActionResult{Results: results}, err
+}
+
+// restartStampTTL is how long a reviewed restart stays valid.
+const restartStampTTL = 30 * time.Minute
+
+// restartStamp is the time a restart patch carries. The reviewed digest covers
+// the patch, so the preview and the apply must use the same time: it is kept
+// until the restart is applied or the review goes stale.
+func (s *Service) restartStamp(key string) string {
+	now := s.now()
+	if value, ok := s.restartStamps.Load(key); ok {
+		if at := value.(time.Time); now.Sub(at) < restartStampTTL {
+			return at.Format(time.RFC3339)
+		}
+	}
+	s.restartStamps.Store(key, now)
+	return now.Format(time.RFC3339)
 }
 
 func validImage(image string) bool {

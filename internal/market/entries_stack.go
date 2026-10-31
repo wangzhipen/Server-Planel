@@ -269,7 +269,7 @@ SPEOF
 // cloudEntries: Kubernetes and its tools.
 var cloudEntries = []Entry{
 	{
-		ID: "k3s", Name: "Kubernetes 单节点（K3s）", Category: "cloud", Kind: KindInstaller, Website: "https://k3s.io/",
+		ID: "k3s", Name: "Kubernetes (K3s)", Category: "cloud", Kind: KindInstaller, Website: "https://k3s.io/",
 		Summary:   "一键部署单节点 Kubernetes：K3s 是 CNCF 认证的轻量发行版，使用国内镜像安装，自带 kubectl、containerd 和 Helm。",
 		SummaryEn: "Single-node Kubernetes with K3s, a CNCF-certified lightweight distribution, installed from China mirrors with kubectl, containerd and Helm.",
 		Sources:   []string{"rancher-mirror.rancher.cn"}, Verified: "K3s installer (sha256)", Ports: []int{6443}, Since: ProbeVersion,

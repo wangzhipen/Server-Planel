@@ -39,7 +39,9 @@ type HostExec interface {
 type AgentDialer func(ctx context.Context, hostID, target string, lan bool) (net.Conn, error)
 
 type Service struct {
-	Store     Store
+	// restartStamps holds the time of each restart under review.
+	restartStamps sync.Map
+	Store         Store
 	Hosts     HostAccess
 	Exec      HostExec
 	DialAgent AgentDialer

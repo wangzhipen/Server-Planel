@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useState } from "react";
 import { LockKeyhole, LockKeyholeOpen } from "lucide-react";
 
@@ -24,7 +25,7 @@ export async function unlockNamespace(clusterId: string, namespace: string, minu
   return until;
 }
 
-const clock = (time: number) => new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (time: number) => new Date(time).toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit" });
 
 /** A notice on objects in system namespaces: they are read-only, and an
  * administrator can unlock the namespace for a while to change them. */

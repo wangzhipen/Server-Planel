@@ -235,6 +235,63 @@ func (s *Service) managedProjectPolicy(ctx context.Context, actor hosts.User, ho
 	return policy, true
 }
 
+// The range the broker accepts in a project policy.
+const (
+	minProjectPort = 1024
+	maxProjectPort = 65535
+)
+
+// withTemplate is the policy extended by what a template needs.
+func (p managedProjectPolicyProbe) withTemplate(image string, cpuMilli, memoryMiB int, ports []coreapp.PortBinding) (managedProjectPolicyProbe, bool) {
+	wanted := p
+	wanted.Images = append([]string(nil), p.Images...)
+	changes := false
+	if !containsFold(wanted.Images, image) {
+		wanted.Images, changes = append(wanted.Images, image), true
+	}
+	if cpuMilli > wanted.CPUMilli {
+		wanted.CPUMilli, changes = cpuMilli, true
+	}
+	if memoryMiB > wanted.MemoryMiB {
+		wanted.MemoryMiB, changes = memoryMiB, true
+	}
+	for _, binding := range ports {
+		if binding.HostPort < wanted.PortMin {
+			wanted.PortMin, changes = binding.HostPort, true
+		}
+		if binding.HostPort > wanted.PortMax {
+			wanted.PortMax, changes = binding.HostPort, true
+		}
+	}
+	return wanted, changes
+}
+
+// approveTemplate records in the host's policy what an admin's install of an
+// official template needs; the broker still enforces that policy.
+func (s *Service) approveTemplate(ctx context.Context, actor hosts.User, hostID string, template coreapp.AppTemplate, ports []coreapp.PortBinding) error {
+	policy, ready := s.managedProjectPolicy(ctx, actor, hostID)
+	if !ready {
+		return coreapp.ErrUnsupported
+	}
+	cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
+	wanted, changes := policy.withTemplate(appTemplateImage(template), cpuMilli, memoryMiB, ports)
+	if !changes {
+		return nil
+	}
+	encoded, err := json.Marshal(wanted)
+	if err != nil {
+		return err
+	}
+	response, err := s.Docker.Action(ctx, actor, hostID, protocol.DockerRequest{Action: "project_policy_set", BrokerPolicy: string(encoded), Confirm: true})
+	if err != nil {
+		return err
+	}
+	if !response.Success {
+		return fmt.Errorf("Docker project policy was not updated: %s", response.Error)
+	}
+	return nil
+}
+
 func appTemplateImage(template coreapp.AppTemplate) string {
 	switch template.ID {
 	case "nginx":
@@ -366,21 +423,31 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 			result = blocked(&result, "managed_project", "受限 Docker 项目代理不可用", "检查目标主机的受限 broker 服务与访问授权")
 		} else {
 			image := appTemplateImage(template)
-			if image == "" || !containsFold(policy.Images, image) {
-				result = blocked(&result, "managed_project_image", "Docker 管理策略未批准此官方应用镜像", "由管理员在受限 Docker 项目策略中批准该固定版本镜像")
-			}
 			cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
-			if cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
+			// An admin installing an official template approves its pinned image
+			// and limits for this host; Install records that in the host's policy.
+			approves := isAdmin(actor)
+			if image == "" || (!approves && !containsFold(policy.Images, image)) {
+				result = blocked(&result, "managed_project_image", "Docker 管理策略未批准此官方应用镜像", "由管理员安装此应用，或在受限 Docker 项目策略中批准该固定版本镜像")
+			}
+			if !approves && cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
 				result = blocked(&result, "managed_project_resources", "Docker 管理策略资源上限低于此应用所需限制", fmt.Sprintf("管理员需为此应用批准至少 %d 毫核 CPU 和 %d MiB 内存", cpuMilli, memoryMiB))
 			}
+			portMin, portMax := policy.PortMin, policy.PortMax
+			if approves {
+				portMin, portMax = minProjectPort, maxProjectPort
+			}
 			for _, binding := range requestedPortBindings {
-				if binding.HostPort < policy.PortMin || binding.HostPort > policy.PortMax {
-					result = blocked(&result, "managed_project_port", "应用端口不在受限 Docker 策略范围内", fmt.Sprintf("选择 %d 到 %d 之间未占用的端口", policy.PortMin, policy.PortMax))
+				if binding.HostPort < portMin || binding.HostPort > portMax {
+					result = blocked(&result, "managed_project_port", "应用端口不在受限 Docker 策略范围内", fmt.Sprintf("选择 %d 到 %d 之间未占用的端口", portMin, portMax))
 					break
 				}
 			}
 			if result.CanInstall {
 				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "managed_project", Status: "PASS", Detail: "应用将通过受限 broker 的稳定项目身份与私有数据目录部署"})
+				if _, changes := policy.withTemplate(image, cpuMilli, memoryMiB, requestedPortBindings); changes {
+					result.Warnings = append(result.Warnings, "安装时会把此官方镜像及其资源、端口要求加入该主机的 Docker 项目策略")
+				}
 			}
 		}
 	}
@@ -526,6 +593,9 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, input InstallIn
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
 	if brokerManaged {
+		if err = s.approveTemplate(ctx, actor, host.ID, template, ports); err != nil {
+			return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
+		}
 		for index := range volumes {
 			volumes[index].HostPath = ""
 			volumes[index].StorageMode = coreapp.VolumeStorageBrokerProject

@@ -554,8 +554,14 @@ func (e *RemoteFilesExecutor) RestoreTarget(ctx context.Context, actor hosts.Use
 		targetDir = windowsDir(original)
 	}
 	if strings.TrimSpace(requested) != "" {
-		if targetDir, err = e.checkPath(source.HostID, mode, requested); err != nil {
+		checked, err := e.checkPath(source.HostID, mode, requested)
+		if err != nil {
 			return "", false, err
+		}
+		// The archive holds the directory itself: choosing that same directory
+		// means in place, not a copy nested inside it.
+		if checked != original {
+			targetDir = checked
 		}
 	}
 	entry := path.Join(targetDir, path.Base(original))

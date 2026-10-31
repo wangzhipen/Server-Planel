@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -821,7 +822,7 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
 
 function clockTime(value: unknown) {
   const date = new Date(String(value || ""));
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour12: false });
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(uiLocale(), { hour12: false });
 }
 
 export function ProductUsersPage() {

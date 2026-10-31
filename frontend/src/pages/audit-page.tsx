@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Copy, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -39,18 +40,18 @@ const pageSize = 100;
 
 function dayKey(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" });
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(uiLocale(), { year: "numeric", month: "2-digit", day: "2-digit" });
 }
 
 function clock(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString(uiLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 }
 
 function fullTime(value?: string) {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { hour12: false });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(uiLocale(), { hour12: false });
 }
 
 function duration(event: AuditEvent) {

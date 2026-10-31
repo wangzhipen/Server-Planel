@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, Lock, LockOpen, RefreshCw, ShieldCheck } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -46,7 +47,7 @@ export function daysLeft(value?: string) {
 function dateText(value?: string) {
   if (!value) return "—";
   const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? "—" : at.toLocaleDateString();
+  return Number.isNaN(at.getTime()) ? "—" : at.toLocaleDateString(uiLocale());
 }
 
 /** Certificates of one host, refreshed on demand and while any is issuing. */

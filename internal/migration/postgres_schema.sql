@@ -353,13 +353,15 @@ CREATE TABLE IF NOT EXISTS v88_backup_policies (
  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
 CREATE TABLE IF NOT EXISTS v88_backup_jobs (
- id text PRIMARY KEY, user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE, task_id text NOT NULL,
+ id text PRIMARY KEY, user_id text NOT NULL, task_id text NOT NULL,
  artifact_id text NOT NULL, source_json jsonb NOT NULL, storage_id text NOT NULL, policy_id text NOT NULL DEFAULT '',
  plan_id text NOT NULL, state text NOT NULL, progress integer NOT NULL DEFAULT 0,
  cancellable boolean NOT NULL DEFAULT false, attempt integer NOT NULL DEFAULT 1, retry_of text NOT NULL DEFAULT '',
  idempotency_key text NOT NULL DEFAULT '', payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
  created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL
 );
+-- Scheduled backups own their jobs under a service identity (backup-scheduler) with no users row.
+ALTER TABLE v88_backup_jobs DROP CONSTRAINT IF EXISTS v88_backup_jobs_user_id_fkey;
 CREATE UNIQUE INDEX IF NOT EXISTS v88_backup_jobs_idempotency_idx ON v88_backup_jobs(user_id, idempotency_key) WHERE idempotency_key <> '';
 CREATE TABLE IF NOT EXISTS v88_restore_jobs (
  id text PRIMARY KEY, artifact_id text NOT NULL, safety_artifact_id text NOT NULL DEFAULT '', task_id text NOT NULL DEFAULT '',

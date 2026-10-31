@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useEffect, useState } from "react";
 import { Bell, CheckCircle2, ExternalLink, Loader2, LogIn, MonitorCog, Palette, RotateCcw, SquareTerminal, Timer } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -199,7 +200,7 @@ export function TerminalPreferences() {
           <Segmented label={tx("光标样式", "Cursor")} value={prefs.cursorStyle} onChange={(value) => update({ cursorStyle: value })} options={[["block", tx("方块", "Block")], ["bar", tx("竖线", "Bar")], ["underline", tx("下划线", "Underline")]]} />
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("字号 {n}px", "Font size {n}px", { n: prefs.fontSize })}</span><input type="range" min={9} max={28} value={prefs.fontSize} onChange={(event) => update({ fontSize: Number(event.target.value) })} className="h-10 w-full" /></label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("行高 {n}", "Line height {n}", { n: prefs.lineHeight.toFixed(1) })}</span><input type="range" min={1} max={1.8} step={0.1} value={prefs.lineHeight} onChange={(event) => update({ lineHeight: Number(event.target.value) })} className="h-10 w-full" /></label>
-          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("回滚行数", "Scrollback lines")}</span><select className={field} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select></label>
+          <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("回滚行数", "Scrollback lines")}</span><select className={field} value={prefs.scrollback} onChange={(event) => update({ scrollback: Number(event.target.value) })}>{[1000, 5000, 10000, 30000, 50000, 100000].map((value) => <option key={value} value={value}>{value.toLocaleString(uiLocale())}</option>)}</select></label>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <Toggle checked={prefs.cursorBlink} onChange={(value) => update({ cursorBlink: value })} label={tx("光标闪烁", "Blinking cursor")} />

@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useState } from "react";
 import { Archive, CalendarClock, Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { v8Api, type V8BackupArtifact, type V8BackupPolicy, type V8BackupSource } from "@/api/v8";
@@ -153,7 +154,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
                 <Button size="sm" variant="outline" onClick={() => void saveSchedule(true)} disabled={Boolean(busy)}>{busy === "policy" && <Loader2 className="h-4 w-4 animate-spin" />}{policy ? tx("更新", "Update") : tx("开启", "Turn on")}</Button>
               </div>
             </div>
-            {policy?.lastRunAt && <p className="text-xs text-muted-foreground">{tx("上次执行：{t}（{r}）", "Last run: {t} ({r})", { t: new Date(policy.lastRunAt).toLocaleString(), r: policy.lastResult || "—" })}{policy.nextRunAt ? tx("；下次：{n}", "; next: {n}", { n: new Date(policy.nextRunAt).toLocaleString() }) : ""}</p>}
+            {policy?.lastRunAt && <p className="text-xs text-muted-foreground">{tx("上次执行：{t}（{r}）", "Last run: {t} ({r})", { t: new Date(policy.lastRunAt).toLocaleString(uiLocale()), r: policy.lastResult || "—" })}{policy.nextRunAt ? tx("；下次：{n}", "; next: {n}", { n: new Date(policy.nextRunAt).toLocaleString(uiLocale()) }) : ""}</p>}
           </div>
 
           <div className="space-y-2">
@@ -168,7 +169,7 @@ export function SiteBackupDialog({ hostId, domain, root, open, onOpenChange }: {
               <ul className="max-h-64 divide-y overflow-auto rounded-xl border">
                 {artifacts.slice(0, 30).map((item) => (
                   <li key={item.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                    <span className="num min-w-36 text-xs">{new Date(item.createdAt).toLocaleString()}</span>
+                    <span className="num min-w-36 text-xs">{new Date(item.createdAt).toLocaleString(uiLocale())}</span>
                     {stateBadge(item)}
                     <span className="num text-xs text-muted-foreground">{item.size ? formatBytes(item.size) : "—"}</span>
                     {item.policyId && <span className="text-xs text-muted-foreground">{tx("定时", "Scheduled")}</span>}

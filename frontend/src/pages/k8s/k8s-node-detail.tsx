@@ -1,3 +1,4 @@
+import { uiLocale } from "@/lib/formatters";
 import { Badge } from "@/components/ui/badge";
 import { localize } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -84,7 +85,7 @@ export function NodeSummary({ node, pods, usage }: { node: K8sObject; pods?: K8s
           [localize("地址", "Addresses"), addresses.map((item) => `${item.address}（${item.type}）`).join("，")],
           [localize("系统", "OS"), [info.osImage, info.kernelVersion, info.architecture].filter(Boolean).join(" · ")],
           [localize("运行时", "Runtime"), [info.containerRuntimeVersion, info.kubeletVersion && `kubelet ${info.kubeletVersion}`].filter(Boolean).join(" · ")],
-          [localize("创建时间", "Created"), meta(node).creationTimestamp ? `${new Date(meta(node).creationTimestamp!).toLocaleString()}（${age(meta(node).creationTimestamp)}）` : "—"],
+          [localize("创建时间", "Created"), meta(node).creationTimestamp ? `${new Date(meta(node).creationTimestamp!).toLocaleString(uiLocale())}（${age(meta(node).creationTimestamp)}）` : "—"],
         ].map(([label, value]) => (
           <div key={label} className="grid grid-cols-[6rem_1fr] gap-2 py-1.5"><span className="text-muted-foreground">{label}</span><span className="min-w-0 break-words">{value || "—"}</span></div>
         ))}
