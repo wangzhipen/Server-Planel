@@ -187,6 +187,12 @@ function record(value: unknown): JsonRecord {
     ? (value as JsonRecord)
     : {};
 }
+function monitorStateText(value: unknown, fallback: string, tx: (zh: string, en: string) => string) {
+  const state = String(value ?? "").toLowerCase();
+  const words: Record<string, string> = { available: tx("可用", "Available"), running: tx("运行中", "Running"), degraded: tx("部分可用", "Degraded"), unavailable: tx("不可用", "Unavailable"), not_configured: tx("未配置", "Not configured") };
+  return words[state] || stringValue(value, fallback);
+}
+
 function stringValue(value: unknown, fallback = "—") {
   if (value === undefined || value === null || value === "") return fallback;
   if (typeof value === "string") return value.trim() || fallback;
@@ -1250,7 +1256,7 @@ function GlobalMonitoringPage() {
       <Metric icon={XCircle} label={tx("离线 / 降级", "Offline / degraded")} value={stringValue(hostState.offline)} />
       <Metric icon={Activity} label={tx("当前告警", "Active alerts")} value={stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)} />
     </div>
-    <Card><CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm"><span>{tx("历史存储", "History store")}</span><Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{stringValue(prometheus.state, tx("未配置", "Not configured"))}</Badge><span className="text-muted-foreground">{tx("监控总状态", "Overall")}：{stringValue(availability.state, none)}</span></CardContent></Card>
+    <Card><CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm"><span>{tx("历史存储", "History store")}</span><Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx)}</Badge><span className="text-muted-foreground">{tx("监控总状态", "Overall")}：{monitorStateText(availability.state, none, tx)}</span></CardContent></Card>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
       <Metric icon={Activity} label={tx("平均 CPU", "Avg CPU")} value={metricValue("cpu")} />
       <Metric icon={Activity} label={tx("平均内存", "Avg memory")} value={metricValue("memory")} />

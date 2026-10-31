@@ -537,7 +537,18 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 	hosts := map[string]*HostScore{}
 	sources := map[string]int{}
 	since := s.now().Add(-24 * time.Hour)
+	var known map[string]bool
+	if s.Hosts != nil {
+		known = map[string]bool{}
+		for _, host := range s.Hosts(ctx) {
+			known[host.ID] = true
+		}
+	}
 	for _, event := range events {
+		// Events stay for the record when a host is removed; nothing can act on them.
+		if known != nil && event.HostID != "" && !known[event.HostID] {
+			continue
+		}
 		overview.Open++
 		overview.Severity[string(event.Severity)]++
 		overview.Categories[event.Category]++

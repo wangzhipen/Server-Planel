@@ -97,18 +97,19 @@ func (s *Service) StartPolicyScheduler(ctx context.Context, notify func(ctx cont
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
+		holds := map[string]time.Time{}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				s.runDuePolicies(ctx, notify)
+				s.runDuePolicies(ctx, holds, notify)
 			}
 		}
 	}()
 }
 
-func (s *Service) runDuePolicies(ctx context.Context, notify func(ctx context.Context, policy Policy, message string, resolved bool)) {
+func (s *Service) runDuePolicies(ctx context.Context, holds map[string]time.Time, notify func(ctx context.Context, policy Policy, message string, resolved bool)) {
 	policies, err := s.Repository.ListPolicies(ctx)
 	if err != nil {
 		log.Printf("backup policies could not be read: %v", err)
@@ -118,14 +119,20 @@ func (s *Service) runDuePolicies(ctx context.Context, notify func(ctx context.Co
 		if ctx.Err() != nil {
 			return
 		}
+		if until, held := holds[policy.ID]; held && s.now().Before(until) {
+			continue
+		}
 		artifact, _, created, runErr := s.RunPolicy(ctx, schedulerActor, policy, s.now())
 		if runErr != nil {
+			// Nothing was recorded, so the check itself must not ask again a minute later.
+			holds[policy.ID] = s.now().Add(policyRetryBackoff)
 			log.Printf("backup policy %s failed to start: %v", policy.ID, runErr)
 			if notify != nil {
 				notify(ctx, policy, safeError(runErr), false)
 			}
 			continue
 		}
+		delete(holds, policy.ID)
 		if !created {
 			continue
 		}
