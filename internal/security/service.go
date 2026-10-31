@@ -239,16 +239,24 @@ func (s *Service) AddWhitelist(ctx context.Context, entry WhitelistEntry) (White
 	s.mu.Lock()
 	s.loaded = false
 	s.mu.Unlock()
+	s.syncFail2banWhitelist(ctx, entry, true)
 	return entry, nil
 }
 
 func (s *Service) DeleteWhitelist(ctx context.Context, id string) error {
+	var removed WhitelistEntry
+	for _, entry := range s.loadWhitelist(ctx) {
+		if entry.ID == id {
+			removed = entry
+		}
+	}
 	if err := s.Store.DeleteWhitelist(ctx, id); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	s.loaded = false
 	s.mu.Unlock()
+	s.syncFail2banWhitelist(ctx, removed, false)
 	return nil
 }
 

@@ -521,7 +521,9 @@ func (s *Service) CreateUserWith(ctx context.Context, username, password, role s
 }
 
 // BeginMFASetup creates a new, not yet active TOTP secret for the user.
-func (s *Service) BeginMFASetup(ctx context.Context, userID string) (string, string, error) {
+// The password is checked first: a stolen session must not be able to put its
+// own authenticator on the account.
+func (s *Service) BeginMFASetup(ctx context.Context, userID, password string) (string, string, error) {
 	accounts, err := s.accounts()
 	if err != nil {
 		return "", "", err
@@ -532,6 +534,9 @@ func (s *Service) BeginMFASetup(ctx context.Context, userID string) (string, str
 	}
 	if flags.MFAEnabled {
 		return "", "", fmt.Errorf("%w: two-factor authentication is already enabled", ErrInvalidUserInput)
+	}
+	if _, err := s.store.Authenticate(ctx, flags.Username, password); err != nil {
+		return "", "", ErrPasswordMismatch
 	}
 	secret, err := newTOTPSecret()
 	if err != nil {

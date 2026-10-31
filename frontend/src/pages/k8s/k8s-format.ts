@@ -57,7 +57,7 @@ export function cores(quantity?: string) {
 }
 
 export function formatBytes(value: number) {
-  if (!value) return "0";
+  if (!value) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let index = 0;
   while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }

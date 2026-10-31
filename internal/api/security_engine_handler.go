@@ -112,7 +112,7 @@ func (h *SecurityHandler) Fail2banBan(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	if err := h.service.SetBan(c.Request.Context(), c.Param("hostId"), input.Jail, input.IP, input.Ban); err != nil {
+	if err := h.service.SetBan(security.WithOperator(c.Request.Context(), c.ClientIP()), c.Param("hostId"), input.Jail, input.IP, input.Ban); err != nil {
 		writeSecurityError(c, err)
 		return
 	}

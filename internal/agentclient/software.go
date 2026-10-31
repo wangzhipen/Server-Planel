@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -317,10 +318,10 @@ func fixedSoftwarePackageCommand(request protocol.SoftwareRequest) (string, []st
 		verb = "remove"
 	}
 	if request.Operation == "upgrade" {
-		return "/bin/sh", []string{"-c", "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -- " + name + "; elif command -v dnf >/dev/null 2>&1; then dnf upgrade -y -- " + name + "; elif command -v yum >/dev/null 2>&1; then yum update -y -- " + name + "; elif command -v apk >/dev/null 2>&1; then apk upgrade --no-cache " + name + "; else exit 127; fi"}, nil
+		return "/bin/sh", []string{"-c", hostlimit.Wrap("if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y -- " + name + "; elif command -v dnf >/dev/null 2>&1; then dnf upgrade -y -- " + name + "; elif command -v yum >/dev/null 2>&1; then yum update -y -- " + name + "; elif command -v apk >/dev/null 2>&1; then apk upgrade --no-cache " + name + "; else exit 127; fi")}, nil
 	}
 	command := "if command -v apt-get >/dev/null 2>&1; then DEBIAN_FRONTEND=noninteractive apt-get " + verb + " -y -- " + name + "; elif command -v dnf >/dev/null 2>&1; then dnf " + verb + " -y -- " + name + "; elif command -v yum >/dev/null 2>&1; then yum " + verb + " -y -- " + name + "; elif command -v apk >/dev/null 2>&1; then apk " + map[string]string{"install": "add --no-cache", "remove": "del"}[verb] + " " + name + "; else exit 127; fi"
-	return "/bin/sh", []string{"-c", command}, nil
+	return "/bin/sh", []string{"-c", hostlimit.Wrap(command)}, nil
 }
 
 // ValidateSoftwareHelperArgs validates the only arguments accepted by the

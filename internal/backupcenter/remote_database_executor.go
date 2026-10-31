@@ -395,6 +395,9 @@ func (e *RemoteDatabaseExecutor) agentDatabaseRequest(ctx context.Context, actor
 			return protocol.DatabaseResponse{}, errors.New("database response is invalid")
 		}
 		if !response.Success {
+			if response.Error != "" {
+				return response, errors.New(response.Error)
+			}
 			return response, errors.New("database operation failed")
 		}
 		return response, nil
@@ -453,12 +456,12 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 		case "status":
 			return base + " --tuples-only --no-align --command=" + shellQuote("SELECT version()"), nil
 		case "backup":
-			return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database), nil
+			return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + databaseservice.AtomicDump(dump+" --format=p "+shellQuote(database), request.BackupPath), nil
 		case "restore":
 			if !validDatabaseIdentifier(request.RestoreDatabase) || !safeSHA256(request.ExpectedSHA256) {
 				return "", ErrInvalid
 			}
-			return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(databaseservice.PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
+			return databaseservice.PreRestoreSnapshot(dump+" --format=p", request.BackupPath, request.RestoreDatabase) + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(databaseservice.PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 		default:
 			return "", ErrInvalid
 		}
@@ -473,12 +476,12 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 	case "status":
 		return client + " --batch --raw --skip-column-names --execute=" + shellQuote("SELECT VERSION()"), nil
 	case "backup":
-		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " " + shellQuote(request.Database) + " > " + shellQuote(request.BackupPath), nil
+		return "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + databaseservice.AtomicDump(dump+" "+shellQuote(request.Database), request.BackupPath), nil
 	case "restore":
 		if !validDatabaseIdentifier(request.RestoreDatabase) || !safeSHA256(request.ExpectedSHA256) {
 			return "", ErrInvalid
 		}
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
+		return databaseservice.PreRestoreSnapshot(dump, request.BackupPath, request.RestoreDatabase) + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
 		return "", ErrInvalid
 	}

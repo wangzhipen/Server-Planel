@@ -90,6 +90,9 @@ func (s *RemoteDesktopService) directStatus(ctx context.Context, user hosts.User
 	return status
 }
 
+// SweepExpired drops expired sessions, which hold sensitive references.
+func (s *RemoteDesktopService) SweepExpired() int { return s.desktop.SweepExpired() }
+
 func NewRemoteDesktopService(authorizer interface {
 	AuthorizeHost(hosts.User, string) (hosts.Host, error)
 }, agents interface {

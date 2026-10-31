@@ -197,7 +197,7 @@ export function MarketInstallDialog({ app, apps, check, facts, hostId, hostName,
               {status && <Badge className="ml-auto" variant={statusVariant(status)}>{statusText(status)}</Badge>}
             </div>
             {rows.length > 0 && <div className="overflow-hidden rounded-lg border">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[480px] text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground"><tr><th className="px-3 py-2 text-left font-normal">{tx("项目", "Item")}</th><th className="px-3 py-2 text-left font-normal">{tx("要求", "Needs")}</th><th className="px-3 py-2 text-left font-normal">{tx("当前主机", "This host")}</th><th className="w-8 px-3 py-2" /></tr></thead>
                 <tbody>
                   {rows.map((row) => <tr key={row.key} className={cn("border-t", row.ok === false && "bg-destructive/5")}>

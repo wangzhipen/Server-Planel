@@ -69,10 +69,12 @@ func WindowsDesktopScript(request protocol.OperationRequest) (string, error) {
 	case "account_create":
 		return "$ErrorActionPreference = 'Stop'; if (Get-LocalUser -Name " + name + " -ErrorAction SilentlyContinue) { throw 'the account already exists' }; " + secret +
 			"New-LocalUser -Name " + name + " -Password $p -Description " + tag + " -PasswordNeverExpires -AccountNeverExpires | Out-Null; " +
-			"Add-LocalGroupMember -SID S-1-5-32-545 -Member " + name + " -ErrorAction SilentlyContinue; " +
+			// A half-made account would block the next try ("already exists").
+			"try { Add-LocalGroupMember -SID S-1-5-32-545 -Member " + name + " -ErrorAction SilentlyContinue; " +
 			// Windows Home has no Remote Desktop Users group (and no RDP
 			// server); its accounts sign in on the console screen.
-			"if (Get-LocalGroup -SID S-1-5-32-555 -ErrorAction SilentlyContinue) { Add-LocalGroupMember -SID S-1-5-32-555 -Member " + name + " }; Write-Output __OK__", nil
+			"if (Get-LocalGroup -SID S-1-5-32-555 -ErrorAction SilentlyContinue) { Add-LocalGroupMember -SID S-1-5-32-555 -Member " + name + " } } " +
+			"catch { Remove-LocalUser -Name " + name + " -ErrorAction SilentlyContinue; throw }; Write-Output __OK__", nil
 	case "account_password":
 		return "$ErrorActionPreference = 'Stop'; " + owned + secret + "Set-LocalUser -Name " + name + " -Password $p; Enable-LocalUser -Name " + name + "; Write-Output __OK__", nil
 	case "account_delete":

@@ -21,6 +21,8 @@ const (
 	MaxRegistryMirrors = 8
 	// ImagePullTimeout bounds one image pull through any channel.
 	ImagePullTimeout = 10 * time.Minute
+	// ComposeActionTimeout covers a stack: several images, then starting it.
+	ComposeActionTimeout = 30 * time.Minute
 )
 
 // RegistryExecutor is the optional image-pull and registry-mirror seam.
@@ -370,6 +372,12 @@ func RegistryActionTimeout(action string) time.Duration {
 		return ImagePullTimeout + 2*time.Minute
 	case "registry_mirrors_set", "image_updates":
 		return 3 * time.Minute
+	case "create", "compose_up", "compose_pull", "compose_restart":
+		// These pull images, as slowly as the network and the image size make them.
+		return ComposeActionTimeout
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(action)), "project_") {
+		return ComposeActionTimeout
 	}
 	return 0
 }

@@ -13,15 +13,18 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 )
 
-// Linux Agents run a command as one "exec/shell" operation: a single
-// request and reply, with no terminal to start, no prompt to wait for and no
-// echo to strip. The identity is the same unprivileged Agent account the
-// interactive shell has. Agents older than the operation refuse it; those
-// hosts use the interactive shell, and are not asked again for a while.
+// Linux Agents run a command as one "exec/root" operation: a single request
+// and reply through the root broker, with no terminal to start, no prompt to
+// wait for and no echo to strip. Agents and brokers older than the operation
+// refuse it; those hosts use the interactive shell, which is the same root
+// broker's terminal, and are not asked again for a while.
 
 const fastRetry = 10 * time.Minute
 
 var errNoFast = errors.New("agent has no exec operation")
+
+// operationRefused is how an Agent answers an operation it does not know.
+const operationRefused = "operation is not allowed"
 
 var noFast = struct {
 	sync.Mutex
@@ -64,7 +67,7 @@ func (e *Executor) runAgentFast(ctx context.Context, user hosts.User, hostID, co
 		return result, err
 	}
 	defer e.Tunnel.Close(session.ID)
-	payload, _ := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "shell", Command: command, TimeoutSeconds: seconds, Confirm: true})
+	payload, _ := json.Marshal(protocol.OperationRequest{Area: "exec", Action: "root", Command: command, TimeoutSeconds: seconds, Confirm: true})
 	if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Operations), Payload: payload}); err != nil {
 		return result, err
 	}
@@ -87,15 +90,14 @@ func (e *Executor) runAgentFast(ctx context.Context, user hosts.User, hostID, co
 		if err := json.Unmarshal(frame.Payload, &response); err != nil {
 			return result, ErrUnavailable
 		}
-		if !response.Success && response.Area == "" && response.Output == "" {
-			// Older Agents answer an unknown operation with a bare error.
+		if !response.Success && response.Area == "" && response.Error == operationRefused {
 			return result, errNoFast
 		}
 		output := strings.TrimRight(response.Output, "\r\n")
 		if len(output) > maxOutputBytes {
-			output, result.Truncated = output[:maxOutputBytes], true
+			output, result.Truncated = cutUTF8(output, maxOutputBytes), true
 		}
-		result.Output, result.ExitCode = output, response.ExitCode
+		result.Output, result.ExitCode, result.Identity = output, response.ExitCode, response.Identity
 		if !response.Success {
 			if strings.Contains(response.Error, "timed out") {
 				result.TimedOut, result.ExitCode = true, -1

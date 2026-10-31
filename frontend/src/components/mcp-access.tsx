@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, ChevronDown, Copy, History, KeyRound, Loader2, Plug, Plus, RefreshCw, Save, ShieldCheck, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { LoadFailed } from "@/components/load-failed";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -144,7 +145,7 @@ function MCPApprovals() {
         {pending.length > 0 && <Badge variant="warning">{pending.length}</Badge>}
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => approvals.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
-      {!rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。外部 AI 的高危（L3）操作，以及开启「修改需在面板批准」的令牌发起的修改，会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. L3 actions from external AI, and every change under tokens with \"Changes need approval\", wait here and expire after 30 minutes.")}</p> : (
+      {approvals.error && !rows.length ? <LoadFailed onRetry={approvals.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("没有待批准的修改。外部 AI 的高危（L3）操作，以及开启「修改需在面板批准」的令牌发起的修改，会出现在这里，30 分钟内未处理自动过期。", "Nothing to approve. L3 actions from external AI, and every change under tokens with \"Changes need approval\", wait here and expire after 30 minutes.")}</p> : (
         <div className="divide-y rounded-lg border">
           {rows.slice(0, 30).map((item) => {
             const [zh, en] = statusLabel[item.status] || [item.status, item.status];
@@ -187,7 +188,7 @@ function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName
         {tokenId && <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onClear}>{tx("看全部", "Show all")}</Button>}
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => calls.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
-      {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
+      {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : calls.error && !rows.length ? <LoadFailed onRetry={calls.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
         <div className="max-h-72 overflow-y-auto rounded-lg border">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
@@ -314,7 +315,8 @@ export function MCPAccessTokens() {
         )}
         <div className="divide-y rounded-lg border">
           {tokens.loading && !tokens.data ? <div className="p-3"><Loader2 className="h-4 w-4 animate-spin" /></div> : null}
-          {rows.length === 0 && !tokens.loading ? <p className="p-3 text-sm text-muted-foreground">{tx("还没有令牌", "No tokens yet")}</p> : null}
+          {tokens.error && !tokens.data ? <LoadFailed onRetry={tokens.reload} /> : null}
+          {rows.length === 0 && !tokens.loading && !tokens.error ? <p className="p-3 text-sm text-muted-foreground">{tx("还没有令牌", "No tokens yet")}</p> : null}
           {rows.map((token) => {
             const left = daysLeft(token);
             return (
@@ -443,7 +445,8 @@ export function MCPExternalServers() {
           </div>
         )}
         {servers.loading && !servers.data ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {rows.length === 0 && !servers.loading && !draft ? <p className="text-sm text-muted-foreground">{tx("还没有接入外部 MCP 服务器", "No external MCP servers yet")}</p> : null}
+        {servers.error && !servers.data ? <LoadFailed onRetry={servers.reload} /> : null}
+        {rows.length === 0 && !servers.loading && !servers.error && !draft ? <p className="text-sm text-muted-foreground">{tx("还没有接入外部 MCP 服务器", "No external MCP servers yet")}</p> : null}
         {rows.map((server) => (
           <div key={server.id} className="rounded-xl border p-3 text-sm">
             <div className="flex flex-wrap items-center gap-2">

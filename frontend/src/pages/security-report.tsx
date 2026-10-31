@@ -86,7 +86,7 @@ export function ReportPanel({ hostLabel, severityLabel, categoryLabel, stateLabe
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">{tx("主机", "Hosts")}</CardTitle><CardDescription>{tx("检查任务 {n} 次，失败 {f} 次", "{n} checks run, {f} failed", { n: data.scans, f: data.scansFailed })}</CardDescription></CardHeader>
             <CardContent>
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[520px] text-sm">
                 <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">{tx("主机", "Host")}</th><th>{tx("状态", "State")}</th><th>{tx("评分", "Score")}</th><th>{tx("待处理", "Open")}</th><th>{tx("本期新增", "New")}</th></tr></thead>
                 <tbody className="divide-y">{data.hosts.map((host) => <tr key={host.hostId}><td className="py-1.5 font-medium">{host.name || hostLabel(host.hostId)}</td><td>{stateLabel(host.state)}</td><td className="tabular-nums">{host.score ?? "—"}</td><td>{host.open}</td><td>{host.new}</td></tr>)}</tbody>
               </table>

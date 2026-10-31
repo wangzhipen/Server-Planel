@@ -570,19 +570,61 @@ func describeFailures(results []Result) string {
 	return strings.Join(parts, "；")
 }
 
+// scheduledNodes is resolveNodes for a saved check: a node deleted since must not
+// stop the others from probing. missing lists the ones that are gone.
+func (s *Service) scheduledNodes(ctx context.Context, ids []string) (nodes []Node, missing []string) {
+	for _, id := range ids {
+		found, err := s.resolveNodes(ctx, []string{id})
+		if err != nil {
+			missing = append(missing, id)
+			continue
+		}
+		nodes = append(nodes, found...)
+	}
+	if len(ids) == 0 {
+		nodes, _ = s.resolveNodes(ctx, nil)
+	}
+	return nodes, missing
+}
+
+// alertAfterQuiet sends the outage alert that a mute or a maintenance window held
+// back, when the quiet time is over and the target is still down: the state
+// machine moved to down back then, so nothing else would ever say so.
+func (s *Service) alertAfterQuiet(ctx context.Context, check Check) {
+	if check.State != "down" || (check.MutedUntil != nil && check.MutedUntil.After(s.now())) || inMaintenance(check.Maintenance, s.now()) {
+		return
+	}
+	records, err := s.Store.Alerts(ctx, check.ID, 20)
+	if err != nil {
+		return
+	}
+	for _, record := range records { // newest first
+		if record.Kind != "down" {
+			continue
+		}
+		if record.Status == "muted" || record.Status == "maintenance" {
+			s.alert(check, "down", record.Level, record.Title, record.Text+"\n（静音或维护期内发生，到现在仍未恢复 / started during a mute or maintenance window and is still down）")
+		}
+		return
+	}
+}
+
 // execute runs one scheduled round, records it and moves the state machine.
 func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
-	nodes, err := s.resolveNodes(ctx, check.Nodes)
-	if err != nil {
-		return check, err
-	}
+	// The next round counts from the start of this one, so a slow target does
+	// not stretch the interval.
+	started := s.now()
+	nodes, missing := s.scheduledNodes(ctx, check.Nodes)
 	results := s.runSpec(ctx, check.Spec, nodes, false)
 	now := s.now()
+	for _, id := range missing {
+		results = append(results, Result{Node: id, NodeName: id, At: now, Skipped: true, Error: "节点已被删除，请编辑这个拨测"})
+	}
 	summary := summarize(results)
 	for index := range results {
 		results[index].CheckID = check.ID
 	}
-	check.LastRunAt = &now
+	check.LastRunAt = &started
 	setState := func(state string) {
 		check.State = state
 		check.StateSince = &now
@@ -670,6 +712,7 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		_, _ = s.Store.ResolveIncidents(ctx, check.ID, "slow", now)
 		setState("up")
 	}
+	s.alertAfterQuiet(ctx, check)
 	s.checkCertificate(ctx, &check, results, now)
 	s.checkAvailability(ctx, &check, now)
 	return s.finish(ctx, check, now)
@@ -678,6 +721,10 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 // finish saves the runtime state onto the stored check, so an edit made
 // while probing is not overwritten.
 func (s *Service) finish(ctx context.Context, check Check, now time.Time) (Check, error) {
+	// A round that used up its time must still save its state, or the next one
+	// judges the same change again and alerts twice.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
 	current, err := s.Store.Check(ctx, check.ID)
 	if err != nil {
 		return check, nil // deleted meanwhile

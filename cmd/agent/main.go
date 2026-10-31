@@ -25,6 +25,19 @@ import (
 
 var version = runtimecontract.AgentVersion()
 
+// rootFileAccess reports whether this Agent can serve the whole filesystem:
+// it is root itself, or a root broker is installed.
+func rootFileAccess() bool {
+	if os.Geteuid() == 0 {
+		return true
+	}
+	if _, err := os.Stat(softwarebroker.SocketPath); err == nil {
+		return true
+	}
+	_, err := os.Stat("/etc/systemd/system/server-panel-software-broker.service")
+	return err == nil
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -329,6 +342,11 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			allowedRoots = append(allowedRoots, root)
 		}
 	}
+	// With a root broker the file manager has the same reach as the host's
+	// root terminal; what must not be removed is refused by fileaccess.Protected.
+	if runtime.GOOS == "linux" && rootFileAccess() {
+		allowedRoots = []string{"/"}
+	}
 	operations := agentclient.NewOperations(fileaccess.Policy{AllowedRoots: allowedRoots})
 	// Windows scheduled tasks (the panel's crontab format) run in the Agent.
 	agentclient.StartWindowsCron(ctx)
@@ -341,7 +359,7 @@ func runAgent(ctx context.Context, configPath string, interval time.Duration) er
 			return softwarebroker.RelayFile(ctx, softwarebroker.SocketPath, roots, frame, send)
 		})
 	}
-	tunnel := agentclient.NewTunnelSupervisor(config, operations.Handle)
+	tunnel := agentclient.NewTunnelSupervisor(config, operations.Dispatch)
 	tunnel.Start(ctx)
 	defer tunnel.Stop()
 	// Desktop provisioning is an explicit, audited operation. Heartbeat and

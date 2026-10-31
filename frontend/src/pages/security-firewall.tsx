@@ -97,7 +97,7 @@ export function FirewallCard({ hostId, tick, onCheck, onRollback }: { hostId: st
           <details className="text-xs" open={data.listening.length <= 12}>
             <summary className="cursor-pointer text-primary">{tx("监听端口（{n}）", "Listening sockets ({n})", { n: data.listening.length })}</summary>
             <div className="mt-1 max-h-56 overflow-y-auto">
-              <table className="w-full font-mono">
+              <table className="w-full min-w-[520px] font-mono">
                 <tbody>
                   {data.listening.map((item) => (
                     <tr key={`${item.proto}${item.address}${item.port}`} className="border-b last:border-0">

@@ -39,6 +39,13 @@ func main() {
 		resetAdminPassword(dsn, username)
 		return
 	}
+	if os.Getenv("PANEL_ADMIN_ACTION") == "reset-mfa" {
+		if dsn == "" || username == "" {
+			fatal(errors.New("PANEL_DATABASE_URL and PANEL_ADMIN_USER are required to reset two-factor authentication"))
+		}
+		resetAdminMFA(dsn, username)
+		return
+	}
 	password := os.Getenv("PANEL_ADMIN_PASSWORD")
 	if dsn == "" || username == "" || password == "" {
 		fatal(errors.New("PANEL_DATABASE_URL, PANEL_ADMIN_USER and PANEL_ADMIN_PASSWORD are required"))
@@ -60,6 +67,34 @@ func main() {
 	} else {
 		fmt.Println("admin already exists")
 	}
+}
+
+// resetAdminMFA turns off two-factor sign-in from the server console: the way
+// back for the only administrator who lost the authenticator.
+func resetAdminMFA(dsn, username string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	runtime, err := postgres.OpenRuntime(ctx, dsn, os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"), false)
+	if err != nil {
+		fatal(err)
+	}
+	defer runtime.Close()
+	result, err := runtime.DB.ExecContext(ctx, `UPDATE users SET totp_enabled=false, totp_secret='', updated_at=CURRENT_TIMESTAMP WHERE username=$1 AND deleted_at IS NULL`, username)
+	if err != nil {
+		fatal(err)
+	}
+	if changed, _ := result.RowsAffected(); changed == 0 {
+		fatal(errors.New("no such user"))
+	}
+	auditService := audit.NewService(audit.NewPostgresStore(runtime.DB))
+	if err = auditService.Record(ctx, audit.Event{
+		UserID: "local-admin-recovery", Username: "local-operator", Role: "local-operator",
+		Action: "admin.mfa_reset", Target: username, Outcome: "success",
+		Message: "two-factor authentication turned off from the server console", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		fatal(errors.New("two-factor authentication was reset but the audit write failed"))
+	}
+	fmt.Println("two-factor authentication is off for " + username)
 }
 
 func resetAdminPassword(dsn, username string) {

@@ -1,6 +1,10 @@
 package security
 
 import (
+	"context"
+	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -15,12 +19,12 @@ func clamavJobBody(full bool) string {
 	if full {
 		targets = `set -- /`
 	}
-	return `command -v clamscan >/dev/null 2>&1 || { echo "__MISSING__ clamav"; exit 3; }
-if command -v freshclam >/dev/null 2>&1; then freshclam --quiet >"$D/$J.fresh" 2>&1 || echo "__FRESHCLAM_FAILED__ $(tail -n 2 "$D/$J.fresh" | tr '\n' ' ')"; fi
+	return hostlimit.Prefix + `command -v clamscan >/dev/null 2>&1 || { echo "__MISSING__ clamav"; exit 3; }
+if command -v freshclam >/dev/null 2>&1; then $SPL freshclam --quiet >"$D/$J.fresh" 2>&1 || echo "__FRESHCLAM_FAILED__ $(tail -n 2 "$D/$J.fresh" | tr '\n' ' ')"; fi
 ` + targets + `
-IO=""; command -v ionice >/dev/null 2>&1 && IO="ionice -c3"
-nice -n 15 $IO clamscan -r -i --no-summary --max-filesize=50M --max-scansize=200M \
+$SPL clamscan -r -i --no-summary --max-filesize=50M --max-scansize=200M \
   --exclude-dir='^/proc' --exclude-dir='^/sys' --exclude-dir='^/dev/(pts|mqueue|hugepages)' --exclude-dir='^/run' \
+  --exclude-dir='^/var/lib/(docker|containerd|kubelet|rancher)' --exclude-dir='^/var/lib/server-panel/tamper' \
   --exclude-dir='^` + quarantineDir + `' "$@" >"$D/$J.scan" 2>"$D/$J.err"
 code=$?
 echo "__SCAN__ $code"
@@ -73,6 +77,38 @@ func parseClamAV(output, scope string) (ClamAVResult, bool) {
 		}
 	}
 	return result, true
+}
+
+// resolveGoneDetections closes open detections whose file no longer exists. A
+// scan cannot do this by itself: a quick scan says nothing about other paths.
+func (s *Service) resolveGoneDetections(ctx context.Context, hostID string) {
+	prefix := "clamav|" + hostID + "|"
+	fingerprints, err := s.Store.OpenFingerprints(ctx, prefix)
+	if err != nil {
+		return
+	}
+	still := map[string]bool{}
+	for start := 0; start < len(fingerprints); {
+		var script strings.Builder
+		end := start
+		for end < len(fingerprints) && script.Len() < 5000 {
+			fmt.Fprintf(&script, "[ -e %s ] && echo %d\n", shellQuote(strings.TrimPrefix(fingerprints[end], prefix)), end)
+			end++
+		}
+		output, _, err := s.run(ctx, hostID, asRoot(script.String()+"true"), 60*time.Second)
+		if err != nil {
+			return // unknown is not the same as gone
+		}
+		for _, line := range strings.Split(output, "\n") {
+			if index, err := strconv.Atoi(strings.TrimSpace(line)); err == nil && index >= start && index < end {
+				still[fingerprints[index]] = true
+			}
+		}
+		start = end
+	}
+	if _, err := s.Store.ResolveMissing(ctx, prefix, still, s.now()); err != nil {
+		log.Printf("security: clamav events %s: %v", hostID, err)
+	}
 }
 
 func clamavEvents(hostID string, result ClamAVResult) []Event {

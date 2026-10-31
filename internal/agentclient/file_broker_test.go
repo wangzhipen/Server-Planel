@@ -61,10 +61,15 @@ func TestFileRequestsRunInBrokerExceptTemporaryDirectories(t *testing.T) {
 	relayed = relayed[:0]
 	mu.Unlock()
 	call(protocol.FileRequest{Action: "capabilities"})
+	mu.Lock()
+	if len(relayed) != 0 {
+		t.Fatalf("capabilities must stay local, relayed %v", relayed)
+	}
+	mu.Unlock()
 	call(protocol.FileRequest{Action: "list", Path: "/tmp"})
 	mu.Lock()
 	defer mu.Unlock()
-	if len(relayed) != 0 {
-		t.Fatalf("capabilities and /tmp must stay local, relayed %v", relayed)
+	if len(relayed) != 1 {
+		t.Fatalf("/tmp must go through the broker, relayed %v", relayed)
 	}
 }

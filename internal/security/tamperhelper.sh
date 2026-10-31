@@ -11,6 +11,8 @@ T=/var/lib/server-panel/tamper
 LOG=$T/events.log
 TAB=$(printf '\t')
 MAXFILES=50000
+RESERVEKB=204800
+QUARANTINEKB=1048576
 fail() { echo "__FAILED__ $*"; exit 1; }
 valid() { echo "$1" | grep -qE '^[a-z0-9][a-z0-9-]{0,120}$' || fail "bad site"; }
 listing() { # site dir -> stat lines "path<TAB>size<TAB>mtime", excludes applied
@@ -24,6 +26,10 @@ baseline() {
   S=$T/sites/$1
   listing "$S" > "$S/stat.new" || return 1
   n=$(wc -l < "$S/stat.new"); [ "$n" -le $MAXFILES ] || { rm -f "$S/stat.new"; fail "too many files ($n > $MAXFILES); exclude upload or cache directories"; }
+  if [ "$(cat "$S/mode")" = restore ]; then
+    kb=$(awk -F'\t' '{s+=$2} END {printf "%d", s/1024}' "$S/stat.new"); free=$(df -Pk "$T" | awk 'NR==2 {print $4}')
+    [ -z "$free" ] || [ "$((kb + RESERVEKB))" -le "$free" ] || { rm -f "$S/stat.new"; fail "the snapshot needs $((kb / 1024)) MB but only $((free / 1024)) MB is free (200 MB is kept in reserve); exclude large directories or use another mode"; }
+  fi
   cut -f1 "$S/stat.new" | hashes "$S" > "$S/manifest.new"
   mv "$S/stat.new" "$S/stat"; mv "$S/manifest.new" "$S/manifest"
   if [ "$(cat "$S/mode")" = restore ]; then
@@ -42,6 +48,13 @@ lock() { # site, +i or -i
   # excluded directories stay writable even inside a locked tree
   if [ "$2" = +i ] && [ -s "$S/exclude.re" ]; then ( cd "$R" && find . -xdev -type d -printf '%P\n' | grep -E -f "$S/exclude.re" | tr '\n' '\0' | xargs -0 -r chattr -i 2>/dev/null ); fi
   true
+}
+trim_quarantine() { # site dir: seven days and 1 GB at most, oldest out first
+  q=$1/quarantine; [ -d "$q" ] || return 0
+  find "$q" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null
+  while [ "$(du -sk "$q" 2>/dev/null | cut -f1)" -gt $QUARANTINEKB ]; do
+    o=$(ls -1 "$q" | sort | head -n 1); [ -n "$o" ] || break; rm -rf "${q:?}/$o"
+  done
 }
 event() { printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "$2" "$3" "$4" >> "$LOG"; }
 check() {
@@ -74,6 +87,7 @@ check() {
   # detected change is reported once.
   if [ "$M" = restore ] && [ "$changed" = 1 ]; then listing "$S" > "$S/stat"; elif [ "$M" != restore ]; then mv "$S/stat.now" "$S/stat"; fi
   rm -f "$S/stat.now"
+  [ "$changed" = 1 ] && trim_quarantine "$S"
   date +%s > "$S/last"
 }
 install_timer() {
@@ -97,17 +111,24 @@ enable)
   case $3 in /|/etc*|/usr*|/bin*|/sbin*|/lib*|/boot*|/proc*|/sys*|/dev*|/root|/var/lib/server-panel*) fail "refusing to protect $3" ;; esac
   S=$T/sites/$2; mkdir -p "$S"; chmod 700 "$T"
   [ -f "$S/mode" ] && [ "$(cat "$S/mode")" = lock ] && lock "$2" -i
+  case $3 in /opt/server-panel/apps/*) ;; /opt/server-panel|/opt/server-panel/*) fail "this directory belongs to the panel";; esac
   printf '%s' "$3" > "$S/root"; printf '%s' "$4" > "$S/mode"; rm -f "$S/unlock-until"
   if [ -n "$5" ]; then printf '%s' "$5" | base64 -d > "$S/exclude.re" || fail "bad excludes"; else : > "$S/exclude.re"; fi
   baseline "$2"
-  [ "$4" = lock ] && lock "$2" +i
+  if [ "$4" = lock ]; then
+    lock "$2" +i
+    # Filesystems such as NFS accept the call and do nothing.
+    command -v lsattr >/dev/null 2>&1 && { lsattr -d "$3" 2>/dev/null | awk '{print $1}' | grep -q i || { lock "$2" -i 2>/dev/null; rm -rf "$S"; fail "this filesystem does not support locking files (chattr +i); use restore mode"; }; }
+  fi
   install_timer
   event "$2" enabled "$3" "$4"
-  echo "__OK__ $(wc -l < "$S/stat")" ;;
+  echo "__OK__ $(wc -l < "$S/stat") $(wc -c < "$LOG")" ;;
 accept)
   valid "$2"; S=$T/sites/$2; [ -f "$S/root" ] || fail "not protected"
   [ "$(cat "$S/mode")" = lock ] && lock "$2" -i
-  baseline "$2"; [ "$(cat "$S/mode")" = lock ] && lock "$2" +i
+  # A refused baseline must not leave a locked site unlocked.
+  ( baseline "$2" ) || { [ "$(cat "$S/mode")" = lock ] && lock "$2" +i; exit 1; }
+  [ "$(cat "$S/mode")" = lock ] && lock "$2" +i
   event "$2" accepted "$(cat "$S/root")" "baseline"
   echo "__OK__ $(wc -l < "$S/stat")" ;;
 unlock)
@@ -122,7 +143,11 @@ disable)
   rm -rf "$S"; remove_timer_if_idle; echo __OK__ ;;
 check-all)
   exec 9>"$T/.lock"; flock -n 9 2>/dev/null || [ ! -x "$(command -v flock)" ] || exit 0
-  for S in "$T"/sites/*; do [ -f "$S/root" ] && check "${S##*/}"; done
+  for S in "$T"/sites/*; do
+    [ -f "$S/root" ] || continue
+    # One site's failure must not stop the others or leave it unlocked.
+    ( check "${S##*/}" ) || { event "${S##*/}" failed "$(cat "$S/root")" "check failed"; [ "$(cat "$S/mode")" = lock ] && ( lock "${S##*/}" +i ); }
+  done
   if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 5000000 ]; then tail -c 1000000 "$LOG" > "$LOG.new" && mv "$LOG.new" "$LOG"; fi ;;
 status)
   for S in "$T"/sites/*; do [ -f "$S/root" ] || continue

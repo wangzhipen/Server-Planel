@@ -7,7 +7,12 @@ import { cn } from "@/lib/utils";
 
 type Row = { key: string; tone: "danger" | "warning"; icon: typeof Radar; title: string; detail: string; path: string };
 
-const quiet = <T,>(promise: Promise<T>) => promise.catch(() => undefined);
+/** A module this user may not read is left out; any other failure must show,
+ * or a dead API would read as "all fine". */
+const quiet = <T,>(promise: Promise<T>) => promise.catch((error: { status?: number }) => {
+  if (error?.status === 403 || error?.status === 404) return undefined;
+  throw error;
+});
 
 /** Things that need a look today, gathered from probes, certificates,
  * backups and the security center. Modules the user cannot read are simply
@@ -17,6 +22,7 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
   const probes = useV8Query((signal) => quiet(v8Api.listProbeChecks({ signal })), [], { passSignal: true, dedupKey: "dashboard-probes" });
   const certs = useV8Query((signal) => quiet(v8Api.call<{ certs: Array<Record<string, unknown>> }>("GET", "/api/v8/site-ssl/certs", undefined, { signal })), [], { passSignal: true, dedupKey: "dashboard-certs" });
   const backups = useV8Query((signal) => quiet(v8Api.listBackupArtifacts({ signal })), [], { passSignal: true, dedupKey: "dashboard-backups" });
+  const policies = useV8Query((signal) => quiet(v8Api.listBackupPolicies({ signal })), [], { passSignal: true, dedupKey: "dashboard-backup-policies" });
   const security = useV8Query((signal) => quiet(v8Api.getSecurityOverview({ signal })), [], { passSignal: true, dedupKey: "dashboard-security" });
 
   const rows = useMemo<Row[]>(() => {
@@ -38,14 +44,29 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     const since = now - 3 * 86_400_000;
     const failedBackups = (backups.data?.artifacts || []).filter((item) => item.state === "failed" && new Date(item.createdAt).getTime() > since);
     if (failedBackups.length) out.push({ key: "backups", tone: "danger", icon: Archive, title: tx("近 3 天有 {n} 次备份失败", "{n} backups failed in the last 3 days", { n: failedBackups.length }), detail: failedBackups.slice(0, 3).map((item) => item.name).join("、"), path: "/backups" });
+    // A policy that stopped producing backups fails nothing, so it needs its own check.
+    for (const policy of ((policies.data as { policies?: Array<Record<string, unknown>> } | undefined)?.policies || [])) {
+      if (!policy.enabled || policy.schedule === "manual") continue;
+      const allowedDays = policy.schedule === "daily" ? 2 : 8;
+      const succeeded = (backups.data?.artifacts || []).filter((item) => (item as { policyId?: string }).policyId === policy.id && item.state === "succeeded").map((item) => new Date(item.createdAt).getTime());
+      const last = succeeded.length ? Math.max(...succeeded) : new Date(String(policy.createdAt)).getTime();
+      if (last && now - last > allowedDays * 86_400_000) out.push({ key: `backup-policy-${policy.id}`, tone: "warning", icon: Archive, title: tx("备份策略「{n}」{d} 天没有成功的备份", "Backup policy {n}: no successful backup for {d} days", { n: String(policy.name), d: Math.floor((now - last) / 86_400_000) }), detail: tx("请到备份中心查看", "See the backup center"), path: "/backups" });
+    }
     const overview = (security.data as { overview?: { open?: number; severity?: Record<string, number> } } | undefined)?.overview;
     const critical = (overview?.severity?.critical || 0) + (overview?.severity?.high || 0);
     if (critical > 0) out.push({ key: "security", tone: "danger", icon: ShieldAlert, title: tx("{n} 个高危安全事件待处理", "{n} high-risk security events open", { n: critical }), detail: tx("共 {n} 个未处理事件", "{n} open events in total", { n: overview?.open || critical }), path: "/security" });
+    const unread = [
+      probes.error && { name: tx("拨测", "probes"), path: "/probe" },
+      certs.error && { name: tx("证书", "certificates"), path: "/websites" },
+      (backups.error || policies.error) && { name: tx("备份", "backups"), path: "/backups" },
+      security.error && { name: tx("安全中心", "security"), path: "/security" },
+    ].filter(Boolean) as Array<{ name: string; path: string }>;
+    if (unread.length) out.push({ key: "unread", tone: "warning", icon: ShieldAlert, title: tx("无法读取：{n}", "Could not read: {n}", { n: unread.map((item) => item.name).join(tx("、", ", ")) }), detail: tx("状态未知，不代表正常；刷新页面或查看对应模块", "State unknown, which does not mean fine; refresh or open the module"), path: unread[0].path });
     return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [probes.data, certs.data, backups.data, security.data, tx]);
+  }, [probes.data, probes.error, certs.data, certs.error, backups.data, backups.error, policies.data, policies.error, security.data, security.error, tx]);
 
   useEffect(() => { onCount?.(rows.length); }, [rows.length, onCount]);
-  const loading = probes.loading || certs.loading || backups.loading || security.loading;
+  const loading = probes.loading || certs.loading || backups.loading || policies.loading || security.loading;
   if (loading && !rows.length) return null;
   if (!rows.length) {
     return (

@@ -219,12 +219,18 @@ func (h *Hub) Fire(ctx context.Context, signal Signal) Decision {
 		event.Suppressed, decision.Suppressed = "quiet", "quiet"
 	default:
 		signal.Link = h.link(event.ID)
-		sent, held := h.send(signal, now)
+		tracked, results := trackDelivery(signal)
+		sent, held := h.send(tracked, now)
 		decision.Sent = sent
 		if held {
 			event.Suppressed, decision.Suppressed = "storm", "storm"
 		}
 		event.NotifiedAt = &now
+		if sent > 0 {
+			// Saved below before the outcome can change the record.
+			eventID := event.ID
+			defer func() { go h.followDelivery(eventID, signal, results, sent, 0) }()
+		}
 		if signal.Level != Info && !signal.NoAI && h.Analyze != nil {
 			h.Analyze(signal)
 		}
@@ -335,6 +341,117 @@ func (h *Hub) send(signal Signal, now time.Time) (int, bool) {
 	h.sentAt = append(h.sentAt, now)
 	h.mu.Unlock()
 	return h.Send(messageOf(signal)), false
+}
+
+// deliveryRetries are the waits before sending again an alert that no channel
+// accepted. A channel that is down for a moment must not lose the only message
+// about a problem: without this it counts as told and later repeats are merged.
+var deliveryRetries = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute}
+
+// deliveryWait bounds how long the channels' answers are awaited (each send has
+// its own timeout); no answer counts as delivered.
+const deliveryWait = 2 * time.Minute
+
+func trackDelivery(signal Signal) (Signal, chan error) {
+	results := make(chan error, 32)
+	done := signal.Done
+	signal.Done = func(channel, name string, err error) {
+		if done != nil {
+			done(channel, name, err)
+		}
+		select {
+		case results <- err:
+		default:
+		}
+	}
+	return signal, results
+}
+
+// followDelivery waits for the channels' answers; if none accepted the alert
+// it is marked not notified, so a repeat sends it again, and retried.
+func (h *Hub) followDelivery(eventID string, signal Signal, results chan error, sent, attempt int) {
+	timeout := time.After(deliveryWait)
+	for received := 0; received < sent; received++ {
+		select {
+		case err := <-results:
+			if err == nil {
+				if attempt > 0 {
+					h.markDelivered(eventID)
+				}
+				return
+			}
+		case <-timeout:
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	event, err := h.Store.GetEvent(ctx, eventID)
+	if err != nil {
+		return
+	}
+	event.NotifiedAt = nil
+	if attempt >= len(deliveryRetries) {
+		event.Suppressed = "undelivered"
+		log.Printf("alert hub: %q was not delivered to any channel", signal.Title)
+	}
+	if err := h.Store.SaveEvent(ctx, event); err != nil {
+		log.Printf("alert hub: save: %v", err)
+	}
+	if attempt >= len(deliveryRetries) {
+		return
+	}
+	time.Sleep(deliveryRetries[attempt])
+	current, err := h.Store.GetEvent(context.Background(), eventID)
+	// Over, acknowledged, or told by a repeat in the meantime.
+	if err != nil || current.State != Firing || current.AckAt != nil || current.NotifiedAt != nil || h.Send == nil {
+		return
+	}
+	tracked, retried := trackDelivery(signal)
+	if count := h.Send(messageOf(tracked)); count > 0 {
+		h.followDelivery(eventID, signal, retried, count, attempt+1)
+	}
+}
+
+func (h *Hub) markDelivered(eventID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	event, err := h.Store.GetEvent(ctx, eventID)
+	if err != nil || event.NotifiedAt != nil {
+		return
+	}
+	now := h.now()
+	event.NotifiedAt = &now
+	if err := h.Store.SaveEvent(ctx, event); err != nil {
+		log.Printf("alert hub: save: %v", err)
+	}
+}
+
+// recoverHeld sends what a restart took from the minute's digest: held alerts
+// are kept in memory. Recent ones only, as older ones were sent before.
+func (h *Hub) recoverHeld(ctx context.Context) {
+	events, _, err := h.Store.ListEvents(ctx, Filter{State: Firing, Limit: 500})
+	if err != nil {
+		log.Printf("alert hub: held alerts: %v", err)
+		return
+	}
+	now := h.now()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, event := range events {
+		if event.Suppressed != "storm" || now.Sub(event.LastAt) > 10*time.Minute {
+			continue
+		}
+		event.Suppressed = ""
+		if err := h.Store.SaveEvent(ctx, event); err != nil {
+			log.Printf("alert hub: save: %v", err)
+			continue
+		}
+		h.held = append(h.held, Signal{Source: event.Source, Key: event.Key, Level: event.Level, Title: event.Title, Text: event.Text})
+	}
+	if len(h.held) > 0 && h.flusher == nil {
+		h.flusher = time.AfterFunc(time.Minute, h.flush)
+	}
 }
 
 var digestLine = regexp.MustCompile(`\s+`)
@@ -539,6 +656,7 @@ func (h *Hub) Start(ctx context.Context) {
 	if h == nil || h.Store == nil {
 		return
 	}
+	h.recoverHeld(ctx)
 	go func() {
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()

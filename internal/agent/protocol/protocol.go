@@ -133,6 +133,9 @@ type OperationResponse struct {
 	Error     string         `json:"error,omitempty"`
 	// ExitCode is the script's exit status for "exec" operations.
 	ExitCode int `json:"exitCode,omitempty"`
+	// Identity says which account ran an "exec" command: "root", or "agent"
+	// when the host has no root broker running.
+	Identity string `json:"identity,omitempty"`
 }
 
 // ProcessEntry is the transport-neutral process shape shared by Direct SSH

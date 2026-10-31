@@ -2,6 +2,7 @@ package security
 
 import (
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"sort"
 	"strconv"
 	"strings"
@@ -163,7 +164,7 @@ func webshellEvents(hostID string, report WebshellReport) []Event {
 
 // --- rkhunter ---------------------------------------------------------------
 
-const rkhunterJobBody = `command -v rkhunter >/dev/null 2>&1 || { echo "__MISSING__ rkhunter"; exit 3; }
+const rkhunterJobBody = hostlimit.Prefix + `command -v rkhunter >/dev/null 2>&1 || { echo "__MISSING__ rkhunter"; exit 3; }
 # Judge file properties against the package database where there is one, so
 # files replaced by yum/apt updates are not reported as tampered.
 PM=NONE
@@ -172,10 +173,10 @@ elif command -v dpkg >/dev/null 2>&1 && dpkg -S /bin/sh >/dev/null 2>&1; then PM
 M=/var/lib/rkhunter/db/.server-panel-pkgmgr
 # The first run (or a change of mode) records the current file properties to compare against.
 if [ ! -s /var/lib/rkhunter/db/rkhunter.dat ] || [ "$(cat "$M" 2>/dev/null)" != "$PM" ]; then
-  nice -n 10 rkhunter --propupd --nocolors --pkgmgr "$PM" >/dev/null 2>&1 && echo "$PM" > "$M"
+  $SPL rkhunter --propupd --nocolors --pkgmgr "$PM" >/dev/null 2>&1 && echo "$PM" > "$M"
 fi
 echo __REPORT__
-nice -n 10 rkhunter --check --sk --nocolors --rwo --noappend-log --pkgmgr "$PM" 2>&1 | head -n 400
+$SPL rkhunter --check --sk --nocolors --rwo --noappend-log --pkgmgr "$PM" 2>&1 | head -n 400
 echo __END__
 `
 
@@ -260,7 +261,7 @@ func rkhunterEvents(hostID string, report RkhunterReport) []Event {
 
 // --- containers -------------------------------------------------------------
 
-const containerJobBody = `command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { echo NODOCKER; echo __END__; exit 0; }
+const containerJobBody = hostlimit.Prefix + `command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 || { echo NODOCKER; echo __END__; exit 0; }
 docker ps -q 2>/dev/null | head -n 200 | while read -r id; do
   docker inspect --format '{{.Name}}	{{.Config.Image}}	{{.HostConfig.Privileged}}	{{.HostConfig.NetworkMode}}	{{.HostConfig.PidMode}}	{{.Config.User}}	{{range .Mounts}}{{.Source}}>{{.Destination}},{{end}}	{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}|{{.HostPort}}|{{$p}},{{end}}{{end}}	{{.HostConfig.CapAdd}}' "$id" 2>/dev/null | sed 's/^/C\t/'
 done
@@ -268,7 +269,7 @@ ss -tlnp 2>/dev/null | awk '$4 ~ /:(2375|2376)$/ {print "API\t"$4}'
 if command -v trivy >/dev/null 2>&1; then
   echo TRIVY
   docker ps --format '{{.Image}}' 2>/dev/null | sort -u | head -n 10 | while read -r img; do
-    nice -n 10 trivy image --quiet --no-progress --severity HIGH,CRITICAL --format template --template '{{range .}}{{range .Vulnerabilities}}{{.VulnerabilityID}}|{{.PkgName}}|{{.InstalledVersion}}|{{.FixedVersion}}|{{.Severity}}{{"\n"}}{{end}}{{end}}' "$img" 2>/dev/null | head -n 500 | sed "s#^#V\t$img\t#"
+    $SPL trivy image --quiet --no-progress --severity HIGH,CRITICAL --format template --template '{{range .}}{{range .Vulnerabilities}}{{.VulnerabilityID}}|{{.PkgName}}|{{.InstalledVersion}}|{{.FixedVersion}}|{{.Severity}}{{"\n"}}{{end}}{{end}}' "$img" 2>/dev/null | head -n 500 | sed "s#^#V\t$img\t#"
   done
 fi
 echo __END__

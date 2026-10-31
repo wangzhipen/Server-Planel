@@ -207,7 +207,7 @@ export function SSHCard({ hostId, tick, onCheck, running }: { hostId: string; ti
           <p className="text-xs">{tx("24 小时失败登录 {n} 次，来自 {s} 个地址", "{n} failed logins in 24h from {s} addresses", { n: failures, s: data.failures.length })}</p>
           {data.failures.length ? <div className="max-h-32 overflow-y-auto font-mono text-xs">{data.failures.slice(0, 15).map((item) => <div key={item.ip} className="flex justify-between"><span>{item.ip}</span><span className="text-muted-foreground">{item.count}</span></div>)}</div> : null}
           {data.logins.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("最近成功登录（{n}）", "Recent logins ({n})", { n: data.logins.length })}</summary><div className="mt-1 max-h-40 space-y-0.5 overflow-y-auto font-mono">{data.logins.slice().reverse().map((item, index) => <div key={index}>{item.time} {item.user} ← {item.from} ({item.method})</div>)}</div></details> : null}
-        </> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
+        </> : report.error ? <p role="alert" className="text-destructive">{tx("结果读取失败，请刷新重试", "The result could not be read; refresh to retry")}</p> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
         <Button size="sm" variant="outline" onClick={onCheck} disabled={running}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{tx("检查 SSH 与登录", "Check SSH and logins")}</Button>
       </CardContent>
     </Card>

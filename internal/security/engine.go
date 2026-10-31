@@ -1,9 +1,11 @@
 package security
 
 import (
+	"net"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"log"
 	"strconv"
 	"strings"
@@ -173,7 +175,8 @@ const jobMaxRuntime = 4 * time.Hour
 
 // PollJobs collects finished scans and turns their results into events.
 func (s *Service) PollJobs(ctx context.Context) {
-	jobs, err := s.Store.Jobs(ctx, "", true, 50)
+	// All of them: with a short list, offline hosts' jobs would crowd out the rest.
+	jobs, err := s.Store.Jobs(ctx, "", true, 100000)
 	if err != nil {
 		log.Printf("security: list running jobs: %v", err)
 		return
@@ -247,12 +250,20 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		return
 	case !result.Done:
 		if now.Sub(job.StartedAt) > jobMaxRuntime {
-			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan took longer than 4 hours", now)
+			// Stop it on the host too, or tomorrow's scan runs next to it.
+			if cancel, cancelErr := cancelJobScript(job.ID); cancelErr == nil {
+				_, _, _ = s.run(ctx, job.HostID, cancel, 30*time.Second)
+			}
+			_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, "the scan took longer than 4 hours and was stopped", now)
 		}
 		return
 	}
 	if result.ExitCode == 130 {
 		_ = s.Store.FinishJob(ctx, job.ID, "cancelled", nil, "cancelled", now)
+		return
+	}
+	if message := hostlimit.Message(result.Output); message != "" {
+		_ = s.Store.FinishJob(ctx, job.ID, "failed", nil, message, now)
 		return
 	}
 	if strings.HasPrefix(job.Tool, "install-") {
@@ -281,6 +292,7 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 		}
 		_ = s.Store.SaveReport(ctx, job.HostID, "clamav", scan, now)
 		s.recordAll(ctx, clamavEvents(job.HostID, scan), "")
+		s.resolveGoneDetections(ctx, job.HostID)
 		status, message := "done", ""
 		if scan.Error != "" {
 			status, message = "failed", "ClamAV: "+scan.Error
@@ -293,7 +305,11 @@ func (s *Service) pollJob(ctx context.Context, job Job) {
 			return
 		}
 		_ = s.Store.SaveReport(ctx, job.HostID, "vuln", report, now)
-		s.recordAll(ctx, vulnEvents(job.HostID, report), "vuln|"+job.HostID+"|")
+		prefix := "vuln|" + job.HostID + "|"
+		if report.Incomplete {
+			prefix = "" // a failed check must not close open findings
+		}
+		s.recordAll(ctx, vulnEvents(job.HostID, report), prefix)
 		_ = s.Store.FinishJob(ctx, job.ID, "done", vulnSummary(report), "", now)
 	case "webshell":
 		report, ok := parseWebshell(result.Output)
@@ -403,7 +419,11 @@ func (s *Service) whitelistIPs(ctx context.Context, hostID string) []string {
 
 // SetupFail2ban installs the panel's sshd jail with the whitelist as ignoreip.
 func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
-	script, err := fail2banSetupScript(s.Settings(ctx).Fail2ban, s.whitelistIPs(ctx, hostID))
+	ignore := s.whitelistIPs(ctx, hostID)
+	if operator := operatorAddress(ctx); net.ParseIP(operator) != nil {
+		ignore = append(ignore, operator)
+	}
+	script, err := fail2banSetupScript(s.Settings(ctx).Fail2ban, ignore)
 	if err != nil {
 		return err
 	}
@@ -425,7 +445,7 @@ func (s *Service) SetupFail2ban(ctx context.Context, hostID string) error {
 // SetBan bans or unbans an address through fail2ban. A whitelisted address
 // is never banned.
 func (s *Service) SetBan(ctx context.Context, hostID, jail, ip string, ban bool) error {
-	if ban && s.IPWhitelisted(ctx, hostID, ip) {
+	if ban && s.addressProtected(ctx, hostID, ip) {
 		return ErrProtected
 	}
 	if jail == "" {

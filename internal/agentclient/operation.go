@@ -82,11 +82,12 @@ func (o *Operations) database(frame protocol.TunnelFrame, send func(protocol.Tun
 	session.cancel()
 }
 
-func (o *Operations) operationOpen(frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
+func (o *Operations) operationOpen(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
 	if frame.SessionID == "" || frame.Purpose != string(protocolPurposeOperations) {
 		_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: errOperationInvalid.Error()})
 		return
 	}
+	o.startOperationSession(parent, frame.SessionID)
 	_ = send(protocol.TunnelFrame{Type: "opened", SessionID: frame.SessionID, Purpose: frame.Purpose})
 }
 
@@ -132,21 +133,38 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	}
 	if strings.EqualFold(strings.TrimSpace(request.Area), "exec") {
 		// PowerShell scripts on Windows; one /bin/sh command elsewhere.
-		shell := strings.EqualFold(strings.TrimSpace(request.Action), "shell")
+		action := strings.ToLower(strings.TrimSpace(request.Action))
+		shell := action == "shell" || action == "root"
 		if (runtime.GOOS == "windows") == shell || validateOperationRequest(request) != nil {
 			operationError(frame, send, errOperationInvalid.Error())
 			return
 		}
-		run := runPowerShellScript
-		if shell {
-			run = runShellCommand
+		ctx := o.operationContext(frame.SessionID)
+		var response protocol.OperationResponse
+		switch action {
+		case "root":
+			var tooOld bool
+			response, tooOld = runRootExec(ctx, request)
+			if tooOld {
+				// An old broker: the panel uses the root terminal instead.
+				operationError(frame, send, errOperationInvalid.Error())
+				return
+			}
+		case "shell":
+			output, code, execErr := runShellCommand(ctx, request.Command, request.TimeoutSeconds)
+			response = protocol.OperationResponse{Success: execErr == nil, Output: output, ExitCode: code, Identity: "agent"}
+			if execErr != nil {
+				response.Error = execErr.Error()
+			}
+		default:
+			output, code, execErr := runPowerShellScript(ctx, request.Command, request.TimeoutSeconds)
+			response = protocol.OperationResponse{Success: execErr == nil, Output: output, ExitCode: code}
+			if execErr != nil {
+				response.Error = execErr.Error()
+			}
 		}
-		output, code, execErr := run(request.Command, request.TimeoutSeconds)
-		response := protocol.OperationResponse{Success: execErr == nil, Area: request.Area, Action: request.Action, Output: output, ExitCode: code}
-		if execErr != nil {
-			response.Error = execErr.Error()
-		}
-		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: mustOperationJSON(response)})
+		response.Area, response.Action = request.Area, request.Action
+		_ = send(protocol.TunnelFrame{Type: "data", SessionID: frame.SessionID, Purpose: frame.Purpose, Payload: fitExecResponse(response)})
 		return
 	}
 	command, args, err := operationCommand(request)
@@ -158,7 +176,7 @@ func (o *Operations) operation(frame protocol.TunnelFrame, send func(protocol.Tu
 	// operations go to the restricted root broker, which re-validates the
 	// same closed vocabulary; the sudo helper remains for older installs.
 	if runtime.GOOS == "linux" && !unprivilegedReadOperation(request) {
-		brokerCtx, brokerCancel := context.WithTimeout(context.Background(), 100*time.Second)
+		brokerCtx, brokerCancel := context.WithTimeout(o.operationContext(frame.SessionID), 100*time.Second)
 		response, handled := softwarebroker.RequestOperation(brokerCtx, softwarebroker.SocketPath, request)
 		brokerCancel()
 		if handled {
@@ -407,7 +425,7 @@ func fixedWindowsOperation(area, action string, request protocol.OperationReques
 // runPowerShellScript runs a panel-built script from a temporary UTF-8 file
 // (no command-line length limit, no code-page damage) and returns its
 // output and exit code. A non-zero exit code is a result, not an error.
-func runPowerShellScript(script string, timeoutSeconds int) (string, int, error) {
+func runPowerShellScript(parent context.Context, script string, timeoutSeconds int) (string, int, error) {
 	if timeoutSeconds <= 0 {
 		timeoutSeconds = 60
 	}
@@ -428,7 +446,7 @@ func runPowerShellScript(script string, timeoutSeconds int) (string, int, error)
 		return "", -1, err
 	}
 	file.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeoutSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(parent, time.Duration(timeoutSeconds)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, powershellExecutable(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
 	cmd.WaitDelay = 5 * time.Second

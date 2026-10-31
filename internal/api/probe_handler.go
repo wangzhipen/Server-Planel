@@ -286,7 +286,8 @@ func (h *ProbeHandler) Quota(c *gin.Context) {
 	}
 	quota, err := h.service.PublicQuota(c.Request.Context())
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "公共节点服务暂时无法访问"})
+		// Not this request's failure: the settings page says why it has no number.
+		c.JSON(http.StatusOK, gin.H{"success": true, "quota": nil, "unavailable": "公共节点服务暂时无法访问 / the public probe service cannot be reached"})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "quota": quota})

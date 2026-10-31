@@ -12,13 +12,16 @@ import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-type Capacity = { hostId: string; name: string; cpuAvg: number; cpuPeak: number; memoryAvg: number; memoryPeak: number; disk: number; diskPerMonth: number; diskFullDays?: number; days: number; verdict: "grow" | "spare" | "ok"; reasons: string[] };
+type Capacity = { needDays?: number; readFailed?: boolean; hostId: string; name: string; cpuAvg: number; cpuPeak: number; memoryAvg: number; memoryPeak: number; disk: number; diskPerMonth: number; diskFullDays?: number; days: number; verdict: "grow" | "spare" | "ok" | "nodata"; reasons: string[] };
 
 /** CapacityReport: the last 30 days of every host — which ones need more room and which have plenty to spare. */
 export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNavigate: (path: string) => void }) {
   const { tx, t } = useI18n();
   const result = useV8Query<{ items?: Capacity[] }>((signal) => v8Api.call("GET", "/api/v8/alert-center/capacity", undefined, { signal }), [refresh], { passSignal: true, staleWhileRevalidate: true, dedupKey: "alert-center-capacity" });
-  const items = useMemo(() => result.data?.items || [], [result.data]);
+  const all = useMemo(() => result.data?.items || [], [result.data]);
+  const items = useMemo(() => all.filter((item) => item.verdict !== "nodata"), [all]);
+  const noData = useMemo(() => all.filter((item) => item.verdict === "nodata"), [all]);
+  const longest = Math.max(0, ...items.map((item) => item.days));
   const grow = items.filter((item) => item.verdict === "grow").length;
   const spare = items.filter((item) => item.verdict === "spare").length;
   const reasonText = (reason: string) => ({ disk: tx("磁盘", "disk"), memory: tx("内存", "memory"), cpu: "CPU", idle: tx("长期空闲", "mostly idle") } as Record<string, string>)[reason] || reason;
@@ -46,7 +49,7 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1">
             <CardTitle className="flex items-center gap-2"><Gauge className="h-4 w-4 text-primary" />{tx("容量月报", "Monthly capacity")}{grow > 0 && <Badge variant="warning">{tx("{n} 台建议扩容", "{n} need more", { n: grow })}</Badge>}{spare > 0 && <Badge variant="secondary">{tx("{n} 台富余", "{n} spare", { n: spare })}</Badge>}</CardTitle>
-            <CardDescription>{tx("按过去 30 天的监控历史，每 6 小时更新。每月 1 日的简报会附上结论。", "From the last 30 days of monitoring, updated every 6 hours. The brief on the 1st of each month carries the verdict.")}</CardDescription>
+            <CardDescription>{tx("按最多过去 30 天的监控历史（目前最长 {d} 天，每台的天数见主机名下方），每 6 小时更新。每月 1 日的简报会附上结论。", "From up to the last 30 days of monitoring (currently {d} days at most; each host shows its own), updated every 6 hours. The brief on the 1st of each month carries the verdict.", { d: Math.round(longest) })}</CardDescription>
           </div>
           {items.length > 0 && <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={download}><Download className="h-4 w-4" />CSV</Button>
@@ -57,7 +60,8 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
       <CardContent>
         {result.loading && !result.data ? <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
           : result.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(result.error, t)}</p>
-          : items.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("至少需要两天的监控历史才能评估容量。", "Capacity needs at least two days of monitoring history.")}</p>
+          : all.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有主机。", "No hosts yet.")}</p>
+          : items.length === 0 ? null
           : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">
@@ -78,6 +82,9 @@ export function CapacityReport({ refresh, onNavigate }: { refresh: number; onNav
               </table>
             </div>
           )}
+        {noData.length > 0 && <ul className={cn("space-y-1 text-xs text-muted-foreground", items.length > 0 && "mt-3 border-t pt-3")}>
+          {noData.map((item) => <li key={item.hostId}><span className="font-medium text-foreground">{item.name}</span>{"："}{item.readFailed ? tx("监控历史读取失败，暂时无法评估", "its monitoring history could not be read") : tx("数据不足，还需约 {n} 天", "not enough data yet, about {n} more days", { n: Math.ceil(item.needDays || 1) })}</li>)}
+        </ul>}
       </CardContent>
     </Card>
   );

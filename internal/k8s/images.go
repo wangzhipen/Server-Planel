@@ -309,7 +309,14 @@ func (s *Service) dockerHubSearch(ctx context.Context, query string) ([]ImageRes
 }
 
 func (s *Service) dockerHubTags(ctx context.Context, repository string) ([]string, error) {
-	data, _, status, err := s.fetch(ctx, "https://hub.docker.com/v2/repositories/"+repository+"/tags?page_size=50&ordering=last_updated", nil, 4<<20)
+	segments := strings.Split(repository, "/")
+	for index, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." {
+			return nil, ErrInvalid
+		}
+		segments[index] = url.PathEscape(segment)
+	}
+	data, _, status, err := s.fetch(ctx, "https://hub.docker.com/v2/repositories/"+strings.Join(segments, "/")+"/tags?page_size=50&ordering=last_updated", nil, 4<<20)
 	if err != nil {
 		return nil, fmt.Errorf("%w: Docker Hub is unreachable (%v)", ErrUnavailable, err)
 	}

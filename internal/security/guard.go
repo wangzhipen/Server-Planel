@@ -212,8 +212,15 @@ func (s *Service) BlockIP(ctx context.Context, hostID, address, ports string, ho
 	if !guardPorts.MatchString(ports) {
 		return GuardBlock{}, fmt.Errorf("%w: ports", ErrInvalid)
 	}
-	if s.IPWhitelisted(ctx, hostID, strings.SplitN(ip, "/", 2)[0]) {
+	if s.addressProtected(ctx, hostID, ip) {
 		return GuardBlock{}, ErrProtected
+	}
+	if strings.Contains(ip, "/") {
+		if covered, err := s.hostProtects(ctx, hostID, ip); err != nil {
+			return GuardBlock{}, err
+		} else if covered {
+			return GuardBlock{}, ErrProtected
+		}
 	}
 	if hours < 0 || hours > 24*365 {
 		return GuardBlock{}, fmt.Errorf("%w: hours", ErrInvalid)

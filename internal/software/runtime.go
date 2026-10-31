@@ -858,6 +858,51 @@ func (m *ArtifactManager) Cleanup(now time.Time) error {
 			return removeErr
 		}
 	}
+	return m.trimToLimit()
+}
+
+// trimToLimit removes the oldest idle packages while the cache is over MaxBytes.
+func (m *ArtifactManager) trimToLimit() error {
+	entries, err := os.ReadDir(m.Root)
+	if err != nil {
+		return err
+	}
+	type cached struct {
+		name, key string
+		size      int64
+		modified  time.Time
+	}
+	var files []cached
+	total := int64(0)
+	for _, entry := range entries {
+		info, statErr := entry.Info()
+		if statErr != nil || !info.Mode().IsRegular() || !strings.HasSuffix(entry.Name(), ".artifact") {
+			continue
+		}
+		key := strings.TrimSuffix(entry.Name(), ".artifact")
+		if len(key) != 64 {
+			continue
+		}
+		total += info.Size()
+		files = append(files, cached{name: entry.Name(), key: key, size: info.Size(), modified: info.ModTime()})
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].modified.Before(files[j].modified) })
+	for _, file := range files {
+		if total <= m.MaxBytes {
+			break
+		}
+		m.mu.Lock()
+		if m.active[file.key] > 0 {
+			m.mu.Unlock()
+			continue
+		}
+		removeErr := os.Remove(filepath.Join(m.Root, file.name))
+		m.mu.Unlock()
+		if removeErr != nil {
+			return removeErr
+		}
+		total -= file.size
+	}
 	return nil
 }
 

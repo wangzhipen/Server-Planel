@@ -7,10 +7,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -195,52 +198,111 @@ func runDatabaseCommandOnce(parent context.Context, password, input string, args
 	return stdout.String(), nil
 }
 
+// databaseTransferTimeout bounds a dump or an import. The old 60 seconds killed
+// an import of any real database halfway.
+const databaseTransferTimeout = 4 * time.Hour
+
+// databaseFailure keeps the database's own reason, which is what the operator
+// needs, without the password.
+func databaseFailure(what string, ctx context.Context, request protocol.DatabaseRequest, stderr string) string {
+	if ctx.Err() != nil {
+		return what + ": it did not finish within " + databaseTransferTimeout.String()
+	}
+	reason := strings.TrimSpace(stderr)
+	if request.AdminPassword != "" {
+		reason = strings.ReplaceAll(reason, request.AdminPassword, "***")
+	}
+	if len(reason) > 400 {
+		reason = strings.ToValidUTF8(reason[len(reason)-400:], "")
+	}
+	if reason == "" {
+		return what
+	}
+	return what + ": " + reason
+}
+
+// runDatabaseBackup writes to a temporary file and renames it when complete, so
+// a failed or killed dump never leaves a truncated file under the backup's name.
 func runDatabaseBackup(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
+	target := filepath.Clean(request.BackupPath)
+	if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+	}
+	partial := target + ".partial"
+	defer os.Remove(partial)
+	ctx, cancel := context.WithTimeout(parent, databaseTransferTimeout)
+	defer cancel()
+	args = append([]string{}, args...)
+	var stderr limitedDatabaseBuffer
+	var command *exec.Cmd
 	if databaseservice.NormalizeEngine(request.Engine) == "postgresql" {
-		if err := os.MkdirAll(filepath.Dir(filepath.Clean(request.BackupPath)), 0700); err != nil {
+		for index, value := range args {
+			if strings.HasPrefix(value, "--file=") {
+				args[index] = "--file=" + partial
+			}
+		}
+		command = exec.CommandContext(ctx, args[0], args[1:]...)
+		var stdout limitedDatabaseBuffer
+		command.Stdout = &stdout
+	} else {
+		file, err := os.OpenFile(partial, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
 			return protocol.DatabaseResponse{Error: "database backup file unavailable"}
 		}
-		ctx, cancel := context.WithTimeout(parent, 60*time.Second)
-		defer cancel()
-		command := exec.CommandContext(ctx, args[0], args[1:]...)
-		command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
-		var stdout, stderr limitedDatabaseBuffer
-		command.Stdout, command.Stderr = &stdout, &stderr
-		if err := command.Run(); err != nil {
-			return protocol.DatabaseResponse{Error: "database backup failed"}
-		}
-		digest, err := fileSHA256Context(ctx, request.BackupPath)
-		if err != nil {
-			return protocol.DatabaseResponse{Error: "database backup checksum failed"}
-		}
-		return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
+		defer file.Close()
+		command = exec.CommandContext(ctx, args[0], args[1:]...)
+		command.Stdout = file
 	}
-	if err := os.MkdirAll(filepath.Dir(filepath.Clean(request.BackupPath)), 0700); err != nil {
-		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
-	}
-	file, err := os.OpenFile(filepath.Clean(request.BackupPath), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-	if err != nil {
-		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
-	}
-	defer file.Close()
-	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
-	command.Stdout = file
-	var stderr limitedDatabaseBuffer
 	command.Stderr = &stderr
 	if err := command.Run(); err != nil {
-		return protocol.DatabaseResponse{Error: "database backup failed"}
+		return protocol.DatabaseResponse{Error: databaseFailure("database backup failed", ctx, request, stderr.String())}
 	}
-	if err := file.Close(); err != nil {
-		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
-	}
-	digest, err := fileSHA256Context(ctx, request.BackupPath)
+	digest, err := fileSHA256Context(ctx, partial)
 	if err != nil {
 		return protocol.DatabaseResponse{Error: "database backup checksum failed"}
 	}
+	if err := os.Rename(partial, target); err != nil {
+		return protocol.DatabaseResponse{Error: "database backup file unavailable"}
+	}
 	return protocol.DatabaseResponse{Success: true, Output: "backup created sha256=" + digest}
+}
+
+// preRestoreSnapshot dumps the database about to be overwritten next to the
+// backup. It returns "" when the database does not exist yet. An import that
+// stops halfway cannot be undone any other way.
+func preRestoreSnapshot(ctx context.Context, request protocol.DatabaseRequest) (string, error) {
+	dump := request
+	dump.Action, dump.Database = "backup", request.RestoreDatabase
+	path := filepath.Join(filepath.Dir(filepath.Clean(request.BackupPath)), fmt.Sprintf("pre-restore-%s-%d.sql", request.RestoreDatabase, time.Now().Unix()))
+	dump.BackupPath = path
+	args := databaseArgs(dump)
+	if len(args) == 0 {
+		return "", errors.New("database request is invalid")
+	}
+	args[0] = locateDatabaseClient(args[0])
+	response := runDatabaseBackup(ctx, dump, preferSocket(args))
+	if !response.Success {
+		if strings.Contains(response.Error, "Unknown database") || strings.Contains(response.Error, "does not exist") {
+			return "", nil
+		}
+		return "", errors.New(response.Error)
+	}
+	pruneRestoreSnapshots(filepath.Dir(path), request.RestoreDatabase)
+	return path, nil
+}
+
+// pruneRestoreSnapshots keeps the three newest snapshots of a database.
+func pruneRestoreSnapshots(dir, database string) {
+	matches, err := filepath.Glob(filepath.Join(dir, "pre-restore-"+database+"-*.sql"))
+	if err != nil {
+		return
+	}
+	sort.Strings(matches)
+	for len(matches) > 3 {
+		_ = os.Remove(matches[0])
+		matches = matches[1:]
+	}
 }
 
 func runDatabaseRestore(parent context.Context, request protocol.DatabaseRequest, args []string) protocol.DatabaseResponse {
@@ -251,7 +313,11 @@ func runDatabaseRestore(parent context.Context, request protocol.DatabaseRequest
 	if err != nil || !strings.EqualFold(digest, request.ExpectedSHA256) {
 		return protocol.DatabaseResponse{Error: "database backup checksum mismatch"}
 	}
-	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+	snapshot, err := preRestoreSnapshot(parent, request)
+	if err != nil {
+		return protocol.DatabaseResponse{Error: "the current database could not be saved before restoring, so nothing was changed: " + err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(parent, databaseTransferTimeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, args[0], args[1:]...)
 	command.Env = append(os.Environ(), databasePasswordEnvironment(args, request.AdminPassword))
@@ -266,9 +332,17 @@ func runDatabaseRestore(parent context.Context, request protocol.DatabaseRequest
 	var stdout, stderr limitedDatabaseBuffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	if err := command.Run(); err != nil {
-		return protocol.DatabaseResponse{Error: "database restore failed"}
+		message := databaseFailure("database restore failed", ctx, request, stderr.String())
+		if snapshot != "" {
+			message += "; the database as it was before the restore is saved at " + snapshot
+		}
+		return protocol.DatabaseResponse{Error: message}
 	}
-	return protocol.DatabaseResponse{Success: true, Output: "restore completed"}
+	output := "restore completed"
+	if snapshot != "" {
+		output += "; the database as it was before the restore is saved at " + snapshot
+	}
+	return protocol.DatabaseResponse{Success: true, Output: output}
 }
 
 func fileSHA256(path string) (string, error) {

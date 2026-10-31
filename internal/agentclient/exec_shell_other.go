@@ -2,8 +2,11 @@
 
 package agentclient
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
-func runShellCommand(string, int) (string, int, error) {
+func runShellCommand(context.Context, string, int) (string, int, error) {
 	return "", -1, errors.New("shell commands run on Linux hosts only")
 }

@@ -12,6 +12,28 @@ var ErrDenied = errors.New("path is outside the allowed roots")
 // Policy is supplied by registered Agent configuration, never by browser input.
 type Policy struct{ AllowedRoots []string }
 
+// ResolveEntry is Resolve for operations on the directory entry itself
+// (delete, rename, chmod): symlinks in the parent path are resolved and checked,
+// the last component is not followed.
+func (p Policy) ResolveEntry(value string) (string, error) {
+	if value == "" || strings.IndexByte(value, 0) >= 0 {
+		return "", ErrDenied
+	}
+	clean := filepath.Clean(value)
+	parent, base := filepath.Dir(clean), filepath.Base(clean)
+	if base == ".." {
+		return "", ErrDenied
+	}
+	if parent == clean || base == "." || base == string(filepath.Separator) {
+		return p.Resolve(value)
+	}
+	resolved, err := p.Resolve(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, base), nil
+}
+
 func (p Policy) Resolve(value string) (string, error) {
 	if value == "" || strings.IndexByte(value, 0) >= 0 {
 		return "", ErrDenied

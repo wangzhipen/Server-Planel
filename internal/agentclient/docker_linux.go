@@ -72,6 +72,11 @@ func runDockerRequest(ctx context.Context, request protocol.DockerRequest) proto
 			args = append([]string{"compose"}, args...)
 		}
 	}
+	if extended := dockerservice.RegistryActionTimeout(request.Action); extended > 0 {
+		longContext, cancel := context.WithTimeout(ctx, extended)
+		defer cancel()
+		ctx = longContext
+	}
 	output, err := runCommandContext(ctx, command, args...)
 	if err != nil {
 		return protocol.DockerResponse{Error: safeDockerError(output)}

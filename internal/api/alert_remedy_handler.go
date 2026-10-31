@@ -200,7 +200,12 @@ func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
 	until := time.Now().UTC()
 	since := until.Add(-time.Duration(hours) * time.Hour)
 	items := []TimelineItem{}
-	events, _, _ := h.Hub.List(ctx, alerthub.Filter{HostID: hostID, Limit: 500})
+	// What could not be read is reported: an empty stretch must mean nothing happened.
+	unread := []string{}
+	events, _, err := h.Hub.List(ctx, alerthub.Filter{HostID: hostID, Limit: 500})
+	if err != nil {
+		unread = append(unread, "alerts")
+	}
 	for _, event := range events {
 		if event.FirstAt.After(since) {
 			items = append(items, TimelineItem{At: event.FirstAt, Kind: "alert", Title: event.Title, Detail: clipText(event.Text, 300), Level: event.Level, ID: event.ID, HostID: hostID})
@@ -216,7 +221,11 @@ func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
 			items = append(items, TimelineItem{At: fix.StartedAt, Kind: "fix", Title: fix.RunbookName, Detail: who + " · " + fix.Status, ID: event.ID, HostID: hostID})
 		}
 	}
-	if silences, err := h.Hub.Silences(ctx); err == nil {
+	silences, err := h.Hub.Silences(ctx)
+	if err != nil {
+		unread = append(unread, "maintenance")
+	}
+	if err == nil {
 		for _, silence := range silences {
 			if silence.Kind == "" || len(silence.HostIDs) != 1 || silence.HostIDs[0] != hostID || silence.StartsAt == nil || silence.StartsAt.Before(since) {
 				continue
@@ -229,7 +238,10 @@ func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
 		}
 	}
 	if h.Audit != nil && actor.Role == "admin" {
-		changes, _ := h.Audit.List(ctx, audit.Filter{HostID: hostID, Since: since, Until: until, Limit: 300})
+		changes, err := h.Audit.List(ctx, audit.Filter{HostID: hostID, Since: since, Until: until, Limit: 300})
+		if err != nil {
+			unread = append(unread, "changes")
+		}
 		for _, change := range changes {
 			if !isChange(change, changes, h.ReadRoute) {
 				continue
@@ -246,10 +258,48 @@ func (h *AlertCenterHandler) HostTimeline(c *gin.Context) {
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].At.After(items[j].At) })
-	if len(items) > 300 {
-		items = items[:300]
+	items = limitTimeline(mergeChanges(items), 300, 100)
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "hours": hours, "unread": unread})
+}
+
+// mergeChanges folds a run of the same change, newest first, into one entry.
+func mergeChanges(items []TimelineItem) []TimelineItem {
+	merged := make([]TimelineItem, 0, len(items))
+	count := 0
+	flush := func() {
+		if count > 1 {
+			merged[len(merged)-1].Detail = strings.TrimSpace(merged[len(merged)-1].Detail + fmt.Sprintf(" (×%d)", count))
+		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "items": items, "hours": hours})
+	for _, item := range items {
+		if n := len(merged); n > 0 && item.Kind == "change" && merged[n-1].Kind == "change" && merged[n-1].Title == item.Title {
+			count++
+			continue
+		}
+		flush()
+		merged = append(merged, item)
+		count = 1
+	}
+	flush()
+	return merged
+}
+
+// limitTimeline bounds the list so that many changes never push alerts out.
+func limitTimeline(items []TimelineItem, total, changes int) []TimelineItem {
+	kept := make([]TimelineItem, 0, len(items))
+	seen := 0
+	for _, item := range items {
+		if item.Kind == "change" {
+			if seen++; seen > changes {
+				continue
+			}
+		}
+		if len(kept) == total {
+			break
+		}
+		kept = append(kept, item)
+	}
+	return kept
 }
 
 // ImpactItem is one thing that depends on a host.

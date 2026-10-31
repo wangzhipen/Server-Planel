@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"path"
 	"regexp"
 	"strconv"
@@ -695,19 +696,19 @@ func packageCommandVersion(operation, softwareID, version string) (string, error
 		} else if softwareID == "prometheus" {
 			postInstall = "; if command -v systemctl >/dev/null 2>&1 && systemctl cat prometheus.service >/dev/null 2>&1; then if ! id prometheus >/dev/null 2>&1; then useradd --system --no-create-home --shell /sbin/nologin prometheus; fi; mkdir -p /var/lib/prometheus; chown -R prometheus:prometheus /var/lib/prometheus /etc/prometheus; systemctl enable --now prometheus; fi"
 		}
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptInstall, rpmPackage, rpmInstall, apkPackage, postInstall), nil
+		return hostlimit.Wrap(fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf install -y -- %s; elif command -v yum >/dev/null 2>&1; then %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk add --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi%s", rootPrefix, aptInstall, rpmPackage, rpmInstall, apkPackage, postInstall)), nil
 	case "upgrade":
 		aptUpgrade := fmt.Sprintf("DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- %s", aptPackage)
 		if composeSystemPackage {
 			aptUpgrade = "selected=''; for candidate in docker-compose-plugin docker-compose-v2 docker-compose; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$candidate\" 2>/dev/null || true); case \"${status#?}\" in i*) selected=$candidate; break;; esac; done; if [ -z \"$selected\" ]; then echo 'Docker Compose is not installed' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive $root_cmd apt-get install --only-upgrade -y -- \"$selected\""
 		}
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptUpgrade, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
+		return hostlimit.Wrap(fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf upgrade -y -- %s; elif command -v yum >/dev/null 2>&1; then %s update -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk upgrade --no-cache %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptUpgrade, rpmPackage, yumPrefix, rpmPackage, apkPackage)), nil
 	case "uninstall":
 		aptRemove := fmt.Sprintf("DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- %s", aptPackage)
 		if composeSystemPackage {
 			aptRemove = "selected=''; for candidate in docker-compose-plugin docker-compose-v2 docker-compose; do status=$(dpkg-query -W -f='${db:Status-Abbrev}' -- \"$candidate\" 2>/dev/null || true); case \"${status#?}\" in i*) selected=$candidate; break;; esac; done; if [ -z \"$selected\" ]; then echo 'Docker Compose is not installed' >&2; exit 1; fi; DEBIAN_FRONTEND=noninteractive $root_cmd apt-get remove -y -- \"$selected\""
 		}
-		return fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then %s remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptRemove, rpmPackage, yumPrefix, rpmPackage, apkPackage), nil
+		return hostlimit.Wrap(fmt.Sprintf("%s if command -v apt-get >/dev/null 2>&1; then %s; elif command -v dnf >/dev/null 2>&1; then $root_cmd dnf remove -y -- %s; elif command -v yum >/dev/null 2>&1; then %s remove -y -- %s; elif command -v apk >/dev/null 2>&1; then $root_cmd apk del %s; else echo 'supported package manager not found' >&2; exit 127; fi", rootPrefix, aptRemove, rpmPackage, yumPrefix, rpmPackage, apkPackage)), nil
 	default:
 		return "", ErrInvalidTask
 	}

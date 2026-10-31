@@ -172,7 +172,12 @@ func (h *AccountHandler) MFASetup(c *gin.Context) {
 	if !ok {
 		return
 	}
-	secret, url, err := h.auth.BeginMFASetup(c.Request.Context(), p.ID)
+	var input generated.V8MFADisable
+	if err := c.ShouldBindJSON(&input); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid password"})
+		return
+	}
+	secret, url, err := h.auth.BeginMFASetup(c.Request.Context(), p.ID, input.Password)
 	if err != nil {
 		writeAccountError(c, err)
 		return

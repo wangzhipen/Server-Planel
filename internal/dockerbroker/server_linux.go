@@ -62,7 +62,9 @@ func ListenAndServe(ctx context.Context, socket string, agentUID uint32, runner 
 		Handler:           &handler{uid: agentUID, runner: runner, agentProcess: agentpeer.Authorized},
 		ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      125 * time.Second,
+		// The answer comes when the action ends, up to dockerpolicy's longest
+		// timeout; this also bounds the time to write it.
+		WriteTimeout:      dockerpolicy.ComposeActionTimeout + 5*time.Minute,
 		IdleTimeout:       5 * time.Second,
 		MaxHeaderBytes:    8 << 10,
 		ConnContext: func(parent context.Context, conn net.Conn) context.Context {

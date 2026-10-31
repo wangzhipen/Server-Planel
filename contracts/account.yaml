@@ -21,6 +21,7 @@ routes:
   - name: account.mfa.setup
     method: POST
     path: /api/v8/account/mfa/setup
+    request: V8MFADisable
     response: V8MFASetup
     permission: authenticated
   - name: account.mfa.enable

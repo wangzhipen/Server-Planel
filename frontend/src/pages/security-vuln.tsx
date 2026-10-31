@@ -84,7 +84,7 @@ export function VulnCard({ hostId, tick, onCheck, onPatch }: { hostId: string; t
             </details>
           ) : data.securityData && !securityUpdates ? <p className="text-xs text-success">{tx("没有适用于本机的安全公告。", "No advisories apply to this host.")}</p> : null}
           {data.updates.length ? <details className="text-xs"><summary className="cursor-pointer text-primary">{tx("可用更新（{n}）", "Available updates ({n})", { n: data.updates.length })}</summary><div className="mt-1 max-h-48 overflow-y-auto font-mono">{data.updates.slice(0, 300).map((item) => <div key={item.name}>{item.security ? "★ " : ""}{item.name} {item.current ? `${item.current} → ` : ""}{item.available}</div>)}</div></details> : null}
-        </> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
+        </> : report.error ? <p role="alert" className="text-destructive">{tx("结果读取失败，请刷新重试", "The result could not be read; refresh to retry")}</p> : <p className="text-muted-foreground">{tx("还没有检查结果。", "No results yet.")}</p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={onCheck}>{tx("检查漏洞与更新", "Check vulnerabilities")}</Button>
           {canPatch ? <Button size="sm" onClick={onPatch}>{tx("安装安全更新", "Install security updates")}</Button> : null}

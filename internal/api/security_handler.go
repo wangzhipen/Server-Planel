@@ -150,7 +150,7 @@ func (h *SecurityHandler) GuardAction(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	ctx, hostID := c.Request.Context(), c.Param("hostId")
+	ctx, hostID := security.WithOperator(c.Request.Context(), c.ClientIP()), c.Param("hostId")
 	var err error
 	target := input.IP
 	switch input.Action {

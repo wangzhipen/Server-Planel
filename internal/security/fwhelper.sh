@@ -4,7 +4,8 @@
 #   fw.sh status                 read-only: backend, rules, listening sockets
 #   fw.sh apply TOKEN            operations in $D/TOKEN.ops, one per line: allow|close PORT PROTO SOURCE (SOURCE - = any)
 #   fw.sh confirm TOKEN          keep the change (stops the 2-minute rollback)
-#   fw.sh rollback               restore the backup taken by the last confirmed change
+#   fw.sh abort TOKEN            restore the backup at once, before confirming
+#   fw.sh rollback               undo the operations of the last confirmed change (confirm the new token it prints)
 D=/var/lib/server-panel/security
 detect() {
   FW=none
@@ -129,9 +130,15 @@ confirm)
   touch "$B.ok" && echo "$2" > "$D/fw-last" && echo __CONFIRMED__
   ls -t "$D"/fw-*.fw 2>/dev/null | tail -n +11 | while read -r f; do rm -f "${f%.fw}".*; done ;;
 restore) restore "$2" ;;
+abort)
+  B=$D/$2; echo "$2" | grep -qE '^fw-[a-z0-9]{8,40}$' || fail "bad token"
+  restore "$2"; touch "$B.ok"; echo __ABORTED__ ;;
 rollback)
-  T=$(cat "$D/fw-last" 2>/dev/null); [ -n "$T" ] && [ -f "$D/$T.fw" ] || fail "no backup to restore"
-  detect; [ "$FW" = "$(cat "$D/$T.fw")" ] || fail "the firewall backend changed since the backup"
-  restore "$T" && echo "__RESTORED__ $T" || fail "restore" ;;
+  # Only this change is reversed: rules Docker or K8s added since then stay.
+  T=$(cat "$D/fw-last" 2>/dev/null); [ -n "$T" ] && [ -s "$D/$T.ops" ] || fail "no recorded change to undo"
+  detect; [ "$FW" = "$(cat "$D/$T.fw" 2>/dev/null)" ] || fail "the firewall backend changed since that change"
+  N=fw-r$(date +%s)
+  awk 'NF==4 {print ($1=="allow" ? "close" : "allow"), $2, $3, $4}' "$D/$T.ops" > "$D/$N.ops"
+  apply "$N" && echo "__TOKEN__ $N" ;;
 *) fail "usage" ;;
 esac

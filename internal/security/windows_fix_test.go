@@ -25,7 +25,7 @@ func TestWindowsThreatFindings(t *testing.T) {
 	if !codes["logon-bruteforce"].Auto || codes["autorun"].Auto {
 		t.Errorf("auto flags wrong: %+v", codes)
 	}
-	script, err := bruteforceBlockScript(facts)
+	script, err := bruteforceBlockScript(facts, func(string) bool { return false })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestWindowsThreatFindings(t *testing.T) {
 	if !strings.Contains(script, "'203.0.113.9','2001:db8::1'") || strings.Contains(script, "10.0.0.5") || strings.Contains(script, "198.51.100.4") {
 		t.Fatalf("script: %s", script)
 	}
-	if _, err := bruteforceBlockScript(map[string]string{"logon.failips": "1.2.3.4;x:y"}); err == nil {
+	if _, err := bruteforceBlockScript(map[string]string{"logon.failips": "1.2.3.4;x:y"}, func(string) bool { return false }); err == nil {
 		t.Fatal("expected no addresses")
 	}
 }

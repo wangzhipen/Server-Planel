@@ -54,6 +54,8 @@ func fail2banSetupScript(settings Fail2banSettings, ignore []string) (string, er
 C=%s; mkdir -p /etc/fail2ban/jail.d
 IGN=%s
 [ -n "${SSH_CLIENT%%%% *}" ] && IGN="$IGN ${SSH_CLIENT%%%% *}"
+[ -f /var/lib/server-panel/security/guard.panel ] && IGN="$IGN $(tr '\n' ' ' < /var/lib/server-panel/security/guard.panel)"
+P=$(sshd -T 2>/dev/null | awk '$1=="port"{p=p (p?",":"") $2} END{print p}'); P=${P:-ssh}
 B=auto; [ -f /var/log/secure ] || [ -f /var/log/auth.log ] || B=systemd
 BA=iptables-multiport; command -v nft >/dev/null 2>&1 && BA=nftables-multiport
 systemctl is-active --quiet firewalld 2>/dev/null && BA=firewallcmd-rich-rules
@@ -69,6 +71,7 @@ banaction = $BA
 
 [sshd]
 enabled = true
+port = $P
 backend = $B
 EOF
 systemctl enable fail2ban >/dev/null 2>&1

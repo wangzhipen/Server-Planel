@@ -348,6 +348,25 @@ if getent group systemd-journal >/dev/null 2>&1; then
   done
   systemctl daemon-reload
 fi
+# The Agent is the way in when a host is short of memory.
+for u in $UNITS; do
+  case "$u" in *broker*) continue ;; esac
+  [ -f "/etc/systemd/system/$u.d/61-oom.conf" ] && continue
+  mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nOOMScoreAdjust=-500\n' > "/etc/systemd/system/$u.d/61-oom.conf" && systemctl daemon-reload
+done
+# The Agent is the way in when a host is short of memory.
+for u in $UNITS; do
+  case "$u" in *broker*) continue ;; esac
+  [ -f "/etc/systemd/system/$u.d/61-oom.conf" ] && continue
+  mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nOOMScoreAdjust=-500\n' > "/etc/systemd/system/$u.d/61-oom.conf" && systemctl daemon-reload
+done
+# Brokers installed before root command execution get the same unit settings.
+for u in $UNITS; do
+  case "$u" in *software-broker*)
+    [ -f "/etc/systemd/system/$u.d/60-root.conf" ] && continue
+    mkdir -p "/etc/systemd/system/$u.d" && printf '[Service]\nNoNewPrivileges=false\nKillMode=process\nPrivateTmp=false\nProtectHome=false\n' > "/etc/systemd/system/$u.d/60-root.conf" && systemctl daemon-reload && log "$u 已允许完整 root 权限"
+  esac
+done
 since=$(date '+%Y-%m-%d %H:%M:%S')
 log "重启服务"
 systemctl restart $BROKER_UNITS_DONE $UNITS || { restore; finish 40 "服务重启失败，已恢复旧版本"; }

@@ -175,6 +175,9 @@ func TestRunPolicyIsIdempotentAndAppliesRetention(t *testing.T) {
 	current := time.Date(2026, time.July, 1, 0, 5, 0, 0, time.UTC)
 	service.Now = func() time.Time { return current }
 	policy := Policy{ID: "policy-1", Name: "daily", Source: Source{Kind: SourceFiles, Name: "files", Path: source}, StorageID: "local", Schedule: "daily", RetentionCount: 10, MaxAgeDays: 1, Enabled: true}
+	if err := repo.SavePolicy(context.Background(), policy); err != nil {
+		t.Fatal(err)
+	}
 	if _, _, created, err := service.RunPolicy(context.Background(), hosts.User{ID: "admin", Role: "admin"}, policy, current); err != nil || !created {
 		t.Fatalf("first policy run created=%v err=%v", created, err)
 	}

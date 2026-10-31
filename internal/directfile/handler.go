@@ -482,7 +482,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": value}})
 	case "copy":
 		from, err := s.resolve(request.Path, false)
-		if err != nil || s.isRoot(from) {
+		if err != nil || s.isRoot(from) || fileaccess.Protected(from) {
 			return errPathDenied
 		}
 		to, err := s.resolve(request.Target, true)
@@ -554,7 +554,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "path": target, "files": summary.Files, "dirs": summary.Dirs, "bytes": summary.Bytes, "skipped": summary.Skipped}})
 	case "delete_tree":
 		value, err := s.resolve(request.Path, false)
-		if err != nil || s.isRoot(value) {
+		if err != nil || s.isRoot(value) || fileaccess.Protected(value) {
 			return errPathDenied
 		}
 		if _, err := s.client.Lstat(value); err != nil {
@@ -566,7 +566,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		return write(map[string]any{"type": "data", "payload": map[string]bool{"success": true}})
 	case "delete", "rmdir":
 		value, err := s.resolve(request.Path, false)
-		if err != nil || s.isRoot(value) {
+		if err != nil || s.isRoot(value) || fileaccess.Protected(value) {
 			return errPathDenied
 		}
 		info, err := s.client.Lstat(value)
@@ -584,7 +584,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		return write(map[string]any{"type": "data", "payload": map[string]bool{"success": true}})
 	case "rename", "move":
 		from, err := s.resolve(request.Path, false)
-		if err != nil || s.isRoot(from) {
+		if err != nil || s.isRoot(from) || fileaccess.Protected(from) {
 			return errPathDenied
 		}
 		to, err := s.resolve(request.Target, true)

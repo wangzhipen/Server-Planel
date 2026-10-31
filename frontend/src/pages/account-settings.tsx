@@ -149,11 +149,14 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
       </CardHeader>
       <CardContent className="space-y-4">
         {!profile.mfaEnabled && !setup && (
-          <Button disabled={busy} onClick={async () => {
+          <div className="flex flex-wrap items-center gap-2">
+          <input type="password" autoComplete="current-password" aria-label={tx("当前密码", "Current password")} placeholder={tx("输入当前密码后开始", "Enter your current password first")} value={password} onChange={(event) => setPassword(event.target.value)} className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm" />
+          <Button disabled={busy || !password} onClick={async () => {
             setBusy(true);
             setMessage(null);
             try {
-              const result = await accountApi.mfaSetup();
+              const result = await accountApi.mfaSetup(password);
+              setPassword("");
               setSetup({ secret: result.secret, url: result.otpauthUrl });
             } catch (error) {
               setMessage({ ok: false, text: errorText(error) });
@@ -161,6 +164,7 @@ export function MFACard({ profile, onChanged, forced }: { profile: AccountProfil
               setBusy(false);
             }
           }}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{tx("开始设置", "Set up")}</Button>
+          </div>
         )}
         {!profile.mfaEnabled && setup && (
           <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
@@ -286,6 +290,7 @@ function APITokensCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><KeyRound className="h-4 w-4" />{tx("API 令牌", "API tokens")}</CardTitle>
+        <p className="text-xs text-muted-foreground">{tx("修改密码不会让已有令牌失效；怀疑泄露时请在这里单独撤销。", "Changing your password does not revoke existing tokens; revoke them here if you suspect a leak.")}</p>
         <CardDescription>{tx("给脚本或第三方工具调用面板 API 用：请求头带 Authorization: Bearer <令牌>，以你的账号身份执行。只读令牌只能读取。令牌只在创建时显示一次，面板只保存其摘要。", "For scripts and tools calling the panel API: send Authorization: Bearer <token> and it acts as your account. Read-only tokens can only read. A token is shown once, when created; the panel keeps only its digest.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

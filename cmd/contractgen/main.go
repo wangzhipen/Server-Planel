@@ -160,7 +160,8 @@ func generatedClient(hash string) string {
   // call reaches any contract route that has no dedicated helper yet.
   function call(method, path, payload, options) {
     var base = Object.assign({}, options, { method: method });
-    return request(path, payload === undefined ? base : jsonOptions(base, payload));
+    var target = path + querySuffix(options && options.query);
+    return request(target, payload === undefined ? base : jsonOptions(base, payload));
   }
   function hostRequest(path, hostID, options) {
     return request(path, options).catch(function (error) {

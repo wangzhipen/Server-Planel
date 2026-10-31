@@ -218,15 +218,13 @@ func (s *Service) PreviewSSHPolicy(ctx context.Context, hostID string, version i
 // out of the host.
 func (s *Service) sshPolicyBlockers(ctx context.Context, hostID string, policy SSHPolicy, report SSHReport) []string {
 	blockers := []string{}
-	keys := 0
-	for _, n := range report.Keys {
-		keys += n
-	}
-	if !policy.PasswordAuthentication && keys == 0 {
-		blockers = append(blockers, "主机上没有任何账号配置了登录密钥，关闭密码登录后将无法通过 SSH 登录。")
-	}
-	if policy.PermitRootLogin == "prohibit-password" && !policy.PasswordAuthentication && report.Keys["root"] == 0 && keys == report.Keys["root"] {
-		blockers = append(blockers, "root 没有登录密钥。")
+	if !sshLoginRemains(policy, report.Keys) {
+		current := SSHPolicy{PermitRootLogin: normalizeSSHValue(report.Settings["permitrootlogin"]), PasswordAuthentication: normalizeSSHValue(report.Settings["passwordauthentication"]) != "no"}
+		if !policy.PasswordAuthentication {
+			blockers = append(blockers, "应用后没有任何账号能用登录密钥通过 SSH 登录（关闭了密码登录，且可登录的账号都没有配置密钥）。")
+		} else if sshLoginRemains(current, report.Keys) { // otherwise this policy is not what locks people out
+			blockers = append(blockers, "这台主机只有 root 能登录，这个策略不允许 root 用密码登录；root 也没有登录密钥，应用后将无法通过 SSH 登录。")
+		}
 	}
 	if s.hostMode(ctx, hostID) != "agent" {
 		current := report.Settings
@@ -235,6 +233,29 @@ func (s *Service) sshPolicyBlockers(ctx context.Context, hostID string, policy S
 		}
 	}
 	return blockers
+}
+
+// sshLoginRemains reports whether some account can still log in under a
+// policy. keys holds the accounts with a login shell and their key counts; an
+// empty map means the host did not report accounts, so only a policy with no
+// password login is judged.
+func sshLoginRemains(policy SSHPolicy, keys map[string]int) bool {
+	if len(keys) == 0 {
+		return policy.PasswordAuthentication
+	}
+	for account, count := range keys {
+		root := account == "root"
+		if root && policy.PermitRootLogin == "no" {
+			continue
+		}
+		if count > 0 {
+			return true
+		}
+		if policy.PasswordAuthentication && (!root || policy.PermitRootLogin == "yes") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) hostMode(ctx context.Context, hostID string) string {
@@ -334,8 +355,13 @@ func (s *Service) ApplySSHPolicy(ctx context.Context, hostID string, version int
 		record("rolled_back", "应用后无法确认连接，主机将在 2 分钟内自动恢复原配置")
 		return "", errors.New("could not confirm the host after the change; it restores the previous configuration within 2 minutes")
 	}
-	record("applied", "已生效并验证")
 	_, _ = s.CollectSSH(ctx, hostID)
+	// Over an Agent the confirmation above never touched SSH.
+	if s.hostMode(ctx, hostID) == "agent" {
+		record("applied", "已生效。这台主机经 Agent 连接，确认不经过 SSH，请用新的 SSH 窗口试登录一次")
+		return fmt.Sprintf("SSH 策略 v%d 已生效。这台主机经 Agent 连接，面板的确认不经过 SSH，请保留当前窗口并新开一个 SSH 窗口试登录；登录不了可以从面板终端改回", version), nil
+	}
+	record("applied", "已生效并验证")
 	return fmt.Sprintf("SSH 策略 v%d 已生效并验证", version), nil
 }
 

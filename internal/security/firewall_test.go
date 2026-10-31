@@ -118,7 +118,8 @@ func TestFirewallServiceFlow(t *testing.T) {
 	service, _ := newTestService(t)
 	var bodies []string
 	files := map[string]string{}
-	confirmed := true
+	confirmed, closes := true, true
+	closed := false
 	service.Hosts = func(context.Context) []HostRef { return []HostRef{{ID: "h1", Mode: "agent", Enabled: true}} }
 	service.Runner = func(_ context.Context, _ string, script string, _ time.Duration) (string, int, error) {
 		// A tiny fake file system for the chunked uploads.
@@ -142,9 +143,15 @@ func TestFirewallServiceFlow(t *testing.T) {
 		bodies = append(bodies, body)
 		switch {
 		case strings.Contains(body, " status"):
+			if closed {
+				return "B\tfirewalld\nSSHPORT\t22\nZ\tpublic\tdefault\nP\t22/tcp\tssh\nL\ttcp\t0.0.0.0:6379\tredis-server\n", 0, nil
+			}
 			return "B\tfirewalld\nSSHPORT\t22\nZ\tpublic\tdefault\nP\t22/tcp\tssh\nP\t6379/tcp\t\nL\ttcp\t0.0.0.0:6379\tredis-server\n", 0, nil
 		case strings.Contains(body, " apply fw-"):
+			closed = closes
 			return "__PENDING__\n", 0, nil
+		case strings.Contains(body, " abort fw-"):
+			return "__ABORTED__\n", 0, nil
 		case strings.Contains(body, " confirm fw-") && confirmed:
 			return "__CONFIRMED__\n", 0, nil
 		}
@@ -179,7 +186,21 @@ func TestFirewallServiceFlow(t *testing.T) {
 	if len(states) != 1 || states[0].Status != "applied" {
 		t.Fatalf("states=%+v", states)
 	}
+	// The port is still reachable after the change: put back and reported.
+	closed, closes = false, false
+	if _, err := service.ApplyFirewallPolicy(ctx, "h1", version.Version); err == nil || !strings.Contains(err.Error(), "6379") {
+		t.Fatalf("a close with no effect must fail: %v", err)
+	}
+	aborted := false
+	for _, body := range bodies {
+		aborted = aborted || strings.Contains(body, " abort fw-")
+	}
+	states, _ = service.Store.PolicyHosts(ctx, "firewall")
+	if !aborted || states[0].Status != "failed" {
+		t.Fatalf("aborted=%v states=%+v", aborted, states)
+	}
 	// No confirmation from a new session: reported as rolled back.
+	closed, closes = false, true
 	confirmed = false
 	if _, err := service.ApplyFirewallPolicy(ctx, "h1", version.Version); err == nil {
 		t.Fatal("expected an error without confirmation")

@@ -123,6 +123,8 @@ export function Header({
   const rawRole = String(currentUser.role || "");
   const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读审计员", "Read-only auditor") : rawRole || t("header.roleUnavailable");
   return (
+    <>
+    {hosts.error && !hosts.data ? <div role="alert" className="bg-destructive/10 px-4 py-1.5 text-center text-xs text-destructive">{tx("主机列表读取失败，各页的主机下拉框可能是空的，这不代表没有主机；请刷新页面重试。", "The host list could not be read, so host menus may look empty even though hosts exist; refresh to retry.")}</div> : null}
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
       <div className="flex min-w-0 items-center gap-3 max-md:gap-1">
         {onBack && (
@@ -235,5 +237,6 @@ export function Header({
         </div>
       </div>
     </header>
+    </>
   );
 }

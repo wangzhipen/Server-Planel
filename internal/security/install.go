@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"strings"
 	"time"
 )
@@ -34,15 +35,14 @@ func installJobBody(tool string) (string, error) {
 	// sshd) starves instead of the install failing. A mirror EPEL that still
 	// cannot provide the package is taken out again, or every later dnf call
 	// would load its metadata.
-	return fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s; exec 2>&1
-A=$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo); A=${A:-999}
-[ $A -lt 300 ] && { echo __LOWMEM__; exit 5; }
-L="nice -n 19"; S="systemd-run --scope -q -p MemoryMax=$((A*7/10))M"; $S true 2>/dev/null && L="$S $L"
+	return hostlimit.Prefix + fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s; exec 2>&1
+# A cancelled install or a restart can leave the EPEL fallback in place.
+B=/etc/server-panel-repo-backup; Y=/etc/yum.repos.d; if [ -d $B ] && [ "$(ls -A $B 2>/dev/null)" ]; then rm -f $Y/epel.repo; mv $B/* $Y/ 2>/dev/null; fi; rmdir $B 2>/dev/null; B=
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
-  $L apt-get update -q | tail -n 3; $L apt-get install -y -q $DEB | tail -n 15 || exit 1
+  $SPL apt-get update -q | tail -n 3; $SPL apt-get install -y -q $DEB | tail -n 15 || exit 1
 elif command -v dnf >/dev/null || command -v yum >/dev/null; then
-  PM="$L $(command -v dnf || command -v yum)"
+  PM="$SPL $(command -v dnf || command -v yum)"
   if ! $PM install -y $RPM | tail -n 15 || ! rpm -q $RPM >/dev/null 2>&1; then
     echo "== enabling EPEL"; $PM install -y epel-release | tail -n 5
     $PM install -y --setopt=skip_if_unavailable=True $RPM | tail -n 15
@@ -54,7 +54,7 @@ elif command -v dnf >/dev/null || command -v yum >/dev/null; then
     fi
   fi
 elif command -v apk >/dev/null; then
-  $L apk add --no-cache $APK | tail -n 15 || exit 1
+  $SPL apk add --no-cache $APK | tail -n 15 || exit 1
 else echo __NOPM__; exit 4; fi
 command -v %s >/dev/null || { echo "%s missing after install"; exit 1; }
 %s
@@ -102,8 +102,8 @@ func (s *Service) finishInstall(ctx context.Context, job Job, result jobResult) 
 	message := "installation failed"
 	if strings.Contains(result.Output, "__NOPM__") {
 		message = "no supported package manager (apt, dnf, yum or apk) on this host"
-	} else if strings.Contains(result.Output, "__LOWMEM__") {
-		message = "not enough free memory on this host (the package manager needs about 300 MB); free some memory and try again"
+	} else if limit := hostlimit.Message(result.Output); limit != "" {
+		message = limit
 	} else if strings.Contains(result.Output, "Killed") || result.ExitCode == 137 {
 		message = "the package manager ran out of its memory share and was stopped so the host stays responsive; free some memory and try again"
 	} else if tail := strings.TrimSpace(result.Output); tail != "" {

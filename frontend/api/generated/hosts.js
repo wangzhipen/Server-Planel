@@ -55,7 +55,8 @@
   // call reaches any contract route that has no dedicated helper yet.
   function call(method, path, payload, options) {
     var base = Object.assign({}, options, { method: method });
-    return request(path, payload === undefined ? base : jsonOptions(base, payload));
+    var target = path + querySuffix(options && options.query);
+    return request(target, payload === undefined ? base : jsonOptions(base, payload));
   }
   function hostRequest(path, hostID, options) {
     return request(path, options).catch(function (error) {
@@ -450,6 +451,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "eebe62c09aebcc81d5590eef967eb67d5bb61e48acb0fa13c00455db757c9482"
+    contractHash: "1fc75e52cef8edbf369f13b0c1971bb5e728e516a6f1fcc07689b6313cc2a759"
   });
 })(globalThis);

@@ -4,6 +4,7 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["备份存储剩余空间不足 512 MB，已停止备份", "Less than 512 MB is left on the backup storage; the backup was stopped"],
   ["%d 个对象没有删除", "$1 objects were not deleted"],
   ["%s 不支持 %q；可用：%s", "$1 does not support $2; available: $3"],
   ["%s 是集群的控制节点，不能移出", "$1 is a control-plane node and cannot be removed"],

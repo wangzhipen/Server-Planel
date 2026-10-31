@@ -173,6 +173,22 @@ func commandFor(request protocol.DatabaseRequest) (string, error) {
 	return locateClientShell("DBC", clientName) + "; " + locateClientShell("DBD", dumpName) + "; " + command, nil
 }
 
+// AtomicDump writes a dump to a temporary file and renames it when complete, so
+// a failed dump never leaves a truncated file under the backup's name.
+func AtomicDump(dump, target string) string {
+	partial := shellQuote(target + ".partial")
+	return "{ " + dump + " > " + partial + " && mv -f " + partial + " " + shellQuote(target) + " || { rm -f " + partial + "; false; }; }"
+}
+
+// PreRestoreSnapshot is the shell step that saves the database about to be
+// overwritten next to the backup, keeping three per database. A database that
+// does not exist yet needs none; any other failure stops the restore.
+func PreRestoreSnapshot(dump, backupPath, database string) string {
+	dir := shellQuote(path.Dir(backupPath))
+	name := "pre-restore-" + database + "-"
+	return "S=" + dir + "/" + shellQuote(name) + "$(date +%s).sql; E=$(" + dump + " " + shellQuote(database) + " 2>&1 >\"$S\"); if [ $? -ne 0 ]; then rm -f \"$S\"; case \"$E\" in *'Unknown database'*|*'does not exist'*) ;; *) echo \"the current database could not be saved before restoring, so nothing was changed: $E\" >&2; exit 1 ;; esac; else ls -1 " + dir + "/" + shellQuote(name) + "*.sql 2>/dev/null | sort | head -n -3 | xargs -r rm -f; echo \"pre-restore snapshot: $S\" >&2; fi; "
+}
+
 func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (string, error) {
 	baseArgs := " --protocol=tcp --host=127.0.0.1 --port=" + fmt.Sprintf("%d", request.Port) + " --user=" + shellQuote(request.AdminUsername)
 	args := baseArgs + " --batch --raw --skip-column-names"
@@ -203,9 +219,9 @@ func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (str
 	case "revoke":
 		return client + args + " --execute=" + shellQuote("REVOKE "+normalizedPermission(request.Permission)+" ON "+quoteIdentifier(request.Database)+".* FROM "+quoteString(request.User)+"@'%'"), nil
 	case "backup":
-		return dump + baseArgs + " " + shellQuote(request.Database) + " > " + shellQuote(request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
+		return AtomicDump(dump+baseArgs+" "+shellQuote(request.Database), request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
+		return PreRestoreSnapshot(dump+baseArgs, request.BackupPath, request.RestoreDatabase) + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + args + " " + shellQuote(request.RestoreDatabase) + " < " + shellQuote(request.BackupPath), nil
 	default:
 		if sql := OpsSQL(request); sql != "" {
 			return client + args + " --execute=" + shellQuote(sql), nil
@@ -232,9 +248,9 @@ func postgresCommandFor(request protocol.DatabaseRequest) (string, error) {
 	case "list_databases":
 		return locate + client + " --dbname=" + shellQuote("postgres") + " --tuples-only --no-align --command=" + shellQuote("SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname"), nil
 	case "backup":
-		return locate + "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + dump + " --format=p --file=" + shellQuote(request.BackupPath) + " " + shellQuote(database) + " && sha256sum " + shellQuote(request.BackupPath), nil
+		return locate + "mkdir -p " + shellQuote(path.Dir(request.BackupPath)) + " && " + AtomicDump(dump+" --format=p "+shellQuote(database), request.BackupPath) + " && sha256sum " + shellQuote(request.BackupPath), nil
 	case "restore":
-		return locate + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
+		return locate + PreRestoreSnapshot(dump+" --format=p", request.BackupPath, request.RestoreDatabase) + "test \"$(sha256sum " + shellQuote(request.BackupPath) + " | cut -d ' ' -f1)\" = " + shellQuote(request.ExpectedSHA256) + " && " + client + " " + strings.Join(PostgresRestoreOptions(), " ") + " --dbname=" + shellQuote(request.RestoreDatabase) + " --file=" + shellQuote(request.BackupPath), nil
 	default:
 		if sql := PostgresSQL(request); sql != "" {
 			target := "postgres"

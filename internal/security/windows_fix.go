@@ -78,7 +78,12 @@ func valueOr(value, fallback string) string {
 // windowsFixes are the findings the panel can fix; the scripts run as
 // SYSTEM through the Agent.
 var windowsFixes = map[string]string{
-	"firewall":         `Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`,
+	// Everything the host serves now stays reachable: remote desktop and the
+	// current listening ports are allowed before the firewall starts.
+	"firewall": `Enable-NetFirewallRule -DisplayGroup 'Remote Desktop' -ErrorAction SilentlyContinue
+$ports = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -notin '127.0.0.1','::1' } | Select-Object -ExpandProperty LocalPort -Unique
+if ($ports) { New-NetFirewallRule -DisplayName 'ServerPanel keep current services' -Direction Inbound -Action Allow -Protocol TCP -LocalPort $ports | Out-Null }
+Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True`,
 	"antivirus":        `Start-Service -Name WinDefend -ErrorAction SilentlyContinue; Set-MpPreference -DisableRealtimeMonitoring $false`,
 	"av-signatures":    `Update-MpSignature`,
 	"rdp-nla":          `Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1`,
@@ -99,7 +104,7 @@ func WindowsFixable(code string) bool { _, ok := windowsFixes[code]; return ok }
 
 // bruteforceBlockScript blocks the addresses that failed to sign in ten
 // times or more in the last report.
-func bruteforceBlockScript(facts map[string]string) (string, error) {
+func bruteforceBlockScript(facts map[string]string, spared func(string) bool) (string, error) {
 	var ips []string
 	for _, item := range strings.Split(facts["logon.failips"], ";") {
 		index := strings.LastIndex(item, ":")
@@ -108,15 +113,19 @@ func bruteforceBlockScript(facts map[string]string) (string, error) {
 		}
 		address, count := item[:index], item[index+1:]
 		n, err := strconv.Atoi(count)
-		if ip := net.ParseIP(strings.TrimSpace(address)); ip != nil && err == nil && n >= 10 && !ip.IsLoopback() && !ip.IsPrivate() {
+		if ip := net.ParseIP(strings.TrimSpace(address)); ip != nil && err == nil && n >= 10 && !ip.IsLoopback() && !ip.IsPrivate() && !spared(ip.String()) {
 			ips = append(ips, ip.String())
 		}
 	}
 	if len(ips) == 0 {
 		return "", errors.New("没有失败 10 次以上的公网来源可以封禁")
 	}
-	return fmt.Sprintf(`New-NetFirewallRule -DisplayName 'ServerPanel block brute force %s' -Direction Inbound -Action Block -RemoteAddress @('%s') | Out-Null; 'blocked %s'`,
-		time.Now().Format("20060102-150405"), strings.Join(ips, "','"), strings.Join(ips, " ")), nil
+	// The block ends by itself after seven days; a scheduled task removes it.
+	name := "ServerPanel block brute force " + time.Now().Format("20060102-150405")
+	return fmt.Sprintf(`New-NetFirewallRule -DisplayName '%[1]s' -Direction Inbound -Action Block -RemoteAddress @('%[2]s') | Out-Null
+$a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command Remove-NetFirewallRule -DisplayName '%[1]s'; Unregister-ScheduledTask -TaskName '%[1]s' -Confirm:`+"`"+`$false"
+Register-ScheduledTask -TaskName '%[1]s' -Action $a -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddDays(7)) -User SYSTEM -RunLevel Highest -Force | Out-Null
+'blocked %[3]s for 7 days'`, name, strings.Join(ips, "','"), strings.Join(ips, " ")), nil
 }
 
 // FixWindows applies the fix for one finding ("all" fixes every fixable
@@ -131,7 +140,9 @@ func (s *Service) FixWindows(ctx context.Context, hostID, code string) (string, 
 	}
 	var codes []string
 	for _, finding := range report.Findings {
-		if WindowsFixable(finding.Code) && (code == "all" || code == finding.Code) {
+		// Turning a firewall on can cut off services, so it is only done when
+		// asked for by name.
+		if WindowsFixable(finding.Code) && (code == finding.Code || (code == "all" && finding.Code != "firewall")) {
 			codes = append(codes, finding.Code)
 		}
 	}
@@ -145,7 +156,7 @@ func (s *Service) FixWindows(ctx context.Context, hostID, code string) (string, 
 	for _, item := range codes {
 		script := windowsFixes[item]
 		if item == "logon-bruteforce" {
-			if script, err = bruteforceBlockScript(report.Facts); err != nil {
+			if script, err = bruteforceBlockScript(report.Facts, func(address string) bool { return s.addressProtected(ctx, hostID, address) }); err != nil {
 				failed = append(failed, item+"："+err.Error())
 				continue
 			}

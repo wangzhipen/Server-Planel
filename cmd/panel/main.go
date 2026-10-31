@@ -87,13 +87,15 @@ func main() {
 	// The panel's own log: stderr (text, or JSON with PANEL_LOG_FORMAT=json)
 	// and the recent lines the settings page shows.
 	panelLog := panellog.Install()
+	watchdog := startPanelWatchdog()
 	dataDir := env("PANEL_DATA_DIR", "data")
 	databaseURL := strings.TrimSpace(os.Getenv("PANEL_DATABASE_URL"))
 	if databaseURL == "" {
 		log.Fatalf("DATABASE_CONFIGURATION_REQUIRED: PANEL_DATABASE_URL must point to the PostgreSQL runtime")
 	}
 	databaseSchema := postgres.NormalizeSchemaPath(os.Getenv("PANEL_POSTGRES_SCHEMA_PATH"))
-	startupContext, startupCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	// A host short of memory can take a while; a restart loop would not help it.
+	startupContext, startupCancel := context.WithTimeout(context.Background(), 60*time.Second)
 	runtimeDB, err := postgres.OpenRuntime(startupContext, databaseURL, databaseSchema, strings.EqualFold(os.Getenv("PANEL_DATABASE_ALLOW_REMOTE"), "true"))
 	startupCancel()
 	if err != nil {
@@ -175,9 +177,12 @@ func main() {
 	sshClient := remote.NewSSHClient(remote.SSHClientOptions{CommandTimeout: 10 * time.Minute})
 	var hostKeyCallback ssh.HostKeyCallback
 	if knownHostsPath := os.Getenv("PANEL_V4_KNOWN_HOSTS"); knownHostsPath != "" {
-		hostKeyCallback, err = knownhosts.New(knownHostsPath)
-		if err != nil {
-			log.Fatalf("configure SSH known hosts: %v", err)
+		// A damaged file must not keep the whole panel from starting: without
+		// it SSH hosts fall back to the keys pinned in the panel.
+		if parsed, knownErr := knownhosts.New(knownHostsPath); knownErr != nil {
+			log.Printf("SSH known hosts %s is not usable, using pinned host keys only: %v", knownHostsPath, knownErr)
+		} else {
+			hostKeyCallback = parsed
 		}
 	} else if fingerprints := parseHostKeyFingerprints(os.Getenv("PANEL_V4_SSH_HOST_KEY_FINGERPRINTS")); len(fingerprints) > 0 {
 		hostKeyCallback = remote.NewFingerprintHostKeyCallback(fingerprints)
@@ -251,7 +256,9 @@ func main() {
 		TrustedMirrorURL: strings.TrimSpace(os.Getenv("PANEL_V8_ARTIFACT_MIRROR_URL")),
 		TrustedHosts:     splitCSV(os.Getenv("PANEL_V8_ARTIFACT_TRUSTED_HOSTS")),
 	}
-	artifactCache, err := software.NewArtifactManager(filepath.Join(dataDir, "software-artifacts"), 0, 0)
+	// Packages relayed for installs: the panel host's disk is small, and a
+	// package is downloaded again when needed.
+	artifactCache, err := software.NewArtifactManager(filepath.Join(dataDir, "software-artifacts"), 5<<30, 14*24*time.Hour)
 	if err != nil {
 		log.Fatalf("initialize software artifact cache: %v", err)
 	}
@@ -993,6 +1000,8 @@ func main() {
 	taskCenterService.SetLifecycleContext(schedulerContext)
 	defer taskCenterService.Shutdown()
 	startAuditRetentionWorker(schedulerContext, settingsService, auditService)
+	startRetentionWorker(schedulerContext, retentionWorker{database: database, settings: settingsService, tasks: taskCenterService, logs: logCenterService, artifacts: artifactCache})
+	startSweepWorker(schedulerContext, remoteDesktop, agentSessions, hostConnections.Leases)
 	hostConnections.SetDisconnectHandler(transferCoordinator.InterruptAgent)
 	panelHandler.StartAgentLivenessMonitor(schedulerContext, 5*time.Second)
 	var plainHandler http.Handler = panelHandler
@@ -1011,6 +1020,7 @@ func main() {
 	log.Printf("V8 panel HTTP listening on %s", address)
 	errCh := make(chan error, 1)
 	go func() { errCh <- server.ListenAndServe() }()
+	watchdog.Serving(address)
 	signalCh := make(chan os.Signal, 1)
 	signal.Notify(signalCh, os.Interrupt)
 	if sigterm := signalForTerminate(); sigterm != nil {

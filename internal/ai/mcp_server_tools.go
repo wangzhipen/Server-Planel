@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"log"
 	"context"
 	"encoding/json"
 	"errors"
@@ -234,6 +235,26 @@ func (s *Service) MCPApprovals(ctx context.Context) ([]MCPApproval, error) {
 		items = []MCPApproval{}
 	}
 	return items, nil
+}
+
+// RecoverMCPApprovals closes the approved calls a restart cut off: they run in
+// memory, so they would otherwise show "running" for good.
+func (s *Service) RecoverMCPApprovals(ctx context.Context) {
+	items, err := s.MCPApprovals(ctx)
+	if err != nil {
+		log.Printf("ai: recover MCP approvals: %v", err)
+		return
+	}
+	for _, item := range items {
+		if item.Status != "running" {
+			continue
+		}
+		finished := s.cfg.Now().UTC()
+		item.Status, item.Error, item.FinishedAt = "failed", "面板重启时中断，执行结果未知，请确认后重新发起 / interrupted by a panel restart; the outcome is unknown", &finished
+		if err := s.saveMCPApproval(ctx, item); err != nil {
+			log.Printf("ai: recover MCP approval %s: %v", item.ID, err)
+		}
+	}
 }
 
 // MCPApprovalFor returns one approval to the token that asked for it.

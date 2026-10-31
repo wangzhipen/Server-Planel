@@ -4,9 +4,12 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -119,10 +122,10 @@ func TestAgentBackupBuildsInStagingAndCleansUp(t *testing.T) {
 	access := hosts.NewAccessResolver(hosts.NewMemoryRepository(host), nil)
 	files := &fakeAgentFiles{archive: writeTestArchive(t, map[string]string{"a.txt": "abc"})}
 	var commands []string
-	executor := &RemoteFilesExecutor{Hosts: access, AgentFiles: files, Shell: func(_ context.Context, _ hosts.User, _ string, command string, _ time.Duration) (string, int, error) {
+	executor := &RemoteFilesExecutor{Hosts: access, AgentFiles: files, JobPoll: time.Millisecond, Shell: fakeAgentJob(func(command string) (string, int) {
 		commands = append(commands, command)
-		return "", 0, nil
-	}}
+		return "", 0
+	})}
 	destination := filepath.Join(t.TempDir(), "out.tar.gz")
 	result, err := executor.Backup(context.Background(), hosts.User{ID: "admin", Role: "admin"}, Source{Kind: SourceFiles, HostID: host.ID, Path: "/var/www/site", Excludes: []string{"cache"}}, destination)
 	if err != nil {
@@ -136,13 +139,34 @@ func TestAgentBackupBuildsInStagingAndCleansUp(t *testing.T) {
 	}
 
 	// A non-zero tar exit is reported with the host's message.
-	executor.Shell = func(_ context.Context, _ hosts.User, _ string, command string, _ time.Duration) (string, int, error) {
-		if strings.Contains(command, "tar ") && !strings.HasPrefix(command, "rm ") {
-			return "tar: site/secret: Cannot open: Permission denied", 2, nil
+	executor.Shell = fakeAgentJob(func(command string) (string, int) {
+		if strings.Contains(command, "tar ") {
+			return "tar: site/secret: Cannot open: Permission denied", 2
 		}
-		return "", 0, nil
-	}
+		return "", 0
+	})
 	if _, err = executor.Backup(context.Background(), hosts.User{ID: "admin", Role: "admin"}, Source{Kind: SourceFiles, HostID: host.ID, Path: "/var/www/site"}, destination); err == nil || !strings.Contains(err.Error(), "Permission denied") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// fakeAgentJob answers an agentJob's start and poll commands; run sees the job's
+// script and every other command once.
+func fakeAgentJob(run func(command string) (string, int)) HostShell {
+	output, code := "", 0
+	return func(_ context.Context, _ hosts.User, _ string, command string, _ time.Duration) (string, int, error) {
+		if match := regexp.MustCompile(`printf %s (\S+) \| base64 -d`).FindStringSubmatch(command); match != nil {
+			script, _ := base64.StdEncoding.DecodeString(match[1])
+			output, code = run(string(script))
+			return "__STARTED__\n", 0, nil
+		}
+		if strings.Contains(command, ".rc ]") {
+			return fmt.Sprintf("__DONE__ %d\n%s\n", code, output), 0, nil
+		}
+		if strings.Contains(command, ".job-") {
+			return "", 0, nil
+		}
+		output, code := run(command)
+		return output, code, nil
 	}
 }

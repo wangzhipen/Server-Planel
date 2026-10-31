@@ -52,6 +52,7 @@ function stateBadge(event: V8AlertCenterEvent, tx: Tx) {
   if (event.state === "resolved") return <Badge variant="success">{tx("已恢复", "Resolved")}</Badge>;
   if (event.silenced) return <Badge variant="secondary">{tx("已静默", "Silenced")}</Badge>;
   if (event.suppressed === "host_offline") return <Badge variant="secondary">{tx("主机离线，已抑制", "Held: host offline")}</Badge>;
+  if (event.suppressed === "undelivered") return <Badge variant="danger">{tx("告警中，通知未送达", "Firing, notification not delivered")}</Badge>;
   if (event.ackAt) return <Badge variant="secondary">{tx("已确认", "Acknowledged")}</Badge>;
   if (event.state === "info") return <Badge variant="secondary">{tx("通知", "Notice")}</Badge>;
   return <Badge variant="danger">{tx("告警中", "Firing")}</Badge>;

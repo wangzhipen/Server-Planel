@@ -369,6 +369,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
   const { toast } = useToast();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [quota, setQuota] = useState<Quota | null>(null);
+  const [quotaUnknown, setQuotaUnknown] = useState(false);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -376,7 +377,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
   }, [t, toast, tx]);
   useEffect(() => {
     if (!settings?.publicNodes) return;
-    v8Api.getProbeQuota().then((response) => setQuota(response.quota as Quota)).catch(() => setQuota(null));
+    v8Api.getProbeQuota().then((response) => { setQuota((response.quota || null) as Quota | null); setQuotaUnknown(!response.quota); }).catch(() => { setQuota(null); setQuotaUnknown(true); });
   }, [settings?.publicNodes]);
   const save = async (patch: { publicNodes?: boolean; token?: string }) => {
     setBusy(true);
@@ -405,6 +406,7 @@ export function ProbeSettings({ onClose, onSaved }: { onClose: () => void; onSav
               <input type="checkbox" className="mt-1" checked={settings.publicNodes} disabled={busy} onChange={(event) => void save({ publicNodes: event.target.checked })} />
               <span><span className="font-medium">{tx("使用公共节点", "Use public nodes")}</span><span className="block text-xs text-muted-foreground">{tx("开启后，选中公共节点的检测会把目标地址发送给 Globalping。不需要账号；匿名每小时 250 次检测（每个探针算一次）。", "When on, probes that use public nodes send the target to Globalping. No account needed; 250 probe results an hour anonymously.")}</span></span>
             </label>
+            {settings.publicNodes && quotaUnknown && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{tx("公共节点服务暂时无法访问，读不到剩余额度；使用公共节点的检测会显示未执行。", "The public probe service cannot be reached, so the quota is unknown; checks using public nodes show as not run.")}</p>}
             {settings.publicNodes && quota && <p className="rounded-lg bg-muted px-3 py-2 text-xs">{tx("本小时剩余 {r}/{l} 次，{m} 分钟后重置", "{r}/{l} left this hour, resets in {m} min", { r: quota.remaining, l: quota.limit, m: Math.ceil(quota.resetSeconds / 60) })}{quota.type === "user" ? tx("（使用 Token 额度）", " (token quota)") : ""}</p>}
             <div className="space-y-1.5">
               <p className="font-medium">{tx("Globalping Token（可选）", "Globalping token (optional)")}</p>

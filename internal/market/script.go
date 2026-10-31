@@ -3,6 +3,7 @@ package market
 import (
 	"encoding/base64"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"sort"
 	"strings"
 )
@@ -693,7 +694,7 @@ func LaunchCommand(script, job string) (string, error) {
 		return "", ErrInvalidJob
 	}
 	j := jobDir(job)
-	payload := base64.StdEncoding.EncodeToString([]byte(script))
+	payload := base64.StdEncoding.EncodeToString([]byte(hostlimit.Wrap(script)))
 	return fmt.Sprintf(`umask 022; J=%s
 mkdir -p "$J" || exit 1; chmod 755 %s %s/jobs "$J"
 find %s/jobs -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} + 2>/dev/null

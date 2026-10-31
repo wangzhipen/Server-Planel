@@ -239,6 +239,38 @@ func (s *Service) Remediate(ctx context.Context, user hosts.User, event alerthub
 	return updated, task, nil
 }
 
+// Resume follows the fixes a restart cut off: following runs in memory, so they
+// would stay "running" for good and refuse any further fix for the alert.
+func (s *Service) Resume(ctx context.Context) {
+	if s == nil || s.Hub == nil || s.Tasks == nil {
+		return
+	}
+	const page = 200
+	for offset := 0; ; offset += page {
+		events, _, err := s.Hub.List(ctx, alerthub.Filter{Limit: page, Offset: offset})
+		if err != nil {
+			log.Printf("remedy: resume: %v", err)
+			return
+		}
+		for _, event := range events {
+			if current := event.Remediation; current != nil && (current.Status == "running" || current.Status == "verifying") {
+				book := ai.Runbook{ID: current.RunbookID, Name: current.RunbookName}
+				if s.Runbooks != nil {
+					for _, item := range s.books(ctx) {
+						if item.ID == current.RunbookID {
+							book = item
+						}
+					}
+				}
+				go s.follow(hosts.User{ID: current.By, Role: "admin"}, event, *current, book)
+			}
+		}
+		if len(events) < page {
+			return
+		}
+	}
+}
+
 // follow waits for the run, then for the alert to clear, and records what
 // came of it.
 func (s *Service) follow(user hosts.User, event alerthub.Event, remediation alerthub.Remediation, book ai.Runbook) {
@@ -250,7 +282,7 @@ func (s *Service) follow(user hosts.User, event alerthub.Event, remediation aler
 			log.Printf("remedy: record %s: %v", event.ID, err)
 		}
 	}
-	deadline := s.now().Add(maxRun)
+	deadline := remediation.StartedAt.Add(maxRun)
 	var task taskcenter.Task
 	for {
 		time.Sleep(s.poll())

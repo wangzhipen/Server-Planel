@@ -163,6 +163,24 @@ func (s *Store) SaveSetting(ctx context.Context, key string, value any) error {
 
 // ResolveMissing closes open events whose fingerprint starts with prefix
 // but which the latest check no longer reports.
+// OpenFingerprints lists the open events whose fingerprint starts with prefix.
+func (s *Store) OpenFingerprints(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT fingerprint FROM security_events WHERE status=? AND fingerprint LIKE ?`, string(Open), prefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	fingerprints := []string{}
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		fingerprints = append(fingerprints, fingerprint)
+	}
+	return fingerprints, rows.Err()
+}
+
 func (s *Store) ResolveMissing(ctx context.Context, prefix string, still map[string]bool, at time.Time) (int, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, fingerprint FROM security_events WHERE status=? AND fingerprint LIKE ?`, string(Open), prefix+"%")
 	if err != nil {

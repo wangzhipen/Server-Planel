@@ -149,6 +149,7 @@ func wireAutopilot(services *Services, hub *alerthub.Hub) {
 	}
 	if services.Remedies == nil {
 		services.Remedies = newRemedies(*services)
+		go services.Remedies.Resume(context.Background())
 	}
 	if hub == nil {
 		return

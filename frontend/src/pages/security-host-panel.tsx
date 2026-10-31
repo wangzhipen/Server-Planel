@@ -20,6 +20,7 @@ import { HardeningCard, ScanCard, WebLogCard } from "@/pages/security-hardening"
 import { TamperOverviewCard } from "@/pages/security-site";
 import { DeepChecksCard, GuardCard } from "@/pages/security-guard";
 import { WindowsSecurityCard } from "@/pages/security-windows";
+import { LoadFailed } from "@/components/load-failed";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -186,7 +187,7 @@ function HostProtection({ hostId, onChanged }: { hostId: string; onChanged: () =
       </div>
       {section === "scan" ? <>
       <ScanCard hostId={hostId} tick={tick} onScan={() => void fullScan()} />
-      <RecentScans jobs={jobs.data} />
+      {jobs.error && !jobs.data ? <LoadFailed onRetry={jobs.reload} /> : <RecentScans jobs={jobs.data} />}
       </> : null}
       {section === "protect" ? <>
       <GuardCard hostId={hostId} tick={tick} onChanged={refresh} />

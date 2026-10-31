@@ -11,13 +11,15 @@ import (
 
 // The "exec" area runs a panel-built PowerShell script on a Windows Agent
 // (action "powershell"), or one /bin/sh command on a Linux Agent (action
-// "shell": the fast path of the host execution channel, see hostexec). It is an administrator mutation, recorded in the
-// audit log; administrators already hold a PowerShell terminal on the host.
+// "root" through the root broker, or "shell" as the Agent account: the fast
+// path of the host execution channel, see hostexec). It is an administrator
+// mutation, recorded in the audit log; administrators already hold a root or
+// PowerShell terminal on the host.
 
 const maxExecScript = 256 << 10
 
 func validateExecRequest(request protocol.OperationRequest) error {
-	if action := strings.ToLower(strings.TrimSpace(request.Action)); action != "powershell" && action != "shell" {
+	if action := strings.ToLower(strings.TrimSpace(request.Action)); action != "powershell" && action != "shell" && action != "root" {
 		return ErrInvalidRequest
 	}
 	if strings.TrimSpace(request.Command) == "" || len(request.Command) > maxExecScript || strings.ContainsRune(request.Command, 0) {

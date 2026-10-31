@@ -1,6 +1,7 @@
 package backupcenter
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -22,10 +23,15 @@ func TestPolicyCronValidationAndDue(t *testing.T) {
 	}
 }
 
-func TestNextPolicyRunUsesUTCAndManualHasNoRun(t *testing.T) {
+func TestMain(m *testing.M) {
+	policyZone = time.UTC
+	os.Exit(m.Run())
+}
+
+func TestNextPolicyRunUsesPanelZoneAndManualHasNoRun(t *testing.T) {
 	policy := Policy{Enabled: true, Name: "daily", Source: Source{Kind: SourceFiles, Name: "files", Path: "/data/files"}, StorageID: "local", Schedule: "daily", RetentionCount: 1}
 	next := NextPolicyRun(policy, time.Date(2026, time.July, 6, 12, 30, 0, 0, time.FixedZone("CST", 8*60*60)))
-	if next == nil || !next.Equal(time.Date(2026, time.July, 7, 0, 0, 0, 0, time.UTC)) {
+	if next == nil || !next.Equal(time.Date(2026, time.July, 7, policyHour, 0, 0, 0, time.UTC)) {
 		t.Fatalf("next daily run = %v", next)
 	}
 	policy.Schedule = "manual"

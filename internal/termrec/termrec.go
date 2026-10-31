@@ -25,6 +25,7 @@ import (
 const (
 	maxRecordingBytes = 20 << 20
 	retention         = 30 * 24 * time.Hour
+	maxTotalBytes     = 2 << 30 // all recordings together; the panel disk is small
 )
 
 var ErrNotFound = errors.New("recording not found")
@@ -150,10 +151,21 @@ func (s *Store) prune() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cutoff := time.Now().Add(-retention)
-	for _, meta := range s.List("", 0) {
-		if meta.StartedAt.Before(cutoff) {
+	recordings := s.List("", 0)
+	sort.Slice(recordings, func(i, j int) bool { return recordings[i].StartedAt.After(recordings[j].StartedAt) })
+	total := int64(0)
+	for _, meta := range recordings { // newest first: the oldest go over the limit
+		total += meta.Bytes
+		if meta.StartedAt.Before(cutoff) || total > maxTotalBytes {
 			_ = s.Delete(meta.ID)
 		}
+	}
+}
+
+// Prune applies the limits now; closing a recording does the same.
+func (s *Store) Prune() {
+	if s.enabled() {
+		s.prune()
 	}
 }
 

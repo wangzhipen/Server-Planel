@@ -10,13 +10,13 @@ import (
 )
 
 var (
-	ErrUnavailable        = errors.New("backup center is unavailable")
-	ErrInvalid            = errors.New("backup request is invalid")
-	ErrNotFound           = errors.New("backup resource does not exist")
-	ErrConflict           = errors.New("backup resource has a conflict")
+	ErrUnavailable = errors.New("backup center is unavailable")
+	ErrInvalid     = errors.New("backup request is invalid")
+	ErrNotFound    = errors.New("backup resource does not exist")
+	ErrConflict    = errors.New("backup resource has a conflict")
 	// ErrTargetExists is a restore conflict the operator can resolve by
 	// confirming an overwrite; it still matches ErrConflict.
-	ErrTargetExists = fmt.Errorf("%w: restore target exists; confirm overwrite", ErrConflict)
+	ErrTargetExists       = fmt.Errorf("%w: restore target exists; confirm overwrite", ErrConflict)
 	ErrChecksum           = errors.New("backup checksum mismatch")
 	ErrUnsafePath         = errors.New("backup path is outside the allowed root")
 	ErrUnsupported        = errors.New("backup operation is unsupported")
@@ -390,6 +390,8 @@ type CreateRequest struct {
 	Attempt        int    `json:"-"`
 	RetryOf        string `json:"-"`
 	ParentTaskID   string `json:"-"`
+	// ExpiresAt comes from the policy that started this backup.
+	ExpiresAt *time.Time `json:"-"`
 }
 
 type PreflightRequest struct {
@@ -475,12 +477,12 @@ func PolicyDue(p Policy, now time.Time) bool {
 	if !p.Enabled {
 		return false
 	}
-	now = now.UTC()
+	now = now.In(policyZone)
 	switch p.Schedule {
 	case "daily":
-		return now.Hour() == 0
+		return now.Hour() == policyHour
 	case "weekly":
-		return now.Hour() == 0 && now.Weekday() == time.Monday
+		return now.Hour() == policyHour && now.Weekday() == time.Monday
 	case "cron":
 		fields := strings.Fields(p.Cron)
 		if len(fields) != 5 {
@@ -502,7 +504,7 @@ func NextPolicyRun(p Policy, now time.Time) *time.Time {
 	if !p.Enabled || p.Schedule == "manual" {
 		return nil
 	}
-	candidate := now.UTC().Truncate(time.Minute).Add(time.Minute)
+	candidate := now.In(policyZone).Truncate(time.Minute).Add(time.Minute)
 	for i := 0; i < 366*24*60; i++ {
 		if PolicyDue(p, candidate) {
 			return &candidate

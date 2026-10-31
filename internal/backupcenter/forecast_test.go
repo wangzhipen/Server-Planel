@@ -31,7 +31,7 @@ func TestBuildForecastProjectsRunwayAndFlagsMissedRuns(t *testing.T) {
 		byID[item.PolicyID] = item
 	}
 	site := byID["site"]
-	if site.Status != "ok" || site.RunsPerDay != 1 || site.ExpectedBytes != 120*mb || !site.Bounded || site.SteadyBytes != 840*mb || site.NextRunAt == nil || !site.NextRunAt.Equal(time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC)) {
+	if site.Status != "ok" || site.RunsPerDay != 1 || site.ExpectedBytes != 120*mb || !site.Bounded || site.SteadyBytes != 840*mb || site.NextRunAt == nil || !site.NextRunAt.Equal(time.Date(2026, 10, 15, 2, 0, 0, 0, time.UTC)) {
 		t.Fatalf("site=%+v", site)
 	}
 	if logs := byID["logs"]; logs.RunsPerDay != 4 || logs.Bounded || logs.Status != "ok" {

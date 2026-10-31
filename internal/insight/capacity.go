@@ -27,7 +27,17 @@ type Capacity struct {
 	// Reasons say why: disk, memory, cpu or idle.
 	Verdict string   `json:"verdict"`
 	Reasons []string `json:"reasons"`
+	// NeedDays is set on a host without enough history yet: the days still
+	// missing. ReadFailed says its history could not be read.
+	NeedDays   float64 `json:"needDays,omitempty"`
+	ReadFailed bool    `json:"readFailed,omitempty"`
 }
+
+// VerdictNoData marks a host that could not be judged.
+const VerdictNoData = "nodata"
+
+// capacityMinDays is the history a verdict needs.
+const capacityMinDays = 2
 
 var capacityWindow = monitoring.HistoryRange{Name: "30d", Duration: 30 * 24 * time.Hour, Bucket: 12 * time.Hour}
 
@@ -47,22 +57,31 @@ func (a *Analyzer) Capacity(ctx context.Context, hostIDs map[string]bool) []Capa
 	a.mu.Unlock()
 	if cached == nil || now.Sub(at) > capacityAge {
 		cached = []Capacity{}
+		complete := true
 		for _, host := range a.Hosts(ctx) {
 			points, err := a.History(ctx, host.ID, capacityWindow, now)
 			if err != nil {
+				// Not kept for six hours: the next look reads it again.
+				complete = false
+				cached = append(cached, Capacity{HostID: host.ID, Name: host.Name, Verdict: VerdictNoData, Reasons: []string{}, ReadFailed: true})
 				continue
 			}
-			if row, ok := CapacityOf(points); ok {
-				row.HostID, row.Name = host.ID, host.Name
-				cached = append(cached, row)
+			row, ok := CapacityOf(points)
+			if !ok {
+				row = Capacity{Verdict: VerdictNoData, Reasons: []string{}, Days: historyDays(points)}
+				row.NeedDays = max(capacityMinDays-row.Days, 0.5)
 			}
+			row.HostID, row.Name = host.ID, host.Name
+			cached = append(cached, row)
 		}
 		sort.SliceStable(cached, func(i, j int) bool {
 			return verdictRank(cached[i].Verdict) > verdictRank(cached[j].Verdict)
 		})
-		a.mu.Lock()
-		a.capacity, a.capacityAt = cached, now
-		a.mu.Unlock()
+		if complete {
+			a.mu.Lock()
+			a.capacity, a.capacityAt = cached, now
+			a.mu.Unlock()
+		}
 	}
 	out := []Capacity{}
 	for _, row := range cached {
@@ -79,8 +98,24 @@ func verdictRank(verdict string) int {
 		return 2
 	case "spare":
 		return 1
+	case VerdictNoData:
+		return -1
 	}
 	return 0
+}
+
+// historyDays is how much usable history there is, oldest first.
+func historyDays(points []monitoring.HistoryPoint) float64 {
+	first, last := time.Time{}, time.Time{}
+	for _, point := range points {
+		if point.CPU.Average > 0 || point.Memory.Average > 0 {
+			if first.IsZero() {
+				first = point.CapturedAt
+			}
+			last = point.CapturedAt
+		}
+	}
+	return round(last.Sub(first).Hours() / 24)
 }
 
 // CapacityOf sums up 30 days of samples, oldest first. It needs two days.

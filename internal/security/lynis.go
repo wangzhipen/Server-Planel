@@ -1,6 +1,7 @@
 package security
 
 import (
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"regexp"
 	"strconv"
 	"strings"
@@ -8,9 +9,9 @@ import (
 
 // Lynis runs a full system audit and writes a machine-readable report; the
 // panel reads warnings, suggestions and the hardening index from it.
-const lynisJobBody = `command -v lynis >/dev/null 2>&1 || { echo "__MISSING__ lynis"; exit 3; }
+const lynisJobBody = hostlimit.Prefix + `command -v lynis >/dev/null 2>&1 || { echo "__MISSING__ lynis"; exit 3; }
 R="$D/$J.lynis.dat"
-nice -n 10 lynis audit system --quick --no-colors --quiet --report-file "$R" --logfile "$D/$J.lynis.log" >/dev/null 2>&1
+$SPL lynis audit system --quick --no-colors --quiet --report-file "$R" --logfile "$D/$J.lynis.log" >/dev/null 2>&1
 echo __REPORT__
 grep -E '^(warning\[\]|suggestion\[\]|hardening_index|lynis_version|tests_executed|os_name|os_version)=' "$R" 2>/dev/null
 rm -f "$D/$J.lynis.log"

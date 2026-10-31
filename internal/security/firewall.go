@@ -69,6 +69,23 @@ type FirewallReport struct {
 	Note      string            `json:"note"`
 }
 
+// protectedListener names the process in a port range that must not be cut
+// off: the panel, its Agent, Kubernetes.
+func (r FirewallReport) protectedListener(proto string, low, high int) string {
+	for _, socket := range r.Listening {
+		if !strings.EqualFold(socket.Proto, proto) || socket.Port < low || socket.Port > high {
+			continue
+		}
+		process := strings.ToLower(socket.Process)
+		for _, name := range []string{"server-panel", "panel-agent", "k3s", "kubelet", "etcd", "kube-apiserver"} {
+			if strings.Contains(process, name) {
+				return socket.Process
+			}
+		}
+	}
+	return ""
+}
+
 const firewallNote = "仅反映主机防火墙与监听端口；云服务商安全组在主机之外，请在云控制台核对。数据为检查时刻的快照。"
 
 func parseFirewallReport(output string) FirewallReport {
@@ -173,7 +190,7 @@ func parseRichRule(text string) (FirewallRule, bool) {
 	return rule, true
 }
 
-var ufwAdded = regexp.MustCompile(`^ufw allow (?:in )?(?:from (\S+) to any port ([0-9:]+) proto (tcp|udp)|([0-9:]+)/(tcp|udp))$`)
+var ufwAdded = regexp.MustCompile(`^ufw allow (?:in )?(?:from (\S+) to any port ([0-9:]+) proto (tcp|udp)|([0-9:]+)(?:/(tcp|udp))?)$`)
 
 func parseUFWRule(text string) (FirewallRule, bool) {
 	match := ufwAdded.FindStringSubmatch(strings.TrimSpace(text))
@@ -303,7 +320,8 @@ func (r FirewallReport) allows(proto string, port int) (any bool, limited bool) 
 	}
 	for _, rule := range r.Rules {
 		low, high, ok := portRange(rule.Port)
-		if !ok || rule.Proto != proto || port < low || port > high {
+		// A rule with no protocol ("ufw allow 80") covers both.
+		if !ok || (rule.Proto != "" && rule.Proto != proto) || port < low || port > high {
 			continue
 		}
 		if rule.Source == "" {
@@ -617,6 +635,12 @@ func firewallPlan(policy FirewallPolicy, report FirewallReport, direct bool) (ch
 			}
 			warnings = append(warnings, fmt.Sprintf("关闭 %s 后只能从已单独放行的来源通过 SSH 登录（面板经 Agent 连接，不受影响）。", ruleLabel(rule)))
 		}
+		if rule.Action == "close" && rule.Source == "" {
+			if owner := report.protectedListener(rule.Proto, low, high); owner != "" {
+				blockers = append(blockers, fmt.Sprintf("规则「关闭 %s」会关闭 %s 正在使用的端口，面板或集群会因此断开", rule.Port, owner))
+				continue
+			}
+		}
 		if (rule.Action == "allow") == present {
 			continue
 		}
@@ -707,6 +731,17 @@ func (s *Service) ApplyFirewallPolicy(ctx context.Context, hostID string, versio
 		record("failed", "已恢复原规则："+clip(message, 400))
 		return "", fmt.Errorf("the policy was not applied and the previous rules are in place: %s", clip(message, 300))
 	}
+	// The helper only checks the exact rule it removed; a wider rule or a
+	// multi-port service can leave the port open.
+	if after, err := s.CollectFirewall(ctx, hostID); err == nil {
+		if open := portsStillOpen(ops, after); len(open) > 0 {
+			_, _ = s.fw(ctx, hostID, "abort "+token, 60*time.Second)
+			_, _ = s.CollectFirewall(ctx, hostID)
+			message := "端口 " + strings.Join(open, "、") + " 仍被其他规则或服务放行，或防火墙默认放行，关闭没有实际效果；已恢复原规则"
+			record("failed", message)
+			return "", errors.New(message)
+		}
+	}
 	output, err = s.fw(ctx, hostID, "confirm "+token, 60*time.Second)
 	if err != nil || !strings.Contains(output, "__CONFIRMED__") {
 		record("rolled_back", "应用后无法确认连接，主机将在 2 分钟内自动恢复原规则")
@@ -717,17 +752,46 @@ func (s *Service) ApplyFirewallPolicy(ctx context.Context, hostID string, versio
 	return fmt.Sprintf("防火墙策略 v%d 已生效并验证（%d 项变更）", version, len(ops)), nil
 }
 
-// RollbackFirewall restores the backup taken before the last confirmed change.
+// portsStillOpen lists the ports a close operation asked for that the fresh
+// report still shows as reachable from anywhere.
+func portsStillOpen(ops []string, report FirewallReport) []string {
+	open := []string{}
+	for _, op := range ops {
+		fields := strings.Fields(op)
+		if len(fields) != 4 || fields[0] != "close" || fields[3] != "-" {
+			continue
+		}
+		low, high, ok := portRange(fields[1])
+		if !ok {
+			continue
+		}
+		for port := low; port <= high; port++ {
+			if anySource, _ := report.allows(fields[2], port); anySource {
+				open = append(open, fields[1]+"/"+fields[2])
+				break
+			}
+		}
+	}
+	return open
+}
+
+// RollbackFirewall undoes the operations of the last confirmed change, with
+// the same confirm-or-restore window as applying one.
 func (s *Service) RollbackFirewall(ctx context.Context, hostID string) (string, error) {
-	output, err := s.fw(ctx, hostID, "rollback", 60*time.Second)
+	output, err := s.fw(ctx, hostID, "rollback", 90*time.Second)
 	if err != nil {
 		return "", err
 	}
-	if index := strings.Index(output, "__RESTORED__"); index >= 0 {
-		token := strings.TrimSpace(strings.SplitN(output[index+len("__RESTORED__"):], "\n", 2)[0])
-		_ = s.Store.SetPolicyHost(ctx, PolicyHostState{HostID: hostID, Kind: "firewall", Status: "rolled_back", Message: "已手动恢复到变更前的备份 " + token, AppliedAt: s.now()})
+	if index := strings.Index(output, "__TOKEN__"); index >= 0 {
+		token := strings.TrimSpace(strings.SplitN(output[index+len("__TOKEN__"):], "\n", 2)[0])
+		confirmed, err := s.fw(ctx, hostID, "confirm "+token, 60*time.Second)
+		if err != nil || !strings.Contains(confirmed, "__CONFIRMED__") {
+			_ = s.Store.SetPolicyHost(ctx, PolicyHostState{HostID: hostID, Kind: "firewall", Status: "failed", Message: "撤销后无法确认连接，主机将在 2 分钟内恢复撤销前的规则", AppliedAt: s.now()})
+			return "", errors.New("could not confirm the host after undoing the change; it goes back to the previous rules within 2 minutes")
+		}
+		_ = s.Store.SetPolicyHost(ctx, PolicyHostState{HostID: hostID, Kind: "firewall", Status: "rolled_back", Message: "已撤销上次变更（" + token + "），其他程序之后写入的规则没有变动", AppliedAt: s.now()})
 		_, _ = s.CollectFirewall(ctx, hostID)
-		return "已恢复到上次变更前的防火墙规则", nil
+		return "已撤销上次防火墙变更，其他程序之后写入的规则没有变动", nil
 	}
 	message := strings.TrimSpace(output)
 	if index := strings.Index(message, "__FAILED__"); index >= 0 {

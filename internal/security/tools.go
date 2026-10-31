@@ -1,6 +1,8 @@
 package security
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -104,13 +106,26 @@ func startJobScript(job, body string) (string, error) {
 	if !jobIDPattern.MatchString(job) {
 		return "", ErrInvalid
 	}
-	encoded := base64.StdEncoding.EncodeToString([]byte("D=" + workDir + "\nJ=" + job + "\n" + body))
+	encoded, unpack := packJobBody("D=" + workDir + "\nJ=" + job + "\n" + body)
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
 mkdir -p "$D" && chmod 700 "$D" || exit 1
-find "$D" -maxdepth 1 -type f -mtime +7 ! -name "fw*" ! -name "tamper*" ! -name "guard*" -delete 2>/dev/null
-printf '%%s' '%s' | base64 -d > "$D/$J.sh"
+find "$D" -maxdepth 1 -type f -mtime +7 ! -name "fw*" ! -name "tamper*" ! -name "guard*" ! -name "hard*" -delete 2>/dev/null
+printf '%%s' '%s' | base64 -d %s> "$D/$J.sh"
 nohup setsid sh -c 'echo $$ > "$0/$1.pid"; sh "$0/$1.sh" > "$0/$1.out" 2>&1; echo $? > "$0/$1.done"' "$D" "$J" >/dev/null 2>&1 &
-echo __STARTED__`, workDir, job, encoded)), nil
+echo __STARTED__`, workDir, job, encoded, unpack)), nil
+}
+
+// packJobBody encodes a job script, compressing a long one so it still fits in
+// one terminal line. unpack is the shell pipeline step that restores it.
+func packJobBody(body string) (encoded, unpack string) {
+	if len(body) < 1500 {
+		return base64.StdEncoding.EncodeToString([]byte(body)), ""
+	}
+	var packed bytes.Buffer
+	writer, _ := gzip.NewWriterLevel(&packed, gzip.BestCompression)
+	_, _ = writer.Write([]byte(body))
+	_ = writer.Close()
+	return base64.StdEncoding.EncodeToString(packed.Bytes()), "| gzip -dc "
 }
 
 func pollJobScript(job string) (string, error) {
@@ -118,7 +133,7 @@ func pollJobScript(job string) (string, error) {
 		return "", ErrInvalid
 	}
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
-[ ! -f "$D/$J.done" ] && P=$(cat "$D/$J.pid" 2>/dev/null) && [ "$P" ] && ! kill -0 "$P" 2>/dev/null && { echo "the job stopped without finishing (did the host restart?)" >> "$D/$J.out"; echo 255 > "$D/$J.done"; }
+[ ! -f "$D/$J.done" ] && P=$(cat "$D/$J.pid" 2>/dev/null) && [ "$P" ] && ! grep -qa "$J" "/proc/$P/cmdline" 2>/dev/null && { echo "the job stopped without finishing (did the host restart?)" >> "$D/$J.out"; echo 255 > "$D/$J.done"; }
 if [ -f "$D/$J.done" ]; then echo "__DONE__ $(cat "$D/$J.done")"; tail -c 400000 "$D/$J.out"
 elif [ -f "$D/$J.sh" ]; then echo __RUNNING__
 else echo __UNKNOWN__; ls -la "$D" 2>&1 | tail -n 15; fi`, workDir, job)), nil
@@ -166,6 +181,7 @@ func cancelJobScript(job string) (string, error) {
 	return asRoot(fmt.Sprintf(`D=%s; J=%s
 [ -f "$D/$J.done" ] && { echo __FINISHED__; exit 0; }
 P=$(cat "$D/$J.pid" 2>/dev/null)
-[ -n "$P" ] && { kill -TERM -- "-$P" 2>/dev/null || kill -TERM "$P" 2>/dev/null; sleep 1; kill -KILL -- "-$P" 2>/dev/null; }
+# A PID left from before a host restart may belong to something else now.
+if [ -n "$P" ] && grep -qa "$J" "/proc/$P/cmdline" 2>/dev/null; then kill -TERM -- "-$P" 2>/dev/null || kill -TERM "$P" 2>/dev/null; sleep 1; kill -KILL -- "-$P" 2>/dev/null; fi
 echo 130 > "$D/$J.done"; echo __CANCELLED__`, workDir, job)), nil
 }

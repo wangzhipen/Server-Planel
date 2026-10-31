@@ -13,7 +13,11 @@ RuntimeDirectoryMode=0750
 ExecStart=/usr/local/libexec/server-panel-v8/server-panel-agent software-broker --agent-user=server-panel-v8-agent
 Restart=on-failure
 RestartSec=3
-NoNewPrivileges=true
+# Commands from the panel and the AI assistant run here as full root, so sudo
+# and setuid tools inside them must behave as on a login shell. Restarting the
+# broker must not kill services or background jobs those commands started.
+NoNewPrivileges=false
+KillMode=process
 # The broker runs administrator-confirmed host work (task "run now", file
 # writes, software installs) and can already open a host root shell, so a
 # private /tmp or hidden /home only made that work behave differently from

@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"regexp"
 	"sort"
 	"strconv"
@@ -40,34 +41,42 @@ var MethodLabels = map[string]string{
 	"process":      "进程检查（采集时刻的进程快照）",
 }
 
-const vulnJobBody = `. /etc/os-release 2>/dev/null; printf 'OS\t%s\t%s\t%s\n' "$ID" "$VERSION_ID" "$PRETTY_NAME"
+const vulnJobBody = hostlimit.Prefix + `. /etc/os-release 2>/dev/null; printf 'OS\t%s\t%s\t%s\n' "$ID" "$VERSION_ID" "$PRETTY_NAME"
 printf 'KR\t%s\n' "$(uname -r)"
 if command -v dnf >/dev/null 2>&1; then PM=dnf; elif command -v yum >/dev/null 2>&1; then PM=yum; elif command -v apt-get >/dev/null 2>&1; then PM=apt; elif command -v apk >/dev/null 2>&1; then PM=apk; else PM=none; fi
 printf 'PM\t%s\n' "$PM"
 case $PM in
 dnf|yum)
-  if [ $PM = dnf ]; then dnf -q updateinfo list --security 2>&1; else yum -q updateinfo list security 2>&1; fi | awk 'NF>=3 && ($2 ~ /\/Sec\.$/ || $2 == "security") {print "A\t"$0}' | head -n 2000
-  $PM -q check-update 2>/dev/null | awk 'NF==3 && $1 ~ /\./ {print "U\t"$1"\t"$2"\t"$3}' | head -n 2000
+  if [ $PM = dnf ]; then $SPL dnf -q updateinfo list --security; else $SPL yum -q updateinfo list security; fi >"$D/$J.ui" 2>&1 || printf 'WARN\tincomplete: reading security advisories failed: %s\n' "$(tail -n 1 "$D/$J.ui")"
+  awk 'NF>=3 && ($2 ~ /\/Sec\.$/ || $2 == "security") {print "A\t"$0}' "$D/$J.ui" | head -n 2000
+  $SPL $PM -q check-update >"$D/$J.cu" 2>"$D/$J.ce"; c=$?
+  [ $c = 0 ] || [ $c = 100 ] || printf 'WARN\tincomplete: %s check-update failed (exit %s): %s\n' "$PM" "$c" "$(tail -n 1 "$D/$J.ce")"
+  awk 'NF==3 && $1 ~ /\./ {print "U\t"$1"\t"$2"\t"$3}' "$D/$J.cu" | head -n 2000; rm -f "$D/$J.ui" "$D/$J.cu" "$D/$J.ce"
   printf 'KL\t%s\n' "$(rpm -q --last kernel kernel-core 2>/dev/null | head -n 1 | awk '{print $1}')"
   command -v needs-restarting >/dev/null 2>&1 && { needs-restarting -r >/dev/null 2>&1; [ $? -eq 1 ] && printf 'RB\t1\n'; } ;;
 apt)
-  apt-get update -qq >/dev/null 2>&1 || printf 'WARN\tapt-get update failed; package lists may be stale\n'
+  $SPL apt-get update -qq >/dev/null 2>&1 || printf 'WARN\tincomplete: apt-get update failed; package lists may be stale\n'
   apt-get -s upgrade 2>/dev/null | grep '^Inst ' | sed 's/^/AP\t/' | head -n 2000 ;;
 apk)
-  apk update -q >/dev/null 2>&1; apk version -l '<' 2>/dev/null | awk 'NR>1 {print "U\t"$1"\t"$3"\t"}' | head -n 2000 ;;
+  $SPL apk update -q >/dev/null 2>&1 || printf 'WARN\tincomplete: apk update failed\n'; apk version -l '<' 2>/dev/null | awk 'NR>1 {print "U\t"$1"\t"$3"\t"}' | head -n 2000 ;;
 esac
 [ -f /var/run/reboot-required ] && printf 'RB\t1\n'
 echo __END__
 `
 
 // patchJobBody installs only the distribution's security updates.
-const patchJobBody = `if command -v dnf >/dev/null 2>&1; then dnf -y upgrade --security 2>&1 | tail -n 40
-elif command -v yum >/dev/null 2>&1; then yum -y update --security 2>&1 | tail -n 40
+const patchJobBody = hostlimit.Prefix + keepExitCode + `if command -v dnf >/dev/null 2>&1; then T $SPL dnf -y upgrade --security || exit $?
+elif command -v yum >/dev/null 2>&1; then T $SPL yum -y update --security || exit $?
 elif command -v apt-get >/dev/null 2>&1; then
-  apt-get update -qq >/dev/null 2>&1
+  $SPL apt-get update -qq >/dev/null 2>&1
   P=$(apt-get -s upgrade 2>/dev/null | awk '/^Inst / && /-security/ {print $2}')
-  if [ -z "$P" ]; then echo "No security updates"; else DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold install --only-upgrade $P 2>&1 | tail -n 40; fi
+  if [ -z "$P" ]; then echo "No security updates"; else export DEBIAN_FRONTEND=noninteractive; T $SPL apt-get -y -o Dpkg::Options::=--force-confold install --only-upgrade $P || exit $?; fi
 else echo "__UNSUPPORTED__ this package manager does not mark security updates"; exit 3; fi
+`
+
+// keepExitCode defines T, which shows the end of a command's output and still
+// returns the command's own exit status; a plain "cmd | tail" hides a failure.
+const keepExitCode = `T() { { "$@" 2>&1; echo $? >"$D/$J.rc"; } | tail -n 40; R=$(cat "$D/$J.rc"); rm -f "$D/$J.rc"; return "$R"; }
 `
 
 type Advisory struct {
@@ -105,7 +114,10 @@ type VulnReport struct {
 	SecurityData   bool            `json:"securityData"` // the host supplied security metadata
 	Findings       []VulnFinding   `json:"findings"`
 	Warnings       []string        `json:"warnings"`
-	Note           string          `json:"note"`
+	// Incomplete means the package manager failed, so missing findings say
+	// nothing about what is fixed.
+	Incomplete bool   `json:"incomplete,omitempty"`
+	Note       string `json:"note"`
 }
 
 const vulnNote = "基于包管理器元数据与发行版安全公告的比对结果，不包含漏洞利用验证；未通过包管理器安装的软件（源码编译、二进制、容器镜像内）不在检测范围。"
@@ -137,7 +149,11 @@ func parseVulnReport(output string) (VulnReport, bool) {
 		case "RB":
 			report.RebootRequired = true
 		case "WARN":
-			report.Warnings = append(report.Warnings, fields[1])
+			text := fields[1]
+			if rest, ok := strings.CutPrefix(text, "incomplete: "); ok {
+				report.Incomplete, text = true, rest
+			}
+			report.Warnings = append(report.Warnings, text)
 		case "A":
 			if advisory, ok := parseAdvisoryLine(fields[1]); ok && !seen[advisory.ID+"|"+advisory.Package] {
 				seen[advisory.ID+"|"+advisory.Package] = true

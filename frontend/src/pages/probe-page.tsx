@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { AlertList, DomainCheck, NodePicker, ProbeSettings, QuickTest, ResultTable, SpecFields, fmtMs, inputClass, kindLabel, pct, type AlertRecord, type ProbeNode, type ProbeResult, type ProbeSpec, type Tx } from "./probe-parts";
 import { ProbeMap } from "./probe-map";
 import { ChinaQuality } from "./probe-china";
+import { LoadFailed } from "@/components/load-failed";
 import { BatchAdd, MaintenanceEditor, NodeStatsTable, StatusPages, windowText, type NodeStat, type Window } from "./probe-extras";
 
 export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./probe-parts";
@@ -263,6 +264,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             <Button size="sm" variant="outline" onClick={() => onEdit(data)}><Pencil className="h-3.5 w-3.5" />{tx("编辑", "Edit")}</Button>
           </div>}
         </DialogHeader>
+        {!data && detail.error ? <LoadFailed onRetry={detail.reload} /> : null}
         {data && (
           <div className="space-y-5">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -287,7 +289,7 @@ function CheckDetail({ checkId, nodes, onClose, onRun, onEdit }: { checkId: stri
             </div>
             <div className="space-y-2">
               <p className="text-sm font-medium">{tx("告警记录", "Alerts")}</p>
-              <AlertList alerts={alerts.data || []} />
+              {alerts.error && !alerts.data ? <LoadFailed onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />}
             </div>
           </div>
         )}
@@ -425,7 +427,7 @@ export function ProbePage() {
 
       {view === "incidents" && (incidents.length ? <IncidentList incidents={[...incidents].sort((a, b) => Number(Boolean(a.resolvedAt)) - Number(Boolean(b.resolvedAt)))} names={names} /> : <p className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{tx("还没有故障记录", "No incidents yet")}</p>)}
 
-      {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : <AlertList alerts={alerts.data || []} />)}
+      {view === "alerts" && (alerts.loading && !alerts.data ? <RefreshCw className="mx-auto my-6 h-5 w-5 animate-spin" /> : alerts.error && !alerts.data ? <LoadFailed onRetry={alerts.reload} /> : <AlertList alerts={alerts.data || []} />)}
 
       {view === "checks" && (
         checks.error ? <p className="text-sm text-destructive">{errorMessage(checks.error, t)}</p> : firstLoad ? <ChecksSkeleton /> : !list.length ? (

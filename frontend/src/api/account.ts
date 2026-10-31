@@ -108,7 +108,7 @@ export const accountApi = {
     v8Api.call<{ success: boolean; profile: AccountProfile }>("PUT", "/api/v8/account", payload),
   changePassword: (currentPassword: string, newPassword: string) =>
     v8Api.call<{ success: boolean }>("PUT", "/api/v8/account/password", { currentPassword, newPassword }),
-  mfaSetup: () => v8Api.call<{ success: boolean; secret: string; otpauthUrl: string }>("POST", "/api/v8/account/mfa/setup"),
+  mfaSetup: (password: string) => v8Api.call<{ success: boolean; secret: string; otpauthUrl: string }>("POST", "/api/v8/account/mfa/setup", { password }),
   mfaEnable: (code: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/enable", { code }),
   mfaDisable: (password: string) => v8Api.call<{ success: boolean }>("POST", "/api/v8/account/mfa/disable", { password }),
   sessions: (options?: Options) =>

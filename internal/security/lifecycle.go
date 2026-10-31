@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/hostlimit"
 	"strings"
 	"time"
 )
@@ -33,6 +34,7 @@ type PrecheckResult struct {
 	PackageManager string   `json:"packageManager"`
 	Root           bool     `json:"root"`
 	FreeMB         int      `json:"freeMb"`
+	MemoryMB       int      `json:"memoryMb,omitempty"`
 	Systemd        bool     `json:"systemd"`
 	EPEL           bool     `json:"epel"`
 	Compatible     bool     `json:"compatible"`
@@ -43,12 +45,21 @@ const precheckScript = `. /etc/os-release 2>/dev/null; printf 'os\t%s\n' "${PRET
 PM=none; for p in apt-get dnf yum apk; do command -v $p >/dev/null 2>&1 && { PM=$p; break; }; done; printf 'pm\t%s\n' "$PM"
 printf 'root\t%s\n' "$([ "$(id -u)" = 0 ] && echo 1 || echo 0)"
 printf 'free\t%s\n' "$(df -Pm /var 2>/dev/null | awk 'NR==2{print $4}')"
+printf 'mem\t%s\n' "$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null)"
 printf 'systemd\t%s\n' "$([ -d /run/systemd/system ] && echo 1 || echo 0)"
 printf 'epel\t%s\n' "$( (ls /etc/yum.repos.d/ 2>/dev/null | grep -qi epel) && echo 1 || echo 0)"
+# Cached data only: reading repository metadata is what freezes a small host.
+for p in lynis clamav fail2ban rkhunter; do
+  case $PM in
+  dnf|yum) "$PM" -C -q list "$p" >/dev/null 2>&1 || printf 'nopkg\t%s\n' "$p" ;;
+  apt-get) [ -n "$(apt-cache policy "$p" 2>/dev/null | awk '/Candidate:/{print $2}' | grep -v none)" ] || printf 'nopkg\t%s\n' "$p" ;;
+  esac
+done
 `
 
 func parsePrecheck(output string) PrecheckResult {
 	result := PrecheckResult{Problems: []string{}}
+	missing := []string{}
 	for _, line := range strings.Split(strings.ReplaceAll(output, "\r\n", "\n"), "\n") {
 		key, value, ok := strings.Cut(line, "\t")
 		if !ok {
@@ -64,10 +75,14 @@ func parsePrecheck(output string) PrecheckResult {
 			result.Root = value == "1"
 		case "free":
 			fmt.Sscanf(value, "%d", &result.FreeMB)
+		case "mem":
+			fmt.Sscanf(value, "%d", &result.MemoryMB)
 		case "systemd":
 			result.Systemd = value == "1"
 		case "epel":
 			result.EPEL = value == "1"
+		case "nopkg":
+			missing = append(missing, value)
 		}
 	}
 	if result.PackageManager == "" || result.PackageManager == "none" {
@@ -79,8 +94,14 @@ func parsePrecheck(output string) PrecheckResult {
 	if result.FreeMB > 0 && result.FreeMB < 600 {
 		result.Problems = append(result.Problems, fmt.Sprintf("/var 剩余空间只有 %d MB，ClamAV 病毒库需要约 300 MB", result.FreeMB))
 	}
+	if result.MemoryMB > 0 && result.MemoryMB < 300 {
+		result.Problems = append(result.Problems, fmt.Sprintf("可用内存只有 %d MB，包管理器需要至少 300 MB，安装会被拒绝", result.MemoryMB))
+	}
 	if !result.Systemd {
 		result.Problems = append(result.Problems, "没有 systemd，fail2ban 需要手动管理服务")
+	}
+	if len(missing) > 0 {
+		result.Problems = append(result.Problems, "本机软件源缓存里没有："+strings.Join(missing, "、")+"（安装时会刷新软件源再找，RHEL 系可能需要 EPEL）")
 	}
 	result.Compatible = result.PackageManager != "" && result.PackageManager != "none"
 	return result
@@ -104,16 +125,16 @@ func lifecycleJobBody(tool, action string) (string, error) {
 	var apt, rpm, apk, before, after string
 	switch action {
 	case "upgrade":
-		apt, rpm, apk = `apt-get update -q 2>&1 | tail -n 2; apt-get install --only-upgrade -y -q $DEB`, `$PM upgrade -y $RPM`, `apk upgrade $APK`
+		apt, rpm, apk = `$SPL apt-get update -q 2>&1 | tail -n 2; T $SPL apt-get install --only-upgrade -y -q $DEB`, `T $SPL $PM upgrade -y $RPM`, `T $SPL apk upgrade $APK`
 		after = `command -v ` + packages.bin + ` >/dev/null 2>&1 || exit 1`
 	case "repair":
-		apt, rpm, apk = `apt-get install --reinstall -y -q $DEB`, `$PM reinstall -y $RPM`, `apk fix $APK`
+		apt, rpm, apk = `T $SPL apt-get install --reinstall -y -q $DEB`, `T $SPL $PM reinstall -y $RPM`, `T $SPL apk fix $APK`
 		after = `command -v ` + packages.bin + ` >/dev/null 2>&1 || exit 1`
 		if tool == "fail2ban" {
 			after += `; systemctl restart fail2ban 2>/dev/null; true`
 		}
 	case "uninstall":
-		apt, rpm, apk = `apt-get remove -y -q $DEB`, `$PM remove -y $RPM`, `apk del $APK`
+		apt, rpm, apk = `T $SPL apt-get remove -y -q $DEB`, `T $SPL $PM remove -y $RPM`, `T $SPL apk del $APK`
 		if tool == "fail2ban" {
 			before = `systemctl disable --now fail2ban >/dev/null 2>&1; rm -f /etc/fail2ban/jail.d/server-panel.local`
 		}
@@ -121,11 +142,11 @@ func lifecycleJobBody(tool, action string) (string, error) {
 	default:
 		return "", ErrInvalid
 	}
-	return fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s
+	return hostlimit.Prefix + keepExitCode + fmt.Sprintf(`RPM=%s; DEB=%s; APK=%s
 %s
-if command -v apt-get >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; %s 2>&1 | tail -n 15
-elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then PM=$(command -v dnf || command -v yum); %s 2>&1 | tail -n 15
-elif command -v apk >/dev/null 2>&1; then %s 2>&1 | tail -n 15
+if command -v apt-get >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; %s || exit $?
+elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then PM=$(command -v dnf || command -v yum); %s || exit $?
+elif command -v apk >/dev/null 2>&1; then %s || exit $?
 else echo "__NOPM__"; exit 4; fi
 %s
 echo __INSTALLED__`, shellQuote(packages.rpm), shellQuote(packages.deb), shellQuote(packages.apk), before, apt, rpm, apk, after), nil

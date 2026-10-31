@@ -528,6 +528,15 @@ func NewServer(services Services) *Server {
 		cancel()
 	}
 	startCronWatcher(services, hub)
+	if recordings := services.TermRec; recordings != nil {
+		go func() {
+			ticker := time.NewTicker(24 * time.Hour)
+			defer ticker.Stop()
+			for range ticker.C {
+				recordings.Prune()
+			}
+		}()
+	}
 	if services.TermRec != nil && services.TermRec.Enabled == nil && services.Settings != nil && services.Settings.Store != nil {
 		store := services.Settings.Store
 		services.TermRec.Enabled = func() bool {
@@ -731,6 +740,11 @@ func NewServer(services Services) *Server {
 		services.BackupCenter.Offsite = offsite
 		if services.Database != nil {
 			offsite.Start(context.Background())
+			services.BackupCenter.StartPolicyScheduler(context.Background(), func(ctx context.Context, policy backupcenter.Policy, message string, resolved bool) {
+				if hub := services.AlertHub; hub != nil {
+					hub.Fire(ctx, alerthub.Signal{Source: "backup", Key: "policy:" + policy.ID, Kind: notification.EventTaskFailed, Level: "warning", Title: "备份没有按计划完成 / A scheduled backup did not finish", Text: stamped(message), NoAI: true, Resolved: resolved})
+				}
+			})
 		}
 	}
 	if services.HostExec != nil && services.Batches == nil {
@@ -844,6 +858,9 @@ func NewServer(services Services) *Server {
 			opsService = nil
 		}
 		services.AIOps = opsService
+	}
+	if services.AI != nil {
+		services.AI.RecoverMCPApprovals(context.Background())
 	}
 	if services.AI != nil && services.MCP != nil {
 		aiService := services.AI

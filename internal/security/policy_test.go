@@ -6,6 +6,29 @@ import (
 	"testing"
 )
 
+func TestSSHLoginRemains(t *testing.T) {
+	for name, item := range map[string]struct {
+		root     string
+		password bool
+		keys     map[string]int
+		want     bool
+	}{
+		"root only, root login off":         {"no", true, map[string]int{"root": 3}, false},
+		"root only, keys only with a key":   {"prohibit-password", true, map[string]int{"root": 1}, true},
+		"root only, keys only with no key":  {"prohibit-password", true, map[string]int{"root": 0}, false},
+		"root by password":                  {"yes", true, map[string]int{"root": 0}, true},
+		"another account by password":       {"no", true, map[string]int{"root": 0, "ops": 0}, true},
+		"no passwords, only root has a key": {"no", false, map[string]int{"root": 2, "ops": 0}, false},
+		"no passwords, another has a key":   {"no", false, map[string]int{"root": 0, "ops": 1}, true},
+		"accounts unknown, passwords on":    {"no", true, nil, true},
+		"accounts unknown, passwords off":   {"yes", false, nil, false},
+	} {
+		if got := sshLoginRemains(SSHPolicy{PermitRootLogin: item.root, PasswordAuthentication: item.password}, item.keys); got != item.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
 func TestSSHPolicyVersionsPreviewAndLockoutGuards(t *testing.T) {
 	ctx := context.Background()
 	service, _ := newTestService(t)

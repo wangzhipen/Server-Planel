@@ -262,7 +262,13 @@ func (p *peer) write(frame protocol.TunnelFrame) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	_ = p.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	return p.ws.WriteJSON(frame)
+	err := p.ws.WriteJSON(frame)
+	if err != nil {
+		// After a failed write the WebSocket is unusable; drop it now so the
+		// Agent reconnects instead of the host looking online for 90 seconds.
+		p.close()
+	}
+	return err
 }
 func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 	m.mu.RLock()
@@ -289,7 +295,9 @@ func (m *Manager) dispatch(agentID string, frame protocol.TunnelFrame) bool {
 	case <-item.done:
 		return false
 	case <-timer.C:
-		peer.close()
+		// Only this conversation is too slow; the Agent's other sessions keep
+		// going. Close writes to the peer, so it must not hold up the read loop.
+		go m.Close(frame.SessionID)
 		return false
 	}
 }

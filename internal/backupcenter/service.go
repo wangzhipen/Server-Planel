@@ -41,17 +41,17 @@ type Service struct {
 	FilesExecutor       FilesExecutor
 	Audit               audit.Recorder
 	// Offsite copies finished backups away from the panel host (optional).
-	Offsite             *Offsite
-	Now                 func() time.Time
-	mu                  sync.Mutex
-	idempotencyMu       sync.Mutex
-	backupCreateMu      sync.Mutex
-	restoreCreateMu     sync.Mutex
-	rollbackMu          sync.Mutex
-	idempotency         map[string]string
-	plans               map[string]BackupPlan
-	activeRestore       map[string]struct{}
-	activeBackup        map[string]struct{}
+	Offsite         *Offsite
+	Now             func() time.Time
+	mu              sync.Mutex
+	idempotencyMu   sync.Mutex
+	backupCreateMu  sync.Mutex
+	restoreCreateMu sync.Mutex
+	rollbackMu      sync.Mutex
+	idempotency     map[string]string
+	plans           map[string]BackupPlan
+	activeRestore   map[string]struct{}
+	activeBackup    map[string]struct{}
 }
 
 func NewService(repository Repository, storageRoot string, allowedRoots []string, tasks *taskcenter.Service) *Service {
@@ -331,10 +331,10 @@ func (s *Service) preflight(ctx context.Context, actor hosts.User, request Prefl
 		}
 	}
 	if free, known := storageFreeBytes(storage.Root); known {
-		if free <= 0 {
-			add("disk-free", "BLOCKED", "备份存储没有可用空间")
-		} else if free < 64<<20 {
-			add("disk-free", "WARNING", "备份存储剩余空间低于 64 MiB")
+		if free < backupReserve {
+			add("disk-free", "BLOCKED", "备份存储剩余空间不足 512 MB，备份会写满磁盘")
+		} else if free < 2*backupReserve {
+			add("disk-free", "WARNING", "备份存储剩余空间低于 1 GB，较大的备份可能中途停止")
 		} else {
 			add("disk-free", "PASS", "备份存储剩余空间可读取")
 		}
@@ -598,6 +598,7 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 		metadata["planId"] = request.PlanID
 	}
 	artifact := Artifact{ID: id, Name: normalizeName(request.Source.Name), Source: request.Source, HostID: request.Source.HostID, PolicyID: request.PolicyID, StorageID: storage.ID, Path: destination, Format: format, Size: size, Checksum: checksum, CreatedAt: now, State: ArtifactSucceeded, Verification: VerificationNotVerified, ManifestVersion: manifestVersionValue, Metadata: metadata}
+	artifact.ExpiresAt = request.ExpiresAt
 	if err = s.Repository.SaveArtifact(ctx, artifact); err != nil {
 		s.failCreatedBackup(ctx, actor, task, artifact, BackupJob{}, err)
 		return Artifact{}, task, err
@@ -613,6 +614,7 @@ func (s *Service) createBackupSync(ctx context.Context, actor hosts.User, reques
 		s.failCreatedBackup(ctx, actor, task, artifact, backupJob, err)
 		return Artifact{}, task, err
 	}
+	s.afterPolicyBackup(actor, artifact.PolicyID)
 	return artifact, task, nil
 }
 
@@ -724,6 +726,7 @@ func (s *Service) createBackupAsync(ctx context.Context, actor hosts.User, reque
 	} else if remoteFilesSource(request.Source) {
 		item.Format, item.ManifestVersion = "tar.gz", ""
 	}
+	item.ExpiresAt = request.ExpiresAt
 	attempt := request.Attempt
 	if attempt < 1 {
 		attempt = 1
@@ -800,7 +803,12 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 		return s.resumeBackupVerification(ctx, actor, job, item, finalPath)
 	}
 	renamed := false
+	ctx, stopDiskWatch := watchBackupDisk(ctx, filepath.Dir(finalPath))
+	defer stopDiskWatch()
 	finish := func(runErr error) error {
+		if errors.Is(context.Cause(ctx), errBackupDiskFull) {
+			runErr = errBackupDiskFull
+		}
 		current, getErr := s.Repository.GetBackupJob(context.Background(), job.ID)
 		if getErr != nil {
 			return errors.Join(runErr, getErr)
@@ -831,7 +839,9 @@ func (s *Service) runBackupTask(ctx context.Context, actor hosts.User, job Backu
 			if saveErr := s.saveBackupJobIfState(context.Background(), job, current.State); saveErr != nil {
 				return saveErr
 			}
-			return s.completeBackupTask(actor, job.TaskID, taskcenter.Success, "备份完成")
+			completeErr := s.completeBackupTask(actor, job.TaskID, taskcenter.Success, "备份完成")
+			s.afterPolicyBackup(actor, item.PolicyID)
+			return completeErr
 		}
 		failure := classifyFailure(runErr)
 		job.Error, job.FailureCode, job.SafeMessage, job.FailureCategory, job.Retryable = safeError(runErr), failure.Code, failure.SafeMessage, failure.Category, failure.Retryable
@@ -1599,18 +1609,12 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 	if err := policy.Validate(); err != nil {
 		return Artifact{}, taskcenter.Task{}, false, err
 	}
-	if !PolicyDue(policy, now) {
-		return Artifact{}, taskcenter.Task{}, false, nil
-	}
-	period := policyPeriodStart(policy, now)
 	items, err := s.listAllArtifacts(ctx, ArtifactFilter{})
 	if err != nil {
 		return Artifact{}, taskcenter.Task{}, false, err
 	}
-	for _, item := range items {
-		if item.PolicyID == policy.ID && !item.CreatedAt.Before(period) {
-			return Artifact{}, taskcenter.Task{}, false, nil
-		}
+	if !policyPending(policy, items, now) {
+		return Artifact{}, taskcenter.Task{}, false, nil
 	}
 	plan, err := s.PlanBackupAs(ctx, actor, PreflightRequest{Source: policy.Source, StorageID: policy.StorageID})
 	if err != nil || !plan.CanExecute {
@@ -1619,17 +1623,11 @@ func (s *Service) RunPolicy(ctx context.Context, actor hosts.User, policy Policy
 		}
 		return Artifact{}, taskcenter.Task{}, false, err
 	}
-	artifact, task, err := s.CreateBackup(ctx, actor, CreateRequest{Source: policy.Source, PlanID: plan.ID, PolicyID: policy.ID, StorageID: policy.StorageID, Confirm: true, IdempotencyKey: fmt.Sprintf("policy:%s:%s", policy.ID, period.Format("200601021504"))})
+	artifact, task, err := s.CreateBackup(ctx, actor, CreateRequest{ExpiresAt: expirationFor(policy, now), Source: policy.Source, PlanID: plan.ID, PolicyID: policy.ID, StorageID: policy.StorageID, Confirm: true, IdempotencyKey: fmt.Sprintf("policy:%s:%d", policy.ID, now.Unix())})
 	if err != nil {
 		return Artifact{}, task, false, err
 	}
-	artifact.ExpiresAt = expirationFor(policy, artifact.CreatedAt)
-	if err := s.Repository.SaveArtifact(ctx, artifact); err != nil {
-		return Artifact{}, task, false, err
-	}
-	if err := s.prunePolicy(ctx, actor, policy.ID, policy.RetentionCount, policy.MaxAgeDays, now); err != nil {
-		return Artifact{}, task, false, err
-	}
+	// Retention runs when the backup succeeds (see afterPolicyBackup).
 	return artifact, task, true, nil
 }
 
@@ -1643,9 +1641,11 @@ func (s *Service) prunePolicy(ctx context.Context, actor hosts.User, policyID st
 	if err != nil {
 		return err
 	}
+	// Only finished, working backups count: failed and running records must
+	// not push a good backup out of the retention window.
 	filtered := items[:0]
 	for _, item := range items {
-		if item.PolicyID == policyID {
+		if item.PolicyID == policyID && item.State == ArtifactSucceeded {
 			filtered = append(filtered, item)
 		}
 	}
@@ -1674,20 +1674,6 @@ func expirationFor(policy Policy, created time.Time) *time.Time {
 	}
 	expires := created.UTC().AddDate(0, 0, policy.MaxAgeDays)
 	return &expires
-}
-
-func policyPeriodStart(policy Policy, now time.Time) time.Time {
-	now = now.UTC()
-	switch policy.Schedule {
-	case "weekly":
-		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-		daysSinceMonday := (int(start.Weekday()) + 6) % 7
-		return start.AddDate(0, 0, -daysSinceMonday)
-	case "cron":
-		return now.Truncate(time.Minute)
-	default:
-		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	}
 }
 
 func (s *Service) ListArtifacts(ctx context.Context, filter ArtifactFilter) ([]Artifact, error) {

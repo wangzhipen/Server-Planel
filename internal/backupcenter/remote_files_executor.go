@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -30,6 +31,12 @@ const (
 	remoteFilesBackupTimeout = 30 * time.Minute
 	// The Agent shell is bounded by the host executor (10 minutes).
 	agentFilesTimeout = 10 * time.Minute
+	// agentJobTimeout bounds a tar on an Agent host; it runs detached and is
+	// polled, so no single command has to stay open that long.
+	agentJobTimeout = 6 * time.Hour
+	agentJobPoll    = 10 * time.Second
+	// agentNoSpaceExit is the exit code of a backup refused for lack of space.
+	agentNoSpaceExit = 75
 	// agentStagingDir is owned by the unprivileged Agent account and lies in
 	// its default file roots, so archives can be pulled and pushed through the
 	// Agent file channel.
@@ -74,6 +81,7 @@ type RemoteFilesExecutor struct {
 	HostKey    ssh.HostKeyCallback
 	Roots      map[string][]string
 	Shell      HostShell
+	JobPoll    time.Duration // how often a background job is checked; 0 is the default
 	AgentFiles AgentFileTransfer
 	// PowerShell runs a script on a Windows Agent host (exit code kept).
 	PowerShell HostShell
@@ -420,6 +428,92 @@ func (e *RemoteFilesExecutor) directBackup(ctx context.Context, actor hosts.User
 	return errors.Join(writeErr, file.Close())
 }
 
+// sourceSpaceCheck refuses a backup that could fill the host's disk: the archive
+// is written there first. Compression is not counted, so the estimate is safe.
+func sourceSpaceCheck(target string, excludes []string) string {
+	var options strings.Builder
+	for _, exclude := range excludes {
+		options.WriteString(" --exclude=" + shellQuote(exclude))
+	}
+	return "need=$(du -sk" + options.String() + " -- " + shellQuote(target) + " 2>/dev/null | cut -f1); free=$(df -Pk -- " + shellQuote(agentStagingDir) + " 2>/dev/null | awk 'NR==2 {print $4}')\n" +
+		"if [ -n \"$need\" ] && [ -n \"$free\" ] && [ $((need + 524288)) -gt \"$free\" ]; then echo \"needs up to $((need / 1024)) MB plus 512 MB in reserve, $((free / 1024)) MB is free\"; exit " + strconv.Itoa(agentNoSpaceExit) + "; fi\n"
+}
+
+// agentJob runs a script detached on the host at the lowest priority and polls
+// for its result, so it outlives the limit on a single command. A cancelled
+// context stops the job.
+func (e *RemoteFilesExecutor) agentJob(ctx context.Context, actor hosts.User, hostID, script string) (string, int, error) {
+	job := agentStagingDir + "/.job-" + randomToken()
+	quoted := shellQuote(job)
+	cleanup := func(stop bool) {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		command := "rm -f -- " + quoted + ".*"
+		if stop {
+			command = "[ -f " + quoted + ".pid ] && kill -- -$(cat " + quoted + ".pid) 2>/dev/null; " + command
+		}
+		_, _, _ = e.Shell(cleanupCtx, actor, hostID, command, 20*time.Second)
+	}
+	body := "echo $$ > " + quoted + ".pid\nrenice -n 19 $$ >/dev/null 2>&1; ionice -c3 -p $$ >/dev/null 2>&1\n( " + script + "\n)\nrc=$?\necho $rc > " + quoted + ".rc.new && mv -f " + quoted + ".rc.new " + quoted + ".rc\n"
+	start := "umask 077; printf %s " + base64.StdEncoding.EncodeToString([]byte(body)) + " | base64 -d > " + quoted + ".sh || exit 1\n" +
+		"nohup setsid sh " + quoted + ".sh > " + quoted + ".out 2>&1 < /dev/null &\necho __STARTED__"
+	output, code, err := e.Shell(ctx, actor, hostID, start, time.Minute)
+	if err != nil {
+		cleanup(true)
+		return "", 0, err
+	}
+	if code != 0 || !strings.Contains(output, "__STARTED__") {
+		cleanup(true)
+		return output, code, fmt.Errorf("%w: the job could not start on the host: %s", ErrInvalid, tailText(output, 300))
+	}
+	jobCtx, cancel := context.WithTimeout(ctx, agentJobTimeout)
+	defer cancel()
+	poll := "if [ -f " + quoted + ".rc ]; then echo __DONE__ $(cat " + quoted + ".rc); tail -c 4096 " + quoted + ".out; elif kill -0 $(cat " + quoted + ".pid 2>/dev/null) 2>/dev/null; then echo __RUNNING__; else echo __GONE__; tail -c 4096 " + quoted + ".out; fi"
+	unreachable := 0
+	for {
+		select {
+		case <-jobCtx.Done():
+			cleanup(true)
+			return "", 0, jobCtx.Err()
+		case <-time.After(e.jobPollInterval()):
+		}
+		output, _, err := e.Shell(jobCtx, actor, hostID, poll, time.Minute)
+		if err != nil {
+			// A tunnel drop must not fail hours of work: the job keeps running.
+			if unreachable++; unreachable < 30 || jobCtx.Err() != nil {
+				continue
+			}
+			cleanup(true)
+			return "", 0, err
+		}
+		unreachable = 0
+		switch {
+		case strings.Contains(output, "__RUNNING__"):
+			continue
+		case strings.Contains(output, "__GONE__"):
+			cleanup(false)
+			return "", 0, fmt.Errorf("%w: the job stopped on the host before finishing (the host may have restarted or run out of memory): %s", ErrInvalid, tailText(output, 300))
+		}
+		_, rest, _ := strings.Cut(output, "__DONE__")
+		rest = strings.TrimSpace(rest)
+		first, tail, _ := strings.Cut(rest, "\n")
+		status, convErr := strconv.Atoi(strings.TrimSpace(first))
+		if convErr != nil {
+			cleanup(false)
+			return output, 0, fmt.Errorf("%w: unexpected job result: %s", ErrInvalid, tailText(output, 300))
+		}
+		cleanup(false)
+		return tail, status, nil
+	}
+}
+
+func (e *RemoteFilesExecutor) jobPollInterval() time.Duration {
+	if e.JobPoll > 0 {
+		return e.JobPoll
+	}
+	return agentJobPoll
+}
+
 func (e *RemoteFilesExecutor) agentBackup(ctx context.Context, actor hosts.User, hostID, target string, includes, excludes []string, destination string) (err error) {
 	staging := agentStagingDir + "/.backup-" + randomToken() + ".tar.gz"
 	defer func() {
@@ -429,10 +523,13 @@ func (e *RemoteFilesExecutor) agentBackup(ctx context.Context, actor hosts.User,
 	}()
 	// The Agent shell may be root's (via the root broker); hand the archive to
 	// the staging directory's owner so the Agent's file channel can read it.
-	script := "umask 077\n(\n" + tarCreateScript(target, includes, excludes, staging) + "\n)\nstatus=$?\nchown --reference=" + shellQuote(agentStagingDir) + " -- " + shellQuote(staging) + " 2>/dev/null\nexit $status"
-	output, code, err := e.Shell(ctx, actor, hostID, script, agentFilesTimeout)
+	script := "umask 077\n" + sourceSpaceCheck(target, excludes) + "(\n" + tarCreateScript(target, includes, excludes, staging) + "\n)\nstatus=$?\nchown --reference=" + shellQuote(agentStagingDir) + " -- " + shellQuote(staging) + " 2>/dev/null\nexit $status"
+	output, code, err := e.agentJob(ctx, actor, hostID, script)
 	if err != nil {
 		return err
+	}
+	if code == agentNoSpaceExit {
+		return fmt.Errorf("%w: not enough free space on the host for the temporary archive: %s; free some space or exclude large directories", ErrInvalid, tailText(output, 200))
 	}
 	if code != 0 {
 		return fmt.Errorf("%w: tar failed on the host (exit %d): %s", ErrInvalid, code, tailText(output, 600))
@@ -519,7 +616,7 @@ func (e *RemoteFilesExecutor) Restore(ctx context.Context, actor hosts.User, sou
 		if err = e.AgentFiles.UploadFile(ctx, actor, source.HostID, staging, archivePath); err != nil {
 			return err
 		}
-		output, code, runErr := e.Shell(ctx, actor, source.HostID, tarExtractScript(targetDir, staging), agentFilesTimeout)
+		output, code, runErr := e.agentJob(ctx, actor, source.HostID, tarExtractScript(targetDir, staging))
 		if runErr != nil {
 			return runErr
 		}

@@ -84,12 +84,19 @@ func splitNonEmpty(value string) []string {
 	return out
 }
 
+// SaveTamperSite keeps the host's event offset: starting over would replay the
+// whole log and raise alerts that were already dealt with.
 func (s *Store) SaveTamperSite(ctx context.Context, site TamperSite) error {
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM security_tamper WHERE host_id=? AND slug=?`, site.HostID, site.Slug); err != nil {
+	result, err := s.DB.ExecContext(ctx, `UPDATE security_tamper SET domain=?,root=?,mode=?,excludes=?,files=?,status=?,message=?,updated_at=? WHERE host_id=? AND slug=?`,
+		site.Domain, site.Root, site.Mode, strings.Join(site.Excludes, "\n"), site.Files, site.Status, clip(site.Message, 500), formatTime(site.UpdatedAt), site.HostID, site.Slug)
+	if err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO security_tamper (host_id,slug,domain,root,mode,excludes,files,status,message,event_offset,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-		site.HostID, site.Slug, site.Domain, site.Root, site.Mode, strings.Join(site.Excludes, "\n"), site.Files, site.Status, clip(site.Message, 500), 0, formatTime(site.UpdatedAt))
+	if changed, err := result.RowsAffected(); err == nil && changed > 0 {
+		return nil
+	}
+	_, err = s.DB.ExecContext(ctx, `INSERT INTO security_tamper (host_id,slug,domain,root,mode,excludes,files,status,message,event_offset,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+		site.HostID, site.Slug, site.Domain, site.Root, site.Mode, strings.Join(site.Excludes, "\n"), site.Files, site.Status, clip(site.Message, 500), s.tamperOffset(ctx, site.HostID), formatTime(site.UpdatedAt))
 	return err
 }
 
@@ -147,6 +154,12 @@ func validTamperRoot(root string) error {
 			return fmt.Errorf("%w: %s is too broad; choose the website's own directory", ErrInvalid, root)
 		}
 	}
+	// The panel's own files: upgrades would fail on locked files, and the
+	// restore mode would undo what the panel writes. Sites it deploys under
+	// apps/<name> can be protected.
+	if clean == "/opt/server-panel" || (strings.HasPrefix(clean, "/opt/server-panel/") && !strings.HasPrefix(clean, "/opt/server-panel/apps/")) {
+		return fmt.Errorf("%w: %s belongs to the panel itself", ErrInvalid, root)
+	}
 	// System directories and the panel's own data.
 	for _, system := range []string{"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev", "/run", "/tmp", "/var/lib", "/var/log", "/var/spool"} {
 		if clean == system || strings.HasPrefix(clean, system+"/") {
@@ -188,18 +201,82 @@ func (s *Service) EnableTamper(ctx context.Context, hostID, domain, root, mode s
 	if regex != "" {
 		args += " " + base64.StdEncoding.EncodeToString([]byte(regex+"\n"))
 	}
-	output, err := s.tamper(ctx, hostID, args, 10*time.Minute)
-	site := TamperSite{HostID: hostID, Slug: slug, Domain: domain, Root: root, Mode: mode, Excludes: excludes, Status: "active", UpdatedAt: s.now()}
-	if err != nil {
+	previous, previousErr := s.tamperSite(ctx, hostID, slug)
+	site := TamperSite{HostID: hostID, Slug: slug, Domain: domain, Root: root, Mode: mode, Excludes: excludes, Status: "pending", Message: "正在开启", UpdatedAt: s.now()}
+	// The record comes first, so what this changes on the host can always be
+	// found and removed from the panel, whatever happens next.
+	if err := s.Store.SaveTamperSite(ctx, site); err != nil {
 		return site, err
 	}
+	output, err := s.tamper(ctx, hostID, args, 10*time.Minute)
+	if err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+		defer cancel()
+		if previousErr == nil {
+			s.restoreTamperSite(cleanupCtx, previous, err)
+		} else {
+			s.dropFailedTamperSite(cleanupCtx, site, err)
+		}
+		return site, err
+	}
+	site.Status, site.Message, site.UpdatedAt = "active", "", s.now()
 	if fields := strings.Fields(output[strings.Index(output, "__OK__")+6:]); len(fields) > 0 {
 		site.Files, _ = strconv.Atoi(fields[0])
+		if len(fields) > 1 && previousErr != nil && s.Store.tamperOffset(ctx, hostID) == 0 {
+			// The first site since the log last had a reader: what is already
+			// in it belongs to earlier protection.
+			if size, err := strconv.ParseInt(fields[1], 10, 64); err == nil {
+				defer s.Store.setTamperOffset(ctx, hostID, size)
+			}
+		}
 	}
 	if err := s.Store.SaveTamperSite(ctx, site); err != nil {
 		return site, err
 	}
+	if previousErr == nil {
+		s.settleTamperEvents(ctx, hostID, slug)
+	}
 	return site, nil
+}
+
+// settleTamperEvents reads what the host logged before a new baseline and
+// closes the site's alerts: those changes are now accepted.
+func (s *Service) settleTamperEvents(ctx context.Context, hostID, slug string) {
+	if err := s.PollTamper(ctx, hostID); err != nil {
+		log.Printf("security: tamper events %s/%s: %v", hostID, slug, err)
+	}
+	_, _ = s.Store.ResolveMissing(ctx, "tamper|"+hostID+"|"+slug, map[string]bool{}, s.now())
+}
+
+// dropFailedTamperSite removes what a failed first enable left on the host.
+// If that fails too the record stays, so the operator can remove it later.
+func (s *Service) dropFailedTamperSite(ctx context.Context, site TamperSite, cause error) {
+	if _, err := s.tamper(ctx, site.HostID, "disable "+site.Slug, 5*time.Minute); err != nil {
+		site.Status, site.Message, site.UpdatedAt = "failed", "开启失败（"+clip(cause.Error(), 200)+"），主机上可能留有配置或锁定；主机恢复后请点「关闭保护」清理", s.now()
+		_ = s.Store.SaveTamperSite(ctx, site)
+		return
+	}
+	_ = s.Store.DeleteTamperSite(ctx, site.HostID, site.Slug)
+}
+
+// restoreTamperSite puts back the protection a failed re-enable replaced (the
+// helper has already unlocked a locked site by then).
+func (s *Service) restoreTamperSite(ctx context.Context, previous TamperSite, cause error) {
+	args := fmt.Sprintf("enable %s %s %s", previous.Slug, shellQuote(previous.Root), previous.Mode)
+	regex, err := excludeRegex(previous.Excludes)
+	if err == nil {
+		if regex != "" {
+			args += " " + base64.StdEncoding.EncodeToString([]byte(regex+"\n"))
+		}
+		_, err = s.tamper(ctx, previous.HostID, args, 10*time.Minute)
+	}
+	previous.UpdatedAt = s.now()
+	if err != nil {
+		previous.Status, previous.Message = "failed", "修改失败（"+clip(cause.Error(), 200)+"），也没能恢复原来的保护，这个站点现在可能没有受保护；请重新开启"
+	} else {
+		previous.Status, previous.Message = "active", ""
+	}
+	_ = s.Store.SaveTamperSite(ctx, previous)
 }
 
 func (s *Service) tamperSite(ctx context.Context, hostID, slug string) (TamperSite, error) {
@@ -230,7 +307,7 @@ func (s *Service) AcceptTamper(ctx context.Context, hostID, slug string) (Tamper
 	}
 	site.UpdatedAt = s.now()
 	_ = s.Store.SaveTamperSite(ctx, site)
-	_, _ = s.Store.ResolveMissing(ctx, "tamper|"+hostID+"|"+slug, map[string]bool{}, s.now())
+	s.settleTamperEvents(ctx, hostID, slug)
 	return site, nil
 }
 
@@ -291,9 +368,15 @@ func (s *Service) TamperStatus(ctx context.Context, hostID string) ([]TamperSite
 	}
 	for index := range sites {
 		sites[index].Timer = timer
+		// A panel restart can end an enable halfway.
+		if sites[index].Status == "pending" && s.now().Sub(sites[index].UpdatedAt) > 15*time.Minute {
+			sites[index].Status, sites[index].Message = "failed", "开启没有完成，请先关闭保护再重新开启"
+		}
 		fields, ok := live[sites[index].Slug]
 		if !ok {
-			sites[index].Status, sites[index].Message = "failed", "主机上没有这个站点的保护配置（可能被删除），请重新开启。"
+			if sites[index].Status != "pending" {
+				sites[index].Status, sites[index].Message = "failed", "主机上没有这个站点的保护配置（可能被删除），请重新开启。"
+			}
 			continue
 		}
 		sites[index].Files, _ = strconv.Atoi(fields[4])

@@ -14,6 +14,7 @@ import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { askAI, askPrompts } from "@/lib/ask-ai";
+import { LoadFailed } from "@/components/load-failed";
 
 type Settings = {
   alertAnalysis: boolean;
@@ -240,7 +241,8 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
           <p className="shrink-0 border-b px-3 py-2 text-xs text-muted-foreground">{reports.loading && !all.length ? tx("加载中…", "Loading…") : tx("共 {n} 份", "{n} reports", { n: rows.length })}</p>
           <div className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
             {reports.loading && !all.length ? <Loader2 className="m-3 h-4 w-4 animate-spin" /> : null}
-            {!reports.loading && !rows.length ? <p className="p-3 text-xs leading-relaxed text-muted-foreground">{needle ? tx("没有匹配的报告。", "No matching report.") : tx("还没有报告。长任务结束后可以在对话里整理成处理记录；开启告警分析或定时巡检后也会出现在这里。", "No reports yet. Write a long task up from its chat, or turn on alert analysis or inspections.")}</p> : null}
+            {reports.error && !all.length ? <LoadFailed onRetry={reports.reload} /> : null}
+            {!reports.loading && !reports.error && !rows.length ? <p className="p-3 text-xs leading-relaxed text-muted-foreground">{needle ? tx("没有匹配的报告。", "No matching report.") : tx("还没有报告。长任务结束后可以在对话里整理成处理记录；开启告警分析或定时巡检后也会出现在这里。", "No reports yet. Write a long task up from its chat, or turn on alert analysis or inspections.")}</p> : null}
             {rows.map((report) => {
               const active = selected?.id === report.id;
               return (
@@ -374,7 +376,8 @@ function KnowledgeTab() {
       )}
       <div className="max-h-[460px] space-y-2 overflow-y-auto">
         {knowledge.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        {!knowledge.loading && !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")}</p> : null}
+        {knowledge.error && !rows.length ? <LoadFailed onRetry={knowledge.reload} /> : null}
+        {!knowledge.loading && !knowledge.error && !rows.length ? <p className="py-6 text-center text-sm text-muted-foreground">{search ? tx("没有相似案例", "No similar cases") : tx("知识库还是空的", "The knowledge base is empty")}</p> : null}
         {rows.map((item) => (
           <div key={item.id} className="group rounded-xl border p-3 text-sm">
             <div className="flex items-start gap-2">
@@ -843,7 +846,8 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         <p className="text-[11px] text-muted-foreground"><span className="mr-1 inline-block h-2 w-2 rounded-full bg-violet-500/70" />{tx("思考", "Thinking")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-amber-500/70" />{tx("工具", "Tools")}<span className="mx-1 ml-3 inline-block h-2 w-2 rounded-full bg-sky-500/70" />{tx("等待模型", "Waiting for the model")}</p>
         <div className="max-h-[480px] space-y-1 overflow-y-auto">
           {traces.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {!traces.loading && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? tx("没有找到这个请求（只保留最近 300 个）", "Not found (the last 300 are kept)") : tx("还没有请求记录", "No requests yet")}</p> : null}
+          {traces.error && !rows.length ? <LoadFailed onRetry={traces.reload} /> : null}
+          {!traces.loading && !traces.error && !rows.length ? <p className="p-2 text-xs text-muted-foreground">{search ? tx("没有找到这个请求（只保留最近 300 个）", "Not found (the last 300 are kept)") : tx("还没有请求记录", "No requests yet")}</p> : null}
           {rows.map((item) => (
             <button key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
               <span className="flex items-center gap-1.5">{outcomeBadge(item.outcome)}<code className="font-mono">{item.requestId.slice(0, 8)}</code><span className="ml-auto tabular-nums text-muted-foreground">{seconds(item.totalMs)}</span></span>
@@ -855,7 +859,7 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
         </div>
       </div>
       <div className="min-w-0 rounded-xl border p-4">
-        {!trace ? <p className="text-sm text-muted-foreground">{detail.loading ? tx("读取中…", "Loading…") : tx("选择一个请求查看", "Pick a request")}</p> : (
+        {!trace && detail.error ? <LoadFailed onRetry={detail.reload} /> : !trace ? <p className="text-sm text-muted-foreground">{detail.loading ? tx("读取中…", "Loading…") : tx("选择一个请求查看", "Pick a request")}</p> : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               {outcomeBadge(trace.outcome)}

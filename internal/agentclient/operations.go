@@ -32,6 +32,8 @@ type Operations struct {
 	mu               sync.Mutex
 	sessions         map[string]processSession
 	fileSessions     map[string]struct{}
+	fileQueues       map[string]*fileQueue
+	opSessions       map[string]*opSession
 	softwareSessions map[string]*softwareSession
 	dockerSessions   map[string]*dockerSession
 	databaseSessions map[string]*databaseSession
@@ -84,9 +86,8 @@ func (o *Operations) UseFileBroker(relay func(roots []string, frame protocol.Tun
 	o.fileBroker = relay
 }
 
-// brokerServes decides whether a file request runs in the root broker. The
-// broker unit has a private /tmp, so temporary directories, which the Agent
-// can write itself, stay local; everything else is root-owned in practice.
+// brokerServes decides whether a file request runs in the root broker: all of
+// them, so the file manager sees what a root shell sees.
 func (o *Operations) brokerServes(id string, request protocol.FileRequest) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -96,20 +97,13 @@ func (o *Operations) brokerServes(id string, request protocol.FileRequest) bool 
 	case "upload.chunk", "upload.finalize", "upload.cancel":
 		return o.brokerUploads[id]
 	}
-	clean := filepath.ToSlash(filepath.Clean(request.Path))
-	brokered := true
-	for _, local := range []string{"/tmp", "/var/tmp"} {
-		if clean == local || strings.HasPrefix(clean, local+"/") {
-			brokered = false
-		}
-	}
 	if request.Action == "upload.begin" {
 		if o.brokerUploads == nil {
 			o.brokerUploads = map[string]bool{}
 		}
-		o.brokerUploads[id] = brokered
+		o.brokerUploads[id] = true
 	}
-	return brokered
+	return true
 }
 
 // ServeBrokerFile runs one forwarded file frame inside the broker process.
@@ -199,7 +193,7 @@ func NewOperations(policy fileaccess.Policy) *Operations {
 	// desktop cannot become an arbitrary browser TCP proxy.
 	desktopPolicy.AllowPrivate = true
 	desktopPolicy.AllowedPorts = []remote.PortRange{{Min: 3389, Max: 3389}, {Min: 5900, Max: 5901}}
-	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy(), desktopTargets: desktopPolicy}
+	return &Operations{sessions: map[string]processSession{}, fileSessions: map[string]struct{}{}, fileQueues: map[string]*fileQueue{}, opSessions: map[string]*opSession{}, softwareSessions: map[string]*softwareSession{}, dockerSessions: map[string]*dockerSession{}, databaseSessions: map[string]*databaseSession{}, uploads: map[string]*uploadSession{}, desktops: map[string]*desktopSession{}, desktopLeases: map[string]*desktopLease{}, desktopPending: map[string]*pendingDesktop{}, tcpSessions: map[string]*tcpSession{}, httpSessions: map[string]httpSession{}, files: policy, targets: remote.DefaultTargetPolicy(), desktopTargets: desktopPolicy}
 }
 
 func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, send func(protocol.TunnelFrame) error) {
@@ -269,7 +263,7 @@ func (o *Operations) Handle(parent context.Context, frame protocol.TunnelFrame, 
 			return
 		}
 		if frame.Purpose == string(protocolPurposeOperations) {
-			o.operationOpen(frame, send)
+			o.operationOpen(parent, frame, send)
 			return
 		}
 		o.open(parent, frame, send)
@@ -760,10 +754,24 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	path := ""
 	if request.Action != "capabilities" && request.Action != "drives" && request.Action != "upload.chunk" && request.Action != "upload.finalize" && request.Action != "upload.cancel" {
 		var resolveErr error
-		path, resolveErr = o.files.Resolve(request.Path)
+		switch request.Action {
+		case "delete", "delete_tree", "rmdir", "rename", "move", "chmod":
+			// These act on the entry itself: a symlink is removed or renamed,
+			// its target is left alone.
+			path, resolveErr = o.files.ResolveEntry(request.Path)
+		default:
+			path, resolveErr = o.files.Resolve(request.Path)
+		}
 		if resolveErr != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "file path is denied"})
 			return
+		}
+		switch request.Action {
+		case "delete", "delete_tree", "rmdir", "rename", "move":
+			if fileaccess.Protected(path) {
+				_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "this is a system directory and cannot be deleted or moved here"})
+				return
+			}
 		}
 	}
 	if request.Action == "read" || request.Action == "write" || request.Action == "chmod" || request.Action == "rename" || request.Action == "move" || strings.HasPrefix(request.Action, "upload.") {
@@ -787,7 +795,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 				err = os.Chmod(path, os.FileMode(mode))
 			}
 		}
-		info, statErr := os.Stat(path)
+		info, statErr := os.Lstat(path)
 		if err != nil || statErr != nil || info.Mode().Perm() != os.FileMode(mode) {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "permission change failed or is unsupported"})
 			return
@@ -1015,7 +1023,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		result = map[string]bool{"success": true}
 	case "rename", "move":
-		target, targetErr := o.files.Resolve(request.Target)
+		target, targetErr := o.files.ResolveEntry(request.Target)
 		if targetErr != nil {
 			_ = send(protocol.TunnelFrame{Type: "error", SessionID: frame.SessionID, Error: "target path is denied"})
 			return
@@ -1498,6 +1506,10 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		return
 	}
 	_, fileSession := o.fileSessions[id]
+	queue := o.fileQueues[id]
+	delete(o.fileQueues, id)
+	op := o.opSessions[id]
+	delete(o.opSessions, id)
 	delete(o.brokerUploads, id)
 	delete(o.httpSessions, id)
 	delete(o.sessions, id)
@@ -1511,6 +1523,12 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		delete(o.desktopLeases, desktop.targetKey)
 	}
 	o.mu.Unlock()
+	if queue != nil {
+		close(queue.done)
+	}
+	if op != nil {
+		op.cancel()
+	}
 	if fileSession && o.fileBroker != nil {
 		// Release any upload the broker still holds for this session.
 		go o.fileBroker(o.files.AllowedRoots, protocol.TunnelFrame{Type: "close", SessionID: id}, func(protocol.TunnelFrame) error { return nil })

@@ -5,6 +5,7 @@
 #   guard.sh block IP PORTS EXPIRES NOTE PORTS = all | web | 22,80,443 ; EXPIRES = unix time or 0
 #   guard.sh unblock IP
 #   guard.sh close PORT PROTO NOTE       drop the port for everyone but this host
+#   guard.sh protected                   addresses that must never be blocked
 #   guard.sh open PORT PROTO
 #   guard.sh ensure                      rebuild the rules, drop expired blocks (timer, every 2 minutes)
 #   guard.sh watch-on | watch-off        real-time watch of key files (systemd path unit)
@@ -20,6 +21,8 @@ CHAIN=SP_GUARD
 U=${GUARD_UNITS:-/etc/systemd/system}
 umask 077
 mkdir -p "$D"
+# The timer and the panel both rewrite the list.
+case $1 in block|unblock|close|open|ensure|uninstall) if command -v flock >/dev/null 2>&1; then exec 8>"$D/guard.lock"; flock -w 30 8; fi;; esac
 fail() { echo "__FAILED__ $*"; exit 1; }
 now() { date +%s; }
 log() { printf 'E\t%s\t%s\n' "$(now)" "$*" >> "$LOG"; }
@@ -31,7 +34,16 @@ sshport() { sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}'; }
 protected() {
   echo 127.0.0.1; echo ::1
   [ -n "$SSH_CLIENT" ] && echo "${SSH_CLIENT%% *}"
-  ss -tnp state established 2>/dev/null | awk 'NR>1 && /server-panel|panel-agent/ {print $4}' | sed -E 's/^\[?([^]]*)\]?:[0-9]+$/\1/' | sed 's/^::ffff://'
+  # The peers are remembered: the Agent may be reconnecting right now.
+  peers=$(ss -tnp state established 2>/dev/null | awk 'NR>1 && /server-panel|panel-agent/ {print $4}' | sed -E 's/^\[?([^]]*)\]?:[0-9]+$/\1/' | sed 's/^::ffff://' | grep -vE '^(127\.|::1$)' | sort -u)
+  [ -n "$peers" ] && printf '%s\n' "$peers" > "$D/guard.panel"
+  cat "$D/guard.panel" 2>/dev/null
+}
+
+# listener PORT PROTO: the process listening on a port.
+listener() {
+  flag=-tlnp; [ "$2" = udp ] && flag=-ulnp
+  ss $flag 2>/dev/null | awk -v p=":$1" 'NR>1 && $4 ~ p"$" {print $NF; exit}'
 }
 
 valid_ip() { printf '%s' "$1" | grep -qE '^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$|^[0-9a-fA-F:]+(/[0-9]{1,3})?$'; }
@@ -68,6 +80,8 @@ apply_family() {
   if $ipt -L DOCKER-USER -n >/dev/null 2>&1; then
     $ipt -N ${CHAIN}_FWD 2>/dev/null; $ipt -F ${CHAIN}_FWD
     rules "$ipt" | awk '$1=="-s" {print $1" "$2" -j DROP"}' | while read -r r; do $ipt -A ${CHAIN}_FWD $r; done
+    # A closed port that a container publishes is dropped here as well.
+    awk -F'\t' '$1=="C" {print "-p " $3 " -m conntrack --ctorigdstport " $2 " -j DROP"}' "$LIST" 2>/dev/null | while read -r r; do $ipt -A ${CHAIN}_FWD $r || echo "__WARN__ $ipt $r"; done
     $ipt -C DOCKER-USER -j ${CHAIN}_FWD 2>/dev/null || $ipt -I DOCKER-USER 1 -j ${CHAIN}_FWD
   fi
 }
@@ -78,6 +92,7 @@ ensure() {
   # Expired blocks leave the list (and the log says so).
   awk -F'\t' -v t="$t" '$1=="B" && $4!=0 && $4<=t {print $2}' "$LIST" | while read -r ip; do log "unblocked	$ip	expired"; done
   awk -F'\t' -v t="$t" '!($1=="B" && $4!=0 && $4<=t)' "$LIST" > "$LIST.new" && mv -f "$LIST.new" "$LIST"
+  if [ "$(wc -c < "$LOG" 2>/dev/null || echo 0)" -gt 2000000 ]; then tail -c 500000 "$LOG" > "$LOG.new" && mv -f "$LOG.new" "$LOG"; fi
   has_ipt || return 0
   apply_family iptables
   apply_family ip6tables
@@ -186,7 +201,16 @@ close)
   port=$2; proto=$3; note=$(printf '%s' "$4" | tr -d '\t\n' | cut -c1-120)
   printf '%s' "$port" | grep -qE '^[0-9]{1,5}$' || fail "invalid port"
   case $proto in tcp|udp) ;; *) fail "invalid protocol";; esac
-  [ "$port" = "$(sshport)" ] && [ "$proto" = tcp ] && fail "refusing to close the SSH port"
+  if [ "$proto" = tcp ]; then
+    p22=$(sshport)
+    [ -z "$p22" ] && command -v sshd >/dev/null 2>&1 && fail "the SSH port could not be determined (sshd -T failed), so no port is closed"
+    [ "$port" = "${p22:-22}" ] && fail "refusing to close the SSH port"
+    printf '%s\n' "$p22" | grep -qx "$port" && fail "refusing to close the SSH port"
+  fi
+  case $(listener "$port" "$proto") in
+    *server-panel*|*panel-agent*) fail "port $port belongs to the panel or its Agent; closing it would cut the panel off";;
+    *k3s*|*kubelet*|*etcd*|*kube-apiserver*|*containerd*) fail "port $port belongs to Kubernetes; closing it would break the cluster. Restrict it in the cloud security group instead";;
+  esac
   has_ipt || fail "iptables is not available on this host"
   grep -v "^C	$port	$proto	" "$LIST" 2>/dev/null > "$LIST.new"; mv -f "$LIST.new" "$LIST"
   printf 'C\t%s\t%s\t%s\n' "$port" "$proto" "$note" >> "$LIST"
@@ -197,6 +221,7 @@ open)
   grep -v "^C	$port	$proto	" "$LIST" 2>/dev/null > "$LIST.new"; mv -f "$LIST.new" "$LIST"
   ensure; log "opened	$port	$proto"; echo __OK__ ;;
 ensure) ensure; [ -f "$D/guard.watching" ] && changed; echo __OK__ ;;
+protected) protected ;;
 watch-on) install_units; watch_on; echo __OK__ ;;
 watch-off) watch_off; echo __OK__ ;;
 changed) changed ;;
@@ -205,6 +230,7 @@ events)
   offset=$2; printf '%s' "$offset" | grep -qE '^[0-9]+$' || offset=0
   size=$(wc -c < "$LOG" 2>/dev/null || echo 0)
   printf 'SIZE\t%s\n' "$size"
+  [ "$offset" -gt "$size" ] && offset=0
   [ "$offset" -lt "$size" ] && tail -c +$((offset + 1)) "$LOG" | head -c 200000 ;;
 uninstall)
   watch_off >/dev/null

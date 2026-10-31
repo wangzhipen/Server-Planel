@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dapenginfo/server-panel-v4/internal/agent/protocol"
 	"github.com/dapenginfo/server-panel-v4/internal/agentsession"
@@ -49,6 +50,11 @@ type Result struct {
 	DurationMS int64  `json:"durationMs"`
 	Truncated  bool   `json:"truncated,omitempty"`
 	TimedOut   bool   `json:"timedOut,omitempty"`
+	// Identity is the account that ran the command when the channel knows it:
+	// "root", or "agent" on an Agent host whose root broker is not running.
+	Identity string `json:"identity,omitempty"`
+	// Notice explains a result the caller may otherwise misread.
+	Notice string `json:"notice,omitempty"`
 }
 
 type Executor struct {
@@ -62,23 +68,20 @@ type Executor struct {
 	Files FileWriter
 }
 
-// Run executes command on hostID as the host's connection identity (root or
-// the configured SSH user for Direct hosts, the unprivileged Agent account for
-// Agent hosts). stderr is merged into the output.
+// Run executes command on hostID: as root on Linux Agent hosts (through the
+// root broker), as SYSTEM on Windows Agent hosts, and as the configured SSH
+// account on Direct hosts. stderr is merged into the output.
 func (e *Executor) Run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
-	return e.run(ctx, user, hostID, command, timeout, false)
+	return e.run(ctx, user, hostID, command, timeout)
 }
 
-// RunRoot is Run for work that needs root. On Agent hosts it skips the fast
-// exec channel, which runs as the Agent account: a dedicated V8 Agent is not
-// root and its unit sets NoNewPrivileges, so sudo cannot raise it, while its
-// shell is the root login shell of the root broker. Direct hosts run as
-// their SSH account, as with Run.
+// RunRoot is Run for work that needs root. Every Agent channel already is;
+// it stays a separate name so callers say what they depend on.
 func (e *Executor) RunRoot(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
-	return e.run(ctx, user, hostID, command, timeout, true)
+	return e.run(ctx, user, hostID, command, timeout)
 }
 
-func (e *Executor) run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, root bool) (Result, error) {
+func (e *Executor) run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
 	command = strings.TrimSpace(command)
 	if command == "" || len(command) > 8192 || strings.ContainsRune(command, 0) {
 		return Result{}, ErrInvalid
@@ -99,12 +102,13 @@ func (e *Executor) run(ctx context.Context, user hosts.User, hostID, command str
 	started := time.Now()
 	var result Result
 	if strings.EqualFold(host.ConnectionMode, "agent") {
-		result, err = e.runAgent(ctx, user, host.ID, command, timeout, IsWindows(host.OS), root)
+		result, err = e.runAgent(ctx, user, host.ID, command, timeout, IsWindows(host.OS))
 	} else {
 		result, err = e.runDirect(ctx, user, host.ID, command, timeout)
 	}
 	result.HostID, result.Command = host.ID, command
 	result.DurationMS = time.Since(started).Milliseconds()
+	result.Notice = privilegeNotice(result)
 	return result, err
 }
 
@@ -168,12 +172,12 @@ func (e *Executor) runDirect(ctx context.Context, user hosts.User, hostID, comma
 	return result, nil
 }
 
-func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, windows, root bool) (Result, error) {
+func (e *Executor) runAgent(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration, windows bool) (Result, error) {
 	result := Result{Transport: "agent-shell", ExitCode: -1}
 	if e.Sessions == nil || e.Tunnel == nil {
 		return result, ErrUnavailable
 	}
-	if !windows && !root && fastAllowed(hostID) {
+	if !windows && fastAllowed(hostID) {
 		fast, err := e.runAgentFast(ctx, user, hostID, command, timeout)
 		if !errors.Is(err, errNoFast) {
 			return fast, err
@@ -423,9 +427,15 @@ func stripPrompt(raw, marker string) string {
 	return raw
 }
 
+// boundedTail is what a boundedBuffer keeps beyond its limit: the end marker
+// and exit status are the last thing a command prints, so a long output must
+// not lose them.
+const boundedTail = 4 << 10
+
 type boundedBuffer struct {
 	mu        sync.Mutex
 	builder   strings.Builder
+	tail      string
 	limit     int
 	truncated bool
 }
@@ -438,12 +448,17 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 func (b *boundedBuffer) WriteString(value string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.limit > 0 && b.builder.Len()+len(value) > b.limit {
-		remaining := b.limit - b.builder.Len()
-		if remaining > 0 {
-			b.builder.WriteString(value[:remaining])
+	if b.limit > 0 && (b.truncated || b.builder.Len()+len(value) > b.limit) {
+		if !b.truncated {
+			kept := cutUTF8(value, b.limit-b.builder.Len())
+			b.builder.WriteString(kept)
+			value = value[len(kept):]
+			b.truncated = true
 		}
-		b.truncated = true
+		b.tail += value
+		if len(b.tail) > boundedTail {
+			b.tail = b.tail[len(b.tail)-boundedTail:]
+		}
 		return
 	}
 	b.builder.WriteString(value)
@@ -452,7 +467,41 @@ func (b *boundedBuffer) WriteString(value string) {
 func (b *boundedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.builder.String()
+	if !b.truncated {
+		return b.builder.String()
+	}
+	tail := b.tail
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	return b.builder.String() + "\n... output truncated ...\n" + tail
+}
+
+// cutUTF8 returns value cut to at most limit bytes on a character boundary.
+func cutUTF8(value string, limit int) string {
+	if limit <= 0 {
+		return ""
+	}
+	if len(value) <= limit {
+		return value
+	}
+	for limit > 0 && !utf8.RuneStart(value[limit]) {
+		limit--
+	}
+	return value[:limit]
+}
+
+// privilegeNotice tells the reader of a failed command that it did not run as
+// root, and how to change that, so a permission error is not a dead end.
+func privilegeNotice(result Result) string {
+	if result.Identity != "agent" || result.ExitCode == 0 {
+		return ""
+	}
+	lower := strings.ToLower(result.Output)
+	if strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted") || strings.Contains(result.Output, "权限不够") {
+		return "The command ran as the Agent account because the root helper is not running on this host. Start it with: systemctl start server-panel-software-broker, or reinstall the Agent from the host page."
+	}
+	return ""
 }
 
 func shellQuote(value string) string {
