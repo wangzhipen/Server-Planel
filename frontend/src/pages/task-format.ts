@@ -9,6 +9,16 @@ const dockerVerbs: Record<string, [string, string]> = {
   remove: ["删除容器", "Remove container"],
   image_pull: ["拉取镜像", "Pull image"],
   image_remove: ["删除镜像", "Remove image"],
+  container_update: ["修改容器限制", "Change container limits"],
+  network_create: ["创建网络", "Create network"],
+  network_remove: ["删除网络", "Remove network"],
+  project_save: ["保存 Compose 项目", "Save Compose project"],
+  project_up: ["启动 Compose 项目", "Start Compose project"],
+  project_stop: ["停止 Compose 项目", "Stop Compose project"],
+  project_restart: ["重启 Compose 项目", "Restart Compose project"],
+  project_down: ["关闭 Compose 项目", "Take down Compose project"],
+  project_delete: ["删除 Compose 项目", "Delete Compose project"],
+  project_uninstall: ["卸载 Compose 项目", "Uninstall Compose project"],
 };
 
 // taskTitle turns the internal names some producers store ("install
@@ -28,6 +38,15 @@ export function taskTitle(name: string) {
     return `${localize(zh, en)} ${match[2]}`.trim();
   }
   return localize(text, englishServerMessage(text) || text);
+}
+
+// bilingualText picks one side of "中文 / English" and "来源 / Source: 内容".
+export function bilingualText(text: string) {
+  const value = String(text || "");
+  const prefixed = /^(.+?) \/ ([A-Za-z ]+): (.*)$/.exec(value);
+  if (prefixed) return localize(`${prefixed[1]}：${prefixed[3]}`, `${prefixed[2]}: ${prefixed[3]}`);
+  const whole = /^(.+?) \/ ([\x20-\x7e]+)$/.exec(value);
+  return whole ? localize(whole[1], whole[2]) : value;
 }
 
 export const TASK_SOURCES = ["software", "docker", "backup", "deployment", "security", "transfer", "operations", "batch", "database", "vmlab", "k8s", "runbook"];

@@ -105,6 +105,23 @@ func CanonicalizeProject(data []byte, runtimeName, directory string, p ProjectPo
 
 var projectEnvironmentName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
+// projectDenialMessage names the rule a Compose file broke. The wording is on
+// the panel's allow-list of broker messages.
+func projectDenialMessage(err error) string {
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "image is not approved"):
+		return "The image is not on this host's approved list"
+	case strings.Contains(text, "resource limit"):
+		return "Each service must set cpus and mem_limit within this host's limits"
+	case strings.Contains(text, "published port"):
+		return "Published ports must name the address, like 127.0.0.1:18080:80, and stay within this host's allowed range"
+	case strings.Contains(text, "unsupported field"):
+		return "The Compose file uses a field the panel does not allow"
+	}
+	return "Project configuration exceeds the approved image, resource, port or mount policy"
+}
+
 func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDirectory string, p ProjectPolicy) ([]byte, error) {
 	if len(data) < 1 || len(data) > 32768 || p.Validate() != nil {
 		return nil, ErrDenied
@@ -115,7 +132,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 	}
 	for key := range doc {
 		if key != "services" && key != "name" {
-			return nil, fmt.Errorf("unsupported project field: %w", ErrDenied)
+			return nil, fmt.Errorf("unsupported field: %w", ErrDenied)
 		}
 	}
 	services, ok := composeMap(doc["services"])
@@ -140,7 +157,7 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 			switch key {
 			case "image", "command", "ports", "volumes", "tmpfs", "cpus", "mem_limit", "pids_limit", "read_only", "restart", "user", "environment":
 			default:
-				return nil, fmt.Errorf("unsupported service field: %w", ErrDenied)
+				return nil, fmt.Errorf("unsupported field: %w", ErrDenied)
 			}
 		}
 		image, ok := service["image"].(string)
@@ -166,12 +183,12 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 		}
 		cpu, ok := composeNumber(service["cpus"])
 		if !ok || cpu < 0.05 || cpu > float64(p.CPUMilli)/1000 {
-			return nil, ErrDenied
+			return nil, fmt.Errorf("resource limit: %w", ErrDenied)
 		}
 		totalCPU += int(cpu*1000 + 0.5)
 		mem, ok := composeMemoryMiB(service["mem_limit"])
 		if !ok || mem < 32 || mem > p.MemoryMiB {
-			return nil, ErrDenied
+			return nil, fmt.Errorf("resource limit: %w", ErrDenied)
 		}
 		totalMem += mem
 		if value, exists := service["environment"]; exists {
@@ -230,16 +247,16 @@ func canonicalizeProjectWithFiles(data []byte, runtimeName, directory, filesDire
 			for _, v := range list {
 				port, ok := v.(string)
 				if !ok {
-					return nil, ErrDenied
+					return nil, fmt.Errorf("published port: %w", ErrDenied)
 				}
 				parts := strings.Split(port, ":")
 				if len(parts) != 3 || (parts[0] != "127.0.0.1" && parts[0] != "0.0.0.0") {
-					return nil, ErrDenied
+					return nil, fmt.Errorf("published port: %w", ErrDenied)
 				}
 				host, e := strconv.Atoi(parts[1])
 				guest, e2 := strconv.Atoi(parts[2])
 				if e != nil || e2 != nil || host < p.PortMin || host > p.PortMax || guest < 1 || guest > 65535 || usedPorts[host] {
-					return nil, ErrDenied
+					return nil, fmt.Errorf("published port: %w", ErrDenied)
 				}
 				usedPorts[host] = true
 			}

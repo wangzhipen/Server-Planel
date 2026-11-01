@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { errorMessage } from "@/errors";
+import { bilingualText } from "@/pages/task-format";
 import { useI18n } from "@/i18n";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
@@ -147,7 +148,7 @@ export function RemedyPanel({ event, isAdmin, hosts, hostName, onNavigate, onCha
         {runbooks.length ? <ul className="space-y-1">{runbooks.map((book) => (
           <li key={book.id} className="flex flex-wrap items-center gap-2 rounded bg-muted/40 px-2 py-1.5">
             <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{book.name}</span>{book.builtin && <Badge variant="secondary" className="h-5 shrink-0">{tx("内置", "Built-in")}</Badge>}</p>
+              <p className="flex items-center gap-1.5 text-sm font-medium"><span className="truncate">{bilingualText(book.name)}</span>{book.builtin && <Badge variant="secondary" className="h-5 shrink-0">{tx("内置", "Built-in")}</Badge>}</p>
               <p className="truncate text-xs text-muted-foreground">{book.description || (book.steps.length ? tx("{n} 个可执行步骤，失败自动回滚", "{n} executable steps, rolled back on failure", { n: book.steps.length }) : tx("文字步骤", "Written steps"))}</p>
             </div>
             {book.steps.length
@@ -192,7 +193,7 @@ function RemediateDialog({ runbook, event, hosts, hostName, defaultHost, onClose
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{tx("执行预案「{name}」", "Run \"{name}\"", { name: runbook.name })}</DialogTitle>
+          <DialogTitle>{tx("执行预案「{name}」", "Run \"{name}\"", { name: bilingualText(runbook.name) })}</DialogTitle>
           <DialogDescription>{tx("针对告警：{title}", "For the alert: {title}", { title: event.title })}</DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">

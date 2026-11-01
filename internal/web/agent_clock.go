@@ -105,7 +105,7 @@ func (c *clockSkews) observe(hub *alerthub.Hub, hostID, hostName string, skew ti
 			direction, englishDirection = "快", "ahead"
 		}
 		minutes := math.Round(skew.Abs().Minutes())
-		signal.Title = fmt.Sprintf("%s 的系统时间%s了约 %.0f 分钟 Clock %.0f min %s", hostName, direction, minutes, minutes, englishDirection)
+		signal.Title = fmt.Sprintf("%s 的系统时间%s了约 %.0f 分钟 / Clock %.0f min %s", hostName, direction, minutes, minutes, englishDirection)
 		signal.Text = stamped("主机时间不准会让监控数据、证书校验和计划任务出错（面板已按自己的时间校正这台主机的监控数据）。请在主机上同步时间，例如 chronyc makestep，并确认时间同步服务正常。\nA wrong clock breaks monitoring, certificate checks and scheduled jobs (the panel corrects this host's samples to its own clock). Sync the time on the host, e.g. chronyc makestep, and check the time service.")
 	} else {
 		signal.Resolved = true

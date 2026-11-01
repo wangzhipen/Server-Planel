@@ -241,7 +241,8 @@ export function DeploymentsPage() {
       v8Api.listDeploymentCatalog({ signal }).then((response) => {
         if (response.success !== true)
           throw new Error(t("core.operationFailed"));
-        return response;
+        // app-* manifests belong to the application center's instances.
+        return { ...response, deployments: response.deployments.filter((item) => !item.id.startsWith("app-")) };
       }),
     [t],
     { passSignal: true, dedupKey: "deployment-catalog" },
@@ -569,6 +570,7 @@ export function DeploymentsPage() {
       <section className="grid gap-6 xl:grid-cols-[1.1fr_.9fr]">
         <TaskCard
           tasks={tasks.data?.tasks || []}
+          hostNames={new Map((hosts.data?.hosts || []).map((host) => [host.id, host.name || host.address]))}
           loading={tasks.loading}
           error={tasks.error}
           selectedId={selectedTask?.id}
@@ -767,7 +769,6 @@ function CatalogCard({
           <PackageCheck className="h-4 w-4 text-primary" />
           {t("deployments.catalog")}
         </CardTitle>
-        <CardDescription>{t("deployments.safeBoundary")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? (
@@ -807,6 +808,7 @@ function CatalogCard({
 
 function TaskCard({
   tasks,
+  hostNames,
   loading,
   selectedId,
   onSelect,
@@ -815,6 +817,7 @@ function TaskCard({
   t,
 }: {
   tasks: V8DeploymentTask[];
+  hostNames: Map<string, string>;
   loading: boolean;
   selectedId?: string;
   onSelect: (id: string) => void;
@@ -863,7 +866,7 @@ function TaskCard({
                     {task.deploymentName}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {task.hostId} · {t("deployments.phase")}:{" "}
+                    {hostNames.get(task.hostId) || task.hostId} · {t("deployments.phase")}:{" "}
                     {statusLabel(task.phase, t)}
                   </p>
                 </div>
@@ -873,8 +876,7 @@ function TaskCard({
               <div className="mt-2 flex justify-between gap-3 text-xs text-muted-foreground">
                 <span>{deploymentProgressAvailable(task) ? `${task.progress}%` : localize("等待后端进度", "Waiting for progress")}</span>
                 <span className="truncate">
-                  {deploymentError(task.error, t) ||
-                    t("deployments.safeBoundary")}
+                  {deploymentError(task.error, t)}
                 </span>
               </div>
             </button>

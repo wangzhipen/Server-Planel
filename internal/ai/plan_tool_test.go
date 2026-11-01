@@ -88,3 +88,22 @@ func TestPlanRunsStepsInOrderAfterOneConfirmation(t *testing.T) {
 		t.Fatalf("a failed step stops the rest: %v %v", result, order)
 	}
 }
+
+func TestPlanAcceptsTheFunctionNameTheModelWasGiven(t *testing.T) {
+	ctx := context.Background()
+	service := NewService(streamTestDB(t), Config{})
+	params := map[string]any{"type": "object", "properties": map[string]any{"hostId": map[string]any{"type": "string"}}}
+	edit := LocalTool{Name: "config_edit", Parameters: params, Prepare: func(context.Context, LocalCall) (string, map[string]any, error) { return "diff", nil, nil }, Run: func(context.Context, LocalCall) (any, error) { return "ok", nil }}
+	service.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool { return []LocalTool{edit} })
+	input := ChatRequest{UserID: "u1", UserRole: "admin", HostID: "web01"}
+	tools := service.localTools(ctx, input)
+	_, err, confirmation := service.invokeTool(ctx, "u1", input, planToolName, map[string]any{"title": "fix", "steps": []any{
+		map[string]any{"tool": providerFunctionName("config_edit"), "arguments": map[string]any{}, "why": "write"},
+	}}, tools)
+	if err != nil || confirmation.Token == "" {
+		t.Fatalf("plan with a function name: err=%v confirmation=%+v", err, confirmation)
+	}
+	if !strings.Contains(confirmation.Summary, "修改文件") || strings.Contains(confirmation.Summary, "config_edit") {
+		t.Fatalf("the card shows the tool's internal name: %s", confirmation.Summary)
+	}
+}

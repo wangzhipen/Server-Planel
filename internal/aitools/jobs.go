@@ -65,8 +65,8 @@ func (d *Deps) jobTools(admin bool) []ai.LocalTool {
 	}
 	status := ai.LocalTool{
 		Name: "host_job_status", ReadOnly: true,
-		Description: "查看 host_job_start 启动的后台任务：运行中/已结束及退出码、输出大小和最后若干行输出。任务仍在运行时不要频繁轮询，先回答用户已知的进展。",
-		Parameters:  object(map[string]any{"hostId": str(hostIDHelp), "jobId": str("host_job_start 返回的 jobId"), "lines": integer("返回最后多少行输出，默认 60，最大 400")}, "jobId"),
+		Description: "查看 host_job_start 启动的后台任务：运行中/已结束及退出码、输出大小和最后若干行输出。预计很快结束的任务填 waitSeconds，等到结束或超时再返回，不要反复调用。",
+		Parameters:  object(map[string]any{"hostId": str(hostIDHelp), "jobId": str("host_job_start 返回的 jobId"), "lines": integer("返回最后多少行输出，默认 60，最大 400"), "waitSeconds": integer("任务还在运行时最多等多少秒再返回，默认 0，最大 120")}, "jobId"),
 		Run:         d.jobStatus,
 	}
 	tools := []ai.LocalTool{start, status}
@@ -134,6 +134,17 @@ func (d *Deps) jobStatus(ctx context.Context, call ai.LocalCall) (any, error) {
 	result, err := d.Exec.Run(ctx, d.user(call), hostID, script, 30*time.Second)
 	if err != nil {
 		return nil, err
+	}
+	deadline := time.Now().Add(time.Duration(intArg(call.Arguments, "waitSeconds", 0, 0, 120)) * time.Second)
+	for strings.HasPrefix(result.Output, "RUNNING") && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+		if result, err = d.Exec.Run(ctx, d.user(call), hostID, script, 30*time.Second); err != nil {
+			return nil, err
+		}
 	}
 	header, output, _ := strings.Cut(result.Output, "---\n")
 	out := map[string]any{"hostId": hostID, "jobId": id, "output": output}

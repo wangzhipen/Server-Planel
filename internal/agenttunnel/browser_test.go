@@ -624,3 +624,17 @@ func TestBrowserFileBoundedTextFitsBase64Envelope(t *testing.T) {
 		t.Fatal("oversized frame was accepted")
 	}
 }
+
+func TestFileAuditNamesWhatChangedButNotWhatWasBrowsed(t *testing.T) {
+	cases := map[string]protocol.FileRequest{
+		"":                      {Action: "list", Path: "/safe"},
+		"/etc/app.conf":         {Action: "delete", Path: "/etc/app.conf"},
+		"/a -> /b":              {Action: "move", Path: "/a", Target: "/b"},
+		"/one (+2) -> /out.tgz": {Action: "archive.create", Paths: []string{"/one", "/two", "/three"}, Target: "/out.tgz"},
+	}
+	for want, request := range cases {
+		if got := fileAuditTarget(request); got != want {
+			t.Errorf("%s: target = %q, want %q", request.Action, got, want)
+		}
+	}
+}

@@ -118,6 +118,11 @@ function statusLabel(value: string, t: (key: string) => string) {
     queued: localize("排队中", "Queued"),
     pending: localize("排队中", "Queued"),
     cancelled: localize("已取消", "Cancelled"),
+    checking: localize("检查中", "Checking"),
+    paused: localize("已暂停", "Paused"),
+    rollback: localize("回滚中", "Rolling back"),
+    cancelling: localize("取消中", "Cancelling"),
+    rolling_back: localize("回滚中", "Rolling back"),
   };
   if (plain[value]) return plain[value];
   const key = {
@@ -612,7 +617,7 @@ function TemplateView({
               <div className="mt-4 space-y-5">
                 <div className="space-y-3">
                   <h3 className="text-sm font-medium">{t("apps.configuration")}</h3>
-                  <p className="text-xs text-muted-foreground">{t("apps.secretNeverShown")}</p>
+                  {fields.some((field) => ["password", "secret", "token"].includes(text(field.type))) && <p className="text-xs text-muted-foreground">{t("apps.secretNeverShown")}</p>}
                   {fields.length ? fields.map((field) => (
                     <label key={text(field.key)} className="block space-y-1.5">
                       <span className="text-sm font-medium">
@@ -1140,6 +1145,8 @@ function InstanceView({
   const removed = item.status === "removed";
   const dataDeleted = (history.data?.deployments || []).some((entry) => text(record(entry).operation) === "uninstall_delete_data" && ["success", "completed"].includes(text(record(entry).status)));
   const hostName = instanceHosts.data?.hosts.find((host) => host.id === item.hostId)?.name || item.hostId;
+  // Nothing can be started or stopped while it is still being put in place.
+  const busyStatus = ["installing", "updating", "rolling_back", "uninstalling"].includes(item.status);
   const actionTaskError = actionTaskStatus === "failed" ? text(actionTask.data?.task?.errorMessage) || text(actionTask.data?.task?.message) : "";
   return (
     <main className="space-y-5">
@@ -1178,7 +1185,7 @@ function InstanceView({
               {!removed && <>
               <Button
                 size="sm"
-                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "running"}
+                disabled={Boolean(actionBusy) || actionTaskPending || busyStatus || item.status === "running"}
                 onClick={() => setPendingAction("start")}
               >
                 <Play className="h-4 w-4" />
@@ -1187,7 +1194,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "stopped"}
+                disabled={Boolean(actionBusy) || actionTaskPending || busyStatus || item.status === "stopped"}
                 onClick={() => setPendingAction("restart")}
               >
                 <RotateCw className="h-4 w-4" />
@@ -1196,7 +1203,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "stopped"}
+                disabled={Boolean(actionBusy) || actionTaskPending || busyStatus || item.status === "stopped"}
                 onClick={() => setPendingAction("stop")}
               >
                 <Square className="h-4 w-4" />

@@ -480,6 +480,14 @@ func safeDockerExecutionFailure(err error) string {
 		return "A network or container with this name already exists"
 	case "project configuration exceeds the approved image, resource, port or mount policy":
 		return "Project configuration exceeds the approved image, resource, port or mount policy"
+	case "the image is not on this host's approved list":
+		return "The image is not on this host's approved list"
+	case "each service must set cpus and mem_limit within this host's limits":
+		return "Each service must set cpus and mem_limit within this host's limits"
+	case "published ports must name the address, like 127.0.0.1:18080:80, and stay within this host's allowed range":
+		return "Published ports must name the address, like 127.0.0.1:18080:80, and stay within this host's allowed range"
+	case "the compose file uses a field the panel does not allow":
+		return "The Compose file uses a field the panel does not allow"
 	case "project configuration is invalid":
 		return "Project configuration is invalid"
 	case "project no longer meets the administrator policy; review its configuration":

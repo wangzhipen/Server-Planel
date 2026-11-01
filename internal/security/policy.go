@@ -358,7 +358,7 @@ func (s *Service) ApplySSHPolicy(ctx context.Context, hostID string, version int
 	_, _ = s.CollectSSH(ctx, hostID)
 	// Over an Agent the confirmation above never touched SSH.
 	if s.hostMode(ctx, hostID) == "agent" {
-		record("applied", "已生效。这台主机经 Agent 连接，确认不经过 SSH，请用新的 SSH 窗口试登录一次")
+		record("applied", "已生效。面板经 Agent 连接这台主机，没有实际走 SSH 验证，请新开一个 SSH 窗口试登录一次")
 		return fmt.Sprintf("SSH 策略 v%d 已生效。这台主机经 Agent 连接，面板的确认不经过 SSH，请保留当前窗口并新开一个 SSH 窗口试登录；登录不了可以从面板终端改回", version), nil
 	}
 	record("applied", "已生效并验证")

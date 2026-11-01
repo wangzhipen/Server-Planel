@@ -158,6 +158,11 @@ func (s *Service) ComposePayload(ctx context.Context, user hosts.User, host host
 	if s == nil {
 		return nil, coreapp.ErrUnsupported
 	}
+	if s.Instances != nil {
+		if _, err := s.Instances.FindByDeploymentTask(ctx, taskID); errors.Is(err, coreapp.ErrInstanceNotFound) {
+			return coredeployment.ComposeFile(manifest.ID)
+		}
+	}
 	renderer := coreapp.NewComposeRenderer(s.Templates, s.Instances, s.Vault)
 	renderer.ManagedApplicationRoot = func(ctx context.Context, actor hosts.User, host hosts.Host, templateID, instanceID string) (string, error) {
 		if s.Instances != nil {

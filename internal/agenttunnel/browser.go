@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -43,6 +44,15 @@ type BrowserHandler struct {
 	Audit        audit.Recorder
 }
 
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 func browserSessionAuditAction(purpose agentsession.Purpose) string {
 	switch purpose {
 	case agentsession.Shell:
@@ -68,6 +78,7 @@ func browserSessionAuditAction(purpose agentsession.Purpose) string {
 
 type pendingFileAudit struct {
 	action           string
+	target           string
 	record           bool
 	awaitDownloadEnd bool
 }
@@ -125,12 +136,35 @@ func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pen
 	}
 	switch request.Action {
 	case "capabilities", "chmod", "drives", "stat", "list", "search", "read", "write", "mkdir", "copy", "rename", "move", "delete", "delete_tree", "archive.create", "archive.extract", "upload.begin", "upload.finalize", "upload.cancel", "download":
-		return pendingFileAudit{action: prefix + request.Action, record: true, awaitDownloadEnd: request.Action == "download"}
+		return pendingFileAudit{action: prefix + request.Action, target: fileAuditTarget(request), record: true, awaitDownloadEnd: request.Action == "download"}
 	case "upload.chunk":
 		return pendingFileAudit{}
 	default:
 		return pendingFileAudit{action: prefix + "operation", record: true}
 	}
+}
+
+// fileAuditTarget names what an operation changed or took off the host.
+// Browsing stays nameless: the session is enough, and folders are not a record.
+func fileAuditTarget(request protocol.FileRequest) string {
+	switch request.Action {
+	case "capabilities", "drives", "stat", "list", "search":
+		return ""
+	}
+	name := request.Path
+	if name == "" && len(request.Paths) > 0 {
+		name = request.Paths[0]
+		if len(request.Paths) > 1 {
+			name = fmt.Sprintf("%s (+%d)", name, len(request.Paths)-1)
+		}
+	}
+	if request.Target != "" {
+		if name == "" {
+			return request.Target
+		}
+		return name + " -> " + request.Target
+	}
+	return name
 }
 
 func agentFileOutcome(frame protocol.TunnelFrame) string {
@@ -334,7 +368,7 @@ func (h *BrowserHandler) ServeHTTP(writer http.ResponseWriter, request *http.Req
 					if outcome == "failed" {
 						message = "agent file operation failed"
 					}
-					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: session.ID, Outcome: outcome, Message: message})
+					audit.RecordBestEffort(request.Context(), h.Audit, audit.Event{UserID: user.ID, Username: user.Username, Role: user.Role, Action: pending.action, HostID: hostID, Target: firstNonEmpty(pending.target, session.ID), Outcome: outcome, Message: message})
 				}
 			}
 			if session.Purpose == agentsession.RDP || session.Purpose == agentsession.VNC {

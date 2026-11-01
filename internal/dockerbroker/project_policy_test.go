@@ -163,3 +163,18 @@ func TestProjectOfficialInitializationMountHasSafeDottedDirectory(t *testing.T) 
 		}
 	}
 }
+
+func TestProjectRefusalNamesTheRuleThatWasBroken(t *testing.T) {
+	name, _ := ProjectRuntimeName("u1", "safe-project")
+	for yaml, want := range map[string]string{
+		`{image: "nginx:latest", cpus: 0.1, mem_limit: 64m}`:                      "approved list",
+		`{image: "busybox:1.36", mem_limit: 64m}`:                                 "cpus and mem_limit",
+		`{image: "busybox:1.36", cpus: 0.1, mem_limit: 64m, ports: ["18093:80"]}`: "name the address",
+		`{image: "busybox:1.36", cpus: 0.1, mem_limit: 64m, privileged: true}`:    "does not allow",
+	} {
+		_, err := CanonicalizeProject([]byte("services:\n  web: "+yaml+"\n"), name, "/managed/"+name, DefaultProjectPolicy())
+		if err == nil || !strings.Contains(projectDenialMessage(err), want) {
+			t.Errorf("%s: %v", yaml, err)
+		}
+	}
+}

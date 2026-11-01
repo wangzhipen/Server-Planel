@@ -651,6 +651,9 @@ func (s *Service) Upload(ctx context.Context, hostID, domain, certPEM, keyPEM st
 		return Cert{}, invalid("证书无法解析")
 	}
 	if leaf.VerifyHostname(domain) != nil {
+		if len(leaf.DNSNames) == 0 {
+			return Cert{}, invalid("这张证书没有写入备用域名（SAN），浏览器不会信任它。请重新签发，把 %s 写入 SAN", domain)
+		}
 		return Cert{}, invalid("证书不包含域名 %s（证书域名：%s）", domain, strings.Join(leaf.DNSNames, ", "))
 	}
 	if s.now().After(leaf.NotAfter) {

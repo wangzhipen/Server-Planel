@@ -1,6 +1,6 @@
 import { uiLocale } from "@/lib/formatters";
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Copy, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
+import { Bot, Copy, Download, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { Button } from "@/components/ui/button";
@@ -69,8 +69,19 @@ function duration(event: AuditEvent) {
 
 /** Who did what, where and when: a filterable timeline of what people (and
  * the AI acting for them) did in the panel, each with a full detail view. */
+const exportLimit = 5000;
+
+// A cell starting with = + - @ would run as a formula when opened in a spreadsheet.
+function csvCell(value: unknown) {
+  const text = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 export function ProductAuditPage() {
   const { tx, t } = useI18n();
+  const { toast } = useToast();
+  const [exporting, setExporting] = useState(false);
   const [range, setRange] = useState<string>("7d");
   const [category, setCategory] = useState("");
   const [outcome, setOutcome] = useState("");
@@ -114,11 +125,48 @@ export function ProductAuditPage() {
   }, [events]);
   const actor = (event: AuditEvent) => event.username || userNames.get(event.userId) || (event.userId && !event.userId.includes(":") && !/^(agent|alert-engine|security-engine|system)/.test(event.userId) ? event.userId : event.userId ? tx("系统", "System") : tx("系统", "System"));
   const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const rows: AuditEvent[] = [];
+      let more = true;
+      // The server answers at most 500 entries at a time.
+      while (more && rows.length < exportLimit) {
+        const page = new URLSearchParams(params);
+        page.set("limit", "500");
+        page.set("offset", String(rows.length));
+        page.delete("summary");
+        const response = await v8Api.listAudit({ query: `?${page.toString()}` });
+        const events = (response.events || []) as unknown as AuditEvent[];
+        rows.push(...events);
+        more = Boolean(response.hasMore) && events.length > 0;
+      }
+      const lines = [[tx("时间", "When"), tx("操作人", "By"), tx("主机", "Host"), tx("操作", "Action"), tx("操作类型", "Action code"), tx("操作对象", "Target"), tx("结果", "Outcome"), tx("说明", "Message")].map(csvCell).join(",")];
+      for (const event of rows) {
+        lines.push([fullTime(event.createdAt), actor(event), event.hostId ? hostNames.get(event.hostId) || event.hostId : "", auditTitle(event), event.action, event.target, outcomeLabel(event.outcome), event.message].map(csvCell).join(","));
+      }
+      // The byte order mark tells spreadsheets the file is UTF-8.
+      const url = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `audit-${new Date().toISOString().slice(0, 10)}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      if (more) toast(tx("只导出了最近 {n} 条", "Only the latest {n} entries were exported", { n: exportLimit }), tx("缩小时间范围可以导出更早的记录。", "Narrow the time range to export older entries."));
+    } catch (error) {
+      toast(tx("导出失败", "Export failed"), errorMessage(error, t));
+    } finally {
+      setExporting(false);
+    }
+  };
   return (
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
-        <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
+          <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
+        </div>
       </div>
 
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">

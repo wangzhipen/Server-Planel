@@ -553,7 +553,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }
   const summary = typeof data.summary === "string" ? data.summary : "";
   const command = typeof data.command === "string" ? data.command : "";
   const exitCode = typeof data.exitCode === "number" ? data.exitCode : undefined;
-  const text = pending || running ? "" : resultText(tool.result);
+  const text = pending || running ? "" : (failed && typeof data.detail === "string" && data.detail) || resultText(tool.result);
   const hostLabel = hostName(String(data.hostId || tool.host || ""));
   const destructive = String(data.risk || "").toUpperCase() === "L3";
   const firstLine = summary.split("\n", 1)[0];
@@ -572,7 +572,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {data.autoApproved === true && <Badge variant="secondary">{tx("自动执行", "Ran automatically")}</Badge>}
           {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
-          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{tx("已停止", "Stopped")}</Badge> : <Badge variant="danger">{tx("失败", "Failed")}</Badge>) : <Badge variant="success">{tx("完成", "Done")}</Badge>}
+          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{tx("已停止", "Stopped")}</Badge> : <Badge variant="danger">{tx("失败", "Failed")}</Badge>) : tool.toolName === "host_job_start" ? <Badge variant="secondary">{tx("已在后台启动", "Started")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </button>
@@ -1218,6 +1218,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   // Watching the current turn. Aborting only stops watching: the turn runs on
   // the panel until it ends or the user presses stop.
   const abortRef = useRef<AbortController | null>(null);
+  // Bumped whenever the view moves on, so a slow conversation load can tell it is stale.
+  const openRef = useRef(0);
   const runRef = useRef("");
   const turnStartedRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -1363,6 +1365,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
 
   /** Stops watching; the turn carries on and can be opened again. */
   function detachView() {
+    openRef.current += 1;
     const controller = abortRef.current;
     abortRef.current = null;
     controller?.abort();
@@ -1415,12 +1418,16 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const id = String(row.id || "");
     if (id && id === conversationId && sending) return;
     detachView();
+    const opening = openRef.current;
     setSending(false);
     setCaseState(null);
     try {
       // Asked together: a turn under way shows as soon as the transcript does.
       const running = v8Api.call<{ runs?: Array<{ id: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs", undefined, { query: { conversationId: id } }).catch(() => ({ runs: [] }));
       const detail = await v8Api.getAIConversation(id);
+      // Another conversation or a new question came first: this answer is stale,
+      // and showing it would drop the turn already being followed.
+      if (opening !== openRef.current) return;
       const conversation = record(detail.conversation);
       setScopeHost(String(conversation.defaultHostId || ""));
       setConversationId(id);
@@ -1432,7 +1439,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       if (overlay) setSidebarOpen(false);
       // Still being worked on: pick the turn up where it is.
       const run = (await running).runs?.[0];
-      if (run && !abortRef.current) void attachRun(run.id, id, Date.parse(run.startedAt || "") || Date.now());
+      if (run && !abortRef.current && opening === openRef.current) void attachRun(run.id, id, Date.parse(run.startedAt || "") || Date.now());
     } catch (error) {
       toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
     }
@@ -1442,9 +1449,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   useEffect(() => {
     if (docked && routeFromPath(window.location.pathname) === "ai") return;
     let cancelled = false;
+    const opening = openRef.current;
     void v8Api.call<{ runs?: Array<{ id: string; conversationId?: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs").then((active) => {
       const run = [...(active.runs || [])].sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""))).find((item) => item.conversationId && !item.conversationId.startsWith("diagnostic:"));
-      if (cancelled || !run || abortRef.current || itemsRef.current.length) return;
+      if (cancelled || !run || abortRef.current || itemsRef.current.length || opening !== openRef.current) return;
       void openConversation({ id: run.conversationId });
     }).catch(() => undefined);
     return () => {
@@ -1749,7 +1757,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     };
     try {
       const outcome = await followRun(runId, null, controller, onFirst);
-      if (abortRef.current === controller) await settleTurn(outcome, conversation);
+      // What was stored is the whole answer, whatever this view missed on the way.
+      if (abortRef.current === controller) await settleTurn(itemsRef.current.at(-1)?.content.trim() ? outcome : "gone", conversation);
     } catch (error) {
       failTurn(error, controller);
     } finally {
@@ -1766,6 +1775,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
     }
+    openRef.current += 1;
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);

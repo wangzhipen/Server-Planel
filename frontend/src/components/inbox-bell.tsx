@@ -8,6 +8,7 @@ import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { inboxChanged, onInboxChanged } from "@/lib/inbox";
 import { cn } from "@/lib/utils";
+import { bilingualText } from "@/pages/task-format";
 import { loadNotificationFeed, readDismissed, type NotificationItem } from "@/pages/notifications-page";
 
 type InboxAlert = { id: string; state: string; title: string; level: string; source: string; hostId?: string; lastAt: string; count?: number; ackBy?: string };
@@ -164,7 +165,7 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
                         <li key={alert.id}>
                           <button type="button" className="flex w-full items-start gap-3 px-4 py-2.5 text-left hover:bg-muted/40" onClick={() => go(`/alerts?event=${encodeURIComponent(alert.id)}`)}>
                             <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", levelDot[alert.level] || levelDot.info)} aria-hidden />
-                            <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm">{alert.title}</span><span className="block text-xs text-muted-foreground">{ago(alert.lastAt)}{alert.count && alert.count > 1 ? tx(" · {n} 次", " · {n} times", { n: alert.count }) : ""}</span></span>
+                            <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm">{bilingualText(alert.title)}</span><span className="block text-xs text-muted-foreground">{ago(alert.lastAt)}{alert.count && alert.count > 1 ? tx(" · {n} 次", " · {n} times", { n: alert.count }) : ""}</span></span>
                             <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
                           </button>
                         </li>

@@ -26,6 +26,19 @@ func (s *Service) toolset(ctx context.Context, userID, role, hostID, contextType
 	return items
 }
 
+// planStepLabel is how a step reads on the approval card.
+func planStepLabel(tool, risk string) string {
+	labels := map[string]string{"config_edit": "修改文件", "host_exec": "执行命令", "host_service_action": "操作服务", "host_job_start": "后台执行", "file_manage": "管理文件", "market_install": "安装软件"}
+	label := labels[tool]
+	if label == "" {
+		label = "执行操作"
+	}
+	if risk == "L3" {
+		return label + "（高危）"
+	}
+	return label
+}
+
 type planStep struct {
 	tool      LocalTool
 	arguments map[string]any
@@ -41,8 +54,10 @@ type planStep struct {
 // run in order and the first failure stops the rest.
 func (s *Service) planTool(items []LocalTool) LocalTool {
 	byName := make(map[string]LocalTool, len(items))
+	toolNames := make(map[string]string, len(items))
 	for _, item := range items {
 		byName[item.Name] = item
+		toolNames[providerFunctionName(item.Name)] = item.Name
 	}
 	parse := func(arguments map[string]any) ([]planStep, error) {
 		raw, _ := arguments["steps"].([]any)
@@ -57,10 +72,13 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 		for index, value := range raw {
 			entry, _ := value.(map[string]any)
 			name := stringArgument(entry, "tool")
-			tool, ok := byName[name]
+			// Models know their tools by the function name they were given.
+			canonical, ok := resolveToolName(toolNames, name)
 			if !ok {
 				return nil, fmt.Errorf("step %d: unknown tool %q", index+1, name)
 			}
+			name = canonical
+			tool := byName[name]
 			stepArguments, _ := entry["arguments"].(map[string]any)
 			if stepArguments == nil {
 				stepArguments = map[string]any{}
@@ -157,9 +175,9 @@ func (s *Service) planTool(items []LocalTool) LocalTool {
 					}
 				}
 				if step.check {
-					fmt.Fprintf(&summary, "\n\n第 %d 步 · 验证 · %s", index+1, step.tool.Name)
+					fmt.Fprintf(&summary, "\n\n第 %d 步 · 验证结果", index+1)
 				} else {
-					fmt.Fprintf(&summary, "\n\n第 %d 步 · %s · %s", index+1, step.tool.Name, stepRisk(step))
+					fmt.Fprintf(&summary, "\n\n第 %d 步 · %s", index+1, planStepLabel(step.tool.Name, stepRisk(step)))
 				}
 				if step.why != "" {
 					fmt.Fprintf(&summary, "\n目的：%s", step.why)

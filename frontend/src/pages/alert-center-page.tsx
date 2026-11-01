@@ -20,6 +20,7 @@ import { AutopilotSettings } from "@/pages/aiops-autopilot";
 import { HostImpact } from "@/pages/host-story";
 import { inboxChanged } from "@/lib/inbox";
 import { CapacityReport } from "@/pages/capacity-report";
+import { bilingualText } from "@/pages/task-format";
 
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
 type HostOption = { id: string; name?: string; address?: string };
@@ -195,7 +196,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
         {items.length ? <ul className="divide-y rounded-xl border">{items.map((event) => <li key={event.id} className="px-3 py-2.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <button type="button" className="min-w-0 flex-1 basis-72 text-left" onClick={() => setOpen(open === event.id ? "" : event.id)} aria-expanded={open === event.id}>
-              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{event.title}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}</div>
+              <div className="flex flex-wrap items-center gap-2">{levelBadge(event.level, tx)}{stateBadge(event, tx)}{event.source === "incident" && <Layers className="h-4 w-4 shrink-0 text-primary" aria-hidden />}<span className="truncate font-medium">{bilingualText(event.title)}</span>{event.count > 1 && event.source !== "incident" && <Badge variant="secondary">×{event.count}</Badge>}{remediationBadge(event.remediation, tx)}</div>
               <p className="mt-0.5 truncate text-xs text-muted-foreground">{event.source === "incident" ? tx("关联事件 · {n} 条告警合并通知", "Incident · {n} alerts notified as one", { n: event.members?.length || event.count }) : sourceLabel(event.source, tx)}{event.hostId ? ` · ${hostName(event.hostId)}` : ""} · {tx("首次", "first")} {formatTimestamp(event.firstAt)} · {tx("最近", "last")} {formatTimestamp(event.lastAt)}{event.silenced ? ` · ${tx("静默", "silence")}: ${event.silenced}` : ""}</p>
             </button>
             <div className="flex flex-wrap gap-1">
@@ -207,7 +208,7 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
           {open === event.id && <div className="mt-2 space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
             <pre className="whitespace-pre-wrap break-words font-sans text-sm">{event.text || "—"}</pre>
             {event.members && event.members.length > 0 && <ul className="space-y-1 rounded-md border bg-background p-2 text-xs" aria-label={tx("事件中的告警", "Alerts in this incident")}>
-              {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{member.title}</span>{member.hostId && <button type="button" className="text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(member.hostId || "")}`)}>{hostName(member.hostId)}</button>}</li>)}
+              {event.members.map((member) => <li key={member.id} className="flex flex-wrap items-center gap-2">{stateBadge(member, tx)}<span className="min-w-0 flex-1 truncate">{bilingualText(member.title)}</span>{member.hostId && <button type="button" className="text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(member.hostId || "")}`)}>{hostName(member.hostId)}</button>}</li>)}
             </ul>}
             {event.state === "firing" && impactHosts(event).map((hostId) => <div key={hostId} className="space-y-0.5">{impactHosts(event).length > 1 && <p className="text-xs font-medium">{hostName(hostId)}</p>}<HostImpact hostId={hostId} onNavigate={onNavigate} compact /></div>)}
             {(event.state === "firing" || event.remediation) && <RemedyPanel event={event} isAdmin={isAdmin} hosts={hosts} hostName={hostName} onNavigate={onNavigate} onChanged={reload} />}

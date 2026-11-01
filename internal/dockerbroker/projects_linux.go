@@ -282,7 +282,7 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 		}
 		canonical, err := canonicalizeProjectWithFiles([]byte(r.ComposeContent), name, dir, filesDir, p)
 		if err != nil {
-			return failure("Project configuration exceeds the approved image, resource, port or mount policy")
+			return failure(projectDenialMessage(err))
 		}
 		total := len(r.ComposeContent)
 		for file, content := range r.ProjectFiles {
