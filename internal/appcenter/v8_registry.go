@@ -77,6 +77,7 @@ func redisTemplate() AppTemplate {
 		MinimumResources: ResourceRequirements{CPU: "1 core", Memory: "512 MiB", Disk: "1 GiB"},
 		Ports:            []PortSpec{{Name: "redis", Protocol: "tcp", ContainerPort: 6379, DefaultPort: 16379, Mutable: true, Description: "Redis 服务端口"}},
 		Volumes:          []VolumeSpec{{Name: "data", ContainerPath: "/data", DefaultPath: "/opt/server-panel/apps/redis/data", AllowedRoots: []string{"/opt/server-panel/apps"}, Persistent: true, Mutable: true}},
+		Secrets:          []ConfigField{{Key: "password", Label: "Redis 密码", Description: "连接 Redis 时使用的密码。", Type: "password", Required: true, Mutable: true}},
 		HealthCheck:      HealthCheckSpec{Type: "tcp", Port: 6379, Service: "redis", Interval: 30},
 		BackupSpec:       BackupSpec{IncludeCompose: true, IncludeConfiguration: true, VolumeNames: []string{"data"}, RequiresQuiesce: true},
 		Versions:         []AppTemplateVersion{{Version: "7.4", ReleaseNotes: "稳定版 Redis 镜像。", DeploymentID: "app-redis"}},

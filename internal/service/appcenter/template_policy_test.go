@@ -46,7 +46,7 @@ func TestAdminInstallRecordsTheTemplateInTheHostPolicy(t *testing.T) {
 	var requests []protocol.DockerRequest
 	service := templatePolicyService(&requests, freshPolicy)
 	service.Data = &appManagedWorkspaceStub{}
-	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "redis", HostID: "agent-host", InstanceID: "policy-one", Ports: map[string]int{"redis": 6379}, Confirm: true}); err != nil {
+	if _, _, err := service.Install(context.Background(), hosts.User{ID: "admin", Role: "admin"}, InstallInput{TemplateID: "redis", HostID: "agent-host", InstanceID: "policy-one", Ports: map[string]int{"redis": 6379}, Values: map[string]any{"password": "test-value"}, Confirm: true}); err != nil {
 		t.Fatal(err)
 	}
 	var set *protocol.DockerRequest

@@ -475,7 +475,7 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 				}
 			}
 			if result.CanInstall {
-				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "managed_project", Status: "PASS", Detail: "应用将通过受限 broker 的稳定项目身份与私有数据目录部署"})
+				result.Checks = append(result.Checks, coreapp.PreflightCheck{Key: "managed_project", Status: "PASS", Detail: "应用数据保存在主机上的独立目录，卸载时可以选择保留或删除"})
 				if _, changes := policy.withTemplate(image, cpuMilli, memoryMiB, requestedPortBindings); changes {
 					result.Warnings = append(result.Warnings, "安装时会把此官方镜像及其资源、端口要求加入该主机的 Docker 项目策略")
 				}
@@ -1578,7 +1578,11 @@ func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string, co
 			if err != nil {
 				return err
 			}
-			item.Status = coreapp.InstanceUninstalling
+			// Deleting data kept by an earlier uninstall: the app stays uninstalled
+			// whether or not the deletion works.
+			if item.Status != coreapp.InstanceRemoved {
+				item.Status = coreapp.InstanceUninstalling
+			}
 			reason := "容器停止任务已排队；数据将保留"
 			if deleteData {
 				reason = "容器与受管数据删除任务已排队"
@@ -1895,6 +1899,10 @@ func (s *Service) syncDockerActionTask(ctx context.Context, actor hosts.User, it
 			item.Health = coreapp.AppHealth{Status: "unknown", Reason: "应用已停止"}
 		}
 	default:
+		// Deleting kept data can fail after the app is gone; it stays uninstalled.
+		if item.Status == coreapp.InstanceRemoved {
+			return item, nil
+		}
 		item.Status = coreapp.InstanceDegraded
 		item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: "应用操作未完成；请查看对应任务详情"}
 	}

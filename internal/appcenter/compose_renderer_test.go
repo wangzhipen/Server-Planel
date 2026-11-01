@@ -57,6 +57,44 @@ func TestComposeRendererUsesInstanceBindingsAndSecretOnlyAtRenderTime(t *testing
 	}
 }
 
+func TestComposeRendererProtectsRedisWithItsPassword(t *testing.T) {
+	ctx := context.Background()
+	instances := NewMemoryInstanceRepository()
+	vault := NewMemorySecretVault()
+	if _, err := instances.Create(ctx, AppInstance{
+		ID: "app-redis-1", TemplateID: "redis", TemplateVersion: "7.4", HostID: "host-1",
+		Status: InstanceInstalling, RuntimeType: "docker-compose", DeploymentTaskID: "task-redis",
+		Ports:   []PortBinding{{Name: "redis", Protocol: "tcp", ContainerPort: 6379, HostPort: 16379}},
+		Volumes: []VolumeBinding{{Name: "data", ContainerPath: "/data", HostPath: "/opt/server-panel/apps/redis/data", Persistent: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manifest, ok := coredeployment.Find("app-redis")
+	if !ok {
+		t.Fatal("redis deployment manifest missing")
+	}
+	render := func() string {
+		t.Helper()
+		rendered, err := NewComposeRenderer(NewOfficialTemplateRepository(), instances, vault).ComposePayload(ctx, hosts.User{}, hosts.Host{ID: "host-1"}, manifest, "task-redis")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(rendered)
+	}
+	if text := render(); strings.Contains(text, "requirepass") {
+		t.Fatalf("an instance from before the password field changed:\n%s", text)
+	}
+	if err := instances.SaveConfig(ctx, "app-redis-1", "password", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := vault.Put(ctx, "app-redis-1", "password", "render-only-secret"); err != nil {
+		t.Fatal(err)
+	}
+	if text := render(); !strings.Contains(text, "--requirepass") || !strings.Contains(text, "render-only-secret") {
+		t.Fatalf("redis started without its password:\n%s", text)
+	}
+}
+
 func TestComposeRendererRejectsTaskHostMismatch(t *testing.T) {
 	ctx := context.Background()
 	instances := NewMemoryInstanceRepository()

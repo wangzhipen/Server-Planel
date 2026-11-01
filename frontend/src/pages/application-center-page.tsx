@@ -24,6 +24,8 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n, localize } from "@/i18n";
 import { useToast } from "@/components/ui/toast";
 import { normalizeTaskProgress } from "@/lib/task-progress";
+import { formatTimestamp } from "@/lib/formatters";
+import { dockerFailure } from "@/pages/docker-failures";
 import { PageHeader } from "@/components/page-header";
 import { SoftwareManagementPage } from "@/pages/software-management-page";
 import { Badge } from "@/components/ui/badge";
@@ -81,7 +83,43 @@ function statusVariant(
   if (["failed", "unhealthy"].includes(value)) return "danger";
   return "secondary";
 }
+function operationLabel(value: string) {
+  const labels: Record<string, string> = {
+    install: localize("安装", "Install"),
+    update_config: localize("修改配置", "Change configuration"),
+    upgrade: localize("升级", "Upgrade"),
+    rollback: localize("回滚", "Roll back"),
+    start: localize("启动", "Start"),
+    stop: localize("停止", "Stop"),
+    restart: localize("重启", "Restart"),
+    uninstall: localize("卸载", "Uninstall"),
+    uninstall_delete_data: localize("卸载并删除数据", "Uninstall and delete data"),
+  };
+  return labels[value] || value;
+}
+
+function appActionText(action: string, name: string) {
+  switch (action) {
+    case "start": return localize("启动 {name}。", "Start {name}.", { name });
+    case "stop": return localize("停止 {name}，它提供的服务会中断，直到再次启动。数据会保留。", "Stop {name}. What it serves is down until it starts again. Its data is kept.", { name });
+    case "restart": return localize("重启 {name}，它提供的服务会短暂中断。", "Restart {name}. What it serves is briefly down.", { name });
+    case "upgrade": return localize("把 {name} 升级到最新版本，它提供的服务会短暂中断。", "Upgrade {name} to the latest version. What it serves is briefly down.", { name });
+    case "rollback": return localize("把 {name} 回滚到上一个版本，它提供的服务会短暂中断。", "Roll {name} back to the previous version. What it serves is briefly down.", { name });
+    default: return "";
+  }
+}
+
 function statusLabel(value: string, t: (key: string) => string) {
+  const plain: Record<string, string> = {
+    removed: localize("已卸载", "Removed"),
+    uninstalling: localize("卸载中", "Uninstalling"),
+    success: localize("成功", "Succeeded"),
+    completed: localize("成功", "Succeeded"),
+    queued: localize("排队中", "Queued"),
+    pending: localize("排队中", "Queued"),
+    cancelled: localize("已取消", "Cancelled"),
+  };
+  if (plain[value]) return plain[value];
   const key = {
     running: "apps.running",
     stopped: "apps.stopped",
@@ -145,7 +183,9 @@ export function ApplicationCenterPage({
     );
   // The original managed templates stay reachable at their own address.
   if (relative.startsWith("/apps/managed")) return <CatalogView onNavigate={onNavigate} />;
-  if (relative === "/apps" || relative === "/apps/" || relative === "")
+  // Choosing a host adds ?hostId= to the address; it is the same page.
+  const page = relative.split("?")[0];
+  if (page === "/apps" || page === "/apps/" || page === "")
     return (
       <main className="space-y-5">
         <AppsSwitch active="apps" onNavigate={onNavigate} />
@@ -348,8 +388,9 @@ function TemplateView({
     dedupKey: "hosts-list",
   });
   const selectedHost = hosts.data?.hosts.find((host) => host.id === hostId);
-  const directHost =
-    String(selectedHost?.connectionMode || "").toLowerCase() === "direct";
+  const directHost = ["direct", "agent"].includes(
+    String(selectedHost?.connectionMode || "").toLowerCase(),
+  );
   const item = template.data?.template;
   const fields = [...(item?.variables || []), ...(item?.secrets || [])].map(
     record,
@@ -416,6 +457,11 @@ function TemplateView({
   }
   async function install() {
     if (!item || !hostId || operationLock.current || !preflightReady || !instanceName.trim() || instanceName.trim().length > 64) return;
+    const missing = fields.find((field) => field.required === true && !text(field.default) && !values[text(field.key)]);
+    if (missing) {
+      setOperationError(localize("请先在第 2 步填写：{name}", "Fill this in on step 2 first: {name}", { name: text(missing.label, text(missing.key)) }));
+      return;
+    }
     operationLock.current = true;
     setBusy(true);
     setOperationError("");
@@ -499,10 +545,6 @@ function TemplateView({
               value={`${item.minimumResources.cpu} · ${item.minimumResources.memory} · ${item.minimumResources.disk}`}
             />
             <Info
-              label={t("apps.capabilities")}
-              value={list(item.requiredCapabilities).join(", ")}
-            />
-            <Info
               label={t("apps.ports")}
               value={
                 item.ports.map((port) => text(record(port).name)).join(", ") ||
@@ -527,7 +569,7 @@ function TemplateView({
             <CardDescription>{t("apps.installDescription")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <label className="block space-y-1.5"><span className="text-sm font-medium">{localize("实例名称", "Instance name")}</span><input aria-label={localize("实例名称", "Instance name")} value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder="my-web" className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">{localize("为本次实例使用独立名称；模板名称不是实例身份。", "Use a distinct name for this instance; the template name is not its identity.")}</span></label>
+            <label className="block space-y-1.5"><span className="text-sm font-medium">{localize("实例名称", "Instance name")}</span><input aria-label={localize("实例名称", "Instance name")} value={instanceName} maxLength={64} disabled={busy} onChange={event => setInstanceName(event.target.value)} placeholder={item.slug ? `my-${item.slug}` : ""} className="h-10 w-full rounded-md border bg-background px-3 text-sm" /><span className="text-xs text-muted-foreground">{localize("为本次实例使用独立名称；模板名称不是实例身份。", "Use a distinct name for this instance; the template name is not its identity.")}</span></label>
             <label className="block space-y-1.5">
               <span className="text-sm font-medium">{t("apps.host")}</span>
               <select
@@ -565,7 +607,7 @@ function TemplateView({
             </Button>
             {preflight && preflightInputs === inputIdentity && <PreflightPanel value={preflight} checks={checks} />}
             {operationError && <p role="alert" className="text-sm text-destructive">{operationError}{localize("；输入已保留，请核对原因后重新预检。", "; your input is kept. Check the reason and run the preflight again.")}</p>}
-            <details className="rounded-lg border p-3">
+            <details open={fields.some((field) => field.required === true && !text(field.default))} className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">{t("apps.advancedSettings")}</summary>
               <div className="mt-4 space-y-5">
                 <div className="space-y-3">
@@ -590,7 +632,7 @@ function TemplateView({
                           type={["password", "secret", "token"].includes(text(field.type)) ? "password" : "text"}
                           value={values[text(field.key)] || ""}
                           onChange={(event) => setValues((current) => ({ ...current, [text(field.key)]: event.target.value }))}
-                          placeholder={["password", "secret", "token"].includes(text(field.type)) ? t("apps.secretConfigured") : text(field.default)}
+                          placeholder={["password", "secret", "token"].includes(text(field.type)) ? localize("设置一个密码", "Set a password") : text(field.default)}
                           className="h-10 w-full rounded-md border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
                         />
                       )}
@@ -661,7 +703,7 @@ function TemplateView({
               value={
                 Object.entries(volumePayload)
                   .map(([key, value]) => `${key}: ${value}`)
-                  .join(", ") || t("common.none")
+                  .join(", ") || localize("面板管理的独立目录", "A separate directory managed by the panel")
               }
             />
             <p className="text-xs text-muted-foreground">
@@ -727,12 +769,13 @@ function TemplateView({
               label={t("apps.volumes")}
               value={Object.entries(volumePayload)
                 .map(([key, value]) => `${key}: ${value}`)
-                .join(", ")}
+                .join(", ") || localize("面板管理的独立目录", "A separate directory managed by the panel")}
             />
             <p className="pt-2 text-xs text-muted-foreground">
               {t("apps.secretNeverShown")}
             </p>
           </div>
+          {operationError && <p role="alert" className="text-sm text-destructive">{operationError}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
               {t("common.cancel")}
@@ -774,6 +817,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
       dedupKey: `app-instances:${hostId}:${status}:${category}`,
     },
   );
+  const visibleInstances = (instances.data?.instances || []).filter((item) => status === "removed" || item.status !== "removed");
   return (
     <main className="space-y-5">
       <PageHeader
@@ -811,6 +855,7 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
             <option value="running">{t("apps.running")}</option>
             <option value="stopped">{t("apps.stopped")}</option>
             <option value="failed">{t("apps.failed")}</option>
+            <option value="removed">{localize("已卸载", "Removed")}</option>
           </select>
           <select
             aria-label={t("apps.category")}
@@ -835,11 +880,11 @@ function InstalledView({ onNavigate }: { onNavigate: (path: string) => void }) {
       )}
       {!instances.loading &&
         !instances.error &&
-        !instances.data?.instances.length && (
+        !visibleInstances.length && (
           <EmptyState title={t("apps.noInstances")} />
         )}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {instances.data?.instances.map((item) => (
+        {visibleInstances.map((item) => (
           <InstanceCard
             key={item.id}
             item={item}
@@ -930,9 +975,19 @@ function InstanceView({
     },
   );
   const actionTaskStatus = text(actionTask.data?.task?.status).toLowerCase();
-  const actionTaskPending = ["queued", "running", "paused", "cancelling"].includes(
+  const actionTaskPending = ["pending", "queued", "running", "paused", "cancelling"].includes(
     actionTaskStatus,
   );
+  const settledAction = actionTaskStatus && !actionTaskPending ? `${actionTaskId}:${actionTaskStatus}` : "";
+  useEffect(() => {
+    if (!settledAction) return;
+    void instance.reload();
+    void history.reload();
+  }, [settledAction]);
+  const instanceHosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], {
+    passSignal: true,
+    dedupKey: "hosts-list",
+  });
   const installTaskStatus = text(task.data?.task?.status).toLowerCase();
   const installTaskPending = [
     "pending",
@@ -954,7 +1009,7 @@ function InstanceView({
       if (item.deploymentTaskId) void task.reload();
       if (actionTaskId) void actionTask.reload();
       void history.reload();
-    }, 10000);
+    }, 3000);
     return () => window.clearInterval(timer);
   }, [item?.status, item?.deploymentTaskId, actionTaskId, installTaskPending, actionTaskPending]);
   async function action(value: string) {
@@ -1082,6 +1137,10 @@ function InstanceView({
     line.toLowerCase().includes(logQuery.toLowerCase()),
   );
   const progress = normalizeTaskProgress(task.data?.task?.progress);
+  const removed = item.status === "removed";
+  const dataDeleted = (history.data?.deployments || []).some((entry) => text(record(entry).operation) === "uninstall_delete_data" && ["success", "completed"].includes(text(record(entry).status)));
+  const hostName = instanceHosts.data?.hosts.find((host) => host.id === item.hostId)?.name || item.hostId;
+  const actionTaskError = actionTaskStatus === "failed" ? text(actionTask.data?.task?.errorMessage) || text(actionTask.data?.task?.message) : "";
   return (
     <main className="space-y-5">
       <PageHeader
@@ -1105,10 +1164,7 @@ function InstanceView({
           value={statusLabel(text(item.health?.status, "unknown"), t)}
           variant={statusVariant(text(item.health?.status, "unknown"))}
         />
-        <Metric
-          label={t("apps.deploymentTask")}
-          value={item.deploymentTaskId || t("common.none")}
-        />
+        <Metric label={t("apps.host")} value={hostName} />
         <Metric label={t("common.version")} value={item.templateVersion} />
       </div>
       <Card>
@@ -1116,12 +1172,13 @@ function InstanceView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle>{t("apps.actions")}</CardTitle>
-              <CardDescription>{t("apps.secretNeverShown")}</CardDescription>
+              {removed && <CardDescription>{dataDeleted ? localize("应用和数据都已删除。", "The app and its data are gone.") : localize("应用已卸载，数据还保留在主机上。", "The app is uninstalled. Its data is still on the host.")}</CardDescription>}
             </div>
             <div className="flex flex-wrap gap-2">
+              {!removed && <>
               <Button
                 size="sm"
-                disabled={Boolean(actionBusy) || actionTaskPending}
+                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "running"}
                 onClick={() => setPendingAction("start")}
               >
                 <Play className="h-4 w-4" />
@@ -1130,7 +1187,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending}
+                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "stopped"}
                 onClick={() => setPendingAction("restart")}
               >
                 <RotateCw className="h-4 w-4" />
@@ -1139,7 +1196,7 @@ function InstanceView({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending}
+                disabled={Boolean(actionBusy) || actionTaskPending || item.status === "stopped"}
                 onClick={() => setPendingAction("stop")}
               >
                 <Square className="h-4 w-4" />
@@ -1170,29 +1227,34 @@ function InstanceView({
                   {t("apps.rollback")}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="destructive"
-                disabled={Boolean(actionBusy) || actionTaskPending}
-                onClick={() => setUninstallOpen(true)}
-              >
-                <Trash2 className="h-4 w-4" />
-                {t("apps.uninstall")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending}
-                onClick={() => onNavigate(`/backups?applicationInstanceId=${encodeURIComponent(item.id)}`)}
-              >
-                <ArchiveRestore className="h-4 w-4" />
-                {t("nav.backups.label")}
-              </Button>
+              </>}
+              {!(removed && dataDeleted) && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={Boolean(actionBusy) || actionTaskPending}
+                  onClick={() => { setDeleteData(removed); setUninstallOpen(true); }}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {removed ? localize("删除保留的数据", "Delete the kept data") : t("apps.uninstall")}
+                </Button>
+              )}
+              {!removed && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(actionBusy) || actionTaskPending}
+                  onClick={() => onNavigate(`/backups?applicationInstanceId=${encodeURIComponent(item.id)}`)}
+                >
+                  <ArchiveRestore className="h-4 w-4" />
+                  {t("nav.backups.label")}
+                </Button>
+              )}
             </div>
           </div>
         </CardHeader>
         <CardContent>
-          {task.data?.task && (
+          {task.data?.task && (installTaskPending || installTaskStatus === "failed") && (
             <div className="space-y-2">
               <div className="flex justify-between text-sm">
                 <span>{t("apps.deploymentTask")}</span>
@@ -1205,30 +1267,26 @@ function InstanceView({
               <Progress value={progress} />
             </div>
           )}
-          {actionTask.data?.task && (
-            <div className="mt-4 space-y-2 rounded-md border p-3">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span>{t("apps.actions")} · {text(actionTask.data.task.status)}</span>
-                <span className="text-muted-foreground">{actionTaskId}</span>
+          {actionTask.data?.task && (actionTaskPending || actionTaskStatus === "failed") && (
+            <div className="space-y-2 rounded-md border p-3">
+              <div className="text-sm">
+                {operationLabel(text(record(latestAction).operation))} · {statusLabel(actionTaskStatus, t)}
               </div>
               {Number.isFinite(Number(actionTask.data.task.progress)) && (
                 <Progress value={normalizeTaskProgress(actionTask.data.task.progress)} />
               )}
-              {text(actionTask.data.task.errorMessage) && (
-                <p className="text-sm text-destructive">{text(actionTask.data.task.errorMessage)}</p>
-              )}
+              {actionTaskError && <p className="text-sm text-destructive">{dockerFailure(actionTaskError)}</p>}
             </div>
           )}
         </CardContent>
       </Card>
-      <ConfigurationCard instance={item} onUpdated={() => instance.reload()} />
+      {!removed && <ConfigurationCard instance={item} onUpdated={() => instance.reload()} />}
       <div className="grid gap-5 xl:grid-cols-2">
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <CardTitle>{t("apps.logs")}</CardTitle>
-                <CardDescription>{t("apps.secretNeverShown")}</CardDescription>
               </div>
               <div className="flex gap-1">
                 <Button size="sm" variant="ghost" onClick={() => logs.reload()}>
@@ -1281,11 +1339,11 @@ function InstanceView({
                     className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm"
                   >
                     <span>
-                      {text(value.operation)} ·{" "}
+                      {operationLabel(text(value.operation))} ·{" "}
                       {statusLabel(text(value.status), t)}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      {text(value.createdAt)}
+                      {formatTimestamp(value.createdAt)}
                     </span>
                   </div>
                 );
@@ -1305,11 +1363,8 @@ function InstanceView({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("core.confirmAction")}</DialogTitle>
-            <DialogDescription>{t("apps.confirmConfig")}</DialogDescription>
+            <DialogDescription>{appActionText(pendingAction, item.name)}</DialogDescription>
           </DialogHeader>
-          <p className="text-sm">
-            {pendingAction ? t(`apps.${pendingAction}`) : ""} · {item.name}
-          </p>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setPendingAction("")}>
               {t("common.cancel")}
@@ -1327,12 +1382,13 @@ function InstanceView({
       <Dialog open={uninstallOpen} onOpenChange={setUninstallOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("apps.uninstallConfirm")}</DialogTitle>
-            <DialogDescription>{t("apps.secretNeverShown")}</DialogDescription>
+            <DialogTitle>{removed ? localize("删除保留的数据", "Delete the kept data") : t("apps.uninstallConfirm")}</DialogTitle>
+            <DialogDescription>{removed ? t("apps.deleteDataWarning") : localize("容器会被删除，占用的端口会释放。", "The containers are removed and their ports are freed.")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
             <Info label={t("apps.instance")} value={item.name} />
-            <Info label={t("apps.host")} value={item.hostId} />
+            <Info label={t("apps.host")} value={hostName} />
+            {!removed && <>
             <label className="flex items-start gap-2 rounded-md border p-3">
               <input
                 type="radio"
@@ -1358,6 +1414,7 @@ function InstanceView({
                 </span>
               </span>
             </label>
+            </>}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setUninstallOpen(false)}>
@@ -1371,7 +1428,7 @@ function InstanceView({
               {actionBusy === "uninstall" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : null}
-              {t("apps.uninstall")}
+              {removed ? localize("删除数据", "Delete data") : t("apps.uninstall")}
             </Button>
           </div>
         </DialogContent>
@@ -1434,7 +1491,7 @@ function ConfigurationCard({
     .filter((field) => field.mutable !== false);
   const editableVolumes = (template.data?.template.volumes || [])
     .map(record)
-    .filter((field) => field.mutable !== false);
+    .filter((field) => field.mutable !== false && Boolean(volumes[text(field.name)]));
   const hasEditable =
     fields.length > 0 || editablePorts.length > 0 || editableVolumes.length > 0;
   useEffect(() => {
@@ -1467,7 +1524,7 @@ function ConfigurationCard({
       const response = await v8Api.updateAppConfig(instance.id, {
         values,
         ports,
-        volumes,
+        volumes: Object.fromEntries(Object.entries(volumes).filter(([, value]) => value)),
         confirm: true,
       });
       if (response.success !== true) throw responseError(response, t);
@@ -1561,7 +1618,7 @@ function ConfigurationCard({
         })}
         <Button disabled={busy} onClick={save}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {t("common.confirm")}
+          {localize("保存配置", "Save configuration")}
         </Button>
       </CardContent>
     </Card>

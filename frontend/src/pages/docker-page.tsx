@@ -73,6 +73,17 @@ export function containerShellCommand(containerId: string) {
   return `S=""; [ "$(id -u)" = 0 ] || S="sudo"; $S docker exec -it ${id} sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`;
 }
 
+// The host's answer is one JSON string inside the panel's response.
+function inspectText(value: unknown) {
+  const output = (value as { docker?: { output?: unknown } })?.docker?.output;
+  if (typeof output !== "string" || !output) return JSON.stringify(value, null, 2);
+  try {
+    return JSON.stringify(JSON.parse(output), null, 2);
+  } catch {
+    return output;
+  }
+}
+
 function containerActionText(action: string | undefined, name: string) {
   switch (action) {
     case "start": return localize("启动容器 {name}。", "Start container {name}.", { name });
@@ -476,7 +487,7 @@ export function DockerPage({
       );
       const response = result.response as Record<string, unknown> | undefined;
       if (action === "inspect")
-        setInspect(JSON.stringify(response || result, null, 2));
+        setInspect(inspectText(response || result));
       if (action === "volumes")
         setVolumes(JSON.stringify(response || result, null, 2));
       if (action === "network_inspect")

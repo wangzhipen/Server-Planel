@@ -549,6 +549,29 @@ func TestManagedApplicationUninstallUsesTaskCenterAndWaitsForVerifiedTask(t *tes
 	if _, _, err = service.Uninstall(context.Background(), actor, instance.ID, true, true, true); !errors.Is(err, coreapp.ErrConflict) {
 		t.Fatalf("duplicate uninstall should be blocked while task is active, got %v", err)
 	}
+	t.Run("deleting kept data that fails leaves the app uninstalled", func(t *testing.T) {
+		kept, createErr := repository.Create(context.Background(), coreapp.AppInstance{
+			ID: "kept-data", TemplateID: "redis", TemplateVersion: "7.4", Name: "Kept", HostID: "direct-host", Status: coreapp.InstanceRemoved, RuntimeType: "docker-compose",
+			ComposeProject: instance.ComposeProject,
+			Volumes:        []coreapp.VolumeBinding{{Name: "data", ContainerPath: "/data", Persistent: true, StorageMode: coreapp.VolumeStorageBrokerProject}},
+		})
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		docker.nextTask = "kept-delete-task"
+		accepted, deletion, uninstallErr := service.Uninstall(context.Background(), actor, kept.ID, true, true, true)
+		if uninstallErr != nil || accepted.Status != coreapp.InstanceRemoved {
+			t.Fatalf("delete of kept data: item=%+v err=%v", accepted, uninstallErr)
+		}
+		failed := docker.tasks[deletion.TaskID]
+		failed.Status = "failed"
+		docker.tasks[failed.ID] = failed
+		after, getErr := service.GetInstance(context.Background(), actor, kept.ID)
+		if getErr != nil || after.Status != coreapp.InstanceRemoved {
+			t.Fatalf("a failed deletion revived the app: item=%+v err=%v", after, getErr)
+		}
+		docker.nextTask = "app-uninstall-task"
+	})
 
 	task := docker.tasks[deployment.TaskID]
 	task.Status = "success"

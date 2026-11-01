@@ -510,7 +510,7 @@ export function BackupCenterPage({
 
       {(overview.error || artifacts.error || policies.error || artifactDetail.error) && <div role="alert" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">{errorMessage(overview.error || artifacts.error || policies.error || artifactDetail.error, t)}</div>}
       {(activeTaskId || backupJob || restoreJob) && <ReliabilityPanel tx={tx} task={activeTask} backupJob={backupJobDetail.data?.backupJob || backupJob} restoreJob={restoreJob} acting={acting} onCancel={() => void cancelActive()} onRetry={() => void retryActive()} onRollback={() => void rollbackActive()} />}
-      {applicationInstanceId && <Card className="border-primary/30 bg-primary/5"><CardContent className="pt-5 text-sm">{tx("已从应用实例进入备份中心：{id}。预检与计划由后端按当前 Agent 能力决定；能力不可用时会返回明确的阻断原因。", "Opened from application instance {id}. Preflight and planning follow the Agent's current capabilities and report a clear reason when blocked.", { id: applicationInstanceId })}</CardContent></Card>}
+      {applicationInstanceId && <Card className="border-primary/30 bg-primary/5"><CardContent className="pt-5 text-sm">{tx("正在备份这个应用的数据和配置。这台主机不支持时会说明原因。", "Backing up this app's data and configuration. If the host cannot do it, the reason is shown.")}</CardContent></Card>}
 
       {section === "overview" && <>
       <Card>

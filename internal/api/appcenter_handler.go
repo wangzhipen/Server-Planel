@@ -345,6 +345,8 @@ func writeAppError(c *gin.Context, err error) {
 		status, message = http.StatusUnprocessableEntity, "当前应用运行时不支持此操作"
 	case errors.Is(err, coreapp.ErrConflict):
 		status, message = http.StatusConflict, "应用资源存在冲突"
+	case errors.Is(err, coreapp.ErrInvalidConfiguration):
+		status, message = http.StatusUnprocessableEntity, "配置无效；请检查必填项和端口"
 	case strings.Contains(strings.ToLower(err.Error()), "unavailable"):
 		status, message = http.StatusServiceUnavailable, "应用运行时当前不可用"
 	}

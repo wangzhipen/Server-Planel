@@ -284,8 +284,18 @@ func (r *ComposeRenderer) applyConfiguration(ctx context.Context, template AppTe
 			return ErrInvalidConfiguration
 		}
 		service.Environment["POSTGRES_PASSWORD"] = password
+	case "redis":
+		// Instances from before the password field keep running as installed.
+		if r.Vault == nil || !containsString(configuration.SecretKeys, "password") {
+			return nil
+		}
+		password, getErr := r.Vault.Get(ctx, instance.ID, "password")
+		if getErr != nil || strings.TrimSpace(password) == "" {
+			return ErrInvalidConfiguration
+		}
+		service.Command = append(service.Command, "--requirepass", password)
 	default:
-		// Nginx and Redis currently have no mutable environment schema.
+		// Nginx currently has no mutable environment schema.
 		_ = template
 	}
 	return nil
