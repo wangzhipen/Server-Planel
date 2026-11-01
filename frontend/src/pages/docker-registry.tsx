@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useI18n } from "@/i18n";
+import { dockerFailure } from "@/pages/docker-failures";
 
 /** Commonly used public Docker Hub mirrors reachable from mainland China. Availability changes over time; every entry is editable. */
 export const MIRROR_PRESETS = [
@@ -94,7 +95,7 @@ export function DockerRegistryPanel({ hostId, enabled, onChanged }: { hostId: st
       const taskId = String((result.task as { id?: unknown } | undefined)?.id || "");
       if (taskId) {
         const done = await waitTask(taskId, 200_000);
-        if (done.status !== "success") throw new Error(done.message || done.status);
+        if (done.status !== "success") throw new Error(dockerFailure(done.message || done.status));
       }
       toast(tx("镜像加速已保存", "Registry mirrors saved"), restart ? tx("Docker 正在重启", "Docker is restarting") : tx("已热加载", "Reloaded"));
       if (restart) await new Promise((resolve) => window.setTimeout(resolve, 6000));

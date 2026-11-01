@@ -169,6 +169,9 @@ func TestSafeDockerOperationFailureIsUsefulAndSecretFree(t *testing.T) {
 	if got := safeDockerOperationFailure("create", "Error: no space left on device password=secret", errors.New("exit status 1")); got != "Docker host storage is full" {
 		t.Fatalf("safe storage message = %q", got)
 	}
+	if got := safeDockerOperationFailure("create", "failed to create endpoint x on network bridge: adding interface veth1 to bridge docker0 failed: Device does not exist", errors.New("exit status 1")); !strings.Contains(got, "bridge may be missing") {
+		t.Fatalf("safe bridge message = %q", got)
+	}
 	if got := safeDockerOperationFailure("start", "", context.DeadlineExceeded); got != "Docker operation timed out" {
 		t.Fatalf("safe timeout message = %q", got)
 	}

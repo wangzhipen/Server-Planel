@@ -14,6 +14,7 @@ import {
 import { openTerminalWith } from "@/lib/terminal-run";
 import { v8Api, type V8DockerAction } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
+import { dockerFailure } from "@/pages/docker-failures";
 import { useAppStore } from "@/stores/app-store";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -70,6 +71,16 @@ type ContainerStat = { id: string; name: string; cpuPercent: number; memUsage: s
 export function containerShellCommand(containerId: string) {
   const id = containerId.replace(/[^A-Za-z0-9_.-]/g, "");
   return `S=""; [ "$(id -u)" = 0 ] || S="sudo"; $S docker exec -it ${id} sh -c 'command -v bash >/dev/null 2>&1 && exec bash || exec sh'`;
+}
+
+function containerActionText(action: string | undefined, name: string) {
+  switch (action) {
+    case "start": return localize("启动容器 {name}。", "Start container {name}.", { name });
+    case "stop": return localize("停止容器 {name}，它提供的服务会中断，直到再次启动。", "Stop container {name}. What it serves is down until it starts again.", { name });
+    case "restart": return localize("重启容器 {name}，它提供的服务会短暂中断。", "Restart container {name}. What it serves is briefly down.", { name });
+    case "remove": return localize("删除容器 {name}。没有挂载到目录或数据卷的数据会一起丢失，不可恢复。", "Delete container {name}. Data not on a mount or volume is lost for good.", { name });
+    default: return "";
+  }
 }
 
 export function DockerPage({
@@ -294,6 +305,10 @@ export function DockerPage({
     timer = window.setInterval(() => void sample(), 5000);
     return () => { stopped = true; window.clearInterval(timer); };
   }, [activeHostId, effectiveHostReady, snapshot.data?.host?.running, t]);
+  const containerLabel = (id: string) => {
+    const found = (snapshot.data?.containers || []).find((item) => item.containerId === id);
+    return String(found?.name || id).replace(/^\//, "");
+  };
   const statFor = (container: { containerId: string; name?: string }) => stats[container.containerId.slice(0, 12)] || stats[container.containerId] || (container.name ? stats[container.name.replace(/^\//, "")] : undefined);
   const host = snapshot.data?.host;
   const canMutateAny = connectionMode === "direct" && Boolean(host?.running);
@@ -488,7 +503,7 @@ export function DockerPage({
         setTaskUnresolved(false);
         if (completed.status !== "success")
           throw new Error(
-            completed.errorMessage || completed.message || t("core.operationFailed"),
+            dockerFailure(completed.errorMessage || completed.message || t("core.operationFailed")),
           );
         toast(t("core.operationSuccess"));
       } else {
@@ -500,7 +515,7 @@ export function DockerPage({
         await Promise.resolve(networks.reload());
       return true;
     } catch (error) {
-      if (action === "create" && activeHostIdRef.current === operationHostId) setCreateError(error instanceof Error ? error.message : errorMessage(error, t));
+      if ((action === "create" || action === "image_pull") && activeHostIdRef.current === operationHostId) setCreateError(error instanceof Error ? error.message : errorMessage(error, t));
       toast(t("core.operationFailed"), errorMessage(error, t));
       return false;
     } finally {
@@ -517,7 +532,7 @@ export function DockerPage({
       const result = await waitForDockerTask(activeTaskId, activeTaskHostId);
       if (result.status === "pending") { setCreateError(localize("原任务仍在执行；继续查询原任务，不会重新提交写操作", "The original task is still running; keep checking it. The change will not be resubmitted")); return; }
       setTaskUnresolved(false);
-      setCreateError(result.status === "success" ? "" : result.errorMessage || result.message || t("core.operationFailed"));
+      setCreateError(result.status === "success" ? "" : dockerFailure(result.errorMessage || result.message || t("core.operationFailed")));
       snapshot.reload();
     } catch (error) {setCreateError(errorMessage(error, t));}
     finally {actionLock.current = false; setActing(false);}
@@ -671,7 +686,7 @@ export function DockerPage({
             <div>
               <CardTitle>{t("docker.container")}</CardTitle>
               <CardDescription>
-                {selectedHost?.address || t("common.chooseHost")}
+                {selectedHost?.name || selectedHost?.address || t("common.chooseHost")}
               </CardDescription>
             </div>
             {host && (
@@ -787,7 +802,7 @@ export function DockerPage({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container) || container.status.toLowerCase().includes("up")}
                           onClick={() =>
                             setPendingAction({
                               action: "start",
@@ -800,7 +815,7 @@ export function DockerPage({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container) || !container.status.toLowerCase().includes("up")}
                           onClick={() =>
                             setPendingAction({
                               action: "restart",
@@ -813,7 +828,7 @@ export function DockerPage({
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container) || !container.status.toLowerCase().includes("up")}
                           onClick={() => setPendingAction({ action: "stop", containerId: container.containerId })}
                         >
                           {t("docker.stop")}
@@ -1004,13 +1019,21 @@ export function DockerPage({
               {t("docker.composeDown")}
             </Button>
           </div>
-          {inspect && (
-            <pre className="max-h-80 overflow-auto rounded-lg bg-muted/40 p-4 text-xs">
-              {inspect}
-            </pre>
-          )}
         </CardContent>
       </Card>
+      <Drawer open={Boolean(inspect)} onOpenChange={(open) => !open && setInspect("")}>
+        <DrawerContent>
+          <div className="flex items-start justify-between">
+            <p className="text-lg font-semibold">{localize("容器详情", "Container details")}</p>
+            <DrawerClose asChild>
+              <Button variant="ghost" size="icon" aria-label={t("common.close")}>
+                <X className="h-4 w-4" />
+              </Button>
+            </DrawerClose>
+          </div>
+          <pre className="mt-6 max-h-[75vh] overflow-auto rounded-lg border bg-muted/40 p-4 text-xs leading-6 text-foreground">{inspect}</pre>
+        </DrawerContent>
+      </Drawer>
       <Drawer
         open={Boolean(logsContainer)}
         onOpenChange={(open) => !open && setLogsContainer(null)}
@@ -1021,7 +1044,7 @@ export function DockerPage({
               <p className="text-lg font-semibold">{t("docker.logsTitle")}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 {t("docker.logsDescription", {
-                  container: logsContainer || "—",
+                  container: containerLabel(logsContainer || "") || "—",
                 })}
               </p>
             </div>
@@ -1079,7 +1102,7 @@ export function DockerPage({
           <DialogHeader>
             <DialogTitle>{t("core.confirmAction")}</DialogTitle>
             <DialogDescription>
-              {t("docker.confirmDescription")}
+              {containerActionText(pendingAction?.action, containerLabel(pendingAction?.containerId || "")) || t("docker.confirmDescription")}
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2">

@@ -494,6 +494,8 @@ func safeDockerExecutionFailure(err error) string {
 		return "Managed project data could not be removed"
 	case "docker host storage is full":
 		return "Docker host storage is full"
+	case "docker network could not attach the container; the bridge may be missing, restart docker on the host":
+		return "Docker network could not attach the container; the bridge may be missing, restart Docker on the host"
 	case "docker engine does not support a required container option":
 		return "Docker engine does not support a required container option"
 	case "docker runtime could not start the container":

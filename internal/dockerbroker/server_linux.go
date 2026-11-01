@@ -524,6 +524,8 @@ func safeDockerOperationFailure(action, output string, err error) string {
 		return "A network or container with this name already exists"
 	case strings.Contains(lower, "no space left"):
 		return "Docker host storage is full"
+	case strings.Contains(lower, "failed to create endpoint") && strings.Contains(lower, "device does not exist"):
+		return "Docker network could not attach the container; the bridge may be missing, restart Docker on the host"
 	case strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted"):
 		return "Docker host denied the operation"
 	case strings.Contains(lower, "invalid --security-opt") || strings.Contains(lower, "unknown flag"):
