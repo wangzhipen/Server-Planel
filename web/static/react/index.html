@@ -16,6 +16,9 @@
     <style>
       html { background: #f3f1ec; }
       html.dark { background: #1b1a18; color-scheme: dark; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; }
+      #boot i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid rgba(128, 128, 128, 0.25); border-top-color: rgba(128, 128, 128, 0.8); animation: boot 0.9s linear infinite; }
+      @keyframes boot { to { transform: rotate(360deg); } }
     </style>
     <script type="module" crossorigin src="/Program Files/Git/static/react/assets/index.js"></script>
     <link rel="modulepreload" crossorigin href="/Program Files/Git/static/react/assets/chunks/react-vendor.js">
@@ -23,6 +26,6 @@
     <link rel="stylesheet" crossorigin href="/Program Files/Git/static/react/assets/index.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot"><i></i></div></div>
   </body>
 </html>
