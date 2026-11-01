@@ -9,7 +9,7 @@ import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences
 /** A firing alert as the monitoring API returns it. */
 export type FiringAlert = { ID: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
 
-/** Firing alerts, refreshed every minute (the bell's count and desktop alerts). */
+/** Firing alerts, refreshed every minute (the bell's count and desktop alerts). Undefined until first read. */
 export function useFiringAlerts() {
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -21,7 +21,7 @@ export function useFiringAlerts() {
     [],
     { passSignal: true, refresh: tick, dedupKey: "firing-alerts", retry: 0 },
   );
-  return alerts.data || [];
+  return alerts.data;
 }
 
 const activityKey = "server-panel-last-activity";
@@ -51,7 +51,7 @@ function beep() {
  * sign-in, signing out after inactivity, and desktop notifications for new
  * alerts. Mounted once in the workbench header.
  */
-export function PreferenceEffects({ alerts, onNavigate }: { alerts: FiringAlert[]; onNavigate: (path: string) => void }) {
+export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert[]; onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
   const { toast } = useToast();
   const [preferences] = usePreferences();
@@ -105,6 +105,8 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts: FiringAlert[
   // Desktop notifications for alerts that start firing while the panel is open.
   const seen = useRef<Set<string> | null>(null);
   useEffect(() => {
+    // Not read yet is not "nothing firing", or everything would look new.
+    if (!alerts) return;
     const ids = new Set(alerts.map((item) => item.ID));
     const previous = seen.current;
     seen.current = ids;
@@ -134,7 +136,7 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts: FiringAlert[
     }
   }, [alerts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { desktopPost({ t: "alerts", count: alerts.length }); }, [alerts.length]);
+  useEffect(() => { if (alerts) desktopPost({ t: "alerts", count: alerts.length }); }, [alerts?.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return null;
 }

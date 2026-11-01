@@ -20,6 +20,11 @@ run_go() {
   (cd "$ROOT" && go vet ./...)
   echo "== go test"
   (cd "$ROOT" && go test -count=1 -skip "$SKIP" ./...)
+  # The Windows client is its own module, and only builds on Windows.
+  if [ "${OS:-}" = "Windows_NT" ]; then
+    echo "== go test (desktop)"
+    (cd "$ROOT/desktop" && go test -count=1 .)
+  fi
 }
 
 run_frontend() {

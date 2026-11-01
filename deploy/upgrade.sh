@@ -465,6 +465,12 @@ for script in panel-backup.sh panel-restore.sh rollback.sh panel-rollback.sh; do
 done
 # The Windows Agent and its installer are served to Windows hosts by the panel.
 if [ -f ./server-panel-agent.exe ]; then install -m 644 ./server-panel-agent.exe "$STAGE_DIR/server-panel-agent.exe"; fi
+# The Windows client, served at /desktop/. A release built without it has none.
+if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
+  install -d -m 755 "$STAGE_DIR/desktop"
+  install -m 644 ./desktop/ServerPanel.exe "$STAGE_DIR/desktop/ServerPanel.exe"
+  install -m 644 ./desktop/update.json "$STAGE_DIR/desktop/update.json"
+fi
 if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
 if [ -f "$V8_AGENT_INSTALLER" ]; then
   install -m 755 "$V8_AGENT_INSTALLER" "$STAGE_DIR/deploy/agent/install-v8-linux.sh"

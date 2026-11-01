@@ -345,6 +345,13 @@ func (w *Window) bringToFront() {
 		procShowWindow.Call(w.hwnd, swShow)
 	}
 	procSetForegroundWindow.Call(w.hwnd)
+	// A client started in the tray created its WebViews while hidden.
+	if w.chrome != nil {
+		_ = w.chrome.Show()
+	}
+	if w.content != nil {
+		_ = w.content.Show()
+	}
 	w.focusContent()
 }
 
@@ -594,9 +601,9 @@ func (w *Window) onContentMessage(message, source string) {
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
 	}
-	// The client's own connect and offline pages load as data: URLs. A web page
-	// cannot navigate the top frame to one, so only the client can show them.
-	if strings.HasPrefix(source, "data:") {
+	// The client's own connect and offline pages have no real origin. They are
+	// only trusted while the client itself is showing one of them.
+	if w.mode != "panel" && (strings.HasPrefix(source, "data:") || strings.HasPrefix(source, "about:")) {
 		w.onLocalPageMessage(message)
 		return
 	}
@@ -627,8 +634,14 @@ func (w *Window) onContentMessage(message, source string) {
 		w.pushChrome()
 		w.syncWindowTitle()
 	case "theme":
-		if m.Theme != nil && *m.Theme != w.app.config.Theme {
-			w.app.setTheme(*m.Theme)
+		if m.Theme != nil {
+			// A page without the workbench's tokens (the login page) keeps the accent.
+			if m.Theme.Primary == "" {
+				m.Theme.Primary = w.app.config.Theme.Primary
+			}
+			if *m.Theme != w.app.config.Theme {
+				w.app.setTheme(*m.Theme)
+			}
 		}
 	case "lang":
 		if m.Lang != "" && m.Lang != w.app.config.Lang {

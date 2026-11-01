@@ -71,13 +71,13 @@
     var body = getComputedStyle(document.body);
     var rgb = (body.backgroundColor.match(/\d+(\.\d+)?/g) || [243, 241, 236]).slice(0, 3).map(function (part) { return Math.round(Number(part)); });
     var theme = {
-      dark: document.documentElement.classList.contains("dark"),
+      dark: document.documentElement.classList.contains("dark") || (rgb[0] * 0.299 + rgb[1] * 0.587 + rgb[2] * 0.114) < 110,
       bg: token(root, "--background", body.backgroundColor),
       bar: token(root, "--rail", body.backgroundColor),
       fg: token(root, "--foreground", body.color),
       muted: token(root, "--muted-foreground", body.color),
       border: token(root, "--border", "rgba(127,127,127,.25)"),
-      primary: token(root, "--primary", body.color),
+      primary: token(root, "--primary", ""),
       surface: token(root, "--card", body.backgroundColor),
       hover: token(root, "--rail-2", "rgba(127,127,127,.15)"),
       bgRGB: rgb,
@@ -98,6 +98,10 @@
   };
   var ready = function () {
     mark();
+    // Scrollbars the width of a desktop app's, on every panel page.
+    var style = document.createElement("style");
+    style.textContent = "::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{border:2px solid transparent;background-clip:padding-box;border-radius:8px;background-color:rgba(127,127,127,.42)}::-webkit-scrollbar-track{background:transparent}";
+    document.head.appendChild(style);
     sendPage();
     sendTheme();
     var titleNode = document.querySelector("title");

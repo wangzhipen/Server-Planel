@@ -98,6 +98,8 @@ func (p *Popup) place(w, h float64) {
 	}
 	procSetWindowPos.Call(p.hwnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(width), uintptr(height), swpShowWindow)
 	p.view.ResizeWithBounds(&edge.Rect{Left: 0, Top: 0, Right: width, Bottom: height})
+	// The WebView was created in a hidden window and has to be told it can draw.
+	_ = p.view.Show()
 	procSetForegroundWindow.Call(p.hwnd)
 	p.view.Focus()
 	p.view.Eval("window.sp&&window.sp.focus()")
@@ -180,7 +182,11 @@ func (w *Window) showPanelMenu(x, y float64) {
 		if label == "" {
 			label = host
 		}
-		items = append(items, menuItem{ID: "panel:" + panel.ID, Label: label, Sub: host, Checked: w.panel != nil && w.panel.ID == panel.ID})
+		item := menuItem{ID: "panel:" + panel.ID, Label: label, Checked: w.panel != nil && w.panel.ID == panel.ID}
+		if label != host {
+			item.Sub = host
+		}
+		items = append(items, item)
 	}
 	if len(items) > 0 {
 		items = append(items, menuItem{Sep: true})
