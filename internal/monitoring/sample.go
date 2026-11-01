@@ -147,6 +147,28 @@ func HostDisks(disks []DiskSample) []DiskSample {
 		}
 		out = append(out, disk)
 	}
+	return distinctFilesystems(out)
+}
+
+// distinctFilesystems keeps one mount per block device, the shortest: a bind
+// mount such as /etc is the same filesystem counted twice.
+func distinctFilesystems(disks []DiskSample) []DiskSample {
+	first := map[string]int{}
+	out := disks[:0:0]
+	for _, disk := range disks {
+		if !strings.HasPrefix(disk.Filesystem, "/dev/") {
+			out = append(out, disk)
+			continue
+		}
+		if at, seen := first[disk.Filesystem]; seen {
+			if len(disk.Mount) < len(out[at].Mount) {
+				out[at] = disk
+			}
+			continue
+		}
+		first[disk.Filesystem] = len(out)
+		out = append(out, disk)
+	}
 	return out
 }
 

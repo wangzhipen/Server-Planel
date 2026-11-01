@@ -189,10 +189,16 @@ export function MonitoringBoard({ hostId, status }: { hostId: string; status?: R
       toast(tx("导出失败", "Export failed"), errorMessage(error, t));
     }
   };
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let parent = bar.current?.parentElement || null;
+    while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+    if (bar.current && parent) bar.current.style.top = `-${getComputedStyle(parent).paddingTop}`;
+  }, []);
   const sections = catalog.data?.sections || [];
   const hiddenDetail = showDetail ? 0 : sections.flatMap((section) => section.panels).filter((panel) => panel.detail).length;
   return <div className="space-y-4">
-    <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 bg-background/95 px-1 py-1.5 backdrop-blur">
+    <div ref={bar} className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-2 bg-background/95 px-1 py-1.5 backdrop-blur">
       <div className="inline-flex flex-wrap rounded-md border bg-card p-0.5" role="group" aria-label={tx("时间范围", "Time range")}>
         {RANGES.map(({ id, zh, en }) => <button key={id} type="button" aria-pressed={!zoom && prefs.range === id}
           className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${!zoom && prefs.range === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}

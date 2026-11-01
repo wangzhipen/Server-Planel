@@ -337,10 +337,6 @@ func kilobytes(v string) int64 {
 	n, _ := strconv.ParseInt(f[0], 10, 64)
 	return n * 1024
 }
-func parseInt64(value string) int64 {
-	parsed, _ := strconv.ParseInt(value, 10, 64)
-	return parsed
-}
 func max64(v, min int64) int64 {
 	if v < min {
 		return min

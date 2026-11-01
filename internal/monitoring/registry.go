@@ -26,6 +26,7 @@ type MetricRegistry struct {
 	// hostNames is the panel name of each host, so every writer labels a
 	// host's series the same way.
 	hostNames map[string]string
+	hostOS    map[string]string
 	// OnSample sees every accepted sample; it is set once at startup.
 	OnSample func(hostID string, sample Sample)
 }
@@ -214,8 +215,8 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 	if strings.TrimSpace(hostName) != "" {
 		labels["host_name"] = hostName
 	}
-	if strings.TrimSpace(sample.OS) != "" {
-		labels["os"] = sample.OS
+	if osName := r.rememberHostOS(hostID, sample.OS); osName != "" {
+		labels["os"] = osName
 	}
 	online := 1.0
 	if strings.EqualFold(sample.ConnectionStatus, "offline") || strings.EqualFold(sample.ConnectionStatus, "error") || time.Since(sample.CapturedAt.UTC()) > staleSampleAfter {
@@ -476,6 +477,22 @@ func (r *MetricRegistry) rememberHostName(hostID, hostName string) string {
 		return hostName
 	}
 	return r.hostNames[hostID]
+}
+
+// rememberHostOS keeps the first OS name a host reported. Writers word it
+// differently, and each new wording would start the host's series over.
+func (r *MetricRegistry) rememberHostOS(hostID, osName string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hostOS == nil {
+		r.hostOS = map[string]string{}
+	}
+	if known := r.hostOS[hostID]; known != "" {
+		return known
+	}
+	osName = strings.TrimSpace(osName)
+	r.hostOS[hostID] = osName
+	return osName
 }
 
 // forgetOtherIdentities drops a host's series carrying another host_name or

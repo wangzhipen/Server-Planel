@@ -208,7 +208,33 @@ func (c *PrometheusClient) QueryPanel(ctx context.Context, panelID, hostID strin
 			data.Series = append(data.Series, PanelSeries{Name: fillLegend(query.Legend, item.labels, false), NameZh: fillLegend(query.LegendZh, item.labels, true), Negate: query.Negate, Points: item.points})
 		}
 	}
+	data.Series = mergeSameName(data.Series)
 	return data, nil
+}
+
+// mergeSameName joins series that differ only in labels no legend shows, such
+// as a host renamed partway through the window. At a shared time the later wins.
+func mergeSameName(series []PanelSeries) []PanelSeries {
+	at := map[string]int{}
+	out := series[:0:0]
+	for _, item := range series {
+		if index, seen := at[item.Name]; seen {
+			merged := map[float64]float64{}
+			for _, point := range append(out[index].Points, item.Points...) {
+				merged[point[0]] = point[1]
+			}
+			points := make([][2]float64, 0, len(merged))
+			for time, value := range merged {
+				points = append(points, [2]float64{time, value})
+			}
+			sort.Slice(points, func(i, j int) bool { return points[i][0] < points[j][0] })
+			out[index].Points = points
+			continue
+		}
+		at[item.Name] = len(out)
+		out = append(out, item)
+	}
+	return out
 }
 
 type labeledSeries struct {

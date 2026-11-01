@@ -38,7 +38,8 @@ export function niceTicks(low: number, high: number, unit: string, count = 4) {
   const range = top - low;
   const binary = unit === "bytes" || unit === "bytesPerSecond";
   const base = binary ? Math.pow(1024, Math.max(0, Math.floor(Math.log(range / count) / Math.log(1024)))) : Math.pow(10, Math.floor(Math.log10(range / count)));
-  const step = [1, 2, 2.5, 5, 10, 20, 50, 100, 200, 500, 1000].map((factor) => factor * base).find((candidate) => range / candidate <= count) ?? range / count;
+  const factors = binary ? [1, 2, 5, 10, 20, 50, 100, 200, 500, 1024] : [1, 2, 2.5, 5, 10];
+  const step = factors.map((factor) => factor * base).find((candidate) => range / candidate <= count) ?? range / count;
   const ticks: number[] = [];
   const first = Math.floor(low / step + 1e-9);
   const last = Math.ceil(top / step - 1e-9);

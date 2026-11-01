@@ -41,6 +41,10 @@ describe("niceTicks", () => {
     const gb = 1024 ** 3;
     expect(niceTicks(0, 4 * gb, "bytes")).toEqual([0, gb, 2 * gb, 3 * gb, 4 * gb]);
   });
+  it("rounds to the next byte unit instead of 1000 KB", () => {
+    const mb = 1024 ** 2;
+    expect(niceTicks(0, 2.5 * mb, "bytesPerSecond")).toEqual([0, mb, 2 * mb, 3 * mb]);
+  });
   it("still has an axis when everything is zero", () => {
     expect(niceTicks(0, 0, "count").length).toBeGreaterThan(1);
   });

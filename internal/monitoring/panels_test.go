@@ -101,6 +101,55 @@ func TestQueryPanelNamesSeriesFromTheirLabels(t *testing.T) {
 	}
 }
 
+func TestSameNamedSeriesBecomeOneLine(t *testing.T) {
+	merged := mergeSameName([]PanelSeries{
+		{Name: "Busy", Points: [][2]float64{{30, 5}, {45, 6}}},
+		{Name: "Other", Points: [][2]float64{{0, 1}}},
+		{Name: "Busy", Points: [][2]float64{{0, 1}, {15, 2}, {30, 9}}},
+	})
+	if len(merged) != 2 || merged[1].Name != "Other" {
+		t.Fatalf("%+v", merged)
+	}
+	want := [][2]float64{{0, 1}, {15, 2}, {30, 9}, {45, 6}}
+	if len(merged[0].Points) != len(want) {
+		t.Fatalf("%v", merged[0].Points)
+	}
+	for index, point := range want {
+		if merged[0].Points[index] != point {
+			t.Fatalf("%v", merged[0].Points)
+		}
+	}
+}
+
+func TestWritersWordingTheOSDifferentlyKeepOneSeries(t *testing.T) {
+	registry := NewMetricRegistry()
+	sample := Sample{CapturedAt: time.Now(), OS: "Linux", Memory: MemorySample{TotalBytes: 100, AvailableBytes: 40}}
+	if err := registry.RecordSample("host-1", "web", sample); err != nil {
+		t.Fatal(err)
+	}
+	sample.OS = "CentOS Linux 7"
+	if err := registry.RecordSample("host-1", "", sample); err != nil {
+		t.Fatal(err)
+	}
+	text := registry.PrometheusText()
+	if !strings.Contains(text, `server_panel_host_online{host_id="host-1",host_name="web",os="Linux"}`) || strings.Contains(text, "CentOS") {
+		t.Fatalf("identity changed:\n%s", text)
+	}
+}
+
+func TestHostDisksCountABindMountOnce(t *testing.T) {
+	disks := HostDisks([]DiskSample{
+		{Mount: "/etc", Filesystem: "/dev/vda1"},
+		{Mount: "/", Filesystem: "/dev/vda1"},
+		{Mount: "/data", Filesystem: "/dev/vdb1"},
+		{Mount: "C:", Filesystem: "NTFS"},
+		{Mount: "D:", Filesystem: "NTFS"},
+	})
+	if len(disks) != 4 || disks[0].Mount != "/" || disks[1].Mount != "/data" {
+		t.Fatalf("%+v", disks)
+	}
+}
+
 func TestPanelStepStaysWithinThePointLimit(t *testing.T) {
 	for _, window := range []time.Duration{time.Minute, 15 * time.Minute, time.Hour, 24 * time.Hour, 7 * 24 * time.Hour, panelMaxWindow} {
 		step := panelStep(window)
