@@ -147,7 +147,7 @@ export async function loadNotificationFeed(signal: AbortSignal | undefined, t: R
         alerts.push({
           id: `deployment:${id}`,
           title: t("notifications.deploymentFailed"),
-          detail: `${text(data.name ?? data.project ?? data.id)} · ${statusLabel(text(status), t)}`,
+          detail: `${text(data.deploymentName ?? data.name ?? data.project ?? data.id)} · ${statusLabel(text(status), t)}`,
           severity: "danger",
           path: "/deployments",
         });

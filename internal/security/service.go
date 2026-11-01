@@ -155,7 +155,7 @@ func (s *Service) alert(ctx context.Context, event Event) {
 	if event.Username != "" {
 		lines = append(lines, "账号 Account: "+event.Username)
 	}
-	s.Notify(level, "安全中心 / Security: "+event.Title, strings.Join(lines, "\n"))
+	s.Notify(level, "安全中心："+event.Title, strings.Join(lines, "\n"))
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Event, error) { return s.Store.Get(ctx, id) }

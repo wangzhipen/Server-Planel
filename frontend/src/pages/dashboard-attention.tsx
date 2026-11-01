@@ -54,7 +54,7 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     }
     const since = now - 3 * 86_400_000;
     const failedBackups = (backups.data?.artifacts || []).filter((item) => item.state === "failed" && new Date(item.createdAt).getTime() > since);
-    if (failedBackups.length) out.push({ key: "backups", tone: "danger", icon: Archive, title: tx("近 3 天有 {n} 次备份失败", "{n} backups failed in the last 3 days", { n: failedBackups.length }), detail: failedBackups.slice(0, 3).map((item) => item.name).join("、"), path: "/backups" });
+    if (failedBackups.length) out.push({ key: "backups", tone: "danger", icon: Archive, title: tx("近 3 天有 {n} 次备份失败", "{n} backups failed in the last 3 days", { n: failedBackups.length }), detail: [...new Set(failedBackups.map((item) => item.name))].slice(0, 3).join("、"), path: "/backups" });
     // A policy that stopped producing backups fails nothing, so it needs its own check.
     for (const policy of ((policies.data as { policies?: Array<Record<string, unknown>> } | undefined)?.policies || [])) {
       if (!policy.enabled || policy.schedule === "manual") continue;

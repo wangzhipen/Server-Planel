@@ -60,6 +60,9 @@ func hostImpact(services Services) func(ctx context.Context, user hosts.User, ho
 		if services.AppCenter != nil && services.AppCenter.Instances != nil {
 			if apps, err := services.AppCenter.Instances.List(ctx, hostID, "", ""); err == nil {
 				for _, app := range apps {
+					if app.Status == "removed" {
+						continue
+					}
 					items = append(items, v8api.ImpactItem{Kind: "app", Name: app.Name, Detail: app.TemplateID, State: app.Status, Link: "/apps"})
 				}
 			}

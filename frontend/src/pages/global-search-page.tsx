@@ -299,7 +299,7 @@ export function GlobalSearchPage({
             />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
-            {t("search.resultCount", { count: total })}
+            {snapshot.loading ? t("core.loading") : t("search.resultCount", { count: total })}
           </p>
         </CardContent>
       </Card>
@@ -326,7 +326,7 @@ export function GlobalSearchPage({
         </Card>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
-        {groups.map((group) => (
+        {groups.filter((group) => !normalizedQuery || group.items.length > 0 || group.error).map((group) => (
           <Card key={group.label}>
             <CardHeader>
               <div className="flex items-center justify-between gap-3">

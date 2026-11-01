@@ -105,6 +105,21 @@ func TestObservabilityReportsAgentStateSeparatelyFromHostStatus(t *testing.T) {
 	}
 }
 
+func TestObservabilityShowsAQuietAgentOfflineBeforeItsSampleAges(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 10, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "agent-host", Name: "agent", Address: "10.0.0.3", ConnectionMode: "agent", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{"agent-host": {CapturedAt: now.Add(-2 * time.Minute), ConnectionStatus: "offline", CPU: CPUSample{Usage: 20}}},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Hosts.Items) != 1 || result.Hosts.Items[0].Status == "online" || result.Hosts.Online != 0 {
+		t.Fatalf("powered-off host still online: %+v", result.Hosts)
+	}
+}
+
 func TestObservabilityMarksOldSamplesStale(t *testing.T) {
 	now := time.Date(2026, 9, 1, 0, 10, 0, 0, time.UTC)
 	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "stale-host", Name: "stale", Address: "10.0.0.4", Enabled: true}}}, observabilityCollector{

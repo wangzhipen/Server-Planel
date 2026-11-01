@@ -229,7 +229,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		} else if sample, collectErr := samples[host.ID].sample, samples[host.ID].err; collectErr == nil && !sample.CapturedAt.IsZero() {
 			captured := sample.CapturedAt.UTC()
 			item.LastSampleAt = &captured
-			if sampleFresh(captured, now) {
+			if sampleCurrent(sample, now) {
 				item.Status, item.MonitoringState = "online", "healthy"
 				item.Readiness = ReadinessConnected
 				hostPrometheusReady := prometheusReady && s.prometheusHasSample(ctx, host.ID, now)
@@ -361,7 +361,7 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 	}
 	captured := sample.CapturedAt.UTC()
 	item.LastSampleAt = &captured
-	if !sampleFresh(captured, now) {
+	if !sampleCurrent(sample, now) {
 		item.Status, item.MonitoringState = "stale", "stale"
 		item.Readiness = ReadinessDegraded
 		if !prometheusReady {
@@ -392,6 +392,16 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 }
 
 const staleSampleAfter = 5 * time.Minute
+
+// sampleCurrent reports whether a sample still describes the host. An Agent
+// that stopped sending heartbeats is offline within a minute; waiting for its
+// last sample to age out would show a powered-off host online for minutes.
+func sampleCurrent(sample Sample, now time.Time) bool {
+	if strings.EqualFold(sample.ConnectionStatus, "offline") {
+		return false
+	}
+	return sampleFresh(sample.CapturedAt.UTC(), now)
+}
 
 func sampleFresh(captured, now time.Time) bool {
 	if captured.IsZero() {

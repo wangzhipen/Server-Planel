@@ -875,6 +875,9 @@ func inventoryCapabilities(items []inventory.Item) ([]SoftwareCapability, []Serv
 			}
 			software = append(software, SoftwareCapability{Name: name, Installed: value.Installed, Status: value.Status, Version: value.Version, Source: value.Source})
 		case "service":
+			if name == "unit_count" {
+				continue
+			}
 			status := strings.TrimSpace(item.Value)
 			services = append(services, newServiceCapability(name, status))
 		}
