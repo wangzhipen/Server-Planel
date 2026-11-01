@@ -461,6 +461,7 @@ schema:
       question: string
       reasoning: boolean
       requestId: string?
+      language: string?
   V8AIDiagnosticResult:
     fields:
       success: boolean

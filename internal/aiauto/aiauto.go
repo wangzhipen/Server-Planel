@@ -39,6 +39,9 @@ type Settings struct {
 	NotifyAnalysis bool     `json:"notifyAnalysis"`
 	NotifyReport   bool     `json:"notifyInspection"`
 	LearnKnowledge bool     `json:"learnKnowledge"`
+	// Language is the language of whoever saved these settings: nobody is
+	// there to ask when a report is written.
+	Language string `json:"language,omitempty"`
 	// RunAs is the administrator whose host access the runs use; it is the
 	// administrator who last saved these settings.
 	RunAs     string     `json:"runAs"`
@@ -262,7 +265,7 @@ func feedbackHint(reports []ai.Report) string {
 func (s *Service) Analyze(ctx context.Context, settings Settings, alert Alert) (ai.Report, error) {
 	defer s.release()
 	source := map[string]string{"monitor": "监控告警", "probe": "拨测", "security": "安全中心"}[alert.Source]
-	prompt := fmt.Sprintf(analysisPrompt, firstNonEmpty(source, alert.Source), alert.Title, alert.Text) + feedbackHint(s.AI.FeedbackFor(ctx, alert.Title))
+	prompt := fmt.Sprintf(analysisPrompt, firstNonEmpty(source, alert.Source), alert.Title, alert.Text) + feedbackHint(s.AI.FeedbackFor(ctx, alert.Title)) + ai.ReportLanguageRule(settings.Language)
 	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", HostID: alert.HostID, ProviderID: settings.ProviderID, Model: settings.Model, ContextType: "ai-automation.incident", Prompt: prompt})
 	report := ai.Report{Kind: "incident", Title: alert.Title, HostID: alert.HostID, Source: alert.Source, Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
 	content, facts := splitFacts(result.Content)
@@ -317,7 +320,7 @@ func (s *Service) RunInspection(ctx context.Context, manual bool) (ai.Report, er
 	now := time.Now()
 	settings.LastRunAt = &now
 	_ = s.AI.SetSetting(ctx, settingsKey, settings)
-	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", ProviderID: settings.ProviderID, Model: settings.Model, Mode: ai.ModeStandard, ContextType: "ai-automation.inspection", Prompt: inspectionPrompt + s.lastInspectionHint(ctx)})
+	result, err := s.AI.RunTask(ctx, ai.TaskRequest{UserID: settings.RunAs, Role: "admin", ProviderID: settings.ProviderID, Model: settings.Model, Mode: ai.ModeStandard, ContextType: "ai-automation.inspection", Prompt: inspectionPrompt + s.lastInspectionHint(ctx) + ai.ReportLanguageRule(settings.Language)})
 	title := "AI 例行巡检"
 	if manual {
 		title = "AI 巡检（手动）"
@@ -325,8 +328,12 @@ func (s *Service) RunInspection(ctx context.Context, manual bool) (ai.Report, er
 	report := ai.Report{Kind: "inspection", Title: title + " · " + now.In(s.location()).Format("2006-01-02 15:04"), Tools: result.Tools, Tokens: result.Tokens, ElapsedMS: result.ElapsedMS}
 	content, facts := splitFacts(result.Content)
 	report.Content, report.Summary = content, facts["summary"]
-	if score := facts["score"]; score != "" {
-		report.Summary = strings.TrimSpace(report.Summary + "（健康评分 " + score + "）")
+	if score := facts["score"]; score != "" && !strings.Contains(report.Summary, score) {
+		if ai.ReportLanguageRule(settings.Language) != "" {
+			report.Summary = strings.TrimSpace(report.Summary + " (health score " + score + ")")
+		} else {
+			report.Summary = strings.TrimSpace(report.Summary + "（健康评分 " + score + "）")
+		}
 	}
 	if err != nil {
 		report.Status, report.Error = "failed", err.Error()

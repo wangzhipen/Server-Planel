@@ -115,7 +115,7 @@ const (
 	staleLimit = 5 * time.Minute
 	// firstProbeWait is how long a request waits for a host never probed
 	// before. A probe reaches the host; a chat must not wait for a slow one.
-	firstProbeWait = time.Second
+	firstProbeWait = 300 * time.Millisecond
 	probeTimeout   = 15 * time.Second
 )
 

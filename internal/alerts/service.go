@@ -224,6 +224,43 @@ func (s *Service) Evaluate(ctx context.Context, user hosts.User, hostID string, 
 	return nil
 }
 
+// resolveWithoutRule closes alerts whose rule was disabled or deleted: nothing
+// evaluates them any more, so they would stay open for good.
+func (s *Service) resolveWithoutRule(ctx context.Context) {
+	active := map[string]bool{}
+	for _, state := range []State{Firing, Pending} {
+		items, _, err := s.Store.ListInstances(ctx, Filter{State: string(state), Limit: 200})
+		if err != nil {
+			continue
+		}
+		for _, item := range items {
+			enabled, seen := active[item.RuleID]
+			if !seen {
+				rule, err := s.Store.GetRule(ctx, item.RuleID)
+				if err != nil && !errors.Is(err, ErrNotFound) {
+					continue
+				}
+				enabled = err == nil && rule.Enabled
+				active[item.RuleID] = enabled
+			}
+			if enabled {
+				continue
+			}
+			now := s.now()
+			wasFiring := item.State == Firing
+			item.State, item.ResolvedAt, item.ResolvedReason = Resolved, now, "规则已停用或删除 / rule is off or deleted"
+			updated, err := s.Store.UpdateInstance(ctx, item)
+			if err != nil {
+				continue
+			}
+			if wasFiring {
+				s.transition(updated, Resolved)
+			}
+			_ = s.Store.AppendEvent(ctx, Event{InstanceID: updated.ID, Type: Resolved, Message: updated.ResolvedReason, OccurredAt: now, CreatedAt: now})
+		}
+	}
+}
+
 // resolveVanishedMounts closes a rule's alerts on mounts the host no longer
 // reports (an unmounted disk, a removed container's overlay): with no new
 // value they could never recover.
@@ -312,6 +349,7 @@ func (s *Service) evaluateAll(ctx context.Context, collector monitoring.Collecto
 	if !ok {
 		return
 	}
+	s.resolveWithoutRule(ctx)
 	visible, err := reader.AccessibleHosts(hosts.User{ID: "alert-engine", Role: "admin"})
 	if err != nil {
 		return

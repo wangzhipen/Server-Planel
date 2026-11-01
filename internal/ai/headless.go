@@ -25,6 +25,15 @@ type TaskRequest struct {
 	Prompt      string
 }
 
+// ReportLanguageRule is added to the prompt of a report read later, when the
+// model has no question of the reader's to take the language from.
+func ReportLanguageRule(language string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(language)), "en") {
+		return "\n\nWrite the whole report in English, whatever language the instructions above or the tool results use."
+	}
+	return ""
+}
+
 type TaskResult struct {
 	Content   string   `json:"content"`
 	Tools     []string `json:"tools"`
@@ -99,7 +108,10 @@ type eventCollector struct {
 	mu     sync.Mutex
 	buffer bytes.Buffer
 	text   strings.Builder
-	tools  []string
+	// earlier is what the model wrote before its last tool call: narration,
+	// unless it wrote nothing after that.
+	earlier string
+	tools   []string
 	err    string
 }
 
@@ -128,6 +140,11 @@ func (c *eventCollector) Write(p []byte) (int, error) {
 			switch event.Type {
 			case "delta":
 				c.text.WriteString(event.Content)
+			case "tool.started":
+				if strings.TrimSpace(c.text.String()) != "" {
+					c.earlier = c.text.String()
+					c.text.Reset()
+				}
 			case "tool_result":
 				c.tools = append(c.tools, event.ToolName)
 			case "error":
@@ -141,6 +158,9 @@ func (c *eventCollector) Write(p []byte) (int, error) {
 func (c *eventCollector) content() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if strings.TrimSpace(c.text.String()) == "" {
+		return c.earlier
+	}
 	return c.text.String()
 }
 

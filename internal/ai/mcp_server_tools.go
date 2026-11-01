@@ -134,9 +134,9 @@ func (s *Service) CallServerToolFor(ctx context.Context, token MCPToken, usernam
 		if err != nil {
 			return nil, err
 		}
-		message := "这个修改已提交到面板，等管理员在「MCP 访问 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"
+		message := "这个修改已提交到面板，等管理员在「AI 与扩展 → 待批准」中批准后才会执行。用 mcp_approval_status 查询结果。"
 		if risk == "L3" {
-			message = "这是高危（L3）操作，已提交到面板等待管理员授权（「MCP 访问 → 待批准」），批准后才会执行。用 mcp_approval_status 查询结果。"
+			message = "这是高危（L3）操作，已提交到面板等待管理员授权（「AI 与扩展 → 待批准」），批准后才会执行。用 mcp_approval_status 查询结果。"
 		}
 		return map[string]any{"status": "pending_approval", "risk": risk, "approvalId": approval.ID, "expiresAt": approval.CreatedAt.Add(mcpApprovalTTL), "message": message}, nil
 	}

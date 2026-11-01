@@ -123,7 +123,7 @@ export function DiagnosticPage({
   hostReady?: boolean;
   hostReadyMessage?: string;
 } = {}) {
-  const { t, tx } = useI18n();
+  const { t, tx, language } = useI18n();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const activeHostId = preferredHostId || selectedHostId;
   const { toast } = useToast();
@@ -208,7 +208,7 @@ export function DiagnosticPage({
       return;
     }
     const requestId = newRunId();
-    const payload = { kind, providerId, model, hostId: activeHostId, service: target.trim(), question: question.trim(), reasoning: deep, requestId } as V8AIDiagnosticRequest;
+    const payload = { kind, providerId, model, hostId: activeHostId, service: target.trim(), question: question.trim(), reasoning: deep, requestId, language } as V8AIDiagnosticRequest;
     reset();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -250,6 +250,11 @@ export function DiagnosticPage({
           } else if (type === "status" && typeof event.status === "string") {
             if (!["completed", "done"].includes(event.status)) setStage(event.status);
           } else if (type === "tool.started" && typeof event.toolName === "string") {
+            // What came before a tool call was narration, not the report.
+            if (text.trim()) {
+              text = "";
+              setReport("");
+            }
             const name = event.toolName;
             setSteps((current) => [...current, { name, status: "running" }]);
           } else if (type === "tool_result" && typeof event.toolName === "string") {

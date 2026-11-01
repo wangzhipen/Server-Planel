@@ -116,6 +116,8 @@ export function MCPApprovals() {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const approvals = useV8Query("mcp-approvals", () => v8Api.call<{ approvals: Approval[] }>("GET", "/api/v8/mcp/approvals"), [], { retry: 0 });
+  const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
+  const hostNames = Object.fromEntries((hosts.data?.hosts || []).map((host) => [host.id, host.name || host.id]));
   const rows = approvals.data?.approvals || [];
   const pending = rows.filter((item) => item.status === "pending" || item.status === "running");
   useEffect(() => {
@@ -156,7 +158,7 @@ export function MCPApprovals() {
                   <Badge variant={variant}>{tx(zh, en)}</Badge>
                   <code className="font-mono text-xs">{item.tool}</code>
                   {item.risk === "L3" && <Badge variant="danger">{tx("L3 高危", "L3")}</Badge>}
-                  <span className="text-xs text-muted-foreground">{tx("令牌", "Token")} {item.tokenName}{item.hostIds?.length ? ` · ${item.hostIds.join(", ")}` : ""} · {formatTimestamp(item.createdAt)}{item.decidedBy ? ` · ${tx("处理人", "by")} ${item.decidedBy}` : ""}</span>
+                  <span className="text-xs text-muted-foreground">{tx("令牌", "Token")} {item.tokenName}{item.hostIds?.length ? ` · ${item.hostIds.map((id) => hostNames[id] || id).join(", ")}` : ""} · {formatTimestamp(item.createdAt)}{item.decidedBy ? ` · ${tx("处理人", "by")} ${item.decidedBy}` : ""}</span>
                   {item.status === "pending" && (
                     <span className="ml-auto flex gap-1.5">
                       <Button size="sm" onClick={() => void decide(item, true)}><Check className="h-3.5 w-3.5" />{tx("批准执行", "Approve")}</Button>

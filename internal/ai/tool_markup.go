@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Some models (DeepSeek through relays, mostly) write a tool call as text in
@@ -20,6 +21,45 @@ var (
 	jsonToolCall      = regexp.MustCompile(`(?s)<tool_call>\s*(\{.*?\})\s*</tool_call>`)
 	toolMarkupPartial = []string{"<｜", "<|", "<tool_call"}
 )
+
+// prefaceLimit is the longest opening still taken for a preface ("I'll check
+// the host first."). An answer gets past it in a moment.
+const prefaceLimit = 80
+
+// prefaceHold keeps back the first words of a round until they turn out to be
+// an answer: too long or too structured for a preface, or the round ended with
+// no tool call. Words before a tool call say nothing the tool card does not.
+type prefaceHold struct {
+	pending strings.Builder
+	passed  bool
+}
+
+func (h *prefaceHold) Write(text string) string {
+	if h.passed || text == "" {
+		return text
+	}
+	h.pending.WriteString(text)
+	held := h.pending.String()
+	if paragraph := strings.Index(held, "\n\n"); utf8.RuneCountInString(held) <= prefaceLimit && (paragraph < 0 || strings.TrimSpace(held[paragraph:]) == "") {
+		return ""
+	}
+	h.passed = true
+	h.pending.Reset()
+	return held
+}
+
+// Flush hands over what is held: the round ended without a tool call.
+func (h *prefaceHold) Flush() string {
+	held := h.pending.String()
+	h.pending.Reset()
+	h.passed = true
+	return held
+}
+
+// Drop forgets what is held: a tool call followed.
+func (h *prefaceHold) Drop() {
+	h.pending.Reset()
+}
 
 // markupHold passes text through until tool markup begins, then captures the
 // rest of the round. A tail that could still become markup waits for more.

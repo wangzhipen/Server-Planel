@@ -98,6 +98,39 @@ func TestEvaluateAllMarksUnavailableAgentAndResolvesOnRecovery(t *testing.T) {
 	}
 }
 
+func TestAlertOfADisabledRuleResolves(t *testing.T) {
+	repository := hosts.NewMemoryRepository(hosts.Host{ID: "agent-linux", Name: "Agent Linux", Address: "192.0.2.10", ConnectionMode: "agent", Enabled: true})
+	access := hosts.NewAccessResolver(repository, nil)
+	migrations, err := migration.Open(filepath.Join(t.TempDir(), "alerts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migrations.Close()
+	service := NewService(access, NewSQLiteRepository(migrations.Database()))
+	admin := hosts.User{ID: "admin", Role: "admin"}
+	rule, err := service.CreateRule(context.Background(), admin, RuleInput{Name: "Agent offline", HostID: "agent-linux", Metric: "agent_offline", Operator: "==", Threshold: 0, Severity: "warning", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offline := collectorFunc(func(context.Context, hosts.User, string) (monitoring.Sample, error) {
+		return monitoring.Sample{ConnectionStatus: "waiting_registration"}, nil
+	})
+	service.evaluateAll(context.Background(), offline)
+	item, err := service.Store.GetActive(context.Background(), rule.ID, "agent-linux", "")
+	if err != nil || item.State != Firing {
+		t.Fatalf("alert = %#v, %v", item, err)
+	}
+	rule.Enabled = false
+	if _, err := service.Store.UpdateRule(context.Background(), rule); err != nil {
+		t.Fatal(err)
+	}
+	service.evaluateAll(context.Background(), offline)
+	item, err = service.Store.GetInstance(context.Background(), item.ID)
+	if err != nil || item.State != Resolved {
+		t.Fatalf("alert of a disabled rule = %#v, %v", item, err)
+	}
+}
+
 func TestDiskAlertOnAVanishedMountResolves(t *testing.T) {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "linux", Name: "Linux", Address: "192.0.2.10", Enabled: true})
 	access := hosts.NewAccessResolver(repository, map[string][]string{"member": {"linux"}})

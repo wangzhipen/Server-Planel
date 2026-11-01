@@ -130,7 +130,7 @@ func (h *AIExtraHandler) DiagnoseStream(c *gin.Context) {
 		requestID = uuid.NewString()
 	}
 	ctx := core.WithRequestID(c.Request.Context(), requestID)
-	request := aiservice.DiagnosticRequest{Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, Service: input.Service, Question: input.Question, Reasoning: input.Reasoning}
+	request := aiservice.DiagnosticRequest{Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, Service: input.Service, Question: input.Question, Reasoning: input.Reasoning, Language: input.Language}
 	// Like a chat turn: the connection only watches, and can attach again.
 	run, err := h.Diagnostics.StartDiagnostic(ctx, actor, requestID, request, func(err error) []byte { return aiErrorFrame(requestID, err) })
 	switch {

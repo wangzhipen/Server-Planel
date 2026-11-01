@@ -262,7 +262,8 @@ func TestMCPStreamEmitsSSEDeltaBeforeProviderCompletes(t *testing.T) {
 			StatusCode: http.StatusOK,
 			Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 			Body: io.NopCloser(&stagedBody{
-				first:   []byte("data: {\"choices\":[{\"delta\":{\"content\":\"early-content\"}}]}\n\n"),
+				// Longer than a preface, which waits to see whether a tool follows.
+				first:   []byte("data: {\"choices\":[{\"delta\":{\"content\":\"" + strings.Repeat("early-content ", 10) + "\"}}]}\n\n"),
 				release: release,
 				second:  []byte("data: [DONE]\n\n"),
 			}),

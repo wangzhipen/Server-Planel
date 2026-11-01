@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -290,6 +291,10 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		}
 	}
 	toolsForContext := append(s.localTools(ctx, input), s.availableTools(ctx, userID, input)...)
+	if !useMemory {
+		// Memory off means nothing is kept, whoever asks.
+		toolsForContext = slices.DeleteFunc(toolsForContext, func(tool MCPTool) bool { return tool.Name == "memory_save" })
+	}
 	spent("tools_listed")
 	if input.Headless {
 		toolsForContext = headlessTools(toolsForContext)
@@ -782,20 +787,22 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
 		hold := markupHold{}
+		preface := prefaceHold{}
 		decoded, decodeErr := decodeProviderToolsStreamWatch(bodyReader, response.Header.Get("Content-Type"), func(text string) {
-			emit(hold.Write(filter.Write(text)))
+			emit(preface.Write(hold.Write(filter.Write(text))))
 			think(filter.TakeHidden())
 		}, think, func() {
-			// The text before a tool call is complete: show all of it, and
-			// say what the seconds of argument streaming that follow are.
-			emit(hold.Write(filter.Flush()))
-			emit(hold.Flush())
+			// A tool call follows: what was held was only a preface. Say what
+			// the seconds of argument streaming that follow are.
+			emit(preface.Write(hold.Write(filter.Flush())))
+			emit(preface.Write(hold.Flush()))
+			preface.Drop()
 			if streamErr == nil {
 				_ = s.emitStatus(ctx, output, started, "tool_preparing")
 			}
 		})
-		emit(hold.Write(filter.Flush()))
-		emit(hold.Flush())
+		emit(preface.Write(hold.Write(filter.Flush())))
+		emit(preface.Write(hold.Flush()))
 		think(filter.TakeHidden())
 		if decodeErr == nil {
 			if captured := hold.Captured(); captured != "" {
@@ -833,6 +840,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		if lastRound {
 			calls = nil
+		}
+		if decodeErr == nil && len(calls) == 0 {
+			emit(preface.Flush())
 		}
 		unknownTool := ""
 		for i := range calls {

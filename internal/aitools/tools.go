@@ -750,6 +750,11 @@ func (d *Deps) saveMemory(ctx context.Context, call ai.LocalCall) (any, error) {
 	if existing, err := d.Memory.Retrieve(ctx, ai.MemoryQuery{UserID: call.UserID, HostID: entry.HostID, Limit: 50}); err == nil {
 		normalized := normalizeMemory(content)
 		for _, item := range existing {
+			// The pipeline kept this turn's "记住…" a moment ago; the model only
+			// put the same thing in its own words.
+			if item.Source == ai.MemorySourceUserExplicit && item.Scope == entry.Scope && time.Since(item.UpdatedAt) < 2*time.Minute {
+				return map[string]any{"saved": true, "id": item.ID, "scope": item.Scope, "key": item.Key, "note": "already remembered"}, nil
+			}
 			value := normalizeMemory(item.Value)
 			if value != "" && (strings.Contains(value, normalized) || strings.Contains(normalized, value)) {
 				return map[string]any{"saved": true, "id": item.ID, "scope": item.Scope, "key": item.Key, "note": "already remembered"}, nil

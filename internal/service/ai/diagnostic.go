@@ -28,6 +28,7 @@ type DiagnosticRequest struct {
 	Service    string
 	Question   string
 	Reasoning  bool
+	Language   string
 }
 
 type DiagnosticResult struct {
@@ -64,7 +65,7 @@ func (s *Service) Diagnose(ctx context.Context, actor hosts.User, input Diagnost
 	if len(question) > 1600 {
 		return DiagnosticResult{}, core.ErrInvalid
 	}
-	prompt := diagnosticPrompt(kind, serviceName, question)
+	prompt := diagnosticPrompt(kind, serviceName, question) + core.ReportLanguageRule(input.Language)
 	if kind == "host" {
 		if inspector, ok := s.engine.(interface {
 			InspectHost(context.Context, string, string, string) core.InspectionResult
@@ -157,6 +158,7 @@ func diagnosticReport(raw string) string {
 	scanner := bufio.NewScanner(strings.NewReader(raw))
 	scanner.Buffer(make([]byte, 1024), 1<<20)
 	var report strings.Builder
+	earlier := ""
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if !strings.HasPrefix(line, "data:") {
@@ -169,9 +171,19 @@ func diagnosticReport(raw string) string {
 		if json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))), &event) != nil {
 			continue
 		}
-		if event.Type == "delta" {
+		switch event.Type {
+		case "delta":
 			report.WriteString(event.Content)
+		case "tool.started":
+			// What came before a tool call was narration, not the report.
+			if strings.TrimSpace(report.String()) != "" {
+				earlier = report.String()
+				report.Reset()
+			}
 		}
+	}
+	if strings.TrimSpace(report.String()) == "" {
+		return stripReasoningBlocks(earlier)
 	}
 	return stripReasoningBlocks(report.String())
 }
@@ -252,7 +264,7 @@ func (s *Service) DiagnoseStream(ctx context.Context, actor hosts.User, input Di
 	if input.Reasoning {
 		mode = core.ModeDeep
 	}
-	err = streamer.StreamTask(ctx, core.TaskRequest{UserID: actor.ID, Role: actor.Role, HostID: input.HostID, ProviderID: input.ProviderID, Model: input.Model, Mode: mode, ContextType: "ai-diagnostic." + kind, Prompt: diagnosticPrompt(kind, serviceName, question)}, output)
+	err = streamer.StreamTask(ctx, core.TaskRequest{UserID: actor.ID, Role: actor.Role, HostID: input.HostID, ProviderID: input.ProviderID, Model: input.Model, Mode: mode, ContextType: "ai-diagnostic." + kind, Prompt: diagnosticPrompt(kind, serviceName, question) + core.ReportLanguageRule(input.Language)}, output)
 	outcome := "success"
 	if err != nil {
 		outcome = "failed"

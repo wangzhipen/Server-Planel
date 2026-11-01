@@ -1144,7 +1144,17 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const sourceHost = initialSource ? hostIdFromPath(initialSource) || initialSource.match(/\/hosts\/([^/?]+)/)?.[1] || "" : "";
   const providers = useV8Query("ai-providers", (signal) => v8Api.listAIProviders({ signal }), [], { passSignal: true });
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true });
-  const conversations = useV8Query("ai-conversations", (signal) => v8Api.listAIConversations({ signal }), [], { passSignal: true });
+  const conversations = useV8Query("ai-conversations", async (signal) => {
+    // The list and its search are on this side, so they need every conversation.
+    const first = await v8Api.listAIConversations({ signal, query: { limit: 50, offset: 0 } });
+    const rows = [...(first.conversations || [])];
+    while (rows.length < Number(first.total || 0)) {
+      const next = await v8Api.listAIConversations({ signal, query: { limit: 50, offset: rows.length } });
+      if (!next.conversations?.length) break;
+      rows.push(...next.conversations);
+    }
+    return { ...first, conversations: rows };
+  }, [], { passSignal: true });
   const [scopeHost, setScopeHost] = useState(sourceHost);
   const memories = useV8Query(`ai-memory:${scopeHost || "all"}`, (signal) => v8Api.listAIMemory({ signal, query: { hostId: scopeHost || undefined, limit: 50 } }), [scopeHost], { passSignal: true, cacheTtlMs: 5000 });
   const providerOptions = useMemo(() => {
@@ -1159,6 +1169,9 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const roster = useV8Query("ai-roster", () => v8Api.call<{ models?: RosterModel[] }>("GET", "/api/v8/ai/models"), [], { retry: 0, cacheTtlMs: 60_000 });
   const [model, setModel] = useState(prefs.model || "");
   const activeModel = model || providerModel(provider) || "";
+  // A turn picked up after a reload starts before the providers have loaded.
+  const activeModelRef = useRef(activeModel);
+  activeModelRef.current = activeModel;
   const modelOptions = useMemo(() => Array.from(new Set([providerModel(provider), activeModel, ...(models.data?.models || [])].filter(Boolean) as string[])), [provider, activeModel, models.data]);
   const modelTraits = traitsFor(activeModel, models.data?.traits as Record<string, unknown> | undefined);
   const [chatMode, setChatMode] = useState<ChatMode>(prefs.mode || "standard");
@@ -1401,6 +1414,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     setSending(false);
     setCaseState(null);
     try {
+      // Asked together: a turn under way shows as soon as the transcript does.
+      const running = v8Api.call<{ runs?: Array<{ id: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs", undefined, { query: { conversationId: id } }).catch(() => ({ runs: [] }));
       const detail = await v8Api.getAIConversation(id);
       const conversation = record(detail.conversation);
       setScopeHost(String(conversation.defaultHostId || ""));
@@ -1412,8 +1427,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setItems(rows);
       if (overlay) setSidebarOpen(false);
       // Still being worked on: pick the turn up where it is.
-      const active = await v8Api.call<{ runs?: Array<{ id: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs", undefined, { query: { conversationId: id } });
-      const run = active.runs?.[0];
+      const run = (await running).runs?.[0];
       if (run && !abortRef.current) void attachRun(run.id, id, Date.parse(run.startedAt || "") || Date.now());
     } catch (error) {
       toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
@@ -1713,7 +1727,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
-    setItems((current) => [...current, { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "working", startedAt, model: activeModel }]);
+    setItems((current) => [...current, { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "working", startedAt, model: activeModelRef.current || prefs.model }]);
     // Events are replayed from the start, so what this turn has stored so far
     // gives way to them. A card still waiting on the first event is the one
     // being approved: the turn has stored nothing yet.
@@ -2148,7 +2162,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <div className="max-h-80 space-y-1 overflow-y-auto">
             {memoryRows.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{tx("还没有记忆", "No memories yet")}</p> : memoryRows.map((row) => (
               <div key={String(row.id)} className="group flex items-start gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-muted">
-                <span className="min-w-0 flex-1 break-words"><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</span>
+                <span className="min-w-0 flex-1 break-words">{String(row.key || "").startsWith("explicit_") ? String(row.value || "") : <><span className="font-medium">{String(row.key || "")}</span>{row.value && row.value !== row.key ? <span className="text-muted-foreground"> — {String(row.value)}</span> : null}</>}</span>
                 <button type="button" className="rounded p-1 text-destructive opacity-60 hover:bg-destructive/10 group-hover:opacity-100" aria-label={tx("删除记忆", "Delete memory")} onClick={() => void removeMemory(String(row.id))}><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             ))}

@@ -31,6 +31,7 @@ type Settings = {
   notifyAnalysis: boolean;
   notifyInspection: boolean;
   learnKnowledge: boolean;
+  language?: string;
   runAs?: string;
   runAsName?: string;
   lastInspectionAt?: string;
@@ -63,7 +64,7 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 const field = "h-9 rounded-lg border bg-background px-2.5 text-sm";
 
 function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, unknown>>; onAsk: () => void }) {
-  const { tx, t } = useI18n();
+  const { tx, t, language } = useI18n();
   const { toast } = useToast();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -79,7 +80,7 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
   async function save() {
     setSaving(true);
     try {
-      const response = await v8Api.call<{ settings: Settings }>("PUT", "/api/v8/ai/automation", { settings });
+      const response = await v8Api.call<{ settings: Settings }>("PUT", "/api/v8/ai/automation", { settings: { ...settings, language } });
       setSettings(response.settings);
       toast(tx("已保存", "Saved"), tx("自动化任务将以你的账号权限运行", "Automation runs with your account's access"));
     } catch (error) {
@@ -151,7 +152,7 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
         {settings.lastInspectionAt && <p className="text-xs text-muted-foreground">{tx("上次巡检：", "Last inspection: ")}{formatTimestamp(settings.lastInspectionAt)}</p>}
         {lastReport && (
           <div className="max-h-96 overflow-y-auto rounded-lg border bg-muted/20 p-3">
-            <p className="mb-2 text-sm font-medium">{lastReport.title} {lastReport.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}</p>
+            <p className="mb-2 text-sm font-medium">{reportTitle(lastReport, tx)} {lastReport.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}</p>
             {lastReport.error ? <p className="text-sm text-destructive">{lastReport.error}</p> : null}
             <AIMessageContent content={lastReport.content || ""} />
           </div>
@@ -185,6 +186,14 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
     </div>
   );
 }
+
+// The panel names these reports itself; the part after the dot is a time or a kind.
+const reportTitle = (report: Report, tx: (zh: string, en: string) => string) => {
+  const name = report.kind === "inspection" ? "AI inspection" : report.kind === "diagnostic" ? "AI diagnosis" : "";
+  if (!name) return report.title;
+  const rest = report.title.split(" · ").slice(1).join(" · ");
+  return tx(report.title, rest ? `${name} · ${rest}` : name);
+};
 
 const reportKinds = (tx: (zh: string, en: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]];
 
@@ -249,7 +258,7 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
                 <button key={report.id} type="button" onClick={() => { setSelectedId(report.id); setReading(true); }} aria-current={active ? "true" : undefined} className={cn("block w-full rounded-lg border px-3 py-2.5 text-left transition-colors", active ? "border-primary/60 bg-accent text-accent-foreground" : "border-transparent bg-card hover:border-border hover:bg-muted")}>
                   <span className="flex min-w-0 items-center gap-2">
                     <Badge variant={reportKindVariant(report)} className="shrink-0">{reportKindLabel(report.kind, tx)}</Badge>
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{report.title}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{reportTitle(report, tx)}</span>
                   </span>
                   <span className="mt-1 block truncate text-xs text-muted-foreground">{formatTimestamp(report.createdAt)}{report.tokens ? ` · ${formatTokens(report.tokens)} tokens` : ""}</span>
                   {report.summary && <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">{report.summary}</span>}
@@ -265,7 +274,7 @@ function ReportsTab({ initialKind = "" }: { initialKind?: string }) {
                 <div className="flex items-start gap-2">
                   <Button size="sm" variant="ghost" className="-ml-2 h-8 shrink-0 md:hidden" onClick={() => setReading(false)}>{tx("‹ 返回", "‹ Back")}</Button>
                   <div className="min-w-0 flex-1">
-                    <p className="break-words text-base font-semibold leading-snug">{selected.title}</p>
+                    <p className="break-words text-base font-semibold leading-snug">{reportTitle(selected, tx)}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <Badge variant={reportKindVariant(selected)}>{reportKindLabel(selected.kind, tx)}</Badge>
                       {selected.status === "failed" && <Badge variant="danger">{tx("失败", "Failed")}</Badge>}
@@ -851,7 +860,7 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
           {rows.map((item) => (
             <button key={item.requestId} type="button" onClick={() => setSelected(item.requestId)} className={cn("w-full rounded-lg border px-2.5 py-2 text-left text-xs transition", selected === item.requestId ? "border-primary/50 bg-primary/5" : "border-transparent hover:bg-muted")}>
               <span className="flex items-center gap-1.5">{outcomeBadge(item.outcome)}<code className="font-mono">{item.requestId.slice(0, 8)}</code><span className="ml-auto tabular-nums text-muted-foreground">{seconds(item.totalMs)}</span></span>
-              <span className="mt-1 block truncate text-muted-foreground">{formatTimestamp(item.startedAt)}{item.model ? ` · ${item.model}` : ""}{item.tools ? ` · ${tx("{n} 次工具", "{n} tools", { n: item.tools })}` : ""}</span>
+              <span className="mt-1 block truncate text-muted-foreground">{formatTimestamp(item.startedAt)}{item.model ? ` · ${item.model}` : ""}{item.tools ? ` · ${tx("{n} 次工具", "{n} tools", { n: item.tools }).replace(/^1 tools$/, "1 tool")}` : ""}</span>
               {item.detail && <span className="mt-0.5 block truncate text-destructive">{item.detail}</span>}
               {bar(item)}
             </button>
