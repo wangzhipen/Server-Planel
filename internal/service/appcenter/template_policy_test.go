@@ -76,6 +76,39 @@ func TestPolicyGrowsToWhatTheTemplateNeeds(t *testing.T) {
 	}
 }
 
+// The broker holds all of a host's projects to one policy, so a second app
+// needs room for both.
+func TestPolicyCoversEveryApplicationOnTheHost(t *testing.T) {
+	var requests []protocol.DockerRequest
+	service := templatePolicyService(&requests, `{"images":["redis:7.4"],"portMin":1024,"portMax":60000,"cpuMilli":500,"memoryMiB":256}`)
+	service.Data = &appManagedWorkspaceStub{}
+	ctx := context.Background()
+	if _, err := service.Instances.Create(ctx, coreapp.AppInstance{ID: "redis-one", TemplateID: "redis", HostID: "agent-host", Status: coreapp.InstanceRunning, Name: "Redis"}); err != nil {
+		t.Fatal(err)
+	}
+	if cpu, memory := service.projectCommitment(ctx, "agent-host", "nginx"); cpu != 500 || memory != 384 {
+		t.Fatalf("commitment = %d, %d", cpu, memory)
+	}
+	if _, memory := service.projectCommitment(ctx, "other-host", "nginx"); memory != 128 {
+		t.Fatalf("another host's apps counted: %d", memory)
+	}
+}
+
+func TestPreflightStopsWhenTheHostsApplicationsExceedTheBrokerCeiling(t *testing.T) {
+	var requests []protocol.DockerRequest
+	service := templatePolicyService(&requests, freshPolicy)
+	ctx := context.Background()
+	for _, id := range []string{"pg-one", "pg-two"} {
+		if _, err := service.Instances.Create(ctx, coreapp.AppInstance{ID: id, TemplateID: "postgresql", HostID: "agent-host", Status: coreapp.InstanceRunning, Name: "PostgreSQL"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result, err := service.Preflight(ctx, hosts.User{ID: "admin", Role: "admin"}, "redis", "agent-host", map[string]int{"redis": 16379})
+	if err != nil || result.CanInstall {
+		t.Fatalf("preflight: %+v %v", result, err)
+	}
+}
+
 func TestInstallLeavesAPolicyThatAlreadyFitsAlone(t *testing.T) {
 	policy := managedProjectPolicyProbe{Images: []string{"redis:7.4"}, PortMin: 1024, PortMax: 60000, CPUMilli: 500, MemoryMiB: 256}
 	if _, changes := policy.withTemplate("redis:7.4", 300, 256, []coreapp.PortBinding{{HostPort: 16379}}); changes {

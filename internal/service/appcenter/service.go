@@ -237,9 +237,34 @@ func (s *Service) managedProjectPolicy(ctx context.Context, actor hosts.User, ho
 
 // The range the broker accepts in a project policy.
 const (
-	minProjectPort = 1024
-	maxProjectPort = 65535
+	minProjectPort      = 1024
+	maxProjectPort      = 65535
+	maxProjectCPUMilli  = 2000
+	maxProjectMemoryMiB = 1024
 )
+
+// projectCommitment is what the host's applications would need together with
+// this template: the broker holds all of a host's projects to one policy.
+func (s *Service) projectCommitment(ctx context.Context, hostID, templateID string) (cpuMilli, memoryMiB int) {
+	cpuMilli, memoryMiB = appTemplateBrokerResources(templateID)
+	if s.Instances == nil {
+		return cpuMilli, memoryMiB
+	}
+	items, err := s.Instances.List(ctx, hostID, "", "")
+	if err != nil {
+		return cpuMilli, memoryMiB
+	}
+	for _, item := range items {
+		// A failed install was rolled back and holds no container.
+		if item.Status == coreapp.InstanceRemoved || item.Status == coreapp.InstanceFailed {
+			continue
+		}
+		cpu, memory := appTemplateBrokerResources(item.TemplateID)
+		cpuMilli += cpu
+		memoryMiB += memory
+	}
+	return cpuMilli, memoryMiB
+}
 
 // withTemplate is the policy extended by what a template needs.
 func (p managedProjectPolicyProbe) withTemplate(image string, cpuMilli, memoryMiB int, ports []coreapp.PortBinding) (managedProjectPolicyProbe, bool) {
@@ -273,7 +298,7 @@ func (s *Service) approveTemplate(ctx context.Context, actor hosts.User, hostID 
 	if !ready {
 		return coreapp.ErrUnsupported
 	}
-	cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
+	cpuMilli, memoryMiB := s.projectCommitment(ctx, hostID, template.ID)
 	wanted, changes := policy.withTemplate(appTemplateImage(template), cpuMilli, memoryMiB, ports)
 	if !changes {
 		return nil
@@ -423,7 +448,7 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 			result = blocked(&result, "managed_project", "受限 Docker 项目代理不可用", "检查目标主机的受限 broker 服务与访问授权")
 		} else {
 			image := appTemplateImage(template)
-			cpuMilli, memoryMiB := appTemplateBrokerResources(template.ID)
+			cpuMilli, memoryMiB := s.projectCommitment(ctx, hostID, template.ID)
 			// An admin installing an official template approves its pinned image
 			// and limits for this host; Install records that in the host's policy.
 			approves := isAdmin(actor)
@@ -432,6 +457,9 @@ func (s *Service) Preflight(ctx context.Context, actor hosts.User, templateID, h
 			}
 			if !approves && cpuMilli > 0 && (policy.CPUMilli < cpuMilli || policy.MemoryMiB < memoryMiB) {
 				result = blocked(&result, "managed_project_resources", "Docker 管理策略资源上限低于此应用所需限制", fmt.Sprintf("管理员需为此应用批准至少 %d 毫核 CPU 和 %d MiB 内存", cpuMilli, memoryMiB))
+			}
+			if cpuMilli > maxProjectCPUMilli || memoryMiB > maxProjectMemoryMiB {
+				result = blocked(&result, "managed_project_capacity", fmt.Sprintf("此主机上的应用合计需要 %d 毫核 CPU 和 %d MiB 内存，超过受限 Docker 项目的上限（%d 毫核、%d MiB）", cpuMilli, memoryMiB, maxProjectCPUMilli, maxProjectMemoryMiB), "先卸载此主机上不用的应用")
 			}
 			portMin, portMax := policy.PortMin, policy.PortMax
 			if approves {
