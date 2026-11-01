@@ -105,7 +105,19 @@ type Registry struct {
 	ttl      time.Duration
 	mu       sync.Mutex
 	cache    map[string]cacheEntry
+	// refreshing holds the probes under way, so one host is probed once.
+	refreshing map[string]chan struct{}
 }
+
+const (
+	// staleLimit is how long a host's last known state may stand in for a new
+	// one while that is being fetched.
+	staleLimit = 5 * time.Minute
+	// firstProbeWait is how long a request waits for a host never probed
+	// before. A probe reaches the host; a chat must not wait for a slow one.
+	firstProbeWait = time.Second
+	probeTimeout   = 15 * time.Second
+)
 
 func NewRegistry(source ToolSource, options Options) *Registry {
 	now := options.Now
@@ -114,13 +126,13 @@ func NewRegistry(source ToolSource, options Options) *Registry {
 	}
 	ttl := options.CacheTTL
 	if ttl <= 0 {
-		ttl = 5 * time.Second
+		ttl = 30 * time.Second
 	}
 	services := map[string]bool{}
 	for key, value := range options.Services {
 		services[strings.ToLower(strings.TrimSpace(key))] = value
 	}
-	r := &Registry{source: source, specs: defaultSpecs(), services: services, probe: options.Probe, audit: options.Audit, runtime: options.Runtime, now: now, ttl: ttl, cache: map[string]cacheEntry{}}
+	r := &Registry{source: source, specs: defaultSpecs(), services: services, probe: options.Probe, audit: options.Audit, runtime: options.Runtime, now: now, ttl: ttl, cache: map[string]cacheEntry{}, refreshing: map[string]chan struct{}{}}
 	for name, spec := range r.specs {
 		if bound, ok := services[name]; ok {
 			spec.ServiceBound = bound
@@ -329,19 +341,46 @@ func ModuleForTool(tool string) string {
 func (r *Registry) probed(ctx context.Context, key, userID, role, hostID string) HostSnapshot {
 	now := r.now()
 	r.mu.Lock()
-	if item, ok := r.cache[key]; ok && now.Before(item.expires) {
+	item, known := r.cache[key]
+	if known && now.Before(item.expires) {
 		r.mu.Unlock()
 		return item.snap
 	}
+	finished, running := r.refreshing[key]
+	if !running {
+		finished = make(chan struct{})
+		r.refreshing[key] = finished
+		go r.refresh(context.WithoutCancel(ctx), key, userID, role, hostID, finished)
+	}
 	r.mu.Unlock()
-	snapshot, err := r.probe(ctx, userID, role, hostID)
+	if known && now.Before(item.expires.Add(staleLimit)) {
+		return item.snap
+	}
+	select {
+	case <-finished:
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.cache[key].snap
+	case <-time.After(firstProbeWait):
+	case <-ctx.Done():
+	}
+	// Not known yet: assume the host is there. A tool that needs a capability
+	// stays off until the probe confirms it, and any call still checks the host.
+	return HostSnapshot{Present: true, Online: true}
+}
+
+func (r *Registry) refresh(ctx context.Context, key, userID, role, hostID string, finished chan struct{}) {
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
+	defer cancel()
+	snapshot, err := r.probe(probeCtx, userID, role, hostID)
 	if err != nil {
 		snapshot = HostSnapshot{Present: true, Online: false, Reason: "HOST_OFFLINE"}
 	}
 	r.mu.Lock()
-	r.cache[key] = cacheEntry{expires: now.Add(r.ttl), snap: snapshot, err: err}
+	r.cache[key] = cacheEntry{expires: r.now().Add(r.ttl), snap: snapshot, err: err}
+	delete(r.refreshing, key)
 	r.mu.Unlock()
-	return snapshot
+	close(finished)
 }
 
 func permissionReady(role, permission string) bool {

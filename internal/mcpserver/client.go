@@ -74,15 +74,22 @@ type Client struct {
 
 	mu       sync.Mutex
 	listings map[string]listing
+	// refreshing holds the listings under way, so a server is asked once.
+	refreshing map[string]chan struct{}
 	sessions map[string]string
 	nextID   atomic.Int64
 }
 
-const externalKey = "mcp.servers"
+const (
+	externalKey  = "mcp.servers"
+	listingFresh = 5 * time.Minute
+)
 
 var (
 	ErrExternalInvalid  = errors.New("MCP 服务器地址或名称无效")
 	ErrExternalNotFound = errors.New("MCP server not found")
+	// ErrExternalNotListed: the server has not answered yet.
+	ErrExternalNotListed = errors.New("MCP server tools are not listed yet")
 	headerName          = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 )
 
@@ -230,11 +237,54 @@ func (c *Client) Test(ctx context.Context, id string) (ExternalView, error) {
 	return ExternalView{}, ErrExternalNotFound
 }
 
+// firstListingWait is how long a chat waits for a server not listed yet. A
+// slow or dead server joins later; it must not hold up the first word.
+const firstListingWait = time.Second
+
+// toolsNow answers from what is known and refreshes behind the scenes.
+func (c *Client) toolsNow(ctx context.Context, server External) (listing, error) {
+	c.mu.Lock()
+	cached, ok := c.listings[server.ID]
+	if ok && time.Since(cached.at) < listingFresh {
+		c.mu.Unlock()
+		return cached, cached.err
+	}
+	if c.refreshing == nil {
+		c.refreshing = map[string]chan struct{}{}
+	}
+	finished, running := c.refreshing[server.ID]
+	if !running {
+		finished = make(chan struct{})
+		c.refreshing[server.ID] = finished
+		go func() {
+			_, _ = c.tools(context.WithoutCancel(ctx), server)
+			c.mu.Lock()
+			delete(c.refreshing, server.ID)
+			c.mu.Unlock()
+			close(finished)
+		}()
+	}
+	c.mu.Unlock()
+	if ok {
+		return cached, cached.err
+	}
+	select {
+	case <-finished:
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		current := c.listings[server.ID]
+		return current, current.err
+	case <-time.After(firstListingWait):
+	case <-ctx.Done():
+	}
+	return listing{}, ErrExternalNotListed
+}
+
 func (c *Client) tools(ctx context.Context, server External) (listing, error) {
 	c.mu.Lock()
 	cached, ok := c.listings[server.ID]
 	c.mu.Unlock()
-	if ok && time.Since(cached.at) < 5*time.Minute {
+	if ok && time.Since(cached.at) < listingFresh {
 		return cached, cached.err
 	}
 	result := listing{at: time.Now()}
@@ -450,7 +500,7 @@ func (c *Client) Tools(ctx context.Context, role string) []ai.LocalTool {
 		if !server.Enabled {
 			continue
 		}
-		current, err := c.tools(ctx, server)
+		current, err := c.toolsNow(ctx, server)
 		if err != nil {
 			continue
 		}
