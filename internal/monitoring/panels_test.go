@@ -184,6 +184,14 @@ func TestRecordSamplePublishesNodeSeries(t *testing.T) {
 	if strings.Contains(registry.PrometheusText(), "bad") {
 		t.Fatal("an unsafe label value was published")
 	}
+	// A device the host no longer lists leaves the dashboards.
+	sample.Node.Filesystems = []NodeFilesystem{{Mount: "/data", Type: "ext4", SizeBytes: 50}}
+	if err := registry.RecordSample("host-1", "web", sample); err != nil {
+		t.Fatal(err)
+	}
+	if text := registry.PrometheusText(); strings.Contains(text, `mountpoint="/"`) || !strings.Contains(text, `mountpoint="/data"`) {
+		t.Fatalf("stale filesystem series: %s", text)
+	}
 	// Before the first sample nothing claims a host has these series.
 	if strings.Contains(NewMetricRegistry().PrometheusText(), "node_cpu_seconds_total") {
 		t.Fatal("node series exist without a host")

@@ -156,6 +156,41 @@ func (r *MetricRegistry) recordNode(identity map[string]string, sample Sample) {
 			set(name, value, "device", item.Interface)
 		}
 	}
+	r.forgetGoneDevices(identity["host_id"], node)
+}
+
+// forgetGoneDevices drops the series of what the latest sample no longer lists,
+// so an unmounted disk does not stay on the dashboards at its last value.
+func (r *MetricRegistry) forgetGoneDevices(hostID string, node *NodeSample) {
+	disks, mounts, links := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, item := range node.Disks {
+		disks[item.Device] = true
+	}
+	for _, item := range node.Filesystems {
+		mounts[item.Mount] = true
+	}
+	for _, item := range node.Network {
+		links[item.Interface] = true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, item := range r.series {
+		if item.Labels["host_id"] != hostID {
+			continue
+		}
+		gone := false
+		switch {
+		case strings.HasPrefix(item.Name, "node_disk_"):
+			gone = !disks[item.Labels["device"]]
+		case strings.HasPrefix(item.Name, "node_filesystem_"):
+			gone = !mounts[item.Labels["mountpoint"]]
+		case strings.HasPrefix(item.Name, "node_network_"):
+			gone = !links[item.Labels["device"]]
+		}
+		if gone {
+			delete(r.series, key)
+		}
+	}
 }
 
 // nodeSeriesItems bounds how many devices of a kind one host can publish.

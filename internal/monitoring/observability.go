@@ -578,7 +578,7 @@ func VirtualInterface(name string) bool {
 	if value == "lo" || strings.Contains(value, "loopback") {
 		return true
 	}
-	for _, prefix := range []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "cali", "kube-", "tunl", "dummy", "nodelocaldns", "vethernet"} {
+	for _, prefix := range []string{"docker", "br-", "veth", "virbr", "spv", "cni", "flannel", "cali", "kube-", "tunl", "dummy", "nodelocaldns", "vethernet"} {
 		if strings.HasPrefix(value, prefix) {
 			return true
 		}

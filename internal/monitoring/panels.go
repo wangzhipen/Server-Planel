@@ -48,7 +48,7 @@ type PanelSection struct {
 	Panels  []Panel `json:"panels"`
 }
 
-const realInterface = `device!~"lo|docker.*|veth.*|br-.*|virbr.*|cni.*|flannel.*|cali.*|kube-.*|tunl.*|dummy.*|nodelocaldns.*"`
+const realInterface = `device!~"lo|docker.*|veth.*|br-.*|virbr.*|spv.*|cni.*|flannel.*|cali.*|kube-.*|tunl.*|dummy.*|nodelocaldns.*"`
 
 func q(expr, legend, zh string) PanelQuery {
 	return PanelQuery{Expr: expr, Legend: legend, LegendZh: zh}

@@ -1171,7 +1171,7 @@ export function MonitoringPage({
         <Button size="sm" variant={view === "board" ? "default" : "outline"} onClick={() => setView("board")}>{tx("看板", "Dashboard")}</Button>
         <Button size="sm" variant={view === "realtime" ? "default" : "outline"} onClick={() => setView("realtime")}>{t("core.monitoringRealtime")}</Button>
         {isAdmin ? <Button size="sm" variant={view === "resources" ? "default" : "outline"} onClick={() => setView("resources")}>{tx("资源监视器", "Resource monitor")}</Button> : null}
-        <span className="ml-auto text-xs text-muted-foreground">{tx("目标", "Target")}：{hostName}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{tx("目标：{name}", "Target: {name}", { name: hostName })}</span>
       </div>
       {view === "resources" ? (
         <ResourceMonitor hostId={hostId || ""} />
@@ -1228,7 +1228,7 @@ function GlobalMonitoringPage() {
       {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
     </div>
     <Card><CardContent className="overflow-x-auto pt-4"><Table><TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("连接", "Connection")}</TableHead><TableHead>{tx("监控状态", "Monitoring")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("最后采样", "Last sample")}</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>{tx("加载中…", "Loading…")}</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; const id = String(host.hostId || index); return <TableRow key={id} className={`cursor-pointer ${id === selected ? "bg-accent" : ""}`} onClick={() => setChosen(id)}><TableCell className="max-w-[220px] truncate"><button type="button" className="font-medium" aria-pressed={id === selected}>{stringValue(host.name || host.hostId)}</button></TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || none}</Badge></TableCell><TableCell>{meter(record(metrics.cpu).value)}</TableCell><TableCell>{meter(record(metrics.memory).value)}</TableCell><TableCell>{meter(record(metrics.disk).value)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>{tx("暂无可访问主机", "No accessible hosts")}</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
-    <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储", "History store")}：{monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx)}</Badge>} />
+    <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储：{state}", "History store: {state}", { state: monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx) })}</Badge>} />
   </div>;
 }
 

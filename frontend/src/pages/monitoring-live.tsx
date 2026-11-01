@@ -46,7 +46,7 @@ function sum(items: JsonRecord[], key: string) {
 }
 /** Loopback and container bridges inflate totals without reflecting host traffic. */
 function physicalInterface(name: string) {
-  return name !== "lo" && !/^(veth|docker|br-|virbr|cni|flannel|cali)/.test(name);
+  return name !== "lo" && !/^(veth|docker|br-|virbr|spv|cni|flannel|cali)/.test(name);
 }
 
 export function livePointFromSample(sample: unknown): LivePoint {
