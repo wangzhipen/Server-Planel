@@ -166,6 +166,7 @@ func (c *LinuxCollector) Collect(now time.Time) (monitoring.Sample, error) {
 	s.TCPConnections = countTCPConnections()
 	s.ProcessTop = topProcesses()
 	s.FailedServices = c.failedSystemdServices(now)
+	s.Node = nodeCounters(mem, s.Disk)
 	c.at = now
 	return s, nil
 }
@@ -216,7 +217,7 @@ func (c *LinuxCollector) disk(now time.Time) []monitoring.DiskIOSample {
 	seconds := now.Sub(c.at).Seconds()
 	for _, line := range strings.Split(readFile("/proc/diskstats"), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 10 || strings.HasPrefix(f[2], "loop") {
+		if len(f) < 10 || !wholeDisk(f[2]) {
 			continue
 		}
 		read, _ := strconv.ParseInt(f[5], 10, 64)

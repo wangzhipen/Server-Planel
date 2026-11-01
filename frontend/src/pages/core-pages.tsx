@@ -43,6 +43,7 @@ import {
 import { v8Api, v8DatabaseBackupURL, v8FileURL, v8TerminalURL, type V8Host } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { LiveMonitor } from "@/pages/monitoring-live";
+import { MonitoringBoard } from "@/pages/monitoring-board";
 import { ResourceMonitor } from "@/pages/security-resources";
 import { useTaskPolling } from "@/hooks/use-task-polling";
 import { useAppStore } from "@/stores/app-store";
@@ -1134,26 +1135,7 @@ export function MonitoringPage({
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage("monitoring");
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const isAdmin = session.data?.user.role === "admin";
-  const [range, setRange] = useState("realtime");
-  const history = useV8Query(
-    (signal) =>
-      hostId && range !== "realtime" && range !== "resources"
-        ? v8Api
-            .getMonitoringRange({ query: { hostId, range }, signal })
-            .then((response) =>
-              requireSuccess(response, t("core.operationFailed")),
-            )
-        : Promise.resolve(undefined),
-    [hostId, range, hostReady, t],
-    {
-      enabled: Boolean(hostId && hostReady && range !== "realtime" && range !== "resources"),
-      passSignal: true,
-      dedupKey:
-        hostId && range !== "realtime" && range !== "resources"
-          ? `monitor-history:${hostId}:${range}`
-          : undefined,
-    },
-  );
+  const [view, setView] = useState<"board" | "realtime" | "resources">("board");
   const monitoringStatus = useV8Query(
     (signal) => v8Api.getMonitoringStatus({ signal }),
     [],
@@ -1163,6 +1145,7 @@ export function MonitoringPage({
   const prometheusState = String(prometheus.state || "NOT_CONFIGURED").toUpperCase();
   const prometheusVariant = prometheusState === "RUNNING" ? "success" : prometheusState === "DEGRADED" || prometheusState === "ERROR" ? "danger" : "warning";
   const hostName = hosts.data?.hosts.find((host) => host.id === hostId)?.name || hostId || tx("未选择", "None");
+  const historyBadge = <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>{monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}</Badge>;
   return (
     <div className="space-y-6">
       {!compact ? <PageHeader
@@ -1185,44 +1168,17 @@ export function MonitoringPage({
         />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {[
-          ["realtime", "core.monitoringRealtime"],
-          ["15m", "core.fifteenMinutes"],
-          ["1h", "core.oneHour"],
-          ["6h", "core.sixHours"],
-          ["24h", "core.oneDay"],
-          ["7d", "core.sevenDays"],
-          ["30d", "core.thirtyDays"],
-        ].map(([value, label]) => (
-          <Button
-            key={value}
-            size="sm"
-            variant={range === value ? "default" : "outline"}
-            onClick={() => setRange(value)}
-          >
-            {t(label)}
-          </Button>
-        ))}
-        {isAdmin ? <Button size="sm" variant={range === "resources" ? "default" : "outline"} onClick={() => setRange("resources")}>{tx("资源监视器", "Resource monitor")}</Button> : null}
-        <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span>{tx("目标", "Target")}：{hostName}</span>
-          <span>{tx("历史存储", "History store")}</span>
-          <Badge variant={monitoringStatus.error ? "danger" : prometheusVariant}>
-            {monitoringStatus.loading ? tx("检查中", "Checking") : monitoringStatus.error ? tx("不可用", "Unavailable") : prometheusState === "NOT_CONFIGURED" ? tx("内置", "Built-in") : `Prometheus ${prometheusState}`}
-          </Badge>
-          {range !== "realtime" && range !== "resources" ? <Button size="sm" variant="outline" onClick={history.reload} loading={history.loading || history.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button> : null}
-        </div>
+        <Button size="sm" variant={view === "board" ? "default" : "outline"} onClick={() => setView("board")}>{tx("看板", "Dashboard")}</Button>
+        <Button size="sm" variant={view === "realtime" ? "default" : "outline"} onClick={() => setView("realtime")}>{t("core.monitoringRealtime")}</Button>
+        {isAdmin ? <Button size="sm" variant={view === "resources" ? "default" : "outline"} onClick={() => setView("resources")}>{tx("资源监视器", "Resource monitor")}</Button> : null}
+        <span className="ml-auto text-xs text-muted-foreground">{tx("目标", "Target")}：{hostName}</span>
       </div>
-      {range === "resources" ? (
+      {view === "resources" ? (
         <ResourceMonitor hostId={hostId || ""} />
-      ) : range === "realtime" ? (
+      ) : view === "realtime" ? (
         <LiveMonitor hostId={hostId || ""} enabled={Boolean(hostId && hostReady)} />
       ) : (
-        <HistoryCharts
-          points={historyRows(history.data?.points || [])}
-          loading={history.loading}
-          error={history.error}
-        />
+        <MonitoringBoard hostId={hostId || ""} status={historyBadge} />
       )}
     </div>
   );
@@ -1239,259 +1195,41 @@ function GlobalMonitoringPage() {
   const body = record(overview.data?.overview);
   const hostState = record(body.hosts);
   const hosts = arrayValue(hostState.items);
-  const availability = record(body.availability);
   const prometheus = record(body.prometheus);
   const metrics = record(body.metrics);
   const none = tx("暂无", "N/A");
-  const metricValue = (key: string) => {
+  const average = (key: string) => {
     const metric = record(metrics[key]);
     return metric.available === false ? none : formatPercent(metric.value, 1);
   };
-  return <div className="space-y-6">
-    <PageHeader title={tx("全局监控", "Fleet monitoring")} description={tx("查看所有有权访问主机的实时健康状态与历史数据，每 15 秒自动刷新。", "Live health and history for every host you can access. Refreshes every 15 seconds.")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
-    {overview.error ? <ErrorCard error={overview.error} /> : null}
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      <Metric icon={Server} label={tx("主机总数", "Hosts")} value={stringValue(hostState.total)} />
-      <Metric icon={CheckCircle2} label={tx("在线主机", "Online")} value={stringValue(hostState.online)} />
-      <Metric icon={XCircle} label={tx("离线 / 降级", "Offline / degraded")} value={stringValue(hostState.offline)} />
-      <Metric icon={Activity} label={tx("当前告警", "Active alerts")} value={stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)} />
-    </div>
-    <Card><CardContent className="flex flex-wrap items-center gap-3 py-3 text-sm"><span>{tx("历史存储", "History store")}</span><Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx)}</Badge><span className="text-muted-foreground">{tx("监控总状态", "Overall")}：{monitorStateText(availability.state, none, tx)}</span></CardContent></Card>
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
-      <Metric icon={Activity} label={tx("平均 CPU", "Avg CPU")} value={metricValue("cpu")} />
-      <Metric icon={Activity} label={tx("平均内存", "Avg memory")} value={metricValue("memory")} />
-      <Metric icon={Activity} label={tx("平均磁盘", "Avg disk")} value={metricValue("disk")} />
-      <Metric icon={Activity} label={tx("平均负载", "Avg load")} value={String(record(metrics.load).available === false ? none : record(metrics.load).value ?? none)} />
-      <Metric icon={Wifi} label={tx("网络接收", "Network in")} value={formatRate(record(metrics.networkReceive).value)} />
-      <Metric icon={Wifi} label={tx("网络发送", "Network out")} value={formatRate(record(metrics.networkTransmit).value)} />
-    </div>
-    <Card><CardHeader><CardTitle>{tx("主机监控状态", "Host monitoring status")}</CardTitle><CardDescription>{tx("连接在线不代表监控已就绪；收到首个样本后才会标记 READY。", "A connected host is READY only after its first sample arrives.")}</CardDescription></CardHeader><CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("连接", "Connection")}</TableHead><TableHead>{tx("监控状态", "Monitoring")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("最后采样", "Last sample")}</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>{tx("加载中…", "Loading…")}</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; return <TableRow key={String(host.hostId || index)}><TableCell className="max-w-[220px] truncate">{stringValue(host.name || host.hostId)}</TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || none}</Badge></TableCell><TableCell>{formatPercent(record(metrics.cpu).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.memory).value, 1)}</TableCell><TableCell>{formatPercent(record(metrics.disk).value, 1)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>{tx("暂无可访问主机", "No accessible hosts")}</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
-  </div>;
-}
-
-type ChartSeries = { key: string; name: string; color: string };
-type ChartSpec = { id: string; label: string; kind: "percent" | "rate" | "number"; series: ChartSeries[] };
-
-function HistoryCharts({
-  points,
-  loading,
-  error,
-}: {
-  points: Array<Record<string, unknown>>;
-  loading: boolean;
-  error?: Error;
-}) {
-  const { t, tx } = useI18n();
-  const charts: ChartSpec[] = [
-    { id: "cpu", label: t("core.cpu"), kind: "percent", series: [{ key: "cpu", name: t("core.cpu"), color: "#5b7f6a" }] },
-    { id: "memory", label: t("core.memory"), kind: "percent", series: [{ key: "memory", name: t("core.memory"), color: "#6b8cae" }] },
-    { id: "disk", label: t("dashboard.disk"), kind: "percent", series: [{ key: "diskUsage", name: t("dashboard.disk"), color: "#c08a4a" }] },
-    { id: "network", label: tx("网络", "Network"), kind: "rate", series: [
-      { key: "networkReceive", name: tx("接收", "In"), color: "#5b8fb9" },
-      { key: "networkTransmit", name: tx("发送", "Out"), color: "#c27c5a" },
-    ] },
-    { id: "load", label: t("core.systemLoad"), kind: "number", series: [{ key: "load", name: t("core.systemLoad"), color: "#c46a5a" }] },
+  const tiles: Array<[string, string]> = [
+    [tx("主机", "Hosts"), stringValue(hostState.total)],
+    [tx("在线", "Online"), stringValue(hostState.online)],
+    [tx("离线 / 降级", "Offline / degraded"), stringValue(hostState.offline)],
+    [tx("当前告警", "Active alerts"), stringValue(record(body.alerts).firing ?? record(body.alerts).active ?? 0)],
+    [tx("平均 CPU", "Avg CPU"), average("cpu")],
+    [tx("平均内存", "Avg memory"), average("memory")],
+    [tx("平均磁盘", "Avg disk"), average("disk")],
+    [tx("网络接收", "Network in"), formatRate(record(metrics.networkReceive).value)],
+    [tx("网络发送", "Network out"), formatRate(record(metrics.networkTransmit).value)],
   ];
-  // One hovered time point is shared, so every chart marks the same moment.
-  const [hover, setHover] = useState<number | null>(null);
-  // Only metrics the history store actually has are drawn.
-  const shown = charts.filter((chart) => chart.series.some((series) => points.some((point) => metricValue(point, series.key) !== undefined)));
-  return (
-    <div className="space-y-4">
-      {loading ? <Loading /> : error ? <ErrorCard error={error} /> : !points.length || !shown.length ? <Card><CardContent><Empty label={t("core.historyUnavailable")} /></CardContent></Card> : <>
-        <div className="grid gap-4 lg:grid-cols-2">
-          {shown.map((chart) => <MetricChart key={chart.id} chart={chart} charts={shown} points={points} hover={hover} onHover={setHover} />)}
-        </div>
-        <details className="group rounded-xl border bg-card">
-          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-medium text-muted-foreground hover:text-foreground">{tx("查看数据明细（{count} 个时间点）", "Show the data ({count} points)", { count: points.length })}</summary>
-          <div className="overflow-x-auto border-t px-4 pb-3">
-            <Table><TableHeader><TableRow><TableHead>{tx("时间", "Time")}</TableHead><TableHead>{t("core.cpu")}</TableHead><TableHead>{t("core.memory")}</TableHead><TableHead>{t("dashboard.disk")}</TableHead><TableHead>{tx("接收", "In")}</TableHead><TableHead>{tx("发送", "Out")}</TableHead></TableRow></TableHeader>
-              <TableBody>{[...points].reverse().map((point, index) => <TableRow key={String(point.capturedAt || index)}><TableCell className="whitespace-nowrap">{formatTimestamp(point.capturedAt)}</TableCell><TableCell>{chartValue(metricValue(point, "cpu"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "memory"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "diskUsage"), "percent")}</TableCell><TableCell>{chartValue(metricValue(point, "networkReceive"), "rate")}</TableCell><TableCell>{chartValue(metricValue(point, "networkTransmit"), "rate")}</TableCell></TableRow>)}</TableBody>
-            </Table>
-          </div>
-        </details>
-      </>}
-    </div>
-  );
-}
-
-const historyMetricKeys: Record<string, string> = {
-  cpu: "cpu",
-  memory: "memory",
-  disk: "diskUsage",
-  network_receive: "networkReceive",
-  network_transmit: "networkTransmit",
-  load: "load",
-  load1: "load",
-};
-
-// historyRows turns the range API's one-point-per-metric samples
-// ({capturedAt, metric, value}) into one row per timestamp, the shape the
-// charts and the history table read ({min, avg, max} per metric). Rows that
-// are already wide pass through.
-export function historyRows(points: Array<Record<string, unknown>>) {
-  if (!points.some((point) => typeof point.metric === "string")) return points;
-  const rows = new Map<string, Record<string, unknown>>();
-  for (const point of points) {
-    const key = historyMetricKeys[String(point.metric)];
-    const at = String(point.capturedAt || "");
-    if (!key || !at) continue;
-    const row = rows.get(at) || { capturedAt: point.capturedAt };
-    // A single sample is its own minimum, average and maximum.
-    row[key] = { min: point.value, avg: point.value, max: point.value };
-    rows.set(at, row);
-  }
-  return [...rows.values()].sort((a, b) => String(a.capturedAt).localeCompare(String(b.capturedAt)));
-}
-
-function metricRecord(value: unknown) {
-  return record(value);
-}
-
-function metricValue(point: JsonRecord, key: string) {
-  const metric = metricRecord(point[key]);
-  const raw = metric.avg ?? metric.average ?? metric.value;
-  if (raw === null || raw === undefined || raw === "") return undefined;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : undefined;
-}
-
-function chartValue(value: number | undefined, kind: ChartSpec["kind"]) {
-  if (value === undefined) return "—";
-  if (kind === "number") return value.toFixed(2);
-  return kind === "percent" ? `${value.toFixed(1)}%` : formatRate(value);
-}
-
-// niceCeiling rounds a rate maximum up to 1, 2 or 5 × a power of ten
-// so the gridline labels read as round numbers.
-function niceCeiling(value: number) {
-  if (value <= 1024) return 1024;
-  const magnitude = Math.pow(10, Math.floor(Math.log10(value)));
-  for (const step of [1, 2, 5, 10]) if (step * magnitude >= value) return step * magnitude;
-  return 10 * magnitude;
-}
-
-function axisTime(value: unknown, long: boolean) {
-  const date = new Date(String(value || ""));
-  if (Number.isNaN(date.getTime())) return "";
-  const pad = (part: number) => String(part).padStart(2, "0");
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return long ? `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}` : clock;
-}
-
-/** The hovered moment: its time and every metric recorded then, this chart's first. */
-function ChartTooltip({ point, charts, active, side, at }: { point: Record<string, unknown>; charts: ChartSpec[]; active: string; side: "left" | "right"; at: number }) {
-  const ordered = [...charts].sort((a, b) => (a.id === active ? -1 : b.id === active ? 1 : 0));
-  return (
-    <div
-      className="pointer-events-none absolute top-1 z-10 w-48 rounded-lg border bg-card/95 p-2.5 text-xs shadow-lg backdrop-blur"
-      style={side === "right" ? { left: `calc(${at}% + 12px)` } : { right: `calc(${100 - at}% + 12px)` }}
-    >
-      <p className="mb-1.5 font-medium tabular-nums">{formatTimestamp(point.capturedAt)}</p>
-      <div className="space-y-1">
-        {ordered.flatMap((chart) => chart.series.map((item) => {
-          const value = metricValue(point, item.key);
-          return (
-            <div key={item.key} className={`flex items-center justify-between gap-3 ${chart.id === active ? "font-semibold" : "text-muted-foreground"}`}>
-              <span className="flex min-w-0 items-center gap-1.5"><i className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} /><span className="truncate">{chart.series.length > 1 ? `${chart.label} · ${item.name}` : item.name}</span></span>
-              <span className="tabular-nums text-foreground">{chartValue(value, chart.kind)}</span>
-            </div>
-          );
-        }))}
-      </div>
-    </div>
-  );
-}
-
-function MetricChart({ chart, charts, points, hover, onHover }: { chart: ChartSpec; charts: ChartSpec[]; points: Array<Record<string, unknown>>; hover: number | null; onHover: (index: number | null) => void }) {
-  const { tx } = useI18n();
-  const series = chart.series.map((item) => ({ ...item, values: points.map((point) => metricValue(point, item.key)) }));
-  const all = series.flatMap((item) => item.values.filter((value): value is number => value !== undefined));
-  const peak = Math.max(...all, 0);
-  const top = chart.kind === "percent" ? 100 : chart.kind === "number" ? Math.max(1, Math.ceil(peak * 1.2)) : niceCeiling(peak * 1.15);
-  const width = 600;
-  const height = 210;
-  const left = 52;
-  const right = 12;
-  const topPad = 10;
-  const bottom = 26;
-  const plotW = width - left - right;
-  const plotH = height - topPad - bottom;
-  const x = (index: number) => left + (points.length === 1 ? plotW / 2 : (index / (points.length - 1)) * plotW);
-  const y = (value: number) => topPad + plotH - (Math.min(value, top) / top) * plotH;
-  const first = new Date(String(points[0]?.capturedAt || "")).getTime();
-  const last = new Date(String(points[points.length - 1]?.capturedAt || "")).getTime();
-  const long = Number.isFinite(first) && Number.isFinite(last) && last - first > 24 * 3600 * 1000;
-  const tickCount = Math.min(points.length, 5);
-  const ticks = Array.from(new Set(Array.from({ length: tickCount }, (_, index) => Math.round((index / Math.max(tickCount - 1, 1)) * (points.length - 1)))));
-  const pathFor = (values: Array<number | undefined>) => {
-    let open = false;
-    return values.map((value, index) => {
-      if (value === undefined) { open = false; return ""; }
-      const command = open ? "L" : "M";
-      open = true;
-      return `${command}${x(index).toFixed(1)},${y(value).toFixed(1)}`;
-    }).join(" ");
+  const [chosen, setChosen] = useState("");
+  const firstReady = hosts.find((host) => String(host.readiness || "").toUpperCase() === "READY") || hosts[0];
+  const selected = hosts.some((host) => String(host.hostId) === chosen) ? chosen : String(firstReady?.hostId || "");
+  const meter = (value: unknown) => {
+    const percent = Number(value);
+    if (value === null || value === undefined || !Number.isFinite(percent)) return <span className="text-muted-foreground">—</span>;
+    return <div className="flex items-center gap-2"><span className="w-12 text-right tabular-nums">{formatPercent(percent, 1)}</span><span className="hidden h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:block" aria-hidden="true"><span className={`block h-full rounded-full ${percent >= 90 ? "bg-destructive" : percent >= 75 ? "bg-warning" : "bg-primary"}`} style={{ width: `${Math.min(100, percent)}%` }} /></span></div>;
   };
-  const single = series.length === 1 ? series[0] : null;
-  const defined = single ? single.values.map((value, index) => ({ value, index })).filter((item): item is { value: number; index: number } => item.value !== undefined) : [];
-  const area = single && defined.length > 1 ? `M${x(defined[0].index).toFixed(1)},${y(0)} ${defined.map((item) => `L${x(item.index).toFixed(1)},${y(item.value).toFixed(1)}`).join(" ")} L${x(defined[defined.length - 1].index).toFixed(1)},${y(0)} Z` : "";
-  return (
-    <Card>
-      <CardHeader className="pb-1">
-        <div className="flex items-start justify-between gap-3">
-          <CardTitle className="shrink-0 whitespace-nowrap text-sm">{chart.label}</CardTitle>
-          <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 text-right">
-            {series.map((item) => {
-              const numeric = item.values.filter((value): value is number => value !== undefined);
-              const latest = [...item.values].reverse().find((value) => value !== undefined);
-              const average = numeric.length ? numeric.reduce((sum, value) => sum + value, 0) / numeric.length : undefined;
-              return (
-                <div key={item.key}>
-                  <p className="flex items-center justify-end gap-1.5 text-base font-semibold tabular-nums"><span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />{series.length > 1 && <span className="text-xs font-normal text-muted-foreground">{item.name}</span>}{chartValue(latest, chart.kind)}</p>
-                  <p className="text-[11px] text-muted-foreground">{tx("平均 {avg} · 峰值 {max}", "avg {avg} · peak {max}", { avg: chartValue(average, chart.kind), max: chartValue(numeric.length ? Math.max(...numeric) : undefined, chart.kind) })}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div
-          className="relative cursor-crosshair touch-pan-y select-none"
-          onPointerMove={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const position = ((event.clientX - rect.left) / rect.width) * width;
-            const index = points.length <= 1 ? 0 : Math.round(((position - left) / plotW) * (points.length - 1));
-            onHover(Math.max(0, Math.min(points.length - 1, index)));
-          }}
-          onPointerLeave={() => onHover(null)}
-        >
-          <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={chart.label} className="h-auto w-full text-muted-foreground">
-            {[0, 0.25, 0.5, 0.75, 1].map((fraction) => {
-              const value = top * fraction;
-              return (
-                <g key={fraction}>
-                  <line x1={left} x2={width - right} y1={y(value)} y2={y(value)} stroke="currentColor" strokeOpacity={fraction === 0 ? 0.35 : 0.12} />
-                  <text x={left - 8} y={y(value) + 4} textAnchor="end" fontSize="11" fill="currentColor">{chart.kind === "percent" ? `${Math.round(value)}%` : chart.kind === "number" ? (Number.isInteger(value) ? String(value) : value.toFixed(1)) : formatRate(value).replace(/\.\d+/, "")}</text>
-                </g>
-              );
-            })}
-            {ticks.map((index) => <text key={index} x={x(index)} y={height - 6} textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"} fontSize="11" fill="currentColor">{axisTime(points[index]?.capturedAt, long)}</text>)}
-            {single && area && <path d={area} fill={single.color} fillOpacity="0.12" />}
-            {series.map((item) => <path key={item.key} d={pathFor(item.values)} fill="none" stroke={item.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />)}
-            {points.length <= 40 ? series.map((item) => item.values.map((value, index) => value === undefined ? null : <circle key={`${item.key}-${index}`} cx={x(index)} cy={y(value)} r={2.5} fill={item.color} />)) : null}
-            {hover !== null && points[hover] ? <line x1={x(hover)} x2={x(hover)} y1={topPad} y2={topPad + plotH} stroke="currentColor" strokeOpacity={0.45} strokeDasharray="4 4" /> : null}
-            {hover !== null ? series.map((item) => {
-              const value = item.values[hover];
-              return value === undefined ? null : <circle key={item.key} cx={x(hover)} cy={y(value)} r={4.5} fill={item.color} stroke="hsl(var(--card))" strokeWidth={2} />;
-            }) : null}
-          </svg>
-          {hover !== null && points[hover] ? <ChartTooltip point={points[hover]} charts={charts} active={chart.id} side={x(hover) > width / 2 ? "left" : "right"} at={(x(hover) / width) * 100} /> : null}
-        </div>
-      </CardContent>
-    </Card>
-  );
+  return <div className="space-y-6">
+    <PageHeader title={tx("全局监控", "Fleet monitoring")} description={tx("所有主机的当前状态，选中一台查看它的看板。", "The state of every host now. Select one to see its dashboard.")} actions={<Button variant="outline" onClick={overview.reload} loading={overview.refreshing}><RefreshCw className="h-4 w-4" />{t("core.refreshData")}</Button>} />
+    {overview.error ? <ErrorCard error={overview.error} /> : null}
+    <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(130px, 100%), 1fr))" }}>
+      {tiles.map(([label, value]) => <div key={label} className="min-w-0 rounded-lg border bg-card px-3 py-2.5 shadow-elev1"><p className="truncate text-xs text-muted-foreground" title={label}>{label}</p><p className="mt-0.5 truncate text-lg font-semibold tabular-nums" title={value}>{value}</p></div>)}
+    </div>
+    <Card><CardContent className="overflow-x-auto pt-4"><Table><TableHeader><TableRow><TableHead>{tx("主机", "Host")}</TableHead><TableHead>{tx("连接", "Connection")}</TableHead><TableHead>{tx("监控状态", "Monitoring")}</TableHead><TableHead>CPU</TableHead><TableHead>{tx("内存", "Memory")}</TableHead><TableHead>{tx("磁盘", "Disk")}</TableHead><TableHead>{tx("最后采样", "Last sample")}</TableHead></TableRow></TableHeader><TableBody>{overview.loading ? <TableRow><TableCell colSpan={7}>{tx("加载中…", "Loading…")}</TableCell></TableRow> : hosts.length ? hosts.map((host, index) => { const metrics = record(host.metrics); const readiness = String(host.readiness || ""); const variant = readiness.toUpperCase() === "READY" ? "success" : readiness.toUpperCase() === "DEGRADED" ? "danger" : "warning"; const id = String(host.hostId || index); return <TableRow key={id} className={`cursor-pointer ${id === selected ? "bg-accent" : ""}`} onClick={() => setChosen(id)}><TableCell className="max-w-[220px] truncate"><button type="button" className="font-medium" aria-pressed={id === selected}>{stringValue(host.name || host.hostId)}</button></TableCell><TableCell>{stringValue(host.status)}</TableCell><TableCell><Badge variant={variant}>{readiness || none}</Badge></TableCell><TableCell>{meter(record(metrics.cpu).value)}</TableCell><TableCell>{meter(record(metrics.memory).value)}</TableCell><TableCell>{meter(record(metrics.disk).value)}</TableCell><TableCell>{formatTimestamp(host.lastSampleAt)}</TableCell></TableRow>; }) : <TableRow><TableCell colSpan={7}>{tx("暂无可访问主机", "No accessible hosts")}</TableCell></TableRow>}</TableBody></Table></CardContent></Card>
+    <MonitoringBoard hostId={selected} status={<Badge variant={String(prometheus.state).toLowerCase() === "available" || String(prometheus.state).toUpperCase() === "RUNNING" ? "success" : "warning"}>{tx("历史存储", "History store")}：{monitorStateText(prometheus.state, tx("未配置", "Not configured"), tx)}</Badge>} />
+  </div>;
 }
 
 export function OperationsPage({

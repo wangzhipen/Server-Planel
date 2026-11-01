@@ -569,7 +569,11 @@ func detailFromSample(sample Sample) *HostDetail {
 // virtualInterface names the loopback and the bridges and tunnels of container
 // runtimes: their traffic stays on the host or crosses a real interface as
 // well, so counting it would inflate the host's traffic.
-func virtualInterface(name string) bool {
+func virtualInterface(name string) bool { return VirtualInterface(name) }
+
+// VirtualInterface reports whether name is a loopback or container-runtime
+// interface rather than a real one.
+func VirtualInterface(name string) bool {
 	value := strings.ToLower(strings.TrimSpace(name))
 	if value == "lo" || strings.Contains(value, "loopback") {
 		return true

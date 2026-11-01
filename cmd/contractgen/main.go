@@ -187,6 +187,9 @@ func generatedClient(hash string) string {
   function getMonitoringPrometheusStatus(options) { return request("/api/v8/monitoring/prometheus/status", options); }
   function getMonitoringCurrent(options) { return request("/api/v8/monitoring/current" + querySuffix(options && options.query), options); }
   function getMonitoringRange(options) { return request("/api/v8/monitoring/range" + querySuffix(options && options.query), options); }
+  function getMonitoringPanels(options) { return request("/api/v8/monitoring/panels", options); }
+  function getMonitoringPanel(options) { return request("/api/v8/monitoring/panel" + querySuffix(options && options.query), options); }
+  function getMonitoringGrafana(options) { return request("/api/v8/monitoring/grafana", options); }
   function getMonitoringOverview(options) { return request("/api/v8/monitoring/overview", options); }
   function listMonitoringAlerts(options) { return request("/api/v8/monitoring/alerts" + querySuffix(options && options.query), options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID(%q, "{hostId}", hostID), hostID, options); }
@@ -518,7 +521,7 @@ func generatedClient(hash string) string {
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     call: call,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
+    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringPanels: getMonitoringPanels, getMonitoringPanel: getMonitoringPanel, getMonitoringGrafana: getMonitoringGrafana, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
     getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
@@ -608,6 +611,9 @@ func generatedTypes(source contractSource) string {
 	b.WriteString("  getMonitoringPrometheusStatus(options?: V8RequestOptions): Promise<V8MonitoringStatus>;\n")
 	b.WriteString("  getMonitoringCurrent(options?: V8RequestOptions): Promise<V8MonitoringCurrent>;\n")
 	b.WriteString("  getMonitoringRange(options?: V8RequestOptions): Promise<V8MonitoringRange>;\n")
+	b.WriteString("  getMonitoringPanels(options?: V8RequestOptions): Promise<V8MonitoringPanels>;\n")
+	b.WriteString("  getMonitoringPanel(options?: V8RequestOptions): Promise<V8MonitoringPanelData>;\n")
+	b.WriteString("  getMonitoringGrafana(options?: V8RequestOptions): Promise<V8MonitoringGrafana>;\n")
 	b.WriteString("  getMonitoringOverview(options?: V8RequestOptions): Promise<V8MonitoringOverview>;\n")
 	b.WriteString("  listMonitoringAlerts(options?: V8RequestOptions): Promise<V8MonitoringAlerts>;\n")
 	b.WriteString("  getHostCapabilities(hostID: string, options?: V8RequestOptions): Promise<V8HostCapabilities>;\n")

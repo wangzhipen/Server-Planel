@@ -44,6 +44,69 @@ type Sample struct {
 	FailedServices []string `json:"failedServices,omitempty"`
 	// AgentVersion is filled in by the panel from the Agent's registration.
 	AgentVersion string `json:"agentVersion,omitempty"`
+	// Node is the raw counters behind the detailed dashboards. Only Linux Agents
+	// report it, and only since this field exists.
+	Node *NodeSample `json:"node,omitempty"`
+}
+
+// NodeSample carries a host's kernel counters as totals; Prometheus turns them
+// into rates. They become the node_* series node_exporter would publish.
+type NodeSample struct {
+	CPUSeconds      map[string]float64 `json:"cpuSeconds,omitempty"`
+	MemFreeBytes    int64              `json:"memFreeBytes"`
+	MemCachedBytes  int64              `json:"memCachedBytes"`
+	MemBufferBytes  int64              `json:"memBufferBytes"`
+	ProcsRunning    int64              `json:"procsRunning"`
+	ProcsBlocked    int64              `json:"procsBlocked"`
+	Forks           int64              `json:"forks"`
+	ContextSwitches int64              `json:"contextSwitches"`
+	Interrupts      int64              `json:"interrupts"`
+	FDAllocated     int64              `json:"fdAllocated"`
+	FDMaximum       int64              `json:"fdMaximum"`
+	TCPEstablished  int64              `json:"tcpEstablished"`
+	TCPInUse        int64              `json:"tcpInUse"`
+	TCPTimeWait     int64              `json:"tcpTimeWait"`
+	TCPRetransmits  int64              `json:"tcpRetransmits"`
+	TCPOutSegments  int64              `json:"tcpOutSegments"`
+	ConntrackUsed   int64              `json:"conntrackUsed"`
+	ConntrackLimit  int64              `json:"conntrackLimit"`
+	Disks           []NodeDisk         `json:"disks,omitempty"`
+	Filesystems     []NodeFilesystem   `json:"filesystems,omitempty"`
+	Network         []NodeNetwork      `json:"network,omitempty"`
+}
+
+type NodeDisk struct {
+	Device           string  `json:"device"`
+	ReadBytes        int64   `json:"readBytes"`
+	WrittenBytes     int64   `json:"writtenBytes"`
+	Reads            int64   `json:"reads"`
+	Writes           int64   `json:"writes"`
+	IOSeconds        float64 `json:"ioSeconds"`
+	ReadTimeSeconds  float64 `json:"readTimeSeconds"`
+	WriteTimeSeconds float64 `json:"writeTimeSeconds"`
+}
+
+type NodeFilesystem struct {
+	Mount      string `json:"mount"`
+	Device     string `json:"device"`
+	Type       string `json:"type"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	AvailBytes int64  `json:"availBytes"`
+	FreeBytes  int64  `json:"freeBytes"`
+	Files      int64  `json:"files"`
+	FilesFree  int64  `json:"filesFree"`
+}
+
+type NodeNetwork struct {
+	Interface string `json:"interface"`
+	RXBytes   int64  `json:"rxBytes"`
+	TXBytes   int64  `json:"txBytes"`
+	RXPackets int64  `json:"rxPackets"`
+	TXPackets int64  `json:"txPackets"`
+	RXErrors  int64  `json:"rxErrors"`
+	TXErrors  int64  `json:"txErrors"`
+	RXDrops   int64  `json:"rxDrops"`
+	TXDrops   int64  `json:"txDrops"`
 }
 
 type CPUSample struct {
@@ -70,6 +133,7 @@ type LoadSample struct {
 	Five    float64 `json:"five"`
 	Fifteen float64 `json:"fifteen"`
 }
+
 // HostDisks drops container and package mounts (Docker and containerd
 // overlays, Kubernetes pod volumes, snaps, overlay or squashfs file systems):
 // they show the backing disk again or are read-only images, and a container

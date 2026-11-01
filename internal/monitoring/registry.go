@@ -83,10 +83,13 @@ var metricHelp = map[string]struct {
 }
 
 func NewMetricRegistry() *MetricRegistry {
-	r := &MetricRegistry{series: map[string]MetricSeries{}, maxSeries: 4096, maxLabel: 128}
+	r := &MetricRegistry{series: map[string]MetricSeries{}, maxSeries: 32768, maxLabel: 128}
 	// Emit zero-valued panel series so dashboards have stable names before the
 	// first Agent heartbeat or task event arrives.
 	for name, descriptor := range metricHelp {
+		if _, node := nodeMetricHelp[name]; node {
+			continue
+		}
 		r.series[seriesKey(name, nil)] = MetricSeries{Name: name, Help: descriptor.help, Type: descriptor.typ, Labels: map[string]string{}}
 	}
 	return r
@@ -269,6 +272,7 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 			return err
 		}
 	}
+	r.recordNode(labels, sample)
 	return nil
 }
 

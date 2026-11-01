@@ -40,10 +40,26 @@
   --elev-1: 0 1px 3px hsl(var(--shadow-color) / 0.07);
   --elev-2: 0 1px 2px hsl(var(--shadow-color) / 0.04), 0 6px 18px hsl(var(--shadow-color) / 0.05);
   --elev-3: 0 20px 50px -20px hsl(var(--shadow-color) / 0.25);
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+  --series-5: #e87ba4;
+  --series-6: #008300;
+  --series-7: #6250d6;
+  --series-8: #e34948;
 }
 
 .dark {
   color-scheme: dark;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+  --series-5: #d55181;
+  --series-6: #008300;
+  --series-7: #9085e9;
+  --series-8: #e66767;
   --background: 40 6% 10%;
   --foreground: 40 12% 88%;
   --card: 40 6% 13%;

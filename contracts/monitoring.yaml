@@ -16,6 +16,21 @@ routes:
     path: /api/v8/monitoring/range
     response: V8MonitoringRange
     permission: host-access
+  - name: monitoring.panels
+    method: GET
+    path: /api/v8/monitoring/panels
+    response: V8MonitoringPanels
+    permission: authenticated
+  - name: monitoring.panel
+    method: GET
+    path: /api/v8/monitoring/panel
+    response: V8MonitoringPanelData
+    permission: host-access
+  - name: monitoring.grafana
+    method: GET
+    path: /api/v8/monitoring/grafana
+    response: V8MonitoringGrafana
+    permission: authenticated
   - name: monitoring.overview
     method: GET
     path: /api/v8/monitoring/overview
@@ -198,6 +213,49 @@ schema:
       noData: boolean
       stale: boolean
       errorCode: string
+  V8MonitoringPanels:
+    fields:
+      success: boolean
+      sections: V8MonitoringPanelSection[]
+  V8MonitoringPanelSection:
+    fields:
+      id: string
+      title: string
+      titleZh: string
+      panels: V8MonitoringPanel[]
+  V8MonitoringPanel:
+    fields:
+      id: string
+      title: string
+      titleZh: string
+      help: string?
+      helpZh: string?
+      kind: string
+      unit: string
+      stack: boolean?
+      max: number?
+      warn: number?
+      crit: number?
+      detail: boolean?
+  V8MonitoringPanelData:
+    fields:
+      success: boolean
+      hostId: string
+      panel: string
+      from: integer
+      to: integer
+      step: integer
+      series: V8MonitoringPanelSeries[]
+  V8MonitoringPanelSeries:
+    fields:
+      name: string
+      nameZh: string
+      negate: boolean?
+      points: number[][]
+  V8MonitoringGrafana:
+    fields:
+      success: boolean
+      dashboard: object
   V8MonitoringOverview:
     fields:
       success: boolean

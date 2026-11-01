@@ -82,6 +82,9 @@
   function getMonitoringPrometheusStatus(options) { return request("/api/v8/monitoring/prometheus/status", options); }
   function getMonitoringCurrent(options) { return request("/api/v8/monitoring/current" + querySuffix(options && options.query), options); }
   function getMonitoringRange(options) { return request("/api/v8/monitoring/range" + querySuffix(options && options.query), options); }
+  function getMonitoringPanels(options) { return request("/api/v8/monitoring/panels", options); }
+  function getMonitoringPanel(options) { return request("/api/v8/monitoring/panel" + querySuffix(options && options.query), options); }
+  function getMonitoringGrafana(options) { return request("/api/v8/monitoring/grafana", options); }
   function getMonitoringOverview(options) { return request("/api/v8/monitoring/overview", options); }
   function listMonitoringAlerts(options) { return request("/api/v8/monitoring/alerts" + querySuffix(options && options.query), options); }
   function getHostCapabilities(hostID, options) { return hostRequest(pathWithID("/api/v8/hosts/{hostId}/capabilities", "{hostId}", hostID), hostID, options); }
@@ -413,7 +416,7 @@
     getCurrentSession: getCurrentSession, listCredentials: listCredentials, createCredential: createCredential, updateCredential: updateCredential, deleteCredential: deleteCredential,
     call: call,
     listHosts: listHosts, createHost: createHost, getHost: getHost, updateHost: updateHost, deleteHost: deleteHost,
-    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
+    getDashboardOperations: getDashboardOperations, getMonitoringStatus: getMonitoringStatus, getMonitoringPrometheusStatus: getMonitoringPrometheusStatus, getMonitoringCurrent: getMonitoringCurrent, getMonitoringRange: getMonitoringRange, getMonitoringPanels: getMonitoringPanels, getMonitoringPanel: getMonitoringPanel, getMonitoringGrafana: getMonitoringGrafana, getMonitoringOverview: getMonitoringOverview, listMonitoringAlerts: listMonitoringAlerts,
     getHostCapabilities: getHostCapabilities, getHostWorkspace: getHostWorkspace, issueHostAgentEnrollmentToken: issueHostAgentEnrollmentToken, runHostOperation: runHostOperation,
     getMonitorCurrent: getMonitorCurrent, getMonitorHistory: getMonitorHistory,
     listHostServices: listHostServices, getServiceLogs: getServiceLogs, restartService: restartService, serviceAction: serviceAction,
@@ -454,6 +457,6 @@
     preflightBackup: preflightBackup, planBackup: planBackup, planBackupRestore: planBackupRestore, executeBackupRestore: executeBackupRestore, getBackupRestore: getBackupRestore, cancelBackupTask: cancelBackupTask, retryBackupTask: retryBackupTask, cancelBackupRestore: cancelBackupRestore, retryBackupRestore: retryBackupRestore, rollbackBackupRestore: rollbackBackupRestore, listBackupPolicies: listBackupPolicies, createBackupPolicy: createBackupPolicy, updateBackupPolicy: updateBackupPolicy, deleteBackupPolicy: deleteBackupPolicy,
     enableBackupPolicy: enableBackupPolicy, disableBackupPolicy: disableBackupPolicy, listBackupStorage: listBackupStorage,
     listVMLabImages: listVMLabImages, downloadVMLabImage: downloadVMLabImage, getVMLabCapacity: getVMLabCapacity, listVMLabNetworks: listVMLabNetworks, createVMLabNetwork: createVMLabNetwork, listVMLabInstances: listVMLabInstances, createVMLabInstance: createVMLabInstance, startVMLabInstance: startVMLabInstance, stopVMLabInstance: stopVMLabInstance, restartVMLabInstance: restartVMLabInstance, reconcileVMLabInstance: reconcileVMLabInstance, deleteVMLabInstance: deleteVMLabInstance, manageVMLabWorkspaceHost: manageVMLabWorkspaceHost,
-    contractHash: "a2a4fc25ad5a55f79d9191c3e3181f551be15515a9b6be8815e91acb2ccf8866"
+    contractHash: "94877ab43d6c89f3180a6c4b8690a3bccf1e78daea69143b866f4d7e7d055c16"
   });
 })(globalThis);

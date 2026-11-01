@@ -1,9 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +40,9 @@ func RegisterMonitoringV8Routes(group *gin.RouterGroup, handler *MonitoringV8Han
 	group.GET("/monitoring/prometheus/status", handler.PrometheusStatus)
 	group.GET("/monitoring/current", handler.Current)
 	group.GET("/monitoring/range", handler.Range)
+	group.GET("/monitoring/panels", handler.Panels)
+	group.GET("/monitoring/panel", handler.PanelData)
+	group.GET("/monitoring/grafana", handler.GrafanaDashboard)
 	group.GET("/monitoring/overview", handler.Overview)
 	group.GET("/monitoring/alerts", handler.AlertsList)
 	group.PUT("/monitoring/hosts/:hostId/plan", handler.SaveHostPlan)
@@ -139,6 +144,60 @@ func (h *MonitoringV8Handler) Range(c *gin.Context) {
 	}
 	noData := len(points) == 0
 	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "range": monitoring.ParseHistoryRange(rawRange).Name, "points": points, "data": points, "monitoringState": string(monitoring.PrometheusRunning), "status": "AVAILABLE", "source": "prometheus", "noData": noData, "stale": false, "errorCode": map[bool]string{true: "MONITORING_NO_DATA", false: ""}[noData]})
+}
+
+// Panels lists the dashboards' sections and panels.
+func (h *MonitoringV8Handler) Panels(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "sections": monitoring.PanelSections()})
+}
+
+// PanelData reads one catalog panel of one host over a window in unix seconds.
+func (h *MonitoringV8Handler) PanelData(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || h == nil {
+		return
+	}
+	hostID := strings.TrimSpace(c.Query("hostId"))
+	if err := h.authorize(actor, hostID); err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	from, fromErr := strconv.ParseInt(c.Query("from"), 10, 64)
+	to, toErr := strconv.ParseInt(c.Query("to"), 10, 64)
+	if fromErr != nil || toErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "INVALID_WINDOW", "message": "from and to must be unix seconds"})
+		return
+	}
+	if h.Observability == nil || h.Observability.Prometheus == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	data, err := h.Observability.Prometheus.QueryPanel(c.Request.Context(), c.Query("panel"), hostID, time.Unix(from, 0), time.Unix(to, 0))
+	if errors.Is(err, monitoring.ErrPrometheusUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "MONITORING_UNAVAILABLE", "message": "monitoring history is unavailable"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "PANEL_QUERY_FAILED", "message": "the panel could not be read"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "hostId": hostID, "panel": data.Panel, "from": data.From, "to": data.To, "step": data.Step, "series": data.Series})
+}
+
+// GrafanaDashboard downloads the dashboards in Grafana's import format.
+func (h *MonitoringV8Handler) GrafanaDashboard(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	raw, err := monitoring.GrafanaDashboard()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "the dashboard could not be built"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "dashboard": json.RawMessage(raw)})
 }
 
 type monitoringQuality struct {
