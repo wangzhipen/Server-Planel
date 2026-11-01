@@ -5,6 +5,7 @@ import {
   Gauge,
   Globe2,
   Loader2,
+  Wrench,
   MessageSquareText,
   Network,
   RotateCcw,
@@ -41,7 +42,8 @@ import { errorMessage } from "@/errors";
 import { hasCapabilityMatrix } from "@/api/capabilities";
 import { hostAvailabilityMessage, readHostStatus, resolveHostAvailability } from "@/lib/host-availability";
 import { AIMessageContent } from "@/components/ai-message";
-import { readSSEStream } from "@/lib/sse";
+import { cancelRun, followRun, newRunId } from "@/lib/ai-run";
+import { askAI, clip } from "@/lib/ask-ai";
 import { cn } from "@/lib/utils";
 import { toolLabel } from "@/pages/ai-assistant-page";
 import { useHostContextReset } from "@/stores/app-store";
@@ -97,6 +99,7 @@ export function splitDiagnosticReport(
 
 type DiagnosticKind = "host" | "performance" | "network" | "security" | "website" | "database" | "logs" | "workflow";
 type StepState = { name: string; status: string };
+type StoredReport = { id: string; title?: string; hostId?: string; source?: string; summary?: string; content?: string; createdAt?: string; elapsedMs?: number };
 
 const kinds: Array<{ id: DiagnosticKind; icon: typeof Sparkles; zh: string; en: string; hintZh: string; hintEn: string; target?: "service" | "domain" | "optional" }> = [
   { id: "host", icon: Stethoscope, zh: "全面体检", en: "Full check-up", hintZh: "CPU、内存、磁盘、进程、服务、网络、错误日志", hintEn: "CPU, memory, disk, processes, services, network, errors" },
@@ -153,7 +156,7 @@ export function DiagnosticPage({
         ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }) || errorMessage(hostCapabilities.error, t)
         : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "monitoring", connectionMode }));
   const providers = useV8Query((signal) => v8Api.listAIProviders({ signal }).then((response) => requireSuccess(response, t("errors.diagnostic"))), [], { passSignal: true, dedupKey: "diagnostic-providers" });
-  const history = useV8Query((signal) => v8Api.listAudit({ signal }).then((response) => requireSuccess(response, t("errors.diagnostic"))), [t], { passSignal: true, dedupKey: "diagnostic-history" });
+  const history = useV8Query((signal) => v8Api.call<{ reports?: StoredReport[] }>("GET", "/api/v8/ai/reports", undefined, { signal, query: { kind: "diagnostic", limit: 50 } }), [], { passSignal: true, dedupKey: "diagnostic-history" });
   const provider = useMemo(() => selectAIProvider(providers.data), [providers.data]);
   const [kind, setKind] = useState<DiagnosticKind>("host");
   const [target, setTarget] = useState("");
@@ -167,6 +170,7 @@ export function DiagnosticPage({
   const [finishedAt, setFinishedAt] = useState(0);
   const [failure, setFailure] = useState("");
   const abortRef = useRef<AbortController | null>(null);
+  const runRef = useRef("");
   const meta = kinds.find((item) => item.id === kind) || kinds[0];
   const reset = useCallback(() => {
     abortRef.current?.abort();
@@ -203,49 +207,65 @@ export function DiagnosticPage({
       toast(t("errors.diagnostic"), tx("请描述你遇到的问题", "Describe the problem"));
       return;
     }
-    const payload: V8AIDiagnosticRequest = { kind, providerId, model, hostId: activeHostId, service: target.trim(), question: question.trim(), reasoning: deep };
+    const requestId = newRunId();
+    const payload = { kind, providerId, model, hostId: activeHostId, service: target.trim(), question: question.trim(), reasoning: deep, requestId } as V8AIDiagnosticRequest;
     reset();
     const controller = new AbortController();
     abortRef.current = controller;
+    await watch(requestId, controller, Date.now(), () => v8Api.diagnoseAIStream(payload, { signal: controller.signal }));
+  }
+
+  /** Follows a diagnostic to its end. It runs on the panel, so a dropped
+   * connection or a reload only loses the view. */
+  async function watch(runId: string, controller: AbortController, since: number, open?: () => Promise<Response>) {
+    runRef.current = runId;
     setRunning(true);
-    setStartedAt(Date.now());
+    setStartedAt(since);
     setFinishedAt(0);
     setStage("accepted");
     let text = "";
     try {
-      const response = await v8Api.diagnoseAIStream(payload, { signal: controller.signal });
-      await readSSEStream(response, (message) => {
-        if (!message.data.trim()) return;
-        let event: Record<string, unknown>;
-        try {
-          event = JSON.parse(message.data) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-        const type = String(event.type || "");
-        if (type === "error") throw new Error(String(event.message || t("errors.diagnostic")));
-        if (type === "delta" && typeof event.content === "string") {
-          text += event.content;
-          setReport(text);
-          setStage("generating");
-        } else if (type === "status" && typeof event.status === "string") {
-          if (!["completed", "done"].includes(event.status)) setStage(event.status);
-        } else if (type === "tool.started" && typeof event.toolName === "string") {
-          const name = event.toolName;
-          setSteps((current) => [...current, { name, status: "running" }]);
-        } else if (type === "tool_result" && typeof event.toolName === "string") {
-          const name = event.toolName;
-          const status = String(event.status || "success");
-          setSteps((current) => {
-            const index = current.map((step) => step.name).lastIndexOf(name);
-            if (index < 0) return [...current, { name, status }];
-            const next = [...current];
-            next[index] = { name, status };
-            return next;
-          });
-        }
+      const outcome = await followRun({
+        runId,
+        first: open ? await open() : null,
+        signal: controller.signal,
+        unreachableMessage: tx("连接一直没有恢复。诊断仍在面板上继续，完成后可以在诊断历史里查看。", "The connection did not come back. The diagnostic keeps running on the panel; find it in the history when it finishes."),
+        sessionExpiredMessage: tx("登录已过期", "The session has expired"),
+        onDropped: () => setStage("reconnecting"),
+        onResumed: () => setStage("accepted"),
+        onMessage: (message) => {
+          if (message.type === "done" || !message.data.trim()) return;
+          let event: Record<string, unknown>;
+          try {
+            event = JSON.parse(message.data) as Record<string, unknown>;
+          } catch {
+            return;
+          }
+          const type = String(event.type || "");
+          if (type === "error") throw new Error(String(event.message || t("errors.diagnostic")));
+          if (type === "delta" && typeof event.content === "string") {
+            text += event.content;
+            setReport(text);
+            setStage("generating");
+          } else if (type === "status" && typeof event.status === "string") {
+            if (!["completed", "done"].includes(event.status)) setStage(event.status);
+          } else if (type === "tool.started" && typeof event.toolName === "string") {
+            const name = event.toolName;
+            setSteps((current) => [...current, { name, status: "running" }]);
+          } else if (type === "tool_result" && typeof event.toolName === "string") {
+            const name = event.toolName;
+            const status = String(event.status || "success");
+            setSteps((current) => {
+              const index = current.map((step) => step.name).lastIndexOf(name);
+              if (index < 0) return [...current, { name, status }];
+              const next = [...current];
+              next[index] = { name, status };
+              return next;
+            });
+          }
+        },
       });
-      if (!text.trim()) throw new Error(t("diagnostic.noReport"));
+      if (outcome === "done" && !text.trim()) throw new Error(t("diagnostic.noReport"));
       history.reload();
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -253,19 +273,75 @@ export function DiagnosticPage({
         toast(t("errors.diagnostic"), errorMessage(error, t));
       }
     } finally {
-      setRunning(false);
-      setFinishedAt(Date.now());
-      setStage("");
-      if (abortRef.current === controller) abortRef.current = null;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setRunning(false);
+        setFinishedAt(Date.now());
+        setStage("");
+      }
     }
   }
 
+  function stop() {
+    if (runRef.current) void cancelRun(runRef.current);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setRunning(false);
+    setFinishedAt(Date.now());
+    setStage("");
+  }
+
+  // Back from a reload or another page: pick up the diagnostic still running.
+  useEffect(() => {
+    if (!activeHostId) return;
+    let cancelled = false;
+    void v8Api.call<{ runs?: Array<{ id: string; conversationId?: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs").then((active) => {
+      const prefix = `diagnostic:${activeHostId}:`;
+      const run = (active.runs || []).find((item) => item.conversationId?.startsWith(prefix));
+      if (cancelled || !run || abortRef.current) return;
+      const known = kinds.find((item) => item.id === run.conversationId?.slice(prefix.length));
+      if (known) setKind(known.id);
+      setReport("");
+      setSteps([]);
+      setFailure("");
+      const controller = new AbortController();
+      abortRef.current = controller;
+      void watch(run.id, controller, Date.parse(run.startedAt || "") || Date.now());
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Once per host; watch only needs the setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHostId]);
+
+  async function openStored(row: StoredReport) {
+    try {
+      const response = await v8Api.call<{ report?: StoredReport }>("GET", `/api/v8/ai/reports/${encodeURIComponent(row.id)}`);
+      const known = kinds.find((item) => item.id === row.source);
+      if (known) setKind(known.id);
+      setSteps([]);
+      setFailure("");
+      setStartedAt(Date.parse(row.createdAt || "") || 0);
+      setFinishedAt((Date.parse(row.createdAt || "") || 0) + Number(row.elapsedMs || 0));
+      setReport(response.report?.content || "");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch (error) {
+      toast(t("errors.diagnostic"), errorMessage(error, t));
+    }
+  }
+
+  function handOff() {
+    askAI({ hostId: activeHostId, prompt: tx("处理这份诊断发现的问题。证据已经有了，不要重复检查；需要修改时直接提出操作，改完验证结果。", "Fix what this diagnosis found. The evidence is already here, so do not repeat the checks; propose the changes directly and verify them afterwards.") + "\n\n" + clip(report, 6000) });
+  }
+
   const diagnosticEvents = useMemo(
-    () => (history.data?.events || []).filter((event) => String(event.action || "").startsWith("ai.diagnostic.") && (!activeHostId || String(event.hostId || "") === activeHostId)).slice(0, 10),
-    [activeHostId, history.data?.events],
+    () => (history.data?.reports || []).filter((row) => !activeHostId || row.hostId === activeHostId).slice(0, 10),
+    [activeHostId, history.data?.reports],
   );
   const stageLabel: Record<string, string> = {
     accepted: tx("已提交", "Submitted"),
+    reconnecting: tx("连接中断，正在接回。诊断仍在面板上继续", "Connection dropped, reattaching. The diagnostic keeps running on the panel"),
     collecting_context: tx("准备上下文", "Preparing context"),
     provider_request: tx("请求模型", "Asking the model"),
     provider_connect: tx("连接模型", "Connecting"),
@@ -317,7 +393,7 @@ export function DiagnosticPage({
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{tx("深度分析（更慢，推理更充分）", "Deep analysis (slower, more thorough)")}</label>
             <div className="ml-auto flex gap-2">
-              {running && <Button variant="outline" onClick={() => abortRef.current?.abort()}><Square className="h-3.5 w-3.5 fill-current" />{tx("停止", "Stop")}</Button>}
+              {running && <Button variant="outline" onClick={stop}><Square className="h-3.5 w-3.5 fill-current" />{tx("停止", "Stop")}</Button>}
               <Button onClick={() => void run()} disabled={!activeHostId || !hostReady || running}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button>
             </div>
           </div>
@@ -343,6 +419,11 @@ export function DiagnosticPage({
           </CardHeader>
           <CardContent>
             {failure && <p className="mb-3 rounded-lg bg-destructive/10 p-2 text-sm text-destructive">{failure}</p>}
+            {report && !running && !failure && !/^\W*(没有发现问题|No problems? found)/i.test(report.trim()) && (
+              <div className="mb-3 flex justify-end">
+                <Button size="sm" onClick={handOff}><Wrench className="h-3.5 w-3.5" />{tx("交给 AI 助手处理", "Hand over to the assistant")}</Button>
+              </div>
+            )}
             {report ? <AIMessageContent content={report} /> : running ? <p className="text-sm text-muted-foreground">{tx("正在收集证据，报告会在这里实时出现…", "Collecting evidence; the report will appear here as it is written…")}</p> : null}
           </CardContent>
         </Card>
@@ -355,14 +436,17 @@ export function DiagnosticPage({
         <CardContent>
           {history.loading ? <Loader2 aria-label={t("core.loading")} className="h-5 w-5 animate-spin" /> : history.error ? <p className="text-sm text-muted-foreground">{errorMessage(history.error, t)}</p> : (
             <div className="space-y-2">
-              {diagnosticEvents.map((event, index) => {
-                const eventKind = String(event.action || "").replace("ai.diagnostic.", "") as DiagnosticKind;
-                const known = kinds.find((item) => item.id === eventKind);
+              {diagnosticEvents.map((row) => {
+                const known = kinds.find((item) => item.id === row.source);
                 return (
-                  <div key={String(event.id || index)} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                    <span className="font-medium">{known ? tx(known.zh, known.en) : String(event.action || "")}<span className="ml-2 text-xs font-normal text-muted-foreground">{String(event.model || "")}</span></span>
-                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {formatTimestamp(event.createdAt || event.time)} · <Badge variant={String(event.outcome) === "success" ? "success" : "danger"}>{String(event.outcome || "—")}</Badge>
+                  <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium">{known ? tx(known.zh, known.en) : row.title}</span>
+                      {row.summary && <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={row.summary}>{row.summary}</span>}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                      {formatTimestamp(row.createdAt)}
+                      <Button size="sm" variant="outline" disabled={running} onClick={() => void openStored(row)}>{tx("查看", "View")}</Button>
                       {known && <Button size="sm" variant="outline" disabled={!hostReady || running} onClick={() => { setKind(known.id); window.scrollTo({ top: 0, behavior: "smooth" }); }}><RotateCcw className="h-3.5 w-3.5" />{tx("再诊断", "Run again")}</Button>}
                     </span>
                   </div>

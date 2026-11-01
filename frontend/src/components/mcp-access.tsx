@@ -112,7 +112,7 @@ function policyBadges(token: Token, tx: (zh: string, en: string, values?: Record
 }
 
 /** Changes external clients asked for under tokens that need approval. */
-function MCPApprovals() {
+export function MCPApprovals() {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const approvals = useV8Query("mcp-approvals", () => v8Api.call<{ approvals: Approval[] }>("GET", "/api/v8/mcp/approvals"), [], { retry: 0 });
@@ -177,7 +177,7 @@ function MCPApprovals() {
 }
 
 /** Recent MCP tool calls (all tokens, or one). */
-function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
+export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
   const { tx } = useI18n();
   const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[] }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
   const rows = calls.data?.calls || [];
@@ -189,7 +189,7 @@ function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => calls.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
       {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : calls.error && !rows.length ? <LoadFailed onRetry={calls.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
-        <div className="max-h-72 overflow-y-auto rounded-lg border">
+        <div className="max-h-[60vh] overflow-y-auto rounded-lg border">
           <table className="w-full text-xs">
             <thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
             <tbody>
@@ -212,7 +212,39 @@ function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName
 }
 
 /** The panel's own MCP endpoint (tokens for external clients). */
-export function MCPAccessTokens() {
+type ClientKey = "claude-code" | "cursor" | "vscode" | "claude-desktop";
+
+/** How to connect each common client. The first three speak HTTP themselves;
+ * Claude Desktop goes through the mcp-remote bridge. */
+function clientConfig(client: ClientKey, endpoint: string, token: string) {
+  const headers = { Authorization: `Bearer ${token}` };
+  switch (client) {
+    case "claude-code":
+      return { where: "", text: `claude mcp add --transport http server-panel ${endpoint} --header "Authorization: Bearer ${token}"` };
+    case "cursor":
+      return { where: "~/.cursor/mcp.json", text: JSON.stringify({ mcpServers: { "server-panel": { url: endpoint, headers } } }, null, 2) };
+    case "vscode":
+      return { where: ".vscode/mcp.json", text: JSON.stringify({ servers: { "server-panel": { type: "http", url: endpoint, headers } } }, null, 2) };
+    default:
+      return { where: "claude_desktop_config.json", text: JSON.stringify({ mcpServers: { "server-panel": { command: "npx", args: ["-y", "mcp-remote", endpoint, ...(endpoint.startsWith("http://") ? ["--allow-http"] : []), "--header", `Authorization: Bearer ${token}`] } } }, null, 2) };
+  }
+}
+
+/** Calls the endpoint the way a client would: initialize, then list the tools. */
+async function testConnection(endpoint: string, token: string) {
+  const call = async (id: number, method: string, params: unknown) => {
+    const response = await fetch(endpoint, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = (await response.json()) as { result?: Record<string, unknown>; error?: { message?: string } };
+    if (payload.error) throw new Error(payload.error.message || method);
+    return payload.result || {};
+  };
+  const init = await call(1, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "server-panel-test", version: "1" } });
+  const tools = await call(2, "tools/list", {});
+  return { version: String(init.protocolVersion || ""), tools: Array.isArray(tools.tools) ? tools.tools.length : 0 };
+}
+
+export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: string; name: string }) => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -227,7 +259,8 @@ export function MCPAccessTokens() {
   const [secret, setSecret] = useState("");
   const [copied, setCopied] = useState("");
   const [editing, setEditing] = useState<{ id: string; policy: Policy } | null>(null);
-  const [history, setHistory] = useState<Token | null>(null);
+  const [client, setClient] = useState<ClientKey>("claude-code");
+  const [testState, setTestState] = useState<{ running?: boolean; ok?: boolean; message?: string }>({});
   const endpoint = `${window.location.origin}${tokens.data?.endpoint || "/mcp"}`;
   const hostRows = hosts.data?.hosts || [];
   const clusterRows = clusters.data?.clusters || [];
@@ -235,6 +268,7 @@ export function MCPAccessTokens() {
     try {
       const response = await v8Api.call<{ secret: string }>("POST", "/api/v8/mcp/tokens", { name: name.trim(), scope, days: Number(days || 0), ...policy, approval: scope === "operate" && Boolean(policy.approval) });
       setSecret(response.secret);
+      setTestState({});
       setName("");
       setPolicy({ approval: true });
       setAdvanced(false);
@@ -264,15 +298,25 @@ export function MCPAccessTokens() {
     setCopied(key);
     window.setTimeout(() => setCopied(""), 1500);
   }
-  const config = JSON.stringify({ mcpServers: { "server-panel": { type: "http", url: endpoint, headers: { Authorization: `Bearer ${secret || "<token>"}` } } } }, null, 2);
+  async function runTest() {
+    setTestState({ running: true });
+    try {
+      const result = await testConnection(endpoint, secret);
+      setTestState({ ok: true, message: tx("连接正常：协议 {version}，这个令牌可用 {count} 个工具", "Connected: protocol {version}, {count} tools available to this token", { version: result.version, count: result.tools }) });
+    } catch (error) {
+      setTestState({ ok: false, message: tx("连接失败：{reason}", "Connection failed: {reason}", { reason: error instanceof Error ? error.message : String(error) }) });
+    }
+  }
+  const config = clientConfig(client, endpoint, secret || tx("<令牌>", "<token>"));
+  const clients: Array<[ClientKey, string]> = [["claude-code", "Claude Code"], ["cursor", "Cursor"], ["vscode", "VS Code"], ["claude-desktop", "Claude Desktop"]];
   const rows = tokens.data?.tokens || [];
   const expiring = rows.filter((token) => { const left = daysLeft(token); return left !== null && left <= 7; });
   return (
     <Card>
       {confirmDialog}
       <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="h-4 w-4 text-primary" />{tx("MCP 服务端：让外部 AI 使用面板", "MCP server: let external AI use the panel")}</CardTitle>
-        <CardDescription>{tx("Claude Desktop、Cursor 等 MCP 客户端可通过 Streamable HTTP 连接面板，使用工具、资源（主机、告警、报告、知识库、预案）和排障模板。令牌可以限定主机、工具、来源地址和调用频率；可操作令牌的修改可以要求先在面板批准；L3 高危操作（删除、卸载、恢复、结束进程、改权限等）一律先进入「待批准」，管理员授权后才执行；所有调用写入审计。", "MCP clients such as Claude Desktop or Cursor connect over Streamable HTTP and use the panel's tools, resources (hosts, alerts, reports, knowledge, runbooks) and troubleshooting prompts. Tokens can be limited to hosts, tools, addresses and a rate; an operate token's changes can wait for approval in the panel; L3 (destructive) actions always wait for an administrator to approve them; every call is audited.")}</CardDescription>
+        <CardTitle className="flex items-center gap-2 text-base"><KeyRound className="h-4 w-4 text-primary" />{tx("让外部 AI 使用面板", "Let external AI use the panel")}</CardTitle>
+        <CardDescription>{tx("创建令牌，把下面的配置填进客户端即可。令牌可以限定主机、工具、来源地址和频率；高危（L3）操作一律先等你批准，所有调用都记入审计。", "Create a token and put the configuration below into your client. Tokens can be limited to hosts, tools, addresses and a rate; high-risk (L3) actions always wait for your approval, and every call is audited.")}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-sm">
@@ -308,11 +352,25 @@ export function MCPAccessTokens() {
               <code className="flex-1 break-all rounded bg-background px-2 py-1 font-mono text-xs">{secret}</code>
               <Button size="sm" variant="outline" onClick={() => void copy(secret, "secret")}>{copied === "secret" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{tx("复制", "Copy")}</Button>
             </div>
-            <p className="text-xs text-muted-foreground">{tx("客户端配置示例：", "Client configuration example:")}</p>
-            <pre className="overflow-x-auto rounded bg-background p-2 font-mono text-[11px]">{config}</pre>
-            <Button size="sm" variant="ghost" onClick={() => setSecret("")}>{tx("我已保存", "I saved it")}</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" disabled={testState.running} onClick={() => void runTest()}>{testState.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plug className="h-3.5 w-3.5" />}{tx("测试连接", "Test connection")}</Button>
+              {testState.message && <span className={cn("text-xs", testState.ok ? "text-success" : "text-destructive")}>{testState.message}</span>}
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { setSecret(""); setTestState({}); }}>{tx("我已保存", "I saved it")}</Button>
+            </div>
           </div>
         )}
+        <div className="space-y-2 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="mr-1 text-xs text-muted-foreground">{tx("客户端配置", "Client setup")}</span>
+            {clients.map(([key, label]) => (
+              <button key={key} type="button" aria-pressed={client === key} onClick={() => setClient(key)} className={cn("rounded-md px-2 py-1 text-xs transition-colors", client === key ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted")}>{label}</button>
+            ))}
+            <Button size="sm" variant="ghost" className="ml-auto h-7 px-2 text-xs" onClick={() => void copy(config.text, "config")}>{copied === "config" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}{tx("复制", "Copy")}</Button>
+          </div>
+          {config.where && <p className="text-[11px] text-muted-foreground">{tx("写入 {file}", "Goes in {file}", { file: config.where })}</p>}
+          <pre className="max-h-56 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-5">{config.text}</pre>
+          {!secret && <p className="text-[11px] text-muted-foreground">{tx("创建令牌后，这里会自动填入令牌。", "The token is filled in here once you create one.")}</p>}
+        </div>
         <div className="divide-y rounded-lg border">
           {tokens.loading && !tokens.data ? <div className="p-3"><Loader2 className="h-4 w-4 animate-spin" /></div> : null}
           {tokens.error && !tokens.data ? <LoadFailed onRetry={tokens.reload} /> : null}
@@ -329,7 +387,7 @@ export function MCPAccessTokens() {
                   {policyBadges(token, tx).map((badge) => <span key={badge} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{badge}</span>)}
                   <code className="font-mono text-xs text-muted-foreground">{token.prefix}…</code>
                   <span className="ml-auto flex gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setHistory(token)}><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</Button>
+                    <Button size="sm" variant="ghost" onClick={() => onShowCalls?.({ id: token.id, name: token.name })}><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</Button>
                     <Button size="sm" variant="ghost" onClick={() => setEditing(editing?.id === token.id ? null : { id: token.id, policy: { hosts: token.hosts, clusters: token.clusters, projects: token.projects, tools: token.tools, allowedIps: token.allowedIps, ratePerMinute: token.ratePerMinute, approval: token.approval } })}><SlidersHorizontal className="h-3.5 w-3.5" />{tx("限制", "Restrictions")}</Button>
                     <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void remove(token)}><Trash2 className="h-3.5 w-3.5" />{tx("吊销", "Revoke")}</Button>
                   </span>
@@ -348,8 +406,6 @@ export function MCPAccessTokens() {
             );
           })}
         </div>
-        <MCPApprovals />
-        <MCPCalls tokenId={history?.id} tokenName={history?.name} onClear={() => setHistory(null)} />
       </CardContent>
     </Card>
   );
@@ -413,7 +469,7 @@ export function MCPExternalServers() {
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <CardTitle className="flex items-center gap-2 text-base"><Plug className="h-4 w-4 text-primary" />{tx("MCP 客户端：给 AI 接入外部工具", "MCP client: give the AI external tools")}</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base"><Plug className="h-4 w-4 text-primary" />{tx("给 AI 接入外部工具", "Give the AI external tools")}</CardTitle>
             <CardDescription>{tx("接入外部 MCP 服务器（Streamable HTTP），其工具会出现在 AI 助手中。标记为只读的工具直接可用；其余工具仅在允许变更时提供给管理员，且每次调用都需要确认。请求头里的密钥加密保存，不会回显。", "Connect external MCP servers (Streamable HTTP); their tools appear in the assistant. Read-only tools run directly; others are offered to administrators only when changes are allowed, and each call needs approval. Header secrets are encrypted and never shown again.")}</CardDescription>
           </div>
           <Button size="sm" onClick={() => edit()}><Plus className="h-4 w-4" />{tx("添加服务器", "Add server")}</Button>

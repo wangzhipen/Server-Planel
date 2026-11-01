@@ -125,11 +125,23 @@ func (h *AIExtraHandler) DiagnoseStream(c *gin.Context) {
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
-	requestID := uuid.NewString()
+	requestID := strings.TrimSpace(input.RequestId)
+	if requestID == "" {
+		requestID = uuid.NewString()
+	}
 	ctx := core.WithRequestID(c.Request.Context(), requestID)
-	err := h.Diagnostics.DiagnoseStream(ctx, actor, aiservice.DiagnosticRequest{Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, Service: input.Service, Question: input.Question, Reasoning: input.Reasoning}, c.Writer)
-	if err != nil {
-		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "code": aiErrorCode(err), "message": aiErrorMessage(err)})
+	request := aiservice.DiagnosticRequest{Kind: input.Kind, ProviderID: input.ProviderID, Model: input.Model, HostID: input.HostID, Service: input.Service, Question: input.Question, Reasoning: input.Reasoning}
+	// Like a chat turn: the connection only watches, and can attach again.
+	run, err := h.Diagnostics.StartDiagnostic(ctx, actor, requestID, request, func(err error) []byte { return aiErrorFrame(requestID, err) })
+	switch {
+	case err == nil:
+		_ = run.Pump(c.Request.Context(), c.Writer, 0)
+	case errors.Is(err, aiservice.ErrRunsUnsupported):
+		if err := h.Diagnostics.DiagnoseStream(ctx, actor, request, c.Writer); err != nil {
+			_, _ = c.Writer.Write(aiErrorFrame(requestID, err))
+		}
+	default:
+		_, _ = c.Writer.Write(aiErrorFrame(requestID, err))
 	}
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()

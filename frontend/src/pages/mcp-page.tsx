@@ -7,7 +7,7 @@ import {
   type V8MCPToolList,
 } from "@/api/v8";
 import { useAppStore, useHostContextReset } from "@/stores/app-store";
-import { localize, useI18n } from "@/i18n";
+import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,17 +18,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Loader2, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
+import { ChevronRight, History, KeyRound, Loader2, Plug, RefreshCw, Search, ShieldCheck, Workflow } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
-import { MCPAccessTokens, MCPExternalServers } from "@/components/mcp-access";
+import { cn } from "@/lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { MCPAccessTokens, MCPApprovals, MCPCalls, MCPExternalServers } from "@/components/mcp-access";
+import { toolLabel } from "@/pages/ai-assistant-page";
 
 function value(record: Record<string, unknown>, keys: string[]) {
   for (const key of keys)
@@ -85,7 +80,7 @@ function schemaFields(tool: Record<string, unknown>) {
 }
 
 export function MCPPage() {
-  const { t } = useI18n();
+  const { t, tx } = useI18n();
   const { toast } = useToast();
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true });
@@ -123,6 +118,11 @@ export function MCPPage() {
     { passSignal: true, dedupKey: "mcp-contract" },
   );
   const error = tools.error || connectors.error || contract.error;
+  const [tab, setTab] = useState("access");
+  const [callsFor, setCallsFor] = useState<{ id: string; name: string } | null>(null);
+  const [toolSearch, setToolSearch] = useState("");
+  const approvals = useV8Query("mcp-approvals-count", () => v8Api.call<{ approvals?: Array<{ status?: string }> }>("GET", "/api/v8/mcp/approvals"), [tab], { retry: 0, enabled: isAdmin });
+  const pendingApprovals = (approvals.data?.approvals || []).filter((item) => item.status === "pending").length;
   const [selectedTool, setSelectedTool] = useState("");
   const [argumentsText, setArgumentsText] = useState("{}");
   const [schemaValues, setSchemaValues] = useState<Record<string, string>>({});
@@ -190,6 +190,21 @@ export function MCPPage() {
           : tool.baseName,
     }));
   }, [t, tools.data?.tools]);
+  const categoryNames: Record<string, [string, string]> = {
+    linux: ["系统", "System"], host: ["主机", "Host"], file: ["文件", "Files"], service: ["服务", "Services"], docker: ["容器", "Containers"], cron: ["计划任务", "Cron"], website: ["网站", "Websites"], app: ["应用", "Apps"], market: ["软件", "Software"], portmap: ["端口映射", "Port mappings"], database: ["数据库", "Databases"], metrics: ["指标", "Metrics"], monitor: ["监控", "Monitoring"], security: ["安全", "Security"], k8s: ["Kubernetes", "Kubernetes"],
+  };
+  const toolGroups = useMemo(() => {
+    const needle = toolSearch.trim().toLowerCase();
+    const groups = new Map<string, Array<(typeof toolViews)[number] & { label: string }>>();
+    for (const tool of toolViews) {
+      const label = tool.baseName === tool.id ? toolLabel(tool.id, tx) : tool.baseName;
+      if (needle && ![tool.id, label, tool.description].some((text) => text.toLowerCase().includes(needle))) continue;
+      const group = tool.id.split(".")[0] || tool.category;
+      groups.set(group, [...(groups.get(group) || []), { ...tool, label }]);
+    }
+    return [...groups.entries()];
+    // categoryNames is constant.
+  }, [toolViews, toolSearch, tx]);
   useEffect(() => {
     if (!selectedHostId && hosts.data?.hosts[0])
       setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -297,239 +312,69 @@ export function MCPPage() {
     }
   }
 
-  return (
+  const toolsPanel = (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <p className="text-2xl font-semibold tracking-tight">
-            {t("mcp.title")}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("mcp.description")}
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          onClick={() => {
-            tools.reload();
-            connectors.reload();
-            contract.reload();
-          }}
-        >
-          <RefreshCw className="h-4 w-4" />
-          {t("mcp.refresh")}
-        </Button>
-      </div>
-      {isAdmin && (
-        <div className="grid gap-6 xl:grid-cols-2">
-          <MCPAccessTokens />
-          <MCPExternalServers />
-        </div>
-      )}
-      {error && (
-        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">
-            {t("mcp.unavailable", { message: errorMessage(error, t) })}
-          </CardContent>
-        </Card>
-      )}
-      <details className="rounded-xl border p-4">
-        <summary className="cursor-pointer text-sm text-muted-foreground">{localize("开发者信息：内置能力清单与接口契约（一般用不到）", "Developer info: built-in capability list and API contract")}</summary>
-      <section className="mt-4 grid gap-6 xl:grid-cols-[1.2fr_.8fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Workflow className="h-4 w-4 text-primary" />
-              {t("mcp.toolsTitle")}
-            </CardTitle>
-            <CardDescription>{t("mcp.toolsDescription")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("mcp.toolId")}</TableHead>
-                  <TableHead>{t("mcp.displayName")}</TableHead>
-                  <TableHead>{t("mcp.category")}</TableHead>
-                  <TableHead>{t("mcp.readOnly")}</TableHead>
-                  <TableHead>{t("mcp.target")}</TableHead>
-                  <TableHead>{t("mcp.descriptionLabel")}</TableHead>
-                  <TableHead>{t("common.status")}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {tools.loading ? (
-                  <TableRow>
-                    <TableCell colSpan={7}>{t("common.loading")}</TableCell>
-                  </TableRow>
-                ) : toolViews.length ? (
-                  toolViews.map((tool) => {
-                    return (
-                      <TableRow key={tool.id}>
-                        <TableCell className="font-mono text-xs">
-                          {tool.id}
-                        </TableCell>
-                        <TableCell className="font-medium">
-                          {tool.displayName}
-                        </TableCell>
-                        <TableCell>{tool.category}</TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              tool.readOnly === false ? "warning" : tool.readOnly === true ? "success" : "outline"
-                            }
-                          >
-                            {tool.readOnly === false
-                              ? t("mcp.write")
-                              : tool.readOnly === true
-                                ? t("mcp.readOnly")
-                                : t("mcp.unknown")}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{tool.target}</TableCell>
-                        <TableCell className="max-w-xs truncate">
-                          {tool.description}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={tool.available ? "success" : "warning"}>
-                            {tool.available
-                              ? t("status.available")
-                              : t("status.unavailable")}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={7}>{t("mcp.noTools")}</TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-              </Table>
-            </div>
-          </CardContent>
-        </Card>
-        <div className="space-y-6">
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("mcp.contractTitle")}</CardTitle>
-              <CardDescription>{t("mcp.contractDescription")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                <Badge
-                  variant={
-                    contract.data && !contract.error ? "success" : "warning"
-                  }
-                >
-                  {contract.data && !contract.error
-                    ? t("status.available")
-                    : t("status.unavailable")}
-                </Badge>
-              </div>
-              <div className="rounded-lg bg-muted/40 p-3">
-                <p className="text-xs text-muted-foreground">
-                  {t("mcp.contractHash")}
-                </p>
-                <p className="mt-1 break-all font-mono text-xs">
-                  {contract.data?.contractHash ||
-                    tools.data?.contractHash ||
-                    "—"}
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("mcp.connectorsTitle")}</CardTitle>
-              <CardDescription>
-                {t("mcp.connectorsDescription")}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {connectors.loading ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("common.loading")}
-                </p>
-              ) : connectors.data?.connectors.length ? (
-                <div className="space-y-3">
-                  {connectors.data.connectors.map((connector, index) => {
-                    const item = connector as Record<string, unknown>;
-                    const name =
-                      value(item, ["name", "id"]) || t("mcp.genericTool");
-                    const enabled = Boolean(item.enabled);
-                    return (
-                      <div
-                        key={name + "-" + index}
-                        className="flex items-center justify-between rounded-lg border p-3"
-                      >
-                        <div>
-                          <p className="text-sm font-medium">{name}</p>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {value(item, ["version"]) || "—"}
-                          </p>
-                        </div>
-                        <Badge variant={enabled ? "success" : "secondary"}>
-                          {enabled ? t("mcp.enabled") : t("mcp.disabled")}
-                        </Badge>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {t("mcp.noConnectors")}
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </section>
-      </details>
       <Card>
         <CardHeader>
-          <CardTitle>{t("mcp.invokeTitle")}</CardTitle>
-          <CardDescription>
-            {t("mcp.invokeDescription")}
-          </CardDescription>
+          <CardTitle className="flex items-center gap-2 text-base"><Workflow className="h-4 w-4 text-primary" />{tx("面板提供的工具", "Tools the panel offers")}</CardTitle>
+          <CardDescription>{tx("外部 AI 和面板 AI 助手都用这些工具。点击一项可以在下面试用。", "External AI and the panel's assistant use these tools. Click one to try it below.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+            <input value={toolSearch} onChange={(event) => setToolSearch(event.target.value)} placeholder={tx("搜索工具", "Search tools")} className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm" />
+          </label>
+          {tools.loading && !toolViews.length && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
+          {!tools.loading && !toolGroups.length && <p className="text-sm text-muted-foreground">{t("mcp.noTools")}</p>}
+          <div className="divide-y rounded-lg border">
+            {toolGroups.map(([group, rows]) => {
+              const name = categoryNames[group];
+              return (
+                <details key={group} className="group/tools" open={Boolean(toolSearch.trim())}>
+                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-open/tools:rotate-90" />
+                    {name ? tx(name[0], name[1]) : group}
+                    <span className="text-xs font-normal text-muted-foreground">{rows.length}</span>
+                  </summary>
+                  <div className="space-y-px px-1.5 pb-2">
+                    {rows.map((tool) => (
+                      <button key={tool.id} type="button" disabled={!tool.available} onClick={() => setSelectedTool(tool.id)} className={cn("flex w-full flex-wrap items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors disabled:opacity-50", selectedTool === tool.id ? "bg-primary/10" : "hover:bg-muted")}>
+                        <span className="font-medium">{tool.label}</span>
+                        <code className="font-mono text-[11px] text-muted-foreground">{tool.id}</code>
+                        <span className="min-w-0 flex-1 truncate text-muted-foreground" title={tool.description}>{tool.description}</span>
+                        <Badge variant={tool.readOnly === false ? "warning" : tool.readOnly === true ? "success" : "outline"}>{tool.readOnly === false ? t("mcp.write") : tool.readOnly === true ? t("mcp.readOnly") : t("mcp.unknown")}</Badge>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">{tx("试用工具", "Try a tool")}</CardTitle>
+          <CardDescription>{t("mcp.invokeDescription")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
             <label className="space-y-2 text-sm">
               <span>{t("common.selectHost")}</span>
-              <select
-                aria-label={t("common.selectHost")}
-                value={selectedHostId}
-                onChange={(event) => setSelectedHostId(event.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3"
-              >
+              <select aria-label={t("common.selectHost")} value={selectedHostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
                 <option value="">{t("common.selectHost")}</option>
                 {hosts.data?.hosts.map((host) => (
-                  <option key={host.id} value={host.id}>
-                    {host.name || host.address}
-                  </option>
+                  <option key={host.id} value={host.id}>{host.name || host.address}</option>
                 ))}
               </select>
             </label>
             <label className="space-y-2 text-sm">
               <span>{t("mcp.capabilityName")}</span>
-              <select
-                aria-label={t("mcp.capabilityName")}
-                value={selectedTool}
-                onChange={(event) => setSelectedTool(event.target.value)}
-                className="h-10 w-full rounded-md border bg-background px-3"
-              >
+              <select aria-label={t("mcp.capabilityName")} value={selectedTool} onChange={(event) => setSelectedTool(event.target.value)} className="h-10 w-full rounded-md border bg-background px-3">
                 <option value="">{t("mcp.noTools")}</option>
-                {toolViews.map((item) => {
-                  return (
-                    <option key={item.id} value={item.id} disabled={!item.available}>
-                      {item.displayName} · {item.id}
-                    </option>
-                  );
-                })}
+                {toolViews.map((item) => (
+                  <option key={item.id} value={item.id} disabled={!item.available}>{(item.baseName === item.id ? toolLabel(item.id, tx) : item.baseName)} · {item.id}</option>
+                ))}
               </select>
             </label>
           </div>
@@ -537,37 +382,15 @@ export function MCPPage() {
             <div className="grid gap-3 md:grid-cols-2">
               {fields.map(({ name, schema, required }) => (
                 <label key={name} className="space-y-2 text-sm">
-                  <span>
-                    {name}
-                    {required ? " *" : ""}
-                  </span>
+                  <span>{name}{required ? " *" : ""}</span>
                   <input
                     aria-label={name}
                     value={schemaValues[name] || ""}
-                    type={
-                      schema.format === "password"
-                        ? "password"
-                        : schema.type === "number" || schema.type === "integer"
-                          ? "number"
-                          : "text"
-                    }
+                    type={schema.format === "password" ? "password" : schema.type === "number" || schema.type === "integer" ? "number" : "text"}
                     onChange={(event) => {
-                      const next = {
-                        ...schemaValues,
-                        [name]: event.target.value,
-                      };
+                      const next = { ...schemaValues, [name]: event.target.value };
                       setSchemaValues(next);
-                      setArgumentsText(
-                        JSON.stringify(
-                          Object.fromEntries(
-                            Object.entries(next).filter(
-                              ([, item]) => item !== "",
-                            ),
-                          ),
-                          null,
-                          2,
-                        ),
-                      );
+                      setArgumentsText(JSON.stringify(Object.fromEntries(Object.entries(next).filter(([, item]) => item !== "")), null, 2));
                     }}
                     className="h-10 w-full rounded-md border bg-background px-3"
                   />
@@ -577,48 +400,83 @@ export function MCPPage() {
           )}
           <label className="space-y-2 text-sm">
             <span>{t("mcp.argumentsJson")}</span>
-            <textarea
-              aria-label={t("mcp.argumentsJson")}
-              value={argumentsText}
-              onChange={(event) => setArgumentsText(event.target.value)}
-              className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
-            />
+            <textarea aria-label={t("mcp.argumentsJson")} value={argumentsText} onChange={(event) => setArgumentsText(event.target.value)} className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" />
           </label>
-          <Button
-            onClick={() => void invoke()}
-            disabled={!selectedHostId || !selectedTool || invoking}
-          >
+          <Button onClick={() => void invoke()} disabled={!selectedHostId || !selectedTool || invoking}>
             {invoking && <Loader2 className="h-4 w-4 animate-spin" />}
             {t("common.execute")}
           </Button>
-          {result && (
-            <pre className="max-h-72 overflow-auto rounded-lg bg-muted/40 p-4 text-xs">
-              {result}
-            </pre>
-          )}
-          <div className="rounded-lg border">
-            <p className="border-b px-3 py-2 text-sm font-medium">
-              {t("mcp.history")}
-            </p>
-            {history.length ? (
-              history.map((item) => (
+          {result && <pre className="max-h-72 overflow-auto rounded-lg bg-muted/40 p-4 text-xs">{result}</pre>}
+          {history.length > 0 && (
+            <div className="rounded-lg border">
+              <p className="border-b px-3 py-2 text-sm font-medium">{t("mcp.history")}</p>
+              {history.map((item) => (
                 <details key={item.id} className="border-b p-3 last:border-b-0">
-                  <summary className="cursor-pointer text-sm">
-                    {item.tool} · {item.hostId} · {item.at}
-                  </summary>
-                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs">
-                    {item.result}
-                  </pre>
+                  <summary className="cursor-pointer text-sm">{item.tool} · {item.hostId} · {item.at}</summary>
+                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap text-xs">{item.result}</pre>
                 </details>
-              ))
-            ) : (
-              <p className="p-3 text-sm text-muted-foreground">
-                {t("mcp.noHistory")}
-              </p>
-            )}
-          </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
+      <details className="rounded-xl border p-4">
+        <summary className="cursor-pointer text-sm text-muted-foreground">{tx("开发者信息：接口契约与内置连接器", "Developer info: API contract and built-in connectors")}</summary>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="rounded-lg bg-muted/40 p-3">
+            <p className="flex items-center gap-2 text-xs text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5" />{t("mcp.contractHash")}</p>
+            <p className="mt-1 break-all font-mono text-xs">{contract.data?.contractHash || tools.data?.contractHash || "—"}</p>
+          </div>
+          <div className="space-y-2">
+            {connectors.data?.connectors.length ? connectors.data.connectors.map((connector, index) => {
+              const item = connector as Record<string, unknown>;
+              const name = value(item, ["name", "id"]) || t("mcp.genericTool");
+              return (
+                <div key={name + "-" + index} className="flex items-center justify-between rounded-lg border p-2.5 text-sm">
+                  <span>{name}<span className="ml-2 text-xs text-muted-foreground">{value(item, ["version"])}</span></span>
+                  <Badge variant={item.enabled ? "success" : "secondary"}>{item.enabled ? t("mcp.enabled") : t("mcp.disabled")}</Badge>
+                </div>
+              );
+            }) : <p className="text-sm text-muted-foreground">{t("mcp.noConnectors")}</p>}
+          </div>
+        </div>
+      </details>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">{t("mcp.title")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("mcp.description")}</p>
+        </div>
+        <Button variant="outline" onClick={() => { tools.reload(); connectors.reload(); contract.reload(); approvals.reload(); }}>
+          <RefreshCw className="h-4 w-4" />
+          {t("mcp.refresh")}
+        </Button>
+      </div>
+      {error && (
+        <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
+          <CardContent className="pt-5 text-sm text-amber-800 dark:text-amber-200">{t("mcp.unavailable", { message: errorMessage(error, t) })}</CardContent>
+        </Card>
+      )}
+      {isAdmin ? (
+        <Tabs value={tab} onValueChange={setTab}>
+          <TabsList className="h-auto flex-wrap justify-start gap-y-1">
+            <TabsTrigger value="access"><KeyRound className="h-3.5 w-3.5" />{tx("外部 AI 接入", "External AI access")}</TabsTrigger>
+            <TabsTrigger value="servers"><Plug className="h-3.5 w-3.5" />{tx("外部工具", "External tools")}</TabsTrigger>
+            <TabsTrigger value="approvals"><ShieldCheck className="h-3.5 w-3.5" />{tx("待批准", "Approvals")}{pendingApprovals > 0 && <Badge variant="warning" className="ml-1">{pendingApprovals}</Badge>}</TabsTrigger>
+            <TabsTrigger value="calls"><History className="h-3.5 w-3.5" />{tx("调用记录", "Calls")}</TabsTrigger>
+            <TabsTrigger value="tools"><Workflow className="h-3.5 w-3.5" />{tx("工具", "Tools")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="access"><MCPAccessTokens onShowCalls={(token) => { setCallsFor(token); setTab("calls"); }} /></TabsContent>
+          <TabsContent value="servers"><MCPExternalServers /></TabsContent>
+          <TabsContent value="approvals"><Card><CardContent className="pt-5"><MCPApprovals /></CardContent></Card></TabsContent>
+          <TabsContent value="calls"><Card><CardContent className="pt-5"><MCPCalls tokenId={callsFor?.id} tokenName={callsFor?.name} onClear={() => setCallsFor(null)} /></CardContent></Card></TabsContent>
+          <TabsContent value="tools">{toolsPanel}</TabsContent>
+        </Tabs>
+      ) : toolsPanel}
     </div>
   );
 }

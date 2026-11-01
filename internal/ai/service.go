@@ -102,6 +102,7 @@ type Service struct {
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;
 	// request paths must never issue DDL.
 	schemaBootstrap bool
+	runs            runRegistry
 	requestMu       sync.Mutex
 	activeReqs      map[string]time.Time
 }

@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Bot,
   Brain,
+  FastForward,
   Check,
   ChevronDown,
   ChevronRight,
@@ -25,6 +26,7 @@ import {
   Server,
   SlidersHorizontal,
   ShieldAlert,
+  ShieldCheck,
   Shrink,
   Sparkles,
   Square,
@@ -48,7 +50,8 @@ import { AIUsageSidebar } from "@/components/ai-usage-panel";
 import { AIOpsCenter } from "@/components/ai-ops-center";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
-import { readSSEStream } from "@/lib/sse";
+import { type SSEMessage } from "@/lib/sse";
+import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/lib/ai-run";
 import { formatTimestamp } from "@/lib/formatters";
 import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
@@ -64,7 +67,11 @@ export interface ToolCall {
   host?: string;
   result?: unknown;
   /** Set after the user confirmed or rejected a pending action. */
-  resolution?: "confirmed" | "rejected" | "failed" | "expired";
+  resolution?: "running" | "confirmed" | "rejected" | "failed" | "expired";
+  /** When an approved action started running, for its timer. */
+  since?: number;
+  /** The change was put back with the undo button. */
+  undone?: boolean;
 }
 
 interface ChatItem {
@@ -93,6 +100,8 @@ interface ChatItem {
   offset?: number;
   /** Screenshots sent with a user message (this session only). */
   images?: string[];
+  /** A stored note its card already shows; kept only as a place in the turn. */
+  silent?: boolean;
 }
 
 /** Shrinks a pasted or picked image to at most 1600px, as JPEG. */
@@ -179,6 +188,49 @@ export function toolLabel(name: string, tx: Tx) {
     probe_checks: ["拨测状态", "Probe checks"],
     probe_test: ["拨测", "Probe test"],
     probe_block_check: ["拦截检测", "Block check"],
+    "file.write": ["写入文件", "Write file"],
+    "file.delete": ["删除文件", "Delete file"],
+    "file.mkdir": ["新建目录", "Create directory"],
+    "file.move": ["移动文件", "Move file"],
+    "host.info": ["主机信息", "Host info"],
+    "linux.host.info": ["主机信息", "Host info"],
+    "linux.disk.usage": ["磁盘用量", "Disk usage"],
+    "linux.log.read": ["读取日志", "Read log"],
+    "linux.process.list": ["进程列表", "Process list"],
+    "linux.service.list": ["服务列表", "Service list"],
+    "service.status": ["服务状态", "Service status"],
+    "service.restart": ["重启服务", "Restart service"],
+    "docker.list": ["容器列表", "Container list"],
+    "docker.logs": ["容器日志", "Container logs"],
+    "docker.inspect": ["容器详情", "Container details"],
+    "docker.stats": ["容器资源", "Container stats"],
+    "docker.action": ["容器操作", "Container action"],
+    "docker.container.list": ["容器列表", "Container list"],
+    "docker.container.logs": ["容器日志", "Container logs"],
+    "docker.container.status": ["容器状态", "Container status"],
+    "docker.container.start": ["启动容器", "Start container"],
+    "docker.container.stop": ["停止容器", "Stop container"],
+    "docker.container.restart": ["重启容器", "Restart container"],
+    "docker.container.remove": ["删除容器", "Remove container"],
+    "docker.container.create": ["创建容器", "Create container"],
+    "docker.image.list": ["镜像列表", "Image list"],
+    "docker.compose.status": ["Compose 状态", "Compose status"],
+    "docker.snapshot": ["Docker 快照", "Docker snapshot"],
+    "cron.status": ["计划任务", "Cron status"],
+    "cron.log": ["计划任务日志", "Cron log"],
+    "website.create": ["创建网站", "Create website"],
+    "website.update": ["修改网站", "Update website"],
+    "website.delete": ["删除网站", "Delete website"],
+    "app.install": ["安装应用", "Install app"],
+    "app.upgrade": ["升级应用", "Upgrade app"],
+    "app.rollback": ["回滚应用", "Roll back app"],
+    "app.uninstall": ["卸载应用", "Uninstall app"],
+    "portmap.list": ["端口映射", "Port mappings"],
+    "portmap.create": ["新建端口映射", "Create port mapping"],
+    "portmap.update": ["修改端口映射", "Update port mapping"],
+    "portmap.delete": ["删除端口映射", "Delete port mapping"],
+    "portmap.test": ["测试端口映射", "Test port mapping"],
+    "metrics.summary": ["指标摘要", "Metrics summary"],
   };
   const label = labels[name];
   if (!label && name.startsWith("ext_")) return tx("外部工具 · {name}", "External tool · {name}", { name: name.split("__").slice(1).join("__") || name });
@@ -192,7 +244,7 @@ function statusLabel(status: string, tx: Tx) {
     memory_loading: ["读取记忆", "Loading memory"],
     provider_resolving: ["选择模型", "Selecting the model"],
     fallback: ["主模型不可用，已切换备用模型", "Main model unavailable; using the backup model"],
-    reconnecting: ["连接中断，正在重试", "Connection dropped; retrying"],
+    reconnecting: ["连接中断，正在接回。任务仍在面板上继续", "Connection dropped, reattaching. The task keeps running on the panel"],
     collecting_context: ["收集面板数据", "Collecting panel data"],
     context_ready: ["上下文就绪", "Context ready"],
     capability_check: ["检查能力", "Checking capabilities"],
@@ -213,18 +265,24 @@ function statusLabel(status: string, tx: Tx) {
   return label ? tx(label[0], label[1]) : tx("处理中", "Working");
 }
 
-// Follow-up turns sent after the user confirms an action start with this
-// marker so the transcript can show them as a compact note.
+// A stored result of an approved or declined card starts with this marker, so
+// the transcript can put it back on the card instead of showing it as a message.
 const autoNotePrefix = "[操作结果] ";
-/** Automatic continuations after a turn used up its tool budget. */
-const maxAutoContinues = 3;
-/** The answer stream closed before the panel said it was done. */
-class StreamDropped extends Error {}
 /** An error the panel reported inside the answer stream. */
 class ChatEventError extends Error {
   constructor(message: string, readonly requestId: string) {
     super(message);
   }
+}
+
+/** A card the user approves in a turn: which one, and how to report it. */
+interface V8AIConfirm { token: string; source: string; tool: string; hostId: string; noteOk: string; noteFailed: string }
+
+/** The token that approves a card. A card read back from the conversation
+ * keeps it under another name. */
+function cardToken(tool: ToolCall) {
+  const data = record(tool.result);
+  return String(data.confirmationToken || data.actionToken || "");
 }
 
 /** Rebuilds the visible transcript from persisted conversation rows. A
@@ -244,9 +302,11 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
         /* a malformed tool row is skipped rather than shown as raw JSON */
       }
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
-      const note = content.slice(autoNotePrefix.length).split("\n", 1)[0];
-      resolveFromNote(items, note);
-      items.push({ key: nextKey(), role: "note", content: note });
+      for (const block of content.split(/\n\n(?=\[操作结果\] )/)) {
+        const note = block.slice(autoNotePrefix.length).split("\n", 1)[0];
+        const settled = resolveFromNote(items, note, block);
+        items.push({ key: nextKey(), role: "note", content: note, silent: settled });
+      }
     } else if (role === "user") {
       items.push({ key: nextKey(), role: "user", content });
     } else if (role === "assistant") {
@@ -281,17 +341,44 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
   return items;
 }
 
-/** A follow-up note ("已执行：…" / "执行失败：…") settles the pending card it
- * reports on, so a reloaded conversation does not offer it again. */
-function resolveFromNote(items: ChatItem[], note: string) {
-  const failed = /^(执行失败|Failed)/.test(note);
+/** The output stored with a result, when it is whole enough to read back. */
+function storedResult(block: string): unknown {
+  const fenced = block.match(/```\n([\s\S]*?)\n```/);
+  if (!fenced) return undefined;
+  try {
+    return JSON.parse(fenced[1]);
+  } catch {
+    return fenced[1];
+  }
+}
+
+/** A stored note ("已执行：…" / "执行失败：…" / "已拒绝：…") settles the pending
+ * card it reports on, so a reloaded conversation shows what happened on the
+ * card and does not offer it again. True when a card now shows it. */
+function resolveFromNote(items: ChatItem[], note: string, block = ""): boolean {
   const detail = note.replace(/^[^：:]*[：:]\s*/, "");
+  if (/^(已撤销|Undone)/.test(note)) {
+    const changed = [...items].reverse().find((item) => item.tool && undoTargets(item.tool).some((target) => target.path === detail));
+    if (changed?.tool) changed.tool = { ...changed.tool, undone: true };
+    return false;
+  }
+  const failed = /^(执行失败|Failed)/.test(note);
+  const rejected = /^(已拒绝|Rejected)/.test(note);
   const open = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution);
   const target = [...open].reverse().find((item) => {
     const summary = String(record(item.tool?.result).summary || "").split("\n", 1)[0];
     return summary && detail.startsWith(summary.slice(0, 60));
   }) || open[open.length - 1];
-  if (target?.tool) target.tool = { ...target.tool, resolution: failed ? "failed" : "confirmed" };
+  if (!target?.tool) return false;
+  const previous = record(target.tool.result);
+  // The line after the note reads "<outcome>: <error>".
+  const error = failed ? block.split("\n")[1]?.replace(/^[^：:]*[：:]\s*/, "") : undefined;
+  target.tool = {
+    ...target.tool,
+    resolution: rejected ? "rejected" : failed ? "failed" : "confirmed",
+    result: rejected ? previous : { hostId: previous.hostId, summary: previous.summary, status: failed ? "failed" : "success", result: storedResult(block), ...(error ? { error } : {}) },
+  };
+  return true;
 }
 
 /** The model-facing history: only finished user/assistant turns, bounded. */
@@ -310,18 +397,27 @@ export function historyForModel(items: ChatItem[], limit = 30) {
       else turns.push({ role: "assistant", content: note });
       continue;
     }
-    if ((item.role !== "user" && item.role !== "assistant" && item.role !== "note") || item.pending || item.failed || !item.content.trim()) continue;
+    if (item.role === "tool" && item.tool?.status === "confirmation_required" && item.tool.resolution && item.tool.resolution !== "running") {
+      // What became of a card: the model must not take it as still waiting.
+      const label = String(record(item.tool.result).summary || item.tool.toolName).split("\n", 1)[0].slice(0, 120);
+      const outcome = item.tool.resolution === "confirmed" ? "ran" : item.tool.resolution === "failed" ? "failed" : item.tool.resolution === "rejected" ? "rejected by the user, not run" : "expired, not run";
+      const body = item.tool.resolution === "confirmed" || item.tool.resolution === "failed" ? `\n${resultText(item.tool.result).replace(/\s+/g, " ").slice(0, 500)}` : "";
+      turns.push({ role: "user", content: `${autoNotePrefix}${outcome}：${label}${body}` });
+      continue;
+    }
+    if ((item.role !== "user" && item.role !== "assistant" && item.role !== "note") || item.silent || item.pending || item.failed || !item.content.trim()) continue;
     const role = item.role === "assistant" ? "assistant" : "user";
     const previous = turns[turns.length - 1];
     // An answer written around tool calls is one assistant turn.
     if (role === "assistant" && previous?.role === "assistant") previous.content = `${previous.content}\n\n${item.content}`;
-    else turns.push({ role, content: item.content });
+    else turns.push({ role, content: role === "assistant" ? displayText(item.content) : item.content });
   }
   return turns.map((turn) => ({ role: turn.role, content: turn.role === "assistant" ? turn.content.slice(0, 7000) : turn.content })).slice(-limit);
 }
 
 function resultText(value: unknown): string {
   const data = record(value);
+  if (typeof data.error === "string" && data.error) return data.error;
   for (const key of ["output", "report", "statusAfter"]) {
     if (typeof data[key] === "string" && (data[key] as string).trim()) return data[key] as string;
   }
@@ -330,7 +426,7 @@ function resultText(value: unknown): string {
     if (typeof nested[key] === "string" && (nested[key] as string).trim()) return nested[key] as string;
   }
   try {
-    return JSON.stringify(value, null, 2);
+    return JSON.stringify(typeof data.status === "string" && "result" in data ? data.result : value, null, 2);
   } catch {
     return String(value ?? "");
   }
@@ -344,6 +440,7 @@ interface Prefs {
   mode?: ChatMode;
   memory?: boolean;
   sidebar?: boolean;
+  autonomy?: "confirm" | "auto";
 }
 const prefsKey = "server-panel-ai-prefs-v1";
 function readPrefs(): Prefs {
@@ -393,9 +490,10 @@ function useNow(active: boolean, interval = 100) {
 export interface UndoTarget { hostId: string; path: string; backup?: string; created?: boolean }
 
 export function undoTargets(tool: ToolCall): UndoTarget[] {
-  if (tool.resolution !== "confirmed") return [];
   const outcome = record(tool.result);
-  const inner = record(outcome.result);
+  const auto = outcome.autoApproved === true && tool.status === "success";
+  if (tool.undone || (tool.resolution !== "confirmed" && !auto)) return [];
+  const inner = auto && !outcome.result ? outcome : record(outcome.result);
   const fromEdit = (value: Record<string, unknown>): UndoTarget | null => {
     if (value.verified !== true || typeof value.path !== "string") return null;
     if (typeof value.backup === "string" && value.backup) return { hostId: String(value.hostId || outcome.hostId || ""), path: value.path, backup: value.backup };
@@ -412,24 +510,26 @@ export function undoTargets(tool: ToolCall): UndoTarget[] {
   return [];
 }
 
-function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (targets: UndoTarget[]) => void; busy: boolean }) {
+function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
   const undo = onUndo ? undoTargets(tool) : [];
   const [open, setOpen] = useState(false);
   const data = record(tool.result);
   const pending = tool.status === "confirmation_required" && !tool.resolution;
+  const running = tool.resolution === "running";
   const failed = tool.status === "failed" || tool.resolution === "failed";
   const summary = typeof data.summary === "string" ? data.summary : "";
   const command = typeof data.command === "string" ? data.command : "";
   const exitCode = typeof data.exitCode === "number" ? data.exitCode : undefined;
-  const text = pending ? "" : resultText(tool.result);
+  const text = pending || running ? "" : resultText(tool.result);
   const hostLabel = hostName(String(data.hostId || tool.host || ""));
   const destructive = String(data.risk || "").toUpperCase() === "L3";
+  const firstLine = summary.split("\n", 1)[0];
   return (
     // Cards sit at the left like the answer text: as wide as their title
     // while folded, at most a readable column when opened or awaiting approval.
     <div className={cn("min-w-0 rounded-xl border text-xs", open || pending ? "w-full max-w-2xl" : "w-fit min-w-[16rem] max-w-[min(100%,36rem)]", pending ? (destructive ? "border-destructive/60 bg-destructive/5" : "border-warning/50 bg-warning/5") : failed ? "border-destructive/40 bg-destructive/5" : "border-border/70 bg-muted/30")}>
       <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
-        {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
+        {pending ? <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" /> : running ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : failed ? <X className="h-3.5 w-3.5 shrink-0 text-destructive" /> : <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />}
         <span className="font-medium">{toolLabel(tool.toolName, tx)}</span>
         {hostLabel && <span className="truncate text-muted-foreground">· {hostLabel}</span>}
         {/* A long command is cut here (full text when opened) so it never
@@ -437,28 +537,52 @@ function ToolCard({ tool, hostName, tx, onConfirm, onReject, onUndo, busy }: { t
         {command && !pending && <code className="min-w-0 max-w-[18rem] truncate rounded bg-background/70 px-1.5 py-0.5 font-mono text-[11px]" title={command}>{command}</code>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
+          {data.autoApproved === true && <Badge variant="secondary">{tx("自动执行", "Ran automatically")}</Badge>}
           {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
-          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
-          {!pending && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
+          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
+          {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </button>
+      {!pending && firstLine && (running || tool.resolution) && <p className="truncate border-t border-border/50 px-3 py-1.5 text-muted-foreground" title={firstLine}>{firstLine}</p>}
       {pending && (
         <div className="space-y-2 border-t border-warning/30 px-3 py-2.5">
           <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background/80 p-2 font-mono text-[11px] leading-5"><DiffText text={summary || tool.toolName} /></pre>
-          <p className={cn(destructive ? "font-medium text-destructive" : "text-muted-foreground")}>{destructive ? tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.") : tx("该操作可能读取敏感内容，或修改主机、面板设置，确认后才会执行，执行结果会自动交给 AI 继续分析。", "This may read sensitive content or change a host or the panel settings. It runs only after you approve, and the result is sent back to the assistant.")}</p>
+          {destructive && <p className="font-medium text-destructive">{tx("高危操作：可能删除数据、中断服务或断开连接，且难以恢复。请逐字核对，确认时还需二次确认。", "High-risk action: it can delete data, stop services or cut access and is hard to undo. Check it carefully; approving asks a second time.")}</p>}
           <div className="flex gap-2">
-            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}{tx("确认执行", "Approve and run")}</Button>
+            <Button size="sm" onClick={() => onConfirm(tool)} disabled={busy}><Check className="h-3.5 w-3.5" />{tx("确认执行", "Approve and run")}</Button>
             <Button size="sm" variant="outline" onClick={() => onReject(tool)} disabled={busy}>{tx("拒绝", "Reject")}</Button>
           </div>
         </div>
       )}
-      {open && !pending && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
+      {open && !pending && !running && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
       {undo.length > 0 && onUndo && (
         <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5">
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={undo.map((item) => item.path).join("\n")}>{undo.length === 1 ? tx("已备份，可撤销：{path}", "Backed up; can be undone: {path}", { path: undo[0].path }) : tx("已备份 {count} 个文件，可撤销", "{count} files backed up; can be undone", { count: undo.length })}</span>
-          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onUndo(undo)}><Undo2 className="h-3.5 w-3.5" />{tx("撤销", "Undo")}</Button>
+          <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={busy} onClick={() => onUndo(tool, undo)}><Undo2 className="h-3.5 w-3.5" />{tx("撤销", "Undo")}</Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A read that finished normally: nothing to decide, so runs of them fold. */
+function isQuietRead(item?: ChatItem) {
+  const tool = item?.tool;
+  return Boolean(item?.role === "tool" && tool && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
+}
+
+/** Several checks in a row, folded to one line the reader can open. */
+function ToolGroup({ tools, tx, render }: { tools: ChatItem[]; tx: Tx; render: (item: ChatItem) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const names = Array.from(new Set(tools.map((item) => toolLabel(item.tool?.toolName || "", tx))));
+  return (
+    <div className="min-w-0 max-w-2xl">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="inline-flex max-w-full items-center gap-1.5 rounded-md py-1 text-left text-xs text-muted-foreground hover:text-foreground">
+        <Wrench className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <span className="truncate">{tx("已查询 {count} 项：{names}", "Checked {count} items: {names}", { count: tools.length, names: names.slice(0, 4).join(tx("、", ", ")) + (names.length > 4 ? tx(" 等", " and more") : "") })}</span>
+        {open ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+      </button>
+      {open && <div className="mt-1.5 space-y-2">{tools.map((item) => <div key={item.key}>{render(item)}</div>)}</div>}
     </div>
   );
 }
@@ -538,8 +662,13 @@ function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number })
 // ran or was rejected, so the line is not shown, also in older chats.
 const PENDING_LINE = "已生成待确认的操作，请在上方卡片中核对后点击「确认执行」；执行结果会自动发回给我继续分析。";
 
+/** Tool calls some models wrote out as text, in chats from before the server
+ * caught them. */
+const toolMarkup = /<\s*[｜|]+\s*(?:DSML|tool▁)[\s\S]*$|<tool_call>[\s\S]*?(?:<\/tool_call>|$)/g;
+
 export function displayText(content: string) {
-  return content.includes(PENDING_LINE) ? content.split(PENDING_LINE).join("").trim() : content;
+  const cleaned = content.includes(PENDING_LINE) ? content.split(PENDING_LINE).join("") : content;
+  return cleaned.includes("<") ? cleaned.replace(toolMarkup, "").trim() : cleaned.trim() === cleaned ? cleaned : cleaned.trim();
 }
 
 export function tokenLabel(value: number) {
@@ -558,7 +687,7 @@ export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hos
     } else if (item.role === "assistant") {
       const text = displayText(item.content);
       if (text) lines.push(text, "");
-    } else if (item.role === "note") {
+    } else if (item.role === "note" && !item.silent) {
       lines.push(`> ${item.content}`, "");
     } else if (item.role === "tool" && item.tool) {
       const tool = item.tool;
@@ -577,31 +706,12 @@ export function transcriptMarkdown(title: string, items: ChatItem[], tx: Tx, hos
 type CaseTarget = "report" | "knowledge" | "both";
 type CaseState = { conversationId: string; status: "ask" | "running" | "done" | "failed"; target?: CaseTarget; title?: string; savedReport?: boolean; savedKnowledge?: boolean; message?: string };
 
-const caseDismissKey = "ai-case-dismissed";
-
-function caseDismissed(conversationId: string) {
-  try {
-    return (JSON.parse(localStorage.getItem(caseDismissKey) || "[]") as string[]).includes(conversationId);
-  } catch {
-    return false;
-  }
-}
-
-function dismissCase(conversationId: string) {
-  try {
-    const list = (JSON.parse(localStorage.getItem(caseDismissKey) || "[]") as string[]).filter((id) => id !== conversationId);
-    localStorage.setItem(caseDismissKey, JSON.stringify([...list, conversationId].slice(-200)));
-  } catch {
-    // Without storage the offer may come back next time; nothing else changes.
-  }
-}
-
-/** After a long task: offer to write it up as a process record, with its
- * background, goal, steps, problems met, what was solved and the outcome. */
+/** Writes a task up as a process record, on request: its background, goal,
+ * steps, problems met, what was solved and the outcome. */
 function CaseCard({ state, tx, onRun, onDismiss, onOpen }: { state: CaseState; tx: Tx; onRun: (target: CaseTarget) => void; onDismiss: () => void; onOpen: () => void }) {
   return (
     <div className="ml-10 max-w-2xl rounded-xl border border-primary/30 bg-primary/5 p-3 text-sm">
-      <p className="flex items-center gap-2 font-medium"><FileText className="h-4 w-4 text-primary" />{state.status === "done" ? tx("处理记录已生成", "Process record written") : tx("这次处理已经结束，要整理成处理记录吗？", "This task is done. Write it up as a process record?")}</p>
+      <p className="flex items-center gap-2 font-medium"><FileText className="h-4 w-4 text-primary" />{state.status === "done" ? tx("处理记录已生成", "Process record written") : tx("整理成处理记录", "Write up as a process record")}</p>
       {state.status === "ask" && (
         <>
           <p className="mt-1 text-xs text-muted-foreground">{tx("会根据整段对话和工具记录，生成包含背景、立项（目标与范围）、处理步骤、过程中遇到的问题、已解决的问题、最终结论和验证方式的完整记录。存入报告便于回顾，存入知识库后，以后遇到类似问题 AI 会先检索到它。", "From the whole chat and its tool records: background, goal and scope, each step, problems met, what was solved, the conclusion and how it was verified. Reports keep the record; the knowledge base lets the assistant find it for similar problems.")}</p>
@@ -609,7 +719,7 @@ function CaseCard({ state, tx, onRun, onDismiss, onOpen }: { state: CaseState; t
             <Button size="sm" onClick={() => onRun("both")}>{tx("报告和知识库都存", "Save to both")}</Button>
             <Button size="sm" variant="outline" onClick={() => onRun("report")}>{tx("汇总到报告", "To reports")}</Button>
             <Button size="sm" variant="outline" onClick={() => onRun("knowledge")}>{tx("汇总到知识库", "To knowledge")}</Button>
-            <Button size="sm" variant="ghost" onClick={onDismiss}>{tx("暂不", "Not now")}</Button>
+            <Button size="sm" variant="ghost" onClick={onDismiss}>{tx("取消", "Cancel")}</Button>
           </div>
         </>
       )}
@@ -1021,6 +1131,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const [chatMode, setChatMode] = useState<ChatMode>(prefs.mode || "standard");
   const activeMode = effectiveMode(chatMode, modelTraits);
   const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
+  const [autonomy, setAutonomy] = useState<"confirm" | "auto">(prefs.autonomy === "auto" ? "auto" : "confirm");
   const [items, setItems] = useState<ChatItem[]>([]);
   const [conversationId, setConversationId] = useState("");
   const [conversationTokens, setConversationTokens] = useState(0);
@@ -1054,11 +1165,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const configProviders = useMemo(() => providerOptions.map((item) => ({ ...item, ...(managedProviders.find((full) => providerID(full) === providerID(item)) || {}) })), [providerOptions, managedProviders]);
   const [memoryDraft, setMemoryDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
+  // Watching the current turn. Aborting only stops watching: the turn runs on
+  // the panel until it ends or the user presses stop.
   const abortRef = useRef<AbortController | null>(null);
-  // How many times the current request has been continued automatically
-  // after a turn used up its tool budget; reset by anything the user sends.
-  const autoContinuedRef = useRef(0);
-  const sendRef = useRef<(text: string, options?: { note?: string; regenerate?: boolean; auto?: boolean }) => Promise<void>>(async () => undefined);
+  const runRef = useRef("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const stickRef = useRef(true);
@@ -1188,6 +1298,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       return !value;
     });
   }
+  function toggleAutonomy() {
+    const next = autonomy === "auto" ? "confirm" : "auto";
+    setAutonomy(next);
+    writePrefs({ autonomy: next });
+  }
   function toggleSidebar() {
     setSidebarOpen((value) => {
       if (!overlay) writePrefs({ sidebar: !value });
@@ -1195,8 +1310,16 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     });
   }
 
+  /** Stops watching; the turn carries on and can be opened again. */
+  function detachView() {
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
+  }
+
   function newConversation() {
-    abortRef.current?.abort();
+    detachView();
+    setCaseState(null);
     setItems([]);
     setConversationId("");
     setConversationTokens(0);
@@ -1238,8 +1361,11 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }, [asked, sending, conversationId, scopeHost, providers.loading]);
 
   async function openConversation(row: Record<string, unknown>) {
-    if (sending) return;
     const id = String(row.id || "");
+    if (id && id === conversationId && sending) return;
+    detachView();
+    setSending(false);
+    setCaseState(null);
     try {
       const detail = await v8Api.getAIConversation(id);
       const conversation = record(detail.conversation);
@@ -1247,16 +1373,39 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       setConversationId(id);
       setConversationTokens(Number(conversation.tokens || 0));
       stickRef.current = true;
-      setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
+      const rows = transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>);
+      itemsRef.current = rows;
+      setItems(rows);
       if (overlay) setSidebarOpen(false);
+      // Still being worked on: pick the turn up where it is.
+      const active = await v8Api.call<{ runs?: Array<{ id: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs", undefined, { query: { conversationId: id } });
+      const run = active.runs?.[0];
+      if (run && !abortRef.current) void attachRun(run.id, id, Date.parse(run.startedAt || "") || Date.now());
     } catch (error) {
       toast(tx("加载会话失败", "Could not load the conversation"), errorMessage(error, t));
     }
   }
 
+  // After a reload or a page change, go back to the turn still being worked on.
+  useEffect(() => {
+    if (docked && routeFromPath(window.location.pathname) === "ai") return;
+    let cancelled = false;
+    void v8Api.call<{ runs?: Array<{ id: string; conversationId?: string; startedAt?: string }> }>("GET", "/api/v8/ai/runs").then((active) => {
+      const run = [...(active.runs || [])].sort((a, b) => String(b.startedAt || "").localeCompare(String(a.startedAt || ""))).find((item) => item.conversationId && !item.conversationId.startsWith("diagnostic:"));
+      if (cancelled || !run || abortRef.current || itemsRef.current.length) return;
+      void openConversation({ id: run.conversationId });
+    }).catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // Once per mount; openConversation only needs the setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function removeConversation(id: string) {
     if (!(await confirm(tx("删除后无法恢复，确定删除这个会话？", "Delete this conversation? This cannot be undone."), { title: tx("删除会话", "Delete conversation"), confirmLabel: tx("删除", "Delete"), destructive: true }))) return;
     try {
+      if (id === conversationId && sending && runRef.current) await cancelRun(runRef.current);
       await v8Api.deleteAIConversation(id);
       if (id === conversationId) newConversation();
       conversations.reload();
@@ -1316,14 +1465,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     try {
       const response = await v8Api.call<{ report?: { title?: string }; knowledgeId?: string }>("POST", `/api/v8/ai/conversations/${encodeURIComponent(id)}/case`, { target, providerId: activeProviderId || undefined, model: activeModel || undefined });
       setCaseState({ conversationId: id, status: "done", target, title: response.report?.title, savedReport: Boolean(response.report), savedKnowledge: Boolean(response.knowledgeId) });
-      dismissCase(id);
     } catch (error) {
       setCaseState({ conversationId: id, status: "failed", target, message: errorMessage(error, t) });
     }
   }
 
   function closeCase() {
-    if (caseState) dismissCase(caseState.conversationId);
     setCaseState(null);
   }
 
@@ -1347,15 +1494,219 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     }
   }
 
-  async function send(text: string, options: { note?: string; regenerate?: boolean; auto?: boolean } = {}) {
-    if (!options.auto) autoContinuedRef.current = 0;
-    let exhausted = false;
-    // Set once the answer stream is open: a drop after that is the network
-    // (a proxy or a flaky link closing a long connection), not the request.
-    let streaming = false;
-    const content = text.trim() || (images.length && !options.note && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
-    if (!content || sending) return;
-    const attached = options.note || options.regenerate ? [] : images;
+  /** Applies what happened to the card holding this token. */
+  function updateCard(token: string, update: (tool: ToolCall) => ToolCall) {
+    if (!token) return;
+    setItems((current) => current.map((item) => (item.tool && cardToken(item.tool) === token ? { ...item, tool: update(item.tool) } : item)));
+  }
+
+  /** Reads a turn to its end. The turn runs on the panel, so a dropped
+   * connection only loses the view: it attaches again and reads on from the
+   * last event seen. "gone" means the panel no longer holds the turn. */
+  async function followRun(runId: string, first: Response | null, controller: AbortController, onFirst?: (event: Record<string, unknown>) => void): Promise<"done" | "gone"> {
+    runRef.current = runId;
+    let started = false;
+    // Text and reasoning arrive a few characters at a time; re-rendering
+    // the whole answer for each one made long answers (and code) stutter
+    // and freeze. They are applied together at most every 50 ms, and
+    // always before any other event so the order on screen stays right.
+    let textBuffer = "";
+    let reasoningBuffer = "";
+    let flushTimer = 0;
+    const flushStream = () => {
+      if (flushTimer) window.clearTimeout(flushTimer);
+      flushTimer = 0;
+      const text = textBuffer;
+      const reasoning = reasoningBuffer;
+      textBuffer = "";
+      reasoningBuffer = "";
+      if (abortRef.current !== controller) return;
+      if (reasoning) updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + reasoning, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
+      if (text)
+        updatePending((item) => {
+          const at = Date.now();
+          return { ...item, content: item.content + text, status: "generating", firstTokenAt: item.firstTokenAt || at, reasoningEndAt: item.reasoning && !item.reasoningEndAt ? at : item.reasoningEndAt };
+        });
+    };
+    const scheduleFlush = () => {
+      if (!flushTimer) flushTimer = window.setTimeout(flushStream, 50);
+    };
+    const consume = (message: SSEMessage) => {
+      if (message.type === "done") {
+        flushStream();
+        return;
+      }
+      if (!message.data.trim()) return;
+      let event: Record<string, unknown>;
+      try {
+        event = JSON.parse(message.data) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (!started) {
+        started = true;
+        onFirst?.(event);
+      }
+      const type = String(event.type || message.event || "").toLowerCase();
+      if (type === "delta" && typeof event.content === "string") {
+        textBuffer += event.content;
+        scheduleFlush();
+        return;
+      }
+      if (type === "reasoning" && typeof event.reasoning === "string") {
+        // Reasoning that follows answer text belongs after it.
+        if (textBuffer) flushStream();
+        reasoningBuffer += event.reasoning;
+        scheduleFlush();
+        return;
+      }
+      flushStream();
+      if (type === "error") throw new ChatEventError(String(event.message || event.error || tx("AI 请求失败", "AI request failed")), String(event.requestId || ""));
+      if (type === "done") return;
+      if (type === "action_started") {
+        updateCard(String(event.token || ""), (tool) => (tool.resolution === "running" ? tool : { ...tool, resolution: "running", since: Date.now() }));
+        return;
+      }
+      if (type === "action_result") {
+        const status = String(event.status || "");
+        updateCard(String(event.token || ""), (tool) => {
+          const previous = record(tool.result);
+          if (status === "expired") return { ...tool, resolution: "expired", since: undefined };
+          return { ...tool, resolution: status === "success" ? "confirmed" : "failed", since: undefined, result: { hostId: previous.hostId, summary: previous.summary, status, result: event.result, ...(event.error ? { error: event.error } : {}) } };
+        });
+        return;
+      }
+      if (type === "usage") {
+        const usage = record(event.result);
+        const used = Number(usage.totalTokens || 0);
+        if (used > 0) {
+          updatePending((item) => ({ ...item, tokens: used, estimatedTokens: usage.estimated === true }));
+          setConversationTokens((value) => value + used);
+        }
+        return;
+      }
+      if (type === "tool_result") {
+        const tool: ToolCall = { toolName: String(event.toolName || "tool"), status: String(event.status || "success"), host: String(event.host || ""), result: event.result };
+        // The answer reads top to bottom: text written before the tool stays
+        // above its card, and what the model writes next continues below it.
+        setItems((current) => {
+          const index = current.findIndex((item) => item.pending);
+          const card: ChatItem = { key: nextKey(), role: "tool", content: "", tool };
+          if (index < 0) return [...current, card];
+          const pending = current[index];
+          if (!pending.content.trim() && !pending.reasoning) return [...current.slice(0, index), card, ...current.slice(index)];
+          const at = Date.now();
+          const sealed: ChatItem = { ...pending, pending: false, finishedAt: at, reasoningEndAt: pending.reasoning && !pending.reasoningEndAt ? at : pending.reasoningEndAt };
+          const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
+          return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
+        });
+        return;
+      }
+      if (type === "status" && event.status === "fallback") {
+        const backup = String(record(event.result).model || "");
+        updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
+        return;
+      }
+      if (type === "status" && event.status === "context_compressed") {
+        const saved = Number(record(event.result).savedTokens || 0);
+        if (saved > 0) updatePending((item) => ({ ...item, savedContext: saved }));
+        return;
+      }
+      if (type === "status" && typeof event.status === "string") {
+        const value = event.status.toLowerCase();
+        if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
+        updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
+      }
+    };
+    try {
+      return await watchRun({
+        runId,
+        first,
+        signal: controller.signal,
+        onMessage: consume,
+        onDropped: () => updatePending((item) => ({ ...item, status: "reconnecting" })),
+        onResumed: () => updatePending((item) => (item.status === "reconnecting" ? { ...item, status: "working" } : item)),
+        unreachableMessage: tx("连接一直没有恢复。任务仍在面板上继续，刷新页面可以接着看。", "The connection did not come back. The task keeps running on the panel; reload the page to follow it."),
+        sessionExpiredMessage: tx("登录已过期", "The session has expired"),
+      });
+    } finally {
+      flushStream();
+    }
+  }
+
+  /** The turn ended: settle what is on screen. */
+  async function settleTurn(outcome: "done" | "gone", conversation: string) {
+    const finishedAt = Date.now();
+    if (outcome === "gone" && conversation) {
+      // Finished long enough ago that the panel only has the stored result.
+      const detail = await v8Api.getAIConversation(conversation);
+      setItems(transcriptFromMessages((detail.messages || []) as Array<Record<string, unknown>>));
+      return;
+    }
+    setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
+  }
+
+  function failTurn(error: unknown, controller: AbortController) {
+    if (abortRef.current !== controller) return;
+    const aborted = controller.signal.aborted;
+    const finishedAt = Date.now();
+    // The panel's own words (already readable) beat a generic mapping that
+    // would call every failed turn a configuration problem.
+    const reason = error instanceof RunUnreachable ? error.message : error instanceof ChatEventError && /\p{Script=Han}/u.test(error.message) ? error.message + (error.requestId ? tx("（请求编号 {id}）", " (request {id})", { id: error.requestId.slice(0, 8) }) : "") : errorMessage(error, t);
+    const traceId = error instanceof ChatEventError ? error.requestId : undefined;
+    setItems((current) => current.map((item) => {
+      if (item.tool?.resolution === "running") return { ...item, tool: { ...item.tool, resolution: "failed" as const, since: undefined, result: { ...record(item.tool.result), error: aborted ? tx("已停止", "Stopped") : reason } } };
+      return item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, traceId: aborted ? undefined : traceId, content: item.content + (aborted ? (item.content ? `\n\n_${tx("已停止", "Stopped")}_` : `_${tx("已停止", "Stopped")}_`) : `\n\n> ${reason}`) } : item;
+    }));
+    if (!aborted) toast(tx("AI 请求失败", "AI request failed"), reason);
+  }
+
+  function endTurn(controller: AbortController) {
+    if (abortRef.current === controller) {
+      abortRef.current = null;
+      setSending(false);
+    }
+    conversations.reload();
+    memories.reload();
+    // Summaries are refreshed after answers; show the new figures.
+    setCompressionVersion((value) => value + 1);
+  }
+
+  /** Watches a turn this page did not start or lost: a reload, a page change,
+   * another conversation opened in between. */
+  async function attachRun(runId: string, conversation: string, startedAt: number) {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setSending(true);
+    setItems((current) => [...current, { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "working", startedAt, model: activeModel }]);
+    // Events are replayed from the start, so what this turn has stored so far
+    // gives way to them. A card still waiting on the first event is the one
+    // being approved: the turn has stored nothing yet.
+    const onFirst = (event: Record<string, unknown>) => {
+      setItems((current) => {
+        const rest = current.filter((item) => !item.pending);
+        const token = typeof event.token === "string" ? event.token : "";
+        if (token && rest.some((item) => item.tool && !item.tool.resolution && cardToken(item.tool) === token)) return current;
+        let index = rest.length;
+        while (index > 0 && rest[index - 1].role !== "user" && rest[index - 1].role !== "note") index -= 1;
+        return [...rest.slice(0, index), ...current.filter((item) => item.pending)];
+      });
+    };
+    try {
+      const outcome = await followRun(runId, null, controller, onFirst);
+      if (abortRef.current === controller) await settleTurn(outcome, conversation);
+    } catch (error) {
+      failTurn(error, controller);
+    } finally {
+      endTurn(controller);
+    }
+  }
+
+  async function send(text: string, options: { regenerate?: boolean; confirm?: V8AIConfirm[] } = {}) {
+    const confirming = options.confirm?.length ? options.confirm : undefined;
+    const content = text.trim() || (images.length && !confirming && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
+    if ((!content && !confirming) || sending) return;
+    const attached = confirming || options.regenerate ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
       return;
@@ -1363,6 +1714,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
+    setCaseState(null);
     stickRef.current = true;
     setAtBottom(true);
     const startedAt = Date.now();
@@ -1374,25 +1726,26 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       base = base.slice(0, index + 1);
     }
     const history = historyForModel(options.regenerate ? base.slice(0, -1) : base);
-    // Notes travel to the model as a user turn carrying the full result.
-    const outgoing = [...history, { role: "user", content: options.note ? `${autoNotePrefix}${options.note}\n${content}` : content }];
-    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "accepted", startedAt, model: activeModel };
-    const userItems: ChatItem[] = options.regenerate ? [] : [options.note ? { key: nextKey(), role: "note", content: options.note } : { key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
+    // Approving a card adds no question: the panel adds the result to the turn.
+    const outgoing = confirming ? history : [...history, { role: "user", content }];
+    const assistant: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: confirming ? "tool_execute" : "accepted", startedAt, model: activeModel };
+    const userItems: ChatItem[] = options.regenerate || confirming ? [] : [{ key: nextKey(), role: "user", content, images: attached.length ? attached : undefined }];
     setItems([...base, ...userItems, assistant]);
-    if (!options.regenerate) setInput("");
+    if (!options.regenerate && !confirming) setInput("");
     if (attached.length) setImages([]);
     let activeConversation = conversationId;
+    const requestId = newRunId();
+    runRef.current = requestId;
     try {
       if (!activeConversation) {
-        const created = await v8Api.createAIConversation({ title: (options.note || content).slice(0, 60), hostId: scopeHost || undefined }, { signal: controller.signal });
+        const created = await v8Api.createAIConversation({ title: content.slice(0, 60), hostId: scopeHost || undefined }, { signal: controller.signal });
         activeConversation = String(record(created.conversation).id || "");
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload: V8AIChatRequest = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId: globalThis.crypto?.randomUUID?.() || `${Date.now()}`, ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
-      // A gateway error or dropped connection before the answer starts is
-      // retried with the same requestId: the panel never runs a request
-      // twice and replays one it already finished.
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
+      // A gateway error before the answer starts is retried with the same
+      // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;
       for (let attempt = 0; ; attempt += 1) {
         try {
@@ -1401,216 +1754,53 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         } catch (error) {
           const status = Number((error as { status?: unknown }).status);
           const transient = status === 502 || status === 503 || status === 504 || error instanceof TypeError;
-          if (!transient || attempt >= 2 || controller.signal.aborted) throw error;
+          if (!transient || attempt >= 4 || controller.signal.aborted) throw error;
           updatePending((item) => ({ ...item, status: "reconnecting" }));
           await new Promise((resolve) => window.setTimeout(resolve, 1500 * (attempt + 1)));
         }
       }
-      let done = false;
-      streaming = true;
-      // Text and reasoning arrive a few characters at a time; re-rendering
-      // the whole answer for each one made long answers (and code) stutter
-      // and freeze. They are applied together at most every 50 ms, and
-      // always before any other event so the order on screen stays right.
-      let textBuffer = "";
-      let reasoningBuffer = "";
-      let flushTimer = 0;
-      const flushStream = () => {
-        if (flushTimer) window.clearTimeout(flushTimer);
-        flushTimer = 0;
-        const text = textBuffer;
-        const reasoning = reasoningBuffer;
-        textBuffer = "";
-        reasoningBuffer = "";
-        if (reasoning) updatePending((item) => ({ ...item, reasoning: (item.reasoning || "") + reasoning, reasoningAt: item.reasoningAt || Date.now(), status: "reasoning" }));
-        if (text)
-          updatePending((item) => {
-            const at = Date.now();
-            return { ...item, content: item.content + text, status: "generating", firstTokenAt: item.firstTokenAt || at, reasoningEndAt: item.reasoning && !item.reasoningEndAt ? at : item.reasoningEndAt };
-          });
-      };
-      const scheduleFlush = () => {
-        if (!flushTimer) flushTimer = window.setTimeout(flushStream, 50);
-      };
-      try {
-      await readSSEStream(response, (message) => {
-        if (message.type === "done") {
-          flushStream();
-          done = true;
-          return;
-        }
-        if (!message.data.trim()) return;
-        let event: Record<string, unknown>;
-        try {
-          event = JSON.parse(message.data) as Record<string, unknown>;
-        } catch {
-          return;
-        }
-        const type = String(event.type || message.event || "").toLowerCase();
-        if (type === "delta" && typeof event.content === "string") {
-          textBuffer += event.content;
-          scheduleFlush();
-          return;
-        }
-        if (type === "reasoning" && typeof event.reasoning === "string") {
-          // Reasoning that follows answer text belongs after it.
-          if (textBuffer) flushStream();
-          reasoningBuffer += event.reasoning;
-          scheduleFlush();
-          return;
-        }
-        flushStream();
-        if (type === "error") throw new ChatEventError(String(event.message || event.error || tx("AI 请求失败", "AI request failed")), String(event.requestId || ""));
-        if (type === "done") {
-          done = true;
-          return;
-        }
-        if (type === "usage") {
-          const usage = record(event.result);
-          const used = Number(usage.totalTokens || 0);
-          if (used > 0) {
-            updatePending((item) => ({ ...item, tokens: used, estimatedTokens: usage.estimated === true }));
-            setConversationTokens((value) => value + used);
-          }
-          return;
-        }
-        if (type === "tool_result") {
-          const tool: ToolCall = { toolName: String(event.toolName || "tool"), status: String(event.status || "success"), host: String(event.host || ""), result: event.result };
-          // The answer reads top to bottom: text written before the tool stays
-          // above its card, and what the model writes next continues below it.
-          setItems((current) => {
-            const index = current.findIndex((item) => item.pending);
-            const card: ChatItem = { key: nextKey(), role: "tool", content: "", tool };
-            if (index < 0) return [...current, card];
-            const pending = current[index];
-            if (!pending.content.trim() && !pending.reasoning) return [...current.slice(0, index), card, ...current.slice(index)];
-            const at = Date.now();
-            const sealed: ChatItem = { ...pending, pending: false, finishedAt: at, reasoningEndAt: pending.reasoning && !pending.reasoningEndAt ? at : pending.reasoningEndAt };
-            const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
-            return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
-          });
-          return;
-        }
-        if (type === "status" && event.status === "fallback") {
-          const backup = String(record(event.result).model || "");
-          updatePending((item) => ({ ...item, status: "fallback", model: backup ? `${backup} (${tx("备用", "backup")})` : item.model }));
-          return;
-        }
-        if (type === "status" && event.status === "context_compressed") {
-          const saved = Number(record(event.result).savedTokens || 0);
-          if (saved > 0) updatePending((item) => ({ ...item, savedContext: saved }));
-          return;
-        }
-        if (type === "status" && event.status === "rounds_exhausted") {
-          exhausted = true;
-          return;
-        }
-        if (type === "status" && typeof event.status === "string") {
-          const value = event.status.toLowerCase();
-          if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
-          updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
-        }
-      });
-      } finally {
-        flushStream();
-      }
-      if (!done) throw new StreamDropped();
-      const finishedAt = Date.now();
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt } : item)).filter((item) => item.role !== "assistant" || item.content.trim() || item.reasoning || item.pending));
-      if (exhausted && autoContinuedRef.current < maxAutoContinues) {
-        autoContinuedRef.current += 1;
-        const round = autoContinuedRef.current;
-        // The latest send (it knows the conversation just created) runs once
-        // this one has released the composer.
-        window.setTimeout(() => void sendRef.current(tx("继续。基于已经获取的证据推进，不要重复已完成的排查；需要修改时提出操作，全部处理完后给出总结。", "Continue from the evidence already collected without repeating finished checks; propose changes where needed and summarise when everything is handled."), { note: tx("自动继续（第 {n} 次）", "Continued automatically ({n})", { n: round }), auto: true }), 300);
-      } else if (isAdmin && activeConversation) {
-        // A long task that has come to rest (no approval waiting) is offered
-        // as a process record once per conversation.
-        const tools = itemsRef.current.filter((item) => item.role === "tool" && item.tool).map((item) => item.tool as ToolCall);
-        const waiting = tools.some((tool) => tool.status === "confirmation_required" && !tool.resolution);
-        const changed = tools.some((tool) => tool.resolution === "confirmed");
-        if (!waiting && (tools.length >= 6 || (changed && tools.length >= 3)) && !caseDismissed(activeConversation)) {
-          const id = activeConversation;
-          setCaseState((current) => (current?.conversationId === id ? current : { conversationId: id, status: "ask" }));
-        }
-      }
+      const outcome = await followRun(requestId, response, controller);
+      if (abortRef.current === controller) await settleTurn(outcome, activeConversation);
     } catch (error) {
-      const aborted = controller.signal.aborted;
-      const finishedAt = Date.now();
-      if (!aborted && streaming && (error instanceof TypeError || error instanceof StreamDropped)) {
-        // The panel stops a turn whose connection is gone, so pick it up again
-        // from what is on screen: tool results travel with the history.
-        const resume = autoContinuedRef.current < maxAutoContinues;
-        const note = resume ? tx("连接中断，已保留已完成的步骤，正在自动继续…", "Connection dropped; finished steps are kept, continuing…") : tx("连接中断。已完成的步骤已保留，发送「继续」即可接着处理。", "Connection dropped. Finished steps are kept; send \"continue\" to pick up.");
-        setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, content: item.content + `\n\n> ${note}` } : item)));
-        if (resume) {
-          autoContinuedRef.current += 1;
-          const round = autoContinuedRef.current;
-          window.setTimeout(() => void sendRef.current(tx("继续。上一轮连接中断了，基于已经获取的证据推进，不要重复已完成的排查；需要修改时提出操作，全部处理完后给出总结。", "Continue. The last turn lost its connection; build on the evidence already collected without repeating finished checks, propose changes where needed and summarise when everything is handled."), { note: tx("连接中断后自动继续（第 {n} 次）", "Continued after a dropped connection ({n})", { n: round }), auto: true }), 1500);
-        }
-        return;
-      }
-      // The panel's own words (already readable) beat a generic mapping that
-      // would call every failed turn a configuration problem.
-      const reason = error instanceof ChatEventError && /\p{Script=Han}/u.test(error.message) ? error.message + (error.requestId ? tx("（请求编号 {id}）", " (request {id})", { id: error.requestId.slice(0, 8) }) : "") : errorMessage(error, t);
-      const traceId = error instanceof ChatEventError ? error.requestId : undefined;
-      setItems((current) => current.map((item) => (item.pending ? { ...item, pending: false, finishedAt, failed: !aborted && !item.content, traceId: aborted ? undefined : traceId, content: item.content + (aborted ? `\n\n_${tx("已停止", "Stopped")}_` : `\n\n> ${reason}`) } : item)));
-      if (!aborted) toast(tx("AI 请求失败", "AI request failed"), reason);
+      failTurn(error, controller);
     } finally {
-      abortRef.current = null;
-      setSending(false);
-      conversations.reload();
-      memories.reload();
-      // Summaries are refreshed after answers; show the new figures.
-      setCompressionVersion((value) => value + 1);
+      endTurn(controller);
     }
   }
 
-  sendRef.current = send;
+  /** Stops the turn on the panel, including the command it is waiting for. */
+  function stopTurn() {
+    const runId = runRef.current;
+    if (runId) void cancelRun(runId);
+    abortRef.current?.abort();
+  }
 
   function regenerate() {
     const lastUser = [...itemsRef.current].reverse().find((item) => item.role === "user");
     if (lastUser) void send(lastUser.content, { regenerate: true });
   }
 
-  function markTool(target: ToolCall, resolution: ToolCall["resolution"], result?: unknown) {
-    // The ref is updated at once: the follow-up send() reads it in the same
-    // tick and would otherwise put the card back to "needs approval".
-    const next = itemsRef.current.map((item) => (item.tool === target ? { ...item, tool: { ...target, resolution, result: result ?? target.result } } : item));
+  function markTool(target: ToolCall, resolution: ToolCall["resolution"], patch: Partial<ToolCall> = {}) {
+    // The ref is updated at once: the follow-up send() reads it in the same tick.
+    const next = itemsRef.current.map((item) => (item.tool === target ? { ...item, tool: { ...target, resolution, ...patch } } : item));
     itemsRef.current = next;
     setItems(next);
   }
 
-  async function confirmTool(tool: ToolCall) {
-    const data = record(tool.result);
-    const token = String(data.confirmationToken || "");
-    if (!token) return;
-    if (String(data.risk || "").toUpperCase() === "L3" && !(await confirm(tx("这是高风险操作，确认继续？", "This is a high-risk action. Continue?"), { title: tx("高风险操作", "High-risk action"), confirmLabel: tx("确认执行", "Run"), destructive: true }))) return;
-    setActionBusy(true);
-    try {
-      let outcome: Record<string, unknown>;
-      if (data.source === "ai") {
-        const response = await v8Api.confirmAIAction(token);
-        outcome = record(response.action);
-      } else {
-        const response = await v8Api.invokeMCP({ hostId: String(data.hostId || scopeHost || ""), tool: String(data.tool || tool.toolName), arguments: { confirmationToken: token } });
-        outcome = { status: response.success ? "success" : "failed", result: response.result };
-      }
-      const ok = outcome.status === "success";
-      markTool(tool, ok ? "confirmed" : "failed", outcome);
+  /** Approves cards and continues the turn with their results, as one run the
+   * user can watch and stop. */
+  async function confirmTools(tools: ToolCall[]) {
+    const list = tools.filter((tool) => cardToken(tool));
+    if (!list.length || sending) return;
+    if (list.some((tool) => String(record(tool.result).risk || "").toUpperCase() === "L3") && !(await confirm(tx("这是高风险操作，确认继续？", "This is a high-risk action. Continue?"), { title: tx("高风险操作", "High-risk action"), confirmLabel: tx("确认执行", "Run"), destructive: true }))) return;
+    const since = Date.now();
+    const actions: V8AIConfirm[] = list.map((tool) => {
+      const data = record(tool.result);
       const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
-      const body = outcome.error ? `错误：${String(outcome.error)}` : resultText(outcome.result).slice(0, 6000);
-      void send(`执行${ok ? "成功" : "失败"}。输出：\n\`\`\`\n${body}\n\`\`\`\n请根据结果继续分析，必要时给出下一步。`, { note: `${ok ? tx("已执行", "Ran") : tx("执行失败", "Failed")}：${label}` });
-    } catch (error) {
-      markTool(tool, "failed");
-      const reason = errorMessage(error, t);
-      toast(tx("执行失败", "Action failed"), reason);
-      // The model learns why it failed and can suggest another way.
-      const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
-      void send(`执行失败。错误：${reason}\n请说明失败原因，并给出可行的替代方案；不要原样重试。`, { note: `${tx("执行失败", "Failed")}：${label}` });
-    } finally {
-      setActionBusy(false);
-    }
+      markTool(tool, "running", { since });
+      return { token: cardToken(tool), source: data.source === "ai" ? "ai" : "mcp", tool: String(data.tool || tool.toolName), hostId: String(data.hostId || scopeHost || ""), noteOk: `${tx("已执行", "Ran")}：${label}`, noteFailed: `${tx("执行失败", "Failed")}：${label}` };
+    });
+    await send("", { confirm: actions });
   }
 
   function exportConversation() {
@@ -1624,17 +1814,29 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     URL.revokeObjectURL(url);
   }
 
-  function undoChanges(targets: UndoTarget[]) {
-    const list = targets.map((item) => item.created
-      ? tx("{host} 上新建的 {path}（删除，remove=true）", "{path} created on {host} (delete it, remove=true)", { host: hostName(item.hostId) || item.hostId, path: item.path })
-      : tx("{host} 上的 {path}（备份 {backup}）", "{path} on {host} (backup {backup})", { host: hostName(item.hostId) || item.hostId, path: item.path, backup: item.backup || "" })).join("；");
-    void send(tx("撤销刚才的修改：{list}。请用 config_restore 恢复，多个文件用 plan_submit 合成一次确认；恢复后检查相关服务是否正常。", "Undo the change just made: {list}. Use config_restore (several files in one plan_submit), then check the related service.", { list }));
+  async function undoChanges(tool: ToolCall, targets: UndoTarget[]) {
+    setActionBusy(true);
+    try {
+      for (const target of targets) {
+        const result = await v8Api.call<{ success?: boolean; message?: string }>("POST", "/api/v8/ai/undo", { hostId: target.hostId, path: target.path, ...(target.backup ? { backup: target.backup } : {}), ...(target.created ? { remove: true } : {}), conversationId, note: `${tx("已撤销", "Undone")}：${target.path}` });
+        if (!result.success) throw new Error(result.message || tx("撤销失败", "Undo failed"));
+      }
+      markTool(tool, tool.resolution, { undone: true });
+      const undone = targets.length === 1 ? targets[0].path : tx("{count} 个文件", "{count} files", { count: targets.length });
+      setItems((current) => [...current, { key: nextKey(), role: "note", content: `${tx("已撤销", "Undone")}：${undone}` }]);
+    } catch (error) {
+      toast(tx("撤销失败", "Undo failed"), errorMessage(error, t));
+    } finally {
+      setActionBusy(false);
+    }
   }
 
   async function rejectTool(tool: ToolCall) {
     const data = record(tool.result);
-    if (data.source === "ai" && data.confirmationToken) await v8Api.rejectAIAction(String(data.confirmationToken)).catch(() => undefined);
+    const token = cardToken(tool);
+    const label = String(data.summary || toolLabel(tool.toolName, tx)).split("\n", 1)[0];
     markTool(tool, "rejected");
+    if (token) await v8Api.call("POST", `/api/v8/ai/actions/${encodeURIComponent(token)}/reject`, { conversationId, hostId: String(data.hostId || scopeHost || ""), note: `${tx("已拒绝", "Rejected")}：${label}` }).catch(() => undefined);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -1654,10 +1856,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       ]
     : scopeHost
     ? [
-        tx("给这台主机做一次全面体检，列出风险和建议", "Give this host a full check-up and list risks"),
+        tx("这台主机现在有问题吗？", "Is anything wrong with this host right now?"),
         tx("CPU 或内存为什么偏高？找出原因", "Why is CPU or memory high? Find the cause"),
         tx("最近一小时有哪些错误日志？", "What errors were logged in the last hour?"),
-        tx("检查磁盘空间并给出清理建议", "Check disk space and suggest a cleanup"),
+        tx("磁盘空间被什么占了？哪些可以清理", "What is using the disk, and what can be cleaned up?"),
       ]
     : [
         tx("检查所有服务器的健康状况，列出需要关注的问题", "Check every server and list what needs attention"),
@@ -1671,6 +1873,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const noProvider = providers.data !== undefined && !providers.loading && !providerOptions.length;
   const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
+  const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
+  const renderCard = (item: ChatItem) => item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
 
   const sidebar = (
@@ -1777,17 +1981,20 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <button type="button" onClick={toggleMemory} aria-pressed={memoryOn} title={memoryOn ? tx("记忆已开启：会参考你保存的长期记忆，并记住你说「记住…」的内容", "Memory on: uses saved memories and keeps what you ask it to remember") : tx("记忆已关闭：本次对话不读取也不保存长期记忆", "Memory off: this chat neither reads nor saves memories")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", memoryOn ? "text-primary hover:bg-primary/10" : "text-muted-foreground line-through decoration-muted-foreground/60 hover:bg-muted")}>
             <Brain className="h-3.5 w-3.5" />{!overlay && tx("记忆", "Memory")}
           </button>
+          <button type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
+            {autonomy === "auto" ? <FastForward className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}{!overlay && (autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"))}
+          </button>
           <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending} compact={overlay} tx={tx} />
           <div className="ml-auto">
             {sending ? (
-              <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={() => abortRef.current?.abort()} aria-label={tx("停止", "Stop")} title={tx("停止生成", "Stop generating")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
+              <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={stopTurn} aria-label={tx("停止", "Stop")} title={tx("停止，包括正在执行的命令", "Stop, including any running command")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
             ) : (
               <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={(!input.trim() && !images.length) || noProvider} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
             )}
           </div>
         </div>
       </div>
-      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground max-md:hidden">{tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
+      {!docked && <p className="mt-2 text-center text-[11px] text-muted-foreground max-md:hidden">{autonomy === "auto" ? tx("修改操作会自动执行并记入审计日志，高危操作仍需你确认。AI 也可能出错，请核对关键信息。", "Changes run automatically and are audited; high-risk actions still ask you. AI can be wrong; double-check what matters.") : tx("只读检查会自动执行；修改主机的操作需要你确认，并全部记入审计日志。AI 也可能出错，请核对关键信息。", "Read-only checks run automatically; changes need your approval and are audited. AI can be wrong; double-check what matters.")}</p>}
     </form>
   );
 
@@ -1798,7 +2005,14 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const previous = items[index - 1];
         const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
         const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
-        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}><ToolCard tool={item.tool} hostName={hostName} tx={tx} onConfirm={(tool) => void confirmTool(tool)} onReject={(tool) => void rejectTool(tool)} onUndo={undoChanges} busy={actionBusy || sending} /></div>;
+        if (isQuietRead(item) && isQuietRead(previous)) return null;
+        if (isQuietRead(item) && isQuietRead(items[index + 1])) {
+          let stop = index + 1;
+          while (isQuietRead(items[stop])) stop += 1;
+          return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}><ToolGroup tools={items.slice(index, stop)} tx={tx} render={renderCard} /></div>;
+        }
+        if (item.role === "tool" && item.tool) return <div key={item.key} className={cn("flex min-w-0 justify-start pl-10", tight)}>{renderCard(item)}</div>;
+        if (item.silent) return null;
         if (item.role === "note") return <div key={item.key} className="flex min-w-0 justify-center"><span title={item.content} className="min-w-0 max-w-[90%] truncate rounded-full border border-border/70 bg-muted/50 px-3 py-1 text-[11px] text-muted-foreground">{item.content}</span></div>;
         if (item.role === "user") return (
           <div key={item.key} className="group flex flex-col items-end">
@@ -1819,6 +2033,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const question = [...items.slice(0, start)].reverse().find((other) => other.role === "user")?.content || "";
         return <div key={item.key} className={tight}><AssistantMessage item={item} tx={tx} now={now} last={item.key === lastAssistantKey || (turnEnd && end === items.length - 1)} busy={sending} continued={items.slice(start, index).some((other) => other.role === "assistant")} turnEnd={turnEnd} turnText={turnText} question={question} onCopy={(text) => void copyText(text)} onRegenerate={regenerate} onTrace={isAdmin ? (id) => { setTraceQuery(id.slice(0, 8)); setOpsTab("traces"); setOpsOpen(true); } : undefined} /></div>;
       })}
+      {waitingCards.length > 1 && !sending && (
+        <div className="flex items-center gap-2 pl-10 text-xs text-muted-foreground">
+          <span>{tx("{count} 个操作待确认", "{count} actions need approval", { count: waitingCards.length })}</span>
+          <Button size="sm" className="h-7 px-2 text-xs" onClick={() => void confirmTools(waitingCards)}><Check className="h-3.5 w-3.5" />{tx("全部确认", "Approve all")}</Button>
+        </div>
+      )}
       {caseState && caseState.conversationId === conversationId && !sending && <CaseCard state={caseState} tx={tx} onRun={(target) => void runCase(target)} onDismiss={closeCase} onOpen={() => { setOpsTab("reports"); setOpsOpen(true); }} />}
     </div>
   );

@@ -14,6 +14,16 @@ type InboxAlert = { id: string; state: string; title: string; level: string; sou
 
 const levelDot: Record<string, string> = { critical: "bg-destructive", warning: "bg-warning", info: "bg-muted-foreground/50" };
 
+const unreadCountKey = "server-panel-inbox-unread";
+
+function lastUnreadCount() {
+  try {
+    return Number(window.sessionStorage.getItem(unreadCountKey)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** InboxBell: the header bell. It opens in place with the alerts nobody has
  * acknowledged and the notifications not yet read; an item leads to its
  * page, and one click clears them all. */
@@ -43,12 +53,29 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
     return () => window.clearTimeout(timer);
   }, []);
   const feed = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, refresh: tick, dedupKey: "notifications", retry: 0, enabled: settled || open });
+  // An external AI's action waits here, and expires if nobody sees it.
+  const approvals = useV8Query<number>(
+    (signal) => v8Api.call<{ approvals?: Array<{ status?: string }> }>("GET", "/api/v8/mcp/approvals", undefined, { signal }).then((response) => (response.approvals || []).filter((item) => item.status === "pending").length).catch(() => 0),
+    [],
+    { passSignal: true, refresh: tick, dedupKey: "inbox-mcp-approvals", retry: 0, enabled: settled || open },
+  );
+  const waitingApprovals = approvals.data || 0;
   const unacked = alerts.data || [];
   const unread = useMemo(() => {
     const read = new Set(feed.data?.readIds || []);
     return (feed.data?.alerts || []).filter((item) => !read.has(item.id) && !dismissed.has(item.id));
   }, [feed.data, dismissed]);
-  const total = unacked.length + unread.length;
+  // The feed loads a few seconds after the page. Until then the last known
+  // count stands in, so the badge does not jump on every page load.
+  useEffect(() => {
+    if (!feed.data) return;
+    try {
+      window.sessionStorage.setItem(unreadCountKey, String(unread.length));
+    } catch {
+      /* the badge only starts from zero */
+    }
+  }, [feed.data, unread.length]);
+  const total = unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount());
 
   // Close on a click outside or Escape; open again loads the latest.
   useEffect(() => {
@@ -122,6 +149,13 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
               <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground"><Inbox className="h-7 w-7 opacity-40" />{tx("都处理完了，没有需要你看的。", "All done. Nothing needs you.")}</div>
             ) : (
               <>
+                {waitingApprovals > 0 && (
+                  <button type="button" className="flex w-full items-center gap-3 border-b px-4 py-2.5 text-left text-sm hover:bg-muted/40" onClick={() => go("/mcp")}>
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-warning" aria-hidden />
+                    <span className="min-w-0 flex-1">{tx("{n} 个外部 AI 操作等你批准", "{n} external AI actions need your approval", { n: waitingApprovals })}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  </button>
+                )}
                 {unacked.length > 0 && (
                   <section>
                     <p className="bg-muted/30 px-4 py-1.5 text-[11px] font-medium text-muted-foreground">{tx("告警 · {n}", "Alerts · {n}", { n: unacked.length })}</p>

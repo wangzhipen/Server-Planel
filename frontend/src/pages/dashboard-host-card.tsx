@@ -97,7 +97,9 @@ export function agentText(host: Pick<HostItem, "collectionMode" | "detail">) {
   if (host.collectionMode !== "agent") return "SSH";
   const version = (host.detail?.agentVersion || "").trim();
   if (!version) return "Agent";
-  return `Agent ${/^\d/.test(version) ? "v" : ""}${version}`;
+  // A release build carries its commit too; the release number says enough.
+  const release = version.match(/\br\d+\b/)?.[0];
+  return `Agent ${release || `${/^\d/.test(version) ? "v" : ""}${version}`}`;
 }
 
 /** Flags exist for the codes in public/flags; anything else has no image. */

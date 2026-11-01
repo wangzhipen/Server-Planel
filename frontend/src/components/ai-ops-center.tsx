@@ -186,10 +186,10 @@ function AutomationTab({ providers, onAsk }: { providers: Array<Record<string, u
   );
 }
 
-const reportKinds = (tx: (zh: string, en: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]];
+const reportKinds = (tx: (zh: string, en: string) => string): Array<[string, string]> => [["", tx("全部", "All")], ["case", tx("处理记录", "Cases")], ["diagnostic", tx("诊断", "Diagnostics")], ["incident", tx("故障分析", "Incidents")], ["inspection", tx("巡检", "Inspections")], ["task", tx("定时任务", "Scheduled")]];
 
 function reportKindLabel(kind: string, tx: (zh: string, en: string) => string) {
-  return kind === "case" ? tx("处理记录", "Case") : kind === "incident" ? tx("故障", "Incident") : kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection");
+  return kind === "case" ? tx("处理记录", "Case") : kind === "diagnostic" ? tx("诊断", "Diagnostic") : kind === "incident" ? tx("故障", "Incident") : kind === "task" ? tx("定时任务", "Scheduled") : tx("巡检", "Inspection");
 }
 
 function reportKindVariant(report: Report) {

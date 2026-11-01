@@ -623,19 +623,34 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	}
 	client := s.providerClientFor(baseURL)
 	providerMessages := providerMessagesWithImages(messages, input)
-	providerTools := make([]any, 0, len(tools))
 	toolNames := make(map[string]string, len(tools))
 	for _, tool := range tools {
-		functionName := providerFunctionName(tool.Name)
-		toolNames[functionName] = tool.Name
-		providerTools = append(providerTools, map[string]any{"type": "function", "function": map[string]any{"name": functionName, "description": "MCP tool " + tool.Name + ": " + providerToolDescription(tool), "parameters": tool.Parameters}})
+		toolNames[providerFunctionName(tool.Name)] = tool.Name
+	}
+	everyday, deferred := splitTools(tools)
+	providerTools := make([]any, 0, len(everyday)+1)
+	for _, tool := range everyday {
+		providerTools = append(providerTools, providerToolDefinition(tool))
+	}
+	loadedTools := map[string]bool{}
+	if len(deferred) > 0 {
+		providerTools = append(providerTools, findToolsDefinition(deferred))
+		toolNames[findToolsName] = findToolsName
 	}
 	var final string
-	awaitingConfirmation := false
+	awaitingConfirmation, awaitingEmpty := false, false
 	// Streamed narration and the final answer are forwarded as they arrive;
 	// tool calls are assembled from the same stream and executed after it ends.
 	var streamed strings.Builder
 	var streamErr error
+	// What was already written stays in the conversation when the turn is
+	// stopped or fails, so a reopened conversation shows what the user saw.
+	persisted := false
+	defer func() {
+		if !persisted && strings.TrimSpace(streamed.String()) != "" {
+			_ = s.persistAssistant(context.WithoutCancel(ctx), userID, input, model, providerID, streamed.String(), started)
+		}
+	}()
 	emit := func(text string) {
 		if text == "" || streamErr != nil {
 			return
@@ -667,24 +682,36 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// Each kind of bad turn is asked again a bounded number of times; nothing
 	// from a bad turn has run, so a retry is always safe.
 	cutOffRetries, emptyRetries, streamRetries, unknownToolRetries := 2, 1, 1, 2
-	toolsRan, paceHinted := false, false
+	claimRetries := 1
+	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
+		// The budget is spent: the last round answers from the evidence so far
+		// instead of leaving the investigation hanging.
+		lastRound := round == limit-1 && limit > 1
 		if err := s.emitStatus(ctx, output, started, "provider_request"); err != nil {
 			return err
 		}
 		if round > 0 && streamed.Len() > 0 && !strings.HasSuffix(streamed.String(), "\n") {
 			emit("\n\n")
 		}
-		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": "auto"}
+		toolChoice := "auto"
+		if lastRound {
+			toolChoice = "none"
+			if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
+				system, _ := providerMessages[0]["content"].(string)
+				providerMessages[0]["content"] = system + "\n\n工具轮次已用完。现在基于已有证据给出结论；还没查清或没做完的，直接列出来。"
+			}
+		}
+		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": toolChoice}
 		applyModePayload(payload, model, input.Mode)
 		// A turn that plans several tool calls needs more room than a plain
 		// answer; after a cut-off the retry gets more again.
 		scaleOutputLimit(payload, 2*cutOffBoost)
 		s.addUsageOption(payload, providerID)
-		// Fast mode never thinks; standard thinks while planning the first
-		// round and then runs its tools without long reasoning in between.
+		// Only deep mode reasons at length: operations work is mostly reading
+		// evidence and acting on it, and waiting on thought is what feels slow.
 		thinkOffVariant := -1
-		if input.Mode == ModeFast || (input.Mode == ModeStandard && toolsRan) {
+		if input.Mode == ModeFast || input.Mode == ModeStandard {
 			thinkOffVariant = s.applyThinkOff(payload, providerID, model)
 		}
 		roundReasoned = false
@@ -741,19 +768,27 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		}
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
 		filter := reasoningFilter{}
+		hold := markupHold{}
 		decoded, decodeErr := decodeProviderToolsStreamWatch(bodyReader, response.Header.Get("Content-Type"), func(text string) {
-			emit(filter.Write(text))
+			emit(hold.Write(filter.Write(text)))
 			think(filter.TakeHidden())
 		}, think, func() {
 			// The text before a tool call is complete: show all of it, and
 			// say what the seconds of argument streaming that follow are.
-			emit(filter.Flush())
+			emit(hold.Write(filter.Flush()))
+			emit(hold.Flush())
 			if streamErr == nil {
 				_ = s.emitStatus(ctx, output, started, "tool_preparing")
 			}
 		})
-		emit(filter.Flush())
+		emit(hold.Write(filter.Flush()))
+		emit(hold.Flush())
 		think(filter.TakeHidden())
+		if decodeErr == nil {
+			if captured := hold.Captured(); captured != "" {
+				applyToolMarkup(decoded, captured, round)
+			}
+		}
 		response.Body.Close()
 		if streamErr != nil {
 			return streamErr
@@ -776,6 +811,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		var calls []providerToolCall
 		if decodeErr == nil {
 			content, calls, decodeErr = validatedProviderToolCalls(decoded)
+			// A JSON gateway hands over the whole answer at once.
+			if decodeErr == nil && len(calls) == 0 && toolMarkupStart.MatchString(content) {
+				applyToolMarkup(decoded, content, round)
+				_, calls, decodeErr = validatedProviderToolCalls(decoded)
+			}
+			content = stripToolMarkup(content)
+		}
+		if lastRound {
+			calls = nil
 		}
 		unknownTool := ""
 		for i := range calls {
@@ -824,6 +868,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				round--
 				continue
 			}
+			// It says an action is waiting for approval but asked for none:
+			// the user would look for a card that does not exist.
+			if !lastRound && claimRetries > 0 && pendingClaim.MatchString(streamed.String()[before:]) {
+				claimRetries--
+				providerMessages = append(providerMessages,
+					map[string]any{"role": "assistant", "content": streamed.String()[before:]},
+					map[string]any{"role": "user", "content": "（系统提示）你提到了确认卡片，但这一轮没有调用任何工具，所以用户看不到卡片。现在实际调用工具来做这件事，不要再描述。"})
+				round--
+				continue
+			}
 			final = streamed.String()
 			break
 		}
@@ -831,9 +885,19 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		compactToolMessages(providerMessages[:keepToolsFrom], 1500)
 		keepToolsFrom = len(providerMessages)
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
-		for _, call := range calls {
-			if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
-				return err
+		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
+			return err
+		}
+		prefetched := s.prefetchReads(ctx, userID, input, calls, tools)
+		for callIndex, call := range calls {
+			if call.Name == findToolsName {
+				query, _ := call.Arguments["query"].(string)
+				result, added := findToolsResult(deferred, loadedTools, query)
+				for _, tool := range added {
+					providerTools = append(providerTools, providerToolDefinition(tool))
+				}
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
+				continue
 			}
 			if err := s.emitStatus(ctx, output, started, "tool_plan"); err != nil {
 				return err
@@ -852,7 +916,14 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if err := s.emitStatus(ctx, output, started, "tool_execute"); err != nil {
 				return err
 			}
-			result, invokeErr, confirmation := s.invokeTool(ctx, userID, input, call.Name, call.Arguments, tools)
+			var result any
+			var invokeErr error
+			var confirmation MCPConfirmation
+			if outcome, ok := prefetched[callIndex]; ok {
+				result, invokeErr, confirmation = outcome.value, outcome.err, outcome.confirmation
+			} else {
+				result, invokeErr, confirmation = s.invokeTool(ctx, userID, input, call.Name, call.Arguments, tools)
+			}
 			if confirmation.Token != "" {
 				if err := writeLifecycleEvent(output, ctx, started, call.Name, "confirmation_required", confirmation.Risk); err != nil {
 					return err
@@ -920,31 +991,17 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 		}
-		if !paceHinted && !awaitingConfirmation {
-			// Planning is done; the rounds that follow mostly read a result and
-			// pick the next tool, which needs a few sentences of thought, not
-			// half a minute.
-			// It goes into the system message: a user turn between tool
-			// results and the next answer is refused by strict gateways.
-			paceHinted = true
-			if len(providerMessages) > 0 && providerMessages[0]["role"] == "system" {
-				system, _ := providerMessages[0]["content"].(string)
-				providerMessages[0]["content"] = system + "\n\n执行节奏：拿到工具结果后，每一步只做简短思考（几句话），直接调用下一个工具或给出结论。"
-			}
-		}
 		if awaitingConfirmation {
-			if streamed.Len() > 0 {
-				emit("\n\n")
-			}
-			emit("已生成待确认的操作，请在上方卡片中核对后点击「确认执行」；执行结果会自动发回给我继续分析。")
+			// The card says what happens next; the turn rests here.
 			final = streamed.String()
+			awaitingEmpty = strings.TrimSpace(final) == ""
 			break
 		}
 	}
 	if streamErr != nil {
 		return streamErr
 	}
-	if strings.TrimSpace(final) == "" && (toolsRan || strings.TrimSpace(streamed.String()) != "") {
+	if strings.TrimSpace(final) == "" && !awaitingEmpty && (toolsRan || strings.TrimSpace(streamed.String()) != "") {
 		// The round budget ran out mid-investigation (or the model went quiet
 		// after its tools); keep what was found and tell the browser, which
 		// continues the work in a new turn carrying the tool results. The
@@ -958,12 +1015,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			return err
 		}
 	}
-	if strings.TrimSpace(final) == "" {
+	if strings.TrimSpace(final) == "" && !awaitingEmpty {
 		// Keep the same compatibility fallback for gateways that respond with
 		// HTTP 2xx JSON but omit both content and tool calls when tools are
 		// present. The no-tools retry is bounded to this single request.
 		return s.streamWithoutMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, output, started, redact)
 	}
+	persisted = true
 	if err := s.persistAssistant(ctx, userID, input, model, providerID, final, started); err != nil {
 		return err
 	}
@@ -1148,6 +1206,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 // the conversation history. Persistence failures remain visible to the caller
 // and are never silently converted into a successful stream.
 func (s *Service) persistAssistant(ctx context.Context, userID string, input ChatRequest, model, providerID, content string, started time.Time) error {
+	content = stripToolMarkup(content)
 	if input.ConversationID == "" {
 		// Headless runs (automation, diagnostics) keep no transcript but
 		// their tokens still count.
@@ -1196,7 +1255,22 @@ func (s *Service) persistTool(ctx context.Context, userID string, input ChatRequ
 	if input.ConversationID == "" || s == nil || s.db == nil {
 		return
 	}
-	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "offset": textOffset, "result": boundedToolResult(providerSafeToolContent(content), 6000)}
+	safe := providerSafeToolContent(content)
+	if object, ok := content.(map[string]any); ok && status == "confirmation_required" {
+		// The transcript is the user's own and the token only works for them,
+		// so a reopened conversation can still approve the card.
+		if token, _ := object["confirmationToken"].(string); token != "" {
+			if view, ok := safe.(map[string]any); ok {
+				view["actionToken"] = token
+				for _, key := range []string{"source", "tool", "hostId", "risk", "summary", "expiresAt"} {
+					if _, has := view[key]; !has && object[key] != nil {
+						view[key] = object[key]
+					}
+				}
+			}
+		}
+	}
+	record := map[string]any{"toolName": toolName, "status": status, "host": input.HostID, "offset": textOffset, "result": boundedToolResult(safe, 6000)}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return
@@ -1755,6 +1829,13 @@ func (s *Service) invokeTool(ctx context.Context, userID string, input ChatReque
 		if plan.Token != "" && strings.TrimSpace(plan.Summary) == "" {
 			plan.Summary = mcpPlanSummary(toolName, arguments)
 		}
+		if err == nil && plan.Token != "" && autoApproved(input, plan.Risk) {
+			value, runErr := s.mcp.Invoke(ctx, userID, input.UserRole, hostID, toolName, map[string]any{"confirmationToken": plan.Token})
+			if input.OnAutoAction != nil {
+				input.OnAutoAction(toolName, hostID, plan.Summary, runErr)
+			}
+			return markAutoApproved(value), runErr, MCPConfirmation{}
+		}
 		return nil, err, plan
 	}
 	return nil, mcp.ErrToolMissing, MCPConfirmation{}
@@ -1807,7 +1888,7 @@ func providerToolDescription(tool MCPTool) string {
 
 func systemPrompt(reasoning bool) string {
 	if reasoning {
-		return agentSystemPrompt() + "\n8. 深入推理：列出关键证据链后再下结论。"
+		return agentSystemPrompt() + "\n9. 深入推理：列出关键证据链后再下结论。"
 	}
 	return agentSystemPrompt()
 }

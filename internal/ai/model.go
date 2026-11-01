@@ -48,6 +48,17 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
+// ChatConfirm names the card being approved and how to report it.
+type ChatConfirm struct {
+	Token  string `json:"token"`
+	Source string `json:"source,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	HostID string `json:"hostId,omitempty"`
+	// NoteOK and NoteFailed are the transcript notes, in the user's language.
+	NoteOK     string `json:"noteOk,omitempty"`
+	NoteFailed string `json:"noteFailed,omitempty"`
+}
+
 type ChatRequest struct {
 	RequestID      string        `json:"requestId,omitempty"`
 	ProviderID     string        `json:"providerId"`
@@ -66,6 +77,14 @@ type ChatRequest struct {
 	// Regenerate replaces the conversation's last turn when it asked the
 	// same question.
 	Regenerate bool `json:"regenerate,omitempty"`
+	// Autonomy "auto" runs L2 changes without a card; L3 always waits for the
+	// user. Empty means every change is confirmed.
+	Autonomy string `json:"autonomy,omitempty"`
+	// ConfirmActions approves waiting cards and continues the turn with their
+	// results, all inside one run.
+	ConfirmActions []ChatConfirm `json:"confirmActions,omitempty"`
+	// OnAutoAction records a change that ran without a card.
+	OnAutoAction func(tool, hostID, summary string, err error) `json:"-"`
 	// Headless runs (automation) only get read-only tools and never wait for
 	// a confirmation.
 	Headless bool   `json:"-"`

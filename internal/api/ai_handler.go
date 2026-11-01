@@ -63,6 +63,10 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.memory.create"), handler.CreateMemory)
 	group.POST(generated.GinPath("ai.action.confirm"), handler.ConfirmAction)
 	group.POST(generated.GinPath("ai.action.reject"), handler.RejectAction)
+	group.GET(generated.GinPath("ai.runs"), handler.Runs)
+	group.GET(generated.GinPath("ai.run.events"), handler.RunEvents)
+	group.POST(generated.GinPath("ai.run.cancel"), handler.CancelRun)
+	group.POST(generated.GinPath("ai.undo"), handler.Undo)
 }
 
 func (h *AIHandler) PlanOps(c *gin.Context) {
@@ -383,13 +387,123 @@ func (h *AIHandler) Chat(c *gin.Context) {
 		requestID = uuid.NewString()
 	}
 	c.Header("X-Request-ID", requestID)
-	streamContext := core.WithRequestID(c.Request.Context(), requestID)
-	if err := h.service.Chat(streamContext, actor, input, c.Writer); err != nil {
-		_ = writeAIEvent(c.Writer, map[string]any{"type": "error", "status": "failed", "requestId": requestID, "code": aiErrorCode(err), "message": aiErrorMessage(err)})
+	if strings.TrimSpace(input.RequestID) == "" {
+		input.RequestID = requestID
+	}
+	streamContext := core.WithRequestID(c.Request.Context(), input.RequestID)
+	// The turn runs on the panel from here on: this connection only watches
+	// it, and a dropped connection can attach again and read on.
+	run, err := h.service.StartChat(streamContext, actor, input, func(err error) []byte { return aiErrorFrame(input.RequestID, err) })
+	switch {
+	case err == nil:
+		_ = run.Pump(c.Request.Context(), c.Writer, 0)
+	case errors.Is(err, aiservice.ErrRunsUnsupported):
+		if err := h.service.Chat(streamContext, actor, input, c.Writer); err != nil {
+			_, _ = c.Writer.Write(aiErrorFrame(requestID, err))
+		}
+	default:
+		_, _ = c.Writer.Write(aiErrorFrame(input.RequestID, err))
 	}
 	if flusher, ok := c.Writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
+}
+
+func aiErrorFrame(requestID string, err error) []byte {
+	encoded, _ := json.Marshal(map[string]any{"type": "error", "status": "failed", "requestId": requestID, "code": aiErrorCode(err), "message": aiErrorMessage(err)})
+	return []byte("data: " + string(encoded) + "\n\n")
+}
+
+// Runs lists the actor's unfinished turns, so a reloaded page can attach.
+func (h *AIHandler) Runs(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	runs, err := h.service.ActiveRuns(actor, c.Query("conversationId"))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "runs": runs})
+}
+
+// RunEvents attaches to a turn and reads on from the last event seen.
+func (h *AIHandler) RunEvents(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	run, err := h.service.FindRun(actor, c.Param("runId"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "这次处理已结束"})
+		return
+	}
+	c.Header("Content-Type", "text/event-stream; charset=utf-8")
+	c.Header("Cache-Control", "no-cache, no-transform")
+	c.Header("Connection", "keep-alive")
+	c.Header("X-Accel-Buffering", "no")
+	c.Status(http.StatusOK)
+	if flusher, ok := c.Writer.(http.Flusher); ok {
+		flusher.Flush()
+	}
+	from, _ := strconv.Atoi(c.Query("from"))
+	_ = run.Pump(c.Request.Context(), c.Writer, from)
+}
+
+// CancelRun stops a turn, including the command it is waiting for.
+func (h *AIHandler) CancelRun(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if err := h.service.CancelRun(actor, c.Param("runId")); err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "这次处理已结束"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+// Undo restores a file the assistant changed.
+func (h *AIHandler) Undo(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	var input struct {
+		HostID         string `json:"hostId"`
+		Path           string `json:"path"`
+		Backup         string `json:"backup"`
+		Remove         bool   `json:"remove"`
+		ConversationID string `json:"conversationId"`
+		Note           string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil || strings.TrimSpace(input.HostID) == "" || strings.TrimSpace(input.Path) == "" {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI request"})
+		return
+	}
+	arguments := map[string]any{"hostId": input.HostID, "path": input.Path}
+	if input.Backup != "" {
+		arguments["backup"] = input.Backup
+	}
+	if input.Remove {
+		arguments["remove"] = true
+	}
+	result, err := h.service.UndoChange(c.Request.Context(), actor, input.HostID, arguments)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{"success": false, "message": aiToolFailure(err)})
+		return
+	}
+	_ = h.service.RecordUndone(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Note)
+	c.JSON(http.StatusOK, gin.H{"success": true, "result": result})
+}
+
+func aiToolFailure(err error) string {
+	message := strings.TrimSpace(err.Error())
+	if len(message) > 300 {
+		message = strings.ToValidUTF8(message[:300], "")
+	}
+	return message
 }
 
 func (h *AIHandler) Diagnostic(c *gin.Context) {
@@ -617,6 +731,8 @@ func aiErrorMessage(err error) string {
 		return "本月 AI token 预算已用完，请管理员在 AI 助手 → 用量 中调整预算"
 	case errors.Is(err, core.ErrHostAIOff):
 		return "这台主机已关闭 AI 访问，可由管理员在 AI 助手 → AI 运维中心 → 主机权限 中开启"
+	case errors.Is(err, core.ErrRunBusy):
+		return "这个会话正在处理中，等它结束或先停止"
 	case errors.Is(err, core.ErrProviderModel):
 		return "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):
@@ -772,9 +888,17 @@ func (h *AIHandler) RejectAction(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := h.service.RejectAction(actor, c.Param("actionToken")); err != nil {
+	var input struct {
+		ConversationID string `json:"conversationId"`
+		HostID         string `json:"hostId"`
+		Note           string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&input)
+	// A card from a host tool holds no panel action; the note still counts.
+	if err := h.service.RejectAction(actor, c.Param("actionToken")); err != nil && !(errors.Is(err, core.ErrActionNotFound) && input.Note != "") {
 		writeAIServiceError(c, err)
 		return
 	}
+	_ = h.service.RecordDeclined(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Note)
 	c.JSON(http.StatusOK, gin.H{"success": true})
 }

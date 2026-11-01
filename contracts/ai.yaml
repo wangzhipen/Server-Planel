@@ -158,6 +158,27 @@ routes:
     path: /api/v8/ai/actions/{actionToken}/confirm
     response: V8AIActionResult
     permission: authenticated
+  - name: ai.runs
+    method: GET
+    path: /api/v8/ai/runs
+    response: V8AIRuns
+    permission: authenticated
+  - name: ai.run.events
+    method: GET
+    path: /api/v8/ai/runs/{runId}/events
+    response: text/event-stream
+    permission: authenticated
+  - name: ai.run.cancel
+    method: POST
+    path: /api/v8/ai/runs/{runId}/cancel
+    response: V8AIResult
+    permission: authenticated
+  - name: ai.undo
+    method: POST
+    path: /api/v8/ai/undo
+    request: V8AIUndoRequest
+    response: V8AIUndoResult
+    permission: authenticated
   - name: ai.action.reject
     method: POST
     path: /api/v8/ai/actions/{actionToken}/reject
@@ -411,6 +432,25 @@ schema:
       reasoning: boolean
       mode: string?
       memory: boolean?
+      autonomy: string?
+      confirmActions: object[]?
+  V8AIRuns:
+    fields:
+      success: boolean
+      runs: object[]
+  V8AIUndoRequest:
+    fields:
+      hostId: string
+      path: string
+      backup: string?
+      remove: boolean?
+      conversationId: string?
+      note: string?
+  V8AIUndoResult:
+    fields:
+      success: boolean
+      message: string?
+      result: object?
   V8AIDiagnosticRequest:
     fields:
       kind: string
@@ -420,6 +460,7 @@ schema:
       service: string
       question: string
       reasoning: boolean
+      requestId: string?
   V8AIDiagnosticResult:
     fields:
       success: boolean

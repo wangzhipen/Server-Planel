@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /** A small anchored panel: closes on an outside click or Escape. Used for the
@@ -22,6 +22,37 @@ export function Popover({
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Keep the panel inside the viewport and any scrolling or clipping parent,
+  // such as the floating assistant window.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return;
+    let left = 0;
+    let right = window.innerWidth;
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let parent = panel.parentElement; parent; parent = parent.parentElement) {
+      const style = window.getComputedStyle(parent);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const box = parent.getBoundingClientRect();
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+    const margin = 8;
+    panel.style.translate = "";
+    panel.style.maxHeight = "";
+    const rect = panel.getBoundingClientRect();
+    const shift = rect.right > right - margin ? right - margin - rect.right : rect.left < left + margin ? left + margin - rect.left : 0;
+    if (shift) panel.style.translate = `${Math.round(shift)}px 0`;
+    const room = side === "top" ? rect.bottom - top - margin : bottom - rect.top - margin;
+    if (rect.height > room && room > 0) {
+      panel.style.maxHeight = `${Math.round(room)}px`;
+      panel.style.overflowY = "auto";
+    }
+  }, [open, side]);
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: MouseEvent) => {
@@ -42,6 +73,7 @@ export function Popover({
       {trigger}
       {open && (
         <div
+          ref={panelRef}
           role="menu"
           className={cn(
             "absolute z-50 min-w-[14rem] rounded-2xl border border-border/80 bg-card p-1.5 shadow-elev3 animate-in fade-in-0 zoom-in-95",

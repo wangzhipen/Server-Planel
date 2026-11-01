@@ -1,0 +1,253 @@
+package ai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	core "github.com/dapenginfo/server-panel-v4/internal/ai"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
+	"github.com/dapenginfo/server-panel-v4/internal/hosts"
+)
+
+// ErrRunsUnsupported means the engine runs turns inside the request instead.
+var ErrRunsUnsupported = errors.New("AI runs are not supported by this engine")
+
+// RunEngine runs assistant turns on the panel, apart from any connection.
+type RunEngine interface {
+	StartRun(ctx context.Context, userID, runID, conversationID string, failure func(error) []byte, work func(context.Context, io.Writer) error) (*core.Run, error)
+	FindRun(userID, runID string) (*core.Run, error)
+	CancelRun(userID, runID string) error
+	ActiveRuns(userID, conversationID string) []core.RunView
+	ConfirmMCPAction(ctx context.Context, userID, role, hostID, tool, token string) (any, error)
+	RunLocalTool(ctx context.Context, userID, role, hostID, name string, arguments map[string]any) (any, error)
+	AppendNote(ctx context.Context, userID, conversationID, hostID, content string) error
+	SaveReport(ctx context.Context, report core.Report) (core.Report, error)
+}
+
+func (s *Service) runEngine() (RunEngine, error) {
+	if s == nil || s.engine == nil {
+		return nil, core.ErrUnavailable
+	}
+	engine, ok := s.engine.(RunEngine)
+	if !ok {
+		return nil, ErrRunsUnsupported
+	}
+	return engine, nil
+}
+
+const actionNotePrefix = "[操作结果] "
+
+// StartChat starts a turn, or attaches to the one already using this id. When
+// the request approves a card, the approved action runs first and the turn
+// continues with its result, so the browser only has to watch.
+func (s *Service) StartChat(ctx context.Context, actor hosts.User, input core.ChatRequest, failure func(error) []byte) (*core.Run, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authorizeHost(actor, input.HostID); err != nil {
+		return nil, err
+	}
+	input.UserID, input.UserRole = actor.ID, actor.Role
+	input.OnAutoAction = func(tool, hostID, summary string, runErr error) {
+		outcome := "success"
+		if runErr != nil {
+			outcome = "failed"
+		}
+		audit.RecordBestEffort(context.WithoutCancel(ctx), s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.auto", HostID: hostID, Target: tool, Outcome: outcome, Message: truncateSummary(summary)})
+	}
+	return engine.StartRun(ctx, actor.ID, input.RequestID, input.ConversationID, failure, func(runCtx context.Context, output io.Writer) error {
+		if len(input.ConfirmActions) > 0 {
+			proceed, err := s.runConfirmed(runCtx, engine, actor, &input, output)
+			if err != nil || !proceed {
+				return err
+			}
+		}
+		return s.engine.Stream(runCtx, actor.ID, input, output)
+	})
+}
+
+func truncateSummary(summary string) string {
+	if len(summary) > 240 {
+		return summary[:240]
+	}
+	return summary
+}
+
+// runConfirmed executes the approved actions and puts their results on the end
+// of the conversation for the model. It returns false when there is nothing for
+// the model to continue with.
+func (s *Service) runConfirmed(ctx context.Context, engine RunEngine, actor hosts.User, input *core.ChatRequest, output io.Writer) (bool, error) {
+	confirms := input.ConfirmActions
+	input.ConfirmActions = nil
+	blocks, failed := []string{}, false
+	for _, confirm := range confirms {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := writeRunEvent(output, map[string]any{"type": "action_started", "token": confirm.Token}); err != nil {
+			return false, err
+		}
+		status, value, failure := s.runOneConfirmed(ctx, engine, actor, confirm, input.HostID)
+		event := map[string]any{"type": "action_result", "token": confirm.Token, "status": status, "result": value}
+		if failure != "" {
+			event["error"] = failure
+		}
+		if err := writeRunEvent(output, event); err != nil {
+			return false, err
+		}
+		switch status {
+		case "success":
+			blocks = append(blocks, fmt.Sprintf("%s%s\n执行成功。输出：\n```\n%s\n```", actionNotePrefix, confirm.NoteOK, boundedResultText(value)))
+		case "failed":
+			failed = true
+			blocks = append(blocks, fmt.Sprintf("%s%s\n执行失败。错误：%s", actionNotePrefix, confirm.NoteFailed, failure))
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		content := strings.Join(append(blocks, "用户中止了执行。"), "\n\n")
+		_ = engine.AppendNote(ctx, actor.ID, input.ConversationID, firstText(input.HostID, confirms[0].HostID), content)
+		return false, err
+	}
+	if len(blocks) == 0 {
+		// Every card had already run or expired: the cards just need to say so.
+		_ = writeRunEvent(output, map[string]any{"type": "done"})
+		return false, nil
+	}
+	if input.HostID == "" && len(confirms) == 1 {
+		input.HostID = confirms[0].HostID
+	}
+	ending := "基于结果继续原来的任务。"
+	if failed {
+		ending = "说明失败原因并给出可行的替代办法，不要原样重试。"
+	}
+	input.Messages = append(input.Messages, core.ChatMessage{Role: "user", Content: strings.Join(blocks, "\n\n") + "\n\n" + ending})
+	return true, nil
+}
+
+// runOneConfirmed runs one approved card: success, failed, or expired when it
+// already ran, ran out of time or is not this user's.
+func (s *Service) runOneConfirmed(ctx context.Context, engine RunEngine, actor hosts.User, confirm core.ChatConfirm, hostID string) (string, any, string) {
+	if confirm.Source == "" || confirm.Source == "ai" {
+		result, err := s.ConfirmAction(ctx, actor, confirm.Token)
+		if err != nil {
+			if errors.Is(err, core.ErrActionNotFound) || errors.Is(err, core.ErrActionDenied) {
+				return "expired", nil, ""
+			}
+			return "failed", nil, err.Error()
+		}
+		if result["status"] != "success" {
+			failure, _ := result["error"].(string)
+			return "failed", result["result"], failure
+		}
+		return "success", result["result"], ""
+	}
+	result, err := engine.ConfirmMCPAction(ctx, actor.ID, actor.Role, firstText(confirm.HostID, hostID), confirm.Tool, confirm.Token)
+	if err != nil {
+		return "failed", nil, err.Error()
+	}
+	return "success", result, ""
+}
+
+func firstText(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func boundedResultText(value any) string {
+	encoded, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return ""
+	}
+	if len(encoded) > 6000 {
+		return strings.ToValidUTF8(string(encoded[:6000]), "") + "\n…（输出已截断）"
+	}
+	return string(encoded)
+}
+
+func writeRunEvent(output io.Writer, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = output.Write([]byte("data: " + string(encoded) + "\n\n"))
+	return err
+}
+
+// FindRun returns the actor's run.
+func (s *Service) FindRun(actor hosts.User, runID string) (*core.Run, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return nil, err
+	}
+	return engine.FindRun(actor.ID, runID)
+}
+
+// CancelRun stops the actor's run and the tool it is waiting on.
+func (s *Service) CancelRun(actor hosts.User, runID string) error {
+	engine, err := s.runEngine()
+	if err != nil {
+		return err
+	}
+	return engine.CancelRun(actor.ID, runID)
+}
+
+// ActiveRuns lists the actor's unfinished runs.
+func (s *Service) ActiveRuns(actor hosts.User, conversationID string) ([]core.RunView, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return nil, err
+	}
+	return engine.ActiveRuns(actor.ID, conversationID), nil
+}
+
+// RecordDeclined keeps a declined card in the conversation, so the model does
+// not treat it as still waiting.
+func (s *Service) RecordDeclined(ctx context.Context, actor hosts.User, conversationID, hostID, note string) error {
+	engine, err := s.runEngine()
+	if err != nil || strings.TrimSpace(note) == "" {
+		return nil
+	}
+	return engine.AppendNote(ctx, actor.ID, conversationID, hostID, actionNotePrefix+note+"\n用户拒绝了这个操作，没有执行。不要再次提出。")
+}
+
+// RecordUndone keeps an undo in the conversation, so the model knows the file
+// is back to what it was.
+func (s *Service) RecordUndone(ctx context.Context, actor hosts.User, conversationID, hostID, note string) error {
+	engine, err := s.runEngine()
+	if err != nil || strings.TrimSpace(note) == "" {
+		return nil
+	}
+	return engine.AppendNote(ctx, actor.ID, conversationID, hostID, actionNotePrefix+note+"\n用户撤销了这次修改，文件已恢复。")
+}
+
+// UndoChange restores a file the assistant changed. The click on the undo
+// button is the approval, so no second card and no model turn are needed.
+func (s *Service) UndoChange(ctx context.Context, actor hosts.User, hostID string, arguments map[string]any) (any, error) {
+	engine, err := s.runEngine()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.authorizeHost(actor, hostID); err != nil {
+		return nil, err
+	}
+	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	value, runErr := engine.RunLocalTool(runCtx, actor.ID, actor.Role, hostID, "config_restore", arguments)
+	outcome := "success"
+	if runErr != nil {
+		outcome = "failed"
+	}
+	path, _ := arguments["path"].(string)
+	audit.RecordBestEffort(ctx, s.audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "ai.action.undo", HostID: hostID, Target: path, Outcome: outcome})
+	return value, runErr
+}

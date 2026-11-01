@@ -505,9 +505,13 @@ func main() {
 		if err != nil {
 			return "", hosts.ErrDenied
 		}
-		sample, err := monitorService.Collect(ctx, user, host.ID)
+		// The model can read the host itself; a slow agent must not hold up
+		// the first word of the answer.
+		sampleCtx, cancelSample := context.WithTimeout(ctx, 800*time.Millisecond)
+		defer cancelSample()
+		sample, err := monitorService.Collect(sampleCtx, user, host.ID)
 		if err != nil {
-			return "", err
+			return fmt.Sprintf("host=%s address=%s os=%s environment=%s connectionMode=%s\nliveSample=unavailable (read it with host_metrics if needed)\n%s", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode, pageGuidance), nil
 		}
 		var b strings.Builder
 		fmt.Fprintf(&b, "host=%s address=%s os=%s environment=%s connectionMode=%s\n", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode)

@@ -212,6 +212,8 @@ export const SERVER_MESSAGES: Array<[string, string]> = [
   ["这个网站正在处理证书，请稍候", "This site's certificate is being processed; wait a moment"],
   ["这台主机上没有 K3s 服务", "There is no K3s service on this host"],
   ["这台主机已关闭 AI 访问", "AI access is turned off for this host"],
+  ["这次处理已结束", "This turn has already finished"],
+  ["这个会话正在处理中，等它结束或先停止", "This conversation is still working; wait for it or stop it first"],
   ["这台主机的 AI 访问为只读，不能执行修改操作", "AI access to this host is read-only; it cannot make changes"],
   ["这台主机的密码格式无法在面板校验，请直接连接试试", "The panel cannot check this host's password format; try connecting directly"],
   ["通知队列已满，本条未发送", "The notification queue is full; this one was not sent"],
