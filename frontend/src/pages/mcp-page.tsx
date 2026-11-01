@@ -191,6 +191,7 @@ export function MCPPage() {
     }));
   }, [t, tools.data?.tools]);
   const categoryNames: Record<string, [string, string]> = {
+    port: ["端口", "Ports"], process: ["进程", "Processes"], software: ["软件", "Software"], task: ["任务", "Tasks"],
     linux: ["系统", "System"], host: ["主机", "Host"], file: ["文件", "Files"], service: ["服务", "Services"], docker: ["容器", "Containers"], cron: ["计划任务", "Cron"], website: ["网站", "Websites"], app: ["应用", "Apps"], market: ["软件", "Software"], portmap: ["端口映射", "Port mappings"], database: ["数据库", "Databases"], metrics: ["指标", "Metrics"], monitor: ["监控", "Monitoring"], security: ["安全", "Security"], k8s: ["Kubernetes", "Kubernetes"],
   };
   const toolGroups = useMemo(() => {

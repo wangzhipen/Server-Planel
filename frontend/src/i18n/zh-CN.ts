@@ -1072,7 +1072,7 @@ export const zhCN = {
     analyzing: "分析中 · 生成诊断",
     completed: "已完成 · 诊断完成",
     history: "诊断历史",
-    historyDescription: "来自后端审计记录的最近只读诊断任务。",
+    historyDescription: "最近的只读诊断报告，保存在面板上。",
     noHistory: "暂无诊断历史。",
   },
   services: {

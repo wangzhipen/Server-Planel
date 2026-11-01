@@ -122,7 +122,7 @@ const diagnosticRules = `
 - 每个问题写清证据（具体数值或日志原文）和现在就能做的处理（具体命令或配置项），最多 3 条，按影响排序。
 - 不写没有证据的内容：不写"优化建议""最佳实践""建议定期检查""建议加强监控"，不为了完整凑风险项，不列正常项，不重复问题描述。
 - 证据不足时直接说还缺什么，不猜测。
-- 用 Markdown，简短，不套固定小标题。`
+- 用 Markdown，简短，不套固定小标题。不写开场白，调用工具前不输出文字。`
 
 func diagnosticPrompt(kind, serviceName, question string) string {
 	var prompt string

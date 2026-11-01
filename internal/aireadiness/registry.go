@@ -356,6 +356,10 @@ func (r *Registry) probed(ctx context.Context, key, userID, role, hostID string)
 	if known && now.Before(item.expires.Add(staleLimit)) {
 		return item.snap
 	}
+	if running {
+		// Only the first caller waits: one request asks about every tool.
+		return HostSnapshot{Present: true, Online: true}
+	}
 	select {
 	case <-finished:
 		r.mu.Lock()

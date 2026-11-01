@@ -332,7 +332,7 @@ export function DiagnosticPage({
   }
 
   function handOff() {
-    askAI({ hostId: activeHostId, prompt: tx("处理这份诊断发现的问题。证据已经有了，不要重复检查；需要修改时直接提出操作，改完验证结果。", "Fix what this diagnosis found. The evidence is already here, so do not repeat the checks; propose the changes directly and verify them afterwards.") + "\n\n" + clip(report, 6000) });
+    askAI({ hostId: activeHostId, prompt: tx("处理这份诊断发现的问题。证据已经有了，不要重复检查；需要修改时直接提出操作，改完验证结果。报告里没有需要处理的问题时，直接说不用处理，不要另外找事做。", "Fix what this diagnosis found. The evidence is already here, so do not repeat the checks; propose the changes directly and verify them afterwards. If the report shows nothing that needs fixing, say so and do not look for other work.") + "\n\n" + clip(report, 6000) });
   }
 
   const diagnosticEvents = useMemo(

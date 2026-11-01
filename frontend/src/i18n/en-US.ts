@@ -1135,7 +1135,7 @@ export const enUS: TranslationTree = {
     completed: "Completed · diagnosis ready",
     history: "Diagnostic history",
     historyDescription:
-      "Recent read-only diagnostic runs from backend audit records.",
+      "Recent read-only diagnostic reports, kept on the panel.",
     noHistory: "No diagnostic history.",
   },
   services: {
