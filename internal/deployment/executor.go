@@ -582,10 +582,48 @@ func (e *ComposeExecutor) Health(ctx context.Context, user hosts.User, host host
 			return err
 		}
 	}
+	// A crash-looping container is up for a moment and Docker's proxy still
+	// answers on its port, so it has to stay up across several looks.
+	for look := 0; look < composeSettleLooks; look++ {
+		timer := time.NewTimer(composeSettleInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if managed {
+			response, err = e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_ps", ProjectName: project.Name})
+		} else {
+			var composeFile string
+			composeFile, err = e.composeFileForHost(ctx, user, host, manifest, taskID)
+			if err == nil {
+				response, err = e.compose(ctx, user, host, composeFile, "compose_ps", false)
+			}
+		}
+		if err != nil {
+			return err
+		}
+		if !response.Success || !composeOutputHealthy(response, manifest.Health.Service) {
+			return fmt.Errorf("deployment health check failed: 服务 %s 启动后没有保持运行%s", strings.TrimSpace(manifest.Health.Service), e.projectLogTail(ctx, user, host, project, managed))
+		}
+	}
 	if log != nil {
 		_ = log("deployment", "已完成 Docker Compose 服务与健康检查")
 	}
 	return nil
+}
+
+// projectLogTail is what a failed service last said, for the failure message.
+func (e *ComposeExecutor) projectLogTail(ctx context.Context, user hosts.User, host hosts.Host, project ManagedComposeProject, managed bool) string {
+	if !managed {
+		return ""
+	}
+	response, err := e.managedProjectAction(ctx, user, host, protocol.DockerRequest{Action: "project_logs", ProjectName: project.Name, Tail: 5})
+	if err != nil || !response.Success || strings.TrimSpace(response.Output) == "" {
+		return ""
+	}
+	return ": " + sanitizeMessage(response.Output)
 }
 
 func (e *ComposeExecutor) healthProbe(ctx context.Context, user hosts.User, host hosts.Host, probe HealthProbe) error {
@@ -887,6 +925,11 @@ func sanitizeMessage(value string) string {
 	}
 	return value
 }
+
+// How long a service has to stay up after its first health check.
+const composeSettleLooks = 3
+
+var composeSettleInterval = 5 * time.Second
 
 func composeOutputHealthy(response protocol.DockerResponse, service string) bool {
 	service = strings.ToLower(strings.TrimSpace(service))

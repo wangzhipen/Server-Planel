@@ -141,7 +141,7 @@ func TestAgentExecutorUsesTaskScopedComposeLifecycle(t *testing.T) {
 			actions = append(actions, request.Action)
 		}
 	}
-	wantActions := []string{"status", "compose_validate", "compose_up", "compose_ps", "compose_down"}
+	wantActions := []string{"status", "compose_validate", "compose_up", "compose_ps", "compose_ps", "compose_ps", "compose_ps", "compose_down"}
 	if len(actions) != len(wantActions) {
 		t.Fatalf("compose actions=%v, want %v", actions, wantActions)
 	}
@@ -240,7 +240,7 @@ func TestDirectApplicationDeploymentUsesManagedBrokerProject(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"project_save", "project_validate", "project_up", "project_ps", "project_down"}
+	want := []string{"project_save", "project_validate", "project_up", "project_ps", "project_ps", "project_ps", "project_ps", "project_down"}
 	if len(actions) != len(want) {
 		t.Fatalf("managed project actions=%v, want %v", actions, want)
 	}
@@ -294,7 +294,7 @@ func TestAgentApplicationDeploymentUsesManagedBrokerProject(t *testing.T) {
 			}
 		}
 	}
-	want := []string{"project_save", "project_validate", "project_up", "project_ps", "project_down"}
+	want := []string{"project_save", "project_validate", "project_up", "project_ps", "project_ps", "project_ps", "project_ps", "project_down"}
 	if len(actions) != len(want) {
 		t.Fatalf("managed project actions=%v, want %v", actions, want)
 	}

@@ -87,6 +87,7 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, user hosts.User, h
 	// instance metadata and labels; the CLI derives its project name from the
 	// task workspace directory, so the file stays valid across Compose v1/v2.
 	if brokerManaged {
+		applyBrokerProfile(instance.TemplateID, &service)
 		// The privileged broker owns project labels and rejects arbitrary labels
 		// and legacy Compose top-level fields. It injects ownership labels only
 		// after validating this reduced service document.
@@ -106,6 +107,26 @@ func (r *ComposeRenderer) ComposePayload(ctx context.Context, user hosts.User, h
 		return nil, ErrInvalidTemplate
 	}
 	return rendered, nil
+}
+
+// applyBrokerProfile fits an official image to what the broker enforces: no
+// capabilities and a read-only root filesystem. Started as root, the Redis and
+// PostgreSQL entrypoints chown their data directory and die, so they run as the
+// image's own user from the start; the project data directory is writable for
+// any user.
+func applyBrokerProfile(templateID string, service *composeService) {
+	switch templateID {
+	case "redis":
+		service.User = "999:999"
+	case "postgresql":
+		service.User = "999:999"
+		if service.Environment == nil {
+			service.Environment = map[string]string{}
+		}
+		// initdb needs a directory it owns, and the server its socket directory.
+		service.Environment["PGDATA"] = "/var/lib/postgresql/data/pgdata"
+		service.Volumes = append(service.Volumes, "./data:/var/run/postgresql")
+	}
 }
 
 func brokerManagedInstance(instance AppInstance) bool {
@@ -191,6 +212,7 @@ type composeService struct {
 	Ports       []string          `yaml:"ports,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
 	Tmpfs       []string          `yaml:"tmpfs,omitempty"`
+	User        string            `yaml:"user,omitempty"`
 	Environment map[string]string `yaml:"environment,omitempty"`
 	Labels      map[string]string `yaml:"labels,omitempty"`
 }
