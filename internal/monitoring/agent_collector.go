@@ -58,6 +58,7 @@ func (c *AgentCollector) Collect(ctx context.Context, user hosts.User, hostID st
 		}
 	}
 	sample.Source = "agent"
+	sample.AgentVersion = record.Version
 	sample.ConnectionStatus = record.Status
 	sample.ServiceStatus = record.Status
 	if sample.ProcessStatus == "" {

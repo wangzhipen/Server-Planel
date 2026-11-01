@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/dapenginfo/server-panel-v4/internal/alerts"
+	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
 	"github.com/dapenginfo/server-panel-v4/internal/monitoring"
 	"github.com/gin-gonic/gin"
@@ -28,6 +30,7 @@ type MonitoringV8Handler struct {
 	Observability *monitoring.ObservabilityService
 	Prometheus    *monitoring.PrometheusManager
 	Alerts        *alerts.Service
+	Audit         audit.Recorder
 }
 
 func RegisterMonitoringV8Routes(group *gin.RouterGroup, handler *MonitoringV8Handler) {
@@ -37,6 +40,7 @@ func RegisterMonitoringV8Routes(group *gin.RouterGroup, handler *MonitoringV8Han
 	group.GET("/monitoring/range", handler.Range)
 	group.GET("/monitoring/overview", handler.Overview)
 	group.GET("/monitoring/alerts", handler.AlertsList)
+	group.PUT("/monitoring/hosts/:hostId/plan", handler.SaveHostPlan)
 }
 
 func (h *MonitoringV8Handler) Status(c *gin.Context) {
@@ -203,6 +207,46 @@ func (h *MonitoringV8Handler) Overview(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "overview": result})
+}
+
+// SaveHostPlan stores the price, expiry and traffic allowance of a host.
+func (h *MonitoringV8Handler) SaveHostPlan(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	if actor.Role != "admin" {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "admin access required"})
+		return
+	}
+	if h == nil || h.Observability == nil || h.Observability.Plans == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "message": "host plans are unavailable"})
+		return
+	}
+	host, err := h.Observability.Hosts.AuthorizeHost(actor, c.Param("hostId"))
+	if err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	var input struct {
+		monitoring.HostPlan
+		TrafficUsedBytes *int64 `json:"trafficUsedBytes"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
+		return
+	}
+	plan, err := h.Observability.Plans.SavePlan(c.Request.Context(), host.ID, input.HostPlan, input.TrafficUsedBytes)
+	if errors.Is(err, monitoring.ErrInvalidPlan) {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+		return
+	}
+	if err != nil {
+		writeMonitoringError(c, err)
+		return
+	}
+	audit.RecordBestEffort(c.Request.Context(), h.Audit, audit.Event{UserID: actor.ID, Role: actor.Role, Action: "monitoring.host.plan", HostID: host.ID, Target: host.Name, Outcome: "success"})
+	c.JSON(http.StatusOK, gin.H{"success": true, "plan": plan})
 }
 
 func (h *MonitoringV8Handler) AlertsList(c *gin.Context) {

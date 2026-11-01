@@ -192,6 +192,7 @@ type Services struct {
 	DatabaseService      *databaseservice.Service
 	DatabaseBackups      databaseservice.BackupStore
 	HostMeta             *hostmeta.Service
+	HostPlans            *monitoring.HostPlanStore
 	Plugins              *plugin.Service
 	RelayRegisterURL     string
 	RelayPanelCredential string

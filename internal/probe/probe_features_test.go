@@ -41,6 +41,61 @@ func TestMaintenanceWindows(t *testing.T) {
 	}
 }
 
+func TestHostLinesShowEachNodesOwnPingAndTCPHistory(t *testing.T) {
+	service := newTestService(t)
+	ctx := context.Background()
+	now := time.Now()
+	service.Now = func() time.Time { return now }
+	save := func(id, kind string, enabled bool, nodes ...string) {
+		t.Helper()
+		if err := service.Store.SaveCheck(ctx, Check{ID: id, Name: id, Spec: Spec{Kind: kind, Target: "example.com"}, Nodes: nodes, Enabled: enabled}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("telecom", KindPing, true, "h1", "panel", "public:cn")
+	save("port", KindTCP, true, "h1")
+	save("site", KindHTTP, true, "h1")
+	save("paused", KindPing, false, "h1")
+	for index := 0; index < lineSamples+5; index++ {
+		at := now.Add(time.Duration(index-lineSamples-5) * time.Minute)
+		results := []Result{
+			{Node: "h1", At: at, OK: true, Latency: float64(index + 1), Detail: map[string]any{"lossPercent": float64(index % 2)}},
+			{Node: "panel", At: at, Skipped: true},
+			{Node: "public:cn", At: at, OK: true, Latency: 9},
+		}
+		if err := service.Store.AddResults(ctx, "telecom", results, Result{Node: RunNode, At: at, OK: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.Store.AddResults(ctx, "port", []Result{{Node: "h1", At: now, OK: false}}, Result{Node: RunNode, At: now}); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := service.HostLines(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines["public:cn"]) != 0 || len(lines["panel"]) != 1 || len(lines["h1"]) != 2 {
+		t.Fatalf("lines=%+v", lines)
+	}
+	var ping, port HostLine
+	for _, line := range lines["h1"] {
+		if line.Kind == KindPing {
+			ping = line
+		} else {
+			port = line
+		}
+	}
+	if len(ping.Samples) != lineSamples || ping.Samples[lineSamples-1].LatencyMs != float64(lineSamples+5) {
+		t.Fatalf("a line keeps its latest runs, oldest first: %+v", ping.Samples)
+	}
+	if ping.Samples[0].LossPercent == nil || port.Samples[0].LossPercent != nil || port.Samples[0].OK {
+		t.Fatalf("loss is only known for ping: ping=%+v port=%+v", ping.Samples[0], port.Samples[0])
+	}
+	if !lines["panel"][0].Samples[0].Skipped {
+		t.Fatalf("a run the node could not make stays marked: %+v", lines["panel"][0].Samples[0])
+	}
+}
+
 func TestNodeStatsPercentiles(t *testing.T) {
 	results := []Result{}
 	for index := 1; index <= 100; index++ {

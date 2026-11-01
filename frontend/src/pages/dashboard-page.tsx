@@ -1,7 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DashboardAttention } from "./dashboard-attention";
 import { BriefCard } from "./aiops-autopilot";
-import { FolderOpen, Plus, RefreshCw, Server, ShieldAlert, TerminalSquare } from "lucide-react";
+import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
+import { HostPlanDialog } from "./dashboard-host-plan";
+import { useToast } from "@/components/ui/toast";
+import { Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { taskTitle } from "@/pages/task-format";
 import { v8Api } from "@/api/v8";
@@ -12,11 +15,12 @@ import { cn } from "@/lib/utils";
 import { useI18n, localize } from "@/i18n";
 import { statusLabel } from "@/i18n/status";
 import { errorMessage } from "@/errors";
-import { formatTimestamp } from "@/lib/formatters";
 
 type JsonRecord = Record<string, unknown>;
-type MetricValue = { available?: boolean; value?: number };
-type HostItem = { hostId: string; name: string; address: string; status: string; collectionMode?: string; reason?: string; lastSampleAt?: string; metrics?: Record<string, MetricValue> };
+
+// Live rates age quickly but the overview runs per-host queries, and probes
+// run once a minute at most: read the lines at half the pace.
+const LIVE_REFRESH_MS = 30_000;
 
 const RANGES = [
   { value: "1h", label: "1 小时", en: "1 hour" },
@@ -33,17 +37,6 @@ function num(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function pct(value: number | undefined) {
-  return value === undefined ? "—" : `${value < 10 ? value.toFixed(1) : Math.round(value)}%`;
-}
-
-function tone(value: number | undefined) {
-  if (value === undefined) return "bg-muted-foreground/30";
-  if (value >= 90) return "bg-destructive";
-  if (value >= 75) return "bg-warning";
-  return "";
-}
-
 /** Short local clock: "09:31" today, "10-11 09:31" otherwise. */
 function clock(value: unknown) {
   const date = new Date(String(value || ""));
@@ -53,37 +46,12 @@ function clock(value: unknown) {
   return date.toDateString() === today.toDateString() ? hm : `${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${hm}`;
 }
 
-/** Monitoring reasons arrive as English diagnostics; show operators Chinese. */
-function reasonText(reason: string | undefined) {
-  const value = String(reason || "").toLowerCase();
-  if (value.includes("stale")) return localize("监控数据已过期，主机长时间未上报", "Monitoring data is stale; the host has not reported for a long time");
-  if (value.includes("first prometheus sample")) return localize("等待首个监控样本", "Waiting for the first sample");
-  if (value.includes("metrics are unavailable")) return localize("Agent 暂未上报监控数据", "The Agent has not reported metrics");
-  if (value.includes("unreachable") || value.includes("ssh")) return localize("SSH 无法连接", "SSH unreachable");
-  return reason || localize("主机暂时无法连接", "Host temporarily unreachable");
-}
-
 function greeting() {
   const hour = new Date().getHours();
   if (hour < 6) return localize("夜深了", "Good evening");
   if (hour < 12) return localize("早上好", "Good morning");
   if (hour < 18) return localize("下午好", "Good afternoon");
   return localize("晚上好", "Good evening");
-}
-
-function UsageBar({ label, value, color }: { label: string; value: number | undefined; color: string }) {
-  const warn = tone(value);
-  return (
-    <div>
-      <div className="flex text-xs text-muted-foreground">
-        <span>{label}</span>
-        <span className={cn("num ml-auto text-foreground", value !== undefined && value >= 75 && "font-semibold text-warning", value !== undefined && value >= 90 && "text-destructive")}>{pct(value)}</span>
-      </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-        <div className={cn("h-full rounded-full transition-[width] duration-500", warn || color)} style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }} />
-      </div>
-    </div>
-  );
 }
 
 /** CPU + memory area chart built from Prometheus range points. */
@@ -160,20 +128,29 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [range, setRange] = useState<string>("24h");
   const [trendHost, setTrendHost] = useState("");
   const [attention, setAttention] = useState(0);
+  const [pulse, setPulse] = useState(0);
+  const { toast } = useToast();
+  const [planHostId, setPlanHostId] = useState("");
+  const [measuring, setMeasuring] = useState<string[]>([]);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") setPulse((value) => value + 1); }, LIVE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, []);
   const session = useV8Query((signal) => v8Api.getCurrentSession({ signal }), [], { passSignal: true, dedupKey: "current-session" });
   const operations = useV8Query((signal) => v8Api.getDashboardOperations({ signal }).then((response) => {
     if (response.success !== true) throw new Error(t("dashboard.dataUnavailable"));
     return response;
   }), [], { passSignal: true, dedupKey: "dashboard-operations" });
-  const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview" });
+  const overview = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, refresh: pulse, dedupKey: "dashboard-monitoring-overview" });
+  // Probes are for administrators; everyone else simply has no line rows.
+  const canReadProbes = record(session.data?.user).role === "admin";
+  const hostLines = useV8Query((signal) => v8Api.getProbeHostLines({ signal }).then((response) => (response.lines || {}) as unknown as Record<string, HostLine[]>), [], { passSignal: true, enabled: canReadProbes, refresh: Math.floor(pulse / 2), dedupKey: "dashboard-host-lines" });
   const tasks = useV8Query((signal) => v8Api.listTasks({ signal, query: "?limit=30" }), [], { passSignal: true, dedupKey: "dashboard-recent-tasks" });
 
   const dashboard = record(operations.data?.dashboard);
   const hostCounts = record(dashboard.hosts);
   const risks = useMemo(() => operations.data?.risks || [], [operations.data]);
   const hostItems = (record(record(overview.data).overview).hosts as { items?: HostItem[] } | undefined)?.items || [];
-  // The panel registers its own server as a host at the loopback address.
-  const isPanelHost = (host: HostItem) => host.address === "127.0.0.1";
   const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1) || Number(isPanelHost(b)) - Number(isPanelHost(a)));
   const onlineHosts = hostItems.filter((item) => item.status === "online");
   const selectedTrendHost = trendHost || onlineHosts[0]?.hostId || "";
@@ -187,7 +164,32 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const online = num(hostCounts.online) ?? onlineHosts.length;
   const offline = Math.max(0, total - online);
   const username = String(record(session.data?.user).username || localize("管理员", "Admin"));
-  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); trend.reload(); };
+  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); trend.reload(); if (canReadProbes) hostLines.reload(); };
+  // The panel's own server probes as the "panel" node, or as a host if chosen so.
+  const linesOf = (host: HostItem): LinesState => {
+    if (!canReadProbes) return { state: "hidden", items: [] };
+    if (!hostLines.data) return { state: hostLines.error ? "error" : "loading", items: [] };
+    return { state: "ready", items: [...(hostLines.data[host.hostId] || []), ...(isPanelHost(host) ? hostLines.data.panel || [] : [])] };
+  };
+  const setupLines = async (host: HostItem) => {
+    setMeasuring((current) => [...current, host.hostId]);
+    try {
+      const response = await v8Api.setupProbeHostLines(isPanelHost(host) ? "panel" : host.hostId);
+      const choices = (response.choices || []) as unknown as Array<{ carrier: string; reachable: boolean }>;
+      const blocked = choices.filter((choice) => !choice.reachable).map((choice) => carrierLabel(choice.carrier));
+      toast(localize("{name} 的三网监测已开启", "Carrier lines are on for {name}", { name: host.name || host.address }), blocked.length ? localize("{carriers} 这次全部测不通，已先保留一个节点继续观察，可稍后重新选点", "{carriers} could not be reached this time; one target stays on watch and you can pick again later", { carriers: blocked.join(localize("、", ", ")) }) : localize("首次结果几分钟内显示", "First results appear within a few minutes"));
+      return true;
+    } catch (error) {
+      toast(localize("{name} 没能开启三网监测", "Could not turn on carrier lines for {name}", { name: host.name || host.address }), errorMessage(error, t));
+      return false;
+    } finally {
+      setMeasuring((current) => current.filter((id) => id !== host.hostId));
+      hostLines.reload();
+    }
+  };
+  const withoutLines = onlineHosts.filter((host) => linesOf(host).state === "ready" && !linesOf(host).items.some((line) => line.carrier));
+  const setupAllLines = async () => { for (const host of withoutLines) await setupLines(host); };
+  const planHost = hostItems.find((host) => host.hostId === planHostId);
 
   const activity = useMemo<Activity[]>(() => {
     const riskItems: Activity[] = risks.map((risk, index) => {
@@ -214,8 +216,6 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     return [...riskItems, ...taskItems].slice(0, 5);
   }, [risks, tasks.data, t]);
 
-  const hostPath = (host: HostItem, page: string) => `/hosts/${encodeURIComponent(host.hostId)}/${page}`;
-
   return (
     <div className="mx-auto max-w-[1400px] space-y-6">
       <header className="flex flex-wrap items-end gap-4">
@@ -234,6 +234,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
 
+      {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       <MFAReminder onNavigate={onNavigate} />
       <BriefCard onNavigate={onNavigate} />
       <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
@@ -241,45 +242,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 
       <section aria-label={localize("服务器", "Servers")}>
-        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><button type="button" className="ml-auto text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div>
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(280px,1fr))]">
+        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <button type="button" disabled={measuring.length > 0} className="text-[13px] text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</button>}<button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div></div>
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
           {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-2xl bg-muted/60" />)}
-          {sortedHosts.map((host) => {
-            const metrics = host.metrics || {};
-            const value = (key: string) => metrics[key]?.available ? num(metrics[key]?.value) : undefined;
-            const isOnline = host.status === "online";
-            return (
-              <div key={host.hostId} className="flex flex-col rounded-2xl border border-border/70 bg-card p-5 shadow-elev1 transition-shadow duration-200 hover:shadow-elev2">
-                <div className="flex items-center gap-2.5">
-                  <span className="status-dot" data-status={isOnline ? "online" : host.status === "offline" || host.status === "stale" ? "offline" : "unknown"} />
-                  <button type="button" onClick={() => onNavigate(hostPath(host, "overview"))} className="min-w-0 flex-1 text-left">
-                    <p className="truncate text-[15px] font-semibold hover:text-primary">{host.name || host.address}</p>
-                    <p className="num truncate text-xs text-muted-foreground">{isPanelHost(host) ? localize("面板所在服务器 · 自动纳管", "The panel's own server · managed automatically") : host.address}</p>
-                  </button>
-                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-xs", isOnline ? "bg-primary/10 text-primary" : "bg-destructive/10 text-destructive")}>{isOnline ? localize("在线", "Online") : host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</span>
-                </div>
-                {isOnline ? (
-                  <>
-                    <div className="mt-4 space-y-3">
-                      <UsageBar label="CPU" value={value("cpu")} color="bg-primary" />
-                      <UsageBar label={localize("内存", "Memory")} value={value("memory")} color="bg-info" />
-                      <UsageBar label={localize("磁盘", "Disk")} value={value("disk")} color="bg-primary/60" />
-                    </div>
-                    <div className="mt-4 flex gap-2">
-                      <Button variant="outline" size="sm" className="flex-1" onClick={() => onNavigate(hostPath(host, "terminal"))}><TerminalSquare className="h-4 w-4" />{localize("终端", "Terminal")}</Button>
-                      <Button variant="outline" size="sm" className="flex-1" onClick={() => onNavigate(hostPath(host, "files"))}><FolderOpen className="h-4 w-4" />{localize("文件", "Files")}</Button>
-                      <Button variant="ghost" size="sm" onClick={() => onNavigate(hostPath(host, "overview"))}>{localize("详情", "Details")}</Button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="mt-4 flex-1 rounded-xl bg-muted/50 p-3">
-                    <p className="text-[13px] font-medium">{reasonText(host.reason)}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{localize("最后采样 {time}，请检查 Agent 或网络。", "Last sample {time}; check the Agent or network.", { time: host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—" })}</p>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
           {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-2xl border bg-muted/40" />)}
           {!overview.data && !overview.loading && overview.error && (
             <button type="button" onClick={refresh} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">

@@ -42,6 +42,8 @@ type Sample struct {
 	// FailedServices names the systemd services that have failed or keep
 	// restarting (Linux Agents; empty when none or not reported).
 	FailedServices []string `json:"failedServices,omitempty"`
+	// AgentVersion is filled in by the panel from the Agent's registration.
+	AgentVersion string `json:"agentVersion,omitempty"`
 }
 
 type CPUSample struct {

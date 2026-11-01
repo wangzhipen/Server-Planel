@@ -125,6 +125,10 @@ type Check struct {
 	CertNotice  string     `json:"certNotice,omitempty"`
 	SkipRuns    int        `json:"skipRuns,omitempty"` // consecutive runs no node could execute
 	AvailNotice string     `json:"availNotice,omitempty"`
+	// Line marks a carrier line the panel set up for one host (see lines.go).
+	// It is watched for the overview's latency and loss, never alerted on: a
+	// server abroad losing packets to a carrier at night is not an outage.
+	Line string `json:"line,omitempty"`
 }
 
 // Result is one node's answer to one probe.
