@@ -72,6 +72,16 @@ func ValidateRequest(request protocol.DockerRequest) error {
 			return ErrDenied
 		}
 		return nil
+	case "network_create":
+		if !request.Confirm || strings.HasPrefix(strings.ToLower(strings.TrimSpace(request.NetworkName)), "server-panel") {
+			return ErrDenied
+		}
+		return nil
+	case "network_remove", "image_remove":
+		if !request.Confirm {
+			return ErrDenied
+		}
+		return nil
 	case "image_pull":
 		// Pulling only adds image layers; it cannot start or change a
 		// container. The reference is validated by the public contract.

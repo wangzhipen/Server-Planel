@@ -238,6 +238,14 @@ func (h *handler) executeProject(ctx context.Context, r protocol.DockerRequest) 
 		if !exists {
 			return protocol.DockerResponse{Success: true, Output: `{"exists":false}`}
 		}
+		// An earlier attempt that stopped halfway has already removed the
+		// configuration: finish it instead of failing on the missing file.
+		if _, readErr := os.Lstat(dir + "/project.json"); errors.Is(readErr, os.ErrNotExist) {
+			if deleteErr := deleteManagedProject(ctx, projectRoot, name, h.runner); deleteErr != nil {
+				return failure("Managed project data could not be removed")
+			}
+			return protocol.DockerResponse{Success: true, Output: `{"exists":false}`}
+		}
 	}
 	if r.Action == "project_save" {
 		filesJSON, _ := json.Marshal(r.ProjectFiles)
@@ -430,7 +438,12 @@ func deleteManagedProject(ctx context.Context, root, name string, runner Runner)
 		return errors.New("project containers remain")
 	}
 	if err = os.RemoveAll(dir); err != nil {
-		return err
+		if reclaimErr := reclaimProjectData(ctx, dir, runner); reclaimErr != nil {
+			return errors.Join(err, reclaimErr)
+		}
+		if err = os.RemoveAll(dir); err != nil {
+			return err
+		}
 	}
 	parent, err := os.Open(root)
 	if err != nil {
@@ -439,6 +452,25 @@ func deleteManagedProject(ctx context.Context, root, name string, runner Runner)
 	syncErr := parent.Sync()
 	closeErr := parent.Close()
 	return errors.Join(syncErr, closeErr)
+}
+
+// reclaimProjectData hands data files back to root. Redis and PostgreSQL write
+// as uid 999 into 0700 directories, and the broker runs without
+// CAP_DAC_OVERRIDE. Any approved image already on the host can do it: none is
+// pulled, and the helper has no network.
+func reclaimProjectData(ctx context.Context, dir string, runner Runner) error {
+	policy, err := projectPolicy()
+	if err != nil {
+		return err
+	}
+	for _, image := range policy.Images {
+		if present, checkErr := runner.Run(ctx, "images", "-q", image); checkErr != nil || strings.TrimSpace(present) == "" {
+			continue
+		}
+		_, err = runner.Run(ctx, "run", "--rm", "--network", "none", "--user", "0:0", "--entrypoint", "chown", "-v", dir+":/reclaim", image, "-R", "0:0", "/reclaim")
+		return err
+	}
+	return errors.New("no approved image is available to reclaim project data")
 }
 
 func equalProjectFiles(left, right map[string]string) bool {

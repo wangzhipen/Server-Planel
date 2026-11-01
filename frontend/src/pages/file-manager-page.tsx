@@ -245,6 +245,10 @@ function useFileHost(preferredHostId?: string) {
 function fileFrameError(message: string) {
   if (message === "this is a system directory and cannot be deleted or moved here") return localize("这是系统目录，不能在这里删除或移动", "This is a system directory and cannot be deleted or moved here");
   if (message === "file path is denied") return localize("该路径不在主机允许访问的范围内", "This path is outside the host's allowed roots");
+  if (message.endsWith("target already exists")) return localize("目标已存在，未做任何更改", "The target already exists; nothing was changed");
+  if (message.endsWith("the directory does not exist")) return localize("目录不存在", "The directory does not exist");
+  if (message === "directory removal failed") return localize("目录不为空或无法删除", "The directory is not empty or cannot be removed");
+  if (message.startsWith("FILE_CONFLICT")) return localize("文件已被其他人修改，请重新读取后再保存", "The file changed on the host; reload before saving");
   return message;
 }
 

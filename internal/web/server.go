@@ -517,6 +517,9 @@ func NewServer(services Services) *Server {
 			}
 		}
 	}
+	if services.AppCenter != nil && services.Database != nil {
+		go services.AppCenter.RunHealthChecks(context.Background(), time.Minute)
+	}
 	if services.Security == nil && services.Database != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if store, err := security.NewStore(ctx, services.Database); err == nil {

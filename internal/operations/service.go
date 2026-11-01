@@ -237,7 +237,7 @@ func validate(request protocol.OperationRequest) error {
 	if mutating && !request.Confirm {
 		return ErrConfirmation
 	}
-	if area == "processes" && action == "terminate" && request.PID < 1 {
+	if area == "processes" && action == "terminate" && request.PID < 2 {
 		return ErrInvalidRequest
 	}
 	return nil
@@ -405,14 +405,33 @@ func (s *Service) runAgent(ctx context.Context, user hosts.User, host hosts.Host
 		if err := json.Unmarshal(frame.Payload, &response); err != nil {
 			return Result{}, ErrUnavailable
 		}
-		if !response.Success {
+		if !response.Success && !serviceStatusAnswered(request, response.Output) {
 			if response.Error == "" {
 				return Result{}, ErrUnavailable
 			}
-			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports, ExitCode: response.ExitCode}, errors.New(response.Error)
+			return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports, ExitCode: response.ExitCode}, agentOperationError(response.Error, response.Output)
 		}
 		return Result{Area: response.Area, Action: response.Action, Output: response.Output, Source: "agent", Processes: response.Processes, Ports: response.Ports, ExitCode: response.ExitCode}, nil
 	}
+}
+
+// serviceStatusAnswered reports a status query that produced a report:
+// systemctl exits 3 for a stopped service, which is an answer and not a failure.
+func serviceStatusAnswered(request protocol.OperationRequest, output string) bool {
+	return strings.EqualFold(request.Area, "services") && strings.EqualFold(request.Action, "status") && strings.TrimSpace(output) != ""
+}
+
+// agentOperationError prefers what the command printed: the Agent's own error
+// only says that the operation failed.
+func agentOperationError(reason, output string) error {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if len(lines) > 3 {
+		lines = lines[len(lines)-3:]
+	}
+	if tail := strings.TrimSpace(strings.Join(lines, " ")); tail != "" {
+		return errors.New(tail)
+	}
+	return errors.New(reason)
 }
 
 func validateWebsiteRequest(request protocol.OperationRequest) error {

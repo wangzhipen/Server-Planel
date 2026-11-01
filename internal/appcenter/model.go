@@ -22,6 +22,8 @@ var (
 	ErrInvalidAction        = errors.New("application action is invalid")
 	ErrConflict             = errors.New("application resource conflict")
 	ErrUnsupported          = errors.New("application operation is unsupported")
+	ErrNoNewerVersion       = errors.New("application is already on the latest version")
+	ErrNoRollbackTarget     = errors.New("application has no earlier version to roll back to")
 )
 
 const (

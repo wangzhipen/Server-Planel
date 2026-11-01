@@ -466,6 +466,32 @@ func safeDockerExecutionFailure(err error) string {
 		return "Container image registry is unreachable; check DNS and outbound HTTPS or select an approved reachable image"
 	case "container image registry rate limit exceeded; retry manually later or select an approved image":
 		return "Container image registry rate limit exceeded; retry manually later or select an approved image"
+	case "stop the container before deleting it":
+		return "Stop the container before deleting it"
+	case "the cpu or memory limit is outside what this host allows":
+		return "The CPU or memory limit is outside what this host allows"
+	case "the image is in use by a container":
+		return "The image is in use by a container"
+	case "the network is in use by a container":
+		return "The network is in use by a container"
+	case "docker's built-in networks cannot be changed":
+		return "Docker's built-in networks cannot be changed"
+	case "a network or container with this name already exists":
+		return "A network or container with this name already exists"
+	case "project configuration exceeds the approved image, resource, port or mount policy":
+		return "Project configuration exceeds the approved image, resource, port or mount policy"
+	case "project configuration is invalid":
+		return "Project configuration is invalid"
+	case "project no longer meets the administrator policy; review its configuration":
+		return "Project no longer meets the administrator policy; review its configuration"
+	case "project contains unmanaged containers":
+		return "Project contains unmanaged containers"
+	case "stop the managed project before changing its uploaded files":
+		return "Stop the managed project before changing its uploaded files"
+	case "another project operation is active":
+		return "Another project operation is active"
+	case "managed project data could not be removed":
+		return "Managed project data could not be removed"
 	case "docker host storage is full":
 		return "Docker host storage is full"
 	case "docker engine does not support a required container option":

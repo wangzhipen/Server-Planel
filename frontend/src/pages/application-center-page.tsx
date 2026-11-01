@@ -1159,15 +1159,17 @@ function InstanceView({
                   {t("apps.upgrade")}
                 </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(actionBusy) || actionTaskPending}
-                onClick={() => setPendingAction("rollback")}
-              >
-                <RotateCw className="h-4 w-4" />
-                {t("apps.rollback")}
-              </Button>
+              {item.status === "failed" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={Boolean(actionBusy) || actionTaskPending}
+                  onClick={() => setPendingAction("rollback")}
+                >
+                  <RotateCw className="h-4 w-4" />
+                  {t("apps.rollback")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="destructive"

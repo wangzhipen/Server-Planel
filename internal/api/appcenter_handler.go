@@ -337,6 +337,10 @@ func writeAppError(c *gin.Context, err error) {
 		status, message = http.StatusNotFound, "应用资源不存在"
 	case errors.Is(err, coreapp.ErrPreflightBlocked):
 		status, message = http.StatusConflict, "主机预检未通过，无法安装"
+	case errors.Is(err, coreapp.ErrNoNewerVersion):
+		status, message = http.StatusConflict, "已是最新版本"
+	case errors.Is(err, coreapp.ErrNoRollbackTarget):
+		status, message = http.StatusConflict, "没有可回滚的旧版本；修改配置请再次编辑配置"
 	case errors.Is(err, coreapp.ErrUnsupported), strings.Contains(strings.ToLower(err.Error()), "compose workspace"):
 		status, message = http.StatusUnprocessableEntity, "当前应用运行时不支持此操作"
 	case errors.Is(err, coreapp.ErrConflict):

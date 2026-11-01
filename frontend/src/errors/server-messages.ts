@@ -5,6 +5,16 @@
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
   ["Compose 示例应用", "Compose sample app"],
+  ["已是最新版本", "Already on the latest version"],
+  ["没有可回滚的旧版本；修改配置请再次编辑配置", "There is no earlier version to roll back to; edit the configuration again to change it"],
+  ["运行中健康检查失败：%s", "Health check failed while running: $1"],
+  ["恢复完成", "Restore finished"],
+  ["本地存储", "Local storage"],
+  ["部署中心", "Deployment center"],
+  ["数据库状态与备份入口", "Database status and backups"],
+  ["%d/%d 个节点正常 · 中位 %.0f ms", "$1/$2 nodes OK · median $3 ms"],
+  ["多主机命令（root） · %d 台 · %s", "Multi-host command (root) · $1 hosts · $2"],
+  ["多主机命令 · %d 台 · %s", "Multi-host command · $1 hosts · $2"],
   ["通过 Agent 在受控部署目录启动 Docker Compose 示例应用。", "Starts the Docker Compose sample app in a managed directory through the Agent."],
   ["通过 Agent 安装受控 Nginx 软件包，并在安装后执行服务健康检查。", "Installs a managed Nginx package through the Agent and checks the service afterwards."],
   ["通过现有 Agent/Direct 软件部署引擎安装受控 Node Exporter。", "Installs a managed Node Exporter through the existing Agent/Direct software deployment engine, then checks it."],

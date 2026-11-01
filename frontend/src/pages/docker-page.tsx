@@ -821,7 +821,8 @@ export function DockerPage({
                         <Button
                           variant="destructive"
                           size="sm"
-                          disabled={!effectiveHostReady || acting || !canManageContainer(container)}
+                          disabled={!effectiveHostReady || acting || !canManageContainer(container) || container.status.toLowerCase().includes("up")}
+                          title={container.status.toLowerCase().includes("up") ? localize("请先停止容器再删除", "Stop the container before deleting it") : undefined}
                           onClick={() =>
                             setPendingAction({
                               action: "remove",

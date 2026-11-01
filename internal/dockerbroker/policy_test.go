@@ -32,7 +32,6 @@ func TestPolicyLimitsWritesToManagedAcceptanceContainers(t *testing.T) {
 		{Action: "start", Confirm: true, ContainerID: "bad;name"},
 		{Action: "remove", Confirm: false, ContainerID: "0123456789abcdef01234567"},
 		{Action: "compose_up", Confirm: true, ComposeFile: "/opt/server-panel/compose/project.yml"},
-		{Action: "image_remove", Confirm: true, ImageID: "sha256:0123456789abcdef"},
 	}
 	for _, request := range denied {
 		if err := ValidateRequest(request); err == nil {
@@ -226,5 +225,25 @@ func TestComposeBrokerAllowsOnlyAcceptanceProjectActions(t *testing.T) {
 		if err := ValidateRequest(protocol.DockerRequest{Action: "compose_ps", ComposeFile: path}); err == nil {
 			t.Errorf("non-acceptance compose path accepted: %q", path)
 		}
+	}
+}
+
+func TestBrokerAllowsNetworkAndImageChangesWithConfirmation(t *testing.T) {
+	allowed := []protocol.DockerRequest{
+		{Action: "network_create", Confirm: true, NetworkName: "app-net", NetworkDriver: "bridge"},
+		{Action: "network_remove", Confirm: true, NetworkID: "app-net"},
+		{Action: "image_remove", Confirm: true, ImageID: "sha256:0123456789abcdef"},
+	}
+	for _, request := range allowed {
+		if err := ValidateRequest(request); err != nil {
+			t.Errorf("%s refused: %v", request.Action, err)
+		}
+		request.Confirm = false
+		if err := ValidateRequest(request); err == nil {
+			t.Errorf("%s allowed without confirmation", request.Action)
+		}
+	}
+	if err := ValidateRequest(protocol.DockerRequest{Action: "network_create", Confirm: true, NetworkName: "server-panel-net", NetworkDriver: "bridge"}); err == nil {
+		t.Error("a network in the panel's namespace was allowed")
 	}
 }

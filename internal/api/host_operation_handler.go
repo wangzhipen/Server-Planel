@@ -104,7 +104,7 @@ func writeHostOperationError(c *gin.Context, err error) {
 		// Keep the browser message generic but record why, so a failing
 		// Agent helper is diagnosable from the Panel log.
 		log.Printf("host operation %s on %s failed: %v", c.Param("area"), c.Param("hostId"), err)
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "host operation failed"})
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": hostOperationFailure(err)})
 	}
 }
 

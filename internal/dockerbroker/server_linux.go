@@ -228,6 +228,8 @@ func (h *handler) execute(ctx context.Context, request protocol.DockerRequest) p
 	switch action {
 	case "image_pull":
 		return h.pullImage(ctx, request.ImageRef)
+	case "network_create", "network_remove", "image_remove":
+		return h.removeOrCreateResource(ctx, action, request)
 	case "registry_mirrors":
 		return h.registryMirrors(ctx)
 	case "registry_mirrors_set":
@@ -474,6 +476,29 @@ func readAcceptanceCompose(value string, ownerUID uint32) (string, []byte, error
 // daemon/runtime failures. Docker CLI output is untrusted and may contain
 // private registry URLs, credentials, paths, or container metadata, so it is
 // never reflected or logged verbatim.
+// removeOrCreateResource changes a network or an image. It never forces:
+// Docker itself refuses a network or an image a container is using.
+func (h *handler) removeOrCreateResource(ctx context.Context, action string, request protocol.DockerRequest) protocol.DockerResponse {
+	var args []string
+	switch action {
+	case "network_create":
+		driver := strings.TrimSpace(request.NetworkDriver)
+		if driver == "" {
+			driver = "bridge"
+		}
+		args = []string{"network", "create", "--driver", driver, strings.TrimSpace(request.NetworkName)}
+	case "network_remove":
+		args = []string{"network", "rm", strings.TrimSpace(request.NetworkID)}
+	default:
+		args = []string{"rmi", strings.TrimSpace(request.ImageID)}
+	}
+	output, err := h.runner.Run(ctx, args...)
+	if err != nil {
+		return protocol.DockerResponse{Error: safeDockerOperationFailure(action, output, err)}
+	}
+	return protocol.DockerResponse{Success: true, Output: boundBrokerOutput(output)}
+}
+
 func safeDockerOperationFailure(action, output string, err error) string {
 	lower := strings.ToLower(output)
 	switch {
@@ -485,6 +510,18 @@ func safeDockerOperationFailure(action, output string, err error) string {
 		return "Docker operation timed out"
 	case strings.Contains(lower, "no such container") || strings.Contains(lower, "container not found"):
 		return "Docker container is no longer available"
+	case strings.Contains(lower, "you cannot remove a running container") || strings.Contains(lower, "stop the container before"):
+		return "Stop the container before deleting it"
+	case strings.Contains(lower, "range of cpus") || strings.Contains(lower, "minimum memory") || strings.Contains(lower, "memory limit"):
+		return "The CPU or memory limit is outside what this host allows"
+	case strings.Contains(lower, "image is being used") || strings.Contains(lower, "unable to remove repository reference") || strings.Contains(lower, "conflict: unable to delete"):
+		return "The image is in use by a container"
+	case strings.Contains(lower, "has active endpoints"):
+		return "The network is in use by a container"
+	case strings.Contains(lower, "pre-defined network") || strings.Contains(lower, "predefined network"):
+		return "Docker's built-in networks cannot be changed"
+	case strings.Contains(lower, "already exists"):
+		return "A network or container with this name already exists"
 	case strings.Contains(lower, "no space left"):
 		return "Docker host storage is full"
 	case strings.Contains(lower, "permission denied") || strings.Contains(lower, "operation not permitted"):

@@ -372,6 +372,9 @@ func (s *Service) ManagedComposeProject(ctx context.Context, actor hosts.User, h
 		return coredeployment.ManagedComposeProject{}, false, nil
 	}
 	instance, err := s.Instances.FindByDeploymentTask(ctx, taskID)
+	if errors.Is(err, coreapp.ErrInstanceNotFound) {
+		return coredeployment.ManagedComposeProject{}, false, nil
+	}
 	if err != nil {
 		return coredeployment.ManagedComposeProject{}, false, err
 	}
@@ -809,6 +812,64 @@ func (s *Service) VerifyHealth(ctx context.Context, actor hosts.User, id string)
 	}
 	_, err = s.verifyHealthForInstance(ctx, actor, item)
 	return err
+}
+
+// healthFailuresBeforeDegraded rides out one missed check, such as a restart.
+const healthFailuresBeforeDegraded = 2
+
+const runningHealthFailed = "运行中健康检查失败"
+
+// RunHealthChecks re-checks running applications until ctx ends, so that a
+// container stopped or crashed after deployment no longer shows as healthy.
+func (s *Service) RunHealthChecks(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	failures := map[string]int{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.checkRunningHealth(ctx, failures)
+		}
+	}
+}
+
+func (s *Service) checkRunningHealth(ctx context.Context, failures map[string]int) {
+	if s.Instances == nil {
+		return
+	}
+	items, err := s.Instances.List(ctx, "", "", "")
+	if err != nil {
+		return
+	}
+	actor := hosts.User{ID: "panel-health", Role: "admin"}
+	for _, item := range items {
+		recovering := item.Status == coreapp.InstanceDegraded && strings.HasPrefix(item.Health.Reason, runningHealthFailed)
+		if item.Status != coreapp.InstanceRunning && !recovering {
+			delete(failures, item.ID)
+			continue
+		}
+		probe := item
+		probe.Status = coreapp.InstanceRunning
+		_, verifyErr := s.verifyHealthForInstance(ctx, actor, probe)
+		if verifyErr == nil {
+			delete(failures, item.ID)
+			continue
+		}
+		// An unreachable Agent says nothing about the application.
+		if !strings.HasPrefix(verifyErr.Error(), "application health check failed") {
+			continue
+		}
+		failures[item.ID]++
+		if recovering || failures[item.ID] < healthFailuresBeforeDegraded {
+			continue
+		}
+		item.Status = coreapp.InstanceDegraded
+		item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: runningHealthFailed + "：" + redact(verifyErr.Error()), CheckedAt: s.now().UTC().Format(time.RFC3339Nano)}
+		item.UpdatedAt = item.Health.CheckedAt
+		_, _ = s.Instances.Update(ctx, item)
+	}
 }
 
 func (s *Service) verifyHealthForInstance(ctx context.Context, actor hosts.User, item coreapp.AppInstance) (coreapp.AppInstance, error) {
@@ -1295,7 +1356,10 @@ func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, conf
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, err
 	}
 	latest := template.CurrentVersion()
-	if latest.Version == "" || latest.Version == item.TemplateVersion || latest.DeploymentID == "" {
+	if latest.Version == item.TemplateVersion {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrNoNewerVersion
+	}
+	if latest.Version == "" || latest.DeploymentID == "" {
 		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrUnsupported
 	}
 	preflight, err := s.Preflight(ctx, actor, template.ID, item.HostID, portMap(item.Ports))
@@ -1421,6 +1485,11 @@ func (s *Service) Rollback(ctx context.Context, actor hosts.User, id string, con
 		}
 		s.record(ctx, actor, "app.rollback", item.ID, item.HostID, "success")
 		return item, deployment, nil
+	}
+	// With no earlier version this only cleans up a failed deployment. On a
+	// working application it would restore nothing and mark it failed.
+	if item.Status != coreapp.InstanceFailed {
+		return coreapp.AppInstance{}, coreapp.AppDeployment{}, coreapp.ErrNoRollbackTarget
 	}
 	task, err := s.Deployment.Rollback(ctx, actor, item.DeploymentTaskID, true)
 	if err != nil {
