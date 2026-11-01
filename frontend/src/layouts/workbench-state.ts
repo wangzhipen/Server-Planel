@@ -3,7 +3,8 @@ export function addWorkbenchPath(paths: readonly string[], path: string) {
 }
 
 // Pages stay mounted (terminal and editor state survive switching back) but
-// only the most recent few are kept; there is no visible tab strip.
+// only the most recent few are kept; a browser has no visible tab strip. The
+// Windows client shows real tabs and manages them in lib/desktop.ts instead.
 export const WORKBENCH_KEEP_ALIVE = 5;
 
 export function recentWorkbenchPaths(paths: readonly string[], path: string, limit = WORKBENCH_KEEP_ALIVE) {

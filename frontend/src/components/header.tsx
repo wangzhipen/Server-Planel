@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, Moon, Search, Sun, UserRound } from "lucide-react";
+import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, MonitorDown, Moon, Search, Sun, UserRound } from "lucide-react";
+import { isDesktop } from "@/lib/desktop";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
 import { v8Api } from "@/api/v8";
 import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
@@ -125,7 +126,7 @@ export function Header({
   return (
     <>
     {hosts.error && !hosts.data ? <div role="alert" className="bg-destructive/10 px-4 py-1.5 text-center text-xs text-destructive">{tx("主机列表读取失败，各页的主机下拉框可能是空的，这不代表没有主机；请刷新页面重试。", "The host list could not be read, so host menus may look empty even though hosts exist; refresh to retry.")}</div> : null}
-    <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
+    <header data-workbench-header className="sticky top-0 z-40 flex h-14 shrink-0 items-center justify-between gap-3 bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:px-8">
       <div className="flex min-w-0 items-center gap-3 max-md:gap-1">
         {onBack && (
           <Button
@@ -229,6 +230,7 @@ export function Header({
             <MenuItem icon={<Languages />} onSelect={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")} hint={language === "zh-CN" ? "EN" : "ZH"}>
               {language === "zh-CN" ? "English" : "中文"}
             </MenuItem>
+            {!isDesktop() && <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>}
             <MenuSeparator />
             <MenuItem icon={<LogOut />} href="/logout" destructive>
               {t("header.logout")}

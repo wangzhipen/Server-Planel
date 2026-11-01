@@ -777,3 +777,84 @@ kbd {
   --rail-foreground: 80 9% 62%;
   --shadow-color: 150 40% 2%;
 }
+
+/* Inside the Windows client: the title bar above already names the page, so
+   the workbench gives its height back and reads like an application. */
+html[data-desktop] {
+  overscroll-behavior: none;
+}
+
+html[data-desktop] body {
+  cursor: default;
+}
+
+html[data-desktop] [data-workbench-header] {
+  height: 2.75rem;
+  gap: 0.5rem;
+  padding-inline: 1rem;
+  border-bottom: 1px solid hsl(var(--border) / 0.7);
+  background: hsl(var(--background));
+  backdrop-filter: none;
+}
+
+html[data-desktop] [data-workbench-header] h1 {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+/* The description orients first-time web visitors; here it would crowd a
+   single-line bar. */
+html[data-desktop] [data-workbench-header] h1 + p {
+  display: none;
+}
+
+html[data-desktop] [data-workbench-header] button,
+html[data-desktop] [data-workbench-header] select {
+  height: 1.875rem;
+}
+
+html[data-desktop] [data-workbench-header] button:not([aria-label*="search" i]) {
+  min-width: 1.875rem;
+  width: auto;
+}
+
+html[data-desktop] aside.surface-rail {
+  padding-block: 0.5rem;
+  user-select: none;
+}
+
+/* The logo and name are on the title bar, one line above. */
+html[data-desktop] aside.surface-rail > :first-child {
+  display: none;
+}
+
+html[data-desktop] aside.surface-rail nav {
+  margin-top: 0;
+}
+
+html[data-desktop] [data-testid="workbench-host-tree"] {
+  user-select: none;
+}
+
+html[data-desktop] [data-testid="workbench-host-tree"] > :first-child {
+  height: 2.75rem;
+}
+
+html[data-desktop] .workbench-page {
+  padding: 0.75rem 1.25rem 1.25rem;
+}
+
+html[data-desktop] .workbench-page[data-active-pane="true"] > * {
+  animation-duration: 0.12s;
+}
+
+html[data-desktop] ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+html[data-desktop] ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 8px;
+}

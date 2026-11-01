@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Server Panel</title>
+<style>
+:root { --bg: hsl(43 23% 94%); --fg: hsl(48 6% 16%); --muted: hsl(43 6% 42%); --border: hsl(43 21% 86.5%); --primary: hsl(145 18% 42%); --surface: hsl(45 33% 97.6%); --hover: hsl(42 20% 88%); --danger: hsl(6 55% 50%); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { overflow: hidden; background: var(--surface); }
+body { color: var(--fg); font: 13px/1.45 "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif; user-select: none; cursor: default; }
+#root { border: 1px solid var(--border); width: 100%; }
+button { font: inherit; color: inherit; background: none; border: 0; outline: 0; }
+
+/* Menus */
+.menu { padding: 5px; }
+.item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 5px 10px 5px 8px; border-radius: 6px; text-align: left; }
+.item:hover, .item.kb { background: var(--hover); }
+.item[disabled] { opacity: .42; pointer-events: none; }
+.item .check { width: 14px; flex: none; color: var(--primary); }
+.item .check svg { width: 12px; height: 12px; display: block; }
+.item .text { flex: 1; min-width: 0; }
+.item .text b { display: block; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .text small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item kbd { font: inherit; font-size: 11.5px; color: var(--muted); flex: none; }
+.sep { height: 1px; margin: 5px 6px; background: var(--border); }
+
+/* Dialogs */
+.dialog { padding: 22px 24px 20px; }
+.dialog h2 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.dialog p { color: var(--muted); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.btn { height: 34px; padding: 0 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.small { height: 28px; padding: 0 12px; font-size: 12px; border-radius: 7px; }
+.btn:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
+.remember { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--muted); }
+.remember input { accent-color: var(--primary); width: 14px; height: 14px; }
+
+/* Settings */
+.settings { width: 100%; max-height: 640px; display: flex; flex-direction: column; }
+.settings header { display: flex; align-items: center; justify-content: space-between; padding: 16px 16px 12px 24px; }
+.settings h2 { font-size: 16px; font-weight: 600; }
+.x { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
+.x:hover { background: var(--hover); color: var(--fg); }
+.x svg { width: 10px; height: 10px; }
+.settings .body { padding: 0 24px 20px; overflow: auto; }
+.group { margin-top: 16px; }
+.group:first-child { margin-top: 0; }
+.group > h3 { font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+.card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 46px; padding: 8px 14px; }
+.row + .row { border-top: 1px solid var(--border); }
+.row .desc { min-width: 0; }
+.row .desc b { display: block; font-weight: 400; }
+.row .desc small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switch { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--border); flex: none; transition: background .14s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .14s cubic-bezier(.2,.8,.2,1); }
+.switch[aria-checked="true"] { background: var(--primary); }
+.switch[aria-checked="true"]::after { transform: translateX(14px); }
+.seg { display: flex; padding: 2px; border-radius: 8px; background: var(--hover); flex: none; }
+.seg button { height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.seg button.on { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.tag { font-size: 11px; color: var(--primary); margin-left: 6px; }
+.danger:hover { color: var(--danger); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+/*__BOOT__*/
+(function () {
+  var boot = window.__BOOT__ || {};
+  var lang = boot.lang || "zh-CN";
+  var root = document.getElementById("root");
+  var post = function (message) { window.chrome.webview.postMessage(JSON.stringify(message)); };
+  var tr = function (zh, en) { return lang.indexOf("zh") === 0 ? zh : en; };
+  var current = null;
+
+  function applyTheme(theme) {
+    if (!theme) return;
+    var style = document.documentElement.style;
+    ["bg", "fg", "muted", "border", "primary", "surface", "hover"].forEach(function (name) {
+      if (theme[name]) style.setProperty("--" + name, theme[name]);
+    });
+    style.colorScheme = theme.dark ? "dark" : "light";
+  }
+  applyTheme(boot.theme);
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  var checkIcon = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 6.3 4.8 9l5-6"/></svg>';
+  var closeIcon = '<svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path d="M1 1l8 8M9 1 1 9"/></svg>';
+
+  function renderMenu(data) {
+    var box = el("div", "menu");
+    var hasCheck = data.items.some(function (item) { return item.checked; });
+    data.items.forEach(function (item) {
+      if (item.sep) { box.appendChild(el("div", "sep")); return; }
+      var node = el("button", "item");
+      if (item.disabled) node.setAttribute("disabled", "");
+      if (hasCheck) {
+        var check = el("span", "check");
+        if (item.checked) check.innerHTML = checkIcon;
+        node.appendChild(check);
+      }
+      var text = el("span", "text");
+      text.appendChild(el("b", "", item.label));
+      if (item.sub) text.appendChild(el("small", "", item.sub));
+      node.appendChild(text);
+      if (item.hint) node.appendChild(el("kbd", "", item.hint));
+      node.onclick = function () { post({ t: "menu", id: item.id, context: data.context || "", scope: data.scope }); };
+      box.appendChild(node);
+    });
+    return box;
+  }
+
+  function renderCloseAsk() {
+    var box = el("div", "dialog");
+    box.appendChild(el("h2", "", tr("关闭窗口时", "When closing the window")));
+    box.appendChild(el("p", "", tr("留在托盘可以继续接收告警提醒。之后可以在客户端设置里修改。", "Staying in the tray keeps alerts coming. You can change this later in client settings.")));
+    var remember = el("label", "remember");
+    var input = el("input");
+    input.type = "checkbox";
+    input.checked = true;
+    remember.appendChild(input);
+    remember.appendChild(el("span", "", tr("记住我的选择", "Remember my choice")));
+    box.appendChild(remember);
+    var actions = el("div", "actions");
+    var choose = function (choice) { post({ t: "closeChoice", choice: choice, remember: input.checked }); };
+    var quit = el("button", "btn", tr("退出", "Quit"));
+    quit.onclick = function () { choose("quit"); };
+    var tray = el("button", "btn primary", tr("最小化到托盘", "Minimize to tray"));
+    tray.onclick = function () { choose("tray"); };
+    tray.dataset.autofocus = "1";
+    actions.appendChild(quit);
+    actions.appendChild(tray);
+    box.appendChild(actions);
+    return box;
+  }
+
+  function toggle(key, value, label, desc) {
+    var row = el("div", "row");
+    var text = el("div", "desc");
+    text.appendChild(el("b", "", label));
+    if (desc) text.appendChild(el("small", "", desc));
+    row.appendChild(text);
+    var sw = el("button", "switch");
+    sw.setAttribute("role", "switch");
+    sw.setAttribute("aria-checked", value ? "true" : "false");
+    sw.setAttribute("aria-label", label);
+    sw.onclick = function () {
+      var next = sw.getAttribute("aria-checked") !== "true";
+      sw.setAttribute("aria-checked", next ? "true" : "false");
+      post({ t: "set", key: key, value: next });
+    };
+    row.appendChild(sw);
+    return row;
+  }
+
+  function segment(key, value, options, label, desc) {
+    var row = el("div", "row");
+    var text = el("div", "desc");
+    text.appendChild(el("b", "", label));
+    if (desc) text.appendChild(el("small", "", desc));
+    row.appendChild(text);
+    var seg = el("div", "seg");
+    options.forEach(function (option) {
+      var btn = el("button", option[0] === value ? "on" : "", option[1]);
+      btn.onclick = function () {
+        Array.prototype.forEach.call(seg.children, function (node) { node.classList.remove("on"); });
+        btn.classList.add("on");
+        post({ t: "set", key: key, value: option[0] });
+      };
+      seg.appendChild(btn);
+    });
+    row.appendChild(seg);
+    return row;
+  }
+
+  function updateText(update) {
+    switch (update && update.state) {
+      case "checking": return tr("正在检查更新…", "Checking for updates…");
+      case "latest": return tr("已是最新版本", "Up to date");
+      case "downloading": return tr("正在下载 ", "Downloading ") + update.version;
+      case "ready": return update.version + tr(" 已就绪，点标题栏按钮重启更新", " is ready. Use the title bar button to restart");
+      case "failed": return tr("检查更新失败，稍后会再试", "Update check failed. It will try again later");
+    }
+    return tr("连接面板后自动检查", "Checks automatically from the connected panel");
+  }
+
+  function renderSettings(data) {
+    var box = el("div", "settings");
+    var head = el("header");
+    head.appendChild(el("h2", "", tr("客户端设置", "Client settings")));
+    var x = el("button", "x");
+    x.innerHTML = closeIcon;
+    x.title = tr("关闭", "Close");
+    x.onclick = function () { post({ t: "dismiss" }); };
+    head.appendChild(x);
+    box.appendChild(head);
+    var body = el("div", "body");
+
+    var panels = el("div", "group");
+    panels.appendChild(el("h3", "", tr("面板", "Panels")));
+    var list = el("div", "card");
+    if (!data.panels.length) {
+      var none = el("div", "row");
+      none.appendChild(el("div", "desc", tr("还没有连接面板", "No panel connected yet")));
+      list.appendChild(none);
+    }
+    data.panels.forEach(function (panel) {
+      var row = el("div", "row");
+      var text = el("div", "desc");
+      var name = el("b", "", panel.name || panel.url.replace(/^https?:\/\//, ""));
+      if (panel.current) name.appendChild(el("span", "tag", tr("当前", "Current")));
+      text.appendChild(name);
+      if (panel.name) text.appendChild(el("small", "", panel.url));
+      row.appendChild(text);
+      var remove = el("button", "btn small danger", tr("移除", "Remove"));
+      var armed = false;
+      remove.onclick = function () {
+        if (!armed) { armed = true; remove.textContent = tr("确认移除", "Confirm"); return; }
+        post({ t: "removePanel", id: panel.id });
+      };
+      row.appendChild(remove);
+      list.appendChild(row);
+    });
+    panels.appendChild(list);
+    body.appendChild(panels);
+
+    var windowGroup = el("div", "group");
+    windowGroup.appendChild(el("h3", "", tr("窗口", "Window")));
+    var windowCard = el("div", "card");
+    windowCard.appendChild(segment("closeAction", data.closeAction, [["ask", tr("每次询问", "Ask")], ["tray", tr("到托盘", "To tray")], ["quit", tr("退出", "Quit")]], tr("点关闭按钮时", "When closing")));
+    windowCard.appendChild(segment("zoom", data.zoom, [[0.9, "90%"], [1, "100%"], [1.1, "110%"], [1.25, "125%"]], tr("页面缩放", "Page zoom")));
+    windowCard.appendChild(toggle("autostart", data.autostart, tr("开机时启动", "Start with Windows"), tr("启动后留在托盘", "Starts in the tray")));
+    windowCard.appendChild(toggle("hotkey", data.hotkey, tr("全局快捷键", "Global shortcut"), tr("Ctrl+Alt+P 显示或隐藏客户端", "Ctrl+Alt+P shows or hides the client")));
+    windowGroup.appendChild(windowCard);
+    body.appendChild(windowGroup);
+
+    var notify = el("div", "group");
+    notify.appendChild(el("h3", "", tr("通知", "Notifications")));
+    var notifyCard = el("div", "card");
+    notifyCard.appendChild(toggle("notify", data.notify, tr("系统通知", "System notifications"), tr("新告警弹出 Windows 通知。勿扰时段在面板偏好设置里", "New alerts show a Windows notification. Quiet hours are in the panel's preferences")));
+    notify.appendChild(notifyCard);
+    body.appendChild(notify);
+
+    var about = el("div", "group");
+    about.appendChild(el("h3", "", tr("关于", "About")));
+    var aboutCard = el("div", "card");
+    var row = el("div", "row");
+    var text = el("div", "desc");
+    text.appendChild(el("b", "", "Server Panel " + data.version));
+    var status = el("small", "", updateText(data.update));
+    status.id = "update-status";
+    text.appendChild(status);
+    row.appendChild(text);
+    var check = el("button", "btn small", tr("检查更新", "Check for updates"));
+    check.onclick = function () { post({ t: "checkUpdate" }); };
+    row.appendChild(check);
+    aboutCard.appendChild(row);
+    about.appendChild(aboutCard);
+    body.appendChild(about);
+
+    box.appendChild(body);
+    return box;
+  }
+
+  function moveFocus(delta) {
+    var items = Array.prototype.filter.call(root.querySelectorAll(".item"), function (node) { return !node.hasAttribute("disabled"); });
+    if (!items.length) return;
+    var index = items.indexOf(document.activeElement);
+    var next = items[(index + delta + items.length) % items.length];
+    next.focus();
+    items.forEach(function (node) { node.classList.toggle("kb", node === next); });
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { event.preventDefault(); post({ t: "dismiss" }); }
+    if (current && current.kind === "menu") {
+      if (event.key === "ArrowDown") { event.preventDefault(); moveFocus(1); }
+      if (event.key === "ArrowUp") { event.preventDefault(); moveFocus(-1); }
+    }
+  });
+  document.addEventListener("contextmenu", function (event) { event.preventDefault(); });
+
+  window.sp = {
+    render: function (data) {
+      current = data;
+      if (data.lang) lang = data.lang;
+      applyTheme(data.theme);
+      var width = data.kind === "menu" ? (data.width || 232) : data.kind === "closeAsk" ? 400 : 520;
+      root.style.width = width + "px";
+      root.innerHTML = "";
+      if (data.kind === "menu") root.appendChild(renderMenu(data));
+      if (data.kind === "closeAsk") root.appendChild(renderCloseAsk());
+      if (data.kind === "settings") root.appendChild(renderSettings(data));
+      post({ t: "size", w: width, h: Math.min(root.getBoundingClientRect().height, 700) });
+    },
+    focus: function () {
+      var target = root.querySelector("[data-autofocus]");
+      if (target) target.focus(); else window.focus();
+    },
+    setTheme: function (data) {
+      if (data.lang) lang = data.lang;
+      applyTheme(data.theme);
+    },
+    setUpdate: function (update) {
+      var status = document.getElementById("update-status");
+      if (status) status.textContent = updateText(update);
+    },
+  };
+  post({ t: "ready" });
+})();
+</script>
+</body>
+</html>

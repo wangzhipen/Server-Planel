@@ -1,5 +1,8 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { CommandPalette } from "@/components/command-palette";
+import { DesktopBridge, type DesktopActions } from "@/components/desktop-bridge";
+import { copyText } from "@/lib/clipboard";
+import { desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, saveDesktopTabs } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -343,8 +346,25 @@ function AppContent() {
     window.addEventListener("server-panel:session-expired", expired);
     return () => window.removeEventListener("server-panel:session-expired", expired);
   }, []);
-  const [pathname, setPathname] = useState(browserPath);
-  const [openPaths, setOpenPaths] = useState<string[]>(() => [browserPath()]);
+  const desktop = isDesktop();
+  const [restored] = useState(() => {
+    const saved = loadDesktopTabs();
+    // The client always starts at the panel's root; only that start resumes
+    // the saved tabs, so a link to a specific page still opens that page.
+    const start = browserPath();
+    if (!saved) return null;
+    if (appRelativePath(start).split("?", 1)[0] !== "/") return { paths: openDesktopTab(saved.paths, saved.active, start, true), active: start };
+    window.history.replaceState({}, "", saved.active);
+    return saved;
+  });
+  const [pathname, setPathname] = useState(() => restored?.active || browserPath());
+  const [openPaths, setOpenPaths] = useState<string[]>(() => restored?.paths || [browserPath()]);
+  // Restored tabs only load once they are looked at.
+  const [visitedPaths, setVisitedPaths] = useState<ReadonlySet<string>>(() => new Set([restored?.active || browserPath()]));
+  const lastPathname = useRef(pathname);
+  const newTabIntent = useRef(false);
+  const pendingNewTab = useRef(false);
+  const closedPaths = useRef<string[]>([]);
   const [splitPath, setSplitPath] = useState("");
   const [splitDirection, setSplitDirection] = useState<"columns" | "rows">("columns");
   const [splitRatio, setSplitRatio] = useState(0.5);
@@ -424,32 +444,129 @@ function AppContent() {
   }, [pathname, pathWithoutQuery]);
 
   useEffect(() => {
+    if (desktop) {
+      const previous = lastPathname.current;
+      const newTab = pendingNewTab.current;
+      pendingNewTab.current = false;
+      lastPathname.current = pathname;
+      setOpenPaths((current) => openDesktopTab(current, previous, pathname, newTab));
+      setVisitedPaths((current) => current.has(pathname) ? current : new Set([...current, pathname]));
+      return;
+    }
     setOpenPaths((current) => recentWorkbenchPaths(current, pathname));
-  }, [pathname]);
+  }, [desktop, pathname]);
+
+  useEffect(() => {
+    if (desktop) saveDesktopTabs(openPaths, pathname);
+  }, [desktop, openPaths, pathname]);
+
+  useEffect(() => {
+    if (desktop && splitPath) setVisitedPaths((current) => current.has(splitPath) ? current : new Set([...current, splitPath]));
+  }, [desktop, splitPath]);
+
+  // Ctrl+click on anything that navigates opens it in a new tab.
+  useEffect(() => {
+    if (!desktop) return;
+    const mark = (event: MouseEvent) => {
+      if (!event.ctrlKey) return;
+      newTabIntent.current = true;
+      window.setTimeout(() => { newTabIntent.current = false; }, 0);
+    };
+    const paletteClosed = () => { newTabIntent.current = false; };
+    window.addEventListener("click", mark, true);
+    window.addEventListener("server-panel:command-palette-closed", paletteClosed);
+    return () => {
+      window.removeEventListener("click", mark, true);
+      window.removeEventListener("server-panel:command-palette-closed", paletteClosed);
+    };
+  }, [desktop]);
 
   function navigate(path: string) {
     const nextPath = appPath(path);
     if (nextPath === pathname) return;
-    requestWorkspaceLeave(pathname, () => {
+    const newTab = newTabIntent.current;
+    newTabIntent.current = false;
+    requestWorkspaceLeave(desktop ? "" : pathname, () => {
+    pendingNewTab.current = newTab;
     setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
     window.history.pushState({ panelPosition: ++historyPosition.current }, "", nextPath);
     setPathname(nextPath);
-    setOpenPaths((current) => recentWorkbenchPaths(current, nextPath));
+    if (!desktop) setOpenPaths((current) => recentWorkbenchPaths(current, nextPath));
     });
   }
 
   function activateTab(path: string) {
     if (path === pathname) return;
-    requestWorkspaceLeave(pathname, () => {
-    setOpenPaths((current) => recentWorkbenchPaths(current, path));
+    // In the client the page being left stays open in its tab, so nothing is lost.
+    requestWorkspaceLeave(desktop ? "" : pathname, () => {
+    if (!desktop) setOpenPaths((current) => recentWorkbenchPaths(current, path));
     setSplitPath((current) => focusWorkbenchPath(pathname, current, path).splitPath);
     window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
     setPathname(path);
     });
   }
 
+  function toggleSplit() {
+    setSplitPath((current) => {
+      if (current) return "";
+      const next = openPaths.find((path) => path !== pathname);
+      return next || "";
+    });
+  }
+
+  // Asks each page in turn; any of them can object and stop the rest.
+  function leaveEach(paths: readonly string[], done: () => void) {
+    if (!paths.length) { done(); return; }
+    requestWorkspaceLeave(paths[0], () => leaveEach(paths.slice(1), done));
+  }
+
+  function keepOnlyTabs(keep: readonly string[], focus: string) {
+    const closing = openPaths.filter((path) => !keep.includes(path));
+    leaveEach(closing, () => {
+      closedPaths.current.push(...closing);
+      setOpenPaths([...keep]);
+      if (closing.includes(splitPath)) setSplitPath("");
+      if (focus !== pathname) {
+        window.history.pushState({ panelPosition: ++historyPosition.current }, "", focus);
+        setPathname(focus);
+      }
+    });
+  }
+
+  const desktopActions: DesktopActions = {
+    activate: activateTab,
+    close: (path) => { if (openPaths.length > 1 || path !== appPath("/")) closeTab(path); },
+    reorder: (source, target) => setOpenPaths((current) => reorderWorkbenchPaths(current, source, target)),
+    newTab: () => {
+      newTabIntent.current = true;
+      window.dispatchEvent(new Event("server-panel:command-palette"));
+    },
+    toggleSplit,
+    splitWith: (path) => setSplitPath((current) => current === path ? "" : path),
+    navigate,
+    closeOthers: (path) => keepOnlyTabs([path], path),
+    closeRight: (path) => {
+      const keep = openPaths.slice(0, openPaths.indexOf(path) + 1);
+      keepOnlyTabs(keep, keep.includes(pathname) ? pathname : path);
+    },
+    copyLink: (path) => { void copyText(window.location.origin + path); },
+    reopenClosed: () => {
+      const path = closedPaths.current.pop();
+      if (!path) return;
+      newTabIntent.current = false;
+      pendingNewTab.current = true;
+      window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
+      setPathname(path);
+    },
+    requestClose: () => {
+      desktopPost({ t: "closeAck" });
+      leaveEach(openPaths, () => desktopPost({ t: "closeOK" }));
+    },
+  };
+
   function closeTab(path: string) {
     requestWorkspaceLeave(path, () => {
+    if (desktop) closedPaths.current.push(path);
     const result = closeWorkbenchPath(openPaths, path, pathname);
     const nextPaths = result.paths.map((item) => item === "/" ? appPath("/") : item);
     const nextActive = result.nextActive === "/" ? appPath("/") : result.nextActive;
@@ -486,7 +603,7 @@ function AppContent() {
       route: tabRoute,
       title: t(tabMetadata.titleKey || tabMetadata.labelKey),
       hostId,
-      content: (
+      content: desktop && !visitedPaths.has(path) && path !== pathname && path !== splitPath ? null : (
         <WorkspaceRouteContext.Provider value={path}><RouteErrorBoundary
           // Each tab carries its own route/host context. Switching active hosts
           // must not remount unrelated workspaces or drop terminal/file state.
@@ -523,16 +640,13 @@ function AppContent() {
             onActivateTab={activateTab}
             onCloseTab={closeTab}
             onReorderTabs={(source, target) => setOpenPaths((current) => reorderWorkbenchPaths(current, source, target))}
-            onToggleSplit={() => setSplitPath((current) => {
-              if (current) return "";
-              const next = openPaths.find((path) => path !== pathname);
-              return next || "";
-            })}
+            onToggleSplit={toggleSplit}
             onSplitRatioChange={(value) => setSplitRatio(clampWorkbenchSplitRatio(value))}
             onSplitDirectionChange={setSplitDirection}
             onSplitPathChange={setSplitPath}
           />
           <CommandPalette onNavigate={navigate} />
+          {desktop && <DesktopBridge tabs={tabs} active={pathname} split={splitPath} actions={desktopActions} />}
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

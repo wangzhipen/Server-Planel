@@ -42,7 +42,10 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       window.removeEventListener("server-panel:command-palette", onOpen);
     };
   }, []);
-  useEffect(() => { if (open) { setQuery(""); setIndex(0); } }, [open]);
+  useEffect(() => {
+    if (open) { setQuery(""); setIndex(0); return; }
+    window.dispatchEvent(new Event("server-panel:command-palette-closed"));
+  }, [open]);
 
   const items = useMemo<Item[]>(() => {
     const pages: Item[] = APP_ROUTES.filter((route) => !route.navHidden && !route.requiresHost).map((route) => {

@@ -3,6 +3,7 @@ import { v8Api } from "@/api/v8";
 import { useToast } from "@/components/ui/toast";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
+import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
 
 /** A firing alert as the monitoring API returns it. */
@@ -109,13 +110,20 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts: FiringAlert[
     seen.current = ids;
     if (!previous) return; // the first read only learns what is already firing
     const fresh = alerts.filter((item) => !previous.has(item.ID));
-    if (!fresh.length || !preferences.desktopAlerts || inQuietHours(preferences)) return;
+    // The client has its own switch for notifications, in its settings.
+    if (!fresh.length || (!preferences.desktopAlerts && !isDesktop()) || inQuietHours(preferences)) return;
     if (preferences.alertSound) beep();
-    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (!isDesktop() && (typeof Notification === "undefined" || Notification.permission !== "granted")) return;
     for (const item of fresh.slice(0, 3)) {
       const value = typeof item.CurrentValue === "number" ? Math.round(item.CurrentValue * 10) / 10 : "";
-      const notice = new Notification(tx("告警：", "Alert: ") + (item.RuleName || item.Metric || ""), {
-        body: [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · "),
+      const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
+      const body = [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · ");
+      if (isDesktop()) {
+        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/monitor" });
+        continue;
+      }
+      const notice = new Notification(title, {
+        body,
         tag: `server-panel-alert-${item.ID}`,
       });
       notice.onclick = () => {
@@ -125,6 +133,8 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts: FiringAlert[
       };
     }
   }, [alerts]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { desktopPost({ t: "alerts", count: alerts.length }); }, [alerts.length]);
 
   return null;
 }

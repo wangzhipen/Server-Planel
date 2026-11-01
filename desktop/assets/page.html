@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Server Panel</title>
+<style>
+:root { --bg: hsl(43 23% 94%); --fg: hsl(48 6% 16%); --muted: hsl(43 6% 42%); --border: hsl(43 21% 86.5%); --primary: hsl(145 18% 42%); --surface: hsl(45 33% 97.6%); --danger: hsl(6 55% 50%); }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; background: var(--bg); color: var(--fg); font: 14px/1.6 "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif; user-select: none; }
+main { width: 420px; max-width: calc(100vw - 48px); animation: rise .28s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+h1 { margin: 16px 0 6px; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+p { margin: 0; color: var(--muted); }
+.mark { width: 44px; height: 44px; display: block; }
+form { margin-top: 26px; display: grid; gap: 16px; }
+label { display: grid; gap: 6px; font-size: 13px; font-weight: 500; }
+label small { color: var(--muted); font-weight: 400; font-size: 12px; }
+input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--fg); font: inherit; outline: 0; user-select: text; transition: border-color .12s, box-shadow .12s; }
+input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent); }
+.row { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+button { height: 40px; padding: 0 20px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); color: var(--fg); font: inherit; font-weight: 500; }
+button:hover { filter: brightness(.97); }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; min-width: 96px; }
+button:disabled { opacity: .6; }
+#error { display: none; margin-top: -4px; padding: 10px 12px; border-radius: 9px; border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); background: color-mix(in srgb, var(--danger) 8%, transparent); font-size: 13px; color: var(--fg); }
+#error.show { display: block; }
+#error button { height: 28px; margin-top: 8px; padding: 0 12px; font-size: 12px; border-radius: 7px; }
+.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); display: inline-block; margin-right: 8px; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.status { display: flex; align-items: center; margin: 20px 0; font-size: 13px; color: var(--muted); }
+section { display: none; }
+body[data-mode="connect"] #connect, body[data-mode="offline"] #offline { display: block; }
+</style>
+</head>
+<body data-mode="__MODE__">
+<main>
+  <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="1.5" width="21" height="21" rx="6" fill="var(--primary)"/><rect x="6" y="7" width="12" height="3.6" rx="1.2" fill="#fff"/><rect x="6" y="13.4" width="12" height="3.6" rx="1.2" fill="#fff" opacity=".72"/><circle cx="8.2" cy="8.8" r=".9" fill="var(--primary)"/><circle cx="8.2" cy="15.2" r=".9" fill="var(--primary)"/></svg>
+  <section id="connect">
+    <h1 data-zh="连接到你的面板" data-en="Connect to your panel"></h1>
+    <p data-zh="输入面板的访问地址。登录和权限都和网页版一样，客户端不保存密码。" data-en="Enter the address of your panel. Sign-in and permissions work as on the web, and the client stores no password."></p>
+    <form id="form" autocomplete="off">
+      <label><span data-zh="面板地址" data-en="Panel address"></span>
+        <input id="url" spellcheck="false" placeholder="http://192.0.2.10:8080" autofocus>
+      </label>
+      <label><span><span data-zh="名称" data-en="Name"></span> <small data-zh="（可选，有多个面板时便于区分）" data-en="(optional, tells panels apart)"></small></span>
+        <input id="name" spellcheck="false" maxlength="40">
+      </label>
+      <div id="error"><span id="error-text"></span><br><button type="button" id="force" hidden data-zh="仍然连接" data-en="Connect anyway"></button></div>
+      <div class="row">
+        <button class="primary" id="go" type="submit" data-zh="连接" data-en="Connect"></button>
+        <button type="button" id="cancel" hidden data-zh="取消" data-en="Cancel"></button>
+      </div>
+    </form>
+  </section>
+  <section id="offline">
+    <h1 data-zh="暂时连不上面板" data-en="Can't reach the panel right now"></h1>
+    <p id="off-desc"></p>
+    <div class="status"><span class="pulse"></span><span data-zh="正在自动重试，恢复后会回到刚才的页面" data-en="Retrying. You will return to where you were"></span></div>
+    <div class="row">
+      <button class="primary" id="retry" data-zh="立即重试" data-en="Try now"></button>
+      <button id="other" data-zh="连接其他面板" data-en="Connect to another panel"></button>
+    </div>
+  </section>
+</main>
+<script>
+/*__BOOT__*/
+(function () {
+  var boot = window.__BOOT__ || {};
+  var zh = (boot.lang || "zh-CN").indexOf("zh") === 0;
+  var post = function (message) { window.chrome.webview.postMessage(JSON.stringify(message)); };
+  var $ = function (id) { return document.getElementById(id); };
+  var theme = boot.theme || {};
+  [["--bg", theme.bg], ["--fg", theme.fg], ["--muted", theme.muted], ["--border", theme.border], ["--primary", theme.primary], ["--surface", theme.surface]].forEach(function (pair) {
+    if (pair[1]) document.documentElement.style.setProperty(pair[0], pair[1]);
+  });
+  document.documentElement.style.colorScheme = theme.dark ? "dark" : "light";
+  document.querySelectorAll("[data-zh]").forEach(function (node) { node.textContent = zh ? node.dataset.zh : node.dataset.en; });
+  $("off-desc").textContent = (zh ? "服务器 " : "Server ") + "__PANEL__" + (zh ? " 没有响应。可能是网络中断，或者面板正在升级。" : " is not responding. The network may be down, or the panel may be upgrading.");
+
+  var messages = {
+    invalid: ["这不是一个有效的地址，请写成 http://IP:端口 的形式。", "That is not a valid address. Write it like http://IP:port."],
+    unreachable: ["连不上这个地址。请确认地址和端口正确，并且这台电脑能访问到它。", "Can't reach this address. Check the address and port, and that this computer can get to it."],
+    notPanel: ["这个地址有响应，但看起来不是面板。", "This address responds, but it doesn't look like a panel."],
+  };
+  var busy = function (on) {
+    $("go").disabled = on;
+    $("go").textContent = on ? (zh ? "正在连接…" : "Connecting…") : (zh ? "连接" : "Connect");
+  };
+  var submit = function (force) {
+    $("error").classList.remove("show");
+    busy(true);
+    post({ t: "connect", url: $("url").value, name: $("name").value, force: !!force });
+  };
+  $("form").addEventListener("submit", function (event) { event.preventDefault(); submit(false); });
+  $("force").onclick = function () { submit(true); };
+  $("retry").onclick = function () { post({ t: "retry" }); };
+  $("other").onclick = function () { post({ t: "switchPanel" }); };
+  $("cancel").onclick = function () { post({ t: "cancelConnect" }); };
+  $("cancel").hidden = !boot.hasPanel;
+  window.onConnectResult = function (result) {
+    busy(false);
+    if (result.ok) {
+      $("go").disabled = true;
+      $("go").textContent = zh ? "已连接，正在打开…" : "Connected, opening…";
+      return;
+    }
+    var text = messages[result.code] || messages.unreachable;
+    $("error-text").textContent = zh ? text[0] : text[1];
+    $("force").hidden = result.code === "invalid";
+    $("error").classList.add("show");
+  };
+  if (document.body.dataset.mode === "connect") $("url").focus();
+})();
+</script>
+</body>
+</html>

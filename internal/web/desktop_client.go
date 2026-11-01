@@ -1,0 +1,47 @@
+package web
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// desktopClientFiles are what the Windows client's download link and updater
+// fetch. They are public like the Agent artifacts: the client checks an update
+// against a signature only the release machine can make, not against where it
+// came from.
+var desktopClientFiles = map[string]struct {
+	contentType string
+	attachment  bool
+}{
+	"ServerPanel.exe": {"application/vnd.microsoft.portable-executable", true},
+	"update.json":     {"application/json; charset=utf-8", false},
+}
+
+func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		writer.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	name := strings.TrimPrefix(request.URL.Path, "/desktop/")
+	file, ok := desktopClientFiles[name]
+	if !ok {
+		writer.WriteHeader(http.StatusNotFound)
+		return
+	}
+	path := filepath.Join(releaseRoot(), "desktop", name)
+	if _, err := os.Stat(path); err != nil {
+		writeAPIError(writer, http.StatusNotFound, "the desktop client is not part of this release")
+		return
+	}
+	writer.Header().Set("Content-Type", file.contentType)
+	writer.Header().Set("Cache-Control", "no-store")
+	if file.attachment {
+		writer.Header().Set("Content-Disposition", `attachment; filename="ServerPanel.exe"`)
+		if digest := artifactSHA256(path); digest != "" {
+			writer.Header().Set("X-Checksum-Sha256", digest)
+		}
+	}
+	http.ServeFile(writer, request, path)
+}

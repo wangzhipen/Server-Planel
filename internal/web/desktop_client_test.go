@@ -1,0 +1,40 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDesktopClientArtifactServesOnlyItsOwnFiles(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PANEL_RELEASE_DIR", root)
+	server := &Server{}
+	get := func(path string) *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		server.desktopClientArtifact(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		return recorder
+	}
+	if code := get("/desktop/update.json").Code; code != http.StatusNotFound {
+		t.Fatalf("a release without the client must say so, got %d", code)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "desktop"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "desktop", "update.json"), []byte(`{"version":"1.0.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "secret.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := get("/desktop/update.json").Code; code != http.StatusOK {
+		t.Fatalf("update metadata not served: %d", code)
+	}
+	for _, path := range []string{"/desktop/../secret.txt", "/desktop/other.bin", "/desktop/"} {
+		if code := get(path).Code; code != http.StatusNotFound {
+			t.Fatalf("%s must not be served, got %d", path, code)
+		}
+	}
+}

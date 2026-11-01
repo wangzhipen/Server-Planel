@@ -1253,6 +1253,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/agent/windows/bootstrap.ps1", s.windowsBootstrapScript)
 	s.mux.HandleFunc("/agent/windows/server-panel-agent.exe", s.windowsAgentArtifact)
 	s.mux.HandleFunc("/agent/linux/", s.linuxAgentArtifact)
+	s.mux.HandleFunc("/desktop/", s.desktopClientArtifact)
 	s.mux.Handle("/agent/v8/register", s.v8AgentGuard(http.HandlerFunc(s.agentRegister)))
 	s.mux.Handle("/agent/v8/heartbeat", s.v8AgentGuard(http.HandlerFunc(s.agentHeartbeat)))
 	s.mux.Handle("/agent/v8/relay-credential", s.v8AgentGuard(http.HandlerFunc(s.agentRelayCredential)))

@@ -125,6 +125,21 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
   exit "$failed"
 )
 
+# The Windows client. Updates are signed with a key that only the release
+# machine holds; without it the release simply carries no client.
+DESKTOP_KEY="$HOME/.server-panel/desktop-update.key"
+if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
+  DESKTOP_VERSION=$(tr -d '[:space:]' < "$SOURCE_POSIX/desktop/VERSION")
+  mkdir -p "$OUT_POSIX/desktop"
+  (
+    cd "$SOURCE_POSIX/desktop"
+    CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
+    go run ./tools/signupdate sign "$DESKTOP_KEY" "$DESKTOP_VERSION" "$OUT_NATIVE/desktop/ServerPanel.exe" "$OUT_NATIVE/desktop/update.json"
+  )
+else
+  echo "desktop client skipped: no signing key on this machine" >&2
+fi
+
 mkdir -p "$OUT_POSIX/deploy/agent" "$OUT_POSIX/deploy/systemd"
 mkdir -p "$OUT_POSIX/deploy/vm" "$OUT_POSIX/deploy/deps"
 # Containerized third-party dependencies (PostgreSQL, guacd, Prometheus).
