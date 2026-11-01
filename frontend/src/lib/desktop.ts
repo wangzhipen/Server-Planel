@@ -1,9 +1,8 @@
-// The panel inside the Windows client. The client marks the page before any
-// script runs (window.__SP_DESKTOP__); in a browser everything here is inert.
+// Running inside the Windows client. Its local gateway announces itself before
+// any script runs (window.__SP_DESKTOP__); in a browser everything here is inert.
 
-export type DesktopTab = { path: string; title: string; host?: string; offline?: boolean };
-
-export type DesktopBridgeApi = {
+/** What the workbench lets the client's interface do with its tabs. */
+export type DesktopActions = {
   activate(path: string): void;
   close(path: string): void;
   reorder(source: string, target: string): void;
@@ -20,13 +19,27 @@ export type DesktopBridgeApi = {
 
 declare global {
   interface Window {
-    __SP_DESKTOP__?: { version: string; windowId: string; platform: string };
-    __spDesktopBridge?: DesktopBridgeApi;
+    __SP_DESKTOP__?: {
+      version: string;
+      windowId: string;
+      platform: string;
+      session?: boolean;
+      panel?: { id: string; name: string; url: string };
+    };
   }
 }
 
 export function isDesktop() {
   return typeof window !== "undefined" && Boolean(window.__SP_DESKTOP__);
+}
+
+/**
+ * The panel server's own origin. Inside the client the page runs on a local
+ * address, which must not end up in anything handed to another machine: install
+ * commands, MCP endpoints, status pages, copied links.
+ */
+export function panelOrigin() {
+  return window.__SP_DESKTOP__?.panel?.url || window.location.origin;
 }
 
 export function desktopPost(message: Record<string, unknown>) {

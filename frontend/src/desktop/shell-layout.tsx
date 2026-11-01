@@ -1,0 +1,450 @@
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
+} from "lucide-react";
+import { APP_ROUTES, aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
+import { v8Api } from "@/api/v8";
+import { AIFloating } from "@/components/ai-floating";
+import { InboxBell } from "@/components/inbox-bell";
+import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
+import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
+import { NAV_GROUPS } from "@/components/sidebar";
+import { SlowRequestIndicator } from "@/components/slow-request-indicator";
+import { initials, useShellSession } from "@/hooks/use-shell-session";
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useI18n } from "@/i18n";
+import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
+import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-layout";
+import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
+import { onAskAI } from "@/lib/ask-ai";
+import { desktopPost, type DesktopActions } from "@/lib/desktop";
+import { cn } from "@/lib/utils";
+import { useAppStore } from "@/stores/app-store";
+import { useTheme } from "@/themes/theme-provider";
+import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
+import { Menu, type MenuEntry } from "@/desktop/menu";
+import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
+import { TabStrip, type StripTab } from "@/desktop/tab-strip";
+import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
+
+export type { WorkbenchTab } from "@/layouts/workbench-layout";
+
+const ProductTasksPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTasksPage })));
+const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((module) => ({ default: module.ProductTransfersPage })));
+
+const layoutKey = "server-panel-desktop-layout-v1";
+const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
+
+function readLayout() {
+  const defaults = { treeWidth: 248, treeCollapsed: false, aiOpen: false, dockHeight: 280, dockOpen: false };
+  try {
+    const value = JSON.parse(window.localStorage.getItem(layoutKey) || "{}") as Partial<typeof defaults>;
+    return {
+      treeWidth: Math.min(360, Math.max(190, Number(value.treeWidth) || defaults.treeWidth)),
+      treeCollapsed: value.treeCollapsed === true,
+      aiOpen: value.aiOpen === true,
+      dockHeight: Math.min(480, Math.max(160, Number(value.dockHeight) || defaults.dockHeight)),
+      dockOpen: value.dockOpen === true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+/** How the panel server answers the gateway, read every 15 seconds (sooner while it is down). */
+function useGatewayHealth() {
+  const [health, setHealth] = useState<{ online: boolean; latencyMs?: number; code?: string; known: boolean }>({ online: true, known: false });
+  const check = useCallback(async () => {
+    try {
+      const response = await fetch("/__gateway/health", { cache: "no-store" });
+      const body = (await response.json()) as { online?: boolean; latencyMs?: number; code?: string };
+      setHealth({ online: Boolean(body.online), latencyMs: body.latencyMs, code: body.code, known: true });
+    } catch {
+      setHealth({ online: false, known: true });
+    }
+  }, []);
+  useEffect(() => { void check(); }, [check]);
+  useEffect(() => {
+    const timer = window.setInterval(() => void check(), health.online ? 15_000 : 4_000);
+    return () => window.clearInterval(timer);
+  }, [check, health.online]);
+  return { ...health, check };
+}
+
+function ActivityRail({ activeRoute, username, role, onNavigate, onOpenSettings }: { activeRoute: RouteKey; username: string; role: string; onNavigate: (path: string) => void; onOpenSettings: () => void }) {
+  const { t, tx, language, setLanguage } = useI18n();
+  const { theme, toggleTheme } = useTheme();
+  const [menu, setMenu] = useState<null | { kind: "more" | "user"; x: number; y: number }>(null);
+  const [main, more] = NAV_GROUPS;
+  const primary = main.keys.filter((key) => key !== "settings" && routeByKey.has(key));
+  const moreKeys = more.keys.filter((key) => routeByKey.has(key));
+  const item = (key: RouteKey) => {
+    const route = routeByKey.get(key)!;
+    const Icon = route.icon;
+    const label = t(route.labelKey);
+    return <button key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px]" /></button>;
+  };
+  const moreEntries: MenuEntry[] = moreKeys.map((key) => {
+    const route = routeByKey.get(key)!;
+    const Icon = route.icon;
+    return { label: t(route.labelKey), icon: <Icon className="h-3.5 w-3.5" />, checked: activeRoute === key, onSelect: () => onNavigate(route.path) };
+  });
+  const userEntries: MenuEntry[] = [
+    { label: t("header.personalSettings"), icon: <UserRound className="h-3.5 w-3.5" />, onSelect: () => onNavigate("/settings/account") },
+    { label: theme === "light" ? t("header.switchToDark") : t("header.switchToLight"), icon: theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />, onSelect: toggleTheme },
+    { label: tx("English", "中文"), icon: <Languages className="h-3.5 w-3.5" />, onSelect: () => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN") },
+    { label: tx("客户端设置", "Client settings"), icon: <MonitorCog className="h-3.5 w-3.5" />, hint: "Ctrl+,", onSelect: onOpenSettings },
+    { separator: true },
+    { label: t("header.logout"), icon: <LogOut className="h-3.5 w-3.5" />, danger: true, onSelect: () => window.location.assign("/logout") },
+  ];
+  const open = (kind: "more" | "user") => (event: React.MouseEvent) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    setMenu({ kind, x: box.right + 6, y: kind === "more" ? box.top : box.bottom - 8 });
+  };
+  const moreActive = moreKeys.includes(activeRoute);
+  return (
+    <nav className="dt-rail" aria-label={t("app.workspace")}>
+      <div className="dt-rail-group">{primary.map(item)}
+        <button type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></button>
+      </div>
+      <div className="dt-rail-group">
+        {routeByKey.has("settings") && item("settings")}
+        <button type="button" className="dt-rail-avatar" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}>{initials(username)}</button>
+      </div>
+      {menu?.kind === "more" && <Menu x={menu.x} y={menu.y} width={200} entries={moreEntries} onClose={() => setMenu(null)} />}
+      {menu?.kind === "user" && (
+        <Menu
+          x={menu.x}
+          y={menu.y}
+          width={248}
+          entries={userEntries}
+          onClose={() => setMenu(null)}
+          header={<div className="flex items-center gap-2.5 px-2.5 pb-2 pt-1.5"><CircleUser className="h-7 w-7 shrink-0 text-muted-foreground" /><div className="min-w-0"><p className="truncate text-[13px] font-medium">{username}</p><p className="truncate text-xs text-muted-foreground">{role}</p></div></div>}
+        />
+      )}
+    </nav>
+  );
+}
+
+function PanelSwitcher({ panelName, onOpenSettings }: { panelName: string; onOpenSettings: () => void }) {
+  const { tx } = useI18n();
+  const { panels } = useNativeState();
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const entries: MenuEntry[] = [
+    ...panels.map<MenuEntry>((panel) => {
+      const host = panel.url.replace(/^https?:\/\//, "");
+      return { label: panel.name || host, sub: panel.name ? host : undefined, checked: panel.current, onSelect: () => { if (!panel.current) desktopPost({ t: "switchPanel", id: panel.id }); } };
+    }),
+    { separator: true },
+    { label: tx("连接其他面板…", "Connect to another panel…"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
+    { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
+    { separator: true },
+    { label: tx("客户端设置", "Client settings"), hint: "Ctrl+,", onSelect: onOpenSettings },
+    { label: tx("退出 Server Panel", "Quit Server Panel"), onSelect: () => desktopPost({ t: "quit" }) },
+  ];
+  return (
+    <>
+      <button type="button" className="dt-brand" title={tx("切换面板、新建窗口和客户端设置", "Switch panel, new window and client settings")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
+        <span className="dt-brand-mark"><Layers className="h-3.5 w-3.5" strokeWidth={2.4} /></span>
+        <span className="dt-brand-name">{panelName}</span>
+      </button>
+      {menu && <Menu x={menu.x} y={menu.y} width={280} entries={entries} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
+export function MainLayout({
+  activeRoute, activePath, title, description, tabs, splitPath, splitDirection, splitRatio,
+  onNavigate, onActivateTab, onCloseTab, onSplitRatioChange, onSplitDirectionChange, desktopActions,
+}: {
+  activeRoute: RouteKey;
+  activePath: string;
+  title: string;
+  description: string;
+  tabs: WorkbenchTab[];
+  splitPath: string;
+  splitDirection: "columns" | "rows";
+  splitRatio: number;
+  onNavigate: (path: string) => void;
+  onActivateTab: (path: string) => void;
+  onCloseTab: (path: string) => void;
+  onReorderTabs: (source: string, target: string) => void;
+  onToggleSplit: () => void;
+  onSplitRatioChange: (ratio: number) => void;
+  onSplitDirectionChange: (direction: "columns" | "rows") => void;
+  onSplitPathChange: (path: string) => void;
+  desktopActions?: DesktopActions;
+}) {
+  const actions = desktopActions as DesktopActions;
+  const { t, tx, language } = useI18n();
+  const { selectedHostId } = useAppStore();
+  const boot = window.__SP_DESKTOP__;
+  const panelLabel = boot?.panel?.name || (boot?.panel?.url || "").replace(/^https?:\/\//, "") || "Server Panel";
+  const native = useNativeState();
+  const health = useGatewayHealth();
+
+  const stored = useMemo(readLayout, []);
+  const [treeWidth, setTreeWidth] = useState(stored.treeWidth);
+  const [treeCollapsed, setTreeCollapsed] = useState(stored.treeCollapsed);
+  const [treeQuery, setTreeQuery] = useState("");
+  const [aiOpen, setAiOpen] = useState(stored.aiOpen);
+  const [dockOpen, setDockOpen] = useState(stored.dockOpen);
+  const [dockTab, setDockTab] = useState<"tasks" | "transfers">("tasks");
+  const [dockHeight, setDockHeight] = useState(stored.dockHeight);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [closeAsk, setCloseAsk] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [dragging, setDragging] = useState<"tree" | "dock" | "split" | null>(null);
+  const dragOrigin = useRef({ x: 0, y: 0, value: 0 });
+  const panes = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try { window.localStorage.setItem(layoutKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen })); } catch { /* Layout is a convenience. */ }
+  }, [treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen]);
+  useEffect(() => onAskAI(() => setAiOpen(true)), []);
+
+  const activeTab = tabs.find((tab) => tab.path === activePath);
+  const { hosts: hostsQuery, username, role } = useShellSession(activeTab?.title || title, onNavigate);
+  const hosts = useMemo(() => hostsQuery.data?.hosts || [], [hostsQuery.data]);
+  const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
+  const reloadFleet = useRef(fleet.reload);
+  reloadFleet.current = fleet.reload;
+  useEffect(() => {
+    const timer = window.setInterval(() => reloadFleet.current(), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const hostStatuses = useMemo(() => {
+    const items = ((fleet.data as { overview?: { hosts?: { items?: Array<{ hostId?: string; status?: string }> } } } | undefined)?.overview?.hosts?.items) || [];
+    return Object.fromEntries(items.filter((item) => item.hostId && item.status).map((item) => [item.hostId as string, item.status === "stale" ? "offline" : String(item.status)]));
+  }, [fleet.data]);
+  const firingAlerts = useFiringAlerts();
+
+  const hostScoped = Boolean(pathHostId(activePath));
+  const activeHostId = pathHostId(activePath) || selectedHostId;
+  const activeHost = hosts.find((host) => host.id === activeHostId);
+  const activeWorkspace = useV8Query(
+    (signal) => activeHostId ? v8Api.getHostWorkspace(activeHostId, { signal }).then((result) => {
+      if (result.success !== true) throw new Error(tx("无法读取主机连接状态", "Unable to read the host connection status"));
+      return result;
+    }) : Promise.resolve(undefined),
+    [activeHostId, activeHost?.enabled],
+    { enabled: Boolean(hostScoped && activeHostId && activeHost?.enabled), passSignal: true, dedupKey: activeHostId ? `workspace:${activeHostId}` : undefined, cacheTtlMs: 10_000 },
+  );
+  const fleetStatus = activeHostId ? hostStatuses[activeHostId] : undefined;
+  const activeHostStatus = activeHost?.enabled === false ? "disabled"
+    : activeWorkspace.data && activeHost ? hostStatus(activeHost, activeWorkspace.data)
+    : fleetStatus && activeHost ? hostStatus(activeHost, { connection: { status: fleetStatus } })
+    : activeWorkspace.error ? "unavailable" : "checking";
+
+  const stripTabs: StripTab[] = tabs.map((tab) => {
+    const host = tab.hostId && tab.path.includes("/hosts/") ? hosts.find((item) => item.id === tab.hostId) : undefined;
+    const status = host ? hostStatuses[host.id] : undefined;
+    return { path: tab.path, title: tab.title, host: host ? host.name || host.address : undefined, offline: status === "offline" };
+  });
+
+  // The window's own title, for the taskbar and Alt+Tab.
+  const windowTitle = activeHost && hostScoped ? `${activeTab?.title || title} · ${activeHost.name || activeHost.address}` : activeTab?.title || title;
+  useEffect(() => { desktopPost({ t: "title", title: windowTitle }); }, [windowTitle]);
+  useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
+
+  useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(event.path); });
+  useNativeEvent("requestClose", () => actions.requestClose());
+  useNativeEvent("closeAsk", () => setCloseAsk(true));
+  useNativeEvent("openSettings", () => setSettingsOpen(true));
+  useNativeEvent("fullscreen", (event) => setFullscreen(Boolean(event.on)));
+
+  // Every shortcut lives here. While the terminal has the keyboard, the plain
+  // Ctrl combinations are the shell's (Ctrl+W deletes a word there).
+  const latest = useRef({ tabs, activePath, actions, zoom: native.settings.zoom });
+  latest.current = { tabs, activePath, actions, zoom: native.settings.zoom };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const { tabs: list, activePath: current, actions: run, zoom } = latest.current;
+      const key = event.key.toLowerCase();
+      const handled = () => { event.preventDefault(); event.stopPropagation(); };
+      if (event.altKey || event.metaKey) return;
+      if (event.key === "F11") { handled(); desktopPost({ t: "fullscreen" }); return; }
+      if (event.key === "F5") { handled(); window.location.reload(); return; }
+      if (!event.ctrlKey) return;
+      if (event.key === "Tab") {
+        handled();
+        if (list.length < 2) return;
+        const index = list.findIndex((tab) => tab.path === current);
+        run.activate(list[(index + (event.shiftKey ? -1 : 1) + list.length) % list.length].path);
+        return;
+      }
+      if (event.shiftKey) {
+        if (key === "n") { handled(); desktopPost({ t: "newWindow" }); }
+        if (key === "t") { handled(); run.reopenClosed(); }
+        if (key === "w") { handled(); run.close(current); }
+        return;
+      }
+      if (key === ",") { handled(); setSettingsOpen(true); return; }
+      const setZoom = (value: number) => desktopPost({ t: "set", key: "zoom", value: Math.round(Math.min(1.5, Math.max(0.75, value)) * 100) / 100 });
+      if (key === "=" || key === "+") { handled(); setZoom(zoom + 0.1); return; }
+      if (key === "-") { handled(); setZoom(zoom - 0.1); return; }
+      if (key === "0") { handled(); setZoom(1); return; }
+      if (isTerminalTarget(event.target)) return;
+      if (key === "t") { handled(); run.newTab(); return; }
+      if (key === "w") { handled(); if (list.length > 1) run.close(current); return; }
+      if (key === "r") { handled(); window.location.reload(); return; }
+      if (key >= "1" && key <= "9") {
+        handled();
+        const target = key === "9" ? list[list.length - 1] : list[Number(key) - 1];
+        if (target) run.activate(target.path);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  useEffect(() => {
+    if (!dragging) return;
+    const move = (event: PointerEvent) => {
+      const origin = dragOrigin.current;
+      if (dragging === "tree") setTreeWidth(Math.min(360, Math.max(190, origin.value + event.clientX - origin.x)));
+      if (dragging === "dock") setDockHeight(Math.min(480, Math.max(160, origin.value - (event.clientY - origin.y))));
+      if (dragging === "split") {
+        const box = panes.current;
+        const size = splitDirection === "columns" ? box?.clientWidth : box?.clientHeight;
+        const delta = splitDirection === "columns" ? event.clientX - origin.x : event.clientY - origin.y;
+        onSplitRatioChange(clampWorkbenchSplitRatio(origin.value + delta / Math.max(1, size || 1)));
+      }
+    };
+    const stop = () => setDragging(null);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop, { once: true });
+    window.addEventListener("pointercancel", stop, { once: true });
+    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); };
+  }, [dragging, onSplitRatioChange, splitDirection]);
+  const beginDrag = (kind: "tree" | "dock" | "split", value: number) => (event: ReactPointerEvent) => {
+    event.preventDefault();
+    dragOrigin.current = { x: event.clientX, y: event.clientY, value };
+    setDragging(kind);
+  };
+
+  const visiblePaths = splitPath && splitPath !== activePath ? [activePath, splitPath] : [activePath];
+  // A host's terminal and files pages light up the matching entry.
+  const hostModule = appRelativePath(activePath).split(/[?#]/, 1)[0].match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1] as RouteKey | undefined;
+  const railKeys = NAV_GROUPS.flatMap((group) => group.keys);
+  const railRoute: RouteKey = hostModule || (!hostScoped && railKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
+  const showTree = hostScoped;
+
+  const onlineCount = Object.values(hostStatuses).filter((status) => status === "online").length;
+  const alertCount = firingAlerts?.length || 0;
+  const pageTitle = activeHost && hostScoped ? activeHost.name || activeHost.address : activeTab?.title || title;
+  const pageDetail = activeHost && hostScoped
+    ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? tx("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? tx("SSH 直连", "Direct SSH") : "Agent"}`
+    : description;
+
+  return (
+    <div data-testid="workbench-shell" className={cn("dt-shell workbench-frame", fullscreen && "dt-fullscreen", !native.focused && "dt-blurred", dragging && "select-none")}>
+      <header className="dt-titlebar" {...dragHandlers()}>
+        <ResizeGrips />
+        <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} />
+        <TabStrip tabs={stripTabs} active={activePath} split={splitPath} actions={actions} />
+        <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
+          <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
+        </button>
+        <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
+        <WindowControls />
+      </header>
+
+      <div className="dt-body">
+        <ActivityRail activeRoute={railRoute} username={username} role={role} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
+        {showTree && !treeCollapsed && (
+          <aside className="dt-tree" style={{ width: treeWidth }}>
+            <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeQuery} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeQuery} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
+            <div role="separator" aria-orientation="vertical" aria-label={tx("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
+          </aside>
+        )}
+        <main className="dt-main">
+          <div className="dt-pagebar">
+            {showTree && treeCollapsed && <button type="button" className="dt-bar-button" title={tx("展开主机资源树", "Expand host tree")} aria-label={tx("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><PanelLeftOpen className="h-4 w-4" /></button>}
+            <button type="button" className="dt-bar-button" title={tx("后退", "Back")} aria-label={tx("后退", "Back")} onClick={() => window.history.back()}><ArrowLeft className="h-4 w-4" /></button>
+            <button type="button" className="dt-bar-button" title={tx("前进", "Forward")} aria-label={tx("前进", "Forward")} onClick={() => window.history.forward()}><ArrowRight className="h-4 w-4" /></button>
+            <h1 className="dt-page-title">{pageTitle}</h1>
+            {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
+            <span className="flex-1" />
+            {splitPath && <button type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></button>}
+            <button type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></button>
+          </div>
+          {health.known && !health.online && (
+            <div role="alert" className="dt-offline">
+              <WifiOff className="h-4 w-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{health.code === "certificate"
+                ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，请在客户端设置里移除这个面板后重新连接。", "The panel's certificate changed, so the connection is refused. If you replaced it, remove this panel in client settings and connect again.")
+                : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}</span>
+              <button type="button" className="dt-link" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>
+            </div>
+          )}
+          <RuntimeContractBanner />
+          <div ref={panes} className={cn("dt-panes", splitPath && "grid")} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
+            {tabs.map((tab) => {
+              const index = visiblePaths.indexOf(tab.path);
+              const visible = index >= 0;
+              const placement = splitPath
+                ? splitDirection === "columns" ? { gridColumn: index === 0 ? "1" : "3", gridRow: "1" } : { gridColumn: "1", gridRow: index === 0 ? "1" : "3" }
+                : { position: "absolute" as const, inset: 0 };
+              const disabledHost = hosts.find((host) => host.id === pathHostId(tab.path))?.enabled === false;
+              return (
+                <div
+                  key={tab.path}
+                  data-workbench-page={tab.path}
+                  data-workbench-pane={visible ? tab.path : undefined}
+                  aria-hidden={!visible}
+                  ref={(node) => { if (node) node.inert = !visible; }}
+                  data-active-pane={visible && tab.path === activePath}
+                  style={visible ? placement : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}
+                  className={cn("workbench-page dt-page", splitPath && tab.path === activePath && "dt-page-focused")}
+                  onFocusCapture={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
+                  onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
+                >
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</button></div>}
+                  <WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                </div>
+              );
+            })}
+            {splitPath && <div role="separator" aria-label={tx("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={cn("z-10 bg-border hover:bg-primary/60", splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize")} onPointerDown={beginDrag("split", splitRatio)} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03))); } }} />}
+          </div>
+          {dockOpen && (
+            <section className="dt-dock" style={{ height: dockHeight }} aria-label={tx("任务与传输", "Tasks and transfers")}>
+              <div role="separator" aria-orientation="horizontal" aria-label={tx("调整任务面板高度", "Resize task panel")} tabIndex={0} className="dt-sash-h" onPointerDown={beginDrag("dock", dockHeight)} onKeyDown={(event) => { if (event.key === "ArrowUp" || event.key === "ArrowDown") { event.preventDefault(); setDockHeight((value) => Math.min(480, Math.max(160, value + (event.key === "ArrowUp" ? 16 : -16)))); } }} />
+              <div className="dt-dock-tabs">
+                <button type="button" className={cn(dockTab === "tasks" && "dt-dock-tab-on")} onClick={() => setDockTab("tasks")}>{t("nav.tasks.label")}</button>
+                <button type="button" className={cn(dockTab === "transfers" && "dt-dock-tab-on")} onClick={() => setDockTab("transfers")}>{t("nav.transfers.label")}</button>
+                <span className="flex-1" />
+                <button type="button" className="dt-bar-button" aria-label={tx("收起任务与传输", "Collapse tasks and transfers")} onClick={() => setDockOpen(false)}><X className="h-3.5 w-3.5" /></button>
+              </div>
+              <div className="workbench-bottom-content min-h-0 flex-1 overflow-auto px-3 pb-3"><Suspense fallback={null}>{dockTab === "tasks" ? <ProductTasksPage compact /> : <ProductTransfersPage compact />}</Suspense></div>
+            </section>
+          )}
+        </main>
+      </div>
+
+      <footer className="dt-statusbar">
+        <span className="dt-status-item" title={health.online ? tx("与面板服务器的连接", "Connection to the panel server") : tx("连不上面板服务器", "Cannot reach the panel server")}>
+          <span className="status-dot" data-status={!health.known ? "unknown" : health.online ? "online" : "offline"} />
+          {!health.known ? tx("检测中", "Checking") : health.online ? tx("已连接", "Connected") : tx("未连接", "Disconnected")}
+          {health.online && typeof health.latencyMs === "number" && <span className="opacity-70">{health.latencyMs} ms</span>}
+        </span>
+        <button type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</button>
+        <button type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={tx("打开告警", "Open alerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? tx("{count} 条告警", "{count} alerts", { count: alertCount }) : tx("无告警", "No alerts")}</button>
+        <span className="flex-1" />
+        {native.update.state === "ready"
+          ? <button type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</button>
+          : native.update.state === "downloading" && <span className="dt-status-item">{updateText(native.update, tx)}</span>}
+        <button type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</button>
+        <button type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</button>
+        <button type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</button>
+      </footer>
+
+      <PreferenceEffects alerts={firingAlerts} onNavigate={onNavigate} />
+      <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
+      <SlowRequestIndicator />
+      <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
+      <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>
+    </div>
+  );
+}

@@ -1,35 +1,14 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Bell, ChevronLeft, Languages, ListTodo, LogOut, Menu, MonitorDown, Moon, Search, Sun, UserRound } from "lucide-react";
-import { isDesktop } from "@/lib/desktop";
 import { MenuItem, MenuSeparator, Popover } from "@/components/ui/popover";
-import { v8Api } from "@/api/v8";
-import { setAsyncCacheNamespace, useV8Query } from "@/hooks/use-v8-query";
+import { initials, useShellSession } from "@/hooks/use-shell-session";
 import { useAppStore } from "@/stores/app-store";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/themes/theme-provider";
 import { useI18n } from "@/i18n";
 import { PageHeader } from "@/components/page-header";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
-import { setPanelPalette } from "@/lib/preferences";
 import { InboxBell } from "@/components/inbox-bell";
-
-function requireSuccess<T extends { success?: boolean }>(
-  response: T,
-  message: string,
-) {
-  if (response.success !== true) throw new Error(message);
-  return response;
-}
-
-function initials(value: string) {
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  return (
-    (parts.length > 1
-      ? parts[0][0] + parts[parts.length - 1][0]
-      : value.slice(0, 2)
-    ).toUpperCase() || "SP"
-  );
-}
 
 export function Header({
   title,
@@ -59,70 +38,7 @@ export function Header({
   const { selectedHostId, setSelectedHostId } = useAppStore();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const firingAlerts = useFiringAlerts();
-  const hosts = useV8Query(
-    (signal) =>
-      v8Api
-        .listHosts({ signal })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [],
-    { passSignal: true, dedupKey: "hosts-list" },
-  );
-  const session = useV8Query(
-    (signal) =>
-      v8Api
-        .getCurrentSession({ signal })
-        .then((response) =>
-          requireSuccess(response, t("header.sessionUnavailable")),
-        ),
-    [],
-    { passSignal: true, dedupKey: "current-session" },
-  );
-  // The administrator's default theme applies wherever the user has not picked one.
-  useEffect(() => {
-    const theme = (session.data as { panel?: { theme?: string } } | undefined)?.panel?.theme;
-    if (typeof theme === "string") setPanelPalette(theme || "stone");
-  }, [session.data]);
-  const selectedHost = hosts.data?.hosts.find((host) => host.id === selectedHostId);
-  useEffect(() => {
-    const userId = String(session.data?.user?.id || "").trim();
-    // Do not switch back to the anonymous namespace while the session request
-    // is being refreshed after a namespace reset. Doing so would cancel the
-    // replacement request in a loop and keep every page in loading state.
-    if (userId) setAsyncCacheNamespace(userId);
-  }, [session.data?.user?.id]);
-  useEffect(() => {
-    // Only host workspace pages are about the selected host; global pages
-    // (tunnels, settings, fleet monitoring) must not inherit its name.
-    const hostScoped = window.location.pathname.includes("/hosts/");
-    const hostLabel = hostScoped ? selectedHost?.name || selectedHost?.address : "";
-    document.title = hostLabel && hostLabel !== title
-      ? `${title} · ${hostLabel} · ${t("app.brand")}`
-      : `${title} · ${t("app.brand")}`;
-  }, [selectedHost?.address, selectedHost?.name, t, title]);
-  useEffect(() => {
-    if (!selectedHostId && hosts.data?.hosts[0])
-      setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
-  }, [hosts.data, selectedHostId, setSelectedHostId]);
-  useEffect(() => {
-    // "/" opens global search unless the user is typing somewhere.
-    const openSearch = (event: KeyboardEvent) => {
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.closest(".xterm"))) return;
-      event.preventDefault();
-      onNavigate("/search");
-    };
-    window.addEventListener("keydown", openSearch);
-    return () => window.removeEventListener("keydown", openSearch);
-  }, [onNavigate]);
-  const currentUser = session.data?.user || {};
-  const username = String(
-    currentUser.username || currentUser.name || t("header.currentSession"),
-  );
-  const rawRole = String(currentUser.role || "");
-  const role = rawRole === "admin" ? tx("管理员", "Administrator") : rawRole === "member" ? tx("运维人员", "Operator") : rawRole === "user" ? tx("普通用户", "User") : rawRole === "readonly" ? tx("只读审计员", "Read-only auditor") : rawRole || t("header.roleUnavailable");
+  const { hosts, username, role } = useShellSession(title, onNavigate);
   return (
     <>
     {hosts.error && !hosts.data ? <div role="alert" className="bg-destructive/10 px-4 py-1.5 text-center text-xs text-destructive">{tx("主机列表读取失败，各页的主机下拉框可能是空的，这不代表没有主机；请刷新页面重试。", "The host list could not be read, so host menus may look empty even though hosts exist; refresh to retry.")}</div> : null}
@@ -230,7 +146,7 @@ export function Header({
             <MenuItem icon={<Languages />} onSelect={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")} hint={language === "zh-CN" ? "EN" : "ZH"}>
               {language === "zh-CN" ? "English" : "中文"}
             </MenuItem>
-            {!isDesktop() && <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>}
+            <MenuItem icon={<MonitorDown />} href="/desktop/ServerPanel.exe">{tx("下载 Windows 客户端", "Download Windows client")}</MenuItem>
             <MenuSeparator />
             <MenuItem icon={<LogOut />} href="/logout" destructive>
               {t("header.logout")}

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -118,19 +119,10 @@ func TestCreateShortcutWritesALink(t *testing.T) {
 	}
 }
 
-func TestBrowserArgsListOnlyPlainHTTPPanels(t *testing.T) {
-	config := &Config{Panels: []Panel{{URL: "http://a.test:8080"}, {URL: "https://b.test"}, {URL: "http://c.test"}}}
-	args := config.browserArgs(0)
-	found := false
-	for _, arg := range args {
-		if arg == "--unsafely-treat-insecure-origin-as-secure=http://a.test:8080,http://c.test" {
-			found = true
+func TestDevToolsStayOffUnlessAsked(t *testing.T) {
+	for _, arg := range browserArgs(0) {
+		if strings.HasPrefix(arg, "--remote-debugging-port") {
+			t.Fatalf("got %s", arg)
 		}
-		if arg == "--remote-debugging-port=0" {
-			t.Fatal("DevTools must stay off unless asked for")
-		}
-	}
-	if !found {
-		t.Fatalf("got %v", args)
 	}
 }

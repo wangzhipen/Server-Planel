@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build --config vite.config.ts",
     "build:panel": "node scripts/build-panel.mjs",
+    "build:desktop": "vite build --config vite.desktop.config.ts",
     "assets:check": "node scripts/check-panel-assets.mjs",
     "product:copy:check": "node ../scripts/check-v8-product-copy.mjs",
     "performance:gate": "node scripts/v8-performance-gate.mjs",

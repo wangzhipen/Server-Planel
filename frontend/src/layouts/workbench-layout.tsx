@@ -24,7 +24,7 @@ const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((mo
 
 
 const layoutStorageKey = "server-panel-workbench-layout-v1";
-const workspaceModules: Array<{ section: string; route: RouteKey }> = [
+export const workspaceModules: Array<{ section: string; route: RouteKey }> = [
   { section: "overview", route: "hosts" },
   { section: "monitoring", route: "monitor" },
   { section: "terminal", route: "terminal" },
@@ -71,20 +71,20 @@ function readLayout() {
   }
 }
 
-function pathHostId(path: string) {
+export function pathHostId(path: string) {
   const relative = appRelativePath(path).split("?", 1)[0];
   const match = relative.match(/^\/hosts\/([^/]+)/);
   return match?.[1] ? decodeURIComponent(match[1]) : hostIdFromPath(path);
 }
 
-function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; connection?: { status?: string; enabled?: boolean } }) {
+export function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; connection?: { status?: string; enabled?: boolean } }) {
   const raw = String(readHostStatus(workspace?.connection) || workspace?.agent?.status || (host.enabled ? "unknown" : "disabled")).toLowerCase();
   if (["online", "ready", "connected", "active"].includes(raw)) return "online";
   if (["offline", "disconnected", "unreachable"].includes(raw)) return "offline";
   return raw;
 }
 
-function connectionLabel(value: string, t: (key: string) => string) {
+export function connectionLabel(value: string, t: (key: string) => string) {
   if (value === "online") return statusLabel("online", t);
   if (value === "offline" || value === "disabled") return statusLabel(value, t);
   if (value === "checking") return localize("检测中", "Checking");
@@ -97,7 +97,7 @@ function connectionLabel(value: string, t: (key: string) => string) {
   return statusLabel(value, t);
 }
 
-function HostResourceTree({
+export function HostResourceTree({
   hosts,
   activeHostId,
   activeHostStatus,

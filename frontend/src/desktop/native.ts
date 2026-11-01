@@ -1,0 +1,93 @@
+import { useEffect, useSyncExternalStore } from "react";
+import { desktopPost } from "@/lib/desktop";
+
+// The line to the program around the interface: what it does for the page goes
+// out through desktopPost, what it knows and tells comes in through __spNative.
+
+export type NativePanel = { id: string; name: string; url: string; current: boolean };
+export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
+export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; zoom: number };
+export type NativeState = {
+  maximized: boolean;
+  focused: boolean;
+  panels: NativePanel[];
+  windows: number;
+  update: UpdateState;
+  settings: ClientSettings;
+};
+export type NativeEvent = { t: string } & Record<string, unknown>;
+
+const initial: NativeState = {
+  maximized: false,
+  focused: true,
+  panels: [],
+  windows: 1,
+  update: { state: "idle" },
+  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, zoom: 1 },
+};
+
+let state = initial;
+const stateListeners = new Set<() => void>();
+const eventListeners = new Set<(event: NativeEvent) => void>();
+
+declare global {
+  interface Window {
+    __spNative?: (event: NativeEvent) => void;
+  }
+}
+
+/** Starts listening and tells the program the page can hear it. */
+export function connectNative() {
+  window.__spNative = (event) => {
+    if (event.t === "state") {
+      const { t: _type, ...next } = event;
+      state = { ...state, ...(next as Partial<NativeState>) };
+      stateListeners.forEach((listener) => listener());
+      return;
+    }
+    eventListeners.forEach((listener) => listener(event));
+  };
+  desktopPost({ t: "ready" });
+}
+
+export function useNativeState() {
+  return useSyncExternalStore(
+    (listener) => {
+      stateListeners.add(listener);
+      return () => stateListeners.delete(listener);
+    },
+    () => state,
+  );
+}
+
+/** Runs handler for events of one type from the program. */
+export function useNativeEvent(type: string, handler: (event: NativeEvent) => void) {
+  useEffect(() => {
+    const listener = (event: NativeEvent) => {
+      if (event.t === type) handler(event);
+    };
+    eventListeners.add(listener);
+    return () => { eventListeners.delete(listener); };
+  });
+}
+
+/** Tells the program what the page looks like, so the window paints to match. */
+export function reportTheme() {
+  let last = "";
+  const send = () => {
+    if (!document.body) return;
+    const parts = getComputedStyle(document.body).backgroundColor.match(/\d+(\.\d+)?/g);
+    if (!parts || parts.length < 3) return;
+    const rgb = parts.slice(0, 3).map((part) => Math.round(Number(part)));
+    const text = rgb.join(",");
+    if (text === last) return;
+    last = text;
+    desktopPost({ t: "theme", rgb, dark: document.documentElement.classList.contains("dark") });
+  };
+  send();
+  new MutationObserver(send).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style", "data-palette", "data-theme"] });
+}
+
+export function isTerminalTarget(target: EventTarget | null) {
+  return Boolean((target as HTMLElement | null)?.closest?.(".xterm, [data-keyboard-surface]"));
+}

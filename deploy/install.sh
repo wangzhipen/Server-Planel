@@ -133,6 +133,12 @@ if [ "$INSTALL_VM_EXECUTOR" = 1 ]; then
   install -m 755 "$VM_EXECUTOR_INSTALLER" "$REL_DIR/deploy/agent/install-vm-executor.sh"
   install -m 644 "$VM_EXECUTOR_UNIT" "$REL_DIR/deploy/systemd/server-panel-vm-executor.service"
 fi
+# The Windows client, served at /desktop/. A release built without it has none.
+if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
+  install -d -m 755 "$REL_DIR/desktop"
+  install -m 644 ./desktop/ServerPanel.exe "$REL_DIR/desktop/ServerPanel.exe"
+  install -m 644 ./desktop/update.json "$REL_DIR/desktop/update.json"
+fi
 install -d -m 755 "$REL_DIR/internal/migration"
 install -m 644 "$POSTGRES_SCHEMA" "$REL_DIR/internal/migration/postgres_schema.sql"
 # Keep the root-owned helper target stable across atomic release switches. The

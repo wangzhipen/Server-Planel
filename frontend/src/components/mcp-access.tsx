@@ -13,6 +13,7 @@ import { errorMessage } from "@/errors";
 import { formatTimestamp } from "@/lib/formatters";
 import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import { panelOrigin } from "@/lib/desktop";
 
 type Policy = { hosts?: string[]; clusters?: string[]; projects?: string[]; tools?: string[]; allowedIps?: string[]; ratePerMinute?: number; approval?: boolean };
 type Token = Policy & { id: string; name: string; username?: string; scope: string; prefix: string; createdAt: string; expiresAt?: string; lastUsedAt?: string };
@@ -263,7 +264,7 @@ export function MCPAccessTokens({ onShowCalls }: { onShowCalls?: (token: { id: s
   const [editing, setEditing] = useState<{ id: string; policy: Policy } | null>(null);
   const [client, setClient] = useState<ClientKey>("claude-code");
   const [testState, setTestState] = useState<{ running?: boolean; ok?: boolean; message?: string }>({});
-  const endpoint = `${window.location.origin}${tokens.data?.endpoint || "/mcp"}`;
+  const endpoint = `${panelOrigin()}${tokens.data?.endpoint || "/mcp"}`;
   const hostRows = hosts.data?.hosts || [];
   const clusterRows = clusters.data?.clusters || [];
   async function create() {

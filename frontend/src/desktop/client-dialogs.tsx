@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useI18n } from "@/i18n";
+import { desktopPost } from "@/lib/desktop";
+import { cn } from "@/lib/utils";
+import { useNativeState, type ClientSettings } from "@/desktop/native";
+
+function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-6 py-2.5">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium">{label}</p>
+        {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} className={cn("dt-switch", on && "dt-switch-on")} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}
+
+const set = (key: keyof ClientSettings, value: unknown) => desktopPost({ t: "set", key, value });
+
+export function updateText(update: { state: string; version?: string }, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  switch (update.state) {
+    case "checking": return tx("正在检查更新…", "Checking for updates…");
+    case "downloading": return tx("正在下载 {version}…", "Downloading {version}…", { version: update.version || "" });
+    case "ready": return tx("{version} 已下载，重启后生效", "{version} is ready; it applies on restart", { version: update.version || "" });
+    case "latest": return tx("已是最新版本", "Up to date");
+    case "failed": return tx("检查更新失败，稍后会自动重试", "Update check failed; it retries later");
+    default: return "";
+  }
+}
+
+export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { tx } = useI18n();
+  const { panels, settings, update } = useNativeState();
+  const [removing, setRemoving] = useState("");
+  const version = window.__SP_DESKTOP__?.version || "";
+  const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{tx("客户端设置", "Client settings")}</DialogTitle>
+          <DialogDescription>{tx("只影响这台电脑上的客户端，面板本身的设置在「设置」页。", "These apply to the client on this computer; the panel's own settings are on the Settings page.")}</DialogDescription>
+        </DialogHeader>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
+          <h3 className="dt-section-title">{tx("面板", "Panels")}</h3>
+          <ul className="divide-y rounded-lg border">
+            {panels.map((panel) => (
+              <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[13px] font-medium">{panel.name || panel.url.replace(/^https?:\/\//, "")}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
+                  {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
+                </div>
+                {!panel.current && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
+                {removing === panel.id
+                  ? <Button size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{tx("确认移除并退出登录", "Remove and sign out")}</Button>
+                  : <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("移除", "Remove")} title={tx("移除", "Remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
+              </li>
+            ))}
+            <li><button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => desktopPost({ t: "showConnect" })}><Plus className="h-4 w-4" />{tx("连接其他面板", "Connect to another panel")}</button></li>
+          </ul>
+
+          <h3 className="dt-section-title">{tx("窗口", "Window")}</h3>
+          <div className="divide-y">
+            <Row label={tx("关闭窗口时", "When closing the window")}>
+              <div className="dt-segments" role="radiogroup" aria-label={tx("关闭窗口时", "When closing the window")}>
+                {closeChoices.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={settings.closeAction === value} className={cn(settings.closeAction === value && "dt-segment-on")} onClick={() => set("closeAction", value)}>{label}</button>)}
+              </div>
+            </Row>
+            <Row label={tx("界面缩放", "Interface zoom")}>
+              <select aria-label={tx("界面缩放", "Interface zoom")} value={settings.zoom} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => set("zoom", Number(event.target.value))}>
+                {[0.75, 0.9, 1, 1.1, 1.25, 1.5].map((zoom) => <option key={zoom} value={zoom}>{Math.round(zoom * 100)}%</option>)}
+              </select>
+            </Row>
+            <Row label={tx("开机时启动", "Start with Windows")} hint={tx("在托盘中运行，继续接收告警", "Runs in the tray and keeps receiving alerts")}><Toggle on={settings.autostart} label={tx("开机时启动", "Start with Windows")} onChange={(on) => set("autostart", on)} /></Row>
+            <Row label={tx("告警系统通知", "System notifications for alerts")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
+            <Row label={tx("全局快捷键", "Global shortcut")} hint={tx("Ctrl+Alt+P 随时显示或隐藏客户端", "Ctrl+Alt+P shows or hides the client from anywhere")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcut")} onChange={(on) => set("hotkey", on)} /></Row>
+          </div>
+
+          <h3 className="dt-section-title">{tx("关于", "About")}</h3>
+          <Row label={`Server Panel ${version}`} hint={updateText(update, tx)}>
+            {update.state === "ready"
+              ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
+              : <Button size="sm" variant="outline" disabled={update.state === "checking" || update.state === "downloading"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
+          </Row>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function CloseAskDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { tx } = useI18n();
+  const [remember, setRemember] = useState(false);
+  const choose = (choice: "tray" | "quit") => {
+    onOpenChange(false);
+    desktopPost({ t: "closeChoice", choice, remember });
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{tx("关闭 Server Panel", "Close Server Panel")}</DialogTitle>
+          <DialogDescription>{tx("隐藏到托盘后会继续运行并提醒告警；退出后不再接收。", "In the tray it keeps running and alerting you; after quitting it does not.")}</DialogDescription>
+        </DialogHeader>
+        <label className="mt-3 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{tx("记住我的选择（可在客户端设置中修改）", "Remember my choice (change it in client settings)")}</label>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => choose("quit")}>{tx("退出程序", "Quit")}</Button>
+          <Button autoFocus onClick={() => choose("tray")}>{tx("隐藏到托盘", "Hide to tray")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

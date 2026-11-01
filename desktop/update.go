@@ -72,15 +72,8 @@ func (u *Updater) set(state, target string) {
 	}
 	u.mu.Unlock()
 	ui(func() {
-		if app == nil {
-			return
-		}
-		app.broadcastChrome()
-		if app.popup != nil {
-			raw, _ := json.Marshal(u.status())
-			if app.popup.live {
-				app.popup.view.Eval("window.sp&&window.sp.setUpdate(" + string(raw) + ")")
-			}
+		if app != nil {
+			app.broadcastState()
 		}
 	})
 }
@@ -90,7 +83,9 @@ func (u *Updater) start() {
 		return
 	}
 	go func() {
-		time.Sleep(20 * time.Second)
+		// Soon after the start: the interface is built in, so a client behind its
+		// panel should catch up before the mismatch is felt.
+		time.Sleep(5 * time.Second)
 		for {
 			u.check()
 			select {
@@ -109,11 +104,11 @@ func (u *Updater) checkNow() {
 }
 
 func (u *Updater) check() {
-	origin := ""
+	origin, pin := "", ""
 	done := make(chan struct{})
 	ui(func() {
 		if panel := app.config.currentPanel(); panel != nil {
-			origin = panel.URL
+			origin, pin = panel.URL, panel.CertPin
 		}
 		close(done)
 	})
@@ -128,7 +123,7 @@ func (u *Updater) check() {
 		return
 	}
 	u.set("checking", "")
-	info, err := fetchUpdateInfo(origin)
+	info, err := fetchUpdateInfo(origin, pin)
 	if err != nil {
 		logf("update check: %v", err)
 		u.set("failed", "")
@@ -139,7 +134,7 @@ func (u *Updater) check() {
 		return
 	}
 	u.set("downloading", info.Version)
-	path, err := downloadUpdate(origin, info)
+	path, err := downloadUpdate(origin, pin, info)
 	if err != nil {
 		logf("update download: %v", err)
 		u.set("failed", "")
@@ -151,8 +146,8 @@ func (u *Updater) check() {
 	u.set("ready", info.Version)
 }
 
-func fetchUpdateInfo(origin string) (*UpdateInfo, error) {
-	client := http.Client{Timeout: 15 * time.Second}
+func fetchUpdateInfo(origin, pin string) (*UpdateInfo, error) {
+	client := http.Client{Timeout: 15 * time.Second, Transport: newPanelTransport(pin)}
 	response, err := client.Get(origin + "/desktop/update.json")
 	if err != nil {
 		return nil, err
@@ -200,7 +195,7 @@ func verifyUpdate(info *UpdateInfo, digest string) error {
 	return nil
 }
 
-func downloadUpdate(origin string, info *UpdateInfo) (string, error) {
+func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 	if info.Size <= 0 || info.Size > maxUpdateSize {
 		return "", verifyError("update size is out of range")
 	}
@@ -210,7 +205,7 @@ func downloadUpdate(origin string, info *UpdateInfo) (string, error) {
 	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(key), signedMessage(info.Version, strings.ToLower(info.SHA256)), signature) {
 		return "", verifyError("signature does not verify")
 	}
-	client := http.Client{Timeout: 10 * time.Minute}
+	client := http.Client{Timeout: 10 * time.Minute, Transport: newPanelTransport(pin)}
 	response, err := client.Get(origin + "/desktop/" + exeName)
 	if err != nil {
 		return "", err

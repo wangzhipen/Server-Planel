@@ -13,27 +13,21 @@ import (
 	"sync"
 )
 
-// Panel is one server the client can connect to. The origin doubles as the
-// identity the bridge checks every privileged message against.
+// Panel is one server the client can connect to. Port is its local gateway's;
+// CertPin is the certificate fingerprint accepted for a panel whose certificate
+// the system does not trust.
 type Panel struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	Port    int    `json:"port,omitempty"`
+	CertPin string `json:"certPin,omitempty"`
 }
 
-// Theme is what the panel last showed, so the title bar and the first paint
-// match it before the page has loaded.
+// Theme is what the interface last showed, so the window's first paint matches.
 type Theme struct {
-	Dark    bool     `json:"dark"`
-	Bg      string   `json:"bg"`
-	Bar     string   `json:"bar"`
-	Fg      string   `json:"fg"`
-	Muted   string   `json:"muted"`
-	Border  string   `json:"border"`
-	Primary string   `json:"primary"`
-	Surface string   `json:"surface"`
-	Hover   string   `json:"hover"`
-	BgRGB   [3]uint8 `json:"bgRGB"`
+	Dark  bool     `json:"dark"`
+	BgRGB [3]uint8 `json:"bgRGB"`
 }
 
 // Placement is a window's restored bounds.
@@ -45,11 +39,12 @@ type Placement struct {
 	Max bool  `json:"max"`
 }
 
-// Config is the client's only state on disk. It never holds a credential: the
-// login lives in the WebView profile as the panel's own cookie.
+// Config is the client's settings on disk. It never holds a credential: the
+// login is kept apart, sealed to this Windows account (see Gateway).
 type Config struct {
 	Panels      []Panel    `json:"panels"`
 	Current     string     `json:"current"`
+	HomePort    int        `json:"homePort,omitempty"`
 	CloseAction string     `json:"closeAction"` // ask, tray or quit
 	Autostart   bool       `json:"autostart"`
 	Notify      bool       `json:"notify"`
@@ -66,11 +61,7 @@ var (
 )
 
 func lightTheme() Theme {
-	return Theme{
-		Bg: "hsl(43 23% 94%)", Bar: "hsl(43 20% 90%)", Fg: "hsl(40 10% 15%)", Muted: "hsl(43 6% 42%)",
-		Border: "hsl(43 21% 86.5%)", Primary: "hsl(145 18% 42%)", Surface: "hsl(43 30% 98%)", Hover: "hsl(43 15% 85%)",
-		BgRGB: [3]uint8{243, 241, 236},
-	}
+	return Theme{BgRGB: [3]uint8{243, 241, 236}}
 }
 
 func dataDir() string {
@@ -105,7 +96,7 @@ func loadConfig() *Config {
 	if config.Zoom < 0.5 || config.Zoom > 2 {
 		config.Zoom = 1
 	}
-	if config.Theme.Bg == "" {
+	if config.Theme.BgRGB == ([3]uint8{}) {
 		config.Theme = lightTheme()
 	}
 	return config
@@ -182,20 +173,11 @@ func newPanelID(origin string) string {
 	return fmt.Sprintf("p-%s", safe)
 }
 
-// browserArgs must be the same for every WebView in the process. Plain HTTP
-// panels are listed so that clipboard, crypto and similar APIs keep working
-// until the panel moves to HTTPS.
-func (c *Config) browserArgs(debugPort int) []string {
+// browserArgs must be the same for every WebView in the process. The interface
+// runs on loopback, which browsers treat as secure, so clipboard and crypto work
+// whatever the panel's own address is.
+func browserArgs(debugPort int) []string {
 	args := []string{"--disable-features=msSmartScreenProtection,msEdgeTranslate"}
-	var insecure []string
-	for _, panel := range c.Panels {
-		if strings.HasPrefix(panel.URL, "http://") {
-			insecure = append(insecure, panel.URL)
-		}
-	}
-	if len(insecure) > 0 {
-		args = append(args, "--unsafely-treat-insecure-origin-as-secure="+strings.Join(insecure, ","))
-	}
 	if debugPort > 0 {
 		args = append(args, fmt.Sprintf("--remote-debugging-port=%d", debugPort))
 	}

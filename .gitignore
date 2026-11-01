@@ -49,3 +49,5 @@ acceptance/lab.local.yaml
 /frontend/frontend/
 /frontend/internal/
 /frontend/web/
+frontend/dist-desktop
+desktop/ui/app.zip

@@ -1,8 +1,7 @@
 import { lazyPage } from "@/lib/stale-bundle";
 import { CommandPalette } from "@/components/command-palette";
-import { DesktopBridge, type DesktopActions } from "@/components/desktop-bridge";
 import { copyText } from "@/lib/clipboard";
-import { desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, saveDesktopTabs } from "@/lib/desktop";
+import { desktopPost, isDesktop, loadDesktopTabs, openDesktopTab, panelOrigin, saveDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { AccountGate } from "@/components/account-gate";
 import { WorkspaceRouteContext, requestWorkspaceLeave } from "@/lib/workspace-leave";
 import { useVisualViewport } from "@/hooks/use-visual-viewport";
@@ -230,14 +229,6 @@ const VMLabPage = lazyPage(() =>
   import("@/pages/vmlab-page").then((module) => ({ default: module.VMLabPage })),
 );
 
-/** AI model settings moved into the assistant (its "Model settings" dialog). */
-function Redirect({ to, onNavigate }: { to: string; onNavigate: (path: string) => void }) {
-  useEffect(() => {
-    onNavigate(to);
-  }, [to, onNavigate]);
-  return null;
-}
-
 function pageFor(
   route: RouteKey,
   onNavigate: (path: string) => void,
@@ -289,12 +280,17 @@ function pageFor(
   if (route === "alerts") return <AlertCenterPage onNavigate={onNavigate} />;
   if (route === "users") return <UserManagementPage />;
   if (route === "settings")
-    return settingsSectionFromPath(pathname) === "ai" ? <Redirect to="/ai" onNavigate={onNavigate} /> : <SettingsPage section={settingsSectionFromPath(pathname)} />;
+    return <SettingsPage section={settingsSectionFromPath(pathname)} />;
   return <DashboardPage onNavigate={onNavigate} />;
 }
 
+/** AI model settings moved into the assistant (its "Model settings" dialog), so old links land there. */
+function currentPagePath(path: string) {
+  return settingsSectionFromPath(path) === "ai" ? appPath("/ai") : path;
+}
+
 function browserPath() {
-  return `${window.location.pathname}${window.location.search}`;
+  return currentPagePath(`${window.location.pathname}${window.location.search}`);
 }
 
 export function App() {
@@ -330,7 +326,7 @@ function AppContent() {
   useEffect(() => {
     const position = typeof history.state?.panelPosition === "number" ? history.state.panelPosition : 0;
     historyPosition.current = position;
-    history.replaceState({ ...history.state, panelPosition: position }, "");
+    history.replaceState({ ...history.state, panelPosition: position }, "", browserPath() + window.location.hash);
   }, []);
   const { t } = useI18n();
   useRuntimeEvents();
@@ -348,7 +344,8 @@ function AppContent() {
   }, []);
   const desktop = isDesktop();
   const [restored] = useState(() => {
-    const saved = loadDesktopTabs();
+    const stored = loadDesktopTabs();
+    const saved = stored && { paths: [...new Set(stored.paths.map(currentPagePath))], active: currentPagePath(stored.active) };
     // The client always starts at the panel's root; only that start resumes
     // the saved tabs, so a link to a specific page still opens that page.
     const start = browserPath();
@@ -482,7 +479,7 @@ function AppContent() {
   }, [desktop]);
 
   function navigate(path: string) {
-    const nextPath = appPath(path);
+    const nextPath = currentPagePath(appPath(path));
     if (nextPath === pathname) return;
     const newTab = newTabIntent.current;
     newTabIntent.current = false;
@@ -549,7 +546,7 @@ function AppContent() {
       const keep = openPaths.slice(0, openPaths.indexOf(path) + 1);
       keepOnlyTabs(keep, keep.includes(pathname) ? pathname : path);
     },
-    copyLink: (path) => { void copyText(window.location.origin + path); },
+    copyLink: (path) => { void copyText(panelOrigin() + path); },
     reopenClosed: () => {
       const path = closedPaths.current.pop();
       if (!path) return;
@@ -644,9 +641,9 @@ function AppContent() {
             onSplitRatioChange={(value) => setSplitRatio(clampWorkbenchSplitRatio(value))}
             onSplitDirectionChange={setSplitDirection}
             onSplitPathChange={setSplitPath}
+            desktopActions={desktopActions}
           />
           <CommandPalette onNavigate={navigate} />
-          {desktop && <DesktopBridge tabs={tabs} active={pathname} split={splitPath} actions={desktopActions} />}
         </ToastProvider>
       </AppStoreProvider>
     </ThemeProvider>

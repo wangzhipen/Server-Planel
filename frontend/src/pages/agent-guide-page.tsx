@@ -5,13 +5,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/i18n";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { panelOrigin } from "@/lib/desktop";
 
 /** The Agent setup guide: everything an operator needs to connect a server
  * through the Agent, from prerequisites to troubleshooting. Linked from the
  * hosts page, the add-host dialog and the install-command dialog. */
 export function AgentGuidePage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { tx } = useI18n();
-  const origin = typeof window === "undefined" ? "http://panel.example.com:8080" : window.location.origin;
+  const origin = typeof window === "undefined" ? "http://panel.example.com:8080" : panelOrigin();
   const panel = new URL(origin);
   const panelPort = panel.port || (panel.protocol === "https:" ? "443" : "80");
   return (

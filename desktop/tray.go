@@ -169,14 +169,14 @@ func (t *Tray) showMenu() {
 	case trayAlerts:
 		app.showMain()
 		if window := app.primary(); window != nil {
-			window.navigate("/monitor")
+			window.navigate("/alerts")
 		}
 	case trayNewWindow:
 		app.openWindow(app.config.currentPanel(), "", newWindowID(), true)
 	case traySettings:
 		app.showMain()
-		if app.popup != nil && app.primary() != nil {
-			app.popup.showSettings(app.primary())
+		if window := app.primary(); window != nil {
+			window.emit(map[string]any{"t": "openSettings"})
 		}
 	case trayQuit:
 		app.quit()

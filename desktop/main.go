@@ -1,8 +1,10 @@
 //go:build windows
 
-// Command ServerPanel is the Windows desktop client of the panel: a native
-// window whose title bar shows the panel's own tabs, with tray, notifications,
-// shortcuts and self-update around the real panel pages.
+// Command ServerPanel is the Windows desktop client of the panel. It is a program
+// in its own right: the interface (navigation, tabs, layout, sign-in) is built in
+// and runs from a local gateway, which keeps the login encrypted and carries the
+// API and terminal channels to the panel server. Around that sit the native
+// window, tray, notifications and self-update.
 package main
 
 import (
@@ -25,11 +27,10 @@ import (
 )
 
 // Version is replaced by the release build.
-var Version = "1.0.0"
+var Version = "2.0.0"
 
 const (
 	windowClass = "ServerPanelWindow"
-	popupClass  = "ServerPanelPopup"
 	agentClass  = "ServerPanelAgent"
 	mutexName   = "Local\\ServerPanelDesktop"
 )
@@ -40,8 +41,9 @@ type App struct {
 	config    *Config
 	windows   map[uintptr]*Window
 	order     []*Window
+	gateways  map[string]*Gateway
+	home      *Gateway
 	agent     uintptr
-	popup     *Popup
 	tray      *Tray
 	icon      uintptr
 	bgBrush   uintptr
@@ -58,7 +60,6 @@ var (
 	uiQueue   []func()
 	logger    *log.Logger
 	wndProcCB = syscall.NewCallback(windowProc)
-	popProcCB = syscall.NewCallback(popupProc)
 	agtProcCB = syscall.NewCallback(agentProc)
 )
 
@@ -132,7 +133,7 @@ func main() {
 		return
 	}
 
-	app = &App{config: config, windows: map[uintptr]*Window{}, debugPort: *debugPort, mutex: mutex}
+	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, debugPort: *debugPort, mutex: mutex}
 	app.run(*background, flag.Args())
 }
 
@@ -150,7 +151,6 @@ func (a *App) run(background bool, args []string) {
 	bg := a.config.Theme.BgRGB
 	a.bgBrush, _, _ = procCreateSolidBrush.Call(colorRef(bg[0], bg[1], bg[2]))
 	registerClass(windowClass, csDblClks, wndProcCB, a.icon, 0)
-	registerClass(popupClass, csDropShadow, popProcCB, a.icon, 0)
 	registerClass(agentClass, 0, agtProcCB, a.icon, 0)
 	a.agent = createWindow(0, agentClass, "Server Panel Agent", 0, 0, 0, 0, 0, 0)
 	if a.config.Hotkey {
@@ -165,11 +165,6 @@ func (a *App) run(background bool, args []string) {
 	if link := deepLinkFrom(args); link != "" {
 		ui(func() { a.handleLink(link) })
 	}
-	// The popup's WebView takes a moment to create, so it is made once the main
-	// window is up rather than when a menu is first opened.
-	time.AfterFunc(600*time.Millisecond, func() {
-		ui(func() { a.popup = newPopup() })
-	})
 	a.updater.start()
 
 	var msg winMsg
@@ -242,8 +237,7 @@ func (a *App) quit() {
 	procPostQuitMessage.Call(0)
 }
 
-// relaunch restarts the process: the WebView's browser arguments are fixed at
-// creation, and a new plain-HTTP panel has to be among them.
+// relaunch restarts the process, to run a freshly installed update.
 func (a *App) relaunch() {
 	a.quitting = true
 	if window := a.primary(); window != nil {
@@ -270,13 +264,55 @@ func (a *App) relaunch() {
 	procPostQuitMessage.Call(0)
 }
 
-func (a *App) broadcastChrome() {
+func (a *App) broadcastState() {
 	for _, window := range a.order {
-		window.pushChrome()
+		window.pushState()
 	}
-	if a.popup != nil {
-		a.popup.pushTheme()
+}
+
+// gatewayFor returns the panel's running gateway, starting it on the port this
+// panel used before: the page's preferences are stored per port.
+func (a *App) gatewayFor(panel *Panel) (*Gateway, error) {
+	if gateway := a.gateways[panel.ID]; gateway != nil {
+		return gateway, nil
 	}
+	gateway, err := startGateway(panel, panel.Port)
+	if err != nil {
+		return nil, err
+	}
+	a.gateways[panel.ID] = gateway
+	if panel.Port != gateway.port {
+		panel.Port = gateway.port
+		a.config.save()
+	}
+	return gateway, nil
+}
+
+func (a *App) homeGateway() (*Gateway, error) {
+	if a.home != nil {
+		return a.home, nil
+	}
+	gateway, err := startGateway(nil, a.config.HomePort)
+	if err != nil {
+		return nil, err
+	}
+	a.home = gateway
+	if a.config.HomePort != gateway.port {
+		a.config.HomePort = gateway.port
+		a.config.save()
+	}
+	return gateway, nil
+}
+
+func (a *App) dropGateway(id string) {
+	if gateway := a.gateways[id]; gateway != nil {
+		gateway.close()
+		delete(a.gateways, id)
+	}
+}
+
+func afterFunc1500(fn func()) {
+	time.AfterFunc(1500*time.Millisecond, func() { ui(fn) })
 }
 
 // handleLink opens a serverpanel://open?panel=<origin>&path=/hosts/x link. The

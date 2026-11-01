@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
+import { panelOrigin } from "@/lib/desktop";
 
 type JsonRecord = Record<string, unknown>;
 type Tx = (zh: string, en: string, values?: Record<string, string | number>) => string;
@@ -392,7 +393,7 @@ export function PenetrationPage() {
   }, [fleet.data]);
   const allHosts = hosts.data?.hosts || [];
   const range = (mappings.data?.portRange || {}) as JsonRecord;
-  const address = typeof window !== "undefined" ? window.location.hostname : "";
+  const address = typeof window !== "undefined" ? new URL(panelOrigin()).hostname : "";
   const clientAddress = String(mappings.data?.clientAddress || "");
   const ready = items.filter((item) => item.enabled && item.listening).length;
   const broken = items.filter((item) => item.enabled && !item.listening).length;

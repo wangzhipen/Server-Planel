@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { cn } from "@/lib/utils";
 import { parseWebsiteList } from "@/pages/operations-pages";
 import { NodePicker, fmtMs, inputClass, pct, type ProbeNode, type Tx } from "./probe-parts";
+import { panelOrigin } from "@/lib/desktop";
 
 export type Window = { days?: number[]; start: string; end: string };
 export type NodeStat = { node: string; name: string; runs: number; ok: number; availability: number; avgMs: number; p50Ms: number; p95Ms: number; p99Ms: number; maxMs: number };
@@ -238,7 +239,7 @@ export function BatchAdd({ nodes, onClose, onDone }: { nodes: ProbeNode[]; onClo
 export type StatusPageItem = { id: string; token: string; title: string; description?: string; checks: string[]; showTargets: boolean; enabled: boolean; createdAt: string; updatedAt: string };
 
 function pageURL(token: string) {
-  return `${window.location.origin}/status/${token}`;
+  return `${panelOrigin()}/status/${token}`;
 }
 
 /** Public, read-only status pages built from chosen checks. */

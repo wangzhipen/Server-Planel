@@ -129,8 +129,25 @@ LDFLAGS="-s -w -X github.com/dapenginfo/server-panel-v4/internal/runtimecontract
 # machine holds; without it the release simply carries no client.
 DESKTOP_KEY="$HOME/.server-panel/desktop-update.key"
 if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
-  DESKTOP_VERSION=$(tr -d '[:space:]' < "$SOURCE_POSIX/desktop/VERSION")
+  # The interface is inside the program, so every release is a client version:
+  # clients update themselves and stay in step with their panel.
+  DESKTOP_BUILD=${VERSION##*-r}
+  case "$DESKTOP_BUILD" in ''|*[!0-9]*) DESKTOP_BUILD=0 ;; esac
+  DESKTOP_VERSION=$(tr -d '[:space:]' < "$SOURCE_POSIX/desktop/VERSION").$DESKTOP_BUILD
   mkdir -p "$OUT_POSIX/desktop"
+  DESKTOP_UI_CACHE="$REPO_ROOT/build/cache/desktop-ui/$(git rev-parse "$COMMIT:frontend")"
+  if [ ! -f "$DESKTOP_UI_CACHE/app.zip" ]; then
+    (
+      cd "$SOURCE_POSIX/frontend"
+      [ -d node_modules ] || npm ci
+      npx vite build --config vite.desktop.config.ts
+    )
+    (cd "$SOURCE_POSIX/desktop" && go run ./tools/packui ../frontend/dist-desktop ui/app.zip)
+    mkdir -p "$DESKTOP_UI_CACHE.tmp" && cp "$SOURCE_POSIX/desktop/ui/app.zip" "$DESKTOP_UI_CACHE.tmp/" && mv "$DESKTOP_UI_CACHE.tmp" "$DESKTOP_UI_CACHE"
+    ls -dt "$REPO_ROOT"/build/cache/desktop-ui/*/ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+  else
+    cp "$DESKTOP_UI_CACHE/app.zip" "$SOURCE_POSIX/desktop/ui/app.zip"
+  fi
   (
     cd "$SOURCE_POSIX/desktop"
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
