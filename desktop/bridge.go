@@ -71,6 +71,12 @@ func (w *Window) pushState() {
 	})
 }
 
+// resizeEdges are the grips the interface draws along the window's edges.
+var resizeEdges = map[string]uintptr{
+	"n": htTop, "s": htBottom, "w": htLeft, "e": htRight,
+	"nw": htTopLeft, "ne": htTopRight, "sw": htBottomLeft, "se": htBottomRight,
+}
+
 func (w *Window) onMessage(message, source string) {
 	if !w.trustedSource(source) {
 		return
@@ -117,14 +123,14 @@ func (w *Window) onMessage(message, source string) {
 		procReleaseCapture.Call()
 		procPostMessageW.Call(w.hwnd, wmNCLButtonDown, htCaption, 0)
 	case "resize":
-		hit := uintptr(htTop)
-		if m.Edge == "left" {
-			hit = htTopLeft
-		} else if m.Edge == "right" {
-			hit = htTopRight
+		hit, ok := resizeEdges[m.Edge]
+		if !ok {
+			return
 		}
+		var cursor point
+		procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
 		procReleaseCapture.Call()
-		procPostMessageW.Call(w.hwnd, wmNCLButtonDown, hit, 0)
+		procPostMessageW.Call(w.hwnd, wmNCLButtonDown, hit, uintptr(uint32(uint16(cursor.X))|uint32(uint16(cursor.Y))<<16))
 	case "min":
 		procShowWindow.Call(w.hwnd, swMinimize)
 	case "max":

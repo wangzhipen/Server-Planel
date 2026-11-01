@@ -142,9 +142,14 @@ const (
 	smCySizeFrame     = 33
 	smCxPaddedBorder  = 92
 	htCaption         = 2
+	htLeft            = 10
+	htRight           = 11
 	htTop             = 12
 	htTopLeft         = 13
 	htTopRight        = 14
+	htBottom          = 15
+	htBottomLeft      = 16
+	htBottomRight     = 17
 	vkTab             = 0x09
 	vkShift           = 0x10
 	vkControl         = 0x11

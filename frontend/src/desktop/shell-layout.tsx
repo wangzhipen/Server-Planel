@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
+  ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
 import { APP_ROUTES, aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
@@ -35,12 +35,20 @@ const ProductTransfersPage = lazy(() => import("@/pages/control-pages").then((mo
 const layoutKey = "server-panel-desktop-layout-v1";
 const routeByKey = new Map(APP_ROUTES.map((route) => [route.key, route]));
 
+// The sidebar is either icons alone or wide enough to read its labels.
+const RAIL_NARROW = 56;
+const RAIL_MIN_WIDE = 148;
+const RAIL_MAX = 300;
+const clampRail = (value: number) => value < (RAIL_NARROW + RAIL_MIN_WIDE) / 2 ? RAIL_NARROW : Math.min(RAIL_MAX, Math.max(RAIL_MIN_WIDE, value));
+
 function readLayout() {
-  const defaults = { treeWidth: 248, treeCollapsed: false, aiOpen: false, dockHeight: 280, dockOpen: false };
+  const defaults = { railWidth: 196, railWide: 196, treeWidth: 264, treeCollapsed: false, aiOpen: false, dockHeight: 280, dockOpen: false };
   try {
     const value = JSON.parse(window.localStorage.getItem(layoutKey) || "{}") as Partial<typeof defaults>;
     return {
-      treeWidth: Math.min(360, Math.max(190, Number(value.treeWidth) || defaults.treeWidth)),
+      railWidth: clampRail(Number(value.railWidth) || defaults.railWidth),
+      railWide: clampRail(Number(value.railWide) || defaults.railWide),
+      treeWidth: Math.min(420, Math.max(190, Number(value.treeWidth) || defaults.treeWidth)),
       treeCollapsed: value.treeCollapsed === true,
       aiOpen: value.aiOpen === true,
       dockHeight: Math.min(480, Math.max(160, Number(value.dockHeight) || defaults.dockHeight)),
@@ -71,7 +79,7 @@ function useGatewayHealth() {
   return { ...health, check };
 }
 
-function ActivityRail({ activeRoute, username, role, onNavigate, onOpenSettings }: { activeRoute: RouteKey; username: string; role: string; onNavigate: (path: string) => void; onOpenSettings: () => void }) {
+function ActivityRail({ activeRoute, username, role, wide, width, onToggle, onNavigate, onOpenSettings }: { activeRoute: RouteKey; username: string; role: string; wide: boolean; width: number; onToggle: () => void; onNavigate: (path: string) => void; onOpenSettings: () => void }) {
   const { t, tx, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const [menu, setMenu] = useState<null | { kind: "more" | "user"; x: number; y: number }>(null);
@@ -82,7 +90,7 @@ function ActivityRail({ activeRoute, username, role, onNavigate, onOpenSettings 
     const route = routeByKey.get(key)!;
     const Icon = route.icon;
     const label = t(route.labelKey);
-    return <button key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px]" /></button>;
+    return <button key={key} type="button" className={cn("dt-rail-item", activeRoute === key && "dt-rail-item-active")} title={label} aria-label={label} aria-current={activeRoute === key ? "page" : undefined} onClick={() => onNavigate(route.path)}><Icon className="h-[18px] w-[18px] shrink-0" />{wide && <span className="dt-rail-label">{label}</span>}</button>;
   };
   const moreEntries: MenuEntry[] = moreKeys.map((key) => {
     const route = routeByKey.get(key)!;
@@ -103,13 +111,16 @@ function ActivityRail({ activeRoute, username, role, onNavigate, onOpenSettings 
   };
   const moreActive = moreKeys.includes(activeRoute);
   return (
-    <nav className="dt-rail" aria-label={t("app.workspace")}>
+    <nav className={cn("dt-rail", wide && "dt-rail-wide")} style={{ width }} aria-label={t("app.workspace")}>
       <div className="dt-rail-group">{primary.map(item)}
-        <button type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></button>
+        {wide
+          ? <><p className="dt-rail-heading">{tx(more.title, more.en)}</p>{moreKeys.map(item)}</>
+          : <button type="button" className={cn("dt-rail-item", moreActive && "dt-rail-item-active")} title={tx("更多", "More")} aria-label={tx("更多", "More")} aria-haspopup="menu" onClick={open("more")}><MoreHorizontal className="h-[18px] w-[18px]" /></button>}
       </div>
       <div className="dt-rail-group">
         {routeByKey.has("settings") && item("settings")}
-        <button type="button" className="dt-rail-avatar" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}>{initials(username)}</button>
+        <button type="button" className="dt-rail-item" title={wide ? tx("收起侧栏（Ctrl+B）", "Collapse sidebar (Ctrl+B)") : tx("展开侧栏（Ctrl+B）", "Expand sidebar (Ctrl+B)")} aria-label={wide ? tx("收起侧栏", "Collapse sidebar") : tx("展开侧栏", "Expand sidebar")} aria-expanded={wide} onClick={onToggle}>{wide ? <PanelLeftClose className="h-[18px] w-[18px] shrink-0" /> : <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" />}{wide && <span className="dt-rail-label">{tx("收起侧栏", "Collapse sidebar")}</span>}</button>
+        <button type="button" className="dt-rail-user" title={`${username} · ${role}`} aria-label={t("header.userMenu")} aria-haspopup="menu" onClick={open("user")}><span className="dt-rail-avatar">{initials(username)}</span>{wide && <span className="dt-rail-who"><span className="dt-rail-label">{username}</span><small>{role}</small></span>}</button>
       </div>
       {menu?.kind === "more" && <Menu x={menu.x} y={menu.y} width={200} entries={moreEntries} onClose={() => setMenu(null)} />}
       {menu?.kind === "user" && (
@@ -184,6 +195,11 @@ export function MainLayout({
   const health = useGatewayHealth();
 
   const stored = useMemo(readLayout, []);
+  const [railWidth, setRailWidth] = useState(stored.railWidth);
+  // The width the sidebar goes back to when it is expanded again.
+  const [railWide, setRailWide] = useState(stored.railWide > RAIL_NARROW ? stored.railWide : 196);
+  const railIsWide = railWidth > RAIL_NARROW;
+  const toggleRail = useCallback(() => setRailWidth((value) => value > RAIL_NARROW ? RAIL_NARROW : railWide), [railWide]);
   const [treeWidth, setTreeWidth] = useState(stored.treeWidth);
   const [treeCollapsed, setTreeCollapsed] = useState(stored.treeCollapsed);
   const [treeQuery, setTreeQuery] = useState("");
@@ -194,13 +210,14 @@ export function MainLayout({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [closeAsk, setCloseAsk] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const [dragging, setDragging] = useState<"tree" | "dock" | "split" | null>(null);
+  const [dragging, setDragging] = useState<"rail" | "tree" | "dock" | "split" | null>(null);
+  useEffect(() => { if (railWidth > RAIL_NARROW) setRailWide(railWidth); }, [railWidth]);
   const dragOrigin = useRef({ x: 0, y: 0, value: 0 });
   const panes = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    try { window.localStorage.setItem(layoutKey, JSON.stringify({ treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen })); } catch { /* Layout is a convenience. */ }
-  }, [treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen]);
+    try { window.localStorage.setItem(layoutKey, JSON.stringify({ railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen })); } catch { /* Layout is a convenience. */ }
+  }, [railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen]);
   useEffect(() => onAskAI(() => setAiOpen(true)), []);
 
   const activeTab = tabs.find((tab) => tab.path === activePath);
@@ -255,8 +272,8 @@ export function MainLayout({
 
   // Every shortcut lives here. While the terminal has the keyboard, the plain
   // Ctrl combinations are the shell's (Ctrl+W deletes a word there).
-  const latest = useRef({ tabs, activePath, actions, zoom: native.settings.zoom });
-  latest.current = { tabs, activePath, actions, zoom: native.settings.zoom };
+  const latest = useRef({ tabs, activePath, actions, zoom: native.settings.zoom, toggleRail });
+  latest.current = { tabs, activePath, actions, zoom: native.settings.zoom, toggleRail };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const { tabs: list, activePath: current, actions: run, zoom } = latest.current;
@@ -285,6 +302,7 @@ export function MainLayout({
       if (key === "-") { handled(); setZoom(zoom - 0.1); return; }
       if (key === "0") { handled(); setZoom(1); return; }
       if (isTerminalTarget(event.target)) return;
+      if (key === "b") { handled(); latest.current.toggleRail(); return; }
       if (key === "t") { handled(); run.newTab(); return; }
       if (key === "w") { handled(); if (list.length > 1) run.close(current); return; }
       if (key === "r") { handled(); window.location.reload(); return; }
@@ -302,7 +320,8 @@ export function MainLayout({
     if (!dragging) return;
     const move = (event: PointerEvent) => {
       const origin = dragOrigin.current;
-      if (dragging === "tree") setTreeWidth(Math.min(360, Math.max(190, origin.value + event.clientX - origin.x)));
+      if (dragging === "rail") setRailWidth(clampRail(origin.value + event.clientX - origin.x));
+      if (dragging === "tree") setTreeWidth(Math.min(420, Math.max(190, origin.value + event.clientX - origin.x)));
       if (dragging === "dock") setDockHeight(Math.min(480, Math.max(160, origin.value - (event.clientY - origin.y))));
       if (dragging === "split") {
         const box = panes.current;
@@ -317,7 +336,7 @@ export function MainLayout({
     window.addEventListener("pointercancel", stop, { once: true });
     return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); window.removeEventListener("pointercancel", stop); };
   }, [dragging, onSplitRatioChange, splitDirection]);
-  const beginDrag = (kind: "tree" | "dock" | "split", value: number) => (event: ReactPointerEvent) => {
+  const beginDrag = (kind: "rail" | "tree" | "dock" | "split", value: number) => (event: ReactPointerEvent) => {
     event.preventDefault();
     dragOrigin.current = { x: event.clientX, y: event.clientY, value };
     setDragging(kind);
@@ -351,11 +370,14 @@ export function MainLayout({
       </header>
 
       <div className="dt-body">
-        <ActivityRail activeRoute={railRoute} username={username} role={role} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
+        <div className="dt-rail-wrap">
+          <ActivityRail activeRoute={railRoute} username={username} role={role} wide={railIsWide} width={railWidth} onToggle={toggleRail} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
+          <div role="separator" aria-orientation="vertical" aria-label={tx("调整侧栏宽度", "Resize sidebar")} aria-valuenow={railWidth} tabIndex={0} title={tx("拖动调整宽度，双击收起或展开", "Drag to resize, double-click to collapse or expand")} className="dt-sash-v" onPointerDown={beginDrag("rail", railWidth)} onDoubleClick={toggleRail} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setRailWidth((value) => clampRail(value + (event.key === "ArrowRight" ? 16 : -16))); } }} />
+        </div>
         {showTree && !treeCollapsed && (
           <aside className="dt-tree" style={{ width: treeWidth }}>
             <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeQuery} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeQuery} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
-            <div role="separator" aria-orientation="vertical" aria-label={tx("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(360, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
+            <div role="separator" aria-orientation="vertical" aria-label={tx("调整主机资源树宽度", "Resize host tree")} tabIndex={0} className="dt-sash-v" onPointerDown={beginDrag("tree", treeWidth)} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setTreeWidth((value) => Math.min(420, Math.max(190, value + (event.key === "ArrowRight" ? 12 : -12)))); } }} />
           </aside>
         )}
         <main className="dt-main">

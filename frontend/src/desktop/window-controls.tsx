@@ -20,7 +20,10 @@ export function dragHandlers(): Pick<HTMLAttributes<HTMLElement>, "onMouseDown" 
   };
 }
 
-/** The top edge of a frameless window: the frame itself has none to grab. */
+/**
+ * Every edge and corner of the window. The page fills the window up to its
+ * frame, and what is left of the frame outside it is too thin to find.
+ */
 export function ResizeGrips() {
   const { maximized } = useNativeState();
   if (maximized) return null;
@@ -29,13 +32,7 @@ export function ResizeGrips() {
     event.stopPropagation();
     desktopPost({ t: "resize", edge });
   };
-  return (
-    <>
-      <div className="dt-grip dt-grip-top" onMouseDown={start("top")} />
-      <div className="dt-grip dt-grip-left" onMouseDown={start("left")} />
-      <div className="dt-grip dt-grip-right" onMouseDown={start("right")} />
-    </>
-  );
+  return <>{["n", "s", "w", "e", "nw", "ne", "sw", "se"].map((edge) => <div key={edge} data-edge={edge} className={`dt-grip dt-grip-${edge}`} onMouseDown={start(edge)} />)}</>;
 }
 
 export function WindowControls() {
