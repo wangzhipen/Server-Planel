@@ -340,15 +340,18 @@ export function ProbePage() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [confirm, confirmDialog] = useConfirm();
   useEffect(() => { const timer = window.setInterval(() => setTick((value) => value + 1), 30000); return () => window.clearInterval(timer); }, []);
-  // The website page links here with ?add=<url>&site=<domain>.
+  // The website page links here with ?add=<url>&site=<domain>, the overview's
+  // host cards with ?line=<node> to start a ping probe from that host.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const add = params.get("add");
-    if (!add) return;
-    setDraft(newDraft({ kind: "http", target: add }, ["panel"], params.get("site") || undefined));
+    const line = params.get("line");
+    if (!add && !line) return;
+    setDraft(add ? newDraft({ kind: "http", target: add }, ["panel"], params.get("site") || undefined) : newDraft({ kind: "ping", target: "" }, [line as string]));
     const url = new URL(window.location.href);
     url.searchParams.delete("add");
     url.searchParams.delete("site");
+    url.searchParams.delete("line");
     window.history.replaceState(window.history.state, "", url.toString());
   }, []);
   const list = (checks.data?.checks || []) as ProbeCheck[];

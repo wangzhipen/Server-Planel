@@ -82,6 +82,11 @@ routes:
     path: /api/v8/probe/quota
     response: V8ProbeQuota
     permission: admin
+  - name: probe.hostLines
+    method: GET
+    path: /api/v8/probe/host-lines
+    response: V8ProbeHostLines
+    permission: admin
   - name: probe.alerts
     method: GET
     path: /api/v8/probe/alerts
@@ -160,6 +165,10 @@ schema:
     fields:
       success: boolean
       quota: object
+  V8ProbeHostLines:
+    fields:
+      success: boolean
+      lines: object
   V8ProbeAlerts:
     fields:
       success: boolean

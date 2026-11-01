@@ -35,6 +35,7 @@ func RegisterProbeRoutes(group *gin.RouterGroup, handler *ProbeHandler) {
 	group.GET(generated.GinPath("probe.settings"), handler.Settings)
 	group.PUT(generated.GinPath("probe.settingsUpdate"), handler.SaveSettings)
 	group.GET(generated.GinPath("probe.quota"), handler.Quota)
+	group.GET(generated.GinPath("probe.hostLines"), handler.HostLines)
 	group.GET(generated.GinPath("probe.alerts"), handler.Alerts)
 	group.POST(generated.GinPath("probe.block"), handler.Block)
 	group.GET(generated.GinPath("probe.statusPages"), handler.StatusPages)
@@ -161,6 +162,18 @@ func (h *ProbeHandler) Checks(c *gin.Context) {
 		return
 	}
 	writeLargeJSON(c, http.StatusOK, gin.H{"success": true, "checks": checks, "incidents": incidents})
+}
+
+func (h *ProbeHandler) HostLines(c *gin.Context) {
+	if _, ok := h.ready(c); !ok {
+		return
+	}
+	lines, err := h.service.HostLines(c.Request.Context())
+	if err != nil {
+		writeProbeError(c, err)
+		return
+	}
+	writeLargeJSON(c, http.StatusOK, gin.H{"success": true, "lines": lines})
 }
 
 func (h *ProbeHandler) Check(c *gin.Context) {

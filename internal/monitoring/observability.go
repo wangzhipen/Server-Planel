@@ -54,8 +54,30 @@ type HostSummary struct {
 	CollectionMode  string      `json:"collectionMode"`
 	AgentState      string      `json:"agentState,omitempty"`
 	Metrics         HostMetrics `json:"metrics"`
+	Detail          *HostDetail `json:"detail,omitempty"`
 	LastSampleAt    *time.Time  `json:"lastSampleAt,omitempty"`
 	Reason          string      `json:"reason,omitempty"`
+}
+
+// HostDetail is what the overview's status cards show beyond the percentages,
+// all taken from the sample already collected. A field the collector does not
+// report stays at its zero value and is left out, never shown as a measured 0.
+type HostDetail struct {
+	OS               string    `json:"os,omitempty"`
+	OSVersion        string    `json:"osVersion,omitempty"`
+	Architecture     string    `json:"architecture,omitempty"`
+	CPUCores         int       `json:"cpuCores,omitempty"`
+	UptimeSeconds    float64   `json:"uptimeSeconds,omitempty"`
+	Load             []float64 `json:"load,omitempty"` // 1, 5 and 15 minutes; Windows has none
+	MemoryUsedBytes  int64     `json:"memoryUsedBytes,omitempty"`
+	MemoryTotalBytes int64     `json:"memoryTotalBytes,omitempty"`
+	// The disk the usage percentage comes from: the fullest one.
+	DiskMount      string `json:"diskMount,omitempty"`
+	DiskUsedBytes  int64  `json:"diskUsedBytes,omitempty"`
+	DiskTotalBytes int64  `json:"diskTotalBytes,omitempty"`
+	// Counters of the real interfaces since boot.
+	NetworkReceiveBytes  int64 `json:"networkReceiveBytes,omitempty"`
+	NetworkTransmitBytes int64 `json:"networkTransmitBytes,omitempty"`
 }
 
 const (
@@ -199,6 +221,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 					item.AgentState = "online"
 				}
 				item.Metrics = metricsFromSample(sample)
+				item.Detail = detailFromSample(sample)
 				appendAvailable(&cpu, item.Metrics.CPU)
 				appendAvailable(&memory, item.Metrics.Memory)
 				appendAvailable(&disk, item.Metrics.Disk)
@@ -306,6 +329,7 @@ func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID
 		return item, nil
 	}
 	item.Status, item.MonitoringState, item.Metrics = "online", "healthy", metricsFromSample(sample)
+	item.Detail = detailFromSample(sample)
 	item.Readiness = ReadinessConnected
 	if prometheusReady && s.prometheusHasSample(ctx, host.ID, now) {
 		item.Readiness = ReadinessReady
@@ -447,8 +471,10 @@ func metricsFromSample(sample Sample) HostMetrics {
 	}
 	var rx, tx float64
 	for _, item := range sample.Network {
-		rx += item.ReceiveRateBytes
-		tx += item.TransmitRateBytes
+		if !virtualInterface(item.Interface) {
+			rx += item.ReceiveRateBytes
+			tx += item.TransmitRateBytes
+		}
 	}
 	metrics := HostMetrics{CPU: availableMetric(sample.CPU.Usage, now), Memory: availableMetric(sample.Memory.Usage, now), Load: availableMetric(sample.Load.One, now)}
 	if len(sample.Disk) > 0 {
@@ -463,6 +489,44 @@ func metricsFromSample(sample Sample) HostMetrics {
 	}
 	return metrics
 }
+
+func detailFromSample(sample Sample) *HostDetail {
+	detail := &HostDetail{OS: sample.OS, OSVersion: sample.OSVersion, Architecture: sample.Architecture, CPUCores: sample.CPU.Cores, UptimeSeconds: sample.UptimeSeconds, MemoryUsedBytes: sample.Memory.UsedBytes, MemoryTotalBytes: sample.Memory.TotalBytes}
+	if !strings.Contains(strings.ToLower(sample.OS), "windows") {
+		detail.Load = []float64{sample.Load.One, sample.Load.Five, sample.Load.Fifteen}
+	}
+	fullest := -1.0
+	for _, disk := range sample.Disk {
+		if disk.Usage > fullest {
+			fullest = disk.Usage
+			detail.DiskMount, detail.DiskUsedBytes, detail.DiskTotalBytes = disk.Mount, disk.UsedBytes, disk.TotalBytes
+		}
+	}
+	for _, item := range sample.Network {
+		if !virtualInterface(item.Interface) {
+			detail.NetworkReceiveBytes += item.ReceiveBytes
+			detail.NetworkTransmitBytes += item.TransmitBytes
+		}
+	}
+	return detail
+}
+
+// virtualInterface names the loopback and the bridges and tunnels of container
+// runtimes: their traffic stays on the host or crosses a real interface as
+// well, so counting it would inflate the host's traffic.
+func virtualInterface(name string) bool {
+	value := strings.ToLower(strings.TrimSpace(name))
+	if value == "lo" || strings.Contains(value, "loopback") {
+		return true
+	}
+	for _, prefix := range []string{"docker", "br-", "veth", "virbr", "cni", "flannel", "cali", "kube-", "tunl", "dummy", "nodelocaldns", "vethernet"} {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 func availableMetric(value float64, captured time.Time) MetricValue {
 	captured = captured.UTC()
 	return MetricValue{Available: true, Value: &value, CapturedAt: &captured}

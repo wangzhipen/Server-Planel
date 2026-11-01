@@ -59,6 +59,37 @@ func TestObservabilitySummaryAggregatesHostsAndDoesNotTurnFailuresIntoZero(t *te
 	}
 }
 
+func TestObservabilitySummaryDetailDescribesTheFullestDiskAndRealInterfaces(t *testing.T) {
+	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "linux", Name: "Linux", Address: "10.0.0.1", Enabled: true}, {ID: "windows", Name: "Windows", Address: "10.0.0.2", Enabled: true}, {ID: "gone", Name: "Gone", Address: "10.0.0.3", Enabled: true}}}, observabilityCollector{
+		samples: map[string]Sample{
+			"linux": {CapturedAt: now, OS: "Ubuntu", Load: LoadSample{One: 0.5, Five: 0.25, Fifteen: 0.1}, Memory: MemorySample{UsedBytes: 1, TotalBytes: 4},
+				Disk:    []DiskSample{{Mount: "/", Usage: 20, UsedBytes: 2, TotalBytes: 10}, {Mount: "/data", Usage: 60, UsedBytes: 6, TotalBytes: 10}},
+				Network: []NetworkSample{{Interface: "eth0", ReceiveBytes: 100, TransmitBytes: 10, ReceiveRateBytes: 5, TransmitRateBytes: 1}, {Interface: "lo", ReceiveBytes: 900, TransmitBytes: 900, ReceiveRateBytes: 90, TransmitRateBytes: 90}, {Interface: "docker0", ReceiveBytes: 70, TransmitBytes: 70, ReceiveRateBytes: 7, TransmitRateBytes: 7}}},
+			"windows": {CapturedAt: now, OS: "Microsoft Windows Server 2022"},
+		},
+		errors: map[string]error{"gone": errors.New("connection refused")},
+	}, nil)
+	service.Now = func() time.Time { return now }
+	result, err := service.Summary(context.Background(), hosts.User{ID: "u", Role: "member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux, windows, gone := result.Hosts.Items[0], result.Hosts.Items[1], result.Hosts.Items[2]
+	if linux.Detail == nil || linux.Detail.DiskMount != "/data" || linux.Detail.DiskUsedBytes != 6 || len(linux.Detail.Load) != 3 || linux.Detail.MemoryTotalBytes != 4 {
+		t.Fatalf("linux detail = %+v", linux.Detail)
+	}
+	if linux.Detail.NetworkReceiveBytes != 100 || linux.Detail.NetworkTransmitBytes != 10 || *linux.Metrics.NetworkReceive.Value != 5 {
+		t.Fatalf("traffic must leave out the loopback and bridges: detail=%+v rate=%v", linux.Detail, *linux.Metrics.NetworkReceive.Value)
+	}
+	if windows.Detail == nil || windows.Detail.Load != nil {
+		t.Fatalf("Windows reports no load, not a load of zero: %+v", windows.Detail)
+	}
+	if gone.Detail != nil {
+		t.Fatalf("an offline host has no detail: %+v", gone.Detail)
+	}
+}
+
 func TestObservabilityReportsAgentStateSeparatelyFromHostStatus(t *testing.T) {
 	now := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	service := NewObservabilityService(observabilityHosts{items: []hosts.Host{{ID: "agent-host", Name: "agent", Address: "10.0.0.3", ConnectionMode: "agent", Enabled: true}}}, observabilityCollector{
