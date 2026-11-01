@@ -91,6 +91,10 @@ const (
 	wmEraseBkgnd       = 0x0014
 	wmGetMinMaxInfo    = 0x0024
 	wmCopyData         = 0x004A
+	wmPowerBroadcast   = 0x0218
+	pbtResumeSuspend   = 0x0007
+	pbtResumeAutomatic = 0x0012
+	copyDataQuit       = 2
 	wmNCCalcSize       = 0x0083
 	wmNCLButtonDown    = 0x00A1
 	wmSysCommand       = 0x0112

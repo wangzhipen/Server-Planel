@@ -5,3 +5,6 @@ export function v8WebSocketURL(path: string): string {
   url.protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   return url.toString();
 }
+
+/** Fired when the connection to the panel is likely back, so live channels retry at once. */
+export const CONNECTION_BACK_EVENT = "server-panel:connection-back";

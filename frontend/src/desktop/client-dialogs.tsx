@@ -94,6 +94,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
               : <Button size="sm" variant="outline" disabled={update.state === "checking" || update.state === "downloading"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
           </Row>
+          <Row label={tx("运行日志", "Logs")} hint={tx("出问题时可以查看 desktop.log 和 crash.log", "desktop.log and crash.log help when something goes wrong")}>
+            <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openLogs" })}>{tx("打开文件夹", "Open folder")}</Button>
+          </Row>
         </div>
       </DialogContent>
     </Dialog>

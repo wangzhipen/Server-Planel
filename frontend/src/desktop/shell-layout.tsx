@@ -1,3 +1,4 @@
+import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
@@ -268,6 +269,26 @@ export function MainLayout({
   useNativeEvent("requestClose", () => actions.requestClose());
   useNativeEvent("closeAsk", () => setCloseAsk(true));
   useNativeEvent("openSettings", () => setSettingsOpen(true));
+  // After a sleep or an outage nothing waits for the next poll: what can
+  // reconnect does so at once.
+  const reconnectNow = useRef(() => {});
+  reconnectNow.current = () => {
+    void health.check();
+    reloadFleet.current();
+    window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
+  };
+  useNativeEvent("resume", () => reconnectNow.current());
+  useEffect(() => {
+    const onOnline = () => reconnectNow.current();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
+  const wasOffline = useRef(false);
+  useEffect(() => {
+    if (!health.known) return;
+    if (health.online && wasOffline.current) window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
+    wasOffline.current = !health.online;
+  }, [health.known, health.online]);
   useNativeEvent("fullscreen", (event) => setFullscreen(Boolean(event.on)));
 
   // Every shortcut lives here. While the terminal has the keyboard, the plain

@@ -1,3 +1,4 @@
+import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
@@ -258,6 +259,22 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       if (!userClosedRef.current) report(false, false, tx("连接已中断", "Connection lost"));
     };
   }, [hostId, mode, ready, report, resize, sendFrame, t, toast, tx]);
+
+  // Retries give up after a while; a connection that came back starts them over.
+  useEffect(() => {
+    const retryNow = () => {
+      if (socketRef.current || userClosedRef.current || !prefsRef.current.autoReconnect) return;
+      window.clearTimeout(retryTimer.current);
+      retryRef.current = 0;
+      connect();
+    };
+    window.addEventListener(CONNECTION_BACK_EVENT, retryNow);
+    window.addEventListener("online", retryNow);
+    return () => {
+      window.removeEventListener(CONNECTION_BACK_EVENT, retryNow);
+      window.removeEventListener("online", retryNow);
+    };
+  }, [connect]);
 
   // Create the xterm instance once per session.
   useEffect(() => {

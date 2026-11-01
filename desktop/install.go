@@ -35,7 +35,7 @@ func installedExe() string { return filepath.Join(installDir(), exeName) }
 // installIfNeeded makes a downloaded exe installed, for this user and without
 // administrator rights, then hands over to the installed copy. It returns true
 // when this process should leave.
-func installIfNeeded(args []string) bool {
+func installIfNeeded(args []string, mutex windows.Handle) bool {
 	current, err := os.Executable()
 	if err != nil {
 		return false
@@ -57,6 +57,12 @@ func installIfNeeded(args []string) bool {
 		}
 	}
 	writeInstallEntries()
+	// The installed copy must find the single-instance mutex free, or it would
+	// take this process for a running client and leave without a window.
+	_ = windows.CloseHandle(mutex)
+	if dataDirVal != "" {
+		args = append([]string{"--data-dir=" + dataDirVal}, args...)
+	}
 	if err := exec.Command(installedExe(), args...).Start(); err != nil {
 		logf("start installed copy: %v", err)
 		return false
@@ -112,6 +118,7 @@ func writeInstallEntries() {
 	_ = key.SetStringValue("DisplayIcon", exe)
 	_ = key.SetStringValue("InstallLocation", installDir())
 	_ = key.SetStringValue("UninstallString", fmt.Sprintf(`"%s" --uninstall`, exe))
+	_ = key.SetStringValue("QuietUninstallString", fmt.Sprintf(`"%s" --uninstall --quiet`, exe))
 	_ = key.SetDWordValue("NoModify", 1)
 	_ = key.SetDWordValue("NoRepair", 1)
 }
@@ -184,12 +191,17 @@ func setAutostart(on bool) error {
 	return key.SetStringValue(runValue, fmt.Sprintf(`"%s" --background`, exe))
 }
 
-func runUninstall() {
+func runUninstall(quiet bool) {
 	lang := loadConfig().Lang
-	if messageBox(0, text(lang, "要卸载 Server Panel 客户端吗？服务器和面板上的数据不受影响。", "Uninstall the Server Panel client? Nothing on your servers or panels is affected."), "Server Panel", mbYesNo|mbIconWarn) != idYes {
-		return
+	removeData := false
+	if !quiet {
+		if messageBox(0, text(lang, "要卸载 Server Panel 客户端吗？服务器和面板上的数据不受影响。", "Uninstall the Server Panel client? Nothing on your servers or panels is affected."), "Server Panel", mbYesNo|mbIconWarn) != idYes {
+			return
+		}
+		removeData = messageBox(0, text(lang, "同时删除这台电脑上的客户端设置和登录状态吗？", "Also remove the client's settings and sign-ins from this computer?"), "Server Panel", mbYesNo|mbIconInfo) == idYes
 	}
-	removeData := messageBox(0, text(lang, "同时删除这台电脑上的客户端设置和登录状态吗？", "Also remove the client's settings and sign-ins from this computer?"), "Server Panel", mbYesNo|mbIconInfo) == idYes
+	// A client still running would keep its files, and its tray icon, in place.
+	closeRunning()
 	_ = os.Remove(startMenuShortcut())
 	if path := desktopShortcut(); path != "" {
 		_ = os.Remove(path)
@@ -205,8 +217,10 @@ func runUninstall() {
 	if removeData {
 		script += fmt.Sprintf(` & rmdir /s /q "%s"`, dataDir())
 	}
-	command := exec.Command("cmd.exe", "/c", script)
+	command := exec.Command("cmd.exe")
 	command.SysProcAttr = hiddenProcess()
+	// cmd has its own quoting: Go's escaping of an argument would break the paths.
+	command.SysProcAttr.CmdLine = `cmd.exe /c "` + script + `"`
 	_ = command.Start()
 }
 

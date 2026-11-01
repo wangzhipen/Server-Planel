@@ -126,3 +126,21 @@ func TestDevToolsStayOffUnlessAsked(t *testing.T) {
 		}
 	}
 }
+
+func TestRotateLogMovesOnlyAnOversizedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "desktop.log")
+	if err := os.WriteFile(path, []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rotateLog(path, 10)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("a small log moved: %v", err)
+	}
+	rotateLog(path, 3)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("a large log stayed: %v", err)
+	}
+	if raw, err := os.ReadFile(path + ".1"); err != nil || string(raw) != "12345" {
+		t.Fatalf("rotated log: %q %v", raw, err)
+	}
+}

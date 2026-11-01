@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -96,6 +97,7 @@ func main() {
 	dataFlag := flag.String("data-dir", "", "keep settings and the browser profile here")
 	background := flag.Bool("background", false, "start in the tray")
 	uninstall := flag.Bool("uninstall", false, "remove the client")
+	quiet := flag.Bool("quiet", false, "with --uninstall: ask nothing and keep the settings")
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
 	flag.Parse()
 	dataDirVal = *dataFlag
@@ -103,14 +105,10 @@ func main() {
 	procSetProcessDpiContext.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 	procCoInitializeEx.Call(0, 2)              // COINIT_APARTMENTTHREADED
 
-	if err := os.MkdirAll(dataDir(), 0o700); err == nil {
-		if file, err := os.OpenFile(filepath.Join(dataDir(), "desktop.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-			logger = log.New(file, "", log.LstdFlags)
-		}
-	}
+	openLogs()
 	cleanupAfterUpdate()
 	if *uninstall {
-		runUninstall()
+		runUninstall(*quiet)
 		return
 	}
 
@@ -121,7 +119,7 @@ func main() {
 		return
 	}
 
-	if !*portable && installIfNeeded(flag.Args()) {
+	if !*portable && installIfNeeded(flag.Args(), mutex) {
 		return
 	}
 
@@ -135,6 +133,37 @@ func main() {
 
 	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, debugPort: *debugPort, mutex: mutex}
 	app.run(*background, flag.Args())
+}
+
+// logSizeLimit is where a log moves aside, so years of use keep two small files.
+const logSizeLimit = 4 << 20
+
+// openLogs starts this run's log and sends a crash's stack trace to crash.log.
+// Without a console a crash would otherwise leave nothing behind.
+func openLogs() {
+	if err := os.MkdirAll(dataDir(), 0o700); err != nil {
+		return
+	}
+	path := filepath.Join(dataDir(), "desktop.log")
+	rotateLog(path, logSizeLimit)
+	if file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		logger = log.New(file, "", log.LstdFlags)
+		logf("start %s", Version)
+	}
+	crash := filepath.Join(dataDir(), "crash.log")
+	rotateLog(crash, logSizeLimit)
+	if file, err := os.OpenFile(crash, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		if err := debug.SetCrashOutput(file, debug.CrashOptions{}); err != nil {
+			logf("crash log: %v", err)
+		}
+		file.Close()
+	}
+}
+
+func rotateLog(path string, limit int64) {
+	if info, err := os.Stat(path); err == nil && info.Size() > limit {
+		_ = os.Rename(path, path+".1")
+	}
 }
 
 func text(lang, zh, en string) string {
@@ -369,8 +398,34 @@ func forwardToRunning(args []string) {
 	procSendMessageW.Call(target, wmCopyData, 0, uintptr(unsafe.Pointer(&data)))
 }
 
+// closeRunning asks a running client to quit and waits for it to be gone.
+func closeRunning() {
+	target, _, _ := procFindWindowW.Call(up(agentClass), 0)
+	if target == 0 {
+		return
+	}
+	data := copyDataStruct{Data: copyDataQuit}
+	procSendMessageW.Call(target, wmCopyData, 0, uintptr(unsafe.Pointer(&data)))
+	for range 50 {
+		if alive, _, _ := procFindWindowW.Call(up(agentClass), 0); alive == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	logf("uninstall: the running client did not close")
+}
+
 func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	switch msg {
+	case wmPowerBroadcast:
+		// Connections did not survive the sleep: check them now, not at the next poll.
+		if (wp == pbtResumeSuspend || wp == pbtResumeAutomatic) && app != nil {
+			logf("resumed from sleep")
+			for _, window := range app.order {
+				window.emit(map[string]any{"t": "resume"})
+			}
+		}
+		return 1
 	case wmUITask:
 		drainUI()
 		return 0
@@ -386,6 +441,10 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmCopyData:
 		data := (*copyDataStruct)(unsafe.Pointer(lp))
+		if data.Data == copyDataQuit && app != nil {
+			ui(app.quit)
+			return 1
+		}
 		if data.Data != 1 || data.Size > 64*1024 || app == nil {
 			return 0
 		}

@@ -183,6 +183,8 @@ func (w *Window) onMessage(message, source string) {
 		if strings.HasPrefix(m.URL, "http://") || strings.HasPrefix(m.URL, "https://") {
 			shellOpen(m.URL)
 		}
+	case "openLogs":
+		shellOpen(dataDir())
 	case "panelPage":
 		// A page only the panel can show, such as a public status page.
 		if w.panel != nil && validPanelPath(m.Path) {
