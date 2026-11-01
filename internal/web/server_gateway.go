@@ -218,8 +218,18 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		if history, ok := s.services.Monitor.(*monitoring.Service); ok {
 			observability.History = history
 		}
+		observability.Plans = s.services.HostPlans
+		if s.services.Probe != nil {
+			observability.Places = func(hostIDs []string) map[string]monitoring.HostPlace {
+				places := map[string]monitoring.HostPlace{}
+				for hostID, info := range s.services.Probe.HostPlaces(hostIDs) {
+					places[hostID] = monitoring.HostPlace{CountryCode: info.CountryCode, Country: info.Country, Region: info.Region, City: info.City}
+				}
+				return places
+			}
+		}
 	}
-	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts})
+	v8api.RegisterMonitoringV8Routes(gateway.API(), &v8api.MonitoringV8Handler{Access: s.services.Hosts, Monitor: s.services.Monitor, History: monitoringHistory, Observability: observability, Prometheus: s.services.Prometheus, Alerts: s.services.Alerts, Audit: s.services.Audit})
 	v8api.RegisterDashboardRoutes(gateway.API(), v8api.NewDashboardHandler(dashboardv8service.NewService(s.services.Dashboard)))
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)

@@ -1,9 +1,10 @@
 import { useEffect, useMemo } from "react";
-import { Archive, CheckCircle2, ChevronRight, Lock, Radar, ShieldAlert } from "lucide-react";
+import { Archive, ArrowUpDown, CalendarClock, CheckCircle2, ChevronRight, Lock, Radar, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { cn } from "@/lib/utils";
+import { daysLeft, trafficPercent, type HostItem } from "./dashboard-host-card";
 
 type Row = { key: string; tone: "danger" | "warning"; icon: typeof Radar; title: string; detail: string; path: string };
 
@@ -24,13 +25,23 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
   const backups = useV8Query((signal) => quiet(v8Api.listBackupArtifacts({ signal })), [], { passSignal: true, dedupKey: "dashboard-backups" });
   const policies = useV8Query((signal) => quiet(v8Api.listBackupPolicies({ signal })), [], { passSignal: true, dedupKey: "dashboard-backup-policies" });
   const security = useV8Query((signal) => quiet(v8Api.getSecurityOverview({ signal })), [], { passSignal: true, dedupKey: "dashboard-security" });
+  const monitoring = useV8Query((signal) => quiet(v8Api.getMonitoringOverview({ signal })), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview" });
 
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     for (const check of (probes.data?.checks || []) as Array<Record<string, unknown>>) {
-      if (!check.enabled || check.inMaintenance) continue;
+      // Carrier lines show on the host cards; a bad night on one is not an outage.
+      if (!check.enabled || check.inMaintenance || check.line) continue;
       if (check.state === "down") out.push({ key: `probe-${check.id}`, tone: "danger", icon: Radar, title: tx("拨测故障：{n}", "Probe down: {n}", { n: String(check.name) }), detail: String((check.spec as Record<string, unknown> | undefined)?.target || ""), path: "/probe" });
       else if (check.state === "slow") out.push({ key: `probe-${check.id}`, tone: "warning", icon: Radar, title: tx("响应变慢：{n}", "Slow: {n}", { n: String(check.name) }), detail: String((check.spec as Record<string, unknown> | undefined)?.target || ""), path: "/probe" });
+    }
+    for (const host of ((monitoring.data as { overview?: { hosts?: { items?: HostItem[] } } } | undefined)?.overview?.hosts?.items || [])) {
+      const name = host.name || host.address;
+      const days = host.plan?.expiresAt ? daysLeft(host.plan.expiresAt) : undefined;
+      if (days !== undefined && days < 0) out.push({ key: `host-expiry-${host.hostId}`, tone: "danger", icon: CalendarClock, title: tx("服务器已过期：{n}", "Server expired: {n}", { n: name }), detail: tx("到期日 {d}", "Expired on {d}", { d: String(host.plan?.expiresAt) }), path: "/" });
+      else if (days !== undefined && days <= 7) out.push({ key: `host-expiry-${host.hostId}`, tone: "warning", icon: CalendarClock, title: days === 0 ? tx("服务器今天到期：{n}", "Server expires today: {n}", { n: name }) : tx("服务器 {d} 天后到期：{n}", "Server expires in {d} days: {n}", { d: days, n: name }), detail: tx("到期日 {d}", "Expires on {d}", { d: String(host.plan?.expiresAt) }), path: "/" });
+      const used = trafficPercent(host.plan, host.traffic);
+      if (used !== undefined && used >= 90) out.push({ key: `host-traffic-${host.hostId}`, tone: used >= 100 ? "danger" : "warning", icon: ArrowUpDown, title: tx("{n} 本期流量已用 {p}%", "{n} has used {p}% of its traffic", { n: name, p: Math.round(used) }), detail: tx("超限后服务商可能限速或停机", "Past the limit a provider may throttle or suspend it"), path: "/" });
     }
     const now = Date.now();
     for (const cert of certs.data?.certs || []) {
@@ -63,7 +74,7 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     ].filter(Boolean) as Array<{ name: string; path: string }>;
     if (unread.length) out.push({ key: "unread", tone: "warning", icon: ShieldAlert, title: tx("无法读取：{n}", "Could not read: {n}", { n: unread.map((item) => item.name).join(tx("、", ", ")) }), detail: tx("状态未知，不代表正常；刷新页面或查看对应模块", "State unknown, which does not mean fine; refresh or open the module"), path: unread[0].path });
     return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [probes.data, probes.error, certs.data, certs.error, backups.data, backups.error, policies.data, policies.error, security.data, security.error, tx]);
+  }, [probes.data, probes.error, certs.data, certs.error, backups.data, backups.error, policies.data, policies.error, security.data, security.error, monitoring.data, tx]);
 
   useEffect(() => { onCount?.(rows.length); }, [rows.length, onCount]);
   const loading = probes.loading || certs.loading || backups.loading || policies.loading || security.loading;
@@ -72,7 +83,7 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     return (
       <div className="flex items-center gap-2 rounded-2xl border border-success/30 bg-success/5 px-4 py-3 text-sm">
         <CheckCircle2 className="h-4 w-4 text-success" />
-        {tx("没有需要处理的事项：拨测、证书、备份和安全中心都正常。", "Nothing needs attention: probes, certificates, backups and security are fine.")}
+        {tx("没有需要处理的事项：服务器到期和流量、拨测、证书、备份和安全中心都正常。", "Nothing needs attention: server expiry and traffic, probes, certificates, backups and security are fine.")}
       </div>
     );
   }

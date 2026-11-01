@@ -23,7 +23,7 @@ export { kindLabel, resultFacts, type ProbeResult, type ProbeSpec } from "./prob
 
 type Rules = { failCount: number; quorum: string; latencyMs?: number; certDays?: number; availability?: number; slo?: number; notify?: string[]; channels?: string[] };
 type ErrorBudget = { target: number; days: number; allowedMinutes: number; usedMinutes: number; remaining: number };
-export type ProbeCheck = { id: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[]; budget?: ErrorBudget };
+export type ProbeCheck = { id: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; mutedUntil?: string; endAt?: string; site?: string; maintenance?: Window[]; inMaintenance?: boolean; state: string; stateSince?: string; lastRunAt?: string; lastSummary?: string; certNotice?: string; availNotice?: string; skipRuns?: number; availability24h: number; availability7d: number; availability30d: number; avgMs24h: number; recent?: number[]; budget?: ErrorBudget };
 type Incident = { id: string; checkId: string; kind: string; startedAt: string; resolvedAt?: string; reason: string };
 type Hourly = { node: string; hour: string; total: number; ok: number; avgMs: number; maxMs: number };
 type Detail = ProbeCheck & { range: string; results?: ProbeResult[]; hourly?: Hourly[]; latest: ProbeResult[]; incidents: Incident[]; nodeStats?: NodeStat[] };
@@ -62,7 +62,7 @@ function intervalLabel(seconds: number, tx: Tx) {
 const ALERT_TYPES = ["down", "recover", "slow", "cert", "availability", "schedule"] as const;
 const DEFAULT_ALERTS = ["down", "recover", "slow", "cert", "availability"];
 
-type Draft = { id?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string; maintenance?: Window[] };
+type Draft = { id?: string; line?: string; name: string; spec: ProbeSpec; nodes: string[]; interval: number; rules: Rules; enabled: boolean; site?: string; endAt?: string; maintenance?: Window[] };
 
 /** datetime-local value in the browser's zone. */
 function localInput(iso?: string) {
@@ -158,7 +158,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
             </label>
           </div>
           <MaintenanceEditor value={draft.maintenance || []} onChange={(maintenance) => setDraft({ ...draft, maintenance })} />
-          <div className="space-y-2 rounded-lg border p-3">
+          {draft.line ? <p className="rounded-lg border p-3 text-xs text-muted-foreground">{tx("这是概览卡片上的三网线路，只记录延迟和丢包，不发告警。", "This carrier line on the overview cards only records latency and loss; it never alerts.")}</p> : <div className="space-y-2 rounded-lg border p-3">
             <p className="text-sm font-medium">{tx("告警通知", "Alerts")}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1.5">{ALERT_TYPES.map((kind) => <label key={kind} className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={alertTypes.includes(kind)} onChange={() => toggleAlert(kind)} />{typeLabels[kind]}</label>)}</div>
             <p className="pt-1 text-xs text-muted-foreground">{tx("发送到", "Send to")}</p>
@@ -171,7 +171,7 @@ function CheckEditor({ draft, setDraft, nodes, onClose, onSaved }: { draft: Draf
                 })}
               </div>
             ) : <p className="text-xs text-warning">{tx("还没有通知渠道，告警只会记录在「告警记录」里。可在「设置 → 通知」添加钉钉、企业微信、飞书、邮件等渠道。", "No notification channels yet; alerts are only recorded. Add DingTalk, WeCom, Feishu, email and more in Settings → Notifications.")}</p>}
-          </div>
+          </div>}
           {hostNodes && <p className="text-xs text-muted-foreground">{tx("主机节点通过 Agent 用面板同一套检测代码执行（旧版 Agent 改用 curl / ping / dig 等命令），频率最快 1 分钟一次；节点无法执行时记为「调度异常」，不算目标故障。", "Host nodes probe through the Agent with the panel's own code (older Agents fall back to curl / ping / dig), at most once a minute; a node that cannot run counts as a scheduling problem, not a target failure.")}</p>}
           {publicNodes && <p className="text-xs text-muted-foreground">{tx("公共节点共享每小时额度，定时拨测最快 10 分钟一次；每组的多个探针过半正常即视为该组正常。", "Public nodes share an hourly quota, so scheduled probes run at most every 10 minutes; a group passes when at least half of its probes pass.")}</p>}
           <div className="flex justify-end gap-2">
@@ -359,14 +359,14 @@ export function ProbePage() {
   const nodeList = nodes.data || [];
   const counts: Record<string, number> = {};
   for (const check of list) counts[standing(check)] = (counts[standing(check)] || 0) + 1;
-  const watched = list.filter((check) => check.enabled && check.availability24h >= 0);
+  const watched = list.filter((check) => check.enabled && !check.line && check.availability24h >= 0);
   const averageAvailability = watched.length ? watched.reduce((sum, check) => sum + check.availability24h, 0) / watched.length : -1;
   const openIncidents = incidents.filter((incident) => !incident.resolvedAt).length;
   const needle = query.trim().toLowerCase();
   const shown = list
     .filter((check) => (!filter || standing(check) === filter) && (!needle || `${check.name} ${check.spec.target}`.toLowerCase().includes(needle)))
     .sort((a, b) => STANDING_ORDER[standing(a)] - STANDING_ORDER[standing(b)] || a.name.localeCompare(b.name));
-  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt, maintenance: check.maintenance });
+  const editDraft = (check: ProbeCheck): Draft => ({ id: check.id, line: check.line, name: check.name, spec: check.spec, nodes: check.nodes, interval: check.interval, rules: check.rules, enabled: check.enabled, site: check.site, endAt: check.endAt, maintenance: check.maintenance });
   const runNow = async (check: ProbeCheck) => {
     setBusy(check.id);
     try {
@@ -471,7 +471,7 @@ export function ProbePage() {
               return (
                 <div key={check.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
                   <button type="button" className="min-w-[14rem] flex-1 text-left" onClick={() => setDetailId(check.id)}>
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{stateBadge(check, tx)}<span className="truncate">{check.name}</span>{check.line && <Badge variant="outline" title={tx("概览卡片上的三网线路，只记录不告警；删除后可在概览重新开启", "A carrier line on the overview cards: recorded, never alerted on. Turn it on again from the overview after deleting")}>{tx("三网", "Carrier line")}</Badge>}{muted && <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground" title={tx("告警静默至 {t}", "Muted until {t}", { t: formatTimestamp(check.mutedUntil) })}><BellOff className="h-3.5 w-3.5" />{tx("静默中", "Muted")}</span>}</p>
                     <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{kindLabel(check.spec.kind, tx)} · {check.spec.target}{check.spec.port ? `:${check.spec.port}` : ""} · {tx("{n} 个节点", "{n} nodes", { n: check.nodes.length })} · {intervalLabel(check.interval, tx)}</p>
                     {check.lastSummary && <p className={cn("mt-0.5 truncate text-xs", check.state === "down" ? "text-destructive" : "text-muted-foreground")} title={check.lastSummary}>{check.lastSummary}{check.certNotice ? ` · ${check.certNotice}` : ""}{check.availNotice ? ` · ${check.availNotice}` : ""}</p>}
                   </button>
@@ -487,7 +487,7 @@ export function ProbePage() {
                   <div className="flex gap-1">
                     <Button size="sm" variant="ghost" title={tx("立即检测", "Run now")} aria-label={tx("立即检测", "Run now")} disabled={busy === check.id} onClick={() => void runNow(check)}>{busy === check.id ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}</Button>
                     <Button size="sm" variant="ghost" title={tx("编辑", "Edit")} aria-label={tx("编辑", "Edit")} onClick={() => setDraft(editDraft(check))}><Pencil className="h-3.5 w-3.5" /></Button>
-                    <Button size="sm" variant="ghost" title={tx("复制为新拨测", "Duplicate")} aria-label={tx("复制为新拨测", "Duplicate")} onClick={() => setDraft({ ...editDraft(check), id: undefined, name: tx("{n} 副本", "{n} copy", { n: check.name }) })}><Copy className="h-3.5 w-3.5" /></Button>
+                    <Button size="sm" variant="ghost" title={tx("复制为新拨测", "Duplicate")} aria-label={tx("复制为新拨测", "Duplicate")} onClick={() => setDraft({ ...editDraft(check), id: undefined, line: undefined, name: tx("{n} 副本", "{n} copy", { n: check.name }) })}><Copy className="h-3.5 w-3.5" /></Button>
                     <Button size="sm" variant="ghost" title={muted ? tx("恢复告警", "Unmute") : tx("静默告警", "Mute alerts")} aria-label={muted ? tx("恢复告警", "Unmute") : tx("静默告警", "Mute alerts")} onClick={() => muted ? void act(check.id, () => update(check, { mutedUntil: "" }), tx("已恢复告警", "Alerts on")) : setMuting(check.id)}>{muted ? <Bell className="h-3.5 w-3.5" /> : <BellOff className="h-3.5 w-3.5" />}</Button>
                     <Button size="sm" variant="ghost" title={check.enabled ? tx("停用", "Pause") : tx("启用", "Resume")} aria-label={check.enabled ? tx("停用", "Pause") : tx("启用", "Resume")} onClick={() => void act(check.id, () => update(check, { enabled: !check.enabled }), check.enabled ? tx("已停用，进行中的故障已结束", "Paused; ongoing incidents closed") : tx("已启用", "Resumed"))}>{check.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 text-success" />}</Button>
                     <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" title={tx("删除", "Delete")} aria-label={tx("删除", "Delete")} onClick={async () => { if (await confirm(tx("删除「{n}」及其全部历史数据（结果、故障与告警记录）？此操作不可恢复。", "Delete \"{n}\" with all its history (results, incidents, alerts)? This cannot be undone.", { n: check.name }), { title: tx("删除拨测", "Delete probe"), confirmLabel: tx("删除", "Delete"), destructive: true })) void act(check.id, () => v8Api.deleteProbeCheck(check.id), tx("已删除", "Deleted")); }}><Trash2 className="h-3.5 w-3.5" /></Button>

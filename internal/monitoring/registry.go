@@ -26,6 +26,8 @@ type MetricRegistry struct {
 	// hostNames is the panel name of each host, so every writer labels a
 	// host's series the same way.
 	hostNames map[string]string
+	// OnSample sees every accepted sample; it is set once at startup.
+	OnSample func(hostID string, sample Sample)
 }
 
 type MetricSeries struct {
@@ -200,6 +202,9 @@ func (r *MetricRegistry) RecordSample(hostID, hostName string, sample Sample) er
 	}
 	if err := validateSample(sample); err != nil {
 		return err
+	}
+	if r.OnSample != nil {
+		r.OnSample(hostID, sample)
 	}
 	hostName = r.rememberHostName(hostID, hostName)
 	labels := map[string]string{"host_id": hostID}

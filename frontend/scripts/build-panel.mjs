@@ -62,4 +62,9 @@ for (const asset of currentAssets) {
     cpSync(source, target, { recursive: true });
   }
 }
+// Files from frontend/public are addressed by name, not through the assets
+// reference graph, so they live beside assets/.
+const destinationFlags = path.join(destination, "flags");
+rmSync(destinationFlags, { recursive: true, force: true });
+cpSync(path.join(distRoot, "flags"), destinationFlags, { recursive: true });
 console.log(`Panel assets copied to ${destination}`);

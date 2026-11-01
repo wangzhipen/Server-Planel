@@ -102,7 +102,7 @@ var panelEgress = struct {
 	info IPInfo
 	at   time.Time
 	URL  string
-}{URL: "http://ip-api.com/json/?lang=zh-CN&fields=status,country,regionName,city,lat,lon,isp,org,as,query"}
+}{URL: "http://ip-api.com/json/?lang=zh-CN&fields=status,country,countryCode,regionName,city,lat,lon,isp,org,as,query"}
 
 func panelLocation(ctx context.Context) (IPInfo, bool) {
 	panelEgress.Lock()
@@ -128,7 +128,7 @@ func panelLocation(ctx context.Context) (IPInfo, bool) {
 	}
 	if err == nil {
 		var row struct {
-			Status, Country, RegionName, City, ISP, Org, AS, Query string
+			Status, Country, CountryCode, RegionName, City, ISP, Org, AS, Query string
 			Lat, Lon                                              float64
 		}
 		_ = json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&row)
@@ -138,7 +138,7 @@ func panelLocation(ctx context.Context) (IPInfo, bool) {
 		}
 		if row.Status == "success" {
 			country, region, city := cleanPlace(row.Country, row.RegionName, row.City)
-			info = IPInfo{IP: row.Query, Country: country, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS, Lat: row.Lat, Lon: row.Lon}
+			info = IPInfo{IP: row.Query, Country: country, CountryCode: row.CountryCode, Region: region, City: city, ISP: row.ISP, Org: row.Org, AS: row.AS, Lat: row.Lat, Lon: row.Lon}
 		}
 	}
 	panelEgress.Lock()
@@ -241,9 +241,16 @@ func (s *Service) pinnedLocation(ctx context.Context, nodeID string) *GeoPoint {
 func (s *Service) Map(ctx context.Context, locate string) (MapView, error) {
 	view := MapView{Nodes: []MapNode{}, Checks: []MapCheck{}}
 	nodes := s.Nodes(ctx)
-	checks, err := s.Store.Checks(ctx)
+	stored, err := s.Store.Checks(ctx)
 	if err != nil {
 		return view, err
+	}
+	// Carrier lines belong to the overview; the map is about the user's targets.
+	checks := stored[:0:0]
+	for _, check := range stored {
+		if check.Line == "" {
+			checks = append(checks, check)
+		}
 	}
 	// Collect every address first so ip-api is asked once.
 	nodeIP := map[string]string{}
@@ -260,22 +267,12 @@ func (s *Service) Map(ctx context.Context, locate string) (MapView, error) {
 			}
 			mapNode.Address = panelInfo.IP
 		case "host":
-			address := ""
-			if s.NodeAddress != nil {
-				address = s.NodeAddress(ctx, node.ID)
-			}
-			ip := publicIP(ctx, address)
-			if ip == "" {
-				ip = publicIP(ctx, observedAddress(node.ID))
-			}
-			if ip == "" && address != "" {
-				if parsed := net.ParseIP(address); parsed != nil && parsed.IsLoopback() {
-					// The panel's own server.
-					if !panelKnown {
-						panelInfo, panelKnown = s.panelPlace(ctx)
-					}
-					ip = panelInfo.IP
+			ip, isPanel := s.hostPublicIP(ctx, node.ID)
+			if isPanel {
+				if !panelKnown {
+					panelInfo, panelKnown = s.panelPlace(ctx)
 				}
+				ip = panelInfo.IP
 			}
 			mapNode.Address = ip
 			nodeIP[node.ID] = ip

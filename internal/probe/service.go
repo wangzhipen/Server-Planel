@@ -43,6 +43,10 @@ type Service struct {
 	// Notify sends an alert and returns how many channels it went to.
 	Notify func(Alert) int
 	Now    func() time.Time
+
+	placeMu    sync.Mutex
+	places     map[string]placeEntry
+	placesBusy bool
 	// Public runs probes from Globalping's public nodes.
 	Public *Globalping
 	// Seal and Open protect the Globalping token at rest.
@@ -424,6 +428,7 @@ func (s *Service) Save(ctx context.Context, check Check) (Check, error) {
 			return Check{}, err
 		}
 		// Keep the runtime state; a changed target starts over.
+		check.Line = previous.Line
 		check.CreatedAt, check.State, check.StateSince, check.LastRunAt, check.FailRuns, check.SlowRuns, check.LastSummary, check.CertNotice, check.SkipRuns, check.AvailNotice = previous.CreatedAt, previous.State, previous.StateSince, previous.LastRunAt, previous.FailRuns, previous.SlowRuns, previous.LastSummary, previous.CertNotice, previous.SkipRuns, previous.AvailNotice
 		if previous.Spec.Kind != check.Spec.Kind || previous.Spec.Target != check.Spec.Target {
 			check.State, check.FailRuns, check.SlowRuns, check.CertNotice, check.StateSince, check.SkipRuns, check.AvailNotice = "unknown", 0, 0, "", nil, 0, ""
@@ -638,7 +643,7 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		}
 		check.SkipRuns++
 		check.LastSummary = "所有节点都无法执行检测：" + clip(describeFailures(results), 300)
-		if check.SkipRuns == check.Rules.FailCount {
+		if check.SkipRuns == check.Rules.FailCount && check.Line == "" {
 			_ = s.Store.OpenIncident(ctx, Incident{ID: newID(), CheckID: check.ID, Kind: "schedule", StartedAt: now, Reason: clip(describeFailures(results), 1000)})
 			s.alert(check, "schedule", "warning", "拨测调度异常："+check.Name, fmt.Sprintf("连续 %d 次没有任何节点能执行检测，目标 %s 的状态未知。\n%s", check.SkipRuns, check.Spec.Target, describeFailures(results)))
 		}
@@ -679,6 +684,12 @@ func (s *Service) execute(ctx context.Context, check Check) (Check, error) {
 		if summary.Failed > 0 {
 			check.LastSummary += " · 失败：" + clip(describeFailures(results), 200)
 		}
+	}
+	if check.Line != "" {
+		if state := map[bool]string{true: "down", false: "up"}[runFailed]; check.State != state {
+			setState(state)
+		}
+		return s.finish(ctx, check, now)
 	}
 	switch {
 	case check.FailRuns >= check.Rules.FailCount && check.State != "down":
@@ -811,7 +822,7 @@ func (s *Service) checkAvailability(ctx context.Context, check *Check, now time.
 // alert records the alert and sends it unless the check is muted or the
 // type is switched off.
 func (s *Service) alert(check Check, kind, level, title, text string) {
-	if !check.Rules.wants(kind) {
+	if check.Line != "" || !check.Rules.wants(kind) {
 		return
 	}
 	ctx := context.Background()

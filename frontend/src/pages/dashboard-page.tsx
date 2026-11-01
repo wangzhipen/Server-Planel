@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { DashboardAttention } from "./dashboard-attention";
 import { BriefCard } from "./aiops-autopilot";
-import { HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
+import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
+import { HostPlanDialog } from "./dashboard-host-plan";
+import { useToast } from "@/components/ui/toast";
 import { Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { taskTitle } from "@/pages/task-format";
@@ -127,6 +129,9 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const [trendHost, setTrendHost] = useState("");
   const [attention, setAttention] = useState(0);
   const [pulse, setPulse] = useState(0);
+  const { toast } = useToast();
+  const [planHostId, setPlanHostId] = useState("");
+  const [measuring, setMeasuring] = useState<string[]>([]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") setPulse((value) => value + 1); }, LIVE_REFRESH_MS);
     return () => window.clearInterval(timer);
@@ -166,6 +171,25 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     if (!hostLines.data) return { state: hostLines.error ? "error" : "loading", items: [] };
     return { state: "ready", items: [...(hostLines.data[host.hostId] || []), ...(isPanelHost(host) ? hostLines.data.panel || [] : [])] };
   };
+  const setupLines = async (host: HostItem) => {
+    setMeasuring((current) => [...current, host.hostId]);
+    try {
+      const response = await v8Api.setupProbeHostLines(isPanelHost(host) ? "panel" : host.hostId);
+      const choices = (response.choices || []) as unknown as Array<{ carrier: string; reachable: boolean }>;
+      const blocked = choices.filter((choice) => !choice.reachable).map((choice) => carrierLabel(choice.carrier));
+      toast(localize("{name} 的三网监测已开启", "Carrier lines are on for {name}", { name: host.name || host.address }), blocked.length ? localize("{carriers} 这次全部测不通，已先保留一个节点继续观察，可稍后重新选点", "{carriers} could not be reached this time; one target stays on watch and you can pick again later", { carriers: blocked.join(localize("、", ", ")) }) : localize("首次结果几分钟内显示", "First results appear within a few minutes"));
+      return true;
+    } catch (error) {
+      toast(localize("{name} 没能开启三网监测", "Could not turn on carrier lines for {name}", { name: host.name || host.address }), errorMessage(error, t));
+      return false;
+    } finally {
+      setMeasuring((current) => current.filter((id) => id !== host.hostId));
+      hostLines.reload();
+    }
+  };
+  const withoutLines = onlineHosts.filter((host) => linesOf(host).state === "ready" && !linesOf(host).items.some((line) => line.carrier));
+  const setupAllLines = async () => { for (const host of withoutLines) await setupLines(host); };
+  const planHost = hostItems.find((host) => host.hostId === planHostId);
 
   const activity = useMemo<Activity[]>(() => {
     const riskItems: Activity[] = risks.map((risk, index) => {
@@ -210,6 +234,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
         <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
 
+      {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       <MFAReminder onNavigate={onNavigate} />
       <BriefCard onNavigate={onNavigate} />
       <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
@@ -217,10 +242,10 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 
       <section aria-label={localize("服务器", "Servers")}>
-        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><button type="button" className="ml-auto text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div>
+        <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <button type="button" disabled={measuring.length > 0} className="text-[13px] text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</button>}<button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div></div>
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
           {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-2xl bg-muted/60" />)}
-          {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} onNavigate={onNavigate} />)}
+          {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
           {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-2xl border bg-muted/40" />)}
           {!overview.data && !overview.loading && overview.error && (
             <button type="button" onClick={refresh} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">

@@ -45,18 +45,21 @@ type HostMetrics struct {
 }
 
 type HostSummary struct {
-	HostID          string      `json:"hostId"`
-	Name            string      `json:"name"`
-	Address         string      `json:"address"`
-	Status          string      `json:"status"`
-	MonitoringState string      `json:"monitoringState"`
-	Readiness       string      `json:"readiness"`
-	CollectionMode  string      `json:"collectionMode"`
-	AgentState      string      `json:"agentState,omitempty"`
-	Metrics         HostMetrics `json:"metrics"`
-	Detail          *HostDetail `json:"detail,omitempty"`
-	LastSampleAt    *time.Time  `json:"lastSampleAt,omitempty"`
-	Reason          string      `json:"reason,omitempty"`
+	HostID          string       `json:"hostId"`
+	Name            string       `json:"name"`
+	Address         string       `json:"address"`
+	Status          string       `json:"status"`
+	MonitoringState string       `json:"monitoringState"`
+	Readiness       string       `json:"readiness"`
+	CollectionMode  string       `json:"collectionMode"`
+	AgentState      string       `json:"agentState,omitempty"`
+	Metrics         HostMetrics  `json:"metrics"`
+	Detail          *HostDetail  `json:"detail,omitempty"`
+	Place           *HostPlace   `json:"place,omitempty"`
+	Plan            *HostPlan    `json:"plan,omitempty"`
+	Traffic         *HostTraffic `json:"traffic,omitempty"`
+	LastSampleAt    *time.Time   `json:"lastSampleAt,omitempty"`
+	Reason          string       `json:"reason,omitempty"`
 }
 
 // HostDetail is what the overview's status cards show beyond the percentages,
@@ -66,6 +69,7 @@ type HostDetail struct {
 	OS               string    `json:"os,omitempty"`
 	OSVersion        string    `json:"osVersion,omitempty"`
 	Architecture     string    `json:"architecture,omitempty"`
+	AgentVersion     string    `json:"agentVersion,omitempty"`
 	CPUCores         int       `json:"cpuCores,omitempty"`
 	UptimeSeconds    float64   `json:"uptimeSeconds,omitempty"`
 	Load             []float64 `json:"load,omitempty"` // 1, 5 and 15 minutes; Windows has none
@@ -78,6 +82,14 @@ type HostDetail struct {
 	// Counters of the real interfaces since boot.
 	NetworkReceiveBytes  int64 `json:"networkReceiveBytes,omitempty"`
 	NetworkTransmitBytes int64 `json:"networkTransmitBytes,omitempty"`
+}
+
+// HostPlace is where a host's public address is.
+type HostPlace struct {
+	CountryCode string `json:"countryCode,omitempty"`
+	Country     string `json:"country,omitempty"`
+	Region      string `json:"region,omitempty"`
+	City        string `json:"city,omitempty"`
 }
 
 const (
@@ -140,6 +152,11 @@ type ObservabilityService struct {
 	Cache      *MetricsCache
 	Now        func() time.Time
 	Grafana    Availability
+	// Plans holds what the operator entered about each host.
+	Plans *HostPlanStore
+	// Places answers from what is already known and must not wait on a lookup:
+	// the overview is read on every refresh.
+	Places func(hostIDs []string) map[string]HostPlace
 }
 
 func NewObservabilityService(reader HostReader, current Collector, prometheus *PrometheusClient) *ObservabilityService {
@@ -163,6 +180,14 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 	result.Hosts.Total = len(items)
 	result.Hosts.Items = make([]HostSummary, 0, len(items))
 	var cpu, memory, disk, load, rx, tx []float64
+	hostIDs := make([]string, 0, len(items))
+	for _, host := range items {
+		hostIDs = append(hostIDs, host.ID)
+	}
+	places := map[string]HostPlace{}
+	if s.Places != nil {
+		places = s.Places(hostIDs)
+	}
 	// Collect concurrently so one unreachable host does not add its SSH
 	// timeout to every overview request.
 	type collected struct {
@@ -254,6 +279,7 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 				item.AgentState = "offline"
 			}
 		}
+		s.decorate(&item, user, places)
 		if item.Status == "online" {
 			result.Hosts.Online++
 		} else {
@@ -271,6 +297,25 @@ func (s *ObservabilityService) Summary(ctx context.Context, user hosts.User) (Su
 		result.Availability = Availability{State: "degraded", Reason: "Prometheus is not ready; host monitoring cannot be marked READY"}
 	}
 	return result, nil
+}
+
+// decorate adds what does not come from the sample. Prices and contract dates
+// are the administrator's business; other accounts see the traffic allowance.
+func (s *ObservabilityService) decorate(item *HostSummary, user hosts.User, places map[string]HostPlace) {
+	if place, ok := places[item.HostID]; ok {
+		item.Place = &place
+	}
+	if s.Plans == nil {
+		return
+	}
+	plan, traffic := s.Plans.Plan(item.HostID)
+	if user.Role != "admin" {
+		plan.Price, plan.Currency, plan.Cycle, plan.ExpiresAt = 0, "", "", ""
+	}
+	if plan != (HostPlan{}) {
+		item.Plan = &plan
+	}
+	item.Traffic = traffic
 }
 
 func (s *ObservabilityService) Host(ctx context.Context, user hosts.User, hostID string) (HostSummary, error) {
@@ -491,7 +536,7 @@ func metricsFromSample(sample Sample) HostMetrics {
 }
 
 func detailFromSample(sample Sample) *HostDetail {
-	detail := &HostDetail{OS: sample.OS, OSVersion: sample.OSVersion, Architecture: sample.Architecture, CPUCores: sample.CPU.Cores, UptimeSeconds: sample.UptimeSeconds, MemoryUsedBytes: sample.Memory.UsedBytes, MemoryTotalBytes: sample.Memory.TotalBytes}
+	detail := &HostDetail{OS: sample.OS, OSVersion: sample.OSVersion, Architecture: sample.Architecture, AgentVersion: sample.AgentVersion, CPUCores: sample.CPU.Cores, UptimeSeconds: sample.UptimeSeconds, MemoryUsedBytes: sample.Memory.UsedBytes, MemoryTotalBytes: sample.Memory.TotalBytes}
 	if !strings.Contains(strings.ToLower(sample.OS), "windows") {
 		detail.Load = []float64{sample.Load.One, sample.Load.Five, sample.Load.Fifteen}
 	}
