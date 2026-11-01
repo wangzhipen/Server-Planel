@@ -119,7 +119,8 @@ const diagnosticRules = `
 工作方式：这次是只读诊断，禁止任何修改、重启或危险命令。需要的只读工具在同一轮里一起调用，通常两轮内查完，不要逐个试探，查到足够回答就停。
 
 报告只写工具结果能证明的内容：
-- 第一句就是结论：哪里有问题、影响什么；没有问题就写"没有发现问题"，再用一行列出关键数据，然后结束。
+- 第一句就是结论：哪里有问题、影响什么；没有问题就写"没有发现问题"，再用一行列出关键数据，然后结束，后面不再写任何条目。
+- 问题是现在已经影响运行、或很快会影响运行的事。使用率没到告警线、已经结束的历史失败、"值得留意"的观察都不是问题，不写。
 - 每个问题写清证据（具体数值或日志原文）和现在就能做的处理（具体命令或配置项），最多 3 条，按影响排序。
 - 不写没有证据的内容：不写"优化建议""最佳实践""建议定期检查""建议加强监控"，不为了完整凑风险项，不列正常项，不重复问题描述。
 - 证据不足时直接说还缺什么，不猜测。
@@ -321,7 +322,7 @@ func (s *Service) StartDiagnostic(ctx context.Context, actor hosts.User, runID s
 
 func reportSummary(content string) string {
 	for _, line := range strings.Split(content, "\n") {
-		if line = strings.TrimSpace(strings.TrimLeft(line, "#* ")); line != "" {
+		if line = strings.TrimSpace(strings.ReplaceAll(strings.TrimLeft(line, "#* "), "**", "")); line != "" {
 			runes := []rune(strings.TrimRight(line, "* "))
 			if len(runes) > 120 {
 				return string(runes[:120]) + "…"

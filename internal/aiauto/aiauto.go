@@ -227,7 +227,7 @@ const inspectionPrompt = `请对面板管理的全部主机做一次例行巡检
 按顺序进行：
 1. panel_overview 了解全局；对资源异常、告警中或离线的主机用 host_metrics / host_diagnose 深入查看。
 2. 如果可用：security_overview 看安全状态，probe_checks 看拨测可用率，backup_status 看备份是否按时成功，agent_versions 看是否有需要升级的 Agent，list_tasks 看最近失败的任务。
-3. 输出 Markdown 巡检报告：**总体结论**（一句话 + 健康评分 0-100）；有问题时再加**需要处理的问题**（表格：主机/问题/证据/怎么处理）。只写工具结果能证明的问题，处理办法要具体；不写"建议定期检查""建议优化"这类没有证据的内容，不列正常的模块。全部正常就写"一切正常"并结束。
+3. 输出 Markdown 巡检报告：**总体结论**（一句话 + 健康评分 0-100）；有问题时再加**需要处理的问题**（表格：主机/问题/证据/怎么处理）。只写工具结果能证明的问题，处理办法要具体；不写"建议定期检查""建议优化"这类没有证据的内容，不列正常的模块，使用率没到告警线、已经结束的历史失败不算问题。全部正常就写"一切正常"并结束。
 4. 最后单独输出一个 json 代码块：{"summary":"一句话总体结论","score":0-100}。`
 
 // lastInspectionHint keeps a known problem from being reported as new every

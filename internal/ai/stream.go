@@ -325,6 +325,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		return buildErr
 	}
 	messages := built.Messages
+	if !useMemory && len(messages) > 0 && messages[0]["role"] == "system" {
+		messages[0]["content"] += "\n\n用户关闭了记忆，这次对话不保存长期记忆。用户让你记住什么时，告诉他这次不会保存，打开输入框下方的记忆开关才会保存；不提工具名。"
+	}
 	if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
 		return err
 	}

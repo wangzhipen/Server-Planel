@@ -399,7 +399,7 @@ export function DiagnosticPage({
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={deep} onChange={(event) => setDeep(event.target.checked)} disabled={running} />{tx("深度分析（更慢，推理更充分）", "Deep analysis (slower, more thorough)")}</label>
             <div className="ml-auto flex gap-2">
               {running && <Button variant="outline" onClick={stop}><Square className="h-3.5 w-3.5 fill-current" />{tx("停止", "Stop")}</Button>}
-              <Button onClick={() => void run()} disabled={!activeHostId || !hostReady || running}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button>
+              <Button onClick={() => void run()} disabled={!activeHostId || !hostReady || running || (providers.loading && !providers.data)}>{running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}{t("diagnostic.start")}</Button>
             </div>
           </div>
         </CardContent>

@@ -632,6 +632,20 @@ function DiffText({ text }: { text: string }) {
   );
 }
 
+/** The list and its search are on this side, so they need every conversation.
+ * A row that moves between two pages comes twice; one row per conversation. */
+async function loadAllConversations(signal?: AbortSignal) {
+  const page = (offset: number) => v8Api.call<{ conversations?: Array<Record<string, unknown>>; total?: number }>("GET", "/api/v8/ai/conversations", undefined, { signal, query: { limit: 50, offset } });
+  const first = await page(0);
+  const rows = new Map((first.conversations || []).map((row) => [String(row.id), row]));
+  for (let offset = rows.size; offset < Number(first.total || 0); offset += 50) {
+    const next = await page(offset);
+    if (!next.conversations?.length) break;
+    for (const row of next.conversations) rows.set(String(row.id), row);
+  }
+  return { ...first, conversations: [...rows.values()] };
+}
+
 /** The model's reasoning: open while it streams, folded once the answer starts. */
 function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number }) {
   const active = Boolean(item.pending && item.reasoning && !item.content);
@@ -653,7 +667,7 @@ function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number 
     <div className={cn("mb-3 rounded-xl border border-border/70 bg-muted/30", expanded ? "w-full max-w-2xl" : "w-fit min-w-[12rem] max-w-[min(100%,36rem)]")}>
       <button type="button" onClick={() => setOpen(!expanded)} aria-expanded={expanded} className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground">
         <Brain className={cn("h-3.5 w-3.5", active ? "animate-pulse text-primary" : "")} />
-        <span className="font-medium">{active ? tx("思考中… {time}", "Thinking… {time}", { time: seconds }) : tx("已深度思考 {time}", "Thought for {time}", { time: seconds })}</span>
+        <span className="font-medium">{active ? tx("思考中… {time}", "Thinking… {time}", { time: seconds }) : tx("已思考 {time}", "Thought for {time}", { time: seconds })}</span>
         <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", expanded ? "" : "-rotate-90")} />
       </button>
       {expanded && (
@@ -1144,17 +1158,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const sourceHost = initialSource ? hostIdFromPath(initialSource) || initialSource.match(/\/hosts\/([^/?]+)/)?.[1] || "" : "";
   const providers = useV8Query("ai-providers", (signal) => v8Api.listAIProviders({ signal }), [], { passSignal: true });
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true });
-  const conversations = useV8Query("ai-conversations", async (signal) => {
-    // The list and its search are on this side, so they need every conversation.
-    const first = await v8Api.listAIConversations({ signal, query: { limit: 50, offset: 0 } });
-    const rows = [...(first.conversations || [])];
-    while (rows.length < Number(first.total || 0)) {
-      const next = await v8Api.listAIConversations({ signal, query: { limit: 50, offset: rows.length } });
-      if (!next.conversations?.length) break;
-      rows.push(...next.conversations);
-    }
-    return { ...first, conversations: rows };
-  }, [], { passSignal: true });
+  const conversations = useV8Query("ai-conversations", (signal) => loadAllConversations(signal), [], { passSignal: true });
   const [scopeHost, setScopeHost] = useState(sourceHost);
   const memories = useV8Query(`ai-memory:${scopeHost || "all"}`, (signal) => v8Api.listAIMemory({ signal, query: { hostId: scopeHost || undefined, limit: 50 } }), [scopeHost], { passSignal: true, cacheTtlMs: 5000 });
   const providerOptions = useMemo(() => {
@@ -1662,6 +1666,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       }
       if (type === "status" && typeof event.status === "string") {
         const value = event.status.toLowerCase();
+        // Calling a tool is the end of the thinking, not more of it.
+        if (value === "tool_preparing" || value === "tool_running") updatePending((item) => (item.reasoning && !item.reasoningEndAt ? { ...item, reasoningEndAt: Date.now() } : item));
         if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
         updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
       }
