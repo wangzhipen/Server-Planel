@@ -81,6 +81,47 @@ func (e *Executor) RunRoot(ctx context.Context, user hosts.User, hostID, command
 	return e.run(ctx, user, hostID, command, timeout)
 }
 
+// RunStoppable is Run for a command a person may stop while it runs. Closing
+// the connection does not end a process on the host, so when ctx is cancelled
+// or the deadline passes, whatever the command started is ended as well. A
+// Windows host keeps the plain Run.
+func (e *Executor) RunStoppable(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
+	command = strings.TrimSpace(command)
+	tag := "sp-run-" + newMarker()
+	wrapped := stoppableCommand(command, tag)
+	if command == "" || len(wrapped) > 8192 || e == nil || e.Hosts == nil {
+		return e.run(ctx, user, hostID, command, timeout)
+	}
+	host, err := e.Hosts.AuthorizeHost(user, hostID)
+	if err != nil {
+		return Result{}, hosts.ErrDenied
+	}
+	if IsWindows(host.OS) {
+		return e.run(ctx, user, hostID, command, timeout)
+	}
+	result, runErr := e.run(ctx, user, hostID, wrapped, timeout)
+	result.Command = command
+	if ctx.Err() != nil || result.TimedOut {
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		_, _ = e.run(stopCtx, user, hostID, stopCommand(tag), 10*time.Second)
+	}
+	return result, runErr
+}
+
+// stoppableCommand names the command's shell after tag: its $0 shows in the
+// process list, which is how stopCommand finds it.
+func stoppableCommand(command, tag string) string {
+	return "exec sh -c " + shellQuote(command) + " " + tag
+}
+
+// stopCommand ends the tagged shell and everything under it, children first.
+// The bracket keeps the pattern from matching this script's own command line.
+func stopCommand(tag string) string {
+	return "stop_tree() { for child in $(pgrep -P \"$1\" 2>/dev/null); do stop_tree \"$child\"; done; kill -TERM \"$1\" 2>/dev/null; }; " +
+		"for pid in $(pgrep -f '[" + tag[:1] + "]" + tag[1:] + "' 2>/dev/null); do stop_tree \"$pid\"; done; exit 0"
+}
+
 func (e *Executor) run(ctx context.Context, user hosts.User, hostID, command string, timeout time.Duration) (Result, error) {
 	command = strings.TrimSpace(command)
 	if command == "" || len(command) > 8192 || strings.ContainsRune(command, 0) {

@@ -1169,6 +1169,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   // the panel until it ends or the user presses stop.
   const abortRef = useRef<AbortController | null>(null);
   const runRef = useRef("");
+  const turnStartedRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const stickRef = useRef(true);
@@ -1564,7 +1565,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
       if (type === "error") throw new ChatEventError(String(event.message || event.error || tx("AI 请求失败", "AI request failed")), String(event.requestId || ""));
       if (type === "done") return;
       if (type === "action_started") {
-        updateCard(String(event.token || ""), (tool) => (tool.resolution === "running" ? tool : { ...tool, resolution: "running", since: Date.now() }));
+        updateCard(String(event.token || ""), (tool) => (tool.resolution === "running" ? tool : { ...tool, resolution: "running", since: turnStartedRef.current || Date.now() }));
         return;
       }
       if (type === "action_result") {
@@ -1675,6 +1676,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   /** Watches a turn this page did not start or lost: a reload, a page change,
    * another conversation opened in between. */
   async function attachRun(runId: string, conversation: string, startedAt: number) {
+    turnStartedRef.current = startedAt;
     const controller = new AbortController();
     abortRef.current = controller;
     setSending(true);
@@ -1736,6 +1738,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     let activeConversation = conversationId;
     const requestId = newRunId();
     runRef.current = requestId;
+    turnStartedRef.current = startedAt;
     try {
       if (!activeConversation) {
         const created = await v8Api.createAIConversation({ title: content.slice(0, 60), hostId: scopeHost || undefined }, { signal: controller.signal });

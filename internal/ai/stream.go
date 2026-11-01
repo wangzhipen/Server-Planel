@@ -943,7 +943,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			} else {
 				toolContent = mcp.FilterSensitive(result)
 			}
-			toolContent = boundedToolResult(toolContent, 8000)
+			toolContent = boundedToolResult(toolContent, maxToolEvidence)
 			lifecycle := "tool.completed"
 			if confirmation.Token != "" {
 				lifecycle = "confirmation_required"
@@ -1122,7 +1122,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		} else {
 			toolContent = mcp.FilterSensitive(result)
 		}
-		toolContent = boundedToolResult(toolContent, 12000)
+		toolContent = boundedToolResult(toolContent, maxToolEvidence)
 		lifecycle := "tool.completed"
 		if confirmation.Token != "" {
 			lifecycle = "confirmation_required"
@@ -1762,6 +1762,10 @@ func compactToolMessages(messages []map[string]any, limit int) {
 		message["content"] = string(encoded)
 	}
 }
+
+// maxToolEvidence bounds one tool result sent to the model: every later round
+// carries it again.
+const maxToolEvidence = 6000
 
 func boundedToolResult(value any, limit int) any {
 	if limit <= 0 {

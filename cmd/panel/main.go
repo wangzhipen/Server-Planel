@@ -494,10 +494,6 @@ func main() {
 					fmt.Fprintf(&b, "alerts: firing=%d\n", len(firing))
 				}
 			}
-			if prometheusManager != nil {
-				status := prometheusManager.Status(ctx)
-				fmt.Fprintf(&b, "prometheus: mode=%s state=%s ready=%v health=%v\n", status.Mode, status.State, status.Ready, status.Health)
-			}
 			b.WriteString("Global context is host-neutral. Do not infer or choose a target host for mutations; ask the user to select and confirm an authorized host first.\n")
 			return b.String(), nil
 		}
@@ -505,141 +501,36 @@ func main() {
 		if err != nil {
 			return "", hosts.ErrDenied
 		}
-		// The model can read the host itself; a slow agent must not hold up
-		// the first word of the answer.
-		sampleCtx, cancelSample := context.WithTimeout(ctx, 800*time.Millisecond)
-		defer cancelSample()
-		sample, err := monitorService.Collect(sampleCtx, user, host.ID)
-		if err != nil {
-			return fmt.Sprintf("host=%s address=%s os=%s environment=%s connectionMode=%s\nliveSample=unavailable (read it with host_metrics if needed)\n%s", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode, pageGuidance), nil
-		}
+		// Sent with every request, so it stays small and quick: the model reads
+		// anything else with a tool, and a slow Agent must not hold up the first
+		// word of the answer.
+		budgetCtx, cancelBudget := context.WithTimeout(ctx, 1200*time.Millisecond)
+		defer cancelBudget()
 		var b strings.Builder
 		fmt.Fprintf(&b, "host=%s address=%s os=%s environment=%s connectionMode=%s\n", host.Name, host.Address, host.OS, host.Environment, host.ConnectionMode)
-		fmt.Fprintf(&b, "current: source=%s capturedAt=%s cpu=%.1f%% memory=%.1f%% load1=%.2f uptimeSeconds=%.0f processes=%d tcpConnections=%d\n", sample.Source, sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.UptimeSeconds, sample.ProcessCount, sample.TCPConnections)
-		for _, disk := range sample.Disk {
-			fmt.Fprintf(&b, "disk: mount=%s usage=%.1f%% usedBytes=%d totalBytes=%d\n", disk.Mount, disk.Usage, disk.UsedBytes, disk.TotalBytes)
-		}
-		for _, nic := range sample.Network {
-			fmt.Fprintf(&b, "network: iface=%s rxBytesPerSec=%.0f txBytesPerSec=%.0f\n", nic.Interface, nic.ReceiveRateBytes, nic.TransmitRateBytes)
-		}
-		if points, histErr := monitorService.History(ctx, host.ID, "1h"); histErr == nil && len(points) > 0 {
-			var cpuSum, memSum, cpuMax, memMax float64
-			for _, p := range points {
-				cpuSum += p.CPU.Average
-				memSum += p.Memory.Average
-				if p.CPU.Maximum > cpuMax {
-					cpuMax = p.CPU.Maximum
-				}
-				if p.Memory.Maximum > memMax {
-					memMax = p.Memory.Maximum
-				}
+		sampleCtx, cancelSample := context.WithTimeout(budgetCtx, 800*time.Millisecond)
+		defer cancelSample()
+		if sample, sampleErr := monitorService.Collect(sampleCtx, user, host.ID); sampleErr == nil {
+			fmt.Fprintf(&b, "current: capturedAt=%s cpu=%.1f%% memory=%.1f%% load1=%.2f processes=%d tcpConnections=%d\n", sample.CapturedAt.UTC().Format(time.RFC3339), sample.CPU.Usage, sample.Memory.Usage, sample.Load.One, sample.ProcessCount, sample.TCPConnections)
+			for _, disk := range sample.Disk {
+				fmt.Fprintf(&b, "disk: mount=%s usage=%.1f%%\n", disk.Mount, disk.Usage)
 			}
-			n := float64(len(points))
-			fmt.Fprintf(&b, "history(1h): points=%d cpuAvg=%.1f%% cpuMax=%.1f%% memoryAvg=%.1f%% memoryMax=%.1f%%\n", len(points), cpuSum/n, cpuMax, memSum/n, memMax)
+		} else {
+			b.WriteString("current: unavailable (read it with host_metrics if needed)\n")
 		}
 		if alertService != nil {
-			if firing, _, listErr := alertService.List(ctx, user, alerts.Filter{HostID: host.ID, State: "firing", Limit: 10}); listErr == nil {
+			if firing, _, listErr := alertService.List(budgetCtx, user, alerts.Filter{HostID: host.ID, State: "firing", Limit: 5}); listErr == nil {
 				fmt.Fprintf(&b, "alerts: firing=%d\n", len(firing))
 				for _, item := range firing {
 					fmt.Fprintf(&b, "alert: severity=%s metric=%s rule=%s current=%.1f threshold=%.1f\n", item.Severity, item.Metric, item.RuleName, item.CurrentValue, item.Threshold)
 				}
 			}
 		}
-		dockerLogEvents := 0
-		recentLogCount := 0
-		if entries, _, logErr := logCenterService.List(ctx, logcenter.Filter{HostID: host.ID, Limit: 20}); logErr == nil {
-			recentLogCount = len(entries)
-			fmt.Fprintf(&b, "logs: recent=%d\n", len(entries))
-			for _, entry := range entries {
-				if entry.Source == "user" && strings.HasPrefix(strings.ToLower(entry.Message), "docker logs viewed") {
-					dockerLogEvents++
-				}
-				// Log messages are intentionally excluded from model context. The log
-				// center rejects common secret markers, but a value can still be
-				// sensitive without containing a marker. Keep the useful structured
-				// metadata while preventing credentials or arbitrary operator input
-				// from crossing the AI provider boundary.
-				b.WriteString(formatAILogEntry(entry))
-			}
+		if record, agentErr := agents.ByHost(budgetCtx, host.ID); agentErr == nil {
+			fmt.Fprintf(&b, "agent: status=%s version=%s\n", record.Status, record.Version)
 		}
-		if record, agentErr := agents.ByHost(ctx, host.ID); agentErr == nil {
-			fmt.Fprintf(&b, "agent: status=%s version=%s lastHeartbeat=%s\n", record.Status, record.Version, record.LastHeartbeat.UTC().Format(time.RFC3339))
-			fmt.Fprintf(&b, "agent capability: remoteDesktopSupported=%v protocols=%v\n", record.Identity.RemoteDesktop.Supported, record.Identity.RemoteDesktop.AvailableProtocols)
-		} else {
-			b.WriteString("agent: not enrolled\n")
-		}
-		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
-			b.WriteString(formatAIDockerSnapshot(dockerSnapshot, dockerLogEvents))
-		} else {
-			b.WriteString("docker: no snapshot available\n")
-		}
-		if items, inventoryErr := inventoryService.List(ctx, host.ID); inventoryErr == nil {
-			fmt.Fprintf(&b, "inventory: items=%d\n", len(items))
-		}
-		if tasks, _, taskErr := taskCenterService.List(ctx, userID, role, taskcenter.Filter{HostID: host.ID, Limit: 20}); taskErr == nil {
-			counts := map[taskcenter.Status]int{}
-			for _, task := range tasks {
-				counts[task.Status]++
-			}
-			fmt.Fprintf(&b, "tasks: total=%d queued=%d running=%d failed=%d\n", len(tasks), counts[taskcenter.Queued], counts[taskcenter.Running], counts[taskcenter.Failed])
-		}
-		if records, backupErr := backupService.List(ctx, 20); backupErr == nil {
-			fmt.Fprintf(&b, "backups: recent=%d\n", len(records))
-		}
-		websiteHealthy := false
-		if operationService != nil {
-			websiteContext, cancel := context.WithTimeout(ctx, 5*time.Second)
-			_, websiteErr := operationService.Run(websiteContext, user, host.ID, protocol.OperationRequest{Area: "website", Action: "status"})
-			cancel()
-			websiteHealthy = websiteErr == nil
-		}
-		databaseHealthy := false
-		if database != nil {
-			databaseContext, cancel := context.WithTimeout(ctx, 2*time.Second)
-			databaseHealthy = database.PingContext(databaseContext) == nil
-			cancel()
-		}
-		structured := map[string]map[string]any{
-			"dashboard":     {"hostId": host.ID, "hostName": host.Name, "os": host.OS, "connectionMode": host.ConnectionMode},
-			"monitoring":    {"capturedAt": sample.CapturedAt.UTC().Format(time.RFC3339), "cpuUsage": sample.CPU.Usage, "memoryUsage": sample.Memory.Usage, "processCount": sample.ProcessCount, "tcpConnections": sample.TCPConnections},
-			"filesMetadata": {"available": true},
-			"software":      {"catalogCount": len(softwareService.Catalog())},
-			"services":      {"status": sample.ServiceStatus},
-			"processes":     {"count": sample.ProcessCount},
-			"website":       {"health": websiteHealthy},
-			"database":      {"panelStoreHealth": databaseHealthy, "note": "panel storage, not this host; host database engines are on the database page"},
-			"backup":        {"recentCount": backupCount(backupService, ctx)},
-			"logs":          {"recentCount": recentLogCount},
-			"tasks":         {"recentCount": taskCount(taskCenterService, ctx, userID, role, host.ID)},
-		}
-		if dockerSnapshot, dockerErr := dockerService.Snapshot(ctx, host.ID); dockerErr == nil {
-			containers := make([]map[string]any, 0, len(dockerSnapshot.Containers))
-			for _, item := range dockerSnapshot.Containers {
-				containers = append(containers, map[string]any{"name": safeAIDockerValue(item.Name), "image": safeAIDockerValue(item.Image), "status": safeAIDockerValue(item.Status), "ports": safeAIDockerValue(item.Ports)})
-			}
-			images := make([]map[string]any, 0, len(dockerSnapshot.Images))
-			for _, item := range dockerSnapshot.Images {
-				images = append(images, map[string]any{"repository": safeAIDockerValue(item.Repository), "tag": safeAIDockerValue(item.Tag), "size": safeAIDockerValue(item.Size)})
-			}
-			composeStatus := "unavailable"
-			if strings.TrimSpace(dockerSnapshot.Host.ComposeVersion) != "" {
-				composeStatus = "available"
-			}
-			structured["docker"] = map[string]any{"installed": dockerSnapshot.Host.Installed, "health": dockerSnapshot.Host.Running, "compose": map[string]any{"status": composeStatus, "version": safeAIDockerValue(dockerSnapshot.Host.ComposeVersion)}, "containers": containers, "images": images}
-		}
-		if contextData, buildErr := aiops.BuildContext(structured); buildErr != nil {
-			return "", buildErr
-		} else {
-			contextData.Knowledge = aiKnowledge.List(5)
-			b.WriteString("pageContextData=")
-			b.WriteString(contextData.String())
-			b.WriteByte('\n')
-		}
-		fmt.Fprintf(&b, "website: healthy=%v\n", websiteHealthy)
-		fmt.Fprintf(&b, "panel database (the panel's own storage, not this host): healthy=%v\n", databaseHealthy)
 		fmt.Fprintf(&b, "pageContext=%s\n%s\n", contextType, pageGuidance)
-		b.WriteString("Tool choice: prefer the dedicated tool over host_exec - file_browse/file_manage for files and folders, config_read/config_edit for file contents, host_query/host_change for websites, cron, firewall ports, processes, ports and network checks, host_service_action for services, market_* for software; panel_api_catalog then panel_api_read/panel_api_call for everything else in the panel (databases, Docker, backups, certificates, deployments, users, host groups, settings, VMs, remote desktop).\n")
-		b.WriteString("The assistant may use only the tools the server offers. L1 tools and read-only commands run directly; every L2 change and every non-read-only host_exec command stops at a confirmation card the user must approve; L3 destructive actions additionally need the user's second confirmation. Never expose credentials, and never claim a change succeeded without the returned task and verification result.")
+		b.WriteString("Tool choice: prefer the dedicated tool over host_exec - file_browse/file_manage for files, config_read/config_edit for file contents, host_query for websites, cron, firewall, processes, ports and network, host_service_action for services. find_tools loads the rest: software, databases, Docker details, backups, certificates, deployments, users, settings.\n")
 		return b.String(), nil
 	}})
 	aiMemory := ai.NewPostgresMemoryStore(database)
@@ -1106,10 +997,6 @@ func startAuditRetentionWorker(ctx context.Context, settingsService *settings.Se
 // development still gets Ctrl-C through os.Interrupt.
 func signalForTerminate() os.Signal { return syscall.SIGTERM }
 
-func formatAILogEntry(entry logcenter.Entry) string {
-	return fmt.Sprintf("log: time=%s source=%s level=%s hostId=%s taskId=%s\n", entry.CreatedAt.UTC().Format(time.RFC3339), entry.Source, entry.Level, entry.HostID, entry.TaskID)
-}
-
 func aiModuleGuidance(contextType string) string {
 	guidance := map[string]string{
 		"dashboard":   "Focus on estate health, risk signals, and the safest next read-only checks.",
@@ -1144,68 +1031,6 @@ func aiModuleGuidance(contextType string) string {
 		return "moduleGuidance=" + value
 	}
 	return "moduleGuidance=Identify the current module from the supplied context, cite observed evidence, and provide the next safe read-only action."
-}
-
-func backupCount(service *backup.Service, ctx context.Context) int {
-	if service == nil {
-		return 0
-	}
-	items, err := service.List(ctx, 20)
-	if err != nil {
-		return 0
-	}
-	return len(items)
-}
-
-func taskCount(service *taskcenter.Service, ctx context.Context, userID, role, hostID string) int {
-	if service == nil {
-		return 0
-	}
-	items, _, err := service.List(ctx, userID, role, taskcenter.Filter{HostID: hostID, Limit: 20})
-	if err != nil {
-		return 0
-	}
-	return len(items)
-}
-
-// formatAIDockerSnapshot exposes only the bounded Docker operational summary
-// needed by the assistant. Docker names, images, statuses, and ports are
-// treated as untrusted metadata: values containing credential-like markers are
-// redacted before they cross the provider boundary.
-func formatAIDockerSnapshot(snapshot dockerservice.Snapshot, dockerLogEvents int) string {
-	health := "not_installed"
-	if snapshot.Host.Installed {
-		health = "unhealthy"
-		if snapshot.Host.Running {
-			health = "healthy"
-		}
-	}
-	composeStatus := "unavailable"
-	if strings.TrimSpace(snapshot.Host.ComposeVersion) != "" {
-		composeStatus = "available"
-	}
-
-	var b strings.Builder
-	fmt.Fprintf(&b, "docker: installed=%v running=%v health=%s version=%s composeVersion=%s composeStatus=%s accessMode=%s status=%s containers=%d images=%d\n", snapshot.Host.Installed, snapshot.Host.Running, health, safeAIDockerValue(snapshot.Host.DockerVersion), safeAIDockerValue(snapshot.Host.ComposeVersion), composeStatus, safeAIDockerValue(snapshot.Host.AccessMode), safeAIDockerValue(snapshot.Host.Status), len(snapshot.Containers), len(snapshot.Images))
-	fmt.Fprintf(&b, "docker logs summary: recentViewedEvents=%d\n", dockerLogEvents)
-	for _, container := range snapshot.Containers {
-		fmt.Fprintf(&b, "docker container: name=%s image=%s status=%s ports=%s\n", safeAIDockerValue(container.Name), safeAIDockerValue(container.Image), safeAIDockerValue(container.Status), safeAIDockerValue(container.Ports))
-	}
-	for _, image := range snapshot.Images {
-		fmt.Fprintf(&b, "docker image: repository=%s tag=%s size=%s\n", safeAIDockerValue(image.Repository), safeAIDockerValue(image.Tag), safeAIDockerValue(image.Size))
-	}
-	return b.String()
-}
-
-func safeAIDockerValue(value string) string {
-	value = strings.TrimSpace(value)
-	lower := strings.ToLower(value)
-	for _, marker := range []string{"password", "token", "secret", "private key", "private_key", "credential", "authorization", "api key", "api_key", "apikey", "env="} {
-		if strings.Contains(lower, marker) {
-			return "[REDACTED]"
-		}
-	}
-	return value
 }
 
 func safeContextField(value string, limit int) string {

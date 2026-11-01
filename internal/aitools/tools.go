@@ -603,13 +603,13 @@ func (d *Deps) exec(ctx context.Context, call ai.LocalCall) (any, error) {
 		}
 	}
 	timeout := time.Duration(intArg(call.Arguments, "timeoutSeconds", 60, 5, 600)) * time.Second
-	result, runErr := d.Exec.Run(ctx, d.user(call), hostID, command, timeout)
+	result, runErr := d.Exec.RunStoppable(ctx, d.user(call), hostID, command, timeout)
 	if d.Audit != nil && !hostexec.ReadOnly(command) {
 		outcome := "success"
 		if runErr != nil || result.ExitCode != 0 {
 			outcome = "failed"
 		}
-		audit.RecordBestEffort(ctx, d.Audit, audit.Event{UserID: call.UserID, Role: call.Role, Action: "ai.host_exec", HostID: hostID, Target: truncate(command, 200), Outcome: outcome, Message: hostexec.Describe(result)})
+		audit.RecordBestEffort(context.WithoutCancel(ctx), d.Audit, audit.Event{UserID: call.UserID, Role: call.Role, Action: "ai.host_exec", HostID: hostID, Target: truncate(command, 200), Outcome: outcome, Message: hostexec.Describe(result)})
 	}
 	if runErr != nil {
 		return nil, runErr
