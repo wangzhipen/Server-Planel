@@ -216,23 +216,54 @@ func (e *AgentExecutor) Inventory(ctx context.Context, user hosts.User, host hos
 		return nil, err
 	}
 	defer e.Tunnel.Close(session.ID)
-	items := make([]Installation, 0, len(ListCatalog()))
-	for _, item := range ListCatalog() {
+	catalogItems := ListCatalog()
+	items := make([]Installation, len(catalogItems))
+	asked := make([]int, 0, len(catalogItems))
+	for index, item := range catalogItems {
 		if err := e.Validate(host, item.ID, "system", DefaultTargetDir); err != nil {
-			items = append(items, inventoryEntry(item, "agent", false, false, ""))
+			items[index] = inventoryEntry(item, "agent", false, false, "")
 			continue
 		}
-		payload, _ := json.Marshal(protocol.SoftwareRequest{Operation: "inventory", Software: item.ID, Version: "system", TargetDir: DefaultTargetDir})
-		if err := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Software), Payload: payload}); err != nil {
-			return nil, err
-		}
-		response, responseErr := receiveInventoryResponse(ctx, channel, session.ID, item.ID)
+		asked = append(asked, index)
+	}
+	err = pipelineInventory(asked, func(index int) error {
+		payload, _ := json.Marshal(protocol.SoftwareRequest{Operation: "inventory", Software: catalogItems[index].ID, Version: "system", TargetDir: DefaultTargetDir})
+		return channel.Send(protocol.TunnelFrame{Type: "data", SessionID: session.ID, Purpose: string(agentsession.Software), Payload: payload})
+	}, func(index int) error {
+		response, responseErr := receiveInventoryResponse(ctx, channel, session.ID, catalogItems[index].ID)
 		if responseErr != nil {
-			return nil, responseErr
+			return responseErr
 		}
-		items = append(items, inventoryEntry(item, "agent", true, response.Installed, response.Version))
+		items[index] = inventoryEntry(catalogItems[index], "agent", true, response.Installed, response.Version)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return items, nil
+}
+
+// inventoryWindow stays below the Agent's software queue (16 frames), which
+// refuses a frame when it is full.
+const inventoryWindow = 8
+
+// pipelineInventory keeps several requests in flight. The Agent answers a
+// session's frames in order, and asking one at a time cost a full round trip
+// per catalog item: 20 seconds on a remote host, longer than the page waits.
+func pipelineInventory(asked []int, send, receive func(int) error) error {
+	sent := 0
+	for received := range asked {
+		for sent < len(asked) && sent-received < inventoryWindow {
+			if err := send(asked[sent]); err != nil {
+				return err
+			}
+			sent++
+		}
+		if err := receive(asked[received]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func receiveInventoryResponse(ctx context.Context, channel *agenttunnel.Channel, sessionID, softwareID string) (protocol.SoftwareResponse, error) {

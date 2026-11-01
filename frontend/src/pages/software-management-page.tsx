@@ -189,6 +189,21 @@ function platformSummary(value: unknown) {
   return parts.length ? localize("目标系统：{platform}", "Target: {platform}", { platform: parts.join(" · ") }) : localize("未识别到主机系统信息", "Host platform not detected");
 }
 
+function checkName(name: string) {
+  const names: Record<string, string> = { OS: localize("操作系统", "Operating system"), Architecture: localize("架构", "Architecture"), "Package manager": localize("包管理器", "Package manager") };
+  return names[name] || name;
+}
+
+function checkStatus(status: string) {
+  const value = status.toUpperCase();
+  return value === "PASS" ? localize("满足", "OK") : value === "FAIL" ? localize("不满足", "Not met") : value === "WARN" ? localize("有提示", "Warning") : status || "—";
+}
+
+function operationLabel(operation: string) {
+  const labels: Record<string, string> = { install: localize("安装", "Install"), uninstall: localize("卸载", "Uninstall"), upgrade: localize("升级", "Upgrade"), repair: localize("修复", "Repair") };
+  return labels[operation] || operation;
+}
+
 export function SoftwareManagementPage({
   hostId: preferredHostId,
   hostReady: requestedReady,
@@ -445,7 +460,7 @@ export function SoftwareManagementPage({
               <option value="">{t("core.selectVersion")}</option>
               {versions.map((item) => (
                 <option key={display(item)} value={display(item)}>
-                  {display(item)}
+                  {display(item) === "system" ? localize("系统软件源的版本", "From the system repositories") : display(item)}
                 </option>
               ))}
             </select>
@@ -492,8 +507,7 @@ export function SoftwareManagementPage({
                 </p>
               )}
               <p className="mt-1 text-muted-foreground">
-                {display(selected.description)} · {t("core.source")}:
-                {display(selected.source)}
+                {display(selected.description)}{selected.source ? ` · ${t("core.source")}: ${display(selected.source)}` : ""}
               </p>
               {compatibility.data && (
                 <p className="mt-2 text-xs text-muted-foreground">
@@ -504,7 +518,7 @@ export function SoftwareManagementPage({
               {Array.isArray(compatibilityRecord.checks) && compatibilityRecord.checks.length > 0 && (
                 <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                   {(compatibilityRecord.checks as Array<Record<string, unknown>>).slice(0, 6).map((check) => (
-                    <li key={String(check.id || check.name)}>{String(check.name || check.id)}: {String(check.status || "—")} {check.reason ? `· ${String(check.reason)}` : ""}</li>
+                    <li key={String(check.id || check.name)}>{checkName(String(check.name || check.id))}：{checkStatus(String(check.status || ""))}{check.reason ? ` · ${String(check.reason)}` : ""}</li>
                   ))}
                 </ul>
               )}
@@ -594,9 +608,9 @@ export function SoftwareManagementPage({
                 {rows(tasks.data, "tasks").map((item, index) => (
                   <TableRow key={display(item.id) + index}>
                     <TableCell>
-                      {display(item.software || item.softwareId)}
+                      {display(item.software || item.softwareId).replace(/^market:/, "")}
                     </TableCell>
-                    <TableCell>{display(item.operation)}</TableCell>
+                    <TableCell>{operationLabel(display(item.operation))}</TableCell>
                     <TableCell>
                       <Badge
                         variant={

@@ -94,8 +94,20 @@ function resultLabel(key: string, en: boolean) {
   return owner ? `${owner} · ${label}` : label;
 }
 
+// The runner's two opening lines are the panel's words, not the host's output.
+function runnerLine(text: string, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
+  const started = /^host job started \((.+)\)$/.exec(text);
+  if (started) return tx("已在主机上启动任务（{how}）", "Job started on the host ({how})", { how: started[1] });
+  const target = /^(install|uninstall|upgrade|repair) (.+) → (.+)$/.exec(text);
+  if (!target) return text;
+  const verb = target[1] === "uninstall" ? tx("卸载", "Uninstall") : target[1] === "upgrade" ? tx("升级", "Upgrade") : target[1] === "repair" ? tx("修复", "Repair") : tx("安装", "Install");
+  return `${verb} ${target[2]} → ${target[3]}`;
+}
+
 function LogLine({ entry }: { entry: TaskRow }) {
-  const text = String(entry.message || "").replace(/^==> /, "").replace(/^ {4}/, "");
+  const { tx } = useI18n();
+  const raw = String(entry.message || "").replace(/^==> /, "").replace(/^ {4}/, "");
+  const text = entry.stream === "system" ? runnerLine(raw, tx) : raw;
   return <span className={cn("block whitespace-pre-wrap break-all", entry.stream === "stderr" && "text-destructive", entry.stream === "warning" && "text-amber-700 dark:text-amber-400", entry.stream === "system" && "text-muted-foreground")}>{text}</span>;
 }
 

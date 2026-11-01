@@ -100,7 +100,7 @@ export function FirewallPanel({ hostId, enabled }: { hostId?: string; enabled: b
     if (action !== "status") {
       if (!validPortSpec(name)) { toast(tx("端口格式无效", "Invalid port"), tx("示例：8080 或 8000-8100", "Example: 8080 or 8000-8100")); return; }
       const message = action === "open"
-        ? tx("在主机防火墙中放行 {spec}（firewalld / ufw / iptables，自动识别并持久化）。", "Allow {spec} in the host firewall (firewalld / ufw / iptables, detected and persisted).", { spec: name })
+        ? tx("在主机防火墙中放行 {spec}（自动识别 firewalld / ufw / iptables）。主机不能保存规则时，结果里会说明重启后失效。", "Allow {spec} in the host firewall (firewalld / ufw / iptables is detected). If the host cannot save rules, the result says the rule ends at reboot.", { spec: name })
         : tx("从主机防火墙中移除 {spec} 的放行规则。正在使用该端口的连接可能被中断。", "Remove the allow rule for {spec}. Connections using it may be cut.", { spec: name });
       if (!(await confirm(message, { title: action === "open" ? tx("放行端口", "Open port") : tx("关闭端口", "Close port"), confirmLabel: action === "open" ? tx("放行端口", "Open port") : tx("关闭端口", "Close port"), destructive: action === "close" }))) return;
     }
@@ -134,6 +134,7 @@ export function FirewallPanel({ hostId, enabled }: { hostId?: string; enabled: b
           <Button size="sm" onClick={() => void call("open")} disabled={!enabled || Boolean(busy) || !spec.trim()} loading={busy === "open"}>{tx("放行", "Open")}</Button>
           <Button size="sm" variant="outline" onClick={() => void call("close")} disabled={!enabled || Boolean(busy) || !spec.trim()} loading={busy === "close"}>{tx("关闭", "Close")}</Button>
         </div>
+        {output.includes("not persisted across reboots") ? <p className="text-sm text-warning">{tx("规则已生效，但这台主机没有 iptables-services 或 netfilter-persistent，重启后规则会失效。", "The rule is active, but this host has neither iptables-services nor netfilter-persistent, so it ends at reboot.")}</p> : null}
         {output ? <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 font-mono text-xs">{output}</pre> : null}
       </CardContent>
     </Card>

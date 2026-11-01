@@ -497,7 +497,7 @@ function AppContent() {
           homeLabel={t("nav.dashboard.label")}
           onHome={() => navigate("/")}
         >
-          <Suspense fallback={<div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">Loading…</div>}>
+          <Suspense fallback={<div className="flex min-h-32 items-center justify-center text-sm text-muted-foreground">{t("core.loading")}</div>}>
             {content}
           </Suspense>
         </RouteErrorBoundary></WorkspaceRouteContext.Provider>

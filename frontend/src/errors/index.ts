@@ -198,7 +198,7 @@ export function errorMessage(error: unknown, t: Translator) {
       ? ""
       : safeReason(appError.message || "", ""),
   );
-  if (!reason || reason === generic) return generic;
+  if (!reason || reason === generic || /^request timed out after \d+ms$/.test(reason)) return generic;
   const cjk = /[一-鿿]/;
   if (cjk.test(reason)) {
     // The server already explained it in Chinese: the generic heading in

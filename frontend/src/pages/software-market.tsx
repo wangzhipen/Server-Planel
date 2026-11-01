@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { errorMessage } from "@/errors";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
+import { statusLabel } from "@/i18n/status";
 import { formatTimestamp } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import { AppAvatar } from "@/pages/market-avatar";
@@ -145,7 +146,7 @@ export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { host
               return <button key={id} type="button" onClick={() => setWatchTask(id)} className={cn("flex w-full items-center gap-3 px-4 py-3 text-left text-sm hover:bg-muted/50", watchTask === id && "bg-muted/60")}>
                 <AppAvatar id={String(item.softwareId).slice(7)} name={app?.name || String(item.softwareId).slice(7)} small />
                 <span className="min-w-0 flex-1"><span className="font-medium">{app?.name || String(item.softwareId).slice(7)} {String(item.version)}</span><span className="block truncate text-xs text-muted-foreground">{String(item.message || item.errorMessage || item.phase || "")}</span></span>
-                <Badge variant={item.status === "success" ? "success" : item.status === "failed" ? "danger" : item.status === "running" ? "default" : "secondary"}>{item.operation === "uninstall" ? tx("卸载", "Uninstall") : tx("安装", "Install")} · {String(item.status)}</Badge>
+                <Badge variant={item.status === "success" ? "success" : item.status === "failed" ? "danger" : item.status === "running" ? "default" : "secondary"}>{item.operation === "uninstall" ? tx("卸载", "Uninstall") : tx("安装", "Install")} · {statusLabel(String(item.status), t)}</Badge>
                 <span className="hidden text-xs text-muted-foreground sm:block">{formatTimestamp(item.createdAt)}</span>
               </button>;
             })}

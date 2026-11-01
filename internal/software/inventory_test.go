@@ -160,6 +160,35 @@ func containsAll(value string, markers ...string) bool {
 	return true
 }
 
+func TestPipelineInventoryAsksAheadWithinTheWindowAndReadsInOrder(t *testing.T) {
+	asked := make([]int, 30)
+	for index := range asked {
+		asked[index] = index * 2
+	}
+	var sent, received []int
+	err := pipelineInventory(asked, func(index int) error {
+		sent = append(sent, index)
+		if inFlight := len(sent) - len(received); inFlight > inventoryWindow {
+			t.Fatalf("%d requests in flight", inFlight)
+		}
+		return nil
+	}, func(index int) error {
+		received = append(received, index)
+		return nil
+	})
+	if err != nil || len(sent) != len(asked) || len(received) != len(asked) {
+		t.Fatalf("err=%v sent=%v received=%v", err, sent, received)
+	}
+	for position := range asked {
+		if sent[position] != asked[position] || received[position] != asked[position] {
+			t.Fatalf("out of order: sent=%v received=%v", sent, received)
+		}
+	}
+	if len(sent) < inventoryWindow {
+		t.Fatal("window not used")
+	}
+}
+
 func TestServiceVerifyUsesServerObservedInventory(t *testing.T) {
 	repository := hosts.NewMemoryRepository(hosts.Host{ID: "h1", Name: "test", OS: "linux", ConnectionMode: "agent", Enabled: true})
 	migrations, err := migration.Open(filepath.Join(t.TempDir(), "verify.db"))

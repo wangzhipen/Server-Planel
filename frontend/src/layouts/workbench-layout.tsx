@@ -87,6 +87,7 @@ function hostStatus(host: V8Host, workspace?: { agent?: { status?: string }; con
 function connectionLabel(value: string, t: (key: string) => string) {
   if (value === "online") return statusLabel("online", t);
   if (value === "offline" || value === "disabled") return statusLabel(value, t);
+  if (value === "checking") return localize("检测中", "Checking");
   if (value === "connecting") return localize("连接中", "Connecting");
   if (value === "degraded") return localize("部分可用", "Degraded");
   if (value === "auth_failed") return localize("认证失败", "Authentication failed");
@@ -253,9 +254,6 @@ export function WorkbenchLayout({
     [activeHostId, activeHost?.enabled],
     { enabled: Boolean(activeHostId && activeHost?.enabled), passSignal: true, dedupKey: activeHostId ? `workspace:${activeHostId}` : undefined, cacheTtlMs: 10_000 },
   );
-  const activeHostStatus = activeHost?.enabled === false ? "disabled" : activeWorkspace.error
-    ? "unavailable"
-    : activeHost ? hostStatus(activeHost, activeWorkspace.data) : "unknown";
   // Every host's status for the tree, refreshed every 30 seconds; the
   // active host keeps its own, more detailed workspace status.
   const fleet = useV8Query((signal) => v8Api.getMonitoringOverview({ signal }), [], { passSignal: true, dedupKey: "dashboard-monitoring-overview", cacheTtlMs: 15_000 });
@@ -268,6 +266,21 @@ export function WorkbenchLayout({
     const items = ((fleet.data as { overview?: { hosts?: { items?: Array<{ hostId?: string; status?: string }> } } } | undefined)?.overview?.hosts?.items) || [];
     return Object.fromEntries(items.filter((item) => item.hostId && item.status).map((item) => [item.hostId as string, item.status === "stale" ? "offline" : String(item.status)]));
   }, [fleet.data]);
+  const fleetStatus = activeHostId ? hostStatuses[activeHostId] : undefined;
+  const activeHostStatus = activeHost?.enabled === false ? "disabled"
+    : activeWorkspace.data && activeHost ? hostStatus(activeHost, activeWorkspace.data)
+    : fleetStatus && activeHost ? hostStatus(activeHost, { connection: { status: fleetStatus } })
+    : activeWorkspace.error ? "unavailable" : "checking";
+  // The active host's status is re-read too; a failed read (the panel restarting)
+  // retries sooner, so the header does not stay on it after the panel is back.
+  const reloadWorkspace = useRef(activeWorkspace.reload);
+  reloadWorkspace.current = activeWorkspace.reload;
+  const workspaceFailed = Boolean(activeWorkspace.error);
+  useEffect(() => {
+    if (!activeHostId || activeHost?.enabled === false) return;
+    const timer = window.setInterval(() => reloadWorkspace.current(), workspaceFailed ? 10_000 : 30_000);
+    return () => window.clearInterval(timer);
+  }, [activeHostId, activeHost?.enabled, workspaceFailed]);
   const activeTab = tabs.find((tab) => tab.path === activePath);
   // The tree keeps the last selected host, but only host-scoped pages are about
   // that host; global pages show their own title and description.
@@ -364,7 +377,7 @@ export function WorkbenchLayout({
       </aside>
       {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeWorkspace.error ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">

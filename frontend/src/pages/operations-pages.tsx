@@ -673,7 +673,8 @@ export function ProcessesPage({
                               variant="ghost"
                               className="text-destructive hover:text-destructive"
                               onClick={() => setSelected(row)}
-                              disabled={!state.ready}
+                              disabled={!state.ready || Number(row.pid) < 2}
+                              disabledReason={Number(row.pid) < 2 ? tx("系统的第一个进程不能结束", "The system's first process cannot be ended") : undefined}
                             >
                               {tx("结束", "End")}
                             </Button>
@@ -682,6 +683,8 @@ export function ProcessesPage({
                       ))}
                     </TableBody>
                   </Table>
+                ) : processRows(state.result, "").length ? (
+                  <p className="py-10 text-center text-sm text-muted-foreground">{tx("没有匹配的进程", "No matching processes")}</p>
                 ) : (
                   <Output
                     value={state.output}
