@@ -284,7 +284,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	// its own; host-bound MCP tools are added when a host is selected. The
 	// model decides whether a tool is needed, and every mutation still stops
 	// at a human confirmation.
+	spent := func(stage string) {
+		if s.cfg.Trace != nil {
+			s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: time.Since(started).Milliseconds()})
+		}
+	}
 	toolsForContext := append(s.localTools(ctx, input), s.availableTools(ctx, userID, input)...)
+	spent("tools_listed")
 	if input.Headless {
 		toolsForContext = headlessTools(toolsForContext)
 	}
@@ -293,10 +299,17 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		toolsForContext = selectNamedReadOnlyTool(input, toolsForContext)
 	}
 	builder := AIContextBuilder{Summary: s.summary, Budget: DefaultContextBudget, Context: s.cfg.Context}
+	if s.cfg.Context != nil {
+		builder.Context = func(ctx context.Context, userID, role, hostID, page string) (string, error) {
+			defer spent("platform_context")
+			return s.cfg.Context(ctx, userID, role, hostID, page)
+		}
+	}
 	if useMemory {
 		builder.Memory = s.memory
 	}
 	history, dropped, saved := s.compressHistory(ctx, userID, input)
+	spent("history_ready")
 	if dropped > 0 {
 		if err := writeEvent(output, streamEvent{Type: "status", Status: "context_compressed", RequestID: requestID(ctx), Result: map[string]any{"droppedMessages": dropped, "savedTokens": saved}}); err != nil {
 			return err
@@ -1207,9 +1220,10 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 // and are never silently converted into a successful stream.
 func (s *Service) persistAssistant(ctx context.Context, userID string, input ChatRequest, model, providerID, content string, started time.Time) error {
 	content = stripToolMarkup(content)
-	if input.ConversationID == "" {
-		// Headless runs (automation, diagnostics) keep no transcript but
-		// their tokens still count.
+	if input.ConversationID == "" || strings.TrimSpace(content) == "" {
+		// Headless runs (automation, diagnostics) keep no transcript, and a
+		// turn that only proposed a card has no words to keep, but their
+		// tokens still count.
 		return s.recordTurnUsage(ctx, usageRecord{UserID: userID, ProviderID: providerID, Model: model, LatencyMS: sqlInt64(time.Since(started).Milliseconds()), Streaming: true, Success: true})
 	}
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

@@ -110,9 +110,11 @@ func (e *Executor) RunStoppable(ctx context.Context, user hosts.User, hostID, co
 }
 
 // stoppableCommand names the command's shell after tag: its $0 shows in the
-// process list, which is how stopCommand finds it.
+// process list, which is how stopCommand finds it. The line after the command
+// keeps that shell alive, since a shell given one simple command replaces
+// itself with it.
 func stoppableCommand(command, tag string) string {
-	return "exec sh -c " + shellQuote(command) + " " + tag
+	return "exec sh -c " + shellQuote(command+"\nexit $?") + " " + tag
 }
 
 // stopCommand ends the tagged shell and everything under it, children first.

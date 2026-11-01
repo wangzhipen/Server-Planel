@@ -139,8 +139,10 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 			flush()
 		}
 		from = next
-		if done && len(frames) == 0 {
-			// A stream that closes without this is a dropped connection.
+		if done {
+			// Nothing is written after a run finishes, and nothing will wake
+			// this loop again. A stream that closes without this is a dropped
+			// connection.
 			if _, err := io.WriteString(output, "data: [DONE]\n\n"); err != nil {
 				return err
 			}

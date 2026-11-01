@@ -3,6 +3,7 @@ package ai
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"strings"
@@ -106,5 +107,43 @@ func TestRunStoresEventsWithoutTransportPadding(t *testing.T) {
 	_, _ = io.WriteString(run, ": v8-ping\n\n")
 	if len(run.frames) != 1 || strings.Contains(string(run.frames[0]), "v8-flush") {
 		t.Fatalf("frames: %q", run.frames)
+	}
+}
+
+func TestPumpEndsAtOnceWhenTheLastEventsAndTheEndArriveTogether(t *testing.T) {
+	s := &Service{}
+	run := startTestRun(t, s, "r-end", "", func(_ context.Context, output io.Writer) error {
+		_, err := output.Write([]byte("data: {\"type\":\"done\"}\n\n"))
+		return err
+	})
+	for !run.View().Done {
+		time.Sleep(time.Millisecond)
+	}
+	var out bytes.Buffer
+	finished := make(chan error, 1)
+	go func() { finished <- run.Pump(context.Background(), &out, 0) }()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the viewer waited for the next keepalive to learn the run had ended")
+	}
+	if !strings.HasSuffix(out.String(), "data: [DONE]\n\n") {
+		t.Fatalf("output: %q", out.String())
+	}
+}
+
+func TestTurnThatOnlyProposedACardIsNotAFailure(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	service := NewService(db, Config{ProviderID: "test", BaseURL: "http://127.0.0.1:1", Model: "m", APIKey: "key", AllowHTTP: true, AllowPrivate: true})
+	input := ChatRequest{ConversationID: "c1", RequestID: "r1"}
+	if err := service.persistAssistant(context.Background(), "u1", input, "m", "test", "  ", time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

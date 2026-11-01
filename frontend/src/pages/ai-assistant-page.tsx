@@ -517,6 +517,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }
   const pending = tool.status === "confirmation_required" && !tool.resolution;
   const running = tool.resolution === "running";
   const failed = tool.status === "failed" || tool.resolution === "failed";
+  const stopped = failed && /^(已停止|Stopped)$|用户中止/.test(String(data.error || ""));
   const summary = typeof data.summary === "string" ? data.summary : "";
   const command = typeof data.command === "string" ? data.command : "";
   const exitCode = typeof data.exitCode === "number" ? data.exitCode : undefined;
@@ -539,7 +540,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }
           {exitCode !== undefined && <Badge variant={exitCode === 0 ? "success" : "warning"}>exit {exitCode}</Badge>}
           {data.autoApproved === true && <Badge variant="secondary">{tx("自动执行", "Ran automatically")}</Badge>}
           {pending && destructive && <Badge variant="danger">{tx("高危 L3", "High risk L3")}</Badge>}
-          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? <Badge variant="danger">{tx("失败", "Failed")}</Badge> : <Badge variant="success">{tx("完成", "Done")}</Badge>}
+          {pending ? <Badge variant="warning">{tx("待确认", "Needs approval")}</Badge> : running ? <Badge variant="secondary">{tx("执行中 {time}", "Running {time}", { time: formatElapsed(Math.max(0, now - (tool.since || now))) })}</Badge> : tool.undone ? <Badge variant="secondary">{tx("已撤销", "Undone")}</Badge> : tool.resolution === "expired" ? <Badge variant="secondary">{tx("已失效", "Expired")}</Badge> : tool.resolution === "rejected" ? <Badge variant="secondary">{tx("已拒绝", "Rejected")}</Badge> : failed ? (stopped ? <Badge variant="secondary">{tx("已停止", "Stopped")}</Badge> : <Badge variant="danger">{tx("失败", "Failed")}</Badge>) : <Badge variant="success">{tx("完成", "Done")}</Badge>}
           {!pending && !running && (open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />)}
         </span>
       </button>
