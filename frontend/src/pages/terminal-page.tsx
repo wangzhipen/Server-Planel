@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { askAI, askPrompts } from "@/lib/ask-ai";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
@@ -864,12 +865,14 @@ export function TerminalPage({
             <p className="text-2xl font-semibold tracking-tight">{t("nav.terminal.label")}</p>
             <p className="mt-1 text-sm text-muted-foreground">{tx("多标签交互式终端：复制粘贴、字号与主题、搜索、快捷命令、导出日志、断线自动重连。", "Tabbed interactive terminal with copy/paste, font size and themes, search, snippets, log export and auto-reconnect.")}</p>
           </div>
-          {!preferredHostId && (
-            <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
-              <option value="">{t("common.selectHost")}</option>
-              {hosts.data?.hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
-            </select>
-          )}
+          <PageBarActions>
+            {!preferredHostId && (
+              <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-10 rounded-md border bg-background px-3 text-sm">
+                <option value="">{t("common.selectHost")}</option>
+                {hosts.data?.hosts.map((item) => <option key={item.id} value={item.id}>{item.name || item.address}</option>)}
+              </select>
+            )}
+          </PageBarActions>
         </div>
       )}
       {!ready && <HostAvailabilityNotice state={availabilityState} message={message} />}

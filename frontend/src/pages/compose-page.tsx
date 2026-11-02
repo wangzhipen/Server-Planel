@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -281,7 +282,7 @@ export function ComposePage({
             {t("compose.description")}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <PageBarActions>
           {!preferredHostId && (
             <select
               aria-label={t("common.selectHost")}
@@ -308,12 +309,12 @@ export function ComposePage({
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       {!hostReady && (
         <HostAvailabilityNotice state={availabilityState} message={hostReadyMessage} />
       )}
-      <section className="grid gap-4 md:grid-cols-3">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Summary
           icon={Server}
           label={t("common.host")}

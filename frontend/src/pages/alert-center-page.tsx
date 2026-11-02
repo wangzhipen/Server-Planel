@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useMemo, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Sparkles, Trash2 } from "lucide-react";
@@ -95,7 +96,7 @@ export function AlertCenterPage({ onNavigate }: { onNavigate: (path: string) => 
           <Button variant={tab === "rules" ? "default" : "outline"} onClick={() => setTab("rules")}>{tx("主机规则", "Host rules")}</Button>
           <Button variant={tab === "silences" ? "default" : "outline"} onClick={() => setTab("silences")}>{tx("静默与维护窗口", "Silences & windows")}</Button>
           {isAdmin && <Button variant={tab === "autopilot" ? "default" : "outline"} onClick={() => setTab("autopilot")}>{tx("简报与自动处置", "Brief & autopilot")}</Button>}
-          <Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+          <PageBarActions className="contents"><Button variant="outline" onClick={reload}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageBarActions>
         </div>
       </div>
       {tab === "events" && <EventsTab tx={tx} refresh={refresh} reload={reload} hosts={hostOptions} hostName={hostName} onNavigate={onNavigate} onSilences={() => setTab("silences")} />}

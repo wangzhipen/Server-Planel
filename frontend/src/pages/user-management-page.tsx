@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRemembered } from "@/lib/remembered";
 import { ChevronLeft, ChevronRight, KeyRound, Loader2, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
@@ -140,10 +141,10 @@ export function UserManagementPage() {
           <p className="text-2xl font-semibold tracking-tight">{tx("用户管理", "Users")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("管理面板账号、角色、主机/主机组授权、登录会话和安全状态。", "Manage panel accounts, roles, host and host-group access, sessions and security state.")}</p>
         </div>
-        <div className="flex gap-2">
+        <PageBarActions>
           <Button variant="outline" onClick={() => void reload()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{tx("刷新", "Refresh")}</Button>
           <Button onClick={() => setCreating(true)}><UserPlus className="h-4 w-4" />{tx("新建用户", "New user")}</Button>
-        </div>
+        </PageBarActions>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

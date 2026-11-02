@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -279,10 +280,12 @@ export function NotificationsPage({
             {t("notifications.description")}
           </p>
         </div>
-        <Button variant="outline" onClick={snapshot.reload}>
-          <RefreshCw className="h-4 w-4" />
-          {t("common.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button variant="outline" onClick={snapshot.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </PageBarActions>
       </div>
       <Card>
         <CardHeader>

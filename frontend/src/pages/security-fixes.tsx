@@ -44,7 +44,7 @@ export function fixKindOf(event: Pick<SecurityEvent, "rule" | "hostId" | "source
 
 interface Group { kind: FixKind; events: SecurityEvent[]; hosts: string[]; top: string }
 
-export function FixCenter({ hostLabel, refreshKey, onChanged, onOpenEvent, onOpenPolicies }: { hostLabel: (id: string) => string; refreshKey: number; onChanged: () => void; onOpenEvent: (event: SecurityEvent) => void; onOpenPolicies: () => void }) {
+export function FixCenter({ hostLabel, knownHosts, refreshKey, onChanged, onOpenEvent, onOpenPolicies }: { hostLabel: (id: string) => string; knownHosts?: ReadonlyMap<string, string>; refreshKey: number; onChanged: () => void; onOpenEvent: (event: SecurityEvent) => void; onOpenPolicies: () => void }) {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
@@ -52,9 +52,12 @@ export function FixCenter({ hostLabel, refreshKey, onChanged, onOpenEvent, onOpe
   const [taskId, setTaskId] = useState("");
   const [open, setOpen] = useState<FixKind | "">("");
   const events = useV8Query((signal) => v8Api.listSecurityEvents({ signal, query: "?status=open&limit=500" }).then((value) => (Array.isArray(record(value).events) ? record(value).events : []) as SecurityEvent[]), [], { passSignal: true, refresh: refreshKey, dedupKey: "security-fix-center" });
+  // Events of removed hosts stay on record but nothing can fix them; the
+  // overview leaves them out too, so both counts agree.
+  const actionable = useMemo(() => (events.data || []).filter((event) => !event.hostId || event.hostId === "panel" || !knownHosts || knownHosts.has(event.hostId)), [events.data, knownHosts]);
   const groups = useMemo(() => {
     const byKind = new Map<FixKind, Group>();
-    for (const event of events.data || []) {
+    for (const event of actionable) {
       const kind = fixKindOf(event);
       const group = byKind.get(kind) || { kind, events: [], hosts: [], top: "info" };
       group.events.push(event);
@@ -65,8 +68,8 @@ export function FixCenter({ hostLabel, refreshKey, onChanged, onOpenEvent, onOpe
     for (const group of byKind.values()) group.events.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0));
     // Fixable groups first, the most severe on top; manual items last.
     return [...byKind.values()].sort((a, b) => Number(a.kind === "manual") - Number(b.kind === "manual") || (RANK[b.top] ?? 0) - (RANK[a.top] ?? 0) || b.events.length - a.events.length);
-  }, [events.data]);
-  const total = events.data?.length || 0;
+  }, [actionable]);
+  const total = actionable.length;
   const fixable = groups.filter((group) => group.kind !== "manual").reduce((sum, group) => sum + group.events.length, 0);
 
   const meta: Record<FixKind, { icon: typeof Bug; title: string; how: string; action: string; impact: string }> = {

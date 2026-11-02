@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useState } from "react";
 import {
   CheckCircle2,
@@ -151,7 +152,7 @@ export function PluginsPage() {
             {t("plugins.description")}
           </p>
         </div>
-        <div className="flex gap-2">
+        <PageBarActions>
           <Button variant="outline" onClick={plugins.reload} disabled={acting}>
             <RefreshCw className="h-4 w-4" />
             {t("plugins.refresh")}
@@ -160,7 +161,7 @@ export function PluginsPage() {
             <Package className="h-4 w-4" />
             {t("plugins.installExample")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       {plugins.error && (
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">

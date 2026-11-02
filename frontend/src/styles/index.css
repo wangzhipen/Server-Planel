@@ -132,6 +132,9 @@ textarea {
   outline: none;
 }
 
+/* File rows carry several actions; tight buttons leave the name and dates room. */
+.file-row-actions > button { height: 1.75rem; min-height: 0; padding-inline: 0.4rem; gap: 0.25rem; }
+
 /* A field embedded in a larger control (the AI composer) draws no border or
    glow of its own; the surrounding control shows focus instead. */
 .field-bare,

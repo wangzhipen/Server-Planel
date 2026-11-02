@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Loader2, RefreshCw, Search } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -277,10 +278,12 @@ export function GlobalSearchPage({
             {t("search.description")}
           </p>
         </div>
-        <Button variant="outline" onClick={snapshot.reload}>
-          <RefreshCw className="h-4 w-4" />
-          {t("common.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button variant="outline" onClick={snapshot.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </PageBarActions>
       </div>
       <Card>
         <CardContent className="pt-5">

@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUpCircle,
@@ -596,7 +597,7 @@ export function DockerPage({
             {t("docker.description")}
           </p>
         </div>
-        <div className="flex gap-2">
+        <PageBarActions>
           {!locked && (
             <select
               aria-label={t("common.selectHost")}
@@ -620,7 +621,7 @@ export function DockerPage({
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       {!effectiveHostReady && (
         <HostAvailabilityNotice state={availabilityState} message={effectiveHostReadyMessage} />

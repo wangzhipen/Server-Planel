@@ -315,6 +315,14 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
   border-bottom: 1px solid hsl(var(--border) / 0.55);
 }
 .dt-pagebar .dt-bar-button { width: 30px; height: 30px; margin: 0; }
+/* The shown page's own actions, at the bar's size. */
+.dt-bar-slot { display: flex; flex-shrink: 0; align-items: center; margin-right: 6px; }
+.dt-bar-slot:empty { display: none; }
+.dt-bar-actions { display: flex; align-items: center; gap: 6px; }
+.dt-bar-actions :is(button, select, input):not(.dt-bar-button) { height: 30px; min-height: 0; font-size: 13px; }
+.dt-bar-actions button:not(.dt-bar-button) { padding-inline: 10px; }
+.dt-bar-actions select { padding-block: 0; }
+.dt-bar-actions :is(button, select) svg { width: 14px; height: 14px; }
 .dt-page-title {
   flex-shrink: 0;
   max-width: 40%;
@@ -361,14 +369,22 @@ html.dark .dt-offline { color: hsl(40 90% 70%); }
 .dt-page button.h-9, .dt-page select.h-9, .dt-page input.h-9 { height: 30px; }
 .dt-page button.h-10 { padding-inline: 12px; }
 .dt-page button.h-9 { padding-inline: 10px; }
+.dt-page .file-row-actions > button { height: 28px; padding-inline: 6px; }
 .dt-page button.h-10.w-10 { width: 32px; padding-inline: 0; }
 .dt-page button.h-9.w-9 { width: 30px; padding-inline: 0; }
 .dt-page [data-slot="card-header"] { padding: 12px 14px; }
 .dt-page [data-slot="card-content"] { padding: 0 14px 12px; }
 /* A card with no header still needs room above its content. */
 .dt-page [data-slot="card-content"]:first-child { padding-top: 12px; }
+/* A page whose title the bar already shows, and whose actions moved up into
+   the bar, leaves nothing to show on that row. */
+.dt-page :is(div, header):has(> div > p.text-2xl.tracking-tight):not(:has(> :nth-child(2))) { display: none; }
+/* What stays on that row (section buttons) starts at the left like tabs do. */
+.dt-page :is(div, header):has(> div > p.text-2xl.tracking-tight) { justify-content: flex-start; }
 .dt-page th.h-10 { height: 32px; }
 .dt-page td { padding-block: 7px; }
+/* Tables read at the size of the buttons and fields beside them. */
+.dt-page table { font-size: 13px; }
 
 /* Column edges: see table-columns.ts. */
 .dt-page th:not([class*="sticky"]) { position: relative; }

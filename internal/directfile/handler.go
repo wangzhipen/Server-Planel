@@ -281,7 +281,7 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 	}
 	switch request.Action {
 	case "capabilities":
-		return write(map[string]any{"type": "data", "payload": map[string]any{"revision": true, "chmod": true, "writeConcurrency": "panel-process", "externalWriterCAS": false, "noReplaceMove": s.supportsNoReplaceMove(), "directoryMove": false, "archive": true, "deleteTree": true}})
+		return write(map[string]any{"type": "data", "payload": map[string]any{"revision": true, "chmod": true, "writeConcurrency": "panel-process", "externalWriterCAS": false, "noReplaceMove": s.supportsNoReplaceMove(), "directoryMove": false, "archive": true, "deleteTree": true, "dirSize": true}})
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err != nil {
@@ -321,6 +321,19 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 			return err
 		}
 		return write(map[string]any{"type": "data", "payload": entry(value, info)})
+	case "dirsize":
+		value, err := s.resolve(request.Path, false)
+		if err != nil {
+			return err
+		}
+		counter := fileaccess.NewDirSizeCounter(time.Now())
+		for walker := s.client.Walk(value); walker.Step(); {
+			if !counter.Add(walker.Stat(), walker.Err(), time.Now()) {
+				break
+			}
+		}
+		size := counter.Result()
+		return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "size": size.Size, "files": size.Files, "partial": size.Partial}})
 	case "list":
 		value, err := s.resolve(request.Path, false)
 		if err != nil {

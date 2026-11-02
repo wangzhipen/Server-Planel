@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { englishServerMessage } from "@/errors/server-messages";
 import { useEffect, useState } from "react";
 import {
@@ -459,17 +460,19 @@ export function DeploymentsPage() {
             {t("deployments.description")}
           </p>
         </div>
-        <Button
-          variant="outline"
-          onClick={() => {
-            catalog.reload();
-            hosts.reload();
-            tasks.reload();
-          }}
-        >
-          <RefreshCw className="h-4 w-4" />
-          {t("common.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button
+            variant="outline"
+            onClick={() => {
+              catalog.reload();
+              hosts.reload();
+              tasks.reload();
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </PageBarActions>
       </div>
       {(catalog.error || hosts.error || tasks.error) && (
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">

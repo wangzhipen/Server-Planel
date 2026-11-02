@@ -1,6 +1,7 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Download, HardDrive, Loader2, Play, Plus, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Download, HardDrive, Loader2, Play, Plus, RefreshCw, RotateCw, Server, Square, TerminalSquare, Trash2, X } from "lucide-react";
 import { v8Api, v8VMLabConsoleURL } from "@/api/v8";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
@@ -463,16 +464,15 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     return (
       <div className="space-y-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <span className="rounded-lg border bg-muted p-2"><Cpu className="h-5 w-5" /></span>
-            <div>
-              <h1 className="text-xl font-semibold">{t("vmlab.title")}</h1>
-              <p className="mt-1 text-sm text-muted-foreground">{t("vmlab.description")}</p>
-            </div>
+          <div>
+            <p className="text-2xl font-semibold tracking-tight">{t("vmlab.title")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{t("vmlab.description")}</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => { images.reload(); instances.reload(); capacity.reload(); networks.reload(); }}>
-            <RefreshCw className="h-4 w-4" />{t("vmlab.refresh")}
-          </Button>
+          <PageBarActions>
+            <Button variant="outline" size="sm" onClick={() => { images.reload(); instances.reload(); capacity.reload(); networks.reload(); }}>
+              <RefreshCw className="h-4 w-4" />{t("vmlab.refresh")}
+            </Button>
+          </PageBarActions>
         </header>
         <Card>
           <CardContent className="flex items-start gap-3 p-5">
@@ -491,16 +491,15 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
     <div className="space-y-5">
       {confirmDialog}
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="rounded-lg border bg-muted p-2"><Cpu className="h-5 w-5" /></span>
-          <div>
-            <h1 className="text-xl font-semibold">{t("vmlab.title")}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{t("vmlab.description")}</p>
-          </div>
+        <div>
+          <p className="text-2xl font-semibold tracking-tight">{t("vmlab.title")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t("vmlab.description")}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => { images.reload(); instances.reload(); capacity.reload(); networks.reload(); credentials.reload(); }}>
-          <RefreshCw className="h-4 w-4" />{t("vmlab.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button variant="outline" size="sm" onClick={() => { images.reload(); instances.reload(); capacity.reload(); networks.reload(); credentials.reload(); }}>
+            <RefreshCw className="h-4 w-4" />{t("vmlab.refresh")}
+          </Button>
+        </PageBarActions>
       </header>
 
       <Card>

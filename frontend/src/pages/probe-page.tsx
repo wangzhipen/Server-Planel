@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
@@ -407,15 +408,15 @@ export function ProbePage() {
       {confirmDialog}
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-semibold tracking-tight">{tx("拨测", "Probes")}</h2>
+          <p className="text-2xl font-semibold tracking-tight">{tx("拨测", "Probes")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("从面板、你的主机和全国 / 全球公共节点检测网站、端口、解析、证书与域名状态；定时拨测出现故障、变慢、证书快到期或可用率下降时告警。", "Check sites, ports, DNS, certificates and domain status from the panel, your hosts and public nodes across China and the world; scheduled probes alert on outages, slowness, expiring certificates and low availability.")}</p>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <PageBarActions className="ml-auto flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" />{tx("拨测设置", "Settings")}</Button>
           <Button variant="outline" size="sm" onClick={() => setTick((value) => value + 1)}><RefreshCw className={cn("h-4 w-4", checks.loading && "animate-spin")} />{t("common.refresh")}</Button>
           <Button variant="outline" size="sm" onClick={() => setBatchOpen(true)}><ListPlus className="h-4 w-4" />{tx("批量添加", "Add in bulk")}</Button>
           <Button size="sm" onClick={() => setDraft(newDraft())}><Plus className="h-4 w-4" />{tx("新建定时拨测", "New probe")}</Button>
-        </div>
+        </PageBarActions>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <div role="tablist" className="inline-flex flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">

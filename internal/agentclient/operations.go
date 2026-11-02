@@ -781,7 +781,7 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 	var result any
 	switch request.Action {
 	case "capabilities":
-		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true}
+		result = map[string]any{"revision": true, "chmod": runtime.GOOS != "windows", "writeConcurrency": "executor-process", "externalWriterCAS": false, "atomicReplacement": runtime.GOOS != "windows", "noReplaceMove": runtime.GOOS == "linux" || runtime.GOOS == "windows", "archive": true, "deleteTree": true, "dirSize": true}
 	case "chmod":
 		mode, err := fileaccess.PermissionMode(request.Mode)
 		if err == nil && runtime.GOOS == "windows" {
@@ -810,6 +810,20 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 			return
 		}
 		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)}
+	case "dirsize":
+		counter := fileaccess.NewDirSizeCounter(time.Now())
+		_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, walkErr error) error {
+			var info fs.FileInfo
+			if entry != nil {
+				info, _ = entry.Info()
+			}
+			if !counter.Add(info, walkErr, time.Now()) {
+				return fs.SkipAll
+			}
+			return nil
+		})
+		size := counter.Result()
+		result = map[string]any{"success": true, "size": size.Size, "files": size.Files, "partial": size.Partial}
 	case "list":
 		entries, readErr := os.ReadDir(path)
 		if readErr != nil {

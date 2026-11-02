@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { appPath } from "@/app/routes";
 import { DirectoryPicker } from "@/components/directory-picker";
 import { useEffect, useMemo, useState } from "react";
@@ -504,7 +505,7 @@ export function BackupCenterPage({
           <Button variant={section === "restore" ? "default" : "outline"} onClick={() => onNavigate("/backups/restore")}>{tx("恢复", "Restore")}</Button>
           <Button variant={section === "policies" ? "default" : "outline"} onClick={() => onNavigate("/backups/policies")}>{tx("策略", "Policies")}</Button>
           <Button variant={section === "storage" ? "default" : "outline"} onClick={() => onNavigate("/backups/storage")}>{tx("存储", "Storage")}</Button>
-          <Button variant="outline" onClick={reload} disabled={acting}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button>
+          <PageBarActions className="contents"><Button variant="outline" onClick={reload} disabled={acting}><RefreshCw className="h-4 w-4" />{tx("刷新", "Refresh")}</Button></PageBarActions>
         </div>
       </div>
 

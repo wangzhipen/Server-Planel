@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { AskAIButton } from "@/components/ask-ai-button";
@@ -253,7 +254,7 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
             {t("core.transferDescription")}
           </p>
         </div>}
-        <div className="flex gap-2">
+        <PageBarActions>
           <select
             aria-label={t("core.transferStatusFilter")}
             value={statusFilter}
@@ -273,7 +274,7 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       <Card>
         <CardHeader>
@@ -679,10 +680,12 @@ export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}
             {t("core.tasksDescription")}
           </p>
         </div>
-        <Button variant="outline" onClick={tasks.reload}>
-          <RefreshCw className="h-4 w-4" />
-          {t("common.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button variant="outline" onClick={tasks.reload}>
+            <RefreshCw className="h-4 w-4" />
+            {t("common.refresh")}
+          </Button>
+        </PageBarActions>
       </div>}
       <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
         <Card>

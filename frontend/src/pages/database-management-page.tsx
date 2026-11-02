@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Database, KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -359,10 +360,10 @@ export function DatabaseManagementPage({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-semibold tracking-tight">{t("nav.database.label")}</h2>
+          <p className="text-2xl font-semibold tracking-tight">{t("nav.database.label")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{tx("查看数据库服务状态，管理 MySQL / MariaDB 和 PostgreSQL 的库和用户。", "Database service status, and databases and users of MySQL / MariaDB and PostgreSQL.")}</p>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
+        <PageBarActions className="ml-auto flex flex-wrap gap-2">
           {onBack && <Button variant="outline" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4" />{tx("返回", "Back")}</Button>}
           {!preferredHostId && (
             <select aria-label={t("common.selectHost")} value={hostId} onChange={(event) => setSelectedHostId(event.target.value)} className="h-9 rounded-lg border bg-background px-3 text-sm">
@@ -371,7 +372,7 @@ export function DatabaseManagementPage({
             </select>
           )}
           <Button variant="outline" size="sm" onClick={() => { status.reload(); databases.reload(); users.reload(); }}><RefreshCw className={`h-4 w-4 ${status.loading ? "animate-spin" : ""}`} />{t("common.refresh")}</Button>
-        </div>
+        </PageBarActions>
       </div>
       {!ready && <HostAvailabilityNotice state={availabilityState} message={message} />}
 

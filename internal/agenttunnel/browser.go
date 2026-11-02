@@ -135,7 +135,7 @@ func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pen
 		prefix = "transfer.agent."
 	}
 	switch request.Action {
-	case "capabilities", "chmod", "drives", "stat", "list", "search", "read", "write", "mkdir", "copy", "rename", "move", "delete", "delete_tree", "archive.create", "archive.extract", "upload.begin", "upload.finalize", "upload.cancel", "download":
+	case "capabilities", "chmod", "drives", "stat", "dirsize", "list", "search", "read", "write", "mkdir", "copy", "rename", "move", "delete", "delete_tree", "archive.create", "archive.extract", "upload.begin", "upload.finalize", "upload.cancel", "download":
 		return pendingFileAudit{action: prefix + request.Action, target: fileAuditTarget(request), record: true, awaitDownloadEnd: request.Action == "download"}
 	case "upload.chunk":
 		return pendingFileAudit{}
@@ -148,7 +148,7 @@ func browserFileAudit(purpose agentsession.Purpose, payload json.RawMessage) pen
 // Browsing stays nameless: the session is enough, and folders are not a record.
 func fileAuditTarget(request protocol.FileRequest) string {
 	switch request.Action {
-	case "capabilities", "drives", "stat", "list", "search":
+	case "capabilities", "drives", "stat", "dirsize", "list", "search":
 		return ""
 	}
 	name := request.Path

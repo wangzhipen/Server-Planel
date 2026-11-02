@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
 import { useWorkspaceRoute, type LeaveDetail } from "@/lib/workspace-leave";
@@ -32,6 +33,7 @@ import {
   Upload,
   X,
   MonitorUp,
+  HardDrive,
 } from "lucide-react";
 
 import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
@@ -318,6 +320,8 @@ export function FileManagerPage({
   const [permissionMode, setPermissionMode] = useState("");
   const [permissionError, setPermissionError] = useState("");
   const [fileCapabilities, setFileCapabilities] = useState<Record<string, unknown>>({});
+  // Folder sizes are counted only when asked: a big tree takes a while.
+  const [dirSizes, setDirSizes] = useState<Record<string, { size: number; files: number; partial: boolean }>>({});
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [pendingRename, setPendingRename] = useState<Entry | null>(null);
   const [pendingServerCancel, setPendingServerCancel] = useState<string | null>(
@@ -452,7 +456,7 @@ export function FileManagerPage({
     socketRef.current?.close(); socketRef.current = null;
     queueRef.current = Promise.resolve(); operationRef.current = null;
     setSocket(null); setConnecting(false); setBusy(false); setListing(false);
-    setPath(""); setRoots([]); setEntries([]); setSelected([]);
+    setPath(""); setRoots([]); setEntries([]); setSelected([]); setDirSizes({});
     setEditor(null); editorRef.current = null; setUploads([]); uploadFilesRef.current.clear();
     downloadRef.current = null; setDownloadProgress(null); setError(""); retryRef.current = null;
     setPendingRename(null); setPendingDelete(null); setCreation(null); setLeaveAction(null); setOverwriteAction(null); setDeleteResults([]);
@@ -648,6 +652,23 @@ export function FileManagerPage({
     const problem = await editLocally(host.hostId, entry.path, entry.name || entry.path, choose);
     if (!problem) toast(localize("已在本机打开 {name}", "Opened {name} on this computer").replace("{name}", entry.name || entry.path), localize("保存后会自动传回服务器并核验", "Each save goes back to the server and is verified"));
     else setError(problem === "too large" ? localize("文件超过可编辑范围或不是完整文本", "The file is too large or isn't complete text") : localize("没能在本机打开：{p}", "Couldn't open it on this computer: {p}").replace("{p}", problem));
+  }
+  async function measureFolders(targets: Entry[]) {
+    const folders = targets.filter((entry) => entry.directory && entry.path);
+    if (!folders.length) return;
+    const operation = beginOperation(); if (!operation) return;
+    const request = (value: Frame, timeout?: number) => requestFile(value, timeout, operation);
+    setError("");
+    try {
+      for (const entry of folders) {
+        const payload = object((await request({ action: "dirsize", path: entry.path }, 45_000)).payload);
+        setDirSizes((value) => ({ ...value, [entry.path as string]: { size: Number(payload.size) || 0, files: Number(payload.files) || 0, partial: payload.partial === true } }));
+      }
+    } catch (value) {
+      recordError(value);
+    } finally {
+      finishOperation(operation);
+    }
   }
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || operationRef.current) return;
@@ -1190,7 +1211,7 @@ export function FileManagerPage({
             {t("core.filesDescription")}
           </p>
         </div>}
-        <div className="flex flex-wrap gap-2">
+        <PageBarActions>
           {!preferredHostId && (
             <select
               aria-label={t("common.selectHost")}
@@ -1218,7 +1239,7 @@ export function FileManagerPage({
             <RefreshCw className="h-4 w-4" />
             {t("core.refreshData")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       {!ready && (
         <HostAvailabilityNotice
@@ -1414,6 +1435,7 @@ export function FileManagerPage({
             </Button>
             <Button size="sm" variant="outline" onClick={beginArchive} disabled={!selected.length || !socket || busy || fileCapabilities.archive !== true} disabledReason={fileCapabilities.archive !== true ? localize("当前执行器版本不支持压缩，请升级 Agent", "This executor cannot create archives; upgrade the Agent") : undefined}><FileArchive className="h-4 w-4" />{localize("压缩", "Compress")}</Button>
             <Button size="sm" variant="outline" onClick={() => pickClipboard("copy")} disabled={!selected.length || !socket || busy}><Copy className="h-4 w-4" />{localize("复制", "Copy")}</Button>
+            {fileCapabilities.dirSize === true && <Button size="sm" variant="outline" onClick={() => void measureFolders(visibleEntries)} disabled={!socket || busy || listing || !visibleEntries.some((entry) => entry.directory)} title={localize("逐个统计当前列表里文件夹的大小", "Count the size of each folder in this list")}><HardDrive className="h-4 w-4" />{localize("计算文件夹大小", "Folder sizes")}</Button>}
             <Button size="sm" variant="outline" onClick={() => pickClipboard("cut")} disabled={!selected.length || !socket || busy || fileCapabilities.noReplaceMove !== true} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : undefined}><Scissors className="h-4 w-4" />{localize("剪切", "Cut")}</Button>
             <Button
               size="sm"
@@ -1434,11 +1456,11 @@ export function FileManagerPage({
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-10"><input type="checkbox" aria-label={localize("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? [] : visibleEntries.map((entry) => entry.path || entry.name || "").filter(Boolean))} /></TableHead>
-                  <TableHead>{t("core.name")}</TableHead>
-                  <TableHead>{t("core.type")}</TableHead>
-                  <TableHead>{t("core.size")}</TableHead>
-                  <TableHead>{t("core.permissions")}</TableHead>
-                  <TableHead>{t("core.modifiedAt")}</TableHead>
+                  <TableHead className="min-w-[12rem]">{t("core.name")}</TableHead>
+                  <TableHead className="whitespace-nowrap">{t("core.type")}</TableHead>
+                  <TableHead className="whitespace-nowrap">{t("core.size")}</TableHead>
+                  <TableHead className="whitespace-nowrap">{t("core.permissions")}</TableHead>
+                  <TableHead className="whitespace-nowrap">{t("core.modifiedAt")}</TableHead>
                   <TableHead className="text-right">
                     {t("core.actions")}
                   </TableHead>
@@ -1484,16 +1506,19 @@ export function FileManagerPage({
                         </button>
                         {search && <p className="mt-0.5 break-all pl-6 font-mono text-xs text-muted-foreground">{entry.path}</p>}
                       </TableCell>
-                      <TableCell>{kind.label}</TableCell>
-                      <TableCell>
-                        {entry.directory ? "—" : formatBytes(entry.size)}
+                      <TableCell className="whitespace-nowrap">{kind.label}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">
+                        {!entry.directory ? formatBytes(entry.size)
+                          : entry.path && dirSizes[entry.path] ? <span title={localize("{n} 个文件{more}", "{n} files{more}", { n: dirSizes[entry.path].files, more: dirSizes[entry.path].partial ? localize("（未数完）", " (count stopped early)") : "" })}>{dirSizes[entry.path].partial ? "≥ " : ""}{formatBytes(dirSizes[entry.path].size)}</span>
+                          : fileCapabilities.dirSize === true ? <button type="button" className="text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" disabled={busy || listing} title={localize("统计这个文件夹的总大小", "Count this folder's total size")} onClick={() => void measureFolders([entry])}>{localize("计算", "Calculate")}</button>
+                          : "—"}
                       </TableCell>
-                      <TableCell className="font-mono text-xs text-muted-foreground">
+                      <TableCell className="whitespace-nowrap tabular-nums text-muted-foreground">
                         <span title={!entry.permissions && !entry.mode ? localize("当前传输未提供权限元数据；不是默认开放权限", "This transport provides no permission metadata; it does not mean the file is open") : undefined}>{stringValue(entry.permissions || entry.mode)}</span>
                       </TableCell>
-                      <TableCell>{formatTimestamp(entry.modifiedAt)}</TableCell>
+                      <TableCell className="whitespace-nowrap tabular-nums">{formatTimestamp(entry.modifiedAt)}</TableCell>
                       <TableCell>
-                        <div className="flex justify-end gap-1">
+                        <div className="file-row-actions flex justify-end gap-0.5 whitespace-nowrap">
                           <Button
                             size="sm"
                             variant="ghost"
@@ -1507,29 +1532,30 @@ export function FileManagerPage({
                           <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.noReplaceMove !== true || (Boolean(entry.directory) && fileCapabilities.directoryMove === false)} disabledReason={fileCapabilities.noReplaceMove !== true ? localize("当前执行器未声明目标不覆盖能力", "This executor does not declare no-overwrite moves") : entry.directory && fileCapabilities.directoryMove === false ? localize("当前 SFTP 不支持安全目录移动", "This SFTP server does not support safe directory moves") : undefined} onClick={() => beginRename(entry, true)}>{localize("移动", "Move")}</Button>
                           <Button size="sm" variant="ghost" disabled={busy || fileCapabilities.chmod !== true} disabledReason={fileCapabilities.chmod !== true ? localize("当前执行器未声明权限修改能力；请检查版本或平台支持", "This executor does not declare permission changes; check its version or platform") : undefined} onClick={() => { setPermissionEntry(entry); setPermissionMode(entry.mode || ""); setPermissionError(""); }}>{localize("权限", "Permissions")}</Button>
                           {!entry.directory && /\.(zip|tar\.gz|tgz|tar)$/i.test(entry.name || "") && fileCapabilities.archive === true && <Button size="sm" variant="ghost" disabled={busy || listing || Boolean(search)} onClick={() => beginExtract(entry)}><FolderInput className="h-4 w-4" />{localize("解压", "Extract")}</Button>}
-                          <Button
+                          {/* A folder can't be edited or downloaded whole, so it doesn't offer to. */}
+                          {!entry.directory && <Button
                             size="sm"
                             variant="ghost"
-                            disabled={Boolean(entry.directory) || busy || listing}
-                            disabledReason={entry.directory ? localize("目录不支持文本编辑或直接下载", "Directories cannot be edited or downloaded directly") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
+                            disabled={busy || listing}
+                            disabledReason={busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
                             onClick={() => void openFile(entry)}
                           >
                             {t("core.edit")}
-                          </Button>
+                          </Button>}
                           {isDesktop() && !entry.directory && (entry.size === undefined || entry.size <= MAX_TEXT_BYTES) && <>
                             <Button size="sm" variant="ghost" disabled={busy || listing} title={localize("用本机默认程序打开，保存后自动传回", "Open with this computer's default program; saves come back automatically")} onClick={() => void editOnComputer(entry, false)}><MonitorUp className="h-4 w-4" />{localize("本机编辑", "Edit locally")}</Button>
                             <Button size="sm" variant="ghost" disabled={busy || listing} title={localize("选择程序打开…", "Choose a program…")} aria-label={localize("选择程序打开", "Choose a program")} onClick={() => void editOnComputer(entry, true)}>…</Button>
                           </>}
-                          <Button
+                          {!entry.directory && <Button
                             size="sm"
                             variant="ghost"
-                            disabled={Boolean(entry.directory) || busy || listing}
-                            disabledReason={entry.directory ? localize("目录不支持文本编辑或直接下载", "Directories cannot be edited or downloaded directly") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
+                            disabled={busy || listing}
+                            disabledReason={busy ? localize("当前操作尚未完成", "The current operation has not finished") : undefined}
                             onClick={() => download(entry)}
                           >
                             <Download className="h-4 w-4" />
                             {t("core.download")}
-                          </Button>
+                          </Button>}
                         </div>
                       </TableCell>
                     </TableRow>

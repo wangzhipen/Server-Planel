@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "@/lib/host-network";
 import { useRemembered } from "@/lib/remembered";
 import {
@@ -349,7 +350,9 @@ function Header({
         <p className="text-2xl font-semibold tracking-tight">{title}</p>
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      <PageBarActions>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </PageBarActions>
     </div>
   );
 }

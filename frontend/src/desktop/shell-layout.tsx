@@ -8,6 +8,7 @@ import { v8Api } from "@/api/v8";
 import { AIFloating } from "@/components/ai-floating";
 import { InboxBell } from "@/components/inbox-bell";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
+import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { NAV_GROUPS } from "@/components/sidebar";
 import { SlowRequestIndicator } from "@/components/slow-request-indicator";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
@@ -249,6 +250,8 @@ export function MainLayout({
   useEffect(() => { if (railWidth > RAIL_NARROW) setRailWide(railWidth); }, [railWidth]);
   const dragOrigin = useRef({ x: 0, y: 0, value: 0 });
   const panes = useRef<HTMLDivElement>(null);
+  // The shown page puts its everyday actions here, beside its title.
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     try { window.localStorage.setItem(layoutKey, JSON.stringify({ railWidth, railWide, treeWidth, treeCollapsed, aiOpen, dockHeight, dockOpen })); } catch { /* Layout is a convenience. */ }
@@ -545,6 +548,7 @@ export function MainLayout({
             <h1 className="dt-page-title">{pageTitle}</h1>
             {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
             <span className="flex-1" />
+            <div ref={setBarSlot} className="dt-bar-slot" />
             {splitPath && <button type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></button>}
             {!native.detached && <button type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></button>}
             <button type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></button>
@@ -590,7 +594,9 @@ export function MainLayout({
                   onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                 >
                   {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</button></div>}
-                  <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  <PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}>
+                    <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  </PageBarSlotContext.Provider>
                 </div>
               );
             })}

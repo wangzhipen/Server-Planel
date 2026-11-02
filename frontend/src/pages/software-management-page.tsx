@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRemembered } from "@/lib/remembered";
 import {
@@ -372,7 +373,7 @@ export function SoftwareManagementPage({
             {scope === "docker" ? localize("选择主机后，会先检查它是否满足应用要求；缺少 Docker 等依赖时可以一键补齐，再一键安装应用。", "Pick a host: it is checked against each app first, missing dependencies such as Docker can be installed in one click, then the app.") : scope === "stacks" ? localize("一次装好整套环境并自动完成组件之间的配置；缺什么、为什么不能装都会逐项说明。", "Install a whole stack and wire its parts together; anything missing or blocking is explained item by item.") : t("core.softwareDescription")}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <PageBarActions>
           {!preferredHostId && (
             <select
               aria-label={t("common.selectHost")}
@@ -399,7 +400,7 @@ export function SoftwareManagementPage({
             <RefreshCw className="h-4 w-4" />
             {t("common.refresh")}
           </Button>
-        </div>
+        </PageBarActions>
       </div>
       {scope !== "software" ? <SoftwareMarket hostId={host.hostId} ready={Boolean(host.hostId)} isAdmin={isAdmin} scope={scope} /> : <Tabs defaultValue="market">
         <TabsList>

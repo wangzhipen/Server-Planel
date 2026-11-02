@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useV8Query } from "@/hooks/use-v8-query";
 import {
@@ -452,10 +453,12 @@ export function MCPPage() {
           <p className="text-2xl font-semibold tracking-tight">{t("mcp.title")}</p>
           <p className="mt-1 text-sm text-muted-foreground">{t("mcp.description")}</p>
         </div>
-        <Button variant="outline" onClick={() => { tools.reload(); connectors.reload(); contract.reload(); approvals.reload(); }}>
-          <RefreshCw className="h-4 w-4" />
-          {t("mcp.refresh")}
-        </Button>
+        <PageBarActions>
+          <Button variant="outline" onClick={() => { tools.reload(); connectors.reload(); contract.reload(); approvals.reload(); }}>
+            <RefreshCw className="h-4 w-4" />
+            {t("mcp.refresh")}
+          </Button>
+        </PageBarActions>
       </div>
       {error && (
         <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
