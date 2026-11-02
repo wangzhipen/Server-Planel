@@ -1484,6 +1484,38 @@ func (o *Operations) close(id string) {
 	o.closeWithGeneration(id, 0)
 }
 
+func (o *Operations) hasPlainSessionLocked(id string) bool {
+	if _, ok := o.sessions[id]; ok {
+		return true
+	}
+	if _, ok := o.softwareSessions[id]; ok {
+		return true
+	}
+	if _, ok := o.dockerSessions[id]; ok {
+		return true
+	}
+	if _, ok := o.databaseSessions[id]; ok {
+		return true
+	}
+	if _, ok := o.uploads[id]; ok {
+		return true
+	}
+	if _, ok := o.fileSessions[id]; ok {
+		return true
+	}
+	if _, ok := o.fileQueues[id]; ok {
+		return true
+	}
+	if _, ok := o.opSessions[id]; ok {
+		return true
+	}
+	if _, ok := o.brokerUploads[id]; ok {
+		return true
+	}
+	_, ok := o.httpSessions[id]
+	return ok
+}
+
 func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	o.mu.Lock()
 	session := o.sessions[id]
@@ -1493,7 +1525,10 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 	upload := o.uploads[id]
 	desktop := o.desktops[id]
 	pending := o.desktopPending[id]
-	if generation != 0 {
+	// A generation tells a desktop's reconnects apart. Every other session closes
+	// by its id, whatever generation the panel's close frame carries.
+	plain := o.hasPlainSessionLocked(id)
+	if generation != 0 && !plain {
 		if desktop != nil && desktop.generation != 0 && desktop.generation != generation {
 			o.mu.Unlock()
 			return
@@ -1508,7 +1543,7 @@ func (o *Operations) closeWithGeneration(id string, generation uint64) {
 		delete(o.desktopPending, id)
 		cancelPending = pending
 	}
-	if generation != 0 && desktop == nil && cancelPending == nil {
+	if generation != 0 && !plain && desktop == nil && cancelPending == nil {
 		o.mu.Unlock()
 		return
 	}

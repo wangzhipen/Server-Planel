@@ -2,9 +2,11 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Columns2, Plus, X } from "lucide-react";
 import { appRelativePath } from "@/app/routes";
 import { useI18n } from "@/i18n";
-import { desktopPost, type DesktopActions } from "@/lib/desktop";
+import { desktopPost, isDetachedWindow, type DesktopActions } from "@/lib/desktop";
+import { announceHandoff } from "@/lib/terminal-handoff";
 import { cn } from "@/lib/utils";
 import { Menu, type MenuEntry } from "@/desktop/menu";
+import { useNativeState } from "@/desktop/native";
 import { dragHandlers } from "@/desktop/window-controls";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
@@ -13,19 +15,34 @@ const TAB_WIDTH = 184;
 // Dragged this far below the title bar, a tab comes off into its own window.
 const TEAR_DISTANCE = 44;
 
+/** Moves a tab to a window of its own, terminals with their shells running. */
+export function popOutTab(path: string, actions: DesktopActions) {
+  const id = `d${Date.now().toString(36)}`;
+  desktopPost({ t: "window", id, path: appRelativePath(announceHandoff(path, id)) });
+  actions.close(path);
+}
+
+/** Sends a tab back to the main window; a window left with nothing closes. */
+export function returnTab(path: string, alone: boolean, actions: DesktopActions) {
+  desktopPost({ t: "adopt", path: appRelativePath(announceHandoff(path, "main")) });
+  if (alone) desktopPost({ t: "close" });
+  else actions.close(path);
+}
+
+export function canPopOut(path: string, tabCount: number) {
+  if (tabCount > 1) return true;
+  return !isDetachedWindow() && appRelativePath(path).split("?", 1)[0] !== "/";
+}
+
 export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; active: string; split: string; actions: DesktopActions }) {
   const { tx } = useI18n();
+  const { canAdopt } = useNativeState();
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
     box.current?.querySelector<HTMLElement>("[aria-selected='true']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [active, tabs.length]);
-
-  const popOut = (path: string) => {
-    desktopPost({ t: "window", path: appRelativePath(path) });
-    actions.close(path);
-  };
 
   // The tab follows the pointer and the others slide out of the way; only the
   // final order reaches the workbench.
@@ -60,7 +77,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
         if (from > to && index >= to && index < from) shift = width;
         other.style.transform = shift ? `translateX(${shift}px)` : "";
       });
-      tear = tabs.length > 1 && next.clientY > barBottom + TEAR_DISTANCE;
+      tear = canPopOut(path, tabs.length) && next.clientY > barBottom + TEAR_DISTANCE;
       node.classList.toggle("dt-tab-tear", tear);
     };
     const finish = () => {
@@ -70,7 +87,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
       order.forEach((other) => { other.style.transform = ""; });
       node.classList.remove("dt-tab-dragging", "dt-tab-tear");
       if (!moved) return;
-      if (tear) popOut(path);
+      if (tear) popOutTab(path, actions);
       else if (to !== from) actions.reorder(path, order[to].dataset.tab || "");
     };
     node.addEventListener("pointermove", move);
@@ -82,7 +99,8 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
     const last = tabs[tabs.length - 1]?.path === path;
     const alone = tabs.length < 2;
     return [
-      { label: tx("在新窗口中打开", "Open in new window"), disabled: alone, onSelect: () => popOut(path) },
+      { label: tx("移到独立窗口", "Move to its own window"), hint: "Ctrl+Shift+D", disabled: !canPopOut(path, tabs.length), onSelect: () => popOutTab(path, actions) },
+      ...(isDetachedWindow() && canAdopt ? [{ label: tx("移回主窗口", "Move back to main window"), onSelect: () => returnTab(path, alone, actions) }] : []),
       { label: split === path ? tx("取消并排显示", "Stop showing side by side") : tx("与当前页并排显示", "Show side by side"), disabled: path === active && !split, onSelect: () => actions.splitWith(path) },
       { label: tx("复制页面链接", "Copy page link"), onSelect: () => actions.copyLink(path) },
       { separator: true },

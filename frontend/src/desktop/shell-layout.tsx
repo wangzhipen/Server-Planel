@@ -1,7 +1,7 @@
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
+  ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
 import { APP_ROUTES, aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
@@ -18,7 +18,7 @@ import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { HostResourceTree, connectionLabel, hostStatus, pathHostId, type WorkbenchTab } from "@/layouts/workbench-layout";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { onAskAI } from "@/lib/ask-ai";
-import { desktopPost, type DesktopActions } from "@/lib/desktop";
+import { desktopPost, forgetDesktopTabs, type DesktopActions } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 import { useTheme } from "@/themes/theme-provider";
@@ -29,7 +29,7 @@ import { downloadPercent, useClientDownloads } from "@/lib/client-downloads";
 import { inQuietHours, loadPreferences } from "@/lib/preferences";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
-import { TabStrip, type StripTab } from "@/desktop/tab-strip";
+import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desktop/tab-strip";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 
 export type { WorkbenchTab } from "@/layouts/workbench-layout";
@@ -323,6 +323,8 @@ export function MainLayout({
   useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
 
   useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(event.path); });
+  useNativeEvent("adopt", (event) => { if (typeof event.path === "string") actions.openTab(event.path); });
+  useNativeEvent("windowGone", (event) => { if (typeof event.id === "string") forgetDesktopTabs(event.id); });
   useNativeEvent("requestClose", () => actions.requestClose());
   useNativeEvent("closeAsk", () => setCloseAsk(true));
   useNativeEvent("openSettings", () => setSettingsOpen(true));
@@ -381,6 +383,7 @@ export function MainLayout({
       }
       if (event.shiftKey) {
         if (key === "n") { handled(); desktopPost({ t: "newWindow" }); }
+        if (key === "d") { handled(); if (canPopOut(current, list.length)) popOutTab(current, run); }
         if (key === "t") { handled(); run.reopenClosed(); }
         if (key === "w") { handled(); run.close(current); }
         return;
@@ -436,7 +439,7 @@ export function MainLayout({
   const hostModule = appRelativePath(activePath).split(/[?#]/, 1)[0].match(/^\/hosts\/[^/]+\/(terminal|files)\/?$/)?.[1] as RouteKey | undefined;
   const railKeys = NAV_GROUPS.flatMap((group) => group.keys);
   const railRoute: RouteKey = hostModule || (!hostScoped && railKeys.includes(activeRoute) ? activeRoute : hostScoped || activeRoute === "hosts" ? "hosts" : activeRoute);
-  const showTree = hostScoped;
+  const showTree = hostScoped && !native.detached;
 
   const onlineCount = Object.values(hostStatuses).filter((status) => status === "online").length;
   const alertCount = firingAlerts?.length || 0;
@@ -449,20 +452,25 @@ export function MainLayout({
     <div data-testid="workbench-shell" className={cn("dt-shell workbench-frame", fullscreen && "dt-fullscreen", !native.focused && "dt-blurred", dragging && "select-none")}>
       <header className="dt-titlebar" {...dragHandlers()}>
         <ResizeGrips />
-        <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} />
+        {!native.detached && <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} />}
         <TabStrip tabs={stripTabs} active={activePath} split={splitPath} actions={actions} />
-        <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
-          <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
-        </button>
+        {native.detached
+          ? <>
+              <button type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top of other windows")} aria-label={tx("窗口置顶", "Keep on top")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</button>
+              {native.canAdopt && <button type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions)}><PanelTopClose className="h-4 w-4" /></button>}
+            </>
+          : <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
+              <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>
+            </button>}
         <div className="dt-bar-tools"><InboxBell onNavigate={onNavigate} /></div>
         <WindowControls />
       </header>
 
       <div className="dt-body">
-        <div className="dt-rail-wrap">
+        {!native.detached && <div className="dt-rail-wrap">
           <ActivityRail activeRoute={railRoute} username={username} role={role} wide={railIsWide} width={railWidth} onToggle={toggleRail} onNavigate={onNavigate} onOpenSettings={() => setSettingsOpen(true)} />
           <div role="separator" aria-orientation="vertical" aria-label={tx("调整侧栏宽度", "Resize sidebar")} aria-valuenow={railWidth} tabIndex={0} title={tx("拖动调整宽度，双击收起或展开", "Drag to resize, double-click to collapse or expand")} className="dt-sash-v" onPointerDown={beginDrag("rail", railWidth)} onDoubleClick={toggleRail} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); setRailWidth((value) => clampRail(value + (event.key === "ArrowRight" ? 16 : -16))); } }} />
-        </div>
+        </div>}
         {showTree && !treeCollapsed && (
           <aside className="dt-tree" style={{ width: treeWidth }}>
             <HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeQuery} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeQuery} onRetry={hostsQuery.reload} onOpen={onNavigate} onCollapse={() => setTreeCollapsed(true)} />
@@ -478,6 +486,7 @@ export function MainLayout({
             {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
             <span className="flex-1" />
             {splitPath && <button type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></button>}
+            {!native.detached && <button type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></button>}
             <button type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></button>
           </div>
           {health.known && !health.online && (
@@ -512,7 +521,7 @@ export function MainLayout({
                   onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                 >
                   {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</button></div>}
-                  <WorkbenchVisibilityProvider active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  <WorkbenchVisibilityProvider path={tab.path} active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
                 </div>
               );
             })}

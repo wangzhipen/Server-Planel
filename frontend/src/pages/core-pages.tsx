@@ -1,4 +1,5 @@
 import { lazyPage } from "@/lib/stale-bundle";
+import { isDetachedWindow } from "@/lib/desktop";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
 import { AppearancePreferences, ThemePicker, GeneralPreferences, LoginPageSettings, NotificationPreferences, SessionPreferences, TerminalPreferences } from "@/pages/settings-preferences";
@@ -647,10 +648,11 @@ export function HostWorkspacePage({
   const go = (value: WorkspaceSection | WorkspacePrimarySection) =>
     onNavigate(`/hosts/${encodeURIComponent(hostId)}/${value}`);
   return (
-    <div className="host-module space-y-4" data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
+    <div className={current === "terminal" ? "host-module flex h-full min-h-0 flex-col gap-4" : "host-module space-y-4"} data-workbench-host-mode={connectionMode} data-workbench-host-ready={String(hostReadyBase)} data-workbench-terminal-ready={String(sectionReady("terminal"))}>
       {/* The page header already names the host and its status; this bar is
           only the module switcher plus the two everyday shortcuts. */}
-      <section className="flex items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1" title={hostSummary}>
+      {/* A terminal in a window of its own is only that terminal. */}
+      <section className={`flex shrink-0 items-center gap-3 max-md:hidden rounded-2xl border border-border/70 bg-card pl-4 pr-2 shadow-elev1 ${current === "terminal" && isDetachedWindow() ? "hidden" : ""}`} title={hostSummary}>
         <nav ref={moduleNavRef} aria-label={localize("主机模块", "Host modules")} className="relative flex min-w-0 flex-1 gap-5 overflow-x-auto [scrollbar-width:none]">
           {hostModuleTabs.map(([key, label]) => {
             const active = key === current || (key === "overview" && !hostModuleTabs.some(([value]) => value === current));
@@ -731,12 +733,14 @@ export function HostWorkspacePage({
         />
       )}
       {current === "terminal" && (
-        <ProductTerminalPage
-          hostId={hostId}
-          hostReady={sectionReady("terminal")}
-          hostReadyMessage={readinessMessage("terminal")}
-          compact
-        />
+        <div className="min-h-0 flex-1">
+          <ProductTerminalPage
+            hostId={hostId}
+            hostReady={sectionReady("terminal")}
+            hostReadyMessage={readinessMessage("terminal")}
+            compact
+          />
+        </div>
       )}
       {current === "files" && (
         <FileManagerPage

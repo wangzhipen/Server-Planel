@@ -12,6 +12,9 @@ export type NativeState = {
   focused: boolean;
   panels: NativePanel[];
   windows: number;
+  detached: boolean;
+  pinned: boolean;
+  canAdopt: boolean;
   update: UpdateState;
   settings: ClientSettings;
 };
@@ -22,6 +25,9 @@ const initial: NativeState = {
   focused: true,
   panels: [],
   windows: 1,
+  detached: false,
+  pinned: false,
+  canAdopt: false,
   update: { state: "idle" },
   settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, zoom: 1 },
 };

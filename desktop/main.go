@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -39,21 +40,22 @@ const (
 // App owns everything that outlives one window. All of its fields are touched
 // on the UI thread only; other goroutines go through ui().
 type App struct {
-	config    *Config
-	windows   map[uintptr]*Window
-	order     []*Window
-	gateways  map[string]*Gateway
-	home      *Gateway
-	agent     uintptr
-	tray      *Tray
-	icon      uintptr
-	bgBrush   uintptr
-	debugPort int
-	mutex     windows.Handle
-	updater   *Updater
-	quitting  bool
-	downloads map[string]*download
-	finished  map[string]string
+	config           *Config
+	windows          map[uintptr]*Window
+	order            []*Window
+	gateways         map[string]*Gateway
+	home             *Gateway
+	agent            uintptr
+	tray             *Tray
+	icon             uintptr
+	bgBrush          uintptr
+	debugPort        int
+	mutex            windows.Handle
+	updater          *Updater
+	quitting         bool
+	detachedRestored bool
+	downloads        map[string]*download
+	finished         map[string]string
 }
 
 var (
@@ -192,6 +194,9 @@ func (a *App) run(background bool, args []string) {
 	a.updater = newUpdater()
 
 	a.openWindow(a.config.currentPanel(), "", "main", !background)
+	if !background {
+		a.restoreDetached()
+	}
 	if link := deepLinkFrom(args); link != "" {
 		ui(func() { a.handleLink(link) })
 	}
@@ -252,6 +257,7 @@ func (a *App) showMain() {
 		window = a.openWindow(a.config.currentPanel(), "", "main", true)
 	}
 	window.bringToFront()
+	a.restoreDetached()
 }
 
 func (a *App) toggleMain() {
@@ -418,6 +424,88 @@ func (a *App) handleLink(link string) {
 }
 
 func newWindowID() string { return fmt.Sprintf("w%d", time.Now().UnixNano()) }
+
+// A page that moved to its own window names it, so it can leave a note for it.
+var detachedID = regexp.MustCompile(`^d[0-9a-z]{1,32}$`)
+
+const detachedLimit = 8
+
+func (a *App) detachedEntry(id string) *DetachedWindow {
+	for index := range a.config.Detached {
+		if a.config.Detached[index].ID == id {
+			return &a.config.Detached[index]
+		}
+	}
+	return nil
+}
+
+// openDetached moves a page into a window of its own.
+func (a *App) openDetached(panel *Panel, path, id string) {
+	if panel == nil || len(a.config.Detached) >= detachedLimit || a.detachedEntry(id) != nil {
+		logf("detached window refused: %d open", len(a.config.Detached))
+		a.openWindow(panel, path, newWindowID(), true)
+		return
+	}
+	a.config.Detached = append(a.config.Detached, DetachedWindow{ID: id, Panel: panel.ID, Path: path})
+	a.config.save()
+	a.openWindow(panel, path, id, true)
+}
+
+func (a *App) forgetDetached(id string) {
+	for index := range a.config.Detached {
+		if a.config.Detached[index].ID == id {
+			a.config.Detached = append(a.config.Detached[:index], a.config.Detached[index+1:]...)
+			a.config.save()
+			if main := a.primary(); main != nil && main.ready {
+				ui(func() { main.emit(map[string]any{"t": "windowGone", "id": id}) })
+			}
+			return
+		}
+	}
+}
+
+// restoreDetached brings back the windows that were open at the last exit, once.
+func (a *App) restoreDetached() {
+	if a.detachedRestored {
+		return
+	}
+	a.detachedRestored = true
+	for _, entry := range append([]DetachedWindow(nil), a.config.Detached...) {
+		var panel *Panel
+		for index := range a.config.Panels {
+			if a.config.Panels[index].ID == entry.Panel {
+				panel = &a.config.Panels[index]
+			}
+		}
+		if panel == nil || !validPanelPath(entry.Path) || !detachedID.MatchString(entry.ID) {
+			a.forgetDetached(entry.ID)
+			continue
+		}
+		a.openWindow(panel, entry.Path, entry.ID, true)
+	}
+}
+
+// quitIfOnlyHiddenMainLeft: closing the last visible window means the user is
+// done, though main was only hidden, so the close action decides from here.
+func (a *App) quitIfOnlyHiddenMainLeft() {
+	if len(a.order) != 1 || a.order[0].id != "main" || isVisible(a.order[0].hwnd) {
+		return
+	}
+	main := a.order[0]
+	switch a.config.CloseAction {
+	case "quit":
+		ui(a.quit)
+	case "tray":
+	default:
+		// Nobody has said yet whether closing should keep it in the tray.
+		if main.ready {
+			ui(func() {
+				main.bringToFront()
+				main.emit(map[string]any{"t": "closeAsk"})
+			})
+		}
+	}
+}
 
 func forwardToRunning(args []string) {
 	target, _, _ := procFindWindowW.Call(up(agentClass), 0)

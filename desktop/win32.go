@@ -137,6 +137,8 @@ const (
 	swShowNormal = 1
 	swShowNoAct  = 4
 
+	hwndTopmost     = ^uintptr(0)
+	hwndNoTopmost   = ^uintptr(1)
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
 	swpNoZOrder     = 0x0004

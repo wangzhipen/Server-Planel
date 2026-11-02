@@ -68,6 +68,7 @@ type Gateway struct {
 	mu      sync.Mutex
 	keys    map[string]time.Time
 	cookies map[string]sessionCookie
+	relays  map[string]*termRelay
 }
 
 // startGateway listens on the preferred port, or on the first free one this
@@ -136,6 +137,7 @@ func listenLoopback(preferred int, seed string) (net.Listener, error) {
 }
 
 func (g *Gateway) close() {
+	g.closeRelays()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	_ = g.server.Shutdown(ctx)
@@ -229,6 +231,8 @@ func (g *Gateway) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		_, _ = io.WriteString(writer, `{"frontendHash":"development"}`)
 	case !g.hasPanel:
 		g.proxyError(writer, request, errors.New("no panel"))
+	case requestPath == "/ws/v8/terminal" && request.URL.Query().Has("relay"):
+		g.serveRelay(writer, request)
 	default:
 		g.proxy.ServeHTTP(writer, request)
 	}
@@ -297,14 +301,19 @@ func (g *Gateway) rewrite(proxy *httputil.ProxyRequest) {
 	}
 	out.Header.Del("Referer")
 	out.Header.Del("Cookie")
+	g.addPanelCookies(out)
+}
+
+// addPanelCookies puts the login this gateway holds on a request to the panel.
+func (g *Gateway) addPanelCookies(out *http.Request) {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	now := time.Now()
 	for name, cookie := range g.cookies {
 		if cookie.Expires.IsZero() || now.Before(cookie.Expires) {
 			out.AddCookie(&http.Cookie{Name: name, Value: cookie.Value})
 		}
 	}
-	g.mu.Unlock()
 }
 
 func (g *Gateway) modifyResponse(response *http.Response) error {

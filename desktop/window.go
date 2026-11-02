@@ -39,6 +39,7 @@ type Window struct {
 	closing    bool
 	closeAck   bool
 	quitAll    bool
+	top        bool
 }
 
 func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
@@ -50,6 +51,8 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 	placement := a.config.Window
 	if id == "main" && placement != nil && placement.W >= 400 && placement.H >= 300 {
 		x, y, width, height = placement.X, placement.Y, placement.W, placement.H
+	} else if w.detached() {
+		x, y, width, height = detachedBounds(a.detachedEntry(id))
 	} else if id != "main" {
 		if primary := a.primary(); primary != nil {
 			r := windowRect(primary.hwnd)
@@ -60,6 +63,42 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 	// Recompute the frame now that the proc is in charge of WM_NCCALCSIZE.
 	procSetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpFrameChanged)
 	return w
+}
+
+func (w *Window) detached() bool { return detachedID.MatchString(w.id) }
+
+// detachedBounds is where the window was, or a smaller one under the pointer,
+// where a tab dragged out of the title bar was let go.
+func detachedBounds(entry *DetachedWindow) (x, y, width, height int32) {
+	if entry != nil && entry.Place != nil && entry.Place.W >= 400 && entry.Place.H >= 300 {
+		return entry.Place.X, entry.Place.Y, entry.Place.W, entry.Place.H
+	}
+	var cursor point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor)))
+	monitor, _, _ := procMonitorFromPoint.Call(uintptr(uint32(cursor.X))|uintptr(uint32(cursor.Y))<<32, monitorNearest)
+	info := monitorInfo{}
+	info.Size = uint32(unsafe.Sizeof(info))
+	procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info)))
+	width = min(int32(float64(info.Work.w())*.62), info.Work.w())
+	height = min(int32(float64(info.Work.h())*.72), info.Work.h())
+	x = max(info.Work.Left, min(cursor.X-width/4, info.Work.Right-width))
+	y = max(info.Work.Top, min(cursor.Y-16, info.Work.Bottom-height))
+	return x, y, width, height
+}
+
+// setTop keeps the window above others, for something to watch while working elsewhere.
+func (w *Window) setTop(on bool) {
+	after := hwndNoTopmost
+	if on {
+		after = hwndTopmost
+	}
+	procSetWindowPos.Call(w.hwnd, after, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+	w.top = on
+	if entry := w.app.detachedEntry(w.id); entry != nil {
+		entry.Top = on
+		w.app.config.save()
+	}
+	w.pushState()
 }
 
 // defaultBounds is the first-run window: most of the screen, centered.
@@ -77,8 +116,12 @@ func defaultBounds() (x, y, width, height int32) {
 
 func (w *Window) start() {
 	a := w.app
+	entry := a.detachedEntry(w.id)
+	if entry != nil && entry.Top {
+		w.setTop(true)
+	}
 	if w.show {
-		if w.id == "main" && a.config.Window != nil && a.config.Window.Max {
+		if (w.id == "main" && a.config.Window != nil && a.config.Window.Max) || (entry != nil && entry.Place != nil && entry.Place.Max) {
 			procShowWindow.Call(w.hwnd, swMaximize)
 		} else {
 			procShowWindow.Call(w.hwnd, swShowNormal)
@@ -231,7 +274,8 @@ func (w *Window) hide() {
 }
 
 func (w *Window) savePlacement() {
-	if w.id != "main" || w.fullscreen {
+	entry := w.app.detachedEntry(w.id)
+	if (w.id != "main" && entry == nil) || w.fullscreen {
 		return
 	}
 	placement := windowPlacement{}
@@ -241,7 +285,12 @@ func (w *Window) savePlacement() {
 	if normal.w() <= 0 || normal.h() <= 0 {
 		return
 	}
-	w.app.config.Window = &Placement{X: normal.Left, Y: normal.Top, W: normal.w(), H: normal.h(), Max: isZoomed(w.hwnd)}
+	place := &Placement{X: normal.Left, Y: normal.Top, W: normal.w(), H: normal.h(), Max: isZoomed(w.hwnd)}
+	if entry != nil {
+		entry.Place = place
+	} else {
+		w.app.config.Window = place
+	}
 	w.app.config.save()
 }
 
@@ -278,9 +327,14 @@ func (w *Window) requestClose() {
 		procDestroyWindow.Call(w.hwnd)
 		return
 	}
-	// With more than one window open, X closes just this one.
+	// With more than one window open, X closes just this one. The main window's
+	// tabs stay alive out of sight: it is where the others come back to.
 	if len(a.order) > 1 {
-		w.askPageThenClose()
+		if w.id == "main" {
+			w.hide()
+		} else {
+			w.askPageThenClose()
+		}
 		return
 	}
 	switch a.config.CloseAction {
@@ -392,6 +446,10 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		logf("window destroyed: closing %v, quitting %v", w.closing, app.quitting)
 		w.savePlacement()
 		app.removeWindow(w)
+		if !app.quitting {
+			app.forgetDetached(w.id)
+			app.quitIfOnlyHiddenMainLeft()
+		}
 	}
 	return defProc(hwnd, msg, wp, lp)
 }

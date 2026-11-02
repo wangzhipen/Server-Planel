@@ -10,6 +10,7 @@ export type DesktopActions = {
   toggleSplit(): void;
   splitWith(path: string): void;
   navigate(path: string): void;
+  openTab(path: string): void;
   closeOthers(path: string): void;
   closeRight(path: string): void;
   copyLink(path: string): void;
@@ -84,13 +85,39 @@ export function openDesktopTab(paths: readonly string[], active: string, next: s
   return opened;
 }
 
+const TABS_PREFIX = "server-panel-desktop-tabs:";
+
 function tabsKey() {
-  return `server-panel-desktop-tabs:${window.__SP_DESKTOP__?.windowId || "main"}`;
+  return `${TABS_PREFIX}${window.__SP_DESKTOP__?.windowId || "main"}`;
 }
 
-/** Only the main window comes back with the tabs it had. */
+/** A window that is gone for good does not need its tabs remembered. */
+export function forgetDesktopTabs(windowId: string) {
+  try {
+    window.localStorage.removeItem(TABS_PREFIX + windowId);
+  } catch {
+    /* Nothing depends on this. */
+  }
+}
+
+// Plain extra windows never come back, so what they saved is only left over.
+function forgetPlainWindowTabs() {
+  try {
+    Object.keys(window.localStorage).filter((key) => key.startsWith(`${TABS_PREFIX}w`)).forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    /* Nothing depends on this. */
+  }
+}
+
+/** A page moved out of the main window has a window of its own, without the navigation. */
+export function isDetachedWindow() {
+  return /^d[0-9a-z]+$/.test(window.__SP_DESKTOP__?.windowId || "");
+}
+
+/** The main window and moved-out pages come back with the tabs they had. */
 export function loadDesktopTabs(): { paths: string[]; active: string } | null {
-  if (!isDesktop() || window.__SP_DESKTOP__?.windowId !== "main") return null;
+  if (!isDesktop() || (window.__SP_DESKTOP__?.windowId !== "main" && !isDetachedWindow())) return null;
+  if (window.__SP_DESKTOP__?.windowId === "main") forgetPlainWindowTabs();
   try {
     const stored = JSON.parse(window.localStorage.getItem(tabsKey()) || "null") as { paths?: unknown; active?: unknown } | null;
     if (!stored || !Array.isArray(stored.paths)) return null;

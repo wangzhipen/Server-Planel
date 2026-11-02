@@ -30,6 +30,15 @@ type Theme struct {
 	BgRGB [3]uint8 `json:"bgRGB"`
 }
 
+// DetachedWindow is a page moved to a window of its own, which comes back after a restart.
+type DetachedWindow struct {
+	ID    string     `json:"id"`
+	Panel string     `json:"panel"`
+	Path  string     `json:"path"`
+	Place *Placement `json:"place,omitempty"`
+	Top   bool       `json:"top,omitempty"`
+}
+
 // Placement is a window's restored bounds.
 type Placement struct {
 	X   int32 `json:"x"`
@@ -42,18 +51,19 @@ type Placement struct {
 // Config is the client's settings on disk. It never holds a credential: the
 // login is kept apart, sealed to this Windows account (see Gateway).
 type Config struct {
-	Panels      []Panel    `json:"panels"`
-	Current     string     `json:"current"`
-	HomePort    int        `json:"homePort,omitempty"`
-	SaveDir     string     `json:"saveDir,omitempty"`
-	CloseAction string     `json:"closeAction"` // ask, tray or quit
-	Autostart   bool       `json:"autostart"`
-	Notify      bool       `json:"notify"`
-	Hotkey      bool       `json:"hotkey"`
-	Zoom        float64    `json:"zoom"`
-	Lang        string     `json:"lang"`
-	Theme       Theme      `json:"theme"`
-	Window      *Placement `json:"window,omitempty"`
+	Panels      []Panel          `json:"panels"`
+	Current     string           `json:"current"`
+	HomePort    int              `json:"homePort,omitempty"`
+	SaveDir     string           `json:"saveDir,omitempty"`
+	CloseAction string           `json:"closeAction"` // ask, tray or quit
+	Autostart   bool             `json:"autostart"`
+	Notify      bool             `json:"notify"`
+	Hotkey      bool             `json:"hotkey"`
+	Zoom        float64          `json:"zoom"`
+	Lang        string           `json:"lang"`
+	Theme       Theme            `json:"theme"`
+	Window      *Placement       `json:"window,omitempty"`
+	Detached    []DetachedWindow `json:"detached,omitempty"`
 }
 
 var (

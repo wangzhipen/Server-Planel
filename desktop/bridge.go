@@ -64,6 +64,9 @@ func (w *Window) pushState() {
 		"focused":   foreground == w.hwnd,
 		"panels":    panels,
 		"windows":   len(a.order),
+		"detached":  w.detached(),
+		"pinned":    w.top,
+		"canAdopt":  a.primary() != nil && a.primary() != w && a.primary().panelID == w.panelID,
 		"update":    a.updater.status(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
@@ -106,6 +109,7 @@ func (w *Window) onMessage(message, source string) {
 		Pin       string     `json:"pin"`
 		Value     any        `json:"value"`
 		Force     bool       `json:"force"`
+		On        bool       `json:"on"`
 		Remember  bool       `json:"remember"`
 		Dark      bool       `json:"dark"`
 		RGB       []uint8    `json:"rgb"`
@@ -224,8 +228,23 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "window":
 		if w.panel != nil && validPanelPath(m.Path) {
-			panel, path := w.panel, m.Path
-			ui(func() { a.openWindow(panel, path, newWindowID(), true) })
+			panel, path, id := w.panel, m.Path, m.ID
+			if !detachedID.MatchString(id) {
+				id = "d" + newWindowID()[1:]
+			}
+			ui(func() { a.openDetached(panel, path, id) })
+		}
+	case "pin":
+		w.setTop(m.On)
+	case "adopt":
+		// A page going back to the main window, which may be hidden.
+		main := a.primary()
+		if main != nil && main != w && main.panelID == w.panelID && validPanelPath(m.Path) {
+			path := m.Path
+			ui(func() {
+				main.bringToFront()
+				main.emit(map[string]any{"t": "adopt", "path": path})
+			})
 		}
 	case "newWindow":
 		// A new view can't be created from inside this one's callback.

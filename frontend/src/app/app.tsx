@@ -541,6 +541,11 @@ function AppContent() {
     toggleSplit,
     splitWith: (path) => setSplitPath((current) => current === path ? "" : path),
     navigate,
+    openTab: (path) => {
+      newTabIntent.current = true;
+      navigate(path);
+      newTabIntent.current = false;
+    },
     closeOthers: (path) => keepOnlyTabs([path], path),
     closeRight: (path) => {
       const keep = openPaths.slice(0, openPaths.indexOf(path) + 1);

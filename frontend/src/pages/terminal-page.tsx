@@ -26,6 +26,8 @@ import {
   Layers,
 } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
+import { isDesktop } from "@/lib/desktop";
+import { TERMINAL_HANDOFF_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
 
 import { v8Api, v8TerminalURL } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
@@ -41,7 +43,7 @@ import { errorMessage } from "@/errors";
 import { useToast } from "@/components/ui/toast";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { hostAvailabilityMessage, resolveHostAvailability, readHostStatus } from "@/lib/host-availability";
-import { useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-context";
+import { useWorkbenchPath, useWorkbenchVisible, useWorkbenchFocused } from "@/layouts/workbench-context";
 import { v8WebSocketURL } from "@/lib/network";
 import { copyText } from "@/lib/clipboard";
 import { peekTerminalRun, takeTerminalRun, terminalRunEvent } from "@/lib/terminal-run";
@@ -108,12 +110,14 @@ interface SessionProps {
   active: boolean;
   prefs: TerminalPrefs;
   autoConnect: boolean;
-  onState: (state: { connected: boolean; connecting: boolean; label: string; size?: string; channel?: string }) => void;
+  onState: (state: { connected?: boolean; connecting?: boolean; label?: string; size?: string; channel?: string; relay?: string }) => void;
   onNeedPaste: () => void;
   initialCommand?: string;
+  relay?: string;
+  keepShells: { current: boolean };
 }
 
-const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand }, ref) {
+const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells }, ref) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const visible = useWorkbenchVisible();
@@ -139,6 +143,8 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
   const startedRef = useRef(false);
   const initialSentRef = useRef(false);
   const initialRef = useRef(initialCommand);
+  // In the client the shell lives in its gateway under this name, not in the socket.
+  const relayRef = useRef(relay);
 
   const report = useCallback((connected: boolean, connecting: boolean, label: string) => {
     const terminal = terminalRef.current;
@@ -165,20 +171,27 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     window.clearTimeout(retryTimer.current);
     inputReadyRef.current = false;
     generationRef.current += 1;
+    sendFrame({ type: "relay-close" });
     socketRef.current?.close();
     socketRef.current = null;
     report(false, false, byUser ? tx("已断开", "Disconnected") : tx("连接已中断", "Connection lost"));
-  }, [report, tx]);
+  }, [report, sendFrame, tx]);
 
   const connect = useCallback(() => {
     if (!hostId || !ready) return;
     generationRef.current += 1;
+    // Asked for while connected, this is a new shell rather than the same one.
+    if (relayRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
+      sendFrame({ type: "relay-close" });
+      relayRef.current = newRelayId();
+      onStateRef.current({ relay: relayRef.current });
+    }
     socketRef.current?.close();
     const generation = generationRef.current;
     userClosedRef.current = false;
     window.clearTimeout(retryTimer.current);
     report(false, true, tx("连接中…", "Connecting…"));
-    const socket = new WebSocket(v8WebSocketURL(v8TerminalURL(hostId, mode)));
+    const socket = new WebSocket(v8WebSocketURL(v8TerminalURL(hostId, mode) + (relayRef.current ? `&relay=${relayRef.current}` : "")));
     socketRef.current = socket;
     connectionTimer.current = window.setTimeout(() => {
       if (generation !== generationRef.current || inputReadyRef.current) return;
@@ -207,6 +220,17 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
         return;
       }
       if (frame.type === "pong") return;
+      if (frame.type === "relay-replay") {
+        terminalRef.current?.reset();
+        return;
+      }
+      // Another page has this shell now; coming back for it would throw that page out.
+      if (frame.type === "relay-moved") {
+        inputReadyRef.current = false;
+        userClosedRef.current = true;
+        report(false, false, tx("已在其他窗口打开", "Open in another window"));
+        return;
+      }
       if (frame.type === "opened") {
         window.clearTimeout(connectionTimer.current);
         inputReadyRef.current = true;
@@ -412,7 +436,10 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     window.clearTimeout(retryTimer.current);
     window.clearTimeout(connectionTimer.current);
     generationRef.current += 1;
+    if (!keepShells.current && socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(JSON.stringify({ type: "relay-close" }));
     socketRef.current?.close();
+    // Its props never change what this cleanup needs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useImperativeHandle(ref, () => ({
@@ -511,6 +538,7 @@ interface TabState {
   title: string;
   /** Typed once when the session opens, e.g. entering a container. */
   initial?: string;
+  relay?: string;
   connected: boolean;
   connecting: boolean;
   label: string;
@@ -560,7 +588,20 @@ export function TerminalPage({
   });
   const message = requestedMessage || (capabilities.loading ? t("core.loading") : capabilities.error ? hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "terminal", connectionMode: mode }) || errorMessage(capabilities.error, t) : hostAvailabilityMessage(availabilityState, t, { isAdmin: true, capability: "terminal", connectionMode: mode }));
   const [prefs, setPrefs] = useState<TerminalPrefs>(() => loadTerminalPrefs());
-  const [tabs, setTabs] = useState<TabState[]>(() => [{ id: `tab-${(tabSeed += 1)}`, title: "1", connected: false, connecting: false, label: "" }]);
+  const desktop = isDesktop();
+  const relayFor = () => (desktop ? newRelayId() : undefined);
+  const workbenchPath = useWorkbenchPath();
+  const pagePath = useRef(workbenchPath || window.location.pathname).current;
+  // Shells moving between windows go to the host's own terminal tab, not to a
+  // general terminal page that happens to have the same host selected.
+  const receivesHandoff = (id: string) => desktop && pagePath.endsWith(`/hosts/${encodeURIComponent(id)}/terminal`);
+  const [tabs, setTabs] = useState<TabState[]>(() => {
+    // Shells moved here from another window, or this window's own before a reload.
+    const windowId = window.__SP_DESKTOP__?.windowId || "main";
+    const waiting = desktop && hostId ? [...(receivesHandoff(hostId) ? takeHandoff(hostId, windowId) : []), ...takeLiveSessions(pagePath, hostId)].slice(0, 8) : [];
+    if (waiting.length) return waiting.map((item) => ({ id: `tab-${(tabSeed += 1)}`, title: item.title, connected: false, connecting: false, label: "", relay: item.relay }));
+    return [{ id: `tab-${(tabSeed += 1)}`, title: "1", connected: false, connecting: false, label: "", relay: relayFor() }];
+  });
   const [activeTab, setActiveTab] = useState(tabs[0].id);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -583,6 +624,49 @@ export function TerminalPage({
   const [snippetDraft, setSnippetDraft] = useState({ name: "", command: "" });
   const handles = useRef(new Map<string, SessionHandle | null>());
   const frameRef = useRef<HTMLDivElement | null>(null);
+  const keepShells = useRef(false);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+
+  // This tab is moving to another window: its shells stay in the gateway for it.
+  useEffect(() => {
+    if (!desktop || !hostId) return;
+    const onHandoff = (event: Event) => {
+      const request = (event as CustomEvent<HandoffRequest>).detail;
+      if (pagePath !== request.path) return;
+      storeHandoff(hostId, request.target, tabsRef.current.flatMap((tab) => tab.relay ? [{ relay: tab.relay, title: tab.title }] : []));
+      keepShells.current = true;
+      request.moved = `/hosts/${encodeURIComponent(hostId)}/terminal`;
+    };
+    window.addEventListener(TERMINAL_HANDOFF_EVENT, onHandoff);
+    return () => window.removeEventListener(TERMINAL_HANDOFF_EVENT, onHandoff);
+  }, [desktop, hostId, pagePath]);
+
+  // The page already open here picks up shells sent to this window.
+  useEffect(() => {
+    if (!hostId || !receivesHandoff(hostId)) return;
+    const windowId = window.__SP_DESKTOP__?.windowId || "main";
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== handoffKey(hostId) || !event.newValue) return;
+      const waiting = takeHandoff(hostId, windowId);
+      if (!waiting.length) return;
+      const arrived = waiting.map((item) => ({ id: `tab-${(tabSeed += 1)}`, title: item.title, connected: false, connecting: false, label: "", relay: item.relay }));
+      setTabs((items) => [...items, ...arrived].slice(-8));
+      setActiveTab(arrived[arrived.length - 1].id);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+    // receivesHandoff only reads what is listed here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [desktop, hostId, pagePath]);
+
+  // A reload comes back to the same shells; leaving the page on purpose does not.
+  useEffect(() => {
+    if (desktop && hostId) saveLiveSessions(pagePath, hostId, tabs.flatMap((tab) => tab.relay ? [{ relay: tab.relay, title: tab.title }] : []));
+  }, [desktop, hostId, pagePath, tabs]);
+  useEffect(() => () => {
+    if (desktop && hostId) saveLiveSessions(pagePath, hostId, []);
+  }, [desktop, hostId, pagePath]);
 
   useEffect(() => {
     if (!preferredHostId && !selectedHostId && hosts.data?.hosts[0]) setSelectedHostId(hosts.data.hosts[0].id, { syncUrl: false });
@@ -613,7 +697,7 @@ export function TerminalPage({
     if (previousHost.current === hostId) return;
     previousHost.current = hostId;
     const id = `tab-${(tabSeed += 1)}`;
-    setTabs([{ id, title: "1", connected: false, connecting: false, label: "" }]);
+    setTabs([{ id, title: "1", connected: false, connecting: false, label: "", relay: relayFor() }]);
     setActiveTab(id);
   }, [hostId]);
 
@@ -634,7 +718,7 @@ export function TerminalPage({
       setTabs((items) => {
         // Reuse an unconnected first tab instead of leaving it idle.
         const rest = items.length === 1 && !items[0].connected && !items[0].connecting ? [] : items.slice(-7);
-        return [...rest, { id, title, connected: false, connecting: false, label: "", initial: command }];
+        return [...rest, { id, title, connected: false, connecting: false, label: "", initial: command, relay: desktop ? newRelayId() : undefined }];
       });
       setActiveTab(id);
     };
@@ -655,7 +739,7 @@ export function TerminalPage({
     const used = new Set(tabs.map((tab) => tab.title));
     let index = 1;
     while (used.has(String(index))) index += 1;
-    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "" }]);
+    setTabs((items) => [...items, { id, title: String(index), connected: false, connecting: false, label: "", relay: relayFor() }]);
     setActiveTab(id);
   }
   function closeTab(id: string) {
@@ -664,7 +748,7 @@ export function TerminalPage({
     setTabs((items) => {
       const next = items.filter((tab) => tab.id !== id);
       if (!next.length) {
-        const fresh = { id: `tab-${(tabSeed += 1)}`, title: "1", connected: false, connecting: false, label: "" };
+        const fresh = { id: `tab-${(tabSeed += 1)}`, title: "1", connected: false, connecting: false, label: "", relay: relayFor() };
         setActiveTab(fresh.id);
         return [fresh];
       }
@@ -799,6 +883,8 @@ export function TerminalPage({
                 onState={(state) => updateTab(tab.id, state)}
                 onNeedPaste={() => setPasteOpen(true)}
                 initialCommand={tab.initial}
+                relay={tab.relay}
+                keepShells={keepShells}
               />
             )) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>
