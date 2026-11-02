@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Copy, Download, FileText, Globe, HardDrive, KeyRound, Loader2, Package, RefreshCw, Search, Settings, ShieldCheck, Terminal, X, Archive, Activity, Server, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -82,13 +83,13 @@ export function ProductAuditPage() {
   const { tx, t } = useI18n();
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
-  const [range, setRange] = useState<string>("7d");
-  const [category, setCategory] = useState("");
-  const [outcome, setOutcome] = useState("");
+  const [range, setRange] = useRemembered<string>("audit.range", "7d");
+  const [category, setCategory] = useRemembered("audit.category", "");
+  const [outcome, setOutcome] = useRemembered("audit.outcome", "");
   const [hostId, setHostId] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRemembered("audit.search", "");
   const [query, setQuery] = useState("");
-  const [system, setSystem] = useState(false);
+  const [system, setSystem] = useRemembered("audit.system", false);
   const [pages, setPages] = useState(1);
   const [selected, setSelected] = useState<AuditEvent | null>(null);
   useEffect(() => {

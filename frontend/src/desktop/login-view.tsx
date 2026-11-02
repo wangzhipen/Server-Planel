@@ -68,7 +68,7 @@ function parsePanelInfo(page: Document, fallbackName: string): PanelInfo {
 export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const { tx, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
-  const { panels } = useNativeState();
+  const { panels, lastKnown } = useNativeState();
   const otherPanels = panels.length > 1;
   const address = panel.url.replace(/^https?:\/\//, "");
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
@@ -76,6 +76,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const [error, setError] = useState("");
 
   useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
+  const down = stage.kind === "offline";
+  useEffect(() => { desktopPost({ t: "trayStatus", hosts: [], panelDown: down }); }, [down]);
 
   const load = useCallback(async () => {
     setStage({ kind: "loading" });
@@ -141,6 +143,14 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
                 <Button variant="outline" onClick={() => void load()}><RefreshCw className="h-4 w-4" />{tx("重试", "Retry")}</Button>
                 <Button variant="ghost" onClick={() => desktopPost({ t: "showConnect" })}>{otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}</Button>
               </div>
+              {!stage.certificate && lastKnown?.hosts && lastKnown.hosts.length > 0 && (
+                <div className="mt-4 border-t pt-3 text-left">
+                  <p className="text-xs text-muted-foreground">{tx("{time} 时的主机状态", "Hosts as of {time}", { time: new Date(lastKnown.at * 1000).toLocaleString() })}</p>
+                  <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto text-[13px]">
+                    {lastKnown.hosts.map((host) => <li key={host.id} className="flex items-center gap-2"><span className="status-dot" data-status={host.online ? "online" : "offline"} /><span className="truncate">{host.name}</span></li>)}
+                  </ul>
+                </div>
+              )}
             </div>
           )}
           {info.notice && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}

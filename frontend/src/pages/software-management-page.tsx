@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRemembered } from "@/lib/remembered";
 import {
   Box,
   CheckCircle2,
@@ -217,7 +218,7 @@ export function SoftwareManagementPage({
   const isAdmin = session.data?.user.role === "admin";
   const ready = requestedReady ?? host.ready;
   const message = requestedMessage || host.message;
-  const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogQuery, setCatalogQuery] = useRemembered("software.query", "");
   const catalog = useV8Query(
     (signal) =>
       v8Api

@@ -463,3 +463,16 @@ func TestWindowsOffersTaskbarProgress(t *testing.T) {
 		t.Fatal("no taskbar list")
 	}
 }
+
+func TestPanelAnsweringNeedsHostsAndNoOutage(t *testing.T) {
+	if (&trayReport{}).answering() {
+		t.Fatal("a panel nothing has been heard from is not answering")
+	}
+	hosts := []trayHost{{ID: "a"}}
+	if !(&trayReport{hosts: hosts}).answering() {
+		t.Fatal("a panel that reported hosts is answering")
+	}
+	if (&trayReport{hosts: hosts, down: true}).answering() {
+		t.Fatal("a panel that went away is not answering")
+	}
+}

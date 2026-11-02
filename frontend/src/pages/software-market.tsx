@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRemembered } from "@/lib/remembered";
 import { Activity, Bot, CheckCircle2, Cloud, Code2, Container, Database, ExternalLink, FolderOpen, GitBranch, Globe, HardDrive, Layers, Loader2, MessageSquare, Network, Package, RefreshCw, Search, ShieldCheck, Terminal, Trash2, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -27,10 +28,10 @@ const icons: Record<string, LucideIcon> = { docker: Container, stack: Layers, cl
 export function SoftwareMarket({ hostId, ready, isAdmin, scope = "all" }: { hostId?: string; ready: boolean; isAdmin: boolean; scope?: MarketScope }) {
   const { t, tx, language } = useI18n();
   const en = language === "en-US";
-  const [tab, setTab] = useState("market");
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("all");
-  const [onlyInstallable, setOnlyInstallable] = useState(false);
+  const [tab, setTab] = useRemembered("market.tab", "market");
+  const [query, setQuery] = useRemembered("market.query", "");
+  const [category, setCategory] = useRemembered("market.category", "all");
+  const [onlyInstallable, setOnlyInstallable] = useRemembered("market.installable", false);
   const [selected, setSelected] = useState<MarketApp | null>(null);
   const [watchTask, setWatchTask] = useState("");
   useEffect(() => { setCategory("all"); }, [scope]);

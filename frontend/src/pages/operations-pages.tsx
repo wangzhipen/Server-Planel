@@ -1,4 +1,5 @@
 import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "@/lib/host-network";
+import { useRemembered } from "@/lib/remembered";
 import {
   useCallback,
   useEffect,
@@ -538,11 +539,11 @@ export function ProcessesPage({
   hostReadyMessage,
 }: ReadyProps = {}) {
   const { t, tx } = useI18n();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("processes.query", "");
   const [selected, setSelected] = useState<ProcessRow | null>(null);
-  const [sort, setSort] = useState<"cpu" | "memory">("cpu");
-  const [showKernel, setShowKernel] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [sort, setSort] = useRemembered<"cpu" | "memory">("processes.sort", "cpu");
+  const [showKernel, setShowKernel] = useRemembered("processes.kernel", false);
+  const [showAll, setShowAll] = useRemembered("processes.all", false);
   const { toast } = useToast();
   return (
     <Shell
@@ -855,7 +856,7 @@ export function PortsPage({
   hostReadyMessage,
 }: ReadyProps = {}) {
   const { t, tx } = useI18n();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("ports.query", "");
   return (
     <Shell
       area="ports"
@@ -1854,7 +1855,7 @@ export function ProductWebsitePage({
   const [certs, setCerts] = useState<SiteCert[]>([]);
   const [certTick, setCertTick] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("websites.query", "");
   return (
     <Shell
       area="website"

@@ -22,6 +22,9 @@ type Panel struct {
 	URL     string `json:"url"`
 	Port    int    `json:"port,omitempty"`
 	CertPin string `json:"certPin,omitempty"`
+	// What the panel last said about its hosts, for when it can't be asked.
+	LastHosts []trayHost `json:"lastHosts,omitempty"`
+	LastSeen  int64      `json:"lastSeen,omitempty"`
 }
 
 // Theme is what the interface last showed, so the window's first paint matches.

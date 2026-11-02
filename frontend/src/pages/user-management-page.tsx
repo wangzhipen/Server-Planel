@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useRemembered } from "@/lib/remembered";
 import { ChevronLeft, ChevronRight, KeyRound, Loader2, Lock, RefreshCw, Search, ShieldCheck, ShieldOff, Trash2, UserCog, UserPlus } from "lucide-react";
 import { hostGroupApi, passwordProblem, roleCap, userAdminApi, type GrantLevel, type GroupGrant, type HostGroup, type HostGrant, type LoginEvent, type ManagedUser, type Role, type SessionInfo } from "@/api/account";
 import { v8Api } from "@/api/v8";
@@ -35,9 +36,9 @@ export function UserManagementPage() {
   const [groups, setGroups] = useState<HostGroup[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const [query, setQuery] = useState("");
-  const [role, setRole] = useState<"all" | Role>("all");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useRemembered("users.query", "");
+  const [role, setRole] = useRemembered<"all" | Role>("users.role", "all");
+  const [filter, setFilter] = useRemembered<Filter>("users.filter", "all");
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [creating, setCreating] = useState(false);

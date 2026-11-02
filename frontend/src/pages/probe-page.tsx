@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellOff, Copy, ListPlus, Pause, Pencil, Play, Plus, Radar, RefreshCw, Search, Settings2, Trash2, Wrench } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -335,8 +336,8 @@ export function ProbePage() {
   const [detailId, setDetailId] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState("");
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("");
+  const [query, setQuery] = useRemembered("probes.query", "");
+  const [filter, setFilter] = useRemembered("probes.filter", "");
   const [muting, setMuting] = useState("");
   const [batchOpen, setBatchOpen] = useState(false);
   const [confirm, confirmDialog] = useConfirm();

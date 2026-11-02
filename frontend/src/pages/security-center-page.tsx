@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRemembered } from "@/lib/remembered";
 import { CheckCircle2, EyeOff, Loader2, Plus, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -196,11 +197,11 @@ function HostStateChips({ states }: { states: Record<string, number> }) {
 function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: { hostLabel: (id: string) => string; hostIds: string[]; refreshKey: number; onChanged: () => void; onOpenHost: (hostId: string) => void }) {
   const { tx, t } = useI18n();
   const labels = useLabels();
-  const [status, setStatus] = useState("open");
-  const [severity, setSeverity] = useState("");
-  const [category, setCategory] = useState("");
+  const [status, setStatus] = useRemembered("security.status", "open");
+  const [severity, setSeverity] = useRemembered("security.severity", "");
+  const [category, setCategory] = useRemembered("security.category", "");
   const [hostId, setHostId] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("security.query", "");
   const [selected, setSelected] = useState<SecurityEvent | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState("");

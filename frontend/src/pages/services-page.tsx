@@ -1,4 +1,5 @@
 import { AskAIButton } from "@/components/ask-ai-button";
+import { useRemembered } from "@/lib/remembered";
 import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -249,8 +250,8 @@ export function ServicesPage({
   }
   // One action at a time: confirm, running, then its result in the same dialog.
   const [pending, setPending] = useState<ServiceActionRun | null>(null);
-  const [serviceQuery, setServiceQuery] = useState("");
-  const [serviceFilter, setServiceFilter] = useState<"all" | "running" | "stopped" | "failed">("all");
+  const [serviceQuery, setServiceQuery] = useRemembered("services.query", "");
+  const [serviceFilter, setServiceFilter] = useRemembered<"all" | "running" | "stopped" | "failed">("services.filter", "all");
   async function confirmAction() {
     if (!pending || !activeHostId || !effectiveHostReady) return;
     const { service, action } = pending;

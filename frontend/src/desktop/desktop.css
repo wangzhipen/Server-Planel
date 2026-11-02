@@ -347,7 +347,32 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
 html.dark .dt-offline { color: hsl(40 90% 70%); }
 
 .dt-panes { position: relative; flex: 1; min-height: 0; }
-.dt-page { min-width: 0; min-height: 0; overflow: auto; padding: 22px 28px 32px; font-size: 0.9375rem; line-height: 1.6; }
+.dt-page { min-width: 0; min-height: 0; overflow: auto; padding: 14px 20px 24px; font-size: 0.875rem; line-height: 1.55; }
+
+/* A pointer on a desk is more precise than a finger, and the room is better spent on content. */
+.dt-page button, .dt-page select, .dt-page input { min-height: 0; }
+.dt-page select, .dt-page input:not([type="checkbox"]):not([type="radio"]) { min-height: 30px; }
+/* Controls in one row read as one size: pages leave most of them to inherit, so
+   without this each came out at whatever its surroundings happened to be. */
+.dt-page select, .dt-page input, .dt-page textarea,
+.dt-page button:not(.text-xs):not([class*="text-["]) { font-size: 13px; }
+.dt-page button.h-11, .dt-page select.h-11, .dt-page input.h-11 { height: 36px; }
+.dt-page button.h-10, .dt-page select.h-10, .dt-page input.h-10 { height: 32px; }
+.dt-page button.h-9, .dt-page select.h-9, .dt-page input.h-9 { height: 30px; }
+.dt-page button.h-10 { padding-inline: 12px; }
+.dt-page button.h-9 { padding-inline: 10px; }
+.dt-page button.h-10.w-10 { width: 32px; padding-inline: 0; }
+.dt-page button.h-9.w-9 { width: 30px; padding-inline: 0; }
+.dt-page [data-slot="card-header"] { padding: 12px 14px; }
+.dt-page [data-slot="card-content"] { padding: 0 14px 12px; }
+.dt-page th.h-10 { height: 32px; }
+.dt-page td { padding-block: 7px; }
+
+/* Column edges: see table-columns.ts. */
+.dt-page th:not([class*="sticky"]) { position: relative; }
+.dt-page th::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 6px; cursor: col-resize; }
+.dt-page th:hover::after { box-shadow: inset -2px 0 hsl(var(--primary) / 0.35); }
+.dt-page table[data-dt-sized] th, .dt-page table[data-dt-sized] td { overflow: hidden; text-overflow: ellipsis; }
 .dt-page-focused { box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.4); }
 .dt-page[data-active-pane="true"] > * { animation-duration: 0.12s; }
 

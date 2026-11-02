@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ArrowUpCircle, CheckCircle2, Loader2, RotateCcw } from "lucide-react";
+import { ArrowUpCircle, CheckCircle2, ChevronDown, Loader2, RotateCcw } from "lucide-react";
+import { useRemembered } from "@/lib/remembered";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { useI18n } from "@/i18n";
@@ -108,17 +109,23 @@ export function AgentUpgradePanel() {
   const { busy, start } = useStartUpgrade(setTaskId);
   const chosen = useMemo(() => upgradable.filter((row) => selected.includes(row.hostId)), [upgradable, selected]);
   const failed = upgradable.filter((row) => row.lastFailure && !row.job);
+  // Folded by default: the hosts are what this page is for.
+  const [unfolded, setUnfolded] = useRemembered("agents.open", false);
   if (!release || !agentRows.length) return null;
+  const open = unfolded || Boolean(taskId) || upgradable.some((row) => row.job);
   if (!upgradable.length && !taskId) {
     return <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 text-success" />{tx("所有在线 Agent 都是面板版本 {v}", "Every online Agent runs the panel version {v}", { v: friendlyVersion(release.version) })}</p>;
   }
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
-        <CardDescription>{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}</CardDescription>
+      <CardHeader className={open ? undefined : "py-3"}>
+        <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-left" aria-expanded={open} onClick={() => setUnfolded(!open)}>
+          <CardTitle className="flex items-center gap-2"><ArrowUpCircle className="h-4 w-4 text-primary" />{tx("Agent 版本", "Agent versions")}</CardTitle>
+          <CardDescription className="min-w-0 flex-1">{tx("面板版本 {v}；{n} 台主机的 Agent 可以升级。", "Panel version {v}; {n} hosts can be upgraded.", { v: friendlyVersion(release.version), n: upgradable.length })}{failed.length > 0 && <span className="text-destructive"> {tx("其中 {n} 台上次升级失败。", "The last upgrade failed on {n}.", { n: failed.length })}</span>}</CardDescription>
+          <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
       </CardHeader>
-      <CardContent className="space-y-3">
+      {open && <CardContent className="space-y-3">
         {taskId ? <TaskProgress taskId={taskId} onReplace={setTaskId} onFinished={() => versions.reload()} /> : null}
         <div className="divide-y rounded-lg border text-sm">
           {agentRows.map((row) => (
@@ -137,7 +144,7 @@ export function AgentUpgradePanel() {
           {failed.length > 0 && <Button size="sm" variant="outline" onClick={() => { setSelected(failed.map((row) => row.hostId)); setConfirming(true); }}><RotateCcw className="h-4 w-4" />{tx("重试失败的 {n} 台", "Retry {n} failed", { n: failed.length })}</Button>}
           <Button size="sm" disabled={!chosen.length || busy} onClick={() => setConfirming(true)}><ArrowUpCircle className="h-4 w-4" />{tx("升级选中的 {n} 台", "Upgrade {n} selected", { n: chosen.length })}</Button>
         </div>
-      </CardContent>
+      </CardContent>}
       <ConfirmUpgrade open={confirming} names={chosen.map((row) => row.name || row.hostId)} version={release.version} busy={busy} onCancel={() => setConfirming(false)} onConfirm={() => void start(chosen.map((row) => row.hostId)).then((ok) => { if (ok) { setConfirming(false); setSelected([]); } })} />
     </Card>
   );

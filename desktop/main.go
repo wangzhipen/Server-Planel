@@ -296,6 +296,12 @@ func (a *App) quit() {
 	}
 	logf("quit: %d windows", len(a.order))
 	a.quitting = true
+	// Whatever was still answering was still true just now.
+	for _, report := range a.tray.reports {
+		if panel := a.config.panel(report.panel); panel != nil && report.answering() {
+			panel.LastSeen = time.Now().Unix()
+		}
+	}
 	if window := a.primary(); window != nil {
 		window.savePlacement()
 	}

@@ -7,6 +7,8 @@ import { desktopPost } from "@/lib/desktop";
 export type NativePanel = { id: string; name: string; url: string; current: boolean };
 export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
 export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number };
+/** What the panel last said about its hosts, for when it can't be asked. */
+export type LastKnown = { at: number; hosts?: Array<{ id: string; name: string; online: boolean }> };
 export type NativeState = {
   maximized: boolean;
   focused: boolean;
@@ -16,6 +18,7 @@ export type NativeState = {
   pinned: boolean;
   canAdopt: boolean;
   adoptTo: string;
+  lastKnown?: LastKnown;
   update: UpdateState;
   settings: ClientSettings;
 };

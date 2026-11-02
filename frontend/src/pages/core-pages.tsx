@@ -1,4 +1,5 @@
 import { lazyPage } from "@/lib/stale-bundle";
+import { useRemembered } from "@/lib/remembered";
 import { isDetachedWindow } from "@/lib/desktop";
 import { AccountSection } from "@/pages/account-settings";
 import { SecuritySection } from "@/pages/security-settings";
@@ -1267,7 +1268,7 @@ export function OperationsPage({
   const hostReady = requestedHostReady ?? canUseCapability(operationCapability);
   const hostReadyMessage = requestedHostReadyMessage || readinessMessage(operationCapability);
   const [output, setOutput] = useState("");
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useRemembered("hosts.search", "");
   const [pending, setPending] = useState<JsonRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>();

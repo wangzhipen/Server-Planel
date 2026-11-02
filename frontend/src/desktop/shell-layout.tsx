@@ -31,6 +31,9 @@ import { Menu, type MenuEntry } from "@/desktop/menu";
 import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
 import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desktop/tab-strip";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
+import { installScrollMemory } from "@/desktop/page-scroll";
+import { ShortcutSheet } from "@/desktop/shortcut-sheet";
+import { installColumnResize } from "@/desktop/table-columns";
 
 export type { WorkbenchTab } from "@/layouts/workbench-layout";
 
@@ -66,7 +69,8 @@ function readLayout() {
 
 /** How the panel server answers the gateway, read every 15 seconds (sooner while it is down). */
 function useGatewayHealth() {
-  const [health, setHealth] = useState<{ online: boolean; latencyMs?: number; code?: string; known: boolean }>({ online: true, known: false });
+  const [health, setHealth] = useState<{ online: boolean; latencyMs?: number; code?: string; known: boolean; lastOnline?: number }>({ online: true, known: false });
+  const lastOnline = useRef<number | undefined>(undefined);
   const streak = useRef<HealthStreak>({ shown: true, known: false, against: 0 });
   const check = useCallback(async () => {
     let answer: { online: boolean; latencyMs?: number; code?: string };
@@ -79,7 +83,8 @@ function useGatewayHealth() {
     }
     // A changed certificate is a fact to act on, not a passing failure.
     streak.current = answer.code === "certificate" ? { shown: false, known: true, against: 0 } : settleHealth(streak.current, answer.online);
-    setHealth({ ...answer, online: streak.current.shown, known: true });
+    if (answer.online) lastOnline.current = Date.now();
+    setHealth({ ...answer, online: streak.current.shown, known: true, lastOnline: lastOnline.current });
     // A disagreeing answer is checked again soon, not at the next poll.
     if (streak.current.against > 0) window.setTimeout(() => void checkAgain.current(), 3_000);
   }, []);
@@ -151,7 +156,7 @@ function ActivityRail({ activeRoute, username, role, wide, width, onToggle, onNa
   );
 }
 
-function PanelSwitcher({ panelName, onOpenSettings }: { panelName: string; onOpenSettings: () => void }) {
+function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelName: string; onOpenSettings: () => void; onOpenShortcuts: () => void }) {
   const { tx } = useI18n();
   const { panels } = useNativeState();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -169,6 +174,7 @@ function PanelSwitcher({ panelName, onOpenSettings }: { panelName: string; onOpe
     { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
     { separator: true },
     { label: tx("客户端设置", "Client settings"), hint: "Ctrl+,", onSelect: onOpenSettings },
+    { label: tx("键盘快捷键", "Keyboard shortcuts"), hint: "F1", onSelect: onOpenShortcuts },
     { label: tx("退出 Server Panel", "Quit Server Panel"), onSelect: () => desktopPost({ t: "quit" }) },
   ];
   return (
@@ -226,6 +232,7 @@ export function MainLayout({
   const [dockTab, setDockTab] = useState<"tasks" | "transfers">("tasks");
   const [dockHeight, setDockHeight] = useState(stored.dockHeight);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [closeAsk, setCloseAsk] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [dragging, setDragging] = useState<"rail" | "tree" | "dock" | "split" | null>(null);
@@ -383,6 +390,7 @@ export function MainLayout({
       if (event.altKey || event.metaKey) return;
       if (event.key === "F11") { handled(); desktopPost({ t: "fullscreen" }); return; }
       if (event.key === "F5") { handled(); window.location.reload(); return; }
+      if (event.key === "F1") { handled(); setShortcutsOpen((value) => !value); return; }
       if (!event.ctrlKey) return;
       if (event.key === "Tab") {
         handled();
@@ -404,6 +412,7 @@ export function MainLayout({
       if (key === "-") { handled(); setZoom(zoom - 0.1); return; }
       if (key === "0") { handled(); setZoom(1); return; }
       if (isTerminalTarget(event.target)) return;
+      if (key === "/") { handled(); setShortcutsOpen((value) => !value); return; }
       if (key === "b") { handled(); latest.current.toggleRail(); return; }
       if (key === "t") { handled(); run.newTab(); return; }
       if (key === "w") { handled(); if (list.length > 1) run.close(current); return; }
@@ -416,6 +425,14 @@ export function MainLayout({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  useEffect(() => {
+    const box = panes.current;
+    if (!box) return;
+    const stopColumns = installColumnResize(box);
+    const stopScroll = installScrollMemory(box, window.__SP_DESKTOP__?.windowId || "main");
+    return () => { stopColumns(); stopScroll(); };
   }, []);
 
   useEffect(() => {
@@ -462,7 +479,7 @@ export function MainLayout({
     <div data-testid="workbench-shell" className={cn("dt-shell workbench-frame", fullscreen && "dt-fullscreen", !native.focused && "dt-blurred", dragging && "select-none")}>
       <header className="dt-titlebar" {...dragHandlers()}>
         <ResizeGrips />
-        {!native.detached && <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} />}
+        {!native.detached && <PanelSwitcher panelName={panelLabel} onOpenSettings={() => setSettingsOpen(true)} onOpenShortcuts={() => setShortcutsOpen(true)} />}
         <TabStrip tabs={stripTabs} active={activePath} split={splitPath} actions={actions} />
         {native.detached
           ? <>
@@ -504,7 +521,11 @@ export function MainLayout({
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{health.code === "certificate"
                 ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，请在客户端设置里移除这个面板后重新连接。", "The panel's certificate changed, so the connection is refused. If you replaced it, remove this panel in client settings and connect again.")
-                : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}</span>
+                : health.lastOnline
+                  ? tx("面板暂时连不上。页面显示的是 {time} 时的数据，恢复后继续更新。", "The panel cannot be reached right now. Pages show what they had at {time} and carry on when it is back.", { time: new Date(health.lastOnline).toLocaleTimeString() })
+                  : native.lastKnown
+                    ? tx("面板暂时连不上。上次连上是 {time}，恢复后继续。", "The panel cannot be reached right now. It was last reached at {time}; this carries on when it is back.", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })
+                    : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}</span>
               <button type="button" className="dt-link" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>
             </div>
           )}
@@ -558,7 +579,9 @@ export function MainLayout({
           {!health.known ? tx("检测中", "Checking") : health.online ? tx("已连接", "Connected") : tx("未连接", "Disconnected")}
           {health.online && typeof health.latencyMs === "number" && <span className="opacity-70">{health.latencyMs} ms</span>}
         </span>
-        <button type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</button>
+        <button type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
+          ? tx("上次主机 {online}/{total} 在线", "Last known: {online}/{total} hosts online", { online: native.lastKnown.hosts.filter((host) => host.online).length, total: native.lastKnown.hosts.length })
+          : tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</button>
         <button type="button" className={cn("dt-status-item", alertCount > 0 && "dt-status-alert")} title={tx("打开告警", "Open alerts")} onClick={() => onNavigate("/alerts")}><Bell className="h-3 w-3" />{alertCount > 0 ? tx("{count} 条告警", "{count} alerts", { count: alertCount }) : tx("无告警", "No alerts")}</button>
         <span className="flex-1" />
         {native.update.state === "ready"
@@ -574,6 +597,7 @@ export function MainLayout({
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       <SlowRequestIndicator />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
       <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>
     </div>

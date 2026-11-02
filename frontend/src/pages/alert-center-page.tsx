@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useRemembered } from "@/lib/remembered";
 import { BellOff, Check, CheckCheck, Layers, Pencil, Plus, RefreshCw, Siren, Sparkles, Trash2 } from "lucide-react";
 
 import { v8Api } from "@/api/v8";
@@ -111,10 +112,10 @@ function EventsTab({ tx, refresh, reload, hosts, hostName, onNavigate, onSilence
   const { toast } = useToast();
   // A message's Open link (?event=…) shows that alert, opened.
   const focus = useMemo(() => new URLSearchParams(window.location.search).get("event") || "", []);
-  const [state, setState] = useState(focus ? "" : "firing");
-  const [source, setSource] = useState("");
-  const [level, setLevel] = useState("");
-  const [query, setQuery] = useState("");
+  const [state, setState] = useRemembered(focus ? "" : "alerts.state", focus ? "" : "firing");
+  const [source, setSource] = useRemembered("alerts.source", "");
+  const [level, setLevel] = useRemembered("alerts.level", "");
+  const [query, setQuery] = useRemembered("alerts.query", "");
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState(focus);
   const [busy, setBusy] = useState("");

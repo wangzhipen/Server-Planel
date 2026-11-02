@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { useRemembered } from "@/lib/remembered";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
@@ -575,10 +576,10 @@ function Detail({ label, value: content }: { label: string; value: string }) {
 export function ProductTasksPage({ compact = false }: { compact?: boolean } = {}) {
   const { t } = useI18n();
   const { toast } = useToast();
-  const [status, setStatus] = useState("");
-  const [source, setSource] = useState("");
+  const [status, setStatus] = useRemembered("tasks.status", "");
+  const [source, setSource] = useRemembered("tasks.source", "");
   const [limit, setLimit] = useState(50);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("tasks.query", "");
   const tasks = useV8Query(
     (signal) =>
       v8Api

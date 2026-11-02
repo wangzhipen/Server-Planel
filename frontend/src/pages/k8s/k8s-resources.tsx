@@ -1,4 +1,5 @@
 import { uiLocale } from "@/lib/formatters";
+import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Copy, FileCode2, Lock, Plus, Search, Store, X } from "lucide-react";
 
@@ -56,7 +57,7 @@ export function K8sResources({ cluster, category, resources, resource, onResourc
   const showMap = view === "map";
   const showTasks = view === "tasks";
   const [namespace, setNamespace] = useState(() => readNamespace(cluster.id));
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useRemembered("k8s.query", "");
   const [selected, setSelected] = useState<K8sObject | null>(null);
   useEffect(() => {
     try { window.localStorage.setItem(storageKey(cluster.id), namespace); } catch { /* per-viewer convenience only */ }

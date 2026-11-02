@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRemembered } from "@/lib/remembered";
 import { Ban, CheckCircle2, Loader2, Play, RotateCcw, XCircle } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -146,8 +147,8 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
   const catalog = useActionCatalog();
   const labels = (catalog.data?.actions || {}) as Record<string, string>;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [stateFilter, setStateFilter] = useState("");
-  const [osFilter, setOsFilter] = useState("");
+  const [stateFilter, setStateFilter] = useRemembered("fleet.state", "");
+  const [osFilter, setOsFilter] = useRemembered("fleet.os", "");
   const [groupFilter, setGroupFilter] = useState("");
   const [action, setAction] = useState("lynis");
   const [taskId, setTaskId] = useState("");

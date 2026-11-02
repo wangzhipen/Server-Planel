@@ -1,4 +1,5 @@
 import { useConfirm } from "@/components/confirm-dialog";
+import { useRemembered } from "@/lib/remembered";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -240,8 +241,8 @@ function AppsSwitch({ active, onNavigate }: { active: AppsTab; onNavigate: (path
 
 function CatalogView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
+  const [query, setQuery] = useRemembered("apps.query", "");
+  const [category, setCategory] = useRemembered("apps.category", "");
   const catalog = useV8Query(
     (signal) =>
       v8Api.listAppTemplates({

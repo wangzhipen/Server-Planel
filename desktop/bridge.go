@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -73,6 +74,7 @@ func (w *Window) pushState() {
 		"pinned":    w.top,
 		"canAdopt":  home != nil && home != w,
 		"adoptTo":   adoptTo,
+		"lastKnown": w.lastKnown(),
 		"update":    a.updater.status(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
@@ -218,7 +220,9 @@ func (w *Window) onMessage(message, source string) {
 		a.showTaskbarProgress(w)
 	case "trayStatus":
 		if a.reporter(w) {
+			wasUp := a.tray.report(w.panelID).answering()
 			a.tray.setStatus(w.panelID, m.Hosts, m.PanelDown)
+			w.rememberHosts(m.Hosts, m.PanelDown, wasUp)
 		}
 	case "external":
 		if strings.HasPrefix(m.URL, "http://") || strings.HasPrefix(m.URL, "https://") {
@@ -474,6 +478,35 @@ func (a *App) removePanel(id string) {
 		}
 	}
 	a.panelsChanged()
+}
+
+// rememberHosts keeps the page's report for when the panel can't be asked: at the
+// next start a page may have nothing else to show.
+func (w *Window) rememberHosts(hosts []trayHost, down, wasUp bool) {
+	if w.panel == nil {
+		return
+	}
+	changed := false
+	if down {
+		// The moment it went away is the last moment these were true. A panel that
+		// has been down since the client started keeps the time it already has.
+		changed = wasUp
+	} else if len(hosts) > 0 {
+		changed = !slices.Equal(w.panel.LastHosts, hosts)
+		w.panel.LastHosts = hosts
+	}
+	if changed {
+		w.panel.LastSeen = time.Now().Unix()
+		w.app.config.save()
+		w.pushState()
+	}
+}
+
+func (w *Window) lastKnown() any {
+	if w.panel == nil || w.panel.LastSeen == 0 {
+		return nil
+	}
+	return map[string]any{"at": w.panel.LastSeen, "hosts": w.panel.LastHosts}
 }
 
 // panelsChanged is for after the list changes: windows hold pointers into the old

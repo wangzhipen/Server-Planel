@@ -155,6 +155,11 @@ func (t *Tray) refresh() {
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 }
 
+// answering says the panel has been heard from and hasn't gone away since.
+func (r *trayReport) answering() bool {
+	return len(r.hosts) > 0 && !r.down
+}
+
 func (t *Tray) report(panel string) *trayReport {
 	for _, report := range t.reports {
 		if report.panel == panel {
