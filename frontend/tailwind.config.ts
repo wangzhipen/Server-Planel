@@ -5,6 +5,10 @@ export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
+      // One monospace face everywhere: font-mono, code, numbers and terminals (lib/terminal-prefs default).
+      fontFamily: {
+        mono: ['"JetBrains Mono"', '"Cascadia Mono"', '"Cascadia Code"', "Consolas", '"Sarasa Mono SC"', "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+      },
       colors: {
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",

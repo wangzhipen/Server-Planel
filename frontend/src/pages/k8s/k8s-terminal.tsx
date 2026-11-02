@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { loadTerminalPrefs, terminalFonts } from "@/lib/terminal-prefs";
 import { Bug, RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export function K8sTerminal({ cluster, namespace, pod, containers, canDebug }: {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!host.current) return;
-    const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", theme: { background: "#0d1117", foreground: "#c9d1d9" }, scrollback: 5000 });
+    const term = new XTerm({ cursorBlink: true, fontSize: 13, fontFamily: terminalFonts[loadTerminalPrefs().font]?.family || terminalFonts.default.family, theme: { background: "#0d1117", foreground: "#c9d1d9" }, scrollback: 5000 });
     term.open(host.current);
     let fit: { fit: () => void; proposeDimensions: () => { cols: number; rows: number } | undefined } | null = null;
     const params: Record<string, string> = { namespace, pod, container };

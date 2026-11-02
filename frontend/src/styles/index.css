@@ -265,7 +265,7 @@ code {
 code,
 pre,
 kbd {
-  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: theme("fontFamily.mono");
 }
 
 ::selection {
@@ -316,7 +316,7 @@ kbd {
   }
 
   .num {
-    font-family: "JetBrains Mono", "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+    font-family: theme("fontFamily.mono");
     font-variant-numeric: tabular-nums;
   }
 
@@ -390,10 +390,14 @@ kbd {
   min-width: 0;
 }
 
-.workbench-page h1,
-.workbench-page h2 {
-  font-size: clamp(1.05rem, 1.4vw, 1.3rem);
+/* Headings that do not choose a size get one size, the same in every window:
+   a heading that does choose one (a small embedded header) keeps it. */
+.workbench-page :is(h1, h2):not([class*="text-xs"], [class*="text-sm"], [class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"], [class*="text-["]) {
+  font-size: 1.125rem;
   line-height: 1.4;
+}
+
+.workbench-page :is(h1, h2) {
   letter-spacing: -0.01em;
 }
 
@@ -463,8 +467,7 @@ kbd {
     padding: 0.75rem;
   }
 
-  .workbench-page h1,
-  .workbench-page h2 {
+  .workbench-page :is(h1, h2):not([class*="text-xs"], [class*="text-sm"], [class*="text-base"], [class*="text-lg"], [class*="text-xl"], [class*="text-2xl"], [class*="text-3xl"], [class*="text-["]) {
     font-size: 1.05rem;
   }
 

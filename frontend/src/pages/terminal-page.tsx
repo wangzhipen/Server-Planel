@@ -783,7 +783,8 @@ export function TerminalPage({
   const iconButton = "h-8 w-8";
 
   return (
-    <div className={compact ? "flex h-full min-h-[420px] flex-col gap-2" : "space-y-4"}>
+    // Both forms fill the page, so the terminal never sits in a page that scrolls around it.
+    <div className={compact ? "flex h-full min-h-[420px] flex-col gap-2" : "flex h-full min-h-[480px] flex-col gap-4"}>
       {batchOpen && <BatchExecDialog open={batchOpen} onOpenChange={setBatchOpen} hosts={(hosts.data?.hosts || []) as Array<{ id: string; name?: string; address?: string; enabled?: boolean; os?: string }>} initialHostId={hostId || undefined} />}
       {recordingsOpen && <RecordingsDialog open={recordingsOpen} onOpenChange={setRecordingsOpen} hostId={hostId || undefined} />}
       {!compact && (
@@ -801,7 +802,7 @@ export function TerminalPage({
         </div>
       )}
       {!ready && <HostAvailabilityNotice state={availabilityState} message={message} />}
-      <div ref={frameRef} className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm ${compact ? "flex-1" : ""}`}>
+      <div ref={frameRef} className={`flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card shadow-sm flex-1`}>
         <div className="flex flex-wrap items-center gap-1 border-b bg-muted/40 px-2 py-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
             {tabs.map((tab) => (
@@ -868,7 +869,7 @@ export function TerminalPage({
           </div>
         )}
         <div className="flex min-h-0 flex-1">
-          <div className={`relative min-w-0 flex-1 ${compact ? "min-h-[320px]" : "h-[min(64vh,680px)] min-h-72"}`}>
+          <div className={`relative min-w-0 flex-1 ${compact ? "min-h-[320px]" : "min-h-72"}`}>
             {hostId ? tabs.map((tab) => (
               <TerminalSession
                 key={`${hostId}:${tab.id}`}

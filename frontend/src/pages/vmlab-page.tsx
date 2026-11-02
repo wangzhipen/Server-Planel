@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Cpu, Download, HardDrive, Loader2, Play, P
 import { v8Api, v8VMLabConsoleURL } from "@/api/v8";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { loadTerminalPrefs, terminalFonts } from "@/lib/terminal-prefs";
 import type { V8CredentialPublic, V8VMLabCreateRequest, V8VMLabImage, V8VMLabInstance, V8VMLabNetwork } from "@/api/generated/v8";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -176,7 +177,7 @@ export function VMLabPage({ onNavigate }: { onNavigate: (path: string) => void }
       cursorBlink: true,
       convertEol: true,
       scrollback: 3000,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: terminalFonts[loadTerminalPrefs().font]?.family || terminalFonts.default.family,
       fontSize: 13,
       theme: { background: "#020617", foreground: "#e2e8f0", cursor: "#93c5fd" },
     });
