@@ -201,7 +201,7 @@ export function UserManagementPage() {
             <p className="text-sm text-destructive">{loadError}</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-sm">
+              <table className="w-full min-w-[620px] text-sm">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="w-8 py-2"><input type="checkbox" aria-label={tx("全选本页", "Select page")} checked={allVisibleSelected} onChange={() => setSelected((items) => {

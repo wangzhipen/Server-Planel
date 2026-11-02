@@ -417,8 +417,8 @@ function RulesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh: n
   return <Card>
     {confirmDialog}
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
-      <div><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。", "New hosts get baseline rules for disk, memory, failed services and Agent offline; adjust thresholds, durations and cooldowns here, or add rules.")}</CardDescription></div>
-      <div className="flex gap-2"><select className={`${inputClass} w-48`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" })}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
+      <div className="min-w-0 flex-1"><CardTitle>{tx("主机告警规则", "Host alert rules")}</CardTitle><CardDescription>{tx("新加入的主机会自动获得磁盘、内存、服务失败和 Agent 离线的基础规则；这里可以调整阈值、持续时间和冷却时间，或新增规则。", "New hosts get baseline rules for disk, memory, failed services and Agent offline; adjust thresholds, durations and cooldowns here, or add rules.")}</CardDescription></div>
+      <div className="flex shrink-0 gap-2"><select className={`${inputClass} w-40 shrink-0`} value={hostFilter} onChange={(event) => setHostFilter(event.target.value)} aria-label={tx("主机", "Host")}><option value="">{tx("所有主机", "All hosts")}</option>{hosts.map((host) => <option key={host.id} value={host.id}>{host.name || host.address}</option>)}</select><Button onClick={() => setDraft({ ...emptyRule, hostId: hostFilter || hosts[0]?.id || "" })}><Plus className="h-4 w-4" />{tx("新增", "Add")}</Button></div>
     </CardHeader>
     <CardContent>
       {rules.error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(rules.error, t)}</p>}
@@ -518,8 +518,8 @@ function SilencesTab({ tx, refresh, reload, hosts, hostName }: { tx: Tx; refresh
   return <Card>
     {confirmDialog}
     <CardHeader className="flex flex-col gap-3 space-y-0 md:flex-row md:items-start md:justify-between">
-      <div><CardTitle>{tx("静默与维护窗口", "Silences & maintenance windows")}</CardTitle><CardDescription>{tx("静默期间告警照常记录，只是不发通知、不触发 AI 分析。维护窗口每周按时生效，适合固定的备份或升级时段。", "Alerts are still recorded while silenced, just not sent or analysed. Maintenance windows repeat weekly, for regular backup or upgrade slots.")}</CardDescription></div>
-      <div className="flex gap-2">
+      <div className="min-w-0 flex-1"><CardTitle>{tx("静默与维护窗口", "Silences & maintenance windows")}</CardTitle><CardDescription>{tx("静默期间告警照常记录，只是不发通知、不触发 AI 分析。维护窗口每周按时生效，适合固定的备份或升级时段。", "Alerts are still recorded while silenced, just not sent or analysed. Maintenance windows repeat weekly, for regular backup or upgrade slots.")}</CardDescription></div>
+      <div className="flex shrink-0 gap-2">
         <Button variant="outline" onClick={() => setDraft({ name: "", enabled: true, mode: "window", windows: [{ start: "02:00", end: "04:00", days: [] }] })}><Plus className="h-4 w-4" />{tx("维护窗口", "Window")}</Button>
         <Button onClick={() => setDraft({ name: "", enabled: true, mode: "once", endsAt: toLocalInput(new Date(Date.now() + 2 * 3600_000).toISOString()) })}><Plus className="h-4 w-4" />{tx("临时静默", "Silence")}</Button>
       </div>

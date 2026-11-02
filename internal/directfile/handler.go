@@ -326,8 +326,15 @@ func (s *session) handle(request protocol.FileRequest, write func(any) error) er
 		if err != nil {
 			return err
 		}
+		if fileaccess.VirtualTree(value) {
+			return write(map[string]any{"type": "data", "payload": map[string]any{"success": true, "size": 0, "files": 0, "partial": false, "virtual": true}})
+		}
 		counter := fileaccess.NewDirSizeCounter(time.Now())
 		for walker := s.client.Walk(value); walker.Step(); {
+			if walker.Stat() != nil && walker.Stat().IsDir() && fileaccess.VirtualTree(walker.Path()) {
+				walker.SkipDir()
+				continue
+			}
 			if !counter.Add(walker.Stat(), walker.Err(), time.Now()) {
 				break
 			}

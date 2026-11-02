@@ -21,6 +21,7 @@ export function Header({
   aiOpen = false,
   onToggleTasks,
   tasksOpen = false,
+  actionsSlot,
 }: {
   title: string;
   description: string;
@@ -32,6 +33,8 @@ export function Header({
   aiOpen?: boolean;
   onToggleTasks?: () => void;
   tasksOpen?: boolean;
+  /** Receives the element the shown page puts its own actions in. */
+  actionsSlot?: (node: HTMLDivElement | null) => void;
 }) {
   const { theme, toggleTheme } = useTheme();
   const { language, setLanguage, t, tx } = useI18n();
@@ -69,11 +72,12 @@ export function Header({
         <PageHeader title={title} description={description} level="h1" />
       </div>
       <div className="flex items-center gap-1.5">
+        {actionsSlot && <div ref={actionsSlot} className="page-bar-slot" />}
         {!hideHostSelector && <select
           aria-label={t("common.selectHost")}
           value={selectedHostId}
           onChange={(event) => setSelectedHostId(event.target.value)}
-          className="hidden h-9 max-w-44 rounded-md border bg-background px-2 text-xs md:block"
+          className="header-host-select hidden h-9 max-w-44 rounded-md border bg-background px-2 text-xs md:block"
         >
           <option value="">{t("common.selectHost")}</option>
           {hosts.data?.hosts.map((host) => (

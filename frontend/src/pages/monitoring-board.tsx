@@ -168,7 +168,8 @@ function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset
       {tx(section.titleZh, section.title)}
       {collapsed ? <span className="ml-1 text-xs font-normal text-muted-foreground">{tx("{count} 个面板", "{count} panels", { count: panels.length })}</span> : null}
     </button>
-    {collapsed ? null : <div className="grid gap-3" style={{ gridTemplateColumns: stats ? "repeat(auto-fit, minmax(min(150px, 100%), 1fr))" : "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
+    {/* Stats wrap and grow, so a short last row fills the width instead of leaving one card alone. */}
+    {collapsed ? null : <div className={stats ? "flex flex-wrap gap-3 [&>*]:min-w-0 [&>*]:flex-[1_1_140px]" : "grid gap-3"} style={stats ? undefined : { gridTemplateColumns: "repeat(auto-fit, minmax(min(440px, 100%), 1fr))" }}>
       {panels.map((panel) => panel.kind === "stat"
         ? <StatPanel key={panel.id} panel={panel} hostId={hostId} window={window} />
         : <GraphPanel key={panel.id} panel={panel} hostId={hostId} window={window} onZoom={onZoom} onReset={onReset} />)}

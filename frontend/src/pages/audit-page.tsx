@@ -1,3 +1,4 @@
+import { PageBarActions } from "@/components/page-bar-actions";
 import { uiLocale } from "@/lib/formatters";
 import { useRemembered } from "@/lib/remembered";
 import { useEffect, useMemo, useState } from "react";
@@ -164,10 +165,10 @@ export function ProductAuditPage() {
     <div className="space-y-5">
       <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <p className="text-sm text-muted-foreground">{tx("只列出人和 AI 做的操作；点击任意一条查看完整详情。", "Only what people and the AI did; click any entry for the full details.")}</p>
-        <div className="flex gap-2">
+        <PageBarActions className="flex gap-2">
           <Button variant="outline" size="sm" disabled={exporting || !events.length} onClick={() => void exportCsv()}>{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}{tx("导出 CSV", "Export CSV")}</Button>
           <Button variant="outline" size="sm" onClick={() => audit.reload()}><RefreshCw className={cn("h-4 w-4", audit.loading && "animate-spin")} />{t("common.refresh")}</Button>
-        </div>
+        </PageBarActions>
       </div>
 
       <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(120px,1fr))]">

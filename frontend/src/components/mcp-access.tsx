@@ -144,7 +144,7 @@ export function MCPApprovals() {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <p className="flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" />{tx("待批准的修改", "Pending approval")}</p>
+        <p className="flex items-center gap-1.5 text-sm font-medium"><ShieldCheck className="h-4 w-4 text-primary" />{pending.length ? tx("待批准的修改", "Pending approval") : tx("批准记录", "Approval history")}</p>
         {pending.length > 0 && <Badge variant="warning">{pending.length}</Badge>}
         <Button size="icon" variant="ghost" className="ml-auto h-7 w-7" onClick={() => approvals.reload()} aria-label={tx("刷新", "Refresh")}><RefreshCw className="h-3.5 w-3.5" /></Button>
       </div>
@@ -183,6 +183,8 @@ export function MCPApprovals() {
 export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; tokenName?: string; onClear: () => void }) {
   const { tx } = useI18n();
   const calls = useV8Query(`mcp-calls:${tokenId || ""}`, () => v8Api.call<{ calls: Call[] }>("GET", `/api/v8/mcp/calls${tokenId ? `?tokenId=${encodeURIComponent(tokenId)}` : ""}`), [tokenId], { retry: 0 });
+  const hosts = useV8Query("mcp-hosts", () => v8Api.call<{ hosts: HostRow[] }>("GET", "/api/v8/hosts"), [], { retry: 0 });
+  const hostName = (id: string) => (hosts.data?.hosts || []).find((host) => host.id === id)?.name || id;
   const rows = calls.data?.calls || [];
   return (
     <div className="space-y-2">
@@ -194,16 +196,16 @@ export function MCPCalls({ tokenId, tokenName, onClear }: { tokenId?: string; to
       {calls.loading && !rows.length ? <Loader2 className="h-4 w-4 animate-spin" /> : calls.error && !rows.length ? <LoadFailed onRetry={calls.reload} /> : !rows.length ? <p className="text-xs text-muted-foreground">{tx("还没有调用记录", "No calls yet")}</p> : (
         <div className="max-h-[60vh] overflow-y-auto rounded-lg border">
           <table className="w-full text-xs">
-            <thead className="sticky top-0 bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
+            <thead className="sticky top-0 whitespace-nowrap bg-card text-left text-muted-foreground"><tr><th className="px-2 py-1.5">{tx("时间", "Time")}</th><th>{tx("工具", "Tool")}</th><th>{tx("主机", "Host")}</th><th>{tx("结果", "Outcome")}</th><th>{tx("耗时", "Took")}</th><th>{tx("来源", "Source")}</th></tr></thead>
             <tbody>
               {rows.map((call) => (
                 <tr key={call.id} className="border-t">
                   <td className="whitespace-nowrap px-2 py-1">{formatTimestamp(call.createdAt)}</td>
                   <td className="font-mono">{call.action === "mcp.server.denied" ? tx("（来源地址被拒）", "(address refused)") : call.tool}</td>
-                  <td className="max-w-[8rem] truncate">{call.hostId || "—"}</td>
+                  <td className="max-w-[8rem] truncate" title={call.hostId}>{call.hostId ? hostName(call.hostId) : "—"}</td>
                   <td><Badge variant={call.outcome === "success" ? "success" : "danger"}>{call.outcome === "success" ? tx("成功", "OK") : tx("失败", "Failed")}</Badge></td>
                   <td className="tabular-nums">{call.elapsedMs ? `${(call.elapsedMs / 1000).toFixed(1)}s` : "—"}</td>
-                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "")}</td>
+                  <td className="max-w-[12rem] truncate text-muted-foreground" title={call.message}>{call.message?.replace(/^MCP token /, "").replace(/\s*\[[0-9a-f-]{8,}\]/i, "")}</td>
                 </tr>
               ))}
             </tbody>

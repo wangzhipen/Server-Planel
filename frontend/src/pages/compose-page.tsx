@@ -314,7 +314,7 @@ export function ComposePage({
       {!hostReady && (
         <HostAvailabilityNotice state={availabilityState} message={hostReadyMessage} />
       )}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
         <Summary
           icon={Server}
           label={t("common.host")}

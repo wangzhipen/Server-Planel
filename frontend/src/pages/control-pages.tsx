@@ -392,15 +392,15 @@ export function ProductTransfersPage({ compact = false }: { compact?: boolean } 
                         data-state={id === selectedId ? "selected" : undefined}
                         onClick={() => id !== "—" && setSelectedId(id)}
                       >
-                        <TableCell className="font-mono text-xs">
-                          {id}
+                        <TableCell className="whitespace-nowrap font-mono text-xs" title={id}>
+                          {id.slice(0, 8)}
                         </TableCell>
                         <TableCell className="max-w-72 truncate" title={`${hostLabel(value(item, "sourceHostId"))}:${value(item, "sourcePath")} → ${hostLabel(value(item, "destinationHostId"))}:${value(item, "destinationPath")}`}>
                           <span className="font-medium">{hostLabel(value(item, "sourceHostId"))}</span>:{value(item, "sourcePath")} →{" "}
                           <span className="font-medium">{hostLabel(value(item, "destinationHostId"))}</span>:{value(item, "destinationPath")}
                         </TableCell>
-                        <TableCell>{progress}</TableCell>
-                        <TableCell>
+                        <TableCell className="whitespace-nowrap tabular-nums">{progress}</TableCell>
+                        <TableCell className="whitespace-nowrap">
                           <Badge variant={variant(status)}>
                             {statusLabel(status, t)}
                           </Badge>

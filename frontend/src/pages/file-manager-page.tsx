@@ -321,7 +321,7 @@ export function FileManagerPage({
   const [permissionError, setPermissionError] = useState("");
   const [fileCapabilities, setFileCapabilities] = useState<Record<string, unknown>>({});
   // Folder sizes are counted only when asked: a big tree takes a while.
-  const [dirSizes, setDirSizes] = useState<Record<string, { size: number; files: number; partial: boolean }>>({});
+  const [dirSizes, setDirSizes] = useState<Record<string, { size: number; files: number; partial: boolean; virtual: boolean }>>({});
   const [pendingDelete, setPendingDelete] = useState<Entry[] | null>(null);
   const [pendingRename, setPendingRename] = useState<Entry | null>(null);
   const [pendingServerCancel, setPendingServerCancel] = useState<string | null>(
@@ -662,7 +662,7 @@ export function FileManagerPage({
     try {
       for (const entry of folders) {
         const payload = object((await request({ action: "dirsize", path: entry.path }, 45_000)).payload);
-        setDirSizes((value) => ({ ...value, [entry.path as string]: { size: Number(payload.size) || 0, files: Number(payload.files) || 0, partial: payload.partial === true } }));
+        setDirSizes((value) => ({ ...value, [entry.path as string]: { size: Number(payload.size) || 0, files: Number(payload.files) || 0, partial: payload.partial === true, virtual: payload.virtual === true } }));
       }
     } catch (value) {
       recordError(value);
@@ -1509,6 +1509,7 @@ export function FileManagerPage({
                       <TableCell className="whitespace-nowrap">{kind.label}</TableCell>
                       <TableCell className="whitespace-nowrap tabular-nums">
                         {!entry.directory ? formatBytes(entry.size)
+                          : entry.path && dirSizes[entry.path]?.virtual ? <span className="text-muted-foreground" title={localize("内核生成的虚拟文件系统，不占磁盘空间", "A virtual file system made by the kernel; it takes no disk space")}>{localize("虚拟", "Virtual")}</span>
                           : entry.path && dirSizes[entry.path] ? <span title={localize("{n} 个文件{more}", "{n} files{more}", { n: dirSizes[entry.path].files, more: dirSizes[entry.path].partial ? localize("（未数完）", " (count stopped early)") : "" })}>{dirSizes[entry.path].partial ? "≥ " : ""}{formatBytes(dirSizes[entry.path].size)}</span>
                           : fileCapabilities.dirSize === true ? <button type="button" className="text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" disabled={busy || listing} title={localize("统计这个文件夹的总大小", "Count this folder's total size")} onClick={() => void measureFolders([entry])}>{localize("计算", "Calculate")}</button>
                           : "—"}

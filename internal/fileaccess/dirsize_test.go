@@ -35,6 +35,14 @@ func TestDirSizeCountsRegularFilesOnly(t *testing.T) {
 	}
 }
 
+func TestVirtualTreeCoversKernelFileSystemsOnly(t *testing.T) {
+	for name, want := range map[string]bool{"/proc": true, "/proc/1": true, "/sys/fs": true, "/dev": true, "/": false, "/procedures": false, "/var/dev": false, "C:/proc": false} {
+		if got := VirtualTree(name); got != want {
+			t.Fatalf("VirtualTree(%q)=%v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestDirSizeStopsAtDeadlineAndMarksErrors(t *testing.T) {
 	now := time.Now()
 	counter := NewDirSizeCounter(now)

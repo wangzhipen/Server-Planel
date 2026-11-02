@@ -548,7 +548,7 @@ export function MainLayout({
             <h1 className="dt-page-title">{pageTitle}</h1>
             {pageDetail && <p className="dt-page-detail" title={pageDetail}>{pageDetail}</p>}
             <span className="flex-1" />
-            <div ref={setBarSlot} className="dt-bar-slot" />
+            <div ref={setBarSlot} className="page-bar-slot dt-bar-slot" />
             {splitPath && <button type="button" className="dt-bar-button" title={splitDirection === "columns" ? tx("改为上下并排", "Stack top and bottom") : tx("改为左右并排", "Place side by side")} aria-label={tx("切换并排方向", "Change split direction")} onClick={() => onSplitDirectionChange(splitDirection === "columns" ? "rows" : "columns")}><ArrowDownUp className="h-4 w-4" /></button>}
             {!native.detached && <button type="button" className="dt-bar-button" title={tx("移到独立窗口（Ctrl+Shift+D）", "Move to its own window (Ctrl+Shift+D)")} aria-label={tx("移到独立窗口", "Move to its own window")} disabled={!canPopOut(activePath, tabs.length)} onClick={() => popOutTab(activePath, actions)}><ExternalLink className="h-3.5 w-3.5" /></button>}
             <button type="button" className="dt-bar-button" title={tx("重新载入（F5）", "Reload (F5)")} aria-label={tx("重新载入", "Reload")} onClick={() => window.location.reload()}><RefreshCw className="h-3.5 w-3.5" /></button>

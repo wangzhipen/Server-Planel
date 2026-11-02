@@ -11,6 +11,7 @@ import { useI18n, localize } from "@/i18n";
 import { useAppStore } from "@/stores/app-store";
 import { useV8Query } from "@/hooks/use-v8-query";
 import { v8Api, type V8Host } from "@/api/v8";
+import { PageBarSlotContext } from "@/components/page-bar-actions";
 import { WorkbenchVisibilityProvider } from "@/layouts/workbench-context";
 import { clampWorkbenchSplitRatio } from "@/layouts/workbench-state";
 import { readHostStatus } from "@/lib/host-availability";
@@ -244,6 +245,8 @@ export function WorkbenchLayout({
   const [dragging, setDragging] = useState<"tree" | "bottom" | "split" | null>(null);
   const dragOrigin = useRef<{ x: number; y: number; value: number } | null>(null);
   const panesRef = useRef<HTMLDivElement>(null);
+  // The shown page puts its everyday actions in the header, beside its title.
+  const [barSlot, setBarSlot] = useState<HTMLDivElement | null>(null);
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);
   const activeWorkspace = useV8Query(
@@ -377,7 +380,7 @@ export function WorkbenchLayout({
       </aside>
       {treeCollapsed && showTree && <button type="button" className="hidden w-8 shrink-0 items-center justify-center border-r border-border/70 bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:flex" title={localize("展开主机资源树", "Expand host tree")} aria-label={localize("展开主机资源树", "Expand host tree")} onClick={() => setTreeCollapsed(false)}><ChevronRight className="h-4 w-4" /></button>}
       <div className="flex min-w-0 flex-1 flex-col">
-        <Header title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
+        <Header actionsSlot={setBarSlot} title={activeLabel} description={activeHost && hostScoped ? `${activeHost.address} · ${activeHostStatus === "unavailable" ? localize("连接状态获取失败", "Connection status unavailable") : connectionLabel(activeHostStatus, t)} · ${activeHost.connectionMode === "direct" ? localize("SSH 直连", "Direct SSH") : "Agent"}` : description} onNavigate={onNavigate} onOpenNavigation={() => setMobileTreeOpen((value) => !value)} hideHostSelector onToggleAI={() => setAiOpen((value) => !value)} aiOpen={aiOpen} onToggleTasks={() => setBottomOpen((value) => !value)} tasksOpen={bottomOpen} />
         {mobileTreeOpen && <div className="absolute inset-x-14 top-14 z-40 h-[70vh] max-h-[70vh] overflow-hidden rounded-2xl border bg-card shadow-elev3 md:hidden"><HostResourceTree hosts={hosts} hostStatuses={hostStatuses} activeHostId={activeHostId} activeHostStatus={activeHostStatus} activePath={activePath} query={treeSearch} loading={hostsQuery.loading} error={hostsQuery.error} onQuery={setTreeSearch} onRetry={hostsQuery.reload} onOpen={(path) => { onNavigate(path); setMobileTreeOpen(false); }} onCollapse={() => setMobileTreeOpen(false)} /></div>}
         <div className="min-h-0 flex-1">
           <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -404,7 +407,7 @@ export function WorkbenchLayout({
                   onFocusCapture={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                   onPointerDown={() => visible && tab.path !== activePath && onActivateTab(tab.path)}
                 >
-                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{localize("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{localize("前往主机管理", "Go to Hosts")}</button></div>}<WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{localize("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{localize("前往主机管理", "Go to Hosts")}</button></div>}<PageBarSlotContext.Provider value={visible && tab.path === activePath && !disabledHost ? barSlot : null}><WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider></PageBarSlotContext.Provider>
                 </div>;
               })}
               {splitPath && <div role="separator" aria-label={localize("调整分屏大小", "Resize split")} aria-orientation={splitDirection === "columns" ? "vertical" : "horizontal"} aria-valuenow={Math.round(splitRatio * 100)} tabIndex={0} style={splitDirection === "columns" ? { gridColumn: "2", gridRow: "1" } : { gridColumn: "1", gridRow: "2" }} className={`z-10 bg-border hover:bg-primary/60 ${splitDirection === "columns" ? "cursor-col-resize" : "cursor-row-resize"}`} onPointerDown={splitResizeStart} onKeyDown={(event) => { if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) { event.preventDefault(); const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -0.03 : 0.03; onSplitRatioChange(clampWorkbenchSplitRatio(splitRatio + delta)); } }} />}

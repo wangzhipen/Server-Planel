@@ -1,4 +1,5 @@
 import { lazyPage } from "@/lib/stale-bundle";
+import { ProductTransfersPage } from "@/pages/control-pages";
 import { useRemembered } from "@/lib/remembered";
 import { isDetachedWindow } from "@/lib/desktop";
 import { AccountSection } from "@/pages/account-settings";
@@ -752,11 +753,7 @@ export function HostWorkspacePage({
         />
       )}
       {current === "transfers" && (
-        <TransfersPage
-          hostId={hostId}
-          hostReady={sectionReady("transfers")}
-          hostReadyMessage={readinessMessage("transfers")}
-        />
+        <ProductTransfersPage />
       )}
       {current === "services" && (
         <ServicesPageAdapter
@@ -1010,7 +1007,7 @@ function WorkspaceOverview({
   ];
   return (
     <div className="space-y-4">
-      <section className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(210px,1fr))]">
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <RingMetric
           label={t("dashboard.cpu")}
           value={percentText(cpuUsage)}
@@ -1033,11 +1030,6 @@ function WorkspaceOverview({
           icon={Network}
           label={t("core.network")}
           value={liveValue("networkReceive") !== undefined || liveValue("networkTransmit") !== undefined ? `↓ ${formatRate(liveValue("networkReceive"))}  ↑ ${formatRate(liveValue("networkTransmit"))}` : interfaces.length ? localize("{count} 块网卡", "{count} interfaces", { count: interfaces.length }) : "—"}
-        />
-        <Metric
-          icon={Wifi}
-          label={t("core.agentState")}
-          value={statusLabel(stringValue(agent.status, "unknown"), t)}
         />
       </section>
       <Card>
@@ -1436,149 +1428,6 @@ export function OperationsPage({
           </div>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-export function TransfersPage({
-  hostId,
-  hostReady: requestedHostReady,
-  hostReadyMessage: requestedHostReadyMessage,
-}: HostReadyProps = {}) {
-  const { t } = useI18n();
-  const {
-    hosts,
-    hostId: selectedHostId,
-    setSelectedHostId,
-    capabilities,
-    canUseCapability,
-    readinessMessage,
-    hostAvailabilityState,
-  } = useV8Hosts(hostId);
-  const hostReady = requestedHostReady ?? canUseCapability("files");
-  const hostReadyMessage = requestedHostReadyMessage || readinessMessage("files");
-  const transfers = useV8Query(
-    (signal) =>
-      v8Api
-        .listTransfers({ signal })
-        .then((response) =>
-          requireSuccess(response, t("core.operationFailed")),
-        ),
-    [],
-    { passSignal: true, dedupKey: "core-transfers" },
-  );
-  const [sourcePath, setSourcePath] = useState("");
-  const [destinationPath, setDestinationPath] = useState("");
-  const [destinationHostId, setDestinationHostId] = useState("");
-  const [message, setMessage] = useState("");
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    if (!hostReady) {
-      setMessage(hostReadyMessage || t("core.offlineHint"));
-      return;
-    }
-    if (
-      !selectedHostId ||
-      !destinationHostId ||
-      !sourcePath ||
-      !destinationPath
-    )
-      return;
-    try {
-      requireSuccess(
-        await v8Api.createTransfer({
-          sourceHostId: selectedHostId,
-          destinationHostId,
-          sourcePath,
-          destinationPath,
-        }),
-        t("core.operationFailed"),
-      );
-      setMessage(t("core.operationSuccess"));
-      transfers.reload();
-    } catch (error) {
-      setMessage(errorMessage(error, t));
-    }
-  }
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={t("nav.transfers.label")}
-        description={t("nav.transfers.description")}
-        actions={
-          <>
-            {!hostId && (
-              <HostPicker
-                hostId={selectedHostId}
-                onChange={setSelectedHostId}
-                hosts={hosts.data?.hosts || []}
-              />
-            )}
-          </>
-        }
-      />
-      {!hostReady && (
-        <ReadinessNotice
-          state={hostAvailabilityState}
-          message={hostReadyMessage || t("core.offlineHint")}
-        />
-      )}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("core.create")}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form className="grid gap-3 md:grid-cols-4" onSubmit={create}>
-            <input
-              value={sourcePath}
-              onChange={(event) => setSourcePath(event.target.value)}
-              placeholder={t("core.filePath")}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            />
-            <select
-              value={destinationHostId}
-              onChange={(event) => setDestinationHostId(event.target.value)}
-              className="h-10 rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="">{t("core.select")}</option>
-              {hosts.data?.hosts.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name || item.address}
-                </option>
-              ))}
-            </select>
-            <input
-              value={destinationPath}
-              onChange={(event) => setDestinationPath(event.target.value)}
-              placeholder={t("core.filePath")}
-              className="h-10 rounded-md border bg-background px-3 py-2 text-sm"
-            />
-            <Button type="submit" disabled={!hostReady}>
-              {t("core.create")}
-            </Button>
-          </form>
-          {message && (
-            <p className="mt-3 text-sm text-muted-foreground">{message}</p>
-          )}
-        </CardContent>
-      </Card>
-      <ListCard
-        title={t("core.list")}
-        loading={transfers.loading}
-        error={transfers.error}
-        items={responseItems(transfers.data, "tasks")}
-        columns={[
-          {
-            label: t("core.createdAt"),
-            value: (item) => item.createdAt || item.time,
-          },
-          { label: t("common.status"), value: (item) => item.status },
-          {
-            label: t("core.filePath"),
-            value: (item) => item.sourcePath || item.destinationPath,
-          },
-        ]}
-      />
     </div>
   );
 }

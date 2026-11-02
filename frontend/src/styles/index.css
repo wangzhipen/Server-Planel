@@ -499,6 +499,19 @@ kbd {
 .workbench-page p.text-2xl.tracking-tight + p {
   display: none;
 }
+/* Its everyday actions moved up into the header too (see page-bar-actions),
+   so that row has nothing left to show; section buttons that stay start at
+   the left like tabs do. */
+.workbench-page :is(div, header):has(> div > p.text-2xl.tracking-tight):not(:has(> :nth-child(2))) { display: none; }
+/* The hidden title row would still push the next block down through space-y. */
+.workbench-page :is(div, header):has(> div > p.text-2xl.tracking-tight):not(:has(> :nth-child(2))) + * { margin-top: 0; }
+.workbench-page :is(div, header):has(> div > p.text-2xl.tracking-tight) { justify-content: flex-start; }
+.page-bar-slot { display: flex; flex-shrink: 0; align-items: center; }
+.page-bar-slot:empty { display: none; }
+.page-bar-actions { display: flex; align-items: center; gap: 0.375rem; }
+.page-bar-actions :is(button, select, input) { height: 2.25rem; min-height: 0; padding-block: 0; }
+/* The page's own host picker stands in for the header's general one. */
+.page-bar-slot:not(:empty) + .header-host-select { display: none; }
 
 /* AI chat: a caret after the text that is still streaming, and a soft
    shimmer on the "waiting for the model" line. */

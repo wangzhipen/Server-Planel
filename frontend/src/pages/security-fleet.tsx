@@ -205,7 +205,7 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
           </div>
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full min-w-[46rem] text-sm">
-              <thead className="bg-muted/40 text-left text-xs text-muted-foreground">
+              <thead className="whitespace-nowrap bg-muted/40 text-left text-xs text-muted-foreground">
                 <tr>
                   <th className="w-10 px-3 py-2"><input type="checkbox" aria-label={tx("全选", "Select all")} checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((item) => item.hostId)))} /></th>
                   <th className="px-3 py-2">{tx("主机", "Host")}</th>
@@ -226,8 +226,8 @@ export function FleetPanel({ postures, onOpenHost, onChanged }: { postures: Host
                       <td className="px-3 py-2"><Badge variant={states.variant(item.state)}>{states.label(item.state)}</Badge>{item.stateReason ? <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={item.stateReason}>{item.stateReason}</span> : null}</td>
                       <td className="px-3 py-2 tabular-nums">{item.score === null || item.score === undefined ? <span className="text-muted-foreground">—</span> : item.score}</td>
                       <td className="px-3 py-2">{item.open ? <span className="text-destructive">{item.open}</span> : 0}</td>
-                      <td className="px-3 py-2 text-xs">{item.tools ? <span className="flex flex-wrap gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</td>
-                      <td className="px-3 py-2 text-xs text-muted-foreground">{last ? formatTimestamp(last) : tx("从未", "Never")}</td>
+                      <td className="px-3 py-2 text-xs">{item.tools ? <span className="grid w-max grid-cols-2 gap-1">{(["lynis", "clamav", "fail2ban", "rkhunter"] as const).map((tool) => <Badge key={tool} variant={item.tools?.[tool] ? "success" : "outline"}>{tool}</Badge>)}</span> : <span className="text-muted-foreground">{tx("未检测", "Unknown")}</span>}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{last ? formatTimestamp(last) : tx("从未", "Never")}</td>
                     </tr>
                   );
                 })}

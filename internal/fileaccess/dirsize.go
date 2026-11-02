@@ -2,6 +2,7 @@ package fileaccess
 
 import (
 	"io/fs"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,8 @@ type DirSize struct {
 	Size    int64 `json:"size"`
 	Files   int64 `json:"files"`
 	Partial bool  `json:"partial"`
+	// Virtual marks a kernel file system that was not counted.
+	Virtual bool `json:"virtual,omitempty"`
 }
 
 // DirSizeCounter adds up regular files as a walk reports them. Links are
@@ -50,3 +53,15 @@ func (c *DirSizeCounter) Add(info fs.FileInfo, err error, now time.Time) bool {
 }
 
 func (c *DirSizeCounter) Result() DirSize { return c.result }
+
+// VirtualTree reports a Linux path under /proc, /sys or /dev: files there are
+// made up by the kernel (/proc/kcore "is" the whole address space) and take no
+// disk, so a size count skips them and a count of one of them says so.
+func VirtualTree(name string) bool {
+	for _, root := range []string{"/proc", "/sys", "/dev"} {
+		if name == root || strings.HasPrefix(name, root+"/") {
+			return true
+		}
+	}
+	return false
+}

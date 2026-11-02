@@ -811,8 +811,15 @@ func (o *Operations) file(frame protocol.TunnelFrame, send func(protocol.TunnelF
 		}
 		result = protocol.FileEntry{Name: info.Name(), Path: path, Directory: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC().Format(time.RFC3339Nano), Mode: agentEntryMode(info)}
 	case "dirsize":
+		if runtime.GOOS == "linux" && fileaccess.VirtualTree(path) {
+			result = map[string]any{"success": true, "size": 0, "files": 0, "partial": false, "virtual": true}
+			break
+		}
 		counter := fileaccess.NewDirSizeCounter(time.Now())
-		_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, walkErr error) error {
+		_ = filepath.WalkDir(path, func(name string, entry fs.DirEntry, walkErr error) error {
+			if runtime.GOOS == "linux" && entry != nil && entry.IsDir() && fileaccess.VirtualTree(name) {
+				return fs.SkipDir
+			}
 			var info fs.FileInfo
 			if entry != nil {
 				info, _ = entry.Info()
