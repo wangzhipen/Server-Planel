@@ -580,3 +580,64 @@ button.dt-status-update:hover { background: hsl(var(--primary)); color: hsl(var(
 
 /* The frame sets its own control sizes over the panel stylesheet's minimum. */
 .dt-titlebar button, .dt-statusbar button, .dt-rail button, .dt-pagebar button, .dt-menu button, .dt-dock-tabs button, .dt-segments button, .dt-switch { min-height: 0; }
+
+/* ---- the workspace: a frame in the theme's colour around a floating sheet ---- */
+
+/* The same recipe as the sign-in page, from the theme's own colours, so the frame
+   and the sheet stay one surface in light and dark and with any palette. */
+.workbench-frame.dt-shell {
+  position: relative;
+  background: linear-gradient(150deg, color-mix(in srgb, hsl(var(--primary)) 14%, hsl(var(--background))), color-mix(in srgb, hsl(var(--primary)) 5%, hsl(var(--background))) 55%, color-mix(in srgb, hsl(var(--primary)) 9%, hsl(var(--background))));
+}
+.workbench-frame.dt-shell::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 340px;
+  height: 260px;
+  background-image: radial-gradient(hsl(var(--primary) / 0.2) 1.2px, transparent 1.3px);
+  background-size: 22px 22px;
+  content: "";
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(100% 100% at 0 0, #000, transparent 75%);
+  mask-image: radial-gradient(100% 100% at 0 0, #000, transparent 75%);
+}
+.workbench-frame .dt-titlebar,
+.workbench-frame .dt-rail,
+.workbench-frame .dt-statusbar { background: transparent; border-color: transparent; }
+.workbench-frame .dt-titlebar { z-index: 75; }
+.workbench-frame .dt-body { position: relative; }
+
+.workbench-frame .dt-main {
+  overflow: hidden;
+  margin-right: 8px;
+  border: 1px solid hsl(var(--border) / 0.75);
+  border-radius: 14px;
+  background: hsl(var(--background));
+  box-shadow: 0 6px 24px color-mix(in srgb, hsl(var(--primary)) 10%, rgba(0, 0, 0, 0.1));
+}
+/* The host tree belongs to the frame too. */
+.workbench-frame .dt-tree {
+  margin-right: 8px;
+  border: 1px solid hsl(var(--border) / 0.6);
+  border-radius: 14px;
+  background: hsl(var(--background) / 0.6);
+}
+.workbench-frame .dt-tree > :first-child { overflow: hidden; border-radius: inherit; }
+
+/* The chosen tab grows out of the sheet. */
+.workbench-frame .dt-tab-active,
+.workbench-frame .dt-tab-active:hover { box-shadow: 0 -1px 0 hsl(var(--border) / 0.75), 1px 0 0 hsl(var(--border) / 0.75), -1px 0 0 hsl(var(--border) / 0.75), 0 2px 0 hsl(var(--background)); }
+.workbench-frame .dt-search { background: hsl(var(--background) / 0.7); border-color: hsl(var(--border) / 0.7); }
+.workbench-frame .dt-pagebar { background: color-mix(in srgb, hsl(var(--primary)) 3%, hsl(var(--background))); }
+
+.workbench-frame .dt-rail-item-active { background: hsl(var(--background)); box-shadow: 0 2px 10px color-mix(in srgb, hsl(var(--primary)) 16%, transparent); }
+.workbench-frame .dt-rail-heading { opacity: 0.8; }
+.workbench-frame .dt-rail-avatar { box-shadow: 0 0 0 2px hsl(var(--background) / 0.7); }
+
+/* Page cards rise from the sheet the same way the sheet rises from the frame. */
+html[data-desktop] .dt-page .rounded-xl.border.bg-card,
+html[data-desktop] .dt-page [class*="rounded-2xl"].border { box-shadow: 0 1px 3px color-mix(in srgb, hsl(var(--primary)) 7%, transparent); }
+
+.dt-fullscreen.workbench-frame .dt-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+.dt-fullscreen.workbench-frame::before { display: none; }

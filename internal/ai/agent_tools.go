@@ -386,6 +386,7 @@ func agentSystemPrompt() string {
   - 单个小文件直接写在回答的代码块里（html 代码块用户可以当场预览）。
   - 两个文件及以上，或用户要部署的，用 project_write 保存成项目：一次调用可写多个文件，文件大时分几次写，单个文件太大用 append 分段。用户可以预览、下载。写完用一两句话说明做了什么，不要把代码再贴一遍。
   - 用户要部署到网站时：用 list_hosts 选主机（已选主机就用它），再用 project_deploy 一次完成建站和上传，确认后告诉用户访问地址。没有域名时 domain 填主机 IP，并换一个没被占用的 port。
+  - 删除部署的网站：用 host_change 的 website delete，不要猜配置文件名。
   - 有后端的应用：先 project_deploy（proxy 指向后端端口），再用 plan_submit 一次提交安装依赖、写 systemd 服务、启动和验证。
 
 ## 面板模块（用户问到时回答用法和状态）
