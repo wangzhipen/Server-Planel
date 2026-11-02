@@ -64,6 +64,10 @@ type Config struct {
 	Hotkey        bool             `json:"hotkey"`
 	HotkeyShow    string           `json:"hotkeyShow,omitempty"`
 	HotkeyPalette string           `json:"hotkeyPalette,omitempty"`
+	UpdateChannel string           `json:"updateChannel,omitempty"` // empty is stable, or beta
+	SkipVersion   string           `json:"skipVersion,omitempty"`   // gone back from, so not taken again
+	RolledBack    string           `json:"rolledBack,omitempty"`    // not yet told to the user
+	PrevVersion   string           `json:"prevVersion,omitempty"`
 	Zoom          float64          `json:"zoom"`
 	Lang          string           `json:"lang"`
 	Theme         Theme            `json:"theme"`
@@ -72,8 +76,9 @@ type Config struct {
 }
 
 var (
-	configMu   sync.Mutex
-	dataDirVal string
+	configMu     sync.Mutex
+	dataDirVal   string
+	debugPortVal int
 )
 
 func lightTheme() Theme {

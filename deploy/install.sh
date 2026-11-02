@@ -138,6 +138,7 @@ if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
   install -d -m 755 "$REL_DIR/desktop"
   install -m 644 ./desktop/ServerPanel.exe "$REL_DIR/desktop/ServerPanel.exe"
   install -m 644 ./desktop/update.json "$REL_DIR/desktop/update.json"
+  if [ -f ./desktop/update-beta.json ]; then install -m 644 ./desktop/ServerPanel-beta.exe ./desktop/update-beta.json "$REL_DIR/desktop/"; fi
 fi
 install -d -m 755 "$REL_DIR/internal/migration"
 install -m 644 "$POSTGRES_SCHEMA" "$REL_DIR/internal/migration/postgres_schema.sql"

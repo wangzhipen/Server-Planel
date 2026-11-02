@@ -15,8 +15,10 @@ var desktopClientFiles = map[string]struct {
 	contentType string
 	attachment  bool
 }{
-	"ServerPanel.exe": {"application/vnd.microsoft.portable-executable", true},
-	"update.json":     {"application/json; charset=utf-8", false},
+	"ServerPanel.exe":      {"application/vnd.microsoft.portable-executable", true},
+	"update.json":          {"application/json; charset=utf-8", false},
+	"ServerPanel-beta.exe": {"application/vnd.microsoft.portable-executable", true},
+	"update-beta.json":     {"application/json; charset=utf-8", false},
 }
 
 func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http.Request) {
@@ -38,7 +40,7 @@ func (s *Server) desktopClientArtifact(writer http.ResponseWriter, request *http
 	writer.Header().Set("Content-Type", file.contentType)
 	writer.Header().Set("Cache-Control", "no-store")
 	if file.attachment {
-		writer.Header().Set("Content-Disposition", `attachment; filename="ServerPanel.exe"`)
+		writer.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		if digest := artifactSHA256(path); digest != "" {
 			writer.Header().Set("X-Checksum-Sha256", digest)
 		}

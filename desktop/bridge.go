@@ -80,6 +80,7 @@ func (w *Window) pushState() {
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
 			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
+			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(),
 		},
 	})
 }
@@ -137,6 +138,7 @@ func (w *Window) onMessage(message, source string) {
 	switch m.T {
 	case "ready":
 		w.ready = true
+		a.updater.markRunning()
 		w.applyTitle()
 		w.pushState()
 	case "title":
@@ -307,6 +309,8 @@ func (w *Window) onMessage(message, source string) {
 		a.updater.checkNow()
 	case "applyUpdate":
 		ui(a.updater.apply)
+	case "rollbackUpdate":
+		ui(a.updater.rollBack)
 	}
 }
 
@@ -332,6 +336,11 @@ func (a *App) onSetting(key string, value any) {
 	case "closeAction":
 		if text, ok := value.(string); ok && (text == "ask" || text == "tray" || text == "quit") {
 			a.config.CloseAction = text
+		}
+	case "updateChannel":
+		if text, ok := value.(string); ok && (text == "stable" || text == "beta") {
+			a.config.UpdateChannel = text
+			a.updater.checkNow()
 		}
 	case "autostart":
 		if on, ok := value.(bool); ok && setAutostart(on) == nil {
@@ -507,6 +516,20 @@ func (w *Window) lastKnown() any {
 		return nil
 	}
 	return map[string]any{"at": w.panel.LastSeen, "hosts": w.panel.LastHosts}
+}
+
+func channelName(channel string) string {
+	if channel == "beta" {
+		return channel
+	}
+	return "stable"
+}
+
+func prevVersion() string {
+	if canRollBack() {
+		return app.config.PrevVersion
+	}
+	return ""
 }
 
 // panelsChanged is for after the list changes: windows hold pointers into the old

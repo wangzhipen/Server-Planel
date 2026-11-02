@@ -153,6 +153,15 @@ if [ -f "$DESKTOP_KEY" ] && [ -f "$SOURCE_POSIX/desktop/go.mod" ]; then
     CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H=windowsgui -X main.Version=$DESKTOP_VERSION" -o "$OUT_NATIVE/desktop/ServerPanel.exe" .
     go run ./tools/signupdate sign "$DESKTOP_KEY" "$DESKTOP_VERSION" "$OUT_NATIVE/desktop/ServerPanel.exe" "$OUT_NATIVE/desktop/update.json"
   )
+  # DESKTOP_CHANNEL=beta: this client goes to the beta channel only, and clients on
+  # the stable channel stay on what DESKTOP_STABLE_FROM (a running panel) serves.
+  if [ "${DESKTOP_CHANNEL:-stable}" = beta ]; then
+    [ -n "${DESKTOP_STABLE_FROM:-}" ] || { echo "DESKTOP_CHANNEL=beta needs DESKTOP_STABLE_FROM" >&2; exit 1; }
+    mv "$OUT_POSIX/desktop/ServerPanel.exe" "$OUT_POSIX/desktop/ServerPanel-beta.exe"
+    mv "$OUT_POSIX/desktop/update.json" "$OUT_POSIX/desktop/update-beta.json"
+    curl --noproxy '*' -fsS -o "$OUT_POSIX/desktop/update.json" "$DESKTOP_STABLE_FROM/desktop/update.json"
+    curl --noproxy '*' -fsS -o "$OUT_POSIX/desktop/ServerPanel.exe" "$DESKTOP_STABLE_FROM/desktop/ServerPanel.exe"
+  fi
 else
   echo "desktop client skipped: no signing key on this machine" >&2
 fi

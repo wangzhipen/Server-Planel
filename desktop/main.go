@@ -51,6 +51,7 @@ type App struct {
 	icon             uintptr
 	bgBrush          uintptr
 	debugPort        int
+	afterExit        func()
 	mutex            windows.Handle
 	updater          *Updater
 	quitting         bool
@@ -103,10 +104,11 @@ func main() {
 	dataFlag := flag.String("data-dir", "", "keep settings and the browser profile here")
 	background := flag.Bool("background", false, "start in the tray")
 	uninstall := flag.Bool("uninstall", false, "remove the client")
-	quiet := flag.Bool("quiet", false, "with --uninstall: ask nothing and keep the settings")
+	quiet := flag.Bool("quiet", false, "install without asking; with --uninstall: ask nothing and keep the settings")
 	debugPort := flag.Int("debug-port", 0, "expose the WebViews on this DevTools port")
 	flag.Parse()
 	dataDirVal = *dataFlag
+	debugPortVal = *debugPort
 
 	procSetProcessDpiContext.Call(^uintptr(3)) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
 	procCoInitializeEx.Call(0, 2)              // COINIT_APARTMENTTHREADED
@@ -125,7 +127,7 @@ func main() {
 		return
 	}
 
-	if !*portable && installIfNeeded(flag.Args(), mutex) {
+	if !*portable && installIfNeeded(flag.Args(), mutex, *quiet) {
 		return
 	}
 
@@ -200,6 +202,11 @@ func (a *App) run(background bool, args []string) {
 		ui(func() { a.handleLink(link) })
 	}
 	a.updater.start()
+	if a.config.RolledBack != "" {
+		a.tray.balloon("Server Panel", fmt.Sprintf(a.t("新版本 %s 没能正常启动，已自动退回 %s。", "The new version %s did not start properly, so the client went back to %s."), a.config.RolledBack, Version), niifWarning)
+		a.config.RolledBack = ""
+		a.config.save()
+	}
 
 	var msg winMsg
 	for {
@@ -211,6 +218,9 @@ func (a *App) run(background bool, args []string) {
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
 	}
 	a.tray.remove()
+	if a.afterExit != nil {
+		a.afterExit()
+	}
 	logf("exit")
 }
 
@@ -312,27 +322,46 @@ func (a *App) quit() {
 	procPostQuitMessage.Call(0)
 }
 
-// relaunch restarts the process, to run a freshly installed update.
-func (a *App) relaunch() {
+// relaunchCommand starts the program at exe the way this process was started.
+func relaunchCommand(exe string) *exec.Cmd {
+	args := []string{}
+	if dataDirVal != "" {
+		args = append(args, "--data-dir="+dataDirVal)
+	}
+	if debugPortVal > 0 {
+		args = append(args, fmt.Sprintf("--debug-port=%d", debugPortVal))
+	}
+	return exec.Command(exe, append(args, "--portable")...)
+}
+
+// relaunch restarts the process, to run a freshly installed update. The new
+// process starts once this one has let go of its windows, shortcut keys and
+// gateway ports: the page's preferences are stored per port, so a taken port would
+// lose them. after, if any, then gets the new process, or nil if it couldn't start.
+func (a *App) relaunch(after func(*exec.Cmd)) {
 	logf("relaunch")
 	a.quitting = true
 	if window := a.primary(); window != nil {
 		window.savePlacement()
 	}
 	a.config.save()
-	a.tray.remove()
-	windows.CloseHandle(a.mutex)
-	exe, _ := os.Executable()
-	args := []string{}
-	if dataDirVal != "" {
-		args = append(args, "--data-dir="+dataDirVal)
-	}
-	if a.debugPort > 0 {
-		args = append(args, fmt.Sprintf("--debug-port=%d", a.debugPort))
-	}
-	args = append(args, "--portable")
-	if err := exec.Command(exe, args...).Start(); err != nil {
-		logf("relaunch: %v", err)
+	a.afterExit = func() {
+		a.unregisterHotkeys()
+		for id := range a.gateways {
+			a.dropGateway(id)
+		}
+		windows.CloseHandle(a.mutex)
+		// After an update os.Executable may name the old file: start the path it
+		// had, which now holds the new version.
+		exe, _ := os.Executable()
+		command := relaunchCommand(strings.TrimSuffix(strings.TrimSuffix(exe, ".old"), ".bad"))
+		if err := command.Start(); err != nil {
+			logf("relaunch: %v", err)
+			command = nil
+		}
+		if after != nil {
+			after(command)
+		}
 	}
 	for _, window := range append([]*Window(nil), a.order...) {
 		procDestroyWindow.Call(window.hwnd)

@@ -197,7 +197,10 @@ const (
 	mbOK              = 0x00
 	mbIconInfo        = 0x40
 	mbIconWarn        = 0x30
+	mbYesNoCancel     = 0x03
+	idCancel          = 2
 	idYes             = 6
+	idNo              = 7
 	pwRenderFull      = 2
 	modAlt            = 1
 	modControl        = 2

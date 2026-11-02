@@ -476,3 +476,17 @@ func TestPanelAnsweringNeedsHostsAndNoOutage(t *testing.T) {
 		t.Fatal("a panel that went away is not answering")
 	}
 }
+
+func TestBetaChannelFollowsWhicheverIsNewer(t *testing.T) {
+	stable := &UpdateInfo{Version: "2.0.300"}
+	beta := &UpdateInfo{Version: "2.0.301"}
+	if pickChannel(stable, beta) != beta {
+		t.Fatal("a newer beta is what the beta channel gets")
+	}
+	if pickChannel(&UpdateInfo{Version: "2.0.302"}, beta) == beta {
+		t.Fatal("a stable version past the beta takes over")
+	}
+	if pickChannel(nil, beta) != beta {
+		t.Fatal("beta stands alone when stable can't be read")
+	}
+}

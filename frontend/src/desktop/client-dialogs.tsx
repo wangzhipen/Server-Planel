@@ -68,7 +68,7 @@ export function updateText(update: { state: string; version?: string }, tx: (zh:
   switch (update.state) {
     case "checking": return tx("正在检查更新…", "Checking for updates…");
     case "downloading": return tx("正在下载 {version}…", "Downloading {version}…", { version: update.version || "" });
-    case "ready": return tx("{version} 已下载，重启后生效", "{version} is ready; it applies on restart", { version: update.version || "" });
+    case "ready": return tx("{version} 已下载，点「立即重启」完成更新", "{version} is ready; choose Restart now to finish", { version: update.version || "" });
     case "latest": return tx("已是最新版本", "Up to date");
     case "failed": return tx("检查更新失败，稍后会自动重试", "Update check failed; it retries later");
     default: return "";
@@ -121,6 +121,16 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               ? <Button size="sm" onClick={() => desktopPost({ t: "applyUpdate" })}>{tx("立即重启", "Restart now")}</Button>
               : <Button size="sm" variant="outline" disabled={update.state === "checking" || update.state === "downloading"} onClick={() => desktopPost({ t: "checkUpdate" })}>{tx("检查更新", "Check for updates")}</Button>}
           </Row>
+          <Row label={tx("更新通道", "Update channel")} hint={tx("测试版先拿到新功能，可能不够稳定", "Beta gets new features first and may be less stable")}>
+            <div className="dt-segments" role="radiogroup" aria-label={tx("更新通道", "Update channel")}>
+              {([["stable", tx("稳定版", "Stable")], ["beta", tx("测试版", "Beta")]] as const).map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={settings.updateChannel === value} className={cn(settings.updateChannel === value && "dt-segment-on")} onClick={() => set("updateChannel", value)}>{label}</button>)}
+            </div>
+          </Row>
+          {settings.prevVersion && (
+            <Row label={tx("上一个版本 {version}", "Previous version {version}", { version: settings.prevVersion })} hint={tx("新版本有问题时可以退回去", "Go back if the new version gives you trouble")}>
+              <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "rollbackUpdate" })}>{tx("退回", "Go back")}</Button>
+            </Row>
+          )}
           <Row label={tx("运行日志", "Logs")} hint={tx("出问题时可以查看 desktop.log 和 crash.log", "desktop.log and crash.log help when something goes wrong")}>
             <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openLogs" })}>{tx("打开文件夹", "Open folder")}</Button>
           </Row>

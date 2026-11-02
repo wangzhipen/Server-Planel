@@ -35,14 +35,26 @@ func installedExe() string { return filepath.Join(installDir(), exeName) }
 // installIfNeeded makes a downloaded exe installed, for this user and without
 // administrator rights, then hands over to the installed copy. It returns true
 // when this process should leave.
-func installIfNeeded(args []string, mutex windows.Handle) bool {
+func installIfNeeded(args []string, mutex windows.Handle, quiet bool) bool {
 	current, err := os.Executable()
 	if err != nil {
 		return false
 	}
 	if strings.EqualFold(filepath.Clean(current), filepath.Clean(installedExe())) {
 		registerProtocol(current)
+		// Updates replace the program without going through the install.
+		noteInstalledVersion()
 		return false
+	}
+	// Only the first time: running a newer download over an install just updates it.
+	if _, err := os.Stat(installedExe()); err != nil && !quiet {
+		lang := loadConfig().Lang
+		switch messageBox(0, fmt.Sprintf(text(lang, "把 Server Panel 安装到这台电脑吗？\n\n位置：%s\n会创建开始菜单和桌面快捷方式，不需要管理员权限，可以在 Windows 设置里卸载。\n\n选「否」只运行这一次，不安装。", "Install Server Panel on this computer?\n\nLocation: %s\nIt adds Start menu and desktop shortcuts, needs no administrator rights, and can be uninstalled from Windows Settings.\n\nChoose No to just run it this once."), installDir()), "Server Panel", mbYesNoCancel|mbIconInfo) {
+		case idNo:
+			return false
+		case idCancel:
+			return true
+		}
 	}
 	if err := os.MkdirAll(installDir(), 0o755); err != nil {
 		logf("install: %v", err)
@@ -113,7 +125,7 @@ func writeInstallEntries() {
 	}
 	defer key.Close()
 	_ = key.SetStringValue("DisplayName", "Server Panel")
-	_ = key.SetStringValue("DisplayVersion", Version)
+	setInstalledVersion(key, exe)
 	_ = key.SetStringValue("Publisher", "Server Panel")
 	_ = key.SetStringValue("DisplayIcon", exe)
 	_ = key.SetStringValue("InstallLocation", installDir())
@@ -121,6 +133,22 @@ func writeInstallEntries() {
 	_ = key.SetStringValue("QuietUninstallString", fmt.Sprintf(`"%s" --uninstall --quiet`, exe))
 	_ = key.SetDWordValue("NoModify", 1)
 	_ = key.SetDWordValue("NoRepair", 1)
+}
+
+func setInstalledVersion(key registry.Key, exe string) {
+	_ = key.SetStringValue("DisplayVersion", Version)
+	if info, err := os.Stat(exe); err == nil {
+		_ = key.SetDWordValue("EstimatedSize", uint32(info.Size()/1024))
+	}
+}
+
+func noteInstalledVersion() {
+	key, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer key.Close()
+	setInstalledVersion(key, installedExe())
 }
 
 func registerProtocol(exe string) {

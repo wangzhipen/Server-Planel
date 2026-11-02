@@ -470,6 +470,7 @@ if [ -f ./desktop/ServerPanel.exe ] && [ -f ./desktop/update.json ]; then
   install -d -m 755 "$STAGE_DIR/desktop"
   install -m 644 ./desktop/ServerPanel.exe "$STAGE_DIR/desktop/ServerPanel.exe"
   install -m 644 ./desktop/update.json "$STAGE_DIR/desktop/update.json"
+  if [ -f ./desktop/update-beta.json ]; then install -m 644 ./desktop/ServerPanel-beta.exe ./desktop/update-beta.json "$STAGE_DIR/desktop/"; fi
 fi
 if [ -f ./deploy/agent/install-windows.ps1 ]; then install -m 644 ./deploy/agent/install-windows.ps1 "$STAGE_DIR/deploy/agent/install-windows.ps1"; fi
 if [ -f "$V8_AGENT_INSTALLER" ]; then

@@ -9,9 +9,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,7 +29,12 @@ import (
 //go:embed update_public_key.txt
 var updatePublicKey string
 
-const maxUpdateSize = 200 << 20
+const (
+	maxUpdateSize = 200 << 20
+	betaExeName   = "ServerPanel-beta.exe"
+	// How long a new version gets to show its interface before it is taken back.
+	updateProofTime = 90 * time.Second
+)
 
 // UpdateInfo is /desktop/update.json on the panel.
 type UpdateInfo struct {
@@ -35,6 +42,7 @@ type UpdateInfo struct {
 	Size      int64  `json:"size"`
 	SHA256    string `json:"sha256"`
 	Signature string `json:"signature"`
+	file      string
 }
 
 // Updater fetches new versions from the connected panel and swaps them in on
@@ -88,9 +96,16 @@ func (u *Updater) start() {
 		time.Sleep(5 * time.Second)
 		for {
 			u.check()
+			// A failed check is usually a passing network problem.
+			wait := 6 * time.Hour
+			u.mu.Lock()
+			if u.state == "failed" {
+				wait = 15 * time.Minute
+			}
+			u.mu.Unlock()
 			select {
 			case <-u.kick:
-			case <-time.After(6 * time.Hour):
+			case <-time.After(wait):
 			}
 		}
 	}()
@@ -104,12 +119,13 @@ func (u *Updater) checkNow() {
 }
 
 func (u *Updater) check() {
-	origin, pin := "", ""
+	origin, pin, channel, skip := "", "", "", ""
 	done := make(chan struct{})
 	ui(func() {
 		if panel := app.config.currentPanel(); panel != nil {
 			origin, pin = panel.URL, panel.CertPin
 		}
+		channel, skip = app.config.UpdateChannel, app.config.SkipVersion
 		close(done)
 	})
 	<-done
@@ -123,13 +139,13 @@ func (u *Updater) check() {
 		return
 	}
 	u.set("checking", "")
-	info, err := fetchUpdateInfo(origin, pin)
+	info, err := fetchChannelInfo(origin, pin, channel)
 	if err != nil {
 		logf("update check: %v", err)
 		u.set("failed", "")
 		return
 	}
-	if !newerVersion(info.Version, Version) {
+	if !newerVersion(info.Version, Version) || info.Version == skip {
 		u.set("latest", "")
 		return
 	}
@@ -146,9 +162,34 @@ func (u *Updater) check() {
 	u.set("ready", info.Version)
 }
 
-func fetchUpdateInfo(origin, pin string) (*UpdateInfo, error) {
+// fetchChannelInfo is what this client should be on. The beta channel follows
+// whichever is newer, so its users are never behind the stable version.
+func fetchChannelInfo(origin, pin, channel string) (*UpdateInfo, error) {
+	stable, err := fetchUpdateInfo(origin, pin, "update.json")
+	if stable != nil {
+		stable.file = exeName
+	}
+	if channel != "beta" {
+		return stable, err
+	}
+	beta, betaErr := fetchUpdateInfo(origin, pin, "update-beta.json")
+	if betaErr != nil {
+		return stable, err
+	}
+	beta.file = betaExeName
+	return pickChannel(stable, beta), nil
+}
+
+func pickChannel(stable, beta *UpdateInfo) *UpdateInfo {
+	if stable == nil || newerVersion(beta.Version, stable.Version) {
+		return beta
+	}
+	return stable
+}
+
+func fetchUpdateInfo(origin, pin, name string) (*UpdateInfo, error) {
 	client := http.Client{Timeout: 15 * time.Second, Transport: newPanelTransport(pin)}
-	response, err := client.Get(origin + "/desktop/update.json")
+	response, err := client.Get(origin + "/desktop/" + name)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +246,13 @@ func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(ed25519.PublicKey(key), signedMessage(info.Version, strings.ToLower(info.SHA256)), signature) {
 		return "", verifyError("signature does not verify")
 	}
+	path := filepath.Join(dataDir(), "update-"+info.Version+".exe")
+	// Already fetched on an earlier run that wasn't restarted into it.
+	if digest, err := fileDigest(path); err == nil && verifyUpdate(info, digest) == nil {
+		return path, nil
+	}
 	client := http.Client{Timeout: 10 * time.Minute, Transport: newPanelTransport(pin)}
-	response, err := client.Get(origin + "/desktop/" + exeName)
+	response, err := client.Get(origin + "/desktop/" + info.file)
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +260,6 @@ func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 	if response.StatusCode != http.StatusOK {
 		return "", errStatus(response.StatusCode)
 	}
-	path := filepath.Join(dataDir(), "update-"+info.Version+".exe")
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o700)
 	if err != nil {
 		return "", err
@@ -233,11 +278,29 @@ func downloadUpdate(origin, pin string, info *UpdateInfo) (string, error) {
 	return path, nil
 }
 
-// apply swaps the verified file in. A running exe can be renamed but not
-// overwritten; the leftover is removed on the next start.
+func fileDigest(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	if _, err := io.Copy(hash, file); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// updatePendingPath exists from the swap until the new version proves it runs.
+func updatePendingPath() string { return filepath.Join(dataDir(), "update-pending") }
+
+// apply swaps the verified file in and starts it. A running exe can be renamed
+// but not overwritten, so this process carries on from the renamed file, without
+// windows, until the new version proves itself: a version that can't start can't
+// take itself back.
 func (u *Updater) apply() {
 	u.mu.Lock()
-	path := u.path
+	path, target := u.path, u.target
 	u.mu.Unlock()
 	if path == "" {
 		return
@@ -260,13 +323,164 @@ func (u *Updater) apply() {
 		return
 	}
 	_ = os.Remove(path)
-	app.relaunch()
+	if err := os.WriteFile(updatePendingPath(), []byte(target), 0o600); err != nil {
+		logf("update pending: %v", err)
+	}
+	app.config.PrevVersion = Version
+	app.relaunch(func(command *exec.Cmd) {
+		if command == nil {
+			takeBackUpdate(target)
+			return
+		}
+		watchUpdate(command, target)
+	})
 }
 
-func cleanupAfterUpdate() {
-	if current, err := os.Executable(); err == nil {
-		_ = os.Remove(current + ".old")
+// watchUpdate waits for the new version's interface to come up, and takes the
+// version back if the program ends or nothing has come up in time.
+func watchUpdate(command *exec.Cmd, target string) {
+	ended := make(chan struct{})
+	go func() {
+		_ = command.Wait()
+		close(ended)
+	}()
+	deadline := time.After(updateProofTime)
+	for {
+		select {
+		case <-ended:
+			if updateProved() {
+				return
+			}
+			logf("update %s ended before showing its interface", target)
+			takeBackUpdate(target)
+			return
+		case <-deadline:
+			if updateProved() {
+				return
+			}
+			logf("update %s showed no interface in %s", target, updateProofTime)
+			_ = command.Process.Kill()
+			<-ended
+			takeBackUpdate(target)
+			return
+		case <-time.After(500 * time.Millisecond):
+			if updateProved() {
+				logf("update %s is running", target)
+				return
+			}
+		}
 	}
+}
+
+func updateProved() bool {
+	_, err := os.Stat(updatePendingPath())
+	return os.IsNotExist(err)
+}
+
+// takeBackUpdate runs in the old version, from the file it was renamed to.
+func takeBackUpdate(target string) {
+	current, err := os.Executable()
+	if err != nil {
+		return
+	}
+	// Windows may name either path for a renamed program: this one is the .old file.
+	original := strings.TrimSuffix(current, ".old")
+	_ = os.Remove(original + ".bad")
+	if err := os.Rename(original, original+".bad"); err != nil {
+		logf("update take back: %v", err)
+	}
+	if err := os.Rename(original+".old", original); err != nil {
+		logf("update take back: %v", err)
+		return
+	}
+	_ = os.Remove(updatePendingPath())
+	config := loadConfig()
+	config.SkipVersion, config.RolledBack, config.PrevVersion = target, target, ""
+	config.save()
+	if err := relaunchCommand(original).Start(); err != nil {
+		logf("update take back: %v", err)
+	}
+}
+
+// markRunning is the new version's proof, once its interface has come up.
+func (u *Updater) markRunning() {
+	if updateProved() {
+		return
+	}
+	_ = os.Remove(updatePendingPath())
+	go func() {
+		// The old version leaves once it sees this, and only then frees its file.
+		time.Sleep(3 * time.Second)
+		cleanupAfterUpdate()
+	}()
+}
+
+// cleanupAfterUpdate keeps the version before this one, to go back to by hand.
+func cleanupAfterUpdate() {
+	current, err := os.Executable()
+	if err != nil {
+		return
+	}
+	_ = os.Remove(current + ".bad")
+	removeOldDownloads()
+	if !updateProved() {
+		return
+	}
+	if _, err := os.Stat(current + ".old"); err != nil {
+		return
+	}
+	_ = os.Remove(current + ".prev")
+	_ = os.Rename(current+".old", current+".prev")
+}
+
+// removeOldDownloads drops fetched updates this version has already passed.
+func removeOldDownloads() {
+	files, _ := filepath.Glob(filepath.Join(dataDir(), "update-*.exe"))
+	for _, file := range files {
+		version := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), "update-"), ".exe")
+		if !newerVersion(version, Version) {
+			_ = os.Remove(file)
+		}
+	}
+}
+
+// canRollBack says there is an earlier version to go back to.
+func canRollBack() bool {
+	current, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(current + ".prev")
+	return err == nil && app.config.PrevVersion != ""
+}
+
+// rollBack goes back to the version before this one, and doesn't come back to
+// this one by itself.
+func (u *Updater) rollBack() {
+	if !canRollBack() {
+		return
+	}
+	text := fmt.Sprintf(app.t("退回到上一个版本 %s 吗？客户端会重启，之后不再自动更新到 %s。", "Go back to the previous version, %s? The client restarts and won't update to %s by itself again."), app.config.PrevVersion, Version)
+	if messageBox(0, text, "Server Panel", mbYesNo|mbIconWarn) != idYes {
+		return
+	}
+	current, err := os.Executable()
+	if err != nil {
+		return
+	}
+	_ = os.Remove(current + ".bad")
+	if err := os.Rename(current, current+".bad"); err != nil {
+		logf("roll back: %v", err)
+		return
+	}
+	if err := os.Rename(current+".prev", current); err != nil {
+		logf("roll back: %v", err)
+		_ = os.Rename(current+".bad", current)
+		return
+	}
+	logf("rolled back from %s to %s", Version, app.config.PrevVersion)
+	app.config.SkipVersion, app.config.PrevVersion = Version, ""
+	app.relaunch(nil)
 }
 
 // newerVersion compares dotted numbers. Anything unreadable is never "newer".

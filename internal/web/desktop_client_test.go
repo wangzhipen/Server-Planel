@@ -32,6 +32,15 @@ func TestDesktopClientArtifactServesOnlyItsOwnFiles(t *testing.T) {
 	if code := get("/desktop/update.json").Code; code != http.StatusOK {
 		t.Fatalf("update metadata not served: %d", code)
 	}
+	if code := get("/desktop/update-beta.json").Code; code != http.StatusNotFound {
+		t.Fatalf("a release without a beta must say so, got %d", code)
+	}
+	if err := os.WriteFile(filepath.Join(root, "desktop", "update-beta.json"), []byte(`{"version":"1.1.0"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := get("/desktop/update-beta.json").Code; code != http.StatusOK {
+		t.Fatalf("beta metadata not served: %d", code)
+	}
 	for _, path := range []string{"/desktop/../secret.txt", "/desktop/other.bin", "/desktop/"} {
 		if code := get(path).Code; code != http.StatusNotFound {
 			t.Fatalf("%s must not be served, got %d", path, code)
