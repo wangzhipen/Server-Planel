@@ -731,6 +731,7 @@ func main() {
 	}}
 	aiTools.Security, aiTools.Probe, aiTools.Knowledge = securityService, probeService, aiKnowledge
 	aiTools.HostAccess = aiService.HostAIAccess
+	aiTools.AI = aiService
 	if err := ai.EnsureExtensionSchema(context.Background(), database); err == nil {
 		aiService.SetExtensionsReady(true)
 	} else {

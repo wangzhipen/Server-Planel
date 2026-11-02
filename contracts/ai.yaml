@@ -281,6 +281,16 @@ routes:
     path: /api/v8/ai/reports/{reportId}
     response: V8AIResult
     permission: admin
+  - name: ai.project.detail
+    method: GET
+    path: /api/v8/ai/projects/{projectId}
+    response: V8AIProjectResult
+    permission: authenticated
+  - name: ai.project.download
+    method: GET
+    path: /api/v8/ai/projects/{projectId}/download
+    response: V8AIResult
+    permission: authenticated
   - name: ai.knowledge
     method: GET
     path: /api/v8/ai/knowledge
@@ -566,6 +576,10 @@ schema:
     fields:
       success: boolean
       reports: object[]
+  V8AIProjectResult:
+    fields:
+      success: boolean
+      project: object
   V8AIKnowledge:
     fields:
       success: boolean

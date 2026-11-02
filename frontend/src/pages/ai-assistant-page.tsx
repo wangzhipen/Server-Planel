@@ -45,6 +45,7 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from "@/components/ui/pop
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { AIMessageContent } from "@/components/ai-message";
+import { ProjectActions } from "@/components/ai-project";
 import { AIModelConfigDialog, type RosterModel } from "@/components/ai-model-config";
 import { AIUsageSidebar } from "@/components/ai-usage-panel";
 import { AIOpsCenter } from "@/components/ai-ops-center";
@@ -236,6 +237,11 @@ export function toolLabel(name: string, tx: Tx) {
     host_query: ["查询主机", "Query host"],
     host_change: ["修改主机", "Change host"],
     find_tools: ["查找工具", "Find tools"],
+    web_search: ["联网搜索", "Web search"],
+    web_fetch: ["读取网页", "Read web page"],
+    project_write: ["保存项目", "Save project"],
+    project_read: ["查看项目", "Read project"],
+    project_deploy: ["部署到网站", "Deploy to website"],
     k8s_clusters: ["K8s 集群", "K8s clusters"],
     k8s_list: ["K8s 资源", "K8s resources"],
     k8s_diagnose: ["K8s 诊断", "K8s diagnosis"],
@@ -542,7 +548,7 @@ export function undoTargets(tool: ToolCall): UndoTarget[] {
   return [];
 }
 
-function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }: { tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
+function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk, busy }: { onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
   const undo = onUndo ? undoTargets(tool) : [];
   const [open, setOpen] = useState(false);
   const data = record(tool.result);
@@ -588,6 +594,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, busy }
         </div>
       )}
       {open && !pending && !running && <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words border-t px-3 py-2 font-mono text-[11px] leading-5 text-muted-foreground">{text || "—"}</pre>}
+      {!pending && !running && !failed && (tool.toolName === "project_write" || tool.toolName === "project_deploy") && <ProjectActions result={record(data.result).projectId ? record(data.result) : data} onAsk={onAsk} busy={busy} />}
       {undo.length > 0 && onUndo && (
         <div className="flex items-center gap-2 border-t border-border/60 px-3 py-1.5">
           <span className="min-w-0 flex-1 truncate text-muted-foreground" title={undo.map((item) => item.path).join("\n")}>{undo.length === 1 ? tx("已备份，可撤销：{path}", "Backed up; can be undone: {path}", { path: undo[0].path }) : tx("已备份 {count} 个文件，可撤销", "{count} files backed up; can be undone", { count: undo.length })}</span>
@@ -1928,11 +1935,10 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         tx("磁盘空间被什么占了？哪些可以清理", "What is using the disk, and what can be cleaned up?"),
       ]
     : [
+        tx("做一个咖啡店官网，并部署到我的服务器上", "Build a coffee shop website and deploy it to my server"),
+        tx("搜一下今天的科技新闻，挑三条讲讲", "Search today's tech news and walk me through three stories"),
         tx("检查所有服务器的健康状况，列出需要关注的问题", "Check every server and list what needs attention"),
-        tx("哪台服务器资源占用最高？", "Which server is under the most load?"),
-        tx("告警太多了，帮我评估告警阈值该怎么调", "Too many alerts: how should the thresholds change?"),
-        tx("最近有哪些失败的任务，原因是什么？", "Which tasks failed recently and why?"),
-        tx("这个面板有哪些功能，分别怎么用？", "What can this panel do and how do I use it?"),
+        tx("用 Python 写一个批量重命名文件的脚本", "Write a Python script that renames files in bulk"),
       ];
   const memoryRows = (memories.data?.memories || []) as Array<Record<string, unknown>>;
   // Only claim "no provider" after the list actually loaded (a hidden dock does not fetch).
@@ -1940,7 +1946,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
 
   const sidebar = (
@@ -2034,7 +2040,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           onKeyDown={onKeyDown}
           rows={1}
           disabled={noProvider}
-          placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问任何关于服务器或面板的问题…", "Ask anything about your servers or the panel…")}
+          placeholder={scopeHost ? tx("描述问题，例如：nginx 访问很慢，帮我查一下", "Describe the problem, e.g. nginx is slow, please check") : tx("问我任何问题，或者让我做点什么…", "Ask me anything, or ask me to make something…")}
           className="field-bare block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[15px] leading-6 placeholder:text-muted-foreground/70 max-md:max-h-[140px] max-md:min-h-[44px] max-md:pt-2.5"
         />
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">

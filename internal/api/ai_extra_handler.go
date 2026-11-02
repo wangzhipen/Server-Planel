@@ -1,7 +1,10 @@
 package api
 
 import (
+	"archive/zip"
+	"bytes"
 	"errors"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -56,6 +59,8 @@ func RegisterAIExtraRoutes(group *gin.RouterGroup, h *AIExtraHandler) {
 	group.GET(generated.GinPath("ai.report.detail"), h.Report)
 	group.DELETE(generated.GinPath("ai.report.delete"), h.DeleteReport)
 	group.POST(generated.GinPath("ai.report.feedback"), h.ReportFeedback)
+	group.GET(generated.GinPath("ai.project.detail"), h.Project)
+	group.GET(generated.GinPath("ai.project.download"), h.ProjectDownload)
 	group.GET(generated.GinPath("ai.knowledge"), h.KnowledgeList)
 	group.POST(generated.GinPath("ai.knowledge.create"), h.KnowledgeCreate)
 	group.DELETE(generated.GinPath("ai.knowledge.delete"), h.KnowledgeDelete)
@@ -394,6 +399,59 @@ func (h *AIExtraHandler) Case(c *gin.Context) {
 	}
 	h.record(c, principal, "ai.case.create", conversationID, nil)
 	c.JSON(http.StatusOK, response)
+}
+
+// Project returns one of the caller's projects with its files.
+func (h *AIExtraHandler) Project(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	item, err := h.Core.Project(c.Request.Context(), actor.ID, c.Param("projectId"), true)
+	if errors.Is(err, core.ErrProjectNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "project not found"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "project": item})
+}
+
+// ProjectDownload sends one of the caller's projects as a zip.
+func (h *AIExtraHandler) ProjectDownload(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok {
+		return
+	}
+	item, err := h.Core.Project(c.Request.Context(), actor.ID, c.Param("projectId"), true)
+	if errors.Is(err, core.ErrProjectNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "project not found"})
+		return
+	}
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	var data bytes.Buffer
+	archive := zip.NewWriter(&data)
+	for _, file := range item.Files {
+		target, err := archive.Create(file.Path)
+		if err == nil {
+			_, err = target.Write([]byte(file.Content))
+		}
+		if err != nil {
+			writeAIServiceError(c, err)
+			return
+		}
+	}
+	if err := archive.Close(); err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": item.Name + ".zip"}))
+	c.Data(http.StatusOK, "application/zip", data.Bytes())
 }
 
 func (h *AIExtraHandler) KnowledgeList(c *gin.Context) {

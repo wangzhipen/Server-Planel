@@ -25,7 +25,7 @@ export const enUS: TranslationTree = {
     docker: { label: "Docker", description: "Containers and images" },
     compose: {
  label: "Compose", description: "Compose project management" },
-    ai: { label: "AI Assistant", description: "AI operations workspace" },
+    ai: { label: "AI Assistant", description: "An AI that searches the web, writes code and works on your servers" },
     diagnostic: { label: "Diagnostics", description: "Read-only AI workflow" },
     services: {
       label: "Services",
@@ -905,7 +905,7 @@ export const enUS: TranslationTree = {
     currentPage: "Current page: {page}",
     systemMessage:
       "The AI assistant is ready and analyzes server status in read-only mode by default.",
-    conversation: "Operations chat",
+    conversation: "Chat",
     conversationDescription:
       "Analysis and recommendations without automatic dangerous actions.",
     connected: "AI service configured",
@@ -935,6 +935,8 @@ export const enUS: TranslationTree = {
     clientTitle: "Frontend API client",
     clientDescription: "Answers use the current service and host context.",
     copy: "Copy",
+    previewCode: "Preview",
+    downloadCode: "Download",
     copyCode: "Copy code",
     copied: "Copied",
     download: "Download",
@@ -1649,7 +1651,7 @@ export const enUS: TranslationTree = {
       settings: "Manage panel service parameters and user preferences.",
       diagnostics: "Perform read-only diagnostics on host state.",
       updates: "Inspect and run controlled system updates.",
-      ai: "Provide a permission-controlled AI operations assistant.",
+      ai: "Provide a permission-controlled AI assistant.",
       aiHealthInspector: "Use AI to analyze and diagnose host state read-only.",
       aiIncidentAnalysis: "Summarize incident context and suggest investigation steps with AI.",
       aiKnowledge: "Access controlled operations knowledge and context.",

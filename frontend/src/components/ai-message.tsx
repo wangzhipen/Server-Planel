@@ -1,10 +1,11 @@
 import { useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
+import { Check, Copy, Download, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { formatTimestamp } from "@/lib/formatters";
 import { ToolResultRenderer } from "@/components/tool-result";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
+import { HtmlPreview } from "@/components/ai-project";
 
 export type ToolResult = {
   toolName?: string;
@@ -383,6 +384,17 @@ function MarkdownList({ block }: { block: MarkdownListBlock }) {
 function CodeBlock({ language, text }: { language: string; text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const canPreview = /^(html?|svg)$/i.test(language.trim());
+  function save() {
+    const extension = /^[a-z0-9+#-]{1,12}$/i.test(language.trim()) ? language.trim().toLowerCase() : "txt";
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `code.${extension}`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
   async function copy() {
     try {
       await copyToClipboard(text);
@@ -396,22 +408,47 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
     <div className="my-3 overflow-hidden rounded-lg border bg-slate-950 text-slate-100">
       <div className="flex items-center justify-between border-b border-slate-800 px-3 py-1.5 text-xs text-slate-400">
         <span>{language}</span>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className="h-7 text-slate-300 hover:text-white"
-          aria-label={t("ai.copyCode")}
-          onClick={() => void copy()}
-        >
-          {copied ? (
-            <Check className="h-3.5 w-3.5" />
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
+        <span className="flex items-center gap-1">
+          {canPreview && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 text-slate-300 hover:text-white"
+              onClick={() => setPreviewing(true)}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {t("ai.previewCode")}
+            </Button>
           )}
-          {copied ? t("ai.copied") : t("ai.copyCode")}
-        </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-slate-300 hover:text-white"
+            onClick={save}
+          >
+            <Download className="h-3.5 w-3.5" />
+            {t("ai.downloadCode")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 text-slate-300 hover:text-white"
+            aria-label={t("ai.copyCode")}
+            onClick={() => void copy()}
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            {copied ? t("ai.copied") : t("ai.copyCode")}
+          </Button>
+        </span>
       </div>
+      {canPreview && <HtmlPreview html={text} open={previewing} onClose={() => setPreviewing(false)} />}
       <pre className="max-h-96 overflow-auto p-4 text-xs leading-6">
         <code>{text}</code>
       </pre>

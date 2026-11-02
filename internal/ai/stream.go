@@ -552,7 +552,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return err
 	}
 	payload := map[string]any{"model": model, "stream": true, "messages": providerMessagesWithImages(messages, input)}
-	applyModePayload(payload, model, input.Mode)
+	applyChatPayload(payload, model, input.Mode)
 	s.addUsageOption(payload, providerID)
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
@@ -704,6 +704,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	// from a bad turn has run, so a retry is always safe.
 	cutOffRetries, emptyRetries, streamRetries, unknownToolRetries := 2, 1, 1, 2
 	claimRetries := 1
+	limitRetries := 4
 	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
 		// The budget is spent: the last round answers from the evidence so far
@@ -724,10 +725,11 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			}
 		}
 		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": toolChoice}
-		applyModePayload(payload, model, input.Mode)
+		applyChatPayload(payload, model, input.Mode)
 		// A turn that plans several tool calls needs more room than a plain
 		// answer; after a cut-off the retry gets more again.
 		scaleOutputLimit(payload, 2*cutOffBoost)
+		capOutputLimit(payload, model)
 		s.addUsageOption(payload, providerID)
 		// Only deep mode reasons at length: operations work is mostly reading
 		// evidence and acting on it, and waiting on thought is what feels slow.
@@ -776,6 +778,13 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			response.Body.Close()
 			if readErr != nil {
 				return readErr
+			}
+			// Asking for more output than the model allows is not a reason to give
+			// up on tools: ask again within its ceiling.
+			if (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) && limitRetries > 0 && lowerOutputLimit(payload, model, string(data)) {
+				limitRetries--
+				round--
+				continue
 			}
 			// Some OpenAI-compatible gateways expose chat completions but reject
 			// the optional tools envelope. Preserve a usable read-only AI path by
@@ -1090,7 +1099,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
-		applyModePayload(payload, model, input.Mode)
+		applyChatPayload(payload, model, input.Mode)
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}

@@ -25,6 +25,8 @@ var extensionTables = []string{
 	`CREATE TABLE IF NOT EXISTS ai_mcp_servers (id TEXT PRIMARY KEY, data TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS ai_usage_cache (created_at TEXT NOT NULL, cached_tokens BIGINT NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS ai_usage_cache_created ON ai_usage_cache (created_at)`,
+	`CREATE TABLE IF NOT EXISTS ai_projects (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE (user_id, name))`,
+	`CREATE TABLE IF NOT EXISTS ai_project_files (project_id TEXT NOT NULL, path TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY (project_id, path))`,
 }
 
 // EnsureExtensionSchema creates the extension tables. The panel calls it

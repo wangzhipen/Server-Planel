@@ -20,7 +20,7 @@ type ContextBudget struct {
 }
 
 // SystemChars and the others count bytes, and a Chinese character is three.
-var DefaultContextBudget = ContextBudget{SystemChars: 12000, RecentChars: 24000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
+var DefaultContextBudget = ContextBudget{SystemChars: 16000, RecentChars: 48000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
 
 type AIContextBuildRequest struct {
 	UserID         string

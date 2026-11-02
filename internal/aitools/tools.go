@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"regexp"
 	"sort"
 	"strings"
@@ -69,6 +70,10 @@ type Deps struct {
 	PanelAPI PanelAPI
 	// K8s backs the k8s_* tools (k8s.go).
 	K8s *k8s.Service
+	// AI keeps the projects the assistant makes (projects.go).
+	AI *ai.Service
+	// WebGuard replaces the public-address check of web_fetch in tests.
+	WebGuard func(net.IP) bool
 }
 
 var (
@@ -165,6 +170,8 @@ func (d *Deps) Toolset() ai.LocalToolset {
 				ai.LocalTool{Name: "list_audit", ReadOnly: true, Description: "查看最近的审计日志（谁在什么时候做了什么操作）。", Parameters: object(map[string]any{"hostId": str("可选，按主机过滤"), "limit": integer("数量，默认 30")}), Run: d.listAudit},
 			)
 		}
+		tools = append(tools, d.webTools()...)
+		tools = append(tools, d.projectTools(operator)...)
 		tools = append(tools, d.marketTools(operator)...)
 		tools = append(tools, d.portMapTools(admin)...)
 		tools = append(tools, d.opsTools(admin)...)

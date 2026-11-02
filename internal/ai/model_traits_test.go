@@ -41,7 +41,7 @@ func TestNormalizeModeKeepsTheOldFlag(t *testing.T) {
 func TestApplyModePayload(t *testing.T) {
 	payload := map[string]any{"stream": true}
 	applyModePayload(payload, "qwen3-32b", ModeDeep)
-	if payload["enable_thinking"] != true || payload["max_tokens"] != 16384 {
+	if payload["enable_thinking"] != true || payload["max_tokens"] != 32768 {
 		t.Fatalf("qwen deep: %v", payload)
 	}
 	payload = map[string]any{"stream": false}
@@ -61,7 +61,7 @@ func TestApplyModePayload(t *testing.T) {
 	}
 	payload = map[string]any{}
 	applyModePayload(payload, "gpt-4o", ModeStandard)
-	if payload["max_tokens"] != 4096 || payload["enable_thinking"] != nil || payload["thinking"] != nil || payload["reasoning_effort"] != nil {
+	if payload["max_tokens"] != 8192 || payload["enable_thinking"] != nil || payload["thinking"] != nil || payload["reasoning_effort"] != nil {
 		t.Fatalf("an unknown family must get no provider-specific switch: %v", payload)
 	}
 }
