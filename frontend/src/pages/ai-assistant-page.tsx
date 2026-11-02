@@ -56,6 +56,7 @@ import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/li
 import { formatTimestamp } from "@/lib/formatters";
 import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
+import { isDesktop } from "@/lib/desktop";
 import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/routes";
 import { copyText as copyToClipboard } from "@/lib/clipboard";
 import { onAskAI, takeAskAI, type AskAIRequest } from "@/lib/ask-ai";
@@ -496,17 +497,17 @@ function writePrefs(patch: Prefs) {
   }
 }
 
-/** The element's current width (0 until measured). */
-function useElementWidth(ref: React.RefObject<HTMLElement | null>) {
-  const [width, setWidth] = useState(0);
+/** The element's current size (0 until measured). */
+function useElementSize(ref: React.RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)));
+    const observer = new ResizeObserver(([entry]) => setSize({ width: Math.round(entry.contentRect.width), height: Math.round(entry.contentRect.height) }));
     observer.observe(node);
     return () => observer.disconnect();
   }, [ref]);
-  return width;
+  return size;
 }
 
 /** Re-renders every `interval` ms while active (for live timers). */
@@ -1157,7 +1158,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const { toast } = useToast();
   const [confirm, confirmDialog] = useConfirm();
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const width = useElementWidth(rootRef);
+  const { width, height } = useElementSize(rootRef);
   // The floating window and narrow screens show the chat list as an overlay.
   const overlay = mode === "docked" || (width > 0 && width < 820);
   const docked = mode === "docked";
@@ -1997,7 +1998,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
             <span className="max-w-[6rem] truncate text-xs text-muted-foreground">{activeModel}</span>
           </button>
         )}
-        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} compact={overlay} /></div>}
+        {/* A short page keeps the chat list readable: usage shrinks to its total. */}
+        {isAdmin && <div className="px-0.5 pb-1"><AIUsageSidebar refreshKey={compressionVersion} compact={overlay || (height > 0 && height < 860)} /></div>}
         {isAdmin && (
           <button type="button" onClick={() => { setOpsTab(undefined); setTraceQuery(undefined); setOpsOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-foreground/80 hover:bg-foreground/[0.05]">
             <Bot className="h-4 w-4 text-primary" />
@@ -2138,7 +2140,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   );
 
   return (
-    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
+    <div ref={rootRef} className={cn("relative flex min-h-0 overflow-hidden bg-background", docked ? "h-full" : isDesktop() ? "h-full min-h-[360px] rounded-xl border border-border/70 bg-card" : "h-[calc(100vh-6.5rem)] min-h-[520px] max-md:h-[calc(100dvh-8.75rem-env(safe-area-inset-bottom))] max-md:min-h-[380px] rounded-2xl border border-border/70 bg-card shadow-elev1")}>
       {confirmDialog}
       {sidebarShown && sidebar}
       {overlay && sidebarShown && <button type="button" aria-label={tx("关闭会话列表", "Close chats")} className="absolute inset-0 z-10 bg-foreground/10" onClick={() => setSidebarOpen(false)} />}

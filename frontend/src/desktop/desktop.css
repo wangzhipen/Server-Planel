@@ -365,6 +365,8 @@ html.dark .dt-offline { color: hsl(40 90% 70%); }
 .dt-page button.h-9.w-9 { width: 30px; padding-inline: 0; }
 .dt-page [data-slot="card-header"] { padding: 12px 14px; }
 .dt-page [data-slot="card-content"] { padding: 0 14px 12px; }
+/* A card with no header still needs room above its content. */
+.dt-page [data-slot="card-content"]:first-child { padding-top: 12px; }
 .dt-page th.h-10 { height: 32px; }
 .dt-page td { padding-block: 7px; }
 

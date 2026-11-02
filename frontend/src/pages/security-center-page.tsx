@@ -224,7 +224,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
     const record = requireOk(value);
     return { events: (Array.isArray(record.events) ? record.events : []) as SecurityEvent[], total: Number(record.total || 0) };
   }), [queryString], { passSignal: true, refresh: refreshKey, dedupKey: `security-events:${queryString}` });
-  const select = "h-9 rounded-lg border bg-background px-2 text-sm";
+  const select = "h-9 rounded-lg border bg-card pl-3 pr-2 text-sm";
   const shown = events.data?.events || [];
   const allChecked = shown.length > 0 && shown.every((event) => checked.has(event.id));
   const toggle = (id: string) => setChecked((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -266,7 +266,7 @@ function EventsPanel({ hostLabel, hostIds, refreshKey, onChanged, onOpenHost }: 
           <select className={select} value={hostId} onChange={(event) => setHostId(event.target.value)} aria-label={tx("主机", "Host")}>
             <option value="">{tx("全部来源", "All sources")}</option><option value="panel">{tx("面板", "Panel")}</option>{hostIds.map((id) => <option key={id} value={id}>{hostLabel(id)}</option>)}
           </select>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-background px-3 text-sm" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tx("搜索标题、IP、账号…", "Search title, IP, account…")} aria-label={tx("搜索", "Search")} className="h-9 min-w-[12rem] flex-1 rounded-lg border bg-card px-3 text-sm" />
         </div>
         {events.loading && !events.data ? <Loader2 className="mx-auto my-10 h-5 w-5 animate-spin" /> : events.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(events.error, t)}</p> : events.data && events.data.events.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">{status === "open" ? tx("没有待处理的安全事件。", "No open security events.") : tx("没有符合条件的事件。", "No matching events.")}</p>
