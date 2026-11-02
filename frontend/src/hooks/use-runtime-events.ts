@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { invalidateAsyncCache } from "./use-async";
-import { runtimeEventInvalidatesKey } from "@/lib/runtime-invalidation";
+import { metricsRefreshes, runtimeEventInvalidatesKey } from "@/lib/runtime-invalidation";
 
 export interface RuntimeEvent {
   type: string;
@@ -73,12 +73,14 @@ const metricsTimers = new Map<string, number>();
 
 function invalidateForEvent(event: RuntimeEvent) {
   if (event.type === "host.metrics_changed") {
-    const host = event.hostId || "";
-    if (metricsTimers.has(host) || typeof window === "undefined") return;
-    metricsTimers.set(host, window.setTimeout(() => {
-      metricsTimers.delete(host);
-      invalidateAsyncCache((key) => runtimeEventInvalidatesKey(event, key));
-    }, METRICS_REFRESH_MS));
+    if (typeof window === "undefined") return;
+    for (const { timer, matches } of metricsRefreshes(event.hostId || "")) {
+      if (metricsTimers.has(timer)) continue;
+      metricsTimers.set(timer, window.setTimeout(() => {
+        metricsTimers.delete(timer);
+        invalidateAsyncCache(matches);
+      }, METRICS_REFRESH_MS));
+    }
     return;
   }
   invalidateAsyncCache((key) => runtimeEventInvalidatesKey(event,key));

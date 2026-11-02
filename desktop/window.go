@@ -215,12 +215,15 @@ func (w *Window) bringToFront() {
 	if w.view != nil {
 		_ = w.view.Show()
 	}
+	w.emit(map[string]any{"t": "windowShown", "shown": true})
 	w.focusContent()
 }
 
 func (w *Window) hide() {
 	w.savePlacement()
 	procShowWindow.Call(w.hwnd, swHide)
+	// The WebView keeps running so alerts still arrive; the pages can rest.
+	w.emit(map[string]any{"t": "windowShown", "shown": false})
 }
 
 func (w *Window) savePlacement() {

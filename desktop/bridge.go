@@ -82,28 +82,30 @@ func (w *Window) onMessage(message, source string) {
 		return
 	}
 	var m struct {
-		T        string  `json:"t"`
-		Path     string  `json:"path"`
-		URL      string  `json:"url"`
-		Name     string  `json:"name"`
-		ID       string  `json:"id"`
-		Title    string  `json:"title"`
-		Body     string  `json:"body"`
-		Severity string  `json:"severity"`
-		Lang     string  `json:"lang"`
-		Count    int     `json:"count"`
-		Address  string  `json:"address"`
-		Edge     string  `json:"edge"`
-		Choice   string  `json:"choice"`
-		Key      string  `json:"key"`
-		Pin      string  `json:"pin"`
-		Value    any     `json:"value"`
-		Force    bool    `json:"force"`
-		Remember bool    `json:"remember"`
-		Dark     bool    `json:"dark"`
-		RGB      []uint8 `json:"rgb"`
-		X        float64 `json:"x"`
-		Y        float64 `json:"y"`
+		T         string     `json:"t"`
+		Path      string     `json:"path"`
+		URL       string     `json:"url"`
+		Name      string     `json:"name"`
+		ID        string     `json:"id"`
+		Title     string     `json:"title"`
+		Body      string     `json:"body"`
+		Severity  string     `json:"severity"`
+		Lang      string     `json:"lang"`
+		Count     int        `json:"count"`
+		Address   string     `json:"address"`
+		Edge      string     `json:"edge"`
+		Choice    string     `json:"choice"`
+		Key       string     `json:"key"`
+		Pin       string     `json:"pin"`
+		Value     any        `json:"value"`
+		Force     bool       `json:"force"`
+		Remember  bool       `json:"remember"`
+		Dark      bool       `json:"dark"`
+		RGB       []uint8    `json:"rgb"`
+		X         float64    `json:"x"`
+		Y         float64    `json:"y"`
+		Hosts     []trayHost `json:"hosts"`
+		PanelDown bool       `json:"panelDown"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -176,9 +178,17 @@ func (w *Window) onMessage(message, source string) {
 			a.tray.refresh()
 		}
 	case "notify":
-		a.notify(w, m.Title, m.Body, m.Severity, m.Path)
+		if a.reporter(w) {
+			a.notify(w, m.Title, m.Body, m.Severity, m.Path)
+		}
 	case "alerts":
-		a.tray.setAlerts(m.Count)
+		if a.reporter(w) {
+			a.tray.setAlerts(m.Count)
+		}
+	case "trayStatus":
+		if w == a.primary() {
+			a.tray.setStatus(m.Hosts, m.PanelDown)
+		}
 	case "external":
 		if strings.HasPrefix(m.URL, "http://") || strings.HasPrefix(m.URL, "https://") {
 			shellOpen(m.URL)

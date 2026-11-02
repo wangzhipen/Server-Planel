@@ -17,7 +17,8 @@ export function runtimeEventInvalidatesKey(event: InvalidationEvent, key: string
     const families: Record<string,string[]>= {docker:["docker","compose"],software:["software","capabilities","readiness"],transfer:["transfer","files"],backup:["backup","artifact"],deployment:["deployment","app"],vmlab:["vmlab","hosts","workspace"],operations:["operations","workspace","vmlab","hosts","services","process","port","network","database","website"],database:["database"]};
     return includes(...(families[event.resource || ""] || []),"dashboard");
   }
-  if (type==="host.metrics_changed") return includes("monitor","metrics","dashboard");
+  // A sample changes readings. The chart catalog and the Prometheus state are not readings.
+  if (type==="host.metrics_changed") return includes("monitor","metrics","dashboard") && !includes("monitoring-panels","monitoring-status");
   if (type.startsWith("host.")) return Boolean(host && value.includes(host)) || includes("hosts","workspace","dashboard");
   if (type.startsWith("software.")) return includes("software","catalog","compatibility");
   if (type.startsWith("application.")) return includes("app","dashboard");
@@ -26,4 +27,15 @@ export function runtimeEventInvalidatesKey(event: InvalidationEvent, key: string
   if (type.startsWith("notification.")) return includes("notification");
   if (type.startsWith("ai.")) return includes("ai","conversation");
   return false;
+}
+
+// Metrics refreshes wait for one timer per host for that host's reads, and one
+// timer for reads that cover every host: five hosts sampling must not refetch
+// the fleet five times over.
+export function metricsRefreshes(hostId: string): Array<{ timer: string; matches: (key: string) => boolean }> {
+  const host = hostId.toLowerCase();
+  const event = { type: "host.metrics_changed" };
+  const refreshes = [{ timer: "fleet", matches: (key: string) => !key.toLowerCase().includes("host-") && runtimeEventInvalidatesKey(event, key) }];
+  if (host) refreshes.push({ timer: host, matches: (key: string) => key.toLowerCase().includes(host) && runtimeEventInvalidatesKey(event, key) });
+  return refreshes;
 }

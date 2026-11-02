@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"unsafe"
 )
 
@@ -12,12 +13,22 @@ import (
 type Tray struct {
 	hwnd           uintptr
 	icon           uintptr
+	badged         uintptr
 	alerts         int
+	hosts          []trayHost
+	panelDown      bool
 	taskbarCreated uint32
 	added          bool
 	hinted         bool
 	clickPath      string
 	clickWindow    *Window
+}
+
+// trayHost is one host as the page last reported it.
+type trayHost struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Online bool   `json:"online"`
 }
 
 const (
@@ -26,11 +37,52 @@ const (
 	trayNewWindow
 	traySettings
 	trayQuit
+	trayAllHosts
 )
+
+// Each host in the menu has a run of command IDs, one per action.
+const (
+	trayHostFirst   = 2000
+	trayHostActions = 10
+	trayHostLimit   = 24
+)
+
+type trayHostAction struct {
+	zh, en, section string
+	needsOnline     bool
+}
+
+var trayActions = []trayHostAction{
+	{"概览", "Overview", "", false},
+	{"监控", "Monitoring", "/monitoring", false},
+	{"终端", "Terminal", "/terminal", true},
+	{"文件", "Files", "/files", true},
+	{"远程桌面", "Remote desktop", "/remote-desktop", true},
+}
+
+// trayHostPath is where one menu command goes, or empty for any other command.
+func trayHostPath(hosts []trayHost, command int) string {
+	index := (command - trayHostFirst) / trayHostActions
+	action := (command - trayHostFirst) % trayHostActions
+	if command < trayHostFirst || index >= len(hosts) || action >= len(trayActions) {
+		return ""
+	}
+	return "/hosts/" + url.PathEscape(hosts[index].ID) + trayActions[action].section
+}
+
+func (t *Tray) onlineHosts() int {
+	online := 0
+	for _, host := range t.hosts {
+		if host.Online {
+			online++
+		}
+	}
+	return online
+}
 
 func newTray(hwnd, icon uintptr) *Tray {
 	created, _, _ := procRegisterWindowMessageW.Call(up("TaskbarCreated"))
-	t := &Tray{hwnd: hwnd, icon: icon, taskbarCreated: uint32(created)}
+	t := &Tray{hwnd: hwnd, icon: icon, badged: loadBadgedIcon(), taskbarCreated: uint32(created)}
 	t.add()
 	return t
 }
@@ -42,17 +94,32 @@ func (t *Tray) data() notifyIconData {
 }
 
 func (t *Tray) tip() string {
-	if t.alerts > 0 {
-		return fmt.Sprintf(app.t("Server Panel · %d 条告警", "Server Panel · %d alerts"), t.alerts)
+	if t.panelDown {
+		return app.t("Server Panel · 面板连不上", "Server Panel · panel unreachable")
 	}
-	return "Server Panel"
+	tip := "Server Panel"
+	if len(t.hosts) > 0 {
+		tip += fmt.Sprintf(app.t(" · 主机 %d/%d 在线", " · %d/%d hosts online"), t.onlineHosts(), len(t.hosts))
+	}
+	if t.alerts > 0 {
+		tip += fmt.Sprintf(app.t(" · %d 条告警", " · %d alerts"), t.alerts)
+	}
+	return tip
+}
+
+// currentIcon carries a dot while something needs a look.
+func (t *Tray) currentIcon() uintptr {
+	if t.badged != 0 && (t.alerts > 0 || t.panelDown || t.onlineHosts() < len(t.hosts)) {
+		return t.badged
+	}
+	return t.icon
 }
 
 func (t *Tray) add() {
 	data := t.data()
 	data.Flags = nifMessage | nifIcon | nifTip
 	data.CallbackMsg = wmTray
-	data.Icon = t.icon
+	data.Icon = t.currentIcon()
 	copyUTF16(data.Tip[:], t.tip())
 	r, _, _ := procShellNotifyIconW.Call(nimAdd, uintptr(unsafe.Pointer(&data)))
 	t.added = r != 0
@@ -69,7 +136,8 @@ func (t *Tray) remove() {
 
 func (t *Tray) refresh() {
 	data := t.data()
-	data.Flags = nifTip
+	data.Flags = nifTip | nifIcon
+	data.Icon = t.currentIcon()
 	copyUTF16(data.Tip[:], t.tip())
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 }
@@ -79,6 +147,11 @@ func (t *Tray) setAlerts(count int) {
 		return
 	}
 	t.alerts = count
+	t.refresh()
+}
+
+func (t *Tray) setStatus(hosts []trayHost, panelDown bool) {
+	t.hosts, t.panelDown = hosts, panelDown
 	t.refresh()
 }
 
@@ -153,6 +226,33 @@ func (t *Tray) showMenu() {
 	if t.alerts > 0 {
 		add(trayAlerts, fmt.Sprintf(app.t("查看 %d 条告警", "View %d alerts"), t.alerts))
 	}
+	// The menu runs its own message loop and reports can arrive during it.
+	hosts := t.hosts
+	if len(hosts) > trayHostLimit {
+		hosts = hosts[:trayHostLimit]
+	}
+	if len(hosts) > 0 {
+		procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+		for index, host := range hosts {
+			sub, _, _ := procCreatePopupMenu.Call()
+			for action, item := range trayActions {
+				flags := uintptr(mfString)
+				if item.needsOnline && !host.Online {
+					flags |= mfGrayed
+				}
+				procAppendMenuW.Call(sub, flags, uintptr(trayHostFirst+index*trayHostActions+action), up(app.t(item.zh, item.en)))
+			}
+			label := host.Name
+			if !host.Online {
+				label += app.t("（离线）", " (offline)")
+			}
+			procAppendMenuW.Call(menu, mfPopup, sub, up(label))
+		}
+		if len(t.hosts) > trayHostLimit {
+			add(trayAllHosts, app.t("全部主机…", "All hosts…"))
+		}
+	}
+	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	add(trayNewWindow, app.t("新建窗口", "New window"))
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	add(traySettings, app.t("客户端设置", "Client settings"))
@@ -163,9 +263,21 @@ func (t *Tray) showMenu() {
 	procSetForegroundWindow.Call(t.hwnd)
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmReturnCmd|tpmRightButton|tpmBottomAlign, uintptr(cursor.X), uintptr(cursor.Y), 0, t.hwnd, 0)
 	procPostMessageW.Call(t.hwnd, 0, 0, 0)
+	if path := trayHostPath(hosts, int(cmd)); path != "" {
+		app.showMain()
+		if window := app.primary(); window != nil {
+			window.navigate(path)
+		}
+		return
+	}
 	switch int(cmd) {
 	case trayShow:
 		app.showMain()
+	case trayAllHosts:
+		app.showMain()
+		if window := app.primary(); window != nil {
+			window.navigate("/hosts")
+		}
 	case trayAlerts:
 		app.showMain()
 		if window := app.primary(); window != nil {

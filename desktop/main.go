@@ -52,7 +52,6 @@ type App struct {
 	mutex     windows.Handle
 	updater   *Updater
 	quitting  bool
-	lastAlert string
 }
 
 var (
@@ -223,6 +222,17 @@ func (a *App) primary() *Window {
 		return nil
 	}
 	return a.order[0]
+}
+
+// reporter says whether w speaks for its panel. Every window watches the same
+// alerts, and one event must not raise one notification per window.
+func (a *App) reporter(w *Window) bool {
+	for _, window := range a.order {
+		if window.panel != nil && w.panel != nil && window.panel.ID == w.panel.ID {
+			return window == w
+		}
+	}
+	return true
 }
 
 func (a *App) focused() *Window {

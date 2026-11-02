@@ -53,6 +53,7 @@ var (
 	procFindWindowW              = user32.NewProc("FindWindowW")
 	procFillRect                 = user32.NewProc("FillRect")
 	procCreatePopupMenu          = user32.NewProc("CreatePopupMenu")
+	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procAppendMenuW              = user32.NewProc("AppendMenuW")
 	procTrackPopupMenu           = user32.NewProc("TrackPopupMenu")
 	procDestroyMenu              = user32.NewProc("DestroyMenu")
@@ -170,6 +171,7 @@ const (
 	waInactive        = 0
 	mfString          = 0
 	mfSeparator       = 0x0800
+	mfPopup           = 0x0010
 	mfDisabled        = 0x0002
 	mfGrayed          = 0x0001
 	tpmReturnCmd      = 0x0100

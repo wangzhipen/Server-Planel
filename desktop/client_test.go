@@ -3,9 +3,11 @@
 package main
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,5 +144,52 @@ func TestRotateLogMovesOnlyAnOversizedFile(t *testing.T) {
 	}
 	if raw, err := os.ReadFile(path + ".1"); err != nil || string(raw) != "12345" {
 		t.Fatalf("rotated log: %q %v", raw, err)
+	}
+}
+
+func TestTrayHostPathNamesTheHostAndModule(t *testing.T) {
+	hosts := []trayHost{{ID: "a"}, {ID: "b/c"}}
+	for command, want := range map[int]string{
+		trayHostFirst:                       "/hosts/a",
+		trayHostFirst + 2:                   "/hosts/a/terminal",
+		trayHostFirst + trayHostActions + 1: "/hosts/b%2Fc/monitoring",
+		trayHostFirst + trayHostActions*2:   "",
+		trayHostFirst + len(trayActions):    "",
+		trayQuit:                            "",
+	} {
+		if got := trayHostPath(hosts, command); got != want {
+			t.Fatalf("command %d: %q, want %q", command, got, want)
+		}
+	}
+}
+
+func TestBadgeMarksTheCornerAndKeepsTheRest(t *testing.T) {
+	source, err := icoPNG(appIcoData, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := badgedPNG(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := png.Decode(bytes.NewReader(source))
+	after, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, g, _, a := after.At(23, 23).RGBA(); r>>8 != 0xE5 || g>>8 != 0x48 || a>>8 != 0xFF {
+		t.Fatalf("dot color: %v", after.At(23, 23))
+	}
+	if after.At(8, 8) != before.At(8, 8) {
+		t.Fatal("the rest of the icon changed")
+	}
+	if _, err := icoPNG(appIcoData, 33); err == nil {
+		t.Fatal("found a size the icon does not have")
+	}
+}
+
+func TestWindowsAcceptsTheBadgedIcon(t *testing.T) {
+	if loadBadgedIcon() == 0 {
+		t.Fatal("no icon handle")
 	}
 }

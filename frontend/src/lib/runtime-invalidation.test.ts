@@ -1,5 +1,5 @@
 import {describe,it,expect} from "vitest";
-import {runtimeEventInvalidatesKey as invalidates} from "./runtime-invalidation";
+import {metricsRefreshes,runtimeEventInvalidatesKey as invalidates} from "./runtime-invalidation";
 describe("bounded resource invalidation",()=>{
  it("task stages do not create host-wide request storms",()=>{
   const e={type:"task.progress",resource:"docker",hostId:"host-a"};
@@ -23,5 +23,18 @@ describe("bounded resource invalidation",()=>{
   expect(invalidates({type:"ai.tool",hostId:"host-a"},"files:host-a")).toBe(false);
   expect(invalidates({type:"host.metrics_changed",hostId:"host-a"},"monitor:host-a")).toBe(true);
   expect(invalidates({type:"host.metrics_changed",hostId:"host-a"},"capabilities:host-a")).toBe(false);
+ });
+ it("metrics samples leave the chart catalog and Prometheus state alone",()=>{
+  for(const key of ["monitoring-panels","monitoring-status"]) expect(invalidates({type:"host.metrics_changed",hostId:"host-a"},key)).toBe(false);
+ });
+ it("every host shares one refresh of the fleet reads",()=>{
+  const [fleet,own]=metricsRefreshes("host-a");
+  expect(metricsRefreshes("host-b")[0].timer).toBe(fleet.timer);
+  expect(fleet.matches("dashboard-monitoring-overview")).toBe(true);
+  expect(fleet.matches("monitor:host-a")).toBe(false);
+  expect(own.timer).toBe("host-a");
+  expect(own.matches("monitor:host-a")).toBe(true);
+  expect(own.matches("monitor:host-b")).toBe(false);
+  expect(own.matches("dashboard-monitoring-overview")).toBe(false);
  });
 });

@@ -23,6 +23,9 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 import { useTheme } from "@/themes/theme-provider";
 import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
+import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
+import { hostChanges } from "@/desktop/host-notices";
+import { inQuietHours, loadPreferences } from "@/lib/preferences";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
 import { TabStrip, type StripTab } from "@/desktop/tab-strip";
@@ -63,15 +66,24 @@ function readLayout() {
 /** How the panel server answers the gateway, read every 15 seconds (sooner while it is down). */
 function useGatewayHealth() {
   const [health, setHealth] = useState<{ online: boolean; latencyMs?: number; code?: string; known: boolean }>({ online: true, known: false });
+  const streak = useRef<HealthStreak>({ shown: true, known: false, against: 0 });
   const check = useCallback(async () => {
+    let answer: { online: boolean; latencyMs?: number; code?: string };
     try {
       const response = await fetch("/__gateway/health", { cache: "no-store" });
       const body = (await response.json()) as { online?: boolean; latencyMs?: number; code?: string };
-      setHealth({ online: Boolean(body.online), latencyMs: body.latencyMs, code: body.code, known: true });
+      answer = { online: Boolean(body.online), latencyMs: body.latencyMs, code: body.code };
     } catch {
-      setHealth({ online: false, known: true });
+      answer = { online: false };
     }
+    // A changed certificate is a fact to act on, not a passing failure.
+    streak.current = answer.code === "certificate" ? { shown: false, known: true, against: 0 } : settleHealth(streak.current, answer.online);
+    setHealth({ ...answer, online: streak.current.shown, known: true });
+    // A disagreeing answer is checked again soon, not at the next poll.
+    if (streak.current.against > 0) window.setTimeout(() => void checkAgain.current(), 3_000);
   }, []);
+  const checkAgain = useRef(check);
+  checkAgain.current = check;
   useEffect(() => { void check(); }, [check]);
   useEffect(() => {
     const timer = window.setInterval(() => void check(), health.online ? 15_000 : 4_000);
@@ -237,6 +249,50 @@ export function MainLayout({
   }, [fleet.data]);
   const firingAlerts = useFiringAlerts();
 
+  // The tray shows what the program cannot read itself: hosts and whether the panel answers.
+  const trayHosts = useMemo(() => JSON.stringify(hosts.filter((host) => host.enabled !== false).map((host) => ({ id: host.id, name: host.name || host.address, online: hostStatuses[host.id] !== "offline" }))), [hosts, hostStatuses]);
+  useEffect(() => {
+    desktopPost({ t: "trayStatus", hosts: JSON.parse(trayHosts), panelDown: health.known && !health.online });
+  }, [trayHosts, health.known, health.online]);
+  useEffect(() => () => desktopPost({ t: "trayStatus", hosts: [], panelDown: false }), []);
+
+  // A host changing state is news when the window is out of sight.
+  const hostStreaks = useRef(new Map<string, HealthStreak>());
+  useEffect(() => {
+    if (!Object.keys(hostStatuses).length) return;
+    const changes = hostChanges(hostStreaks.current, hostStatuses);
+    if (inQuietHours(loadPreferences())) return;
+    for (const change of changes.slice(0, 3)) {
+      const host = hosts.find((item) => item.id === change.id);
+      const name = host?.name || host?.address || change.id;
+      desktopPost({
+        t: "notify",
+        title: change.online ? tx("{name} 已恢复在线", "{name} is back online", { name }) : tx("{name} 已离线", "{name} went offline", { name }),
+        body: change.online ? tx("主机重新连上了面板。", "The host reconnected to the panel.") : tx("主机和面板断开了连接，点击查看。", "The host lost its connection to the panel. Click to look."),
+        severity: change.online ? "info" : "warning",
+        path: `/hosts/${encodeURIComponent(change.id)}`,
+      });
+    }
+  }, [hostStatuses]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The panel itself: a restart is over in a minute and is not worth a notice.
+  const panelDownNotified = useRef(false);
+  useEffect(() => {
+    if (!health.known) return;
+    if (health.online) {
+      if (panelDownNotified.current) {
+        panelDownNotified.current = false;
+        desktopPost({ t: "notify", title: tx("面板已恢复", "The panel is back"), body: tx("连接恢复了，页面继续可用。", "The connection is back and your pages carry on."), severity: "info", path: "" });
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      panelDownNotified.current = true;
+      desktopPost({ t: "notify", title: tx("面板连不上", "The panel cannot be reached"), body: tx("已经超过 1 分钟，告警提醒暂停，恢复后会告诉你。", "For over a minute now. Alerts cannot arrive until it is back, and you will be told when it is."), severity: "error", path: "" });
+    }, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [health.known, health.online]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const hostScoped = Boolean(pathHostId(activePath));
   const activeHostId = pathHostId(activePath) || selectedHostId;
   const activeHost = hosts.find((host) => host.id === activeHostId);
@@ -278,6 +334,8 @@ export function MainLayout({
     window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
   };
   useNativeEvent("resume", () => reconnectNow.current());
+  const [windowShown, setWindowShown] = useState(true);
+  useNativeEvent("windowShown", (message) => setWindowShown(message.shown !== false));
   useEffect(() => {
     const onOnline = () => reconnectNow.current();
     window.addEventListener("online", onOnline);
@@ -444,7 +502,7 @@ export function MainLayout({
                   onPointerDown={() => { if (visible && tab.path !== activePath) onActivateTab(tab.path); }}
                 >
                   {disabledHost && <div role="status" className="mb-2 rounded border border-amber-500/40 bg-card p-2 text-sm">{tx("主机已停用，业务访问被拒绝。当前标签草稿保留。", "The host is disabled and access is refused. Drafts in this tab are kept.")}<button type="button" className="ml-2 underline" onClick={() => onNavigate("/hosts")}>{tx("前往主机管理", "Go to Hosts")}</button></div>}
-                  <WorkbenchVisibilityProvider active={visible && !disabledHost} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
+                  <WorkbenchVisibilityProvider active={visible && !disabledHost && windowShown} focused={visible && !disabledHost && tab.path === activePath}><div className="h-full min-h-0" ref={(node) => { if (node) node.inert = disabledHost; }} aria-disabled={disabledHost}>{tab.content}</div></WorkbenchVisibilityProvider>
                 </div>
               );
             })}

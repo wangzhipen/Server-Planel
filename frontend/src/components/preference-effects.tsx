@@ -116,12 +116,18 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     if (!fresh.length || (!preferences.desktopAlerts && !isDesktop()) || inQuietHours(preferences)) return;
     if (preferences.alertSound) beep();
     if (!isDesktop() && (typeof Notification === "undefined" || Notification.permission !== "granted")) return;
+    if (isDesktop() && fresh.length > 1) {
+      const names = fresh.slice(0, 3).map((item) => [item.HostName, item.RuleName || item.Metric].filter(Boolean).join(" ")).join("、");
+      const worst = fresh.some((item) => item.Severity === "critical") ? "critical" : "warning";
+      desktopPost({ t: "notify", title: tx("{n} 条新告警", "{n} new alerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts" });
+      return;
+    }
     for (const item of fresh.slice(0, 3)) {
       const value = typeof item.CurrentValue === "number" ? Math.round(item.CurrentValue * 10) / 10 : "";
       const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
       const body = [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · ");
       if (isDesktop()) {
-        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/monitor" });
+        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts" });
         continue;
       }
       const notice = new Notification(title, {
