@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -59,11 +60,14 @@ type Gateway struct {
 	origin     string
 	secret     string
 	cookieName string
-	target     *url.URL
-	transport  *http.Transport
+	route      atomic.Pointer[panelRoute]
 	proxy      *httputil.ReverseProxy
-	server     *http.Server
-	listener   net.Listener
+	// onDown is told when the panel stops answering at the address in use:
+	// after missedChecksToMove checks in a row, so a slow network doesn't move it.
+	onDown   func()
+	missed   atomic.Int32
+	server   *http.Server
+	listener net.Listener
 
 	mu      sync.Mutex
 	keys    map[string]time.Time
@@ -79,15 +83,12 @@ func startGateway(panel *Panel, preferred int) (*Gateway, error) {
 	if panel != nil {
 		g.panel, g.hasPanel = *panel, true
 		seed = panel.ID
-		target, err := url.Parse(panel.URL)
-		if err != nil {
+		if err := g.setRoute(panel.URL, panel.CertPin); err != nil {
 			return nil, err
 		}
-		g.target = target
-		g.transport = newPanelTransport(panel.CertPin)
 		g.proxy = &httputil.ReverseProxy{
 			Rewrite:        g.rewrite,
-			Transport:      g.transport,
+			Transport:      g,
 			FlushInterval:  -1,
 			ModifyResponse: g.modifyResponse,
 			ErrorHandler:   g.proxyError,
@@ -185,6 +186,34 @@ var errCertChanged = errors.New("the panel's certificate changed")
 func certFingerprint(cert *x509.Certificate) string {
 	sum := sha256.Sum256(cert.Raw)
 	return hex.EncodeToString(sum[:])
+}
+
+// panelRoute is how this gateway reaches the panel right now.
+type panelRoute struct {
+	url       string
+	target    *url.URL
+	transport *http.Transport
+}
+
+// setRoute moves the gateway to another address. Pages, the login and running
+// terminals stay as they are: only new connections go the new way.
+func (g *Gateway) setRoute(origin, pin string) error {
+	target, err := url.Parse(origin)
+	if err != nil {
+		return err
+	}
+	previous := g.route.Swap(&panelRoute{url: origin, target: target, transport: newPanelTransport(pin)})
+	if previous != nil {
+		previous.transport.CloseIdleConnections()
+	}
+	g.missed.Store(0)
+	return nil
+}
+
+const missedChecksToMove = 2
+
+func (g *Gateway) RoundTrip(request *http.Request) (*http.Response, error) {
+	return g.route.Load().transport.RoundTrip(request)
 }
 
 // ---- requests ----
@@ -286,9 +315,10 @@ func (g *Gateway) authorized(request *http.Request) bool {
 // ---- the panel ----
 
 func (g *Gateway) rewrite(proxy *httputil.ProxyRequest) {
-	proxy.SetURL(g.target)
+	route := g.route.Load()
+	proxy.SetURL(route.target)
 	out := proxy.Out
-	out.Host = g.target.Host
+	out.Host = route.target.Host
 	// The login page's own HTML is read from here, since /login is the client's page.
 	if rest, ok := strings.CutPrefix(out.URL.Path, "/__panel/"); ok {
 		out.URL.Path = "/" + rest
@@ -297,7 +327,7 @@ func (g *Gateway) rewrite(proxy *httputil.ProxyRequest) {
 	// To the panel this is its own page: origin checks and every URL it builds
 	// from the request come out as they do in a browser.
 	if out.Header.Get("Origin") != "" {
-		out.Header.Set("Origin", g.panel.URL)
+		out.Header.Set("Origin", route.url)
 	}
 	out.Header.Del("Referer")
 	out.Header.Del("Cookie")
@@ -339,7 +369,7 @@ func (g *Gateway) localLocation(location string) string {
 	if err != nil || parsed.Host == "" {
 		return location
 	}
-	if parsed.Scheme+"://"+parsed.Host != g.panel.URL {
+	if parsed.Scheme+"://"+parsed.Host != g.route.Load().url {
 		return location
 	}
 	parsed.Scheme, parsed.Host = "", ""
@@ -407,16 +437,20 @@ func (g *Gateway) serveHealth(writer http.ResponseWriter, request *http.Request)
 	if g.hasPanel {
 		ctx, cancel := context.WithTimeout(request.Context(), 5*time.Second)
 		defer cancel()
-		probe, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.panel.URL+"/health", nil)
+		route := g.route.Load()
+		probe, _ := http.NewRequestWithContext(ctx, http.MethodGet, route.url+"/health", nil)
 		started := time.Now()
-		response, err := g.transport.RoundTrip(probe)
+		response, err := route.transport.RoundTrip(probe)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			response.Body.Close()
 			result["online"] = response.StatusCode < 500
 			result["latencyMs"] = time.Since(started).Milliseconds()
+			g.missed.Store(0)
 		} else if isCertError(err) {
 			result["code"] = "certificate"
+		} else if request.Context().Err() == nil && g.missed.Add(1) >= missedChecksToMove && g.onDown != nil {
+			g.onDown()
 		}
 	}
 	_ = json.NewEncoder(writer).Encode(result)
@@ -527,7 +561,7 @@ func (g *Gateway) serveBoot(writer http.ResponseWriter) {
 	writer.Header().Set("Cache-Control", "no-store")
 	boot := map[string]any{"version": Version, "platform": "windows", "session": g.hasSession()}
 	if g.hasPanel {
-		boot["panel"] = map[string]string{"id": g.panel.ID, "name": g.panel.Name, "url": g.panel.URL}
+		boot["panel"] = map[string]string{"id": g.panel.ID, "name": g.panel.Name, "url": g.route.Load().url}
 	}
 	raw, _ := json.Marshal(boot)
 	fmt.Fprintf(writer, `window.__SP_DESKTOP__=Object.assign(%s,{windowId:window.__SP_WINDOW_ID__||"main"});

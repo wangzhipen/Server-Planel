@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { cn } from "@/lib/utils";
+import { PanelAddresses } from "@/desktop/panel-address";
 import type { NativePanel } from "@/desktop/native";
 
 /** A panel's own picture, or the client's mark when it has none. */
@@ -47,7 +48,7 @@ export function squareIcon(file: File) {
   });
 }
 
-/** Name and picture of one panel; they change everywhere at once. */
+/** Name, picture and addresses of one panel; they change everywhere at once. */
 export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | null; onClose: () => void }) {
   const { tx } = useI18n();
   const [name, setName] = useState("");
@@ -75,9 +76,9 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
   };
   return (
     <Dialog open={!!panel} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="top-[calc(50%+29px)] max-w-md">
+      <DialogContent className="top-[calc(50%+29px)] max-h-[calc(100dvh-74px)] max-w-md overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{tx("名称和图标", "Name and picture")}</DialogTitle>
+          <DialogTitle>{tx("名称、图标和地址", "Name, picture and addresses")}</DialogTitle>
           <DialogDescription>{tx("只保存在这台电脑上，不影响面板本身。", "Kept on this computer only; the panel itself doesn't change.")}</DialogDescription>
         </DialogHeader>
         <form id="panel-identity" onSubmit={(event) => { event.preventDefault(); save(); }} className="space-y-4">
@@ -94,8 +95,9 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
             <span>{tx("名称", "Name")}</span>
             <input autoFocus value={name} maxLength={40} placeholder={panel ? panel.url.replace(/^https?:\/\//, "") : ""} onChange={(event) => setName(event.target.value)} />
           </label>
-          <p className="text-xs text-muted-foreground">{tx("地址：{url}。名称留空时显示地址。", "Address: {url}. Leave the name empty to show the address.", { url: panel?.url || "" })}</p>
+          <p className="text-xs text-muted-foreground">{tx("名称留空时显示地址。", "Leave the name empty to show the address.")}</p>
         </form>
+        {panel && <PanelAddresses panel={panel} />}
         <DialogFooter>
           <Button type="button" variant="ghost" onClick={onClose}>{tx("取消", "Cancel")}</Button>
           <Button type="submit" form="panel-identity">{tx("保存", "Save")}</Button>

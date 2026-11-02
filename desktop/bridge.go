@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 )
@@ -56,7 +57,11 @@ func (w *Window) pushState() {
 	a := w.app
 	panels := make([]map[string]any, 0, len(a.config.Panels))
 	for _, panel := range a.config.Panels {
-		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "icon": panel.Icon, "current": w.panel != nil && w.panel.ID == panel.ID})
+		addresses := []string{}
+		for _, address := range panel.addressList() {
+			addresses = append(addresses, address.URL)
+		}
+		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "icon": panel.Icon, "addresses": addresses, "pinned": panel.CertPin != "", "current": w.panel != nil && w.panel.ID == panel.ID})
 	}
 	foreground, _, _ := procGetForegroundWindow.Call()
 	home := a.panelHome(w.panelID)
@@ -233,6 +238,10 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "openLogs":
 		shellOpen(dataDir())
+	case "exportDiagnostics":
+		a.exportDiagnostics(w)
+	case "revealDiagnostics":
+		a.revealDiagnostics()
 	case "panelPage":
 		// A page only the panel can show, such as a public status page.
 		if w.panel != nil && validPanelPath(m.Path) {
@@ -314,6 +323,16 @@ func (w *Window) onMessage(message, source string) {
 			a.config.save()
 			a.panelsChanged()
 		}
+	case "addressAdd":
+		a.addAddress(w, m.ID, m.URL, m.Pin, m.Force)
+	case "addressUse":
+		a.useAddress(w, m.ID, m.URL)
+	case "addressRemove":
+		a.removeAddress(m.ID, m.URL)
+	case "certLook":
+		a.lookAtCertificate(w, m.ID)
+	case "certTrust":
+		a.trustCertificate(w, m.ID, m.Pin)
 	case "set":
 		a.onSetting(m.Key, m.Value)
 		w.pushState()
@@ -386,27 +405,24 @@ func (a *App) onSetting(key string, value any) {
 // takes the asking window there. A certificate the system does not trust comes
 // back with its fingerprint for the person to accept; only then is it pinned.
 func (a *App) tryAddPanel(input, name, pin string, force bool, done func(map[string]any), w *Window) {
-	origin, err := normalizePanelURL(input)
-	if err != nil {
+	if _, err := normalizePanelURL(input); err != nil {
 		done(map[string]any{"ok": false, "code": "invalid"})
 		return
 	}
 	go func() {
-		code, fingerprint := "", ""
-		if !force {
-			code, fingerprint = probePanel(origin, pin)
-		}
+		answer := findPanel(input, pin, force)
 		ui(func() {
-			if code != "" {
-				done(map[string]any{"ok": false, "code": code, "url": origin, "fingerprint": fingerprint})
+			if answer.code != "" {
+				done(answer.result())
 				return
 			}
+			origin := answer.origin
 			id := newPanelID(origin)
-			if panel := a.config.panel(id); panel == nil {
+			if panel := a.config.panelAt(origin); panel != nil {
+				id = panel.ID
+				a.moveTo(panel, origin, pin)
+			} else {
 				a.config.Panels = append(a.config.Panels, Panel{ID: id, Name: strings.TrimSpace(name), URL: origin, CertPin: pin})
-			} else if panel.CertPin != pin {
-				panel.CertPin = pin
-				a.dropGateway(id)
 			}
 			if w == nil {
 				a.config.Current = id
@@ -416,6 +432,299 @@ func (a *App) tryAddPanel(input, name, pin string, force bool, done func(map[str
 			if w != nil {
 				w.switchPanel(a.config.panel(id))
 			}
+			a.panelsChanged()
+		})
+	}()
+}
+
+// panelAnswer is what came of looking for a panel at what someone typed.
+type panelAnswer struct {
+	origin, code, fingerprint string
+	// plain is the unencrypted address that also answers, when a certificate is
+	// what stands in the way of the encrypted one.
+	plain string
+}
+
+func (p panelAnswer) result() map[string]any {
+	return map[string]any{"ok": p.code == "", "code": p.code, "url": p.origin, "fingerprint": p.fingerprint, "plain": p.plain}
+}
+
+// findPanel probes what was typed. An address with no scheme tries HTTPS first:
+// nobody should end up unencrypted just because they left it out. A panel that
+// only speaks HTTP is not kept waiting for long on an HTTPS port that says nothing.
+func findPanel(input, pin string, force bool) panelAnswer {
+	origin, err := normalizePanelURL(input)
+	if err != nil {
+		return panelAnswer{code: "invalid"}
+	}
+	if force {
+		return panelAnswer{origin: origin}
+	}
+	if strings.Contains(input, "://") || pin != "" {
+		code, fingerprint := probePanel(origin, pin)
+		return panelAnswer{origin: origin, code: code, fingerprint: fingerprint}
+	}
+	secure := "https://" + strings.TrimPrefix(origin, "http://")
+	return bestOfProbes(secure, origin, plainHTTPPatience, probePanel)
+}
+
+const plainHTTPPatience = 3 * time.Second
+
+func bestOfProbes(secure, plain string, patience time.Duration, probe func(origin, pin string) (string, string)) panelAnswer {
+	type outcome struct{ code, fingerprint string }
+	run := func(origin string) chan outcome {
+		out := make(chan outcome, 1)
+		go func() {
+			code, fingerprint := probe(origin, "")
+			out <- outcome{code, fingerprint}
+		}()
+		return out
+	}
+	secureDone, plainDone := run(secure), run(plain)
+	var ofSecure, ofPlain outcome
+	select {
+	case ofSecure = <-secureDone:
+		ofPlain = <-plainDone
+	case ofPlain = <-plainDone:
+		if ofPlain.code != "" {
+			ofSecure = <-secureDone
+			break
+		}
+		select {
+		case ofSecure = <-secureDone:
+		case <-time.After(patience):
+			return panelAnswer{origin: plain}
+		}
+	}
+	switch ofSecure.code {
+	case "":
+		return panelAnswer{origin: secure}
+	case "certificate":
+		answer := panelAnswer{origin: secure, code: "certificate", fingerprint: ofSecure.fingerprint}
+		if ofPlain.code == "" {
+			answer.plain = plain
+		}
+		return answer
+	}
+	return panelAnswer{origin: plain, code: ofPlain.code, fingerprint: ofPlain.fingerprint}
+}
+
+// moveTo makes an address the one the panel is reached at, right away.
+func (a *App) moveTo(panel *Panel, origin, pin string) {
+	panel.useAddress(origin, pin)
+	if gateway := a.gateways[panel.ID]; gateway != nil {
+		if err := gateway.setRoute(origin, pin); err != nil {
+			logf("panel address: %v", err)
+		}
+	}
+	a.config.save()
+}
+
+// failOver looks for another address once the one in use has stopped answering.
+func (a *App) failOver(id string) {
+	panel := a.config.panel(id)
+	if panel == nil || a.failingOver[id] || time.Since(a.lastFailover[id]) < failoverPause {
+		return
+	}
+	candidates := failoverCandidates(panel.addressList(), panel.URL)
+	if len(candidates) == 0 {
+		return
+	}
+	active := panel.URL
+	a.failingOver[id] = true
+	go func() {
+		found := firstAnswering(candidates, probePanel)
+		ui(func() {
+			delete(a.failingOver, id)
+			a.lastFailover[id] = time.Now()
+			panel := a.config.panel(id)
+			// Someone may have chosen an address in the meantime.
+			if found == nil || panel == nil || panel.URL != active || !panel.hasAddress(found.URL) {
+				return
+			}
+			logf("panel %s: %s stopped answering, moved to %s", id, active, found.URL)
+			a.moveTo(panel, found.URL, found.CertPin)
+			a.panelsChanged()
+		})
+	}()
+}
+
+const failoverPause = 20 * time.Second
+
+// firstAnswering asks all at once and takes the earliest in the list that answers.
+func firstAnswering(list []PanelAddress, probe func(origin, pin string) (string, string)) *PanelAddress {
+	answers := make([]bool, len(list))
+	var wait sync.WaitGroup
+	for index, address := range list {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			code, _ := probe(address.URL, address.CertPin)
+			answers[index] = code == ""
+		}()
+	}
+	wait.Wait()
+	for index := range list {
+		if answers[index] {
+			return &list[index]
+		}
+	}
+	return nil
+}
+
+// addAddress gives a panel one more address, checked the way a new panel is. It
+// stays a spare: the address in use only changes when someone chooses it.
+func (a *App) addAddress(w *Window, id, input, pin string, force bool) {
+	reply := func(result map[string]any) {
+		result["t"] = "addressResult"
+		w.emit(result)
+	}
+	if a.config.panel(id) == nil {
+		reply(map[string]any{"ok": false, "code": "invalid"})
+		return
+	}
+	go func() {
+		answer := findPanel(input, pin, force)
+		ui(func() {
+			panel := a.config.panel(id)
+			if answer.code != "" || panel == nil {
+				reply(answer.result())
+				return
+			}
+			if other := a.config.panelAt(answer.origin); other != nil {
+				if other.ID == id && pin != "" {
+					// A spare address whose certificate was just accepted again.
+					a.setAddressPin(panel, answer.origin, pin)
+					reply(map[string]any{"ok": true, "url": answer.origin})
+					a.panelsChanged()
+				} else if other.ID == id {
+					reply(map[string]any{"ok": false, "code": "exists", "url": answer.origin})
+				} else {
+					reply(map[string]any{"ok": false, "code": "otherPanel", "url": answer.origin})
+				}
+				return
+			}
+			panel.Addresses = append(slices.Clone(panel.addressList()), PanelAddress{URL: answer.origin, CertPin: pin})
+			a.config.save()
+			reply(map[string]any{"ok": true, "url": answer.origin})
+			a.panelsChanged()
+		})
+	}()
+}
+
+func (a *App) setAddressPin(panel *Panel, origin, pin string) {
+	if panel.URL == origin {
+		a.moveTo(panel, origin, pin)
+		return
+	}
+	list := slices.Clone(panel.addressList())
+	for index := range list {
+		if list[index].URL == origin {
+			list[index].CertPin = pin
+		}
+	}
+	panel.Addresses = list
+	a.config.save()
+}
+
+// useAddress moves a panel to an address the person chose, if it answers there.
+func (a *App) useAddress(w *Window, id, origin string) {
+	reply := func(result map[string]any) {
+		result["t"] = "addressResult"
+		w.emit(result)
+	}
+	panel := a.config.panel(id)
+	if panel == nil || !panel.hasAddress(origin) {
+		reply(map[string]any{"ok": false, "code": "invalid"})
+		return
+	}
+	pin := ""
+	for _, address := range panel.addressList() {
+		if address.URL == origin {
+			pin = address.CertPin
+		}
+	}
+	go func() {
+		code, fingerprint := probePanel(origin, pin)
+		ui(func() {
+			panel := a.config.panel(id)
+			if code != "" || panel == nil || !panel.hasAddress(origin) {
+				reply(panelAnswer{origin: origin, code: code, fingerprint: fingerprint}.result())
+				return
+			}
+			a.moveTo(panel, origin, pin)
+			reply(map[string]any{"ok": true, "url": origin})
+			a.panelsChanged()
+		})
+	}()
+}
+
+// removeAddress drops an address. The last one can't go; removing the one in use
+// moves to the next.
+func (a *App) removeAddress(id, origin string) {
+	panel := a.config.panel(id)
+	if panel == nil {
+		return
+	}
+	wasInUse := panel.URL == origin
+	if !panel.dropAddress(origin) {
+		return
+	}
+	if wasInUse {
+		a.moveTo(panel, panel.URL, panel.CertPin)
+	} else {
+		a.config.save()
+	}
+	a.panelsChanged()
+}
+
+// lookAtCertificate shows the certificate the panel presents now beside the one
+// that was accepted, for the person to compare with the server.
+func (a *App) lookAtCertificate(w *Window, id string) {
+	panel := a.config.panel(id)
+	if panel == nil {
+		return
+	}
+	origin, old := panel.URL, panel.CertPin
+	go func() {
+		fingerprint := peerFingerprint(origin)
+		ui(func() {
+			w.emit(map[string]any{"t": "certInfo", "id": id, "url": origin, "old": old, "fingerprint": fingerprint})
+		})
+	}()
+}
+
+// trustCertificate accepts a new certificate without losing the panel's login,
+// name or other addresses. The pin must match what the panel presents now, and a
+// certificate the system trusts by itself needs no pin at all, or the next
+// renewal would be refused again.
+func (a *App) trustCertificate(w *Window, id, pin string) {
+	reply := func(ok bool, code string) {
+		w.emit(map[string]any{"t": "certResult", "id": id, "ok": ok, "code": code})
+	}
+	panel := a.config.panel(id)
+	if panel == nil || pin == "" {
+		reply(false, "invalid")
+		return
+	}
+	origin := panel.URL
+	go func() {
+		code, _ := probePanel(origin, pin)
+		kept := pin
+		if code == "" {
+			if system, _ := probePanel(origin, ""); system == "" {
+				kept = ""
+			}
+		}
+		ui(func() {
+			panel := a.config.panel(id)
+			if code != "" || panel == nil || panel.URL != origin {
+				reply(false, code)
+				return
+			}
+			logf("panel %s: certificate accepted again", id)
+			a.moveTo(panel, origin, kept)
+			reply(true, "")
 			a.panelsChanged()
 		})
 	}()

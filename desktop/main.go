@@ -45,6 +45,9 @@ type App struct {
 	windows          map[uintptr]*Window
 	order            []*Window
 	gateways         map[string]*Gateway
+	failingOver      map[string]bool
+	lastFailover     map[string]time.Time
+	lastDiagnostics  string
 	home             *Gateway
 	agent            uintptr
 	tray             *Tray
@@ -139,7 +142,7 @@ func main() {
 		return
 	}
 
-	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, downloads: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
+	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, failingOver: map[string]bool{}, lastFailover: map[string]time.Time{}, downloads: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
 	app.run(*background, flag.Args())
 }
 
@@ -385,6 +388,8 @@ func (a *App) gatewayFor(panel *Panel) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
+	id := panel.ID
+	gateway.onDown = func() { ui(func() { a.failOver(id) }) }
 	a.gateways[panel.ID] = gateway
 	if panel.Port != gateway.port {
 		panel.Port = gateway.port
@@ -430,7 +435,7 @@ func (a *App) handleLink(link string) {
 	}
 	var panel *Panel
 	for index := range a.config.Panels {
-		if origin == "" || a.config.Panels[index].URL == origin {
+		if origin == "" || a.config.Panels[index].hasAddress(origin) {
 			panel = &a.config.Panels[index]
 			break
 		}

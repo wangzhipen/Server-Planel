@@ -8,7 +8,6 @@ import { v8Api } from "@/api/v8";
 import { AIFloating } from "@/components/ai-floating";
 import { InboxBell } from "@/components/inbox-bell";
 import { PreferenceEffects, useFiringAlerts } from "@/components/preference-effects";
-import { RuntimeContractBanner } from "@/components/runtime-contract-banner";
 import { NAV_GROUPS } from "@/components/sidebar";
 import { SlowRequestIndicator } from "@/components/slow-request-indicator";
 import { initials, useShellSession } from "@/hooks/use-shell-session";
@@ -24,6 +23,8 @@ import { useAppStore } from "@/stores/app-store";
 import { useTheme } from "@/themes/theme-provider";
 import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
 import { PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
+import { CertificateChangeDialog, PanelCompatNotice } from "@/desktop/panel-address";
+import { isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
 import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
 import { hostChanges } from "@/desktop/host-notices";
 import { downloadPercent, useClientDownloads } from "@/lib/client-downloads";
@@ -173,7 +174,7 @@ function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelNa
       onSelect: () => desktopPost({ t: "openPanel", id: panel.id }),
     })),
     { separator: true },
-    ...(current ? [{ label: tx("名称和图标…", "Name and picture…"), icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(true) }] : []),
+    ...(current ? [{ label: tx("名称、图标和地址…", "Name, picture and addresses…"), icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(true) }] : []),
     { label: tx("连接其他面板…", "Connect to another panel…"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
     { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
     { separator: true },
@@ -222,6 +223,9 @@ export function MainLayout({
   const panelLabel = boot?.panel?.name || (boot?.panel?.url || "").replace(/^https?:\/\//, "") || "Server Panel";
   const native = useNativeState();
   const health = useGatewayHealth();
+  const currentPanel = native.panels.find((panel) => panel.current);
+  const [checkingCert, setCheckingCert] = useState(false);
+  const [editingAddress, setEditingAddress] = useState(false);
 
   const stored = useMemo(readLayout, []);
   const [railWidth, setRailWidth] = useState(stored.railWidth);
@@ -525,16 +529,19 @@ export function MainLayout({
             <div role="alert" className="dt-offline">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{health.code === "certificate"
-                ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，请在客户端设置里移除这个面板后重新连接。", "The panel's certificate changed, so the connection is refused. If you replaced it, remove this panel in client settings and connect again.")
+                ? tx("面板的证书变了，已拒绝连接。如果证书是你换的，核对后可以继续使用。", "The panel's certificate changed, so the connection is refused. If you replaced it, check it and carry on.")
                 : health.lastOnline
                   ? tx("面板暂时连不上。页面显示的是 {time} 时的数据，恢复后继续更新。", "The panel cannot be reached right now. Pages show what they had at {time} and carry on when it is back.", { time: new Date(health.lastOnline).toLocaleTimeString() })
                   : native.lastKnown
                     ? tx("面板暂时连不上。上次连上是 {time}，恢复后继续。", "The panel cannot be reached right now. It was last reached at {time}; this carries on when it is back.", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })
                     : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}</span>
-              <button type="button" className="dt-link" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>
+              {health.code === "certificate"
+                ? <button type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</button>
+                : <button type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>}
+              {currentPanel && <button type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{tx("更改地址", "Change address")}</button>}
             </div>
           )}
-          <RuntimeContractBanner />
+          <PanelCompatNotice />
           <div ref={panes} className={cn("dt-panes", splitPath && "grid")} style={splitPath ? splitDirection === "columns" ? { gridTemplateColumns: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : { gridTemplateRows: `${splitRatio}fr 6px ${1 - splitRatio}fr` } : undefined}>
             {tabs.map((tab) => {
               const index = visiblePaths.indexOf(tab.path);
@@ -578,12 +585,16 @@ export function MainLayout({
         </main>
       </div>
 
+      <CertificateChangeDialog panel={currentPanel} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void health.check()} />
+      <PanelIdentityDialog panel={editingAddress && currentPanel ? currentPanel : null} onClose={() => setEditingAddress(false)} />
       <footer className="dt-statusbar">
         <span className="dt-status-item" title={health.online ? tx("与面板服务器的连接", "Connection to the panel server") : tx("连不上面板服务器", "Cannot reach the panel server")}>
           <span className="status-dot" data-status={!health.known ? "unknown" : health.online ? "online" : "offline"} />
           {!health.known ? tx("检测中", "Checking") : health.online ? tx("已连接", "Connected") : tx("未连接", "Disconnected")}
           {health.online && typeof health.latencyMs === "number" && <span className="opacity-70">{health.latencyMs} ms</span>}
+          {(currentPanel?.addresses?.length ?? 0) > 1 && <span className="opacity-70">{currentPanel?.url.replace(/^https?:\/\//, "")}</span>}
         </span>
+        {currentPanel && isPlainHttp(currentPanel.url) && <span className="dt-status-item text-amber-600 dark:text-amber-400" title={isPrivateAddress(currentPanel.url) ? tx("连接没有加密，操作内容在内网中以明文传输。", "The connection isn't encrypted: what you do travels in plain text on the local network.") : tx("连接没有加密且经过公网，操作内容可能被中途看到。建议给面板配置 HTTPS。", "The connection isn't encrypted and crosses the public internet, so what you do could be read on the way. Set up HTTPS for the panel.")}>{tx("未加密", "Not encrypted")}</span>}
         <button type="button" className="dt-status-item" title={tx("打开主机列表", "Open hosts")} onClick={() => onNavigate("/hosts")}>{hosts.length === 0 && !health.online && native.lastKnown?.hosts?.length
           ? tx("上次主机 {online}/{total} 在线", "Last known: {online}/{total} hosts online", { online: native.lastKnown.hosts.filter((host) => host.online).length, total: native.lastKnown.hosts.length })
           : tx("主机 {online}/{total} 在线", "Hosts {online}/{total} online", { online: onlineCount, total: hosts.length })}</button>

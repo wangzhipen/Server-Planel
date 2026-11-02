@@ -105,20 +105,21 @@ func (g *Gateway) serveRelay(writer http.ResponseWriter, request *http.Request) 
 
 // dialPanel opens a WebSocket to the panel the way the proxy would forward one.
 func (g *Gateway) dialPanel(target string) (*websocket.Conn, error) {
+	route := g.route.Load()
 	scheme := "ws"
-	if g.target.Scheme == "https" {
+	if route.target.Scheme == "https" {
 		scheme = "wss"
 	}
 	dialer := websocket.Dialer{
-		NetDialContext:   g.transport.DialContext,
-		TLSClientConfig:  g.transport.TLSClientConfig,
+		NetDialContext:   route.transport.DialContext,
+		TLSClientConfig:  route.transport.TLSClientConfig,
 		HandshakeTimeout: 20 * time.Second,
 	}
 	cookies := &http.Request{Header: http.Header{}}
 	g.addPanelCookies(cookies)
 	header := cookies.Header
-	header.Set("Origin", g.panel.URL)
-	conn, response, err := dialer.Dial(scheme+"://"+g.target.Host+target, header)
+	header.Set("Origin", route.url)
+	conn, response, err := dialer.Dial(scheme+"://"+route.target.Host+target, header)
 	if response != nil && response.Body != nil {
 		_ = response.Body.Close()
 	}

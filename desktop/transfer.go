@@ -384,7 +384,11 @@ func (a *App) revealDownload(id string) {
 		shellOpen(filepath.Dir(dest))
 		return
 	}
-	procShellExecuteW.Call(0, up("open"), up("explorer.exe"), up(`/select,"`+dest+`"`), 0, swShowNormal)
+	revealFile(dest)
+}
+
+func revealFile(path string) {
+	procShellExecuteW.Call(0, up("open"), up("explorer.exe"), up(`/select,"`+path+`"`), 0, swShowNormal)
 }
 
 type openFileName struct {

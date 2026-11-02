@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
-import { useNativeState, type ClientSettings } from "@/desktop/native";
+import { useNativeEvent, useNativeState, type ClientSettings } from "@/desktop/native";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -61,6 +61,24 @@ function HotkeyInput({ value, other, label, failed, onChange }: { value: string;
     >
       {!recording ? value : refused ? tx("换一个组合键", "Try another") : tx("按下组合键…", "Press keys…")}
     </button>
+  );
+}
+
+/** A file to hand to whoever helps with a problem. */
+function DiagnosticsRow() {
+  const { tx } = useI18n();
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  useNativeEvent("diagnostics", (event) => setState(event.cancelled ? "idle" : event.ok ? "done" : "failed"));
+  const hint = state === "busy" ? tx("正在检查各面板的连接并打包…", "Checking each panel's connection and packing…")
+    : state === "done" ? tx("已保存。", "Saved.")
+    : state === "failed" ? tx("保存失败，请换个位置再试。", "Could not save it; try another location.")
+    : tx("日志和连接检查结果，已去掉地址、账号和密钥，可以发给别人帮你排查。", "Logs and connection checks, without addresses, accounts or secrets, to send to whoever helps you.");
+  return (
+    <Row label={tx("诊断信息", "Diagnostics")} hint={hint}>
+      {state === "done"
+        ? <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "revealDiagnostics" })}>{tx("在文件夹中显示", "Show in folder")}</Button>
+        : <Button size="sm" variant="outline" disabled={state === "busy"} onClick={() => { setState("busy"); desktopPost({ t: "exportDiagnostics" }); }}>{tx("导出", "Export")}</Button>}
+    </Row>
   );
 }
 
@@ -134,6 +152,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
           <Row label={tx("运行日志", "Logs")} hint={tx("出问题时可以查看 desktop.log 和 crash.log", "desktop.log and crash.log help when something goes wrong")}>
             <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openLogs" })}>{tx("打开文件夹", "Open folder")}</Button>
           </Row>
+          <DiagnosticsRow />
         </div>
       </DialogContent>
     </Dialog>

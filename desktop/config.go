@@ -10,20 +10,29 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
 )
 
-// Panel is one server the client can connect to. Port is its local gateway's;
-// CertPin is the certificate fingerprint accepted for a panel whose certificate
-// the system does not trust.
-type Panel struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
+// PanelAddress is one way to reach a panel. CertPin is the certificate fingerprint
+// accepted for an address whose certificate the system does not trust.
+type PanelAddress struct {
 	URL     string `json:"url"`
-	Port    int    `json:"port,omitempty"`
 	CertPin string `json:"certPin,omitempty"`
+}
+
+// Panel is one server the client can connect to. Port is its local gateway's;
+// URL and CertPin are the address in use, and Addresses every address it has,
+// in the order they are tried.
+type Panel struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	URL       string         `json:"url"`
+	Port      int            `json:"port,omitempty"`
+	CertPin   string         `json:"certPin,omitempty"`
+	Addresses []PanelAddress `json:"addresses,omitempty"`
 	// Icon is a small picture the user chose, as a data URL.
 	Icon string `json:"icon,omitempty"`
 	// What the panel last said about its hosts, for when it can't be asked.
@@ -199,6 +208,71 @@ func (p *Panel) label() string {
 		return p.Name
 	}
 	return strings.TrimPrefix(strings.TrimPrefix(p.URL, "https://"), "http://")
+}
+
+// addressList is every address of the panel, the one in use among them. A panel
+// saved before it could have several has only that one.
+func (p *Panel) addressList() []PanelAddress {
+	for _, address := range p.Addresses {
+		if address.URL == p.URL {
+			return p.Addresses
+		}
+	}
+	return append([]PanelAddress{{URL: p.URL, CertPin: p.CertPin}}, p.Addresses...)
+}
+
+func (p *Panel) hasAddress(origin string) bool {
+	return slices.ContainsFunc(p.addressList(), func(address PanelAddress) bool { return address.URL == origin })
+}
+
+// useAddress makes an address the one in use, adding it if it is new.
+func (p *Panel) useAddress(origin, pin string) {
+	list := slices.Clone(p.addressList())
+	index := slices.IndexFunc(list, func(address PanelAddress) bool { return address.URL == origin })
+	if index < 0 {
+		list = append(list, PanelAddress{URL: origin, CertPin: pin})
+	} else {
+		list[index].CertPin = pin
+	}
+	p.Addresses, p.URL, p.CertPin = list, origin, pin
+}
+
+// dropAddress removes an address, never the last. Without the one in use the
+// panel goes on at the next.
+func (p *Panel) dropAddress(origin string) bool {
+	list := p.addressList()
+	kept := slices.DeleteFunc(slices.Clone(list), func(address PanelAddress) bool { return address.URL == origin })
+	if len(list) < 2 || len(kept) == len(list) {
+		return false
+	}
+	p.Addresses = kept
+	if p.URL == origin {
+		p.URL, p.CertPin = kept[0].URL, kept[0].CertPin
+	}
+	return true
+}
+
+// failoverCandidates are the addresses to try when the one in use stops answering,
+// in order. Moving from HTTPS to plain HTTP would quietly expose the login, so
+// only the person can choose that.
+func failoverCandidates(list []PanelAddress, active string) []PanelAddress {
+	candidates := []PanelAddress{}
+	for _, address := range list {
+		if address.URL == active || (strings.HasPrefix(active, "https://") && !strings.HasPrefix(address.URL, "https://")) {
+			continue
+		}
+		candidates = append(candidates, address)
+	}
+	return candidates
+}
+
+func (c *Config) panelAt(origin string) *Panel {
+	for index := range c.Panels {
+		if c.Panels[index].hasAddress(origin) {
+			return &c.Panels[index]
+		}
+	}
+	return nil
 }
 
 func (c *Config) currentPanel() *Panel {

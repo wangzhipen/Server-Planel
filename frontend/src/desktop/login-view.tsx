@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import { PlainTitleBar } from "@/desktop/connect-view";
 import { AuthLayout, panelTitle } from "@/desktop/panel-identity";
 import { useNativeState } from "@/desktop/native";
+import { CertificateChangeDialog, PlainHttpNotice } from "@/desktop/panel-address";
+import { PanelIdentityDialog } from "@/desktop/panel-identity";
 
 // The client's own sign-in. The account checks stay the panel's: this posts the
 // same form its login page does and reads the answer from the page it renders,
@@ -74,7 +76,12 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const own = panels.find((item) => item.current);
   // A name the user gave wins over the one the panel calls itself.
   const shown = own?.name ? panelTitle(own) : "";
-  const address = panel.url.replace(/^https?:\/\//, "");
+  // The address in use, which can change while this page is open.
+  const panelUrl = own?.url || panel.url;
+  const address = panelUrl.replace(/^https?:\/\//, "");
+  const [checkingCert, setCheckingCert] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [foreignApi, setForeignApi] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true });
   const [error, setError] = useState("");
@@ -93,6 +100,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
         setStage({ kind: "offline", certificate: response.headers.get("X-Gateway-Error") === "certificate" });
         return;
       }
+      const api = response.headers.get("X-Api-Version") || "";
+      setForeignApi(api && api !== "v8" ? api : "");
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       // The administrator's default theme, as on the panel's own sign-in page.
       setPanelPalette(page.querySelector<HTMLMetaElement>("meta[name='sp-theme']")?.content || "stone");
@@ -135,16 +144,19 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   return (
     <div className="dt-shell">
       <PlainTitleBar title={shown || info.name} />
-      <AuthLayout panel={{ name: shown || info.name, url: panel.url, icon: own?.icon }}>
+      <AuthLayout panel={{ name: shown || info.name, url: panelUrl, icon: own?.icon }}>
         <div className="dt-card">
           {stage.kind === "loading" && <div className="grid h-52 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
           {stage.kind === "offline" && (
             <div className="py-4 text-center">
               <WifiOff className="mx-auto h-7 w-7 text-muted-foreground" />
               <h1 className="mt-3 text-base font-semibold">{stage.certificate ? tx("面板的证书变了", "The panel's certificate changed") : tx("连不上面板", "Cannot reach the panel")}</h1>
-              <p className="mt-1 text-[13px] text-muted-foreground">{stage.certificate ? tx("为了安全已拒绝连接。如果证书是你自己换的，请移除这个面板后重新连接。", "The connection was refused for safety. If you replaced it yourself, remove this panel and connect again.") : tx("{address} 没有响应。恢复后这里会自动继续。", "{address} is not answering. This continues by itself when it is back.", { address })}</p>
+              <p className="mt-1 text-[13px] text-muted-foreground">{stage.certificate ? tx("为了安全已拒绝连接。如果证书是你自己换的，核对后可以继续使用。", "The connection was refused for safety. If you replaced it yourself, check it and carry on.") : tx("{address} 没有响应。恢复后这里会自动继续。", "{address} is not answering. This continues by itself when it is back.", { address })}</p>
               <div className="mt-4 flex justify-center gap-2">
-                <Button variant="outline" onClick={() => void load()}><RefreshCw className="h-4 w-4" />{tx("重试", "Retry")}</Button>
+                {stage.certificate
+                  ? <Button onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</Button>
+                  : <Button variant="outline" onClick={() => void load()}><RefreshCw className="h-4 w-4" />{tx("重试", "Retry")}</Button>}
+                {own && <Button variant="ghost" onClick={() => setEditing(true)}>{tx("更改地址", "Change address")}</Button>}
                 <Button variant="ghost" onClick={() => desktopPost({ t: "showConnect" })}>{otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}</Button>
               </div>
               {!stage.certificate && lastKnown?.hosts && lastKnown.hosts.length > 0 && (
@@ -157,6 +169,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
               )}
             </div>
           )}
+          {foreignApi && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className="dt-notice dt-notice-warn">{tx("这个面板的接口版本是 {api}，这个客户端需要 v8，很多功能可能用不了。请把面板和客户端升级到同一版本。", "This panel's API is {api} and this client needs v8, so much of it may not work. Upgrade both to the same version.", { api: foreignApi })}</p>}
+          {(stage.kind === "password" || stage.kind === "qr") && <PlainHttpNotice url={panelUrl} />}
           {info.notice && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}
           {(stage.kind === "password" || stage.kind === "qr") && info.qr && (
             <div className="dt-segments mb-4 w-full" role="tablist">
@@ -170,13 +184,14 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
         </div>
         <footer className="dt-login-footer">
           <button type="button" onClick={() => desktopPost({ t: "showConnect" })} title={otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}>{address}{otherPanels && <ChevronsUpDown className="ml-1 inline h-3 w-3" />}</button>
-          {!panel.url.startsWith("https://") && <span className="text-amber-600 dark:text-amber-400">{tx("HTTP 未加密", "HTTP, not encrypted")}</span>}
           {info.contact && <span>{tx("联系管理员：{contact}", "Contact: {contact}", { contact: info.contact })}</span>}
           {info.icp && <span>{info.icp}</span>}
           <span className="flex-1" />
           <button type="button" aria-label={tx("切换语言", "Change language")} onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}><Languages className="mr-1 inline h-3.5 w-3.5" />{tx("English", "中文")}</button>
           <button type="button" aria-label={theme === "light" ? tx("切换到深色", "Switch to dark") : tx("切换到浅色", "Switch to light")} onClick={toggleTheme}>{theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}</button>
         </footer>
+        <CertificateChangeDialog panel={own} open={checkingCert} onClose={() => setCheckingCert(false)} onTrusted={() => void load()} />
+        <PanelIdentityDialog panel={editing && own ? own : null} onClose={() => setEditing(false)} />
       </AuthLayout>
     </div>
   );

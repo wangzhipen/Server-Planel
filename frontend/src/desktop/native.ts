@@ -4,7 +4,7 @@ import { desktopPost } from "@/lib/desktop";
 // The line to the program around the interface: what it does for the page goes
 // out through desktopPost, what it knows and tells comes in through __spNative.
 
-export type NativePanel = { id: string; name: string; url: string; icon?: string; current: boolean };
+export type NativePanel = { id: string; name: string; url: string; icon?: string; addresses?: string[]; pinned?: boolean; current: boolean };
 export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
 export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string };
 /** What the panel last said about its hosts, for when it can't be asked. */
@@ -53,6 +53,10 @@ export function connectNative() {
     if (event.t === "state") {
       const { t: _type, ...next } = event;
       state = { ...state, ...(next as Partial<NativeState>) };
+      // The panel may have moved to another of its addresses since the page loaded.
+      const boot = window.__SP_DESKTOP__;
+      const current = state.panels.find((panel) => panel.current);
+      if (boot?.panel && current) boot.panel.url = current.url;
       stateListeners.forEach((listener) => listener());
       return;
     }

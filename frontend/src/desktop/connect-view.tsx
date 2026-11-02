@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Layers, Loader2, Pencil, ShieldAlert, Trash2 } from "lucide-react";
+import { Layers, Loader2, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { AuthLayout, PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
+import { CertificatePrompt } from "@/desktop/panel-address";
 
 /** The bar of a window that has no workspace yet: sign-in and connect. */
 export function PlainTitleBar({ title }: { title: string }) {
@@ -47,7 +48,7 @@ export function PanelList({ children }: { children?: ReactNode }) {
   );
 }
 
-type Result = { ok: boolean; code?: string; url?: string; fingerprint?: string };
+type Result = { ok: boolean; code?: string; url?: string; fingerprint?: string; plain?: string };
 
 export function ConnectView() {
   const { tx } = useI18n();
@@ -62,10 +63,10 @@ export function ConnectView() {
     setBusy(false);
     setResult(event as unknown as Result);
   });
-  const connect = (options: { pin?: string; force?: boolean } = {}) => {
+  const connect = (options: { url?: string; pin?: string; force?: boolean } = {}) => {
     setBusy(true);
     setResult(null);
-    desktopPost({ t: "connect", url: address, name, ...options });
+    desktopPost({ t: "connect", name, ...options, url: options.url || address });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -94,14 +95,8 @@ export function ConnectView() {
           </label>
           {message && <p role="alert" className="dt-form-error mt-3">{message}</p>}
           {result && !result.ok && result.code === "notPanel" && <button type="button" className="dt-link mt-2" onClick={() => connect({ force: true })}>{tx("仍然连接", "Connect anyway")}</button>}
-          {result?.code === "certificate" && (
-            <div role="alert" className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-[13px]">
-              <p className="flex items-center gap-2 font-medium"><ShieldAlert className="h-4 w-4 text-amber-600" />{tx("这台电脑不信任它的证书", "This computer does not trust its certificate")}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{tx("只有当下面的指纹和面板服务器上的一致时才继续。之后证书一旦变化，客户端会拒绝连接。", "Continue only if this fingerprint matches the one on the panel server. If the certificate later changes, the client refuses to connect.")}</p>
-              <code className="mt-2 block break-all rounded bg-muted p-2 text-[11px]">{result.fingerprint || tx("无法读取证书", "Could not read the certificate")}</code>
-              {result.fingerprint && <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => connect({ pin: result.fingerprint })}>{tx("我已核对，信任这个证书", "I checked it; trust this certificate")}</Button>}
-            </div>
-          )}
+          {result?.code === "certificate" && <CertificatePrompt fingerprint={result.fingerprint} onTrust={(pin) => connect({ url: result.url, pin })} />}
+          {result?.plain && <button type="button" className="dt-link mt-2" onClick={() => connect({ url: result.plain })}>{tx("改用未加密的 {url}", "Use unencrypted {url} instead", { url: result.plain })}</button>}
           <div className="mt-5 flex justify-end gap-2">
             {panels.length > 0 && <Button type="button" variant="ghost" onClick={() => desktopPost({ t: "cancelConnect" })}>{tx("返回", "Back")}</Button>}
             <Button type="submit" disabled={busy || !address.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在连接…", "Connecting…") : tx("连接", "Connect")}</Button>
