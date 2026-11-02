@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { DashboardAttention } from "./dashboard-attention";
-import { BriefCard } from "./aiops-autopilot";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DashboardAttention, type AttentionSummary } from "./dashboard-attention";
+import { BriefCard, BriefStatus } from "./aiops-autopilot";
+import { TrendPanels } from "./monitoring-board";
 import { carrierLabel, HostStatusCard, isPanelHost, type HostItem, type HostLine, type LinesState } from "./dashboard-host-card";
 import { HostPlanDialog } from "./dashboard-host-plan";
 import { useToast } from "@/components/ui/toast";
-import { Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
+import { CheckCircle2, ChevronDown, Plus, RefreshCw, Server, ShieldAlert } from "lucide-react";
 import { accountApi } from "@/api/account";
 import { taskTitle } from "@/pages/task-format";
 import { v8Api } from "@/api/v8";
@@ -23,9 +24,9 @@ type JsonRecord = Record<string, unknown>;
 const LIVE_REFRESH_MS = 30_000;
 
 const RANGES = [
-  { value: "1h", label: "1 小时", en: "1 hour" },
-  { value: "24h", label: "24 小时", en: "24 hours" },
-  { value: "7d", label: "7 天", en: "7 days" },
+  { value: "1h", seconds: 3600, label: "1 小时", en: "1 hour" },
+  { value: "24h", seconds: 86400, label: "24 小时", en: "24 hours" },
+  { value: "7d", seconds: 604800, label: "7 天", en: "7 days" },
 ] as const;
 
 function record(value: unknown): JsonRecord {
@@ -54,45 +55,6 @@ function greeting() {
   return localize("晚上好", "Good evening");
 }
 
-/** CPU + memory area chart built from Prometheus range points. */
-function TrendChart({ points, onShorterRange }: { points: JsonRecord[]; onShorterRange?: () => void }) {
-  const rows = useMemo(() => {
-    const map = new Map<string, { t: string; cpu?: number; memory?: number }>();
-    for (const point of points) {
-      const t = String(point.capturedAt || point.timestamp || "");
-      const metric = String(point.metric || "");
-      const value = num(point.value);
-      if (!t || value === undefined || (metric !== "cpu" && metric !== "memory")) continue;
-      const row = map.get(t) || { t };
-      row[metric] = value;
-      map.set(t, row);
-    }
-    return [...map.values()].sort((a, b) => a.t.localeCompare(b.t));
-  }, [points]);
-  const width = 800, height = 210, left = 44, top = 8, bottom = 190;
-  const x = (index: number) => left + (index / Math.max(rows.length - 1, 1)) * (width - left - 8);
-  const y = (value: number) => top + (bottom - top) * (1 - Math.max(0, Math.min(100, value)) / 100);
-  const line = (key: "cpu" | "memory") => rows.map((row, index) => row[key] === undefined ? "" : `${index === 0 ? "M" : "L"}${x(index).toFixed(1)},${y(row[key]!).toFixed(1)}`).filter(Boolean).join(" ").replace(/^L/, "M");
-  const area = (key: "cpu" | "memory") => { const path = line(key); return path ? `${path} L${x(rows.length - 1).toFixed(1)},${bottom} L${left},${bottom} Z` : ""; };
-  const peak = rows.reduce<{ index: number; value: number } | undefined>((best, row, index) => row.cpu !== undefined && (!best || row.cpu > best.value) ? { index, value: row.cpu } : best, undefined);
-  const ticks = rows.length > 1 ? [0, Math.floor((rows.length - 1) / 2), rows.length - 1] : [];
-  if (rows.length < 2) {
-    return <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-center text-sm text-muted-foreground"><div><p className="font-medium text-foreground">{rows.length ? localize("该时间范围内的数据点还不够", "Not enough data points in this range yet") : localize("监控历史正在积累", "Monitoring history is building up")}</p><p className="mt-1">{localize("Prometheus 每 15 秒采样一次，几分钟后即可看到趋势。", "Prometheus samples every 15 seconds; trends appear within a few minutes.")}</p>{onShorterRange && <button type="button" onClick={onShorterRange} className="mt-3 rounded-lg border px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 hover:bg-accent/50">{localize("查看最近 1 小时", "Show the last hour")}</button>}</div></div>;
-  }
-  return (
-    <svg viewBox={`0 0 ${width} ${height + 18}`} className="block h-auto w-full" role="img" aria-label={localize("CPU 与内存使用率趋势图", "CPU and memory usage trend")}>
-      {[0, 25, 50, 75, 100].map((value) => <g key={value}><line x1={left} x2={width - 8} y1={y(value)} y2={y(value)} className="stroke-border" strokeWidth="1" /><text x={left - 8} y={y(value) + 4} textAnchor="end" className="num fill-muted-foreground" fontSize="11">{value}%</text></g>)}
-      <path d={area("memory")} className="fill-info" fillOpacity="0.1" />
-      <path d={line("memory")} fill="none" className="stroke-info" strokeWidth="2" />
-      <path d={area("cpu")} className="fill-primary" fillOpacity="0.12" />
-      <path d={line("cpu")} fill="none" className="stroke-primary" strokeWidth="2" />
-      {peak && peak.value > 0 && <g><line x1={x(peak.index)} x2={x(peak.index)} y1={top} y2={bottom} className="stroke-muted-foreground/50" strokeDasharray="3 4" /><circle cx={x(peak.index)} cy={y(peak.value)} r="4" className="fill-card stroke-primary" strokeWidth="2.5" /><text x={Math.min(x(peak.index) + 8, width - 120)} y={Math.max(y(peak.value) - 8, 18)} className="num fill-foreground" fontSize="12">{localize("峰值 CPU", "Peak CPU")} {peak.value.toFixed(1)}%</text></g>}
-      {ticks.map((index) => <text key={index} x={x(index)} y={height + 12} textAnchor={index === 0 ? "start" : index === rows.length - 1 ? "end" : "middle"} className="num fill-muted-foreground" fontSize="11">{clock(rows[index].t)}</text>)}
-    </svg>
-  );
-}
-
-
 type Activity = { key: string; tone: "danger" | "warning" | "info" | "success" | "muted"; title: string; detail: string; time?: string };
 
 const DOT: Record<Activity["tone"], string> = {
@@ -104,7 +66,7 @@ const DOT: Record<Activity["tone"], string> = {
 };
 
 /** A personal overview: servers first (with one-click terminal and files),
- * then one trend chart and a short feed of alerts and recent tasks. */
+ * then the trends, then what needs attention, the brief and recent tasks. */
 const mfaDismissKey = "server-panel-mfa-reminder-dismissed";
 
 /** Reminds an administrator without two-step verification to turn it on. */
@@ -125,9 +87,10 @@ function MFAReminder({ onNavigate }: { onNavigate: (path: string) => void }) {
 
 export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t, tx } = useI18n();
-  const [range, setRange] = useState<string>("24h");
+  const [range, setRange] = useState<(typeof RANGES)[number]["value"]>("24h");
   const [trendHost, setTrendHost] = useState("");
-  const [attention, setAttention] = useState(0);
+  const [attention, setAttention] = useState<AttentionSummary | null>(null);
+  const details = useRef<HTMLElement>(null);
   const [pulse, setPulse] = useState(0);
   const { toast } = useToast();
   const [planHostId, setPlanHostId] = useState("");
@@ -154,17 +117,11 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
   const sortedHosts = [...hostItems].sort((a, b) => (a.status === "online" ? 0 : 1) - (b.status === "online" ? 0 : 1) || Number(isPanelHost(b)) - Number(isPanelHost(a)));
   const onlineHosts = hostItems.filter((item) => item.status === "online");
   const selectedTrendHost = trendHost || onlineHosts[0]?.hostId || "";
-  const trend = useV8Query(
-    (signal) => selectedTrendHost ? v8Api.getMonitoringRange({ signal, query: `?hostId=${encodeURIComponent(selectedTrendHost)}&range=${range}` }) : Promise.resolve(undefined),
-    [selectedTrendHost, range],
-    { passSignal: true, enabled: Boolean(selectedTrendHost), dedupKey: `dashboard-trend:${selectedTrendHost}:${range}` },
-  );
-  const trendPoints = (record(trend.data).points as JsonRecord[] | undefined) || [];
   const total = num(hostCounts.total) ?? hostItems.length;
   const online = num(hostCounts.online) ?? onlineHosts.length;
   const offline = Math.max(0, total - online);
   const username = String(record(session.data?.user).username || localize("管理员", "Admin"));
-  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); trend.reload(); if (canReadProbes) hostLines.reload(); };
+  const refresh = () => { operations.reload(); overview.reload(); tasks.reload(); if (canReadProbes) hostLines.reload(); };
   // The panel's own server probes as the "panel" node, or as a host if chosen so.
   const linesOf = (host: HostItem): LinesState => {
     if (!canReadProbes) return { state: "hidden", items: [] };
@@ -216,69 +173,82 @@ export function DashboardPage({ onNavigate }: { onNavigate: (path: string) => vo
     return [...riskItems, ...taskItems].slice(0, 5);
   }, [risks, tasks.data, t]);
 
+  const showDetails = () => details.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   return (
-    <div className="mx-auto max-w-[1400px] space-y-6">
-      <header className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0">
-          <h1 className="!text-2xl font-semibold tracking-tight">{greeting()}{localize("，", ", ")}{username}</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+    <div className="mx-auto max-w-[1400px] space-y-4">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+          <h1 className="!text-lg font-semibold tracking-tight">{greeting()}{localize("，", ", ")}{username}</h1>
+          <p className="text-[13px] text-muted-foreground">
             {/* No numbers before the first answer: "0 online, all clear" would be a false report. */}
             {!overview.data ? (overview.error ? <span className="text-warning">{localize("暂时没有拿到服务器状态", "Server status is not in yet")}</span> : <span className="inline-block h-4 w-40 animate-pulse rounded bg-muted align-middle" />) : <>
             {localize("{online} 台在线", "{online} online", { online })}
             {offline > 0 && <> · <span className="text-destructive">{localize("{count} 台离线", "{count} offline", { count: offline })}</span></>}
             {" · "}
-            {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : attention ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention })}</span> : localize("一切正常", "All clear")}
+            {risks.length ? <span className="text-warning">{localize("{count} 条告警", "{count} alerts", { count: risks.length })}</span> : attention?.count ? <span className="text-warning">{localize("{count} 项需要关注", "{count} items need attention", { count: attention.count })}</span> : localize("一切正常", "All clear")}
             </>}
           </p>
         </div>
-        <Button variant="outline" size="icon" className="ml-auto" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
+        <Button variant="outline" size="icon" className="ml-auto h-8 w-8" aria-label={localize("刷新", "Refresh")} title={localize("刷新", "Refresh")} onClick={refresh}><RefreshCw className={cn("h-4 w-4", (operations.loading || overview.loading) && "animate-spin")} /></Button>
       </header>
 
       {planHost && <HostPlanDialog key={planHost.hostId} host={planHost} onClose={() => setPlanHostId("")} onSaved={overview.reload} />}
       <MFAReminder onNavigate={onNavigate} />
-      <BriefCard onNavigate={onNavigate} />
-      <DashboardAttention onNavigate={onNavigate} onCount={setAttention} />
+      {/* One line, so the servers are on the first screen; the details wait below them. */}
+      <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-card px-3 py-1.5 text-[13px] shadow-elev1">
+        <BriefStatus onClick={showDetails} />
+        {!attention ? <span className="h-4 w-48 animate-pulse rounded bg-muted" />
+          : attention.worst ? <button type="button" onClick={() => onNavigate(attention.worst?.path || "/")} className="group flex min-w-0 flex-1 items-center gap-2 text-left">
+            <span className={cn("h-2 w-2 shrink-0 rounded-full", attention.worst.tone === "danger" ? "bg-destructive" : "bg-warning")} />
+            <span className="shrink-0 font-medium">{localize("需要关注 {n} 项", "{n} need attention", { n: attention.count })}</span>
+            <span className={cn("min-w-0 truncate group-hover:underline", attention.worst.tone === "danger" ? "text-destructive" : "text-muted-foreground")}>{attention.worst.title}</span>
+          </button>
+          : <span className="flex min-w-0 flex-1 items-center gap-1.5 text-muted-foreground"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /><span className="truncate">{localize("没有需要处理的事项", "Nothing needs attention")}</span></span>}
+        <button type="button" onClick={showDetails} className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline">{localize("详情", "Details")}<ChevronDown className="h-3.5 w-3.5" /></button>
+      </div>
 
       {operations.error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{errorMessage(operations.error, t)}</p>}
 
       <section aria-label={localize("服务器", "Servers")}>
         <div className="mb-3 flex items-center"><h2 className="!text-base font-semibold">{localize("服务器", "Servers")}</h2><div className="ml-auto flex items-center gap-3">{withoutLines.length > 1 && <button type="button" disabled={measuring.length > 0} className="text-[13px] text-primary hover:underline disabled:text-muted-foreground disabled:no-underline" onClick={setupAllLines}>{measuring.length ? localize("正在测量，还有 {n} 台", "Measuring, {n} left", { n: withoutLines.length }) : localize("为全部主机开启三网", "Turn on carrier lines for all")}</button>}<button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate("/hosts")}>{localize("管理", "Manage")}</button></div></div>
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))]">
-          {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-2xl bg-muted/60" />)}
+        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
+          {overview.loading && !hostItems.length && [0, 1, 2].map((index) => <div key={index} className="h-44 animate-pulse rounded-xl bg-muted/60" />)}
           {sortedHosts.map((host) => <HostStatusCard key={host.hostId} host={host} lines={linesOf(host)} linesBusy={measuring.includes(host.hostId)} canEdit={canReadProbes} onSetupLines={() => void setupLines(host)} onEditPlan={() => setPlanHostId(host.hostId)} onNavigate={onNavigate} />)}
-          {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-2xl border bg-muted/40" />)}
+          {!overview.data && overview.loading && Array.from({ length: 2 }, (_, index) => <div key={index} className="min-h-44 animate-pulse rounded-xl border bg-muted/40" />)}
           {!overview.data && !overview.loading && overview.error && (
-            <button type="button" onClick={refresh} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
+            <button type="button" onClick={refresh} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-warning/50 text-sm text-muted-foreground transition-colors hover:text-foreground">
               <span className="flex flex-col items-center gap-2"><RefreshCw className="h-5 w-5" />{localize("服务器状态加载失败，点此重试", "Could not load server status; click to retry")}</span>
             </button>
           )}
           {overview.data && (
-            <button type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-44 place-items-center rounded-2xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
+            <button type="button" onClick={() => onNavigate("/hosts")} className="grid min-h-24 place-items-center rounded-xl border border-dashed border-border text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary">
               <span className="flex flex-col items-center gap-2">{hostItems.length ? <Plus className="h-5 w-5" /> : <Server className="h-6 w-6" />}{hostItems.length ? localize("添加服务器", "Add server") : localize("添加第一台服务器", "Add your first server")}</span>
             </button>
           )}
         </div>
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-3">
-        <Card className="min-w-0 rounded-2xl p-5 xl:col-span-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary" />CPU</span>
-            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-info" />{localize("内存", "Memory")}</span>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {onlineHosts.length > 1 && <select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 max-w-44 rounded-lg border bg-background px-2 text-[13px]">
-                {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
-              </select>}
-              <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
-                {RANGES.map((item) => <button key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</button>)}
-              </div>
+      <section aria-label={localize("资源趋势", "Resource trends")}>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <h2 className="!text-base font-semibold">{localize("资源趋势", "Resource trends")}</h2>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {onlineHosts.length > 1 && <select aria-label={localize("趋势主机", "Trend host")} value={selectedTrendHost} onChange={(event) => setTrendHost(event.target.value)} className="h-8 max-w-44 rounded-lg border bg-background px-2 text-[13px]">
+              {onlineHosts.map((host) => <option key={host.hostId} value={host.hostId}>{host.name || host.address}</option>)}
+            </select>}
+            <div role="group" aria-label={localize("时间范围", "Time range")} className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+              {RANGES.map((item) => <button key={item.value} type="button" aria-pressed={range === item.value} onClick={() => setRange(item.value)} className={cn("h-7 rounded-md px-2.5 text-xs", range === item.value ? "bg-card font-medium text-foreground shadow-elev1" : "text-muted-foreground hover:text-foreground")}>{tx(item.label, item.en)}</button>)}
             </div>
+            {selectedTrendHost && <button type="button" className="text-[13px] text-primary hover:underline" onClick={() => onNavigate(`/hosts/${encodeURIComponent(selectedTrendHost)}/monitoring`)}>{localize("完整看板", "Full board")}</button>}
           </div>
-          <div className="mt-4">{!overview.data ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-[210px] place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : trend.loading && !trendPoints.length ? <div className="h-[210px] animate-pulse rounded-xl bg-muted/60" /> : <TrendChart points={trendPoints} onShorterRange={range !== "1h" ? () => setRange("1h") : undefined} />}</div>
-        </Card>
+        </div>
+        {!overview.data ? <div className="h-[260px] animate-pulse rounded-xl bg-muted/60" /> : !selectedTrendHost ? <div className="grid h-24 place-items-center rounded-xl border border-dashed text-sm text-muted-foreground">{localize("暂无在线服务器", "No server online")}</div> : <TrendPanels hostId={selectedTrendHost} seconds={RANGES.find((item) => item.value === range)?.seconds ?? 86400} />}
+      </section>
 
-        <Card className="min-w-0 rounded-2xl p-5">
+      <section ref={details} aria-label={localize("详情", "Details")} className="grid scroll-mt-3 items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))]">
+        <DashboardAttention onNavigate={onNavigate} onSummary={setAttention} />
+        <BriefCard onNavigate={onNavigate} />
+        <Card className="min-w-0 rounded-2xl p-4">
           <div className="flex items-center"><h2 className="!text-base font-semibold">{localize("最近动态", "Recent activity")}</h2><button type="button" className="ml-auto text-[13px] text-primary hover:underline" onClick={() => onNavigate("/tasks")}>{localize("全部", "All")}</button></div>
           <ul className="mt-3 divide-y divide-border/60">
             {activity.map((item) => (

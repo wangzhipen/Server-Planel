@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Archive, ArrowUpDown, CalendarClock, CheckCircle2, ChevronRight, Lock, Radar, ShieldAlert } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
@@ -6,7 +6,10 @@ import { useV8Query } from "@/hooks/use-v8-query";
 import { cn } from "@/lib/utils";
 import { daysLeft, trafficPercent, type HostItem } from "./dashboard-host-card";
 
+export type AttentionSummary = { count: number; worst?: { title: string; path: string; tone: "danger" | "warning" } };
 type Row = { key: string; tone: "danger" | "warning"; icon: typeof Radar; title: string; detail: string; path: string };
+
+const VISIBLE_ROWS = 5;
 
 /** A module this user may not read is left out; any other failure must show,
  * or a dead API would read as "all fine". */
@@ -18,8 +21,9 @@ const quiet = <T,>(promise: Promise<T>) => promise.catch((error: { status?: numb
 /** Things that need a look today, gathered from probes, certificates,
  * backups and the security center. Modules the user cannot read are simply
  * left out. */
-export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path: string) => void; onCount?: (count: number) => void }) {
+export function DashboardAttention({ onNavigate, onSummary }: { onNavigate: (path: string) => void; onSummary?: (summary: AttentionSummary) => void }) {
   const { tx } = useI18n();
+  const [showAll, setShowAll] = useState(false);
   const probes = useV8Query((signal) => quiet(v8Api.listProbeChecks({ signal })), [], { passSignal: true, dedupKey: "dashboard-probes" });
   const certs = useV8Query((signal) => quiet(v8Api.call<{ certs: Array<Record<string, unknown>> }>("GET", "/api/v8/site-ssl/certs", undefined, { signal })), [], { passSignal: true, dedupKey: "dashboard-certs" });
   const backups = useV8Query((signal) => quiet(v8Api.listBackupArtifacts({ signal })), [], { passSignal: true, dedupKey: "dashboard-backups" });
@@ -76,8 +80,12 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     return out.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
   }, [probes.data, probes.error, certs.data, certs.error, backups.data, backups.error, policies.data, policies.error, security.data, security.error, monitoring.data, tx]);
 
-  useEffect(() => { onCount?.(rows.length); }, [rows.length, onCount]);
   const loading = probes.loading || certs.loading || backups.loading || policies.loading || security.loading;
+  const first = rows[0];
+  useEffect(() => {
+    if (loading && !first) return;
+    onSummary?.({ count: rows.length, worst: first && { title: first.title, path: first.path, tone: first.tone } });
+  }, [rows.length, first?.title, first?.path, first?.tone, loading, onSummary]); // eslint-disable-line react-hooks/exhaustive-deps
   if (loading && !rows.length) return null;
   if (!rows.length) {
     return (
@@ -88,10 +96,10 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
     );
   }
   return (
-    <section aria-label={tx("需要关注", "Needs attention")} className="rounded-2xl border border-border/70 bg-card p-5 shadow-elev1">
+    <section aria-label={tx("需要关注", "Needs attention")} className="min-w-0 rounded-2xl border border-border/70 bg-card p-4 shadow-elev1">
       <div className="mb-2 flex items-center gap-2"><h2 className="!text-base font-semibold">{tx("需要关注", "Needs attention")}</h2><span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive">{rows.length}</span></div>
       <ul className="divide-y divide-border/60">
-        {rows.slice(0, 8).map((row) => {
+        {(showAll ? rows : rows.slice(0, VISIBLE_ROWS)).map((row) => {
           const Icon = row.icon;
           return (
             <li key={row.key}>
@@ -104,7 +112,7 @@ export function DashboardAttention({ onNavigate, onCount }: { onNavigate: (path:
           );
         })}
       </ul>
-      {rows.length > 8 && <p className="pt-2 text-xs text-muted-foreground">{tx("还有 {n} 项未显示", "{n} more not shown", { n: rows.length - 8 })}</p>}
+      {rows.length > VISIBLE_ROWS && <button type="button" className="pt-2 text-xs text-primary hover:underline" onClick={() => setShowAll((value) => !value)}>{showAll ? tx("收起", "Show fewer") : tx("还有 {n} 项", "{n} more", { n: rows.length - VISIBLE_ROWS })}</button>}
     </section>
   );
 }

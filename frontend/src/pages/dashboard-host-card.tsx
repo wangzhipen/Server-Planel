@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, CalendarClock, Cpu, Download, FolderOpen, HardDrive, Loader2, MemoryStick, Radar, TerminalSquare, Upload, Wallet } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarClock, Cpu, FolderOpen, HardDrive, Loader2, MemoryStick, Radar, RefreshCw, TerminalSquare } from "lucide-react";
 import { OSIcon } from "@/components/os-icon";
 import { Button } from "@/components/ui/button";
 import { localize, useI18n } from "@/i18n";
@@ -175,20 +175,12 @@ function Resource({ icon, label, value, bar, percent, detail, title, onDetail }:
         {icon}<span className="truncate">{label}</span>
         <span className={cn("num ml-auto shrink-0 text-[13px] font-medium text-foreground", tone === "warn" && "text-warning", tone === "bad" && "text-destructive")}>{value}</span>
       </div>
-      {bar && <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={cn("h-full rounded-full transition-[width] duration-500", TONE_BG[tone])} style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} /></div>}
+      {bar && <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={cn("h-full rounded-full transition-[width] duration-500", TONE_BG[tone])} style={{ width: `${Math.max(0, Math.min(100, percent ?? 0))}%` }} /></div>}
       {onDetail
-        ? <button type="button" title={title} onClick={onDetail} className="num mt-1.5 block !min-h-0 w-full truncate text-left text-xs text-muted-foreground hover:text-primary">{detail}</button>
-        : <p title={title} className="num mt-1.5 truncate text-xs text-muted-foreground">{detail}</p>}
+        ? <button type="button" title={title} onClick={onDetail} className="num mt-1 block !min-h-0 w-full truncate text-left text-[11px] text-muted-foreground hover:text-primary">{detail}</button>
+        : <p title={title} className="num mt-1 truncate text-[11px] text-muted-foreground">{detail}</p>}
     </div>
   );
-}
-
-function Tile({ children, title }: { children: ReactNode; title?: string }) {
-  return <div title={title} className="min-w-0 space-y-1 rounded-xl bg-muted/50 px-2.5 py-2 text-xs">{children}</div>;
-}
-
-function TileRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return <p className="num flex min-w-0 items-center gap-1.5">{icon}<span className="truncate">{children}</span></p>;
 }
 
 function Flag({ code, title }: { code: string; title: string }) {
@@ -200,67 +192,61 @@ function Flag({ code, title }: { code: string; title: string }) {
 function Squares({ samples, tone, describe }: { samples: LineSample[]; tone: (sample: LineSample) => Tone; describe: (sample: LineSample) => string }) {
   const recent = samples.slice(-LINE_SQUARES);
   return (
-    <div className="mt-1 flex gap-px" aria-hidden="true">
+    <div className="flex min-w-0 flex-1 gap-px" aria-hidden="true">
       {Array.from({ length: LINE_SQUARES - recent.length }, (_, index) => <span key={`empty-${index}`} className={cn("h-2 min-w-0 flex-1 rounded-[2px]", TONE_BG.none)} />)}
       {recent.map((sample) => <span key={sample.at} title={`${formatTimestamp(sample.at)} · ${describe(sample)}`} className={cn("h-2 min-w-0 flex-1 rounded-[2px]", TONE_BG[tone(sample)])} />)}
     </div>
   );
 }
 
-function LineRow({ line, value, tone, describe }: { line: HostLine; value: string; tone: (sample: LineSample) => Tone; describe: (sample: LineSample) => string }) {
+const TONE_ORDER: Tone[] = ["none", "good", "warn", "bad"];
+
+/** One square for one run: slow and lossy both show, whichever is worse. */
+export function worseTone(sample: LineSample): Tone {
+  const latency = latencyTone(sample);
+  const loss = lossTone(sample);
+  return TONE_ORDER.indexOf(loss) > TONE_ORDER.indexOf(latency) ? loss : latency;
+}
+
+function LineRow({ line, describe }: { line: HostLine; describe: (sample: LineSample) => string }) {
   const carrier = CARRIERS[carrierIndex(line)];
   const label = line.carrier && carrier ? carrier.label() : line.name;
   return (
-    <li className="min-w-0">
-      <div className="flex items-center gap-1.5 text-xs">
-        <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", carrier?.dot || "bg-muted-foreground/50")} />
-        <span title={line.target ? `${line.name} · ${line.target}` : line.name} className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="num shrink-0">{value}</span>
-      </div>
-      <Squares samples={line.samples} tone={tone} describe={describe} />
+    <li className="flex min-w-0 items-center gap-1.5 text-[11px]">
+      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", carrier?.dot || "bg-muted-foreground/50")} />
+      <span title={line.target ? `${line.name} · ${line.target}` : line.name} className="w-9 shrink-0 truncate">{label}</span>
+      <Squares samples={line.samples} tone={worseTone} describe={describe} />
+      <span className="num w-[3.25rem] shrink-0 text-right" title={localize("延迟", "Latency")}>{latencyText(line.samples)}</span>
+      <span className="num w-9 shrink-0 text-right text-muted-foreground" title={localize("丢包", "Packet loss")}>{lossText(line.samples)}</span>
     </li>
-  );
-}
-
-function LinePanel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0 rounded-xl bg-muted/50 p-2.5">
-      <p className="mb-1.5 text-xs text-muted-foreground">{title}</p>
-      <ul className="space-y-2">{children}</ul>
-    </div>
   );
 }
 
 function HostLines({ lines, busy, onSetup, onConfigure, onOpenProbes }: { lines: LinesState; busy: boolean; onSetup: () => void; onConfigure: () => void; onOpenProbes: () => void }) {
   if (lines.state === "hidden") return null;
-  if (lines.state === "loading") return <div className="mt-2 h-24 animate-pulse rounded-xl bg-muted/50" />;
-  if (lines.state === "error") return <p className="mt-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">{localize("线路拨测数据暂时读取不到", "Line probe data is not available right now")}</p>;
+  if (lines.state === "loading") return <div className="mt-2 h-14 animate-pulse rounded-lg bg-muted/50" />;
+  if (lines.state === "error") return <p className="mt-2 rounded-lg bg-muted/50 p-2 text-xs text-muted-foreground">{localize("线路拨测数据暂时读取不到", "Line probe data is not available right now")}</p>;
   if (!lines.items.length) {
     return (
-      <div className="mt-2 rounded-xl border border-dashed p-3">
-        <div className="flex items-center gap-3">
-          <Radar className="h-4 w-4 shrink-0 text-muted-foreground" />
-          <p className="min-w-0 flex-1 text-xs text-muted-foreground">{busy ? localize("正在从这台主机测量三网节点，大约半分钟", "Measuring carrier targets from this host; about half a minute") : localize("开启后，这台主机每 5 分钟测一次到联通、电信、移动的延迟和丢包", "Measures latency and loss to China Unicom, Telecom and Mobile from this host every 5 minutes")}</p>
-          <Button variant="outline" size="sm" className="shrink-0" disabled={busy} onClick={onSetup}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{localize("开启三网监测", "Turn on")}</Button>
-        </div>
-        <button type="button" onClick={onConfigure} className="mt-1.5 pl-7 text-xs text-muted-foreground hover:text-primary">{localize("或自己指定目标", "Or choose a target yourself")}</button>
+      <div className="mt-2 flex items-center gap-2 rounded-lg border border-dashed px-2 py-1 text-xs text-muted-foreground">
+        <Radar className="h-3.5 w-3.5 shrink-0" />
+        <span className="min-w-0 flex-1 truncate">{busy ? localize("正在测量三网节点，大约半分钟", "Measuring carrier targets, about half a minute") : localize("三网监测未开启", "Carrier lines are off")}</span>
+        <button type="button" onClick={onConfigure} className="shrink-0 hover:text-primary">{localize("自选目标", "Choose target")}</button>
+        <button type="button" disabled={busy} onClick={onSetup} className="inline-flex shrink-0 items-center gap-1 text-primary hover:underline disabled:text-muted-foreground disabled:no-underline">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{localize("开启", "Turn on")}</button>
       </div>
     );
   }
   const { shown, hidden } = pickLines(lines.items);
   const hasCarriers = lines.items.some((line) => line.carrier);
   const describeLatency = (sample: LineSample) => sample.skipped ? localize("未执行", "Not run") : sample.ok ? `${Math.round(sample.latencyMs)} ms` : localize("失败", "Failed");
-  const describeLoss = (sample: LineSample) => sample.skipped ? localize("未执行", "Not run") : sample.lossPercent === undefined ? localize("没有丢包数据", "No loss data") : `${sample.lossPercent}%`;
+  const describe = (sample: LineSample) => sample.skipped || sample.lossPercent === undefined ? describeLatency(sample) : `${describeLatency(sample)} · ${localize("丢包", "loss")} ${sample.lossPercent}%`;
   return (
     <>
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <LinePanel title={localize("延迟", "Latency")}>{shown.map((line) => <LineRow key={line.checkId} line={line} value={latencyText(line.samples)} tone={latencyTone} describe={describeLatency} />)}</LinePanel>
-        <LinePanel title={localize("丢包", "Packet loss")}>{shown.map((line) => <LineRow key={line.checkId} line={line} value={lossText(line.samples)} tone={lossTone} describe={describeLoss} />)}</LinePanel>
+      <div className="mt-2 flex items-stretch gap-1 rounded-lg bg-muted/50 py-1.5 pl-2 pr-1">
+        <ul className="min-w-0 flex-1 space-y-1">{shown.map((line) => <LineRow key={line.checkId} line={line} describe={describe} />)}</ul>
+        <button type="button" disabled={busy} onClick={onSetup} aria-label={localize("重新选点", "Pick targets again")} title={localize("重新测量并选择延迟和丢包最好的节点", "Measure again and keep the best targets")} className="grid w-5 shrink-0 place-items-center rounded text-muted-foreground hover:text-primary disabled:opacity-50"><RefreshCw className={cn("h-3 w-3", busy && "animate-spin")} /></button>
       </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-        <button type="button" disabled={busy} onClick={onSetup} title={localize("重新测量并选择延迟和丢包最好的节点", "Measure again and keep the best targets")} className="inline-flex items-center gap-1 hover:text-primary disabled:hover:text-muted-foreground">{busy && <Loader2 className="h-3 w-3 animate-spin" />}{busy ? localize("正在测量…", "Measuring…") : hasCarriers ? localize("重新选点", "Pick targets again") : localize("开启三网监测", "Turn on carrier lines")}</button>
-        {hidden > 0 && <button type="button" onClick={onOpenProbes} className="hover:text-primary">{localize("还有 {n} 条线路，去拨测查看", "{n} more lines in Probes", { n: hidden })}</button>}
-      </div>
+      {hidden > 0 && <button type="button" onClick={onOpenProbes} className="mt-1 self-start text-[11px] text-muted-foreground hover:text-primary">{localize("还有 {n} 条线路，去拨测查看", "{n} more lines in Probes", { n: hidden })}</button>}
     </>
   );
 }
@@ -307,57 +293,44 @@ export function HostStatusCard({ host, lines, linesBusy = false, canEdit = false
   const price = priceText(plan);
   const expiryClass = expiry?.tone === "bad" ? "text-destructive" : expiry?.tone === "warn" ? "text-warning" : "";
   const iconClass = "h-3.5 w-3.5 shrink-0";
+  const facts = [!isOnline && expiry?.text, subtitle, uptime, cores, agent, isPanelHost(host) ? localize("面板服务器", "Panel server") : host.address].filter(Boolean).join(" · ");
+  const rates = hasCounters ? localize("开机以来：上传 {sent}，下载 {received}", "Since boot: {sent} up, {received} down", { sent: formatBytes(sent), received: formatBytes(received) }) : localize("实时上行 / 下行", "Live upload / download");
+  const planLine = [expiry?.date && localize("到期 {date}", "Expires {date}", { date: expiry.date }), price].filter(Boolean).join(" · ");
   return (
-    <article className="flex min-w-0 flex-col rounded-2xl border border-border/70 bg-card p-4 shadow-elev1 transition-shadow duration-200 hover:shadow-elev2 sm:p-5">
+    <article className="flex min-w-0 flex-col rounded-xl border border-border/70 bg-card p-3 shadow-elev1 transition-shadow duration-200 hover:shadow-elev2">
       <div className="flex items-center gap-2.5">
         <span className="status-dot" data-status={isOnline ? "online" : host.status === "offline" || host.status === "stale" ? "offline" : "unknown"} />
         <button type="button" onClick={() => onNavigate(path("overview"))} className="min-w-0 truncate text-left text-[15px] font-semibold hover:text-primary">{host.name || host.address}</button>
         <OSIcon os={detail?.os} title={system} />
         {flag && <Flag code={flag} title={place} />}
+        {!isOnline && <Pill className="ml-auto shrink-0 bg-destructive/10 text-destructive">{host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</Pill>}
         {isOnline && (
           <div className="ml-auto flex shrink-0 gap-0.5">
-            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={localize("终端", "Terminal")} title={localize("终端", "Terminal")} onClick={() => onNavigate(path("terminal"))}><TerminalSquare className="h-4 w-4" /></Button>
-            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={localize("文件", "Files")} title={localize("文件", "Files")} onClick={() => onNavigate(path("files"))}><FolderOpen className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={localize("终端", "Terminal")} title={localize("终端", "Terminal")} onClick={() => onNavigate(path("terminal"))}><TerminalSquare className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" className="h-6 w-6" aria-label={localize("文件", "Files")} title={localize("文件", "Files")} onClick={() => onNavigate(path("files"))}><FolderOpen className="h-4 w-4" /></Button>
           </div>
         )}
       </div>
-      {subtitle && <p title={subtitle} className="num mt-0.5 truncate pl-[1.125rem] text-xs text-muted-foreground">{subtitle}</p>}
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {!isOnline && <Pill className="bg-destructive/10 text-destructive">{host.status === "stale" ? localize("离线", "Offline") : statusLabel(host.status, t)}</Pill>}
-        {uptime && <Pill>{uptime}</Pill>}
-        {cores && <Pill>{cores}</Pill>}
-        <Pill title={localize("采集方式和版本", "How it reports, and which version")}>{agent}</Pill>
-        <Pill title={host.address}>{isPanelHost(host) ? localize("面板服务器", "Panel server") : host.address}</Pill>
-        {!isOnline && expiry && <Pill title={expiry.date} className={expiryClass}>{expiry.text}</Pill>}
-      </div>
+      <p title={facts} className={cn("num mt-0.5 truncate text-xs text-muted-foreground", !isOnline && expiry && expiryClass)}>{facts}</p>
       {isOnline ? (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5">
             <Resource icon={<Cpu className={iconClass} />} label="CPU" value={percentText(cpu)} bar percent={cpu} detail={load || "—"} title={load ? localize("负载 1 / 5 / 15 分钟", "Load, 1 / 5 / 15 minutes") : undefined} />
             <Resource icon={<MemoryStick className={iconClass} />} label={localize("内存", "Memory")} value={percentText(memory)} bar percent={memory} detail={usedOfTotal(detail?.memoryUsedBytes, detail?.memoryTotalBytes)} />
             <Resource icon={<HardDrive className={iconClass} />} label={localize("硬盘", "Disk")} value={percentText(disk)} bar percent={disk} detail={usedOfTotal(detail?.diskUsedBytes, detail?.diskTotalBytes)} title={detail?.diskMount} />
             <Resource icon={<ArrowUpDown className={iconClass} />} label={localize("流量", "Traffic")} value={usedPercent !== undefined ? percentText(usedPercent) : counted === undefined ? "—" : formatBytes(counted)} bar={limit > 0} percent={usedPercent} detail={trafficDetail} title={canEdit ? `${trafficTitle} · ${localize("点击设置限额", "Click to set the limit")}` : trafficTitle} onDetail={canEdit ? onEditPlan : undefined} />
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
-            <Tile title={localize("实时上行 / 下行", "Live upload / download")}>
-              <TileRow icon={<ArrowUp className="h-3 w-3 shrink-0 text-success" />}>{formatRate(transmit)}</TileRow>
-              <TileRow icon={<ArrowDown className="h-3 w-3 shrink-0 text-info" />}>{formatRate(receive)}</TileRow>
-            </Tile>
-            <Tile title={localize("开机以来上传 / 下载", "Uploaded / downloaded since boot")}>
-              <TileRow icon={<Upload className="h-3 w-3 shrink-0 text-muted-foreground" />}>{hasCounters ? formatBytes(sent) : "—"}</TileRow>
-              <TileRow icon={<Download className="h-3 w-3 shrink-0 text-muted-foreground" />}>{hasCounters ? formatBytes(received) : "—"}</TileRow>
-            </Tile>
-            {canEdit && (
-              <button type="button" onClick={onEditPlan} title={[expiry?.date && localize("到期 {date}", "Expires {date}", { date: expiry.date }), localize("点击编辑到期、价格和流量", "Click to edit expiry, price and traffic")].filter(Boolean).join(" · ")} className="col-span-2 flex min-w-0 items-center gap-4 rounded-xl bg-muted/50 px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted">
-                <TileRow icon={<CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" />}><span className={cn(expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || localize("到期未设置", "No expiry set")}</span></TileRow>
-                <TileRow icon={<Wallet className="h-3 w-3 shrink-0 text-muted-foreground" />}><span className={cn(!price && "text-muted-foreground")}>{price || localize("价格未设置", "No price set")}</span></TileRow>
-              </button>
-            )}
+          <div className="mt-2 flex min-w-0 items-center gap-2.5 text-xs">
+            <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowUp className="h-3 w-3 shrink-0 text-success" /><span className="truncate">{formatRate(transmit)}</span></span>
+            <span title={rates} className="num flex min-w-0 items-center gap-1"><ArrowDown className="h-3 w-3 shrink-0 text-info" /><span className="truncate">{formatRate(receive)}</span></span>
+            {canEdit
+              ? <button type="button" onClick={onEditPlan} title={[planLine, localize("点击编辑到期、价格和流量", "Click to edit expiry, price and traffic")].filter(Boolean).join(" · ")} className="ml-auto flex min-w-0 items-center gap-1 hover:text-primary"><CalendarClock className="h-3 w-3 shrink-0 text-muted-foreground" /><span className={cn("truncate", expiryClass, !expiry && "text-muted-foreground")}>{expiry?.text || localize("未设到期", "No expiry")}</span></button>
+              : expiry && <span title={planLine} className={cn("ml-auto truncate", expiryClass)}>{expiry.text}</span>}
           </div>
           <HostLines lines={lines} busy={linesBusy} onSetup={() => onSetupLines?.()} onConfigure={() => onNavigate(`/probe?line=${encodeURIComponent(isPanelHost(host) ? "panel" : host.hostId)}`)} onOpenProbes={() => onNavigate("/probe")} />
         </>
       ) : (
-        <div className="mt-4 flex-1 rounded-xl bg-muted/50 p-3">
+        <div className="mt-2 flex-1 rounded-lg bg-muted/50 p-2.5">
           <p className="text-[13px] font-medium">{reasonText(host.reason)}</p>
           <p className="mt-1 text-xs text-muted-foreground">{localize("最后采样 {time}，请检查 Agent 或网络。", "Last sample {time}; check the Agent or network.", { time: host.lastSampleAt ? formatTimestamp(host.lastSampleAt) : "—" })}</p>
           {canEdit && <button type="button" onClick={onEditPlan} className="mt-2 text-xs text-muted-foreground hover:text-primary">{price ? `${price} · ` : ""}{localize("编辑到期、价格和流量", "Edit expiry, price and traffic")}</button>}

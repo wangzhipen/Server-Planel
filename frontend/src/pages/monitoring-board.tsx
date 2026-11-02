@@ -134,6 +134,29 @@ function GraphPanel({ panel, hostId, window, onZoom, onReset }: { panel: V8Monit
   </div>;
 }
 
+const TREND_PANELS = ["cpu_usage", "memory_usage", "net_traffic"];
+
+/** The overview's trends: the same charts as the board, with zoom and linked crosshairs. */
+export function TrendPanels({ hostId, seconds }: { hostId: string; seconds: number }) {
+  const { t, tx } = useI18n();
+  const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
+  const [tick, setTick] = useState(() => ({ now: Math.floor(Date.now() / 1000), nonce: 0 }));
+  const refresh = () => setTick((current) => ({ now: Math.floor(Date.now() / 1000), nonce: current.nonce + 1 }));
+  useTaskPolling({ enabled: !zoom, intervalMs: 30_000, onPoll: refresh });
+  useEffect(() => { setZoom(null); refresh(); }, [hostId, seconds]);
+  const window = useMemo<BoardWindow>(() => zoom ? { ...zoom, nonce: tick.nonce } : { from: tick.now - seconds, to: tick.now, nonce: tick.nonce }, [zoom, tick, seconds]);
+  const catalog = useV8Query((signal) => v8Api.getMonitoringPanels({ signal }), [], { passSignal: true, dedupKey: "monitoring-panels", cacheTtlMs: 300000 });
+  const known = (catalog.data?.sections || []).flatMap((section) => section.panels);
+  const panels = TREND_PANELS.flatMap((id) => known.filter((panel) => panel.id === id));
+  const resetZoom = () => { setZoom(null); refresh(); };
+  const zoomTo = (from: number, to: number) => { if (to - from >= MIN_ZOOM_SECONDS) setZoom({ from, to }); };
+  if (catalog.error && !catalog.data) return <p role="alert" className="rounded-lg border p-3 text-sm text-muted-foreground">{tx("读取图表失败：", "Could not load the charts: ")}{errorMessage(catalog.error, t)}</p>;
+  return <div className="grid gap-3 lg:grid-cols-3">
+    {catalog.data ? panels.map((panel) => <GraphPanel key={panel.id} panel={panel} hostId={hostId} window={window} onZoom={zoomTo} onReset={resetZoom} />)
+      : TREND_PANELS.map((id) => <div key={id} className="h-[260px] animate-pulse rounded-lg bg-muted/40" />)}
+  </div>;
+}
+
 function Section({ section, hostId, window, collapsed, onToggle, onZoom, onReset, showDetail }: { section: V8MonitoringPanelSection; hostId: string; window: BoardWindow; collapsed: boolean; onToggle: () => void; onZoom: (from: number, to: number) => void; onReset: () => void; showDetail: boolean }) {
   const { tx } = useI18n();
   const panels = section.panels.filter((panel) => showDetail || !panel.detail);

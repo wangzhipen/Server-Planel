@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { osIconKey } from "@/components/os-icon";
 import { bytesToGiB, gibToBytes } from "./dashboard-host-plan";
-import { agentText, daysLeft, expiryState, flagCode, latencyText, latencyTone, lossText, lossTone, pickLines, placeText, priceText, systemName, trafficPercent, uptimeText, usageTone, usedOfTotal, type HostLine, type LineSample } from "./dashboard-host-card";
+import { agentText, daysLeft, expiryState, flagCode, latencyText, latencyTone, lossText, lossTone, pickLines, placeText, priceText, systemName, trafficPercent, uptimeText, usageTone, usedOfTotal, type HostLine, type LineSample , worseTone } from "./dashboard-host-card";
 
 const sample = (patch: Partial<LineSample>): LineSample => ({ at: "2026-11-01T00:00:00Z", ok: true, latencyMs: 10, ...patch });
 const line = (name: string, kind = "ping"): HostLine => ({ checkId: name, name, kind, samples: [] });
@@ -145,5 +145,16 @@ describe("host identity on the card", () => {
     const { shown, hidden } = pickLines([own, mobile, telecom, unicom]);
     expect(shown.map((item) => item.carrier)).toEqual(["unicom", "telecom", "mobile"]);
     expect(hidden).toBe(1);
+  });
+});
+
+describe("worseTone", () => {
+  const run = { at: "t", ok: true, latencyMs: 20, lossPercent: 0, skipped: false };
+  it("shows the worse of latency and loss", () => {
+    expect(worseTone(run)).toBe("good");
+    expect(worseTone({ ...run, lossPercent: 12 })).toBe("bad");
+    expect(worseTone({ ...run, latencyMs: 200 })).toBe("warn");
+    expect(worseTone({ ...run, ok: false })).toBe("bad");
+    expect(worseTone({ ...run, skipped: true })).toBe("none");
   });
 });

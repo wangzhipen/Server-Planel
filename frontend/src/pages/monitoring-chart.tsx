@@ -235,10 +235,10 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
     <div className="mt-1 max-h-32 overflow-y-auto text-xs">
       <table className="w-full tabular-nums">
         <thead className="sticky top-0 bg-card text-[11px] text-muted-foreground"><tr>
-          <th className="py-0.5 pl-1 text-left font-normal">{tx("序列（点击隐藏）", "Series (click to hide)")}</th>
-          <th className="w-20 text-right font-normal">{tx("当前", "Last")}</th>
-          <th className="w-20 text-right font-normal">{tx("平均", "Avg")}</th>
-          <th className="w-20 pr-1 text-right font-normal">{tx("最大", "Max")}</th>
+          <th className="py-0.5 pl-1 text-left font-normal" title={tx("点击隐藏", "Click to hide")}>{tx("序列", "Series")}</th>
+          <th className="w-16 whitespace-nowrap text-right font-normal">{tx("当前", "Last")}</th>
+          <th className="w-16 whitespace-nowrap text-right font-normal">{tx("平均", "Avg")}</th>
+          <th className="w-16 whitespace-nowrap pr-1 text-right font-normal">{tx("最大", "Max")}</th>
         </tr></thead>
         <tbody>{series.map((item, index) => <tr key={`${item.name}${index}`} className={`cursor-pointer hover:bg-muted/60 ${hidden.has(index) ? "text-muted-foreground line-through" : ""}`}
           onClick={() => setHidden((current) => { const next = new Set(current); if (next.has(index)) next.delete(index); else next.add(index); return next; })}>
@@ -246,9 +246,9 @@ export function TimeSeriesChart({ title, series, unit, stack, max, from, to, onZ
             <svg width={16} height={8} className="mr-1.5 inline-block align-middle" aria-hidden="true"><line x1={0} x2={16} y1={4} y2={4} stroke={hidden.has(index) ? "hsl(var(--muted-foreground))" : seriesColor(index)} strokeWidth={3} strokeLinecap="round" strokeDasharray={seriesDash(index)} /></svg>
             <button type="button" className="align-middle" aria-pressed={!hidden.has(index)}>{seriesName(item)}</button>
           </td>
-          <td className="text-right">{formatPanelValue(stats[index].last, unit)}</td>
-          <td className="text-right">{formatPanelValue(stats[index].avg, unit)}</td>
-          <td className="pr-1 text-right">{formatPanelValue(stats[index].max, unit)}</td>
+          <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].last, unit)}</td>
+          <td className="whitespace-nowrap text-right">{formatPanelValue(stats[index].avg, unit)}</td>
+          <td className="whitespace-nowrap pr-1 text-right">{formatPanelValue(stats[index].max, unit)}</td>
         </tr>)}</tbody>
       </table>
     </div>
