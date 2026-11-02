@@ -96,6 +96,8 @@ export interface SessionHandle {
   download(): void;
   /** The selection, or the last screenful of output when nothing is selected. */
   snapshot(): string;
+  /** The last screens of output as plain text, kept for after a restart. */
+  scrollback(): string;
   findNext(term: string): boolean;
   findPrevious(term: string): boolean;
   clearSearch(): void;
@@ -115,9 +117,11 @@ interface SessionProps {
   initialCommand?: string;
   relay?: string;
   keepShells: { current: boolean };
+  /** Output from before the client restarted, shown dimmed above the new shell. */
+  restored?: string;
 }
 
-const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells }, ref) {
+const TerminalSession = forwardRef<SessionHandle, SessionProps>(function TerminalSession({ hostId, hostName, mode, ready, active, prefs, autoConnect, onState, onNeedPaste, initialCommand, relay, keepShells, restored }, ref) {
   const { t, tx } = useI18n();
   const { toast } = useToast();
   const visible = useWorkbenchVisible();
@@ -272,10 +276,13 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       const wasReady = inputReadyRef.current;
       inputReadyRef.current = false;
       socketRef.current = null;
-      if (!userClosedRef.current && prefsRef.current.autoReconnect && retryRef.current < 5) {
+      if (!userClosedRef.current && prefsRef.current.autoReconnect) {
         retryRef.current += 1;
-        const delay = Math.min(15000, 1500 * retryRef.current);
-        report(false, true, tx("连接中断，{s} 秒后自动重连（第 {n} 次）", "Connection lost; reconnecting in {s}s (attempt {n})", { s: Math.round(delay / 1000), n: retryRef.current }));
+        // Quickly at first, then every half minute for as long as the page is open.
+        const delay = retryRef.current <= 5 ? Math.min(15000, 1500 * retryRef.current) : 30000;
+        report(false, true, retryRef.current <= 5
+          ? tx("连接中断，{s} 秒后自动重连（第 {n} 次）", "Connection lost; reconnecting in {s}s (attempt {n})", { s: Math.round(delay / 1000), n: retryRef.current })
+          : tx("连接中断，每 30 秒重试一次", "Connection lost; trying again every 30s"));
         if (wasReady) terminalRef.current?.write(`\r\n\x1b[33m[${tx("连接中断，正在重连…", "connection lost, reconnecting…")}]\x1b[0m\r\n`);
         retryTimer.current = window.setTimeout(connect, delay);
         return;
@@ -319,6 +326,10 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
     });
     terminal.open(container);
     terminalRef.current = terminal;
+    if (restored) {
+      const lines = restored.split("\n").map((line) => `\x1b[2m${line}\x1b[0m`).join("\r\n");
+      terminal.write(`${lines}\r\n\x1b[90m──── ${tx("客户端重启，已重新连接", "the client restarted; connected again")} ────\x1b[0m\r\n`);
+    }
     let disposed = false;
     void Promise.all([import("@xterm/addon-fit"), import("@xterm/addon-search"), import("@xterm/addon-web-links")]).then(([fitModule, searchModule, linksModule]) => {
       if (disposed) return;
@@ -507,6 +518,15 @@ const TerminalSession = forwardRef<SessionHandle, SessionProps>(function Termina
       while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
       return lines.slice(-80).join("\n");
     },
+    scrollback() {
+      const terminal = terminalRef.current;
+      if (!terminal) return "";
+      const buffer = terminal.buffer.active;
+      const lines: string[] = [];
+      for (let index = Math.max(0, buffer.length - 300); index < buffer.length; index += 1) lines.push(buffer.getLine(index)?.translateToString(true) ?? "");
+      while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+      return lines.join("\n");
+    },
     findNext(term) {
       return searchRef.current?.findNext(term, { decorations: { matchOverviewRuler: "#fbbf24", activeMatchColorOverviewRuler: "#f97316", matchBackground: "#fbbf2455", activeMatchBackground: "#f9731688" } }) ?? false;
     },
@@ -544,9 +564,39 @@ interface TabState {
   label: string;
   size?: string;
   channel?: string;
+  restored?: string;
 }
 
 let tabSeed = 0;
+
+// What each terminal of a page showed, so a client restart doesn't lose it.
+// Kept per page and host; leaving the page on purpose forgets it.
+const scrollbackKey = (page: string, hostId: string) => `server-panel-terminal-scrollback:${page}:${hostId}`;
+const scrollbackLimit = 120_000;
+
+function readScrollback(page: string, hostId: string): Array<{ title: string; text: string }> {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(scrollbackKey(page, hostId)) || "[]") as Array<{ title?: unknown; text?: unknown }>;
+    return Array.isArray(stored) ? stored.filter((item) => typeof item?.title === "string" && typeof item?.text === "string").slice(0, 8) as Array<{ title: string; text: string }> : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeScrollback(page: string, hostId: string, tabs: Array<{ title: string; text: string }>) {
+  try {
+    let budget = scrollbackLimit;
+    const kept = tabs.map((tab) => {
+      const text = tab.text.slice(-Math.max(0, Math.min(budget, scrollbackLimit / Math.max(1, tabs.length))));
+      budget -= text.length;
+      return { title: tab.title, text };
+    });
+    if (kept.some((tab) => tab.text.trim())) window.localStorage.setItem(scrollbackKey(page, hostId), JSON.stringify(kept));
+    else window.localStorage.removeItem(scrollbackKey(page, hostId));
+  } catch {
+    /* Storage full or off: a restart then starts clean. */
+  }
+}
 
 // Keys a phone keyboard lacks, as the bytes a terminal sends for them.
 const touchKeys: Array<[string, string]> = [
@@ -600,6 +650,9 @@ export function TerminalPage({
     const windowId = window.__SP_DESKTOP__?.windowId || "main";
     const waiting = desktop && hostId ? [...(receivesHandoff(hostId) ? takeHandoff(hostId, windowId) : []), ...takeLiveSessions(pagePath, hostId)].slice(0, 8) : [];
     if (waiting.length) return waiting.map((item) => ({ id: `tab-${(tabSeed += 1)}`, title: item.title, connected: false, connecting: false, label: "", relay: item.relay }));
+    // No live shells to go back to but output from before: the client restarted.
+    const earlier = desktop && hostId ? readScrollback(pagePath, hostId) : [];
+    if (earlier.length) return earlier.map((item) => ({ id: `tab-${(tabSeed += 1)}`, title: item.title, connected: false, connecting: false, label: "", relay: relayFor(), restored: item.text.trim() ? item.text : undefined }));
     return [{ id: `tab-${(tabSeed += 1)}`, title: "1", connected: false, connecting: false, label: "", relay: relayFor() }];
   });
   const [activeTab, setActiveTab] = useState(tabs[0].id);
@@ -666,6 +719,24 @@ export function TerminalPage({
   }, [desktop, hostId, pagePath, tabs]);
   useEffect(() => () => {
     if (desktop && hostId) saveLiveSessions(pagePath, hostId, []);
+  }, [desktop, hostId, pagePath]);
+  // Output is written down every few seconds; the page going away on purpose forgets it.
+  const tabsRefForScrollback = useRef(tabs);
+  tabsRefForScrollback.current = tabs;
+  useEffect(() => {
+    if (!desktop || !hostId) return;
+    let unloading = false;
+    const save = () => writeScrollback(pagePath, hostId, tabsRefForScrollback.current.map((tab) => ({ title: tab.title, text: handles.current.get(tab.id)?.scrollback() || "" })));
+    const timer = window.setInterval(save, 5_000);
+    const leave = () => { unloading = true; save(); };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("pagehide", leave);
+      if (!unloading) {
+        try { window.localStorage.removeItem(scrollbackKey(pagePath, hostId)); } catch { /* optional */ }
+      }
+    };
   }, [desktop, hostId, pagePath]);
 
   useEffect(() => {
@@ -886,6 +957,7 @@ export function TerminalPage({
                 initialCommand={tab.initial}
                 relay={tab.relay}
                 keepShells={keepShells}
+                restored={tab.restored}
               />
             )) : <div className="grid h-full place-items-center text-sm text-muted-foreground">{t("core.chooseHost")}</div>}
           </div>

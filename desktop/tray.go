@@ -5,6 +5,9 @@ package main
 import (
 	"fmt"
 	"net/url"
+	"sort"
+	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -27,10 +30,57 @@ type Tray struct {
 
 // trayHost is one host as the page last reported it.
 type trayHost struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Online bool   `json:"online"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Online bool     `json:"online"`
+	CPU    *float64 `json:"cpu,omitempty"`
+	Memory *float64 `json:"memory,omitempty"`
+	Alerts int      `json:"alerts,omitempty"`
 	panel  string
+}
+
+// menuLabel is the host's line: its name, and after a tab (drawn at the right)
+// how it is doing.
+func (h trayHost) menuLabel() string {
+	label := h.Name
+	if !h.Online {
+		return label + "\t" + app.t("离线", "offline")
+	}
+	parts := []string{}
+	if h.CPU != nil {
+		parts = append(parts, fmt.Sprintf("CPU %.0f%%", *h.CPU))
+	}
+	if h.Memory != nil {
+		parts = append(parts, fmt.Sprintf(app.t("内存 %.0f%%", "mem %.0f%%"), *h.Memory))
+	}
+	if h.Alerts > 0 {
+		parts = append(parts, fmt.Sprintf(app.t("%d 条告警", "%d alerts"), h.Alerts))
+	}
+	if len(parts) > 0 {
+		label += "\t" + strings.Join(parts, " · ")
+	}
+	return label
+}
+
+// needsLook puts hosts that are down or alerting at the top of the menu.
+func (h trayHost) needsLook() bool { return !h.Online || h.Alerts > 0 }
+
+// sortForMenu keeps each panel's hosts together, those needing a look first.
+func sortForMenu(hosts []trayHost) []trayHost {
+	sorted := append([]trayHost(nil), hosts...)
+	group := map[string]int{}
+	for _, host := range sorted {
+		if _, ok := group[host.panel]; !ok {
+			group[host.panel] = len(group)
+		}
+	}
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if group[sorted[i].panel] != group[sorted[j].panel] {
+			return group[sorted[i].panel] < group[sorted[j].panel]
+		}
+		return sorted[i].needsLook() && !sorted[j].needsLook()
+	})
+	return sorted
 }
 
 // trayReport is what one panel's window last said about that panel.
@@ -48,6 +98,12 @@ const (
 	traySettings
 	trayQuit
 	trayAllHosts
+	trayMini
+	trayOverview
+	trayMuteHour
+	trayMuteMorning
+	trayUnmute
+	trayLock
 )
 
 // Each host in the menu has a run of command IDs, one per action.
@@ -116,6 +172,9 @@ func (t *Tray) tip() string {
 	}
 	if t.alerts > 0 {
 		tip += fmt.Sprintf(app.t(" · %d 条告警", " · %d alerts"), t.alerts)
+	}
+	if app.muted() {
+		tip += app.t(" · 通知已暂停", " · notifications paused")
 	}
 	return tip
 }
@@ -241,12 +300,30 @@ func (t *Tray) hintOnce() {
 	t.balloon("Server Panel", app.t("客户端还在托盘里运行，告警会继续提醒。按 Ctrl+Alt+P 或点托盘图标可以打开。", "Still running in the tray, and alerts keep coming. Press Ctrl+Alt+P or click the tray icon to open."), niifInfo)
 }
 
-// notify shows a system notification and flashes the taskbar if the client is
-// not in front. Clicking the notification goes to path.
-func (a *App) notify(w *Window, title, body, severity, path string) {
-	if !a.config.Notify {
+// notify shows a notification card and flashes the taskbar if the client is
+// not in front. "Look" goes to path; key names what it is about, so it can be
+// snoozed alone.
+func (a *App) notify(w *Window, title, body, severity, path, key string) {
+	if !a.config.Notify || a.muted() || (key != "" && a.snoozed(key)) {
 		return
 	}
+	// A locked client says something happened, not what.
+	if a.locked {
+		title, body = a.t("面板有新消息", "Something happened on the panel"), a.t("解锁客户端后查看。", "Unlock the client to see it.")
+	}
+	// The card's view can't be made inside the page's own callback, where this runs.
+	ui(func() {
+		if card := a.card(); card != nil {
+			card.show(w, title, body, severity, path, key)
+			a.flashIfAway(w)
+			return
+		}
+		a.balloonNotice(w, title, body, severity, path)
+	})
+}
+
+// balloonNotice is the tray's own balloon, for when the card can't be shown.
+func (a *App) balloonNotice(w *Window, title, body, severity, path string) {
 	// With several panels open, say which one this is about.
 	if len(a.tray.reports) > 1 && w.panel != nil {
 		title = w.panel.label() + " · " + title
@@ -263,6 +340,10 @@ func (a *App) notify(w *Window, title, body, severity, path string) {
 		a.tray.clickPath = path
 	}
 	a.tray.balloon(title, body, flags)
+	a.flashIfAway(w)
+}
+
+func (a *App) flashIfAway(w *Window) {
 	foreground, _, _ := procGetForegroundWindow.Call()
 	if a.windows[foreground] == nil && isVisible(w.hwnd) {
 		flash := flashInfo{Hwnd: w.hwnd, Flags: flashwAll | flashwTimerNoFG}
@@ -298,9 +379,13 @@ func (t *Tray) showMenu() {
 		add(trayAlerts, fmt.Sprintf(app.t("查看 %d 条告警", "View %d alerts"), t.alerts))
 	}
 	// The menu runs its own message loop and reports can arrive during it.
-	hosts := t.hosts
+	hosts := sortForMenu(t.hosts)
 	if len(hosts) > trayHostLimit {
 		hosts = hosts[:trayHostLimit]
+	}
+	// A locked client doesn't list what is behind it.
+	if app.locked {
+		hosts = nil
 	}
 	if len(hosts) > 0 {
 		procAppendMenuW.Call(menu, mfSeparator, 0, 0)
@@ -320,11 +405,7 @@ func (t *Tray) showMenu() {
 				}
 				procAppendMenuW.Call(sub, flags, uintptr(trayHostFirst+index*trayHostActions+action), up(app.t(item.zh, item.en)))
 			}
-			label := host.Name
-			if !host.Online {
-				label += app.t("（离线）", " (offline)")
-			}
-			procAppendMenuW.Call(menu, mfPopup, sub, up(label))
+			procAppendMenuW.Call(menu, mfPopup, sub, up(host.menuLabel()))
 		}
 		if len(t.hosts) > trayHostLimit {
 			add(trayAllHosts, app.t("全部主机…", "All hosts…"))
@@ -332,6 +413,22 @@ func (t *Tray) showMenu() {
 	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	add(trayNewWindow, app.t("新建窗口", "New window"))
+	add(trayMini, app.t("迷你监控", "Mini monitor"))
+	if len(app.config.Panels) > 1 {
+		add(trayOverview, app.t("所有面板…", "All panels…"))
+	}
+	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	if app.muted() {
+		add(trayUnmute, fmt.Sprintf(app.t("恢复通知（暂停到 %s）", "Resume notifications (paused until %s)"), time.Unix(app.config.MutedUntil, 0).Format("15:04")))
+	} else {
+		mute, _, _ := procCreatePopupMenu.Call()
+		procAppendMenuW.Call(mute, mfString, trayMuteHour, up(app.t("1 小时", "For an hour")))
+		procAppendMenuW.Call(mute, mfString, trayMuteMorning, up(app.t("到明天早上 8 点", "Until 8 tomorrow morning")))
+		procAppendMenuW.Call(menu, mfPopup, mute, up(app.t("暂停通知", "Pause notifications")))
+	}
+	if !app.locked {
+		add(trayLock, app.t("锁定客户端", "Lock the client"))
+	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
 	add(traySettings, app.t("客户端设置", "Client settings"))
 	add(trayQuit, app.t("退出", "Quit"))
@@ -361,6 +458,18 @@ func (t *Tray) showMenu() {
 		}
 	case trayNewWindow:
 		app.openWindow(app.config.currentPanel(), "", newWindowID(), true)
+	case trayMini:
+		app.openMini(app.config.currentPanel())
+	case trayOverview:
+		app.handleAction("serverpanel://overview")
+	case trayMuteHour:
+		app.muteFor(time.Hour)
+	case trayMuteMorning:
+		app.muteFor(untilMorning(time.Now()))
+	case trayUnmute:
+		app.muteFor(0)
+	case trayLock:
+		app.lock("tray")
 	case traySettings:
 		app.showMain()
 		if window := app.primary(); window != nil {

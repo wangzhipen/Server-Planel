@@ -31,6 +31,7 @@ import {
   Trash2,
   Upload,
   X,
+  MonitorUp,
 } from "lucide-react";
 
 import { v8Api, v8FileURL, type V8Host } from "@/api/v8";
@@ -72,6 +73,7 @@ import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
 import { isDesktop, desktopPost } from "@/lib/desktop";
+import { editLocally } from "@/desktop/local-edits";
 import { cn } from "@/lib/utils";
 import { ClientDownloads, saveWithClient } from "@/lib/client-downloads";
 import {
@@ -638,6 +640,15 @@ export function FileManagerPage({
     connect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, host.hostId]);
+  // In the client: the file opens in a program on this computer and each save comes back here.
+  async function editOnComputer(entry: Entry, choose: boolean) {
+    if (!entry.path || entry.directory || !host.hostId) return;
+    if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError(localize("文件超过 256 KiB，不能用本机程序编辑", "The file is larger than 256 KiB and can't be edited on this computer")); return; }
+    setError("");
+    const problem = await editLocally(host.hostId, entry.path, entry.name || entry.path, choose);
+    if (!problem) toast(localize("已在本机打开 {name}", "Opened {name} on this computer").replace("{name}", entry.name || entry.path), localize("保存后会自动传回服务器并核验", "Each save goes back to the server and is verified"));
+    else setError(problem === "too large" ? localize("文件超过可编辑范围或不是完整文本", "The file is too large or isn't complete text") : localize("没能在本机打开：{p}", "Couldn't open it on this computer: {p}").replace("{p}", problem));
+  }
   async function openFile(entry: Entry) {
     if (!entry.path || entry.directory || operationRef.current) return;
     if (entry.size !== undefined && entry.size > MAX_TEXT_BYTES) { setError(localize("文件超过 256 KiB，请下载查看；不会打开截断编辑器", "The file is larger than 256 KiB; download it to view. A truncated editor is never opened")); return; }
@@ -1505,6 +1516,10 @@ export function FileManagerPage({
                           >
                             {t("core.edit")}
                           </Button>
+                          {isDesktop() && !entry.directory && (entry.size === undefined || entry.size <= MAX_TEXT_BYTES) && <>
+                            <Button size="sm" variant="ghost" disabled={busy || listing} title={localize("用本机默认程序打开，保存后自动传回", "Open with this computer's default program; saves come back automatically")} onClick={() => void editOnComputer(entry, false)}><MonitorUp className="h-4 w-4" />{localize("本机编辑", "Edit locally")}</Button>
+                            <Button size="sm" variant="ghost" disabled={busy || listing} title={localize("选择程序打开…", "Choose a program…")} aria-label={localize("选择程序打开", "Choose a program")} onClick={() => void editOnComputer(entry, true)}>…</Button>
+                          </>}
                           <Button
                             size="sm"
                             variant="ghost"

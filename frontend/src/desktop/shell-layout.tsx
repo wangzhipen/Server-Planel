@@ -35,6 +35,7 @@ import { canPopOut, popOutTab, returnTab, TabStrip, type StripTab } from "@/desk
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
 import { installScrollMemory } from "@/desktop/page-scroll";
 import { ShortcutSheet } from "@/desktop/shortcut-sheet";
+import { ShellExtras } from "@/desktop/shell-extras";
 import { installColumnResize } from "@/desktop/table-columns";
 
 export type { WorkbenchTab } from "@/layouts/workbench-layout";
@@ -270,8 +271,18 @@ export function MainLayout({
   }, [fleet.data]);
   const firingAlerts = useFiringAlerts();
 
-  // The tray shows what the program cannot read itself: hosts and whether the panel answers.
-  const trayHosts = useMemo(() => JSON.stringify(hosts.filter((host) => host.enabled !== false).map((host) => ({ id: host.id, name: host.name || host.address, online: hostStatuses[host.id] !== "offline" }))), [hosts, hostStatuses]);
+  // The tray shows what the program cannot read itself: hosts, how loaded they
+  // are and what is firing on them, and whether the panel answers.
+  const trayHosts = useMemo(() => {
+    const items = ((fleet.data as { overview?: { hosts?: { items?: Array<{ hostId?: string; metrics?: Record<string, { value?: unknown } | undefined> }> } } } | undefined)?.overview?.hosts?.items) || [];
+    const load = new Map(items.map((item) => [item.hostId, item.metrics || {}]));
+    const level = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? Math.round(value * 10) / 10 : undefined;
+    return JSON.stringify(hosts.filter((host) => host.enabled !== false).map((host) => {
+      const metrics = load.get(host.id);
+      const alerts = (firingAlerts || []).filter((item) => item.HostID === host.id).length;
+      return { id: host.id, name: host.name || host.address, online: hostStatuses[host.id] !== "offline", cpu: level(metrics?.cpu?.value), memory: level(metrics?.memory?.value), alerts: alerts || undefined };
+    }));
+  }, [hosts, hostStatuses, fleet.data, firingAlerts]);
   useEffect(() => {
     desktopPost({ t: "trayStatus", hosts: JSON.parse(trayHosts), panelDown: health.known && !health.online });
   }, [trayHosts, health.known, health.online]);
@@ -292,6 +303,7 @@ export function MainLayout({
         body: change.online ? tx("主机重新连上了面板。", "The host reconnected to the panel.") : tx("主机和面板断开了连接，点击查看。", "The host lost its connection to the panel. Click to look."),
         severity: change.online ? "info" : "warning",
         path: `/hosts/${encodeURIComponent(change.id)}`,
+        tag: `host:${change.id}`,
       });
     }
   }, [hostStatuses]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -340,6 +352,13 @@ export function MainLayout({
   // The window's own title, for the taskbar and Alt+Tab.
   const windowTitle = activeHost && hostScoped ? `${activeTab?.title || title} · ${activeHost.name || activeHost.address}` : activeTab?.title || title;
   useEffect(() => { desktopPost({ t: "title", title: windowTitle }); }, [windowTitle]);
+  // Pages looked at for a while go in the taskbar's jump list.
+  useEffect(() => {
+    const path = appRelativePath(activePath);
+    if (!path || path === "/") return;
+    const timer = window.setTimeout(() => desktopPost({ t: "recent", path, title: windowTitle }), 4_000);
+    return () => window.clearTimeout(timer);
+  }, [activePath, windowTitle]);
   useEffect(() => { desktopPost({ t: "lang", lang: language }); }, [language]);
 
   useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(event.path); });
@@ -354,6 +373,11 @@ export function MainLayout({
   useNativeEvent("requestClose", () => actions.requestClose());
   useNativeEvent("closeAsk", () => setCloseAsk(true));
   useNativeEvent("openSettings", () => setSettingsOpen(true));
+  useEffect(() => {
+    const show = () => setSettingsOpen(true);
+    window.addEventListener("server-panel:client-settings", show);
+    return () => window.removeEventListener("server-panel:client-settings", show);
+  }, []);
   // After a sleep or an outage nothing waits for the next poll: what can
   // reconnect does so at once.
   const reconnectNow = useRef(() => {});
@@ -363,12 +387,12 @@ export function MainLayout({
     window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
   };
   useNativeEvent("resume", () => reconnectNow.current());
-  // Dropped files only mean something where a page takes them; never let one replace the page.
+  // A dropped file never replaces the page: a page that takes files handles it,
+  // and anywhere else on a host's page it is offered for upload (ShellExtras).
   useEffect(() => {
     const keep = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
     window.addEventListener("dragover", keep);
-    window.addEventListener("drop", keep);
-    return () => { window.removeEventListener("dragover", keep); window.removeEventListener("drop", keep); };
+    return () => window.removeEventListener("dragover", keep);
   }, []);
   const downloads = useClientDownloads();
   const downloading = downloads.filter((item) => item.state === "preparing" || item.state === "receiving");
@@ -615,6 +639,7 @@ export function MainLayout({
       <AIFloating open={aiOpen} onOpenChange={setAiOpen} context={aiContextFromPath(activePath, activeRoute)} source={activePath} onOpenPage={() => onNavigate("/ai")} hidden={activeRoute === "ai"} />
       <SlowRequestIndicator />
       <ClientSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ShellExtras hostId={hostScoped ? activeHostId : undefined} hostName={hostScoped && activeHost ? activeHost.name || activeHost.address : undefined} />
       <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <CloseAskDialog open={closeAsk} onOpenChange={setCloseAsk} />
       <div className="sr-only" aria-live="polite">{activeHost ? tx("当前主机 {name}", "Current host {name}", { name: activeHost.name || activeHost.address }) : tx("未选择主机", "No host selected")}</div>

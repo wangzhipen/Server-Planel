@@ -252,6 +252,7 @@ export function NotificationPreferences() {
           <span className="text-muted-foreground">—</span>
           <input type="time" aria-label={tx("结束", "To")} className="h-9 rounded-md border bg-background px-2" value={prefs.quietEnd} disabled={!prefs.quietHours} onChange={(event) => event.target.value && update({ quietEnd: event.target.value })} />
         </div>
+        <Toggle checked={prefs.quietLetCritical} disabled={!prefs.quietHours} onChange={(value) => update({ quietLetCritical: value })} label={tx("严重告警仍然提醒", "Critical alerts still come through")} hint={tx("免打扰时段内，严重级别的告警照常弹出", "During quiet hours, critical alerts pop up as usual")} />
       </div>
       <Button variant="outline" size="sm" onClick={test}><Bell className="h-4 w-4" />{tx("发送测试通知", "Send a test notification")}</Button>
     </div>

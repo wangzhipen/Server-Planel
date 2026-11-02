@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
-import { useNativeEvent, useNativeState, type ClientSettings } from "@/desktop/native";
+import { useNativeEvent, useNativeState, type ClientSettings, type LockSettings } from "@/desktop/native";
 import { isProxyAddress } from "@/desktop/panel-connection";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
@@ -102,6 +102,71 @@ function ProxyRow({ value }: { value: string }) {
   );
 }
 
+/** Pausing notifications for a while, and when they come back. */
+function MuteRow({ mutedUntil }: { mutedUntil: number }) {
+  const { tx } = useI18n();
+  const until = mutedUntil ? new Date(mutedUntil * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  return (
+    <Row label={tx("暂停通知", "Pause notifications")} hint={mutedUntil ? tx("已暂停，{time} 恢复", "Paused until {time}", { time: until }) : tx("开会或专注时先别打扰，到时自动恢复", "For a meeting or focused work; they come back by themselves")}>
+      {mutedUntil
+        ? <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "mute", minutes: 0 })}>{tx("恢复通知", "Resume")}</Button>
+        : <div className="flex gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "mute", minutes: 60 })}>{tx("1 小时", "1 hour")}</Button>
+            <Button size="sm" variant="outline" onClick={() => desktopPost({ t: "mute", minutes: 240 })}>{tx("4 小时", "4 hours")}</Button>
+          </div>}
+    </Row>
+  );
+}
+
+/** Covering the client with Windows Hello when the person steps away. */
+function LockRows({ lock }: { lock: LockSettings }) {
+  const { tx } = useI18n();
+  const [checking, setChecking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const save = (next: Partial<LockSettings>) => set("lock", { ...lock, ...next });
+  useNativeEvent("helloResult", (event) => {
+    if (event.kind !== "testHello") return;
+    setChecking(false);
+    if (event.result === "verified") { setProblem(""); save({ enabled: true }); return; }
+    setProblem(helloProblem(String(event.result), tx));
+  });
+  return (
+    <div className="divide-y">
+      <Row label={tx("客户端锁定", "Client lock")} hint={problem || tx("离开时遮住所有窗口，用 Windows Hello（PIN、指纹或人脸）解锁", "Covers every window while you're away; Windows Hello (PIN, fingerprint or face) unlocks it")}>
+        <Toggle on={lock.enabled} label={tx("客户端锁定", "Client lock")} onChange={(on) => {
+          if (!on) { save({ enabled: false }); return; }
+          // Turned on only once Hello has shown it works here, so no one is locked out.
+          setChecking(true);
+          setProblem("");
+          desktopPost({ t: "testHello" });
+        }} />
+      </Row>
+      {checking && <p className="py-2 text-xs text-muted-foreground">{tx("请在 Windows 安全中心窗口中确认身份…", "Confirm it's you in the Windows Security window…")}</p>}
+      {lock.enabled && <>
+        <Row label={tx("无操作多久后锁定", "Lock after being idle for")}>
+          <select aria-label={tx("无操作多久后锁定", "Lock after being idle for")} value={lock.idleMinutes} className="h-8 min-h-0 rounded-md border bg-background px-2 text-[13px]" onChange={(event) => save({ idleMinutes: Number(event.target.value) })}>
+            {[[0, tx("不自动锁定", "Never")], [5, tx("5 分钟", "5 minutes")], [15, tx("15 分钟", "15 minutes")], [30, tx("30 分钟", "30 minutes")], [60, tx("1 小时", "1 hour")]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </Row>
+        <Row label={tx("Windows 锁屏时一起锁定", "Lock when Windows locks")}><Toggle on={lock.withWindows} label={tx("Windows 锁屏时一起锁定", "Lock when Windows locks")} onChange={(on) => save({ withWindows: on })} /></Row>
+        <Row label={tx("现在锁定", "Lock now")} hint={tx("也可以在托盘菜单或任务栏跳转列表里锁定", "Also in the tray menu and the taskbar jump list")}><Button size="sm" variant="outline" onClick={() => desktopPost({ t: "lockNow" })}>{tx("锁定", "Lock")}</Button></Row>
+      </>}
+    </div>
+  );
+}
+
+export function helloProblem(result: string, tx: (zh: string, en: string) => string) {
+  switch (result) {
+    case "noDevice": return tx("这台电脑没有可用的 Windows Hello 设备。", "This computer has no Windows Hello device.");
+    case "notSetUp": return tx("还没有设置 Windows Hello，请先在 Windows 设置 → 账户 → 登录选项中设置 PIN。", "Windows Hello isn't set up; add a PIN in Windows Settings → Accounts → Sign-in options first.");
+    case "disabled": return tx("Windows Hello 被策略禁用了。", "Windows Hello is turned off by policy.");
+    case "busy": return tx("Windows Hello 正忙，请稍后再试。", "Windows Hello is busy; try again shortly.");
+    case "tooManyTries": return tx("尝试次数过多，请稍后再试。", "Too many tries; wait a moment.");
+    case "cancelled": return tx("已取消。", "Cancelled.");
+    default: return tx("无法使用 Windows Hello。", "Windows Hello isn't available.");
+  }
+}
+
 /** A file to hand to whoever helps with a problem. */
 function DiagnosticsRow() {
   const { tx } = useI18n();
@@ -162,7 +227,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               </select>
             </Row>
             <Row label={tx("开机时启动", "Start with Windows")} hint={tx("在托盘中运行，继续接收告警", "Runs in the tray and keeps receiving alerts")}><Toggle on={settings.autostart} label={tx("开机时启动", "Start with Windows")} onChange={(on) => set("autostart", on)} /></Row>
-            <Row label={tx("告警系统通知", "System notifications for alerts")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
+            <Row label={tx("告警系统通知", "System notifications for alerts")} hint={tx("在屏幕角落弹出，可直接查看或 1 小时内不再提醒", "Pop up in the corner of the screen, to look at or put off for an hour")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
+            {settings.notify && <MuteRow mutedUntil={settings.mutedUntil} />}
+            <Row label={tx("迷你监控", "Mini monitor")} hint={tx("一个置顶的小窗口，显示主机负载和告警", "A small window on top, with your hosts' load and alerts")}><Button size="sm" variant="outline" onClick={() => desktopPost({ t: "openMini" })}>{tx("打开", "Open")}</Button></Row>
             <Row label={tx("全局快捷键", "Global shortcuts")} hint={tx("在任何程序里都能使用", "Work from any program")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcuts")} onChange={(on) => set("hotkey", on)} /></Row>
             {settings.hotkey && <>
               <Row label={tx("快速搜索", "Quick search")} hint={tx("打开搜索跳到页面或服务器，按 Esc 回到原来的程序", "Opens search to jump to a page or server; Esc goes back to where you were")}><HotkeyInput value={settings.hotkeyPalette} other={settings.hotkeyShow} failed={settings.hotkeyFailed.includes(settings.hotkeyPalette)} label={tx("快速搜索快捷键", "Quick search shortcut")} onChange={(value) => set("hotkeyPalette", value)} /></Row>
@@ -170,6 +237,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               {settings.hotkeyFailed.length > 0 && <p role="alert" className="pb-2 text-xs text-destructive">{tx("{keys} 已被其他程序占用，暂时不可用。点击它换一个组合键。", "{keys} is taken by another program and won't work. Click it to choose another.", { keys: settings.hotkeyFailed.join("、") })}</p>}
             </>}
           </div>
+
+          <h3 className="dt-section-title">{tx("安全", "Security")}</h3>
+          <LockRows lock={settings.lock} />
 
           <h3 className="dt-section-title">{tx("网络", "Network")}</h3>
           <ProxyRow value={settings.proxy} />

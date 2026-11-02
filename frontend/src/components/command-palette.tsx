@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CornerDownLeft, FolderOpen, Plus, Search, Server, Sparkles, TerminalSquare } from "lucide-react";
+import { AppWindow, BellOff, BellRing, CornerDownLeft, Download, FolderOpen, Gauge, Layers, Lock, MonitorCog, Play, Plus, RotateCw, Search, Server, Sparkles, Square, TerminalSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
+import { desktopPost, isDesktop } from "@/lib/desktop";
+import { useNativeState } from "@/desktop/native";
 import { v8Api } from "@/api/v8";
 import { useI18n } from "@/i18n";
 import { useV8Query } from "@/hooks/use-v8-query";
@@ -9,7 +13,18 @@ import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
 import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
 
-type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string };
+type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string; run?: () => void };
+type ServiceAction = "restart" | "start" | "stop";
+type PendingAction = { hostId: string; hostName: string; service: string; action: ServiceAction };
+
+/** The service action a query asks for, if it asks for one. */
+function serviceVerb(query: string): ServiceAction | null {
+  const text = query.toLowerCase();
+  if (/重启|restart/.test(text)) return "restart";
+  if (/停止|stop/.test(text)) return "stop";
+  if (/启动|start/.test(text)) return "start";
+  return null;
+}
 
 /** The host of the page in view (/hosts/{id}/…), so a question is about it. */
 function currentHostId() {
@@ -27,9 +42,44 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const chosenRef = useRef(false);
   const [recent, setRecent] = useState<string[]>([]);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
+  const native = useNativeState();
+  const lockedRef = useRef(false);
+  lockedRef.current = native.locked;
+  const { toast } = useToast();
+  const desktop = isDesktop();
+  // Services are asked for only once a query talks about starting or stopping one.
+  const verb = serviceVerb(query);
+  const [services, setServices] = useState<Record<string, Array<{ name: string; status: string; canRestart: boolean; canStart: boolean; canStop: boolean }>> | null>(null);
+  const servicesAsked = useRef(false);
+  useEffect(() => {
+    if (!open || !verb || servicesAsked.current || !hosts.data?.hosts) return;
+    servicesAsked.current = true;
+    const list = hosts.data.hosts.filter((host) => host.enabled !== false).slice(0, 20);
+    void Promise.all(list.map((host) => v8Api.listHostServices(host.id).then((result) => [host.id, result.services || []] as const).catch(() => [host.id, []] as const)))
+      .then((entries) => setServices(Object.fromEntries(entries)));
+  }, [open, verb, hosts.data]);
+  useEffect(() => { if (!open) { servicesAsked.current = false; setServices(null); } }, [open]);
+  const [pending, setPending] = useState<PendingAction | null>(null);
+  const [running, setRunning] = useState(false);
+  const verbLabel = (action: ServiceAction) => action === "restart" ? tx("重启", "restart") : action === "start" ? tx("启动", "start") : tx("停止", "stop");
+  const runAction = async () => {
+    if (!pending) return;
+    setRunning(true);
+    try {
+      const result = await v8Api.serviceAction(pending.hostId, pending.service, { hostId: pending.hostId, serviceName: pending.service, action: pending.action, confirm: true });
+      if (result.success !== true) throw new Error(tx("操作没有成功", "The action didn't succeed"));
+      toast(tx("{service} 已{verb}", "{service}: {verb} done", { service: pending.service, verb: verbLabel(pending.action) }), pending.hostName);
+      setPending(null);
+    } catch (value) {
+      toast(tx("{service} {verb}失败", "{service}: {verb} failed", { service: pending.service, verb: verbLabel(pending.action) }), value instanceof Error ? value.message : String(value));
+    } finally {
+      setRunning(false);
+    }
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (lockedRef.current) return;
       if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
         // The terminal keeps Ctrl+K (readline: kill to end of line).
         if ((event.target as HTMLElement | null)?.closest?.(".xterm")) return;
@@ -37,7 +87,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         setOpen((value) => !value);
       }
     };
-    const onOpen = (event: Event) => setOpen((value) => (event as CustomEvent<{ toggle?: boolean } | null>).detail?.toggle ? !value : true);
+    const onOpen = (event: Event) => !lockedRef.current && setOpen((value) => (event as CustomEvent<{ toggle?: boolean } | null>).detail?.toggle ? !value : true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("server-panel:command-palette", onOpen);
     return () => {
@@ -73,8 +123,34 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         { id: `host:${host.id}:files`, group: tx("服务器", "Servers"), label: `${name} · ${tx("文件", "Files")}`, keywords: `${keywords} files`, icon: <FolderOpen />, path: `${base}/files` },
       ];
     });
-    return [...pages, ...actions, ...hostItems];
-  }, [hosts.data, t, tx]);
+    const client: Item[] = !desktop ? [] : [
+      native.settings.mutedUntil
+        ? { id: "client:unmute", group: tx("客户端", "Client"), label: tx("恢复通知", "Resume notifications"), keywords: "notify notification resume", icon: <BellRing />, path: "", run: () => desktopPost({ t: "mute", minutes: 0 }) }
+        : { id: "client:mute", group: tx("客户端", "Client"), label: tx("暂停通知 1 小时", "Pause notifications for an hour"), keywords: "notify notification mute pause quiet", icon: <BellOff />, path: "", run: () => desktopPost({ t: "mute", minutes: 60 }) },
+      ...(native.settings.lock.enabled ? [{ id: "client:lock", group: tx("客户端", "Client"), label: tx("锁定客户端", "Lock the client"), keywords: "lock", icon: <Lock />, path: "", run: () => desktopPost({ t: "lockNow" }) }] : []),
+      { id: "client:mini", group: tx("客户端", "Client"), label: tx("迷你监控", "Mini monitor"), keywords: "mini monitor", icon: <Gauge />, path: "", run: () => desktopPost({ t: "openMini" }) },
+      ...(native.panels.length > 1 ? [{ id: "client:overview", group: tx("客户端", "Client"), label: tx("所有面板", "All panels"), keywords: "panels overview", icon: <Layers />, path: "", run: () => window.dispatchEvent(new Event("server-panel:overview")) }] : []),
+      { id: "client:new-window", group: tx("客户端", "Client"), label: tx("新建窗口", "New window"), keywords: "window new", icon: <AppWindow />, path: "", run: () => desktopPost({ t: "newWindow" }) },
+      { id: "client:settings", group: tx("客户端", "Client"), label: tx("客户端设置", "Client settings"), keywords: "client settings", icon: <MonitorCog />, path: "", run: () => window.dispatchEvent(new Event("server-panel:client-settings")) },
+      { id: "client:update", group: tx("客户端", "Client"), label: tx("检查客户端更新", "Check for client updates"), keywords: "update version", icon: <Download />, path: "", run: () => desktopPost({ t: "checkUpdate" }) },
+    ];
+    const serviceItems: Item[] = !verb || !services ? [] : (hosts.data?.hosts || []).flatMap((host) => (services[host.id] || [])
+      .filter((service) => verb === "restart" ? service.canRestart : verb === "start" ? service.canStart : service.canStop)
+      .map((service) => {
+        const hostName = host.name || host.address || host.id;
+        return {
+          id: `service:${host.id}:${service.name}:${verb}`,
+          group: tx("服务操作", "Services"),
+          label: `${verbLabel(verb)} ${service.name}`,
+          hint: `${hostName} · ${service.status}`,
+          keywords: `${service.name} ${hostName} ${host.address || ""} restart start stop`,
+          icon: verb === "restart" ? <RotateCw /> : verb === "start" ? <Play /> : <Square />,
+          path: "",
+          run: () => setPending({ hostId: host.id, hostName, service: service.name, action: verb }),
+        };
+      }));
+    return [...serviceItems, ...pages, ...actions, ...client, ...hostItems];
+  }, [hosts.data, t, tx, desktop, native.settings.mutedUntil, native.settings.lock.enabled, native.panels.length, verb, services]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -83,12 +159,13 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
     }).slice(0, 40);
+    if (verb && !services) matches.unshift({ id: "services-loading", group: tx("服务操作", "Services"), label: tx("正在读取各服务器的服务…", "Reading each server's services…"), keywords: "", icon: <RotateCw />, path: "" });
     // A question goes to the AI: first when nothing matches or it reads like
     // a sentence, last otherwise.
     const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
     const sentence = query.trim().length >= 24 || /[?？吗么呢怎为何]/.test(query);
     return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
-  }, [items, query, recent, tx]);
+  }, [items, query, recent, tx, verb, services]);
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => {
@@ -96,9 +173,13 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   }, [index]);
 
   function choose(item: Item | undefined) {
-    if (!item) return;
+    if (!item || item.id === "services-loading") return;
     chosenRef.current = true;
     setOpen(false);
+    if (item.run) {
+      item.run();
+      return;
+    }
     if (item.id === "ask-ai") {
       askAI({ prompt: query.trim(), hostId: currentHostId() });
       return;
@@ -109,6 +190,17 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
 
   let lastGroup = "";
   return (
+    <>
+    <Dialog open={Boolean(pending)} onOpenChange={(value) => { if (!value && !running) setPending(null); }}>
+      <DialogContent className="max-w-md">
+        <DialogTitle>{pending && tx("{verb} {service}？", "{verb} {service}?", { verb: verbLabel(pending.action), service: pending.service })}</DialogTitle>
+        <p className="mt-2 text-sm text-muted-foreground">{pending && tx("在 {host} 上{verb}服务 {service}。正在使用它的连接可能会中断。", "This will {verb} {service} on {host}. Connections using it may drop.", { host: pending.hostName, verb: verbLabel(pending.action), service: pending.service })}</p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" disabled={running} onClick={() => setPending(null)}>{tx("取消", "Cancel")}</Button>
+          <Button variant={pending?.action === "stop" ? "destructive" : "default"} loading={running} onClick={() => void runAction()}>{pending && verbLabel(pending.action)}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="top-[15%] max-w-xl translate-y-0 gap-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">{tx("快速跳转", "Quick jump")}</DialogTitle>
@@ -158,5 +250,6 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         </div>
       </DialogContent>
     </Dialog>
+    </>
   );
 }

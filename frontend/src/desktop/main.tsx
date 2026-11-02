@@ -10,6 +10,8 @@ import { ThemeProvider } from "@/themes/theme-provider";
 import { ConnectView } from "@/desktop/connect-view";
 import { LoginView } from "@/desktop/login-view";
 import { connectNative, reportTheme } from "@/desktop/native";
+import { NotificationCard } from "@/desktop/notification-card";
+import { MiniMonitor } from "@/desktop/mini-monitor";
 
 applyPreferences();
 installSlowRequestTracking();
@@ -29,6 +31,13 @@ function renderRoot(content: ReactNode) {
 function start() {
   const boot = window.__SP_DESKTOP__;
   const standalone = (view: ReactNode) => <I18nProvider><ThemeProvider>{view}</ThemeProvider></I18nProvider>;
+  // The notification card belongs to no panel and paints what it is sent.
+  if (window.location.pathname === "/app/__card") {
+    document.documentElement.dataset.card = "";
+    renderRoot(<NotificationCard />);
+    connectNative();
+    return;
+  }
   if (!boot?.panel) {
     renderRoot(standalone(<ConnectView />));
   } else if (window.location.pathname === "/login") {
@@ -36,6 +45,9 @@ function start() {
   } else if (!boot.session) {
     window.location.replace("/login");
     return;
+  } else if (window.location.pathname === "/app/__mini") {
+    document.documentElement.dataset.mini = "";
+    renderRoot(standalone(<MiniMonitor />));
   } else {
     renderRoot(<App />);
   }

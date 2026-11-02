@@ -87,6 +87,26 @@ type Config struct {
 	Theme         Theme            `json:"theme"`
 	Window        *Placement       `json:"window,omitempty"`
 	Detached      []DetachedWindow `json:"detached,omitempty"`
+	MutedUntil    int64            `json:"mutedUntil,omitempty"` // notifications paused until then (unix seconds)
+	Snoozed       map[string]int64 `json:"snoozed,omitempty"`    // one notification's key, quiet until then
+	Recent        []RecentPage     `json:"recent,omitempty"`     // for the taskbar's jump list
+	Lock          LockSettings     `json:"lock"`
+	MiniHosts     []string         `json:"miniHosts,omitempty"` // the hosts the mini monitor shows; empty is all
+}
+
+// RecentPage is a page of a panel opened lately, offered again from the taskbar.
+type RecentPage struct {
+	Panel string `json:"panel"`
+	Path  string `json:"path"`
+	Title string `json:"title"`
+}
+
+// LockSettings say when the client covers itself until Windows Hello lets the person back in.
+type LockSettings struct {
+	Enabled     bool `json:"enabled"`
+	IdleMinutes int  `json:"idleMinutes,omitempty"` // away from the computer this long; 0 is never
+	WithWindows bool `json:"withWindows"`           // when Windows itself locks
+	Locked      bool `json:"locked,omitempty"`      // locked when the program last ran
 }
 
 var (
@@ -133,6 +153,9 @@ func loadConfig() *Config {
 	}
 	if _, _, ok := parseHotkey(config.HotkeyPalette); !ok || config.HotkeyPalette == config.HotkeyShow {
 		config.HotkeyPalette = defaultPaletteHotkey
+	}
+	if config.Lock.IdleMinutes < 0 || config.Lock.IdleMinutes > 240 {
+		config.Lock.IdleMinutes = 15
 	}
 	if config.Zoom < 0.5 || config.Zoom > 2 {
 		config.Zoom = 1

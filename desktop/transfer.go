@@ -346,14 +346,14 @@ func (a *App) finishDownload(d *download, err error, cancelled bool) {
 		message := a.describeDownloadError(err)
 		a.emitDownload(d, "failed", message)
 		if !watching {
-			a.notify(a.notifyWindow(window), a.t("下载失败：", "Download failed: ")+d.name, message, "error", "")
+			a.notify(a.notifyWindow(window), a.t("下载失败：", "Download failed: ")+d.name, message, "error", "", "")
 		}
 	default:
 		logf("download saved: %s", d.name)
 		a.finished[d.id] = d.dest
 		a.emitDownload(d, "done", "")
 		if !watching {
-			a.notify(a.notifyWindow(window), a.t("下载完成：", "Download finished: ")+d.name, d.dest, "info", "")
+			a.notify(a.notifyWindow(window), a.t("下载完成：", "Download finished: ")+d.name, d.dest, "info", "", "")
 		}
 	}
 	a.showTaskbarProgress(window)

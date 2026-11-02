@@ -81,11 +81,14 @@ func (w *Window) pushState() {
 		"adoptTo":   adoptTo,
 		"lastKnown": w.lastKnown(),
 		"update":    a.updater.status(),
+		"locked":    a.locked,
+		"mini":      w.mini(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
 			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
 			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(), "proxy": a.config.Proxy,
+			"mutedUntil": mutedUntil(a), "lock": a.config.Lock, "miniHosts": a.config.MiniHosts,
 		},
 	})
 }
@@ -136,6 +139,9 @@ func (w *Window) onMessage(message, source string) {
 		Progress  *float64   `json:"progress"`
 		Host      string     `json:"host"`
 		Size      int64      `json:"size"`
+		Tag       string     `json:"tag"`
+		Content   string     `json:"content"`
+		Minutes   int        `json:"minutes"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -208,7 +214,7 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "notify":
 		if a.reporter(w) {
-			a.notify(w, m.Title, m.Body, m.Severity, m.Path)
+			a.notify(w, m.Title, m.Body, m.Severity, m.Path, m.Tag)
 		}
 	case "alerts":
 		if a.reporter(w) {
@@ -336,6 +342,53 @@ func (w *Window) onMessage(message, source string) {
 	case "set":
 		a.onSetting(m.Key, m.Value)
 		w.pushState()
+	case "editLocal":
+		id, name, content, choose := m.ID, m.Name, m.Content, m.On
+		ui(func() {
+			problem := a.openLocalEdit(w, id, name, content, choose)
+			w.emit(map[string]any{"t": "localEditOpened", "id": id, "error": problem})
+		})
+	case "localEditSaved":
+		if edit := a.edits[m.ID]; edit != nil && edit.window == w {
+			edit.markSynced(m.Content)
+		}
+	case "localEditStop":
+		if edit := a.edits[m.ID]; edit != nil && edit.window == w {
+			a.stopLocalEdit(m.ID)
+		}
+	case "recent":
+		a.rememberPage(w, m.Path, m.Title)
+	case "mute":
+		if m.Minutes >= 0 && m.Minutes <= 24*60 {
+			a.muteFor(time.Duration(m.Minutes) * time.Minute)
+		}
+	case "lockNow":
+		ui(func() { a.lock("asked") })
+	case "unlock", "testHello":
+		kind := m.T
+		message := a.t("确认是你本人，以解锁 Server Panel", "Confirm it's you to unlock Server Panel")
+		if kind == "testHello" {
+			message = a.t("确认是你本人，以开启客户端锁定", "Confirm it's you to turn on the client lock")
+		}
+		ui(func() {
+			verifyHello(w.hwnd, message, func(result string) {
+				if kind == "unlock" && result == "verified" && a.locked {
+					a.unlocked()
+				}
+				if a.windows[w.hwnd] == w {
+					w.emit(map[string]any{"t": "helloResult", "kind": kind, "result": result})
+				}
+			})
+		})
+	case "lockSignOut":
+		if a.locked {
+			ui(a.signOutEverywhere)
+		}
+	case "openMini":
+		panel := w.panel
+		ui(func() { a.openMini(panel) })
+	case "overview":
+		a.sendOverview(w)
 	case "checkUpdate":
 		a.updater.checkNow()
 	case "applyUpdate":
@@ -398,6 +451,20 @@ func (a *App) onSetting(key string, value any) {
 			for _, gateway := range a.gateways {
 				gateway.route.Load().transport.CloseIdleConnections()
 			}
+		}
+	case "lock":
+		raw, _ := json.Marshal(value)
+		var lock LockSettings
+		if json.Unmarshal(raw, &lock) == nil && lock.IdleMinutes >= 0 && lock.IdleMinutes <= 240 {
+			lock.Locked = a.locked
+			a.config.Lock = lock
+		}
+	case "miniHosts":
+		raw, _ := json.Marshal(value)
+		var hosts []string
+		if json.Unmarshal(raw, &hosts) == nil && len(hosts) <= 64 {
+			a.config.MiniHosts = hosts
+			a.broadcastState()
 		}
 	case "zoom":
 		if zoom, ok := value.(float64); ok && zoom >= 0.75 && zoom <= 1.5 {

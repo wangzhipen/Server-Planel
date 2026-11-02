@@ -22,6 +22,8 @@ export type Preferences = {
   quietHours: boolean;
   quietStart: string;
   quietEnd: string;
+  /** Critical alerts still come through during quiet hours. */
+  quietLetCritical: boolean;
 };
 
 export type AccentName = "sage" | "blue" | "indigo" | "teal" | "amber" | "rose" | "slate";
@@ -86,6 +88,7 @@ export const defaultPreferences: Preferences = {
   quietHours: false,
   quietStart: "22:00",
   quietEnd: "07:00",
+  quietLetCritical: true,
 };
 
 const storageKey = "server-panel-preferences";

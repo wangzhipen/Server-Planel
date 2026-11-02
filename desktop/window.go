@@ -26,6 +26,7 @@ type Window struct {
 	upload     *float64 // share of the page's uploads that has gone, while it has any
 	app        *App
 	id         string
+	wanted     [4]int32 // where it was asked to open: x, y, width, height
 	hwnd       uintptr
 	view       *edge.Chromium
 	panel      *Panel
@@ -52,6 +53,11 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 	placement := a.config.Window
 	if id == "main" && placement != nil && placement.W >= 400 && placement.H >= 300 {
 		x, y, width, height = placement.X, placement.Y, placement.W, placement.H
+	} else if miniID.MatchString(id) {
+		x, y, width, height = miniBounds()
+		if entry := a.detachedEntry(id); entry != nil && entry.Place != nil && entry.Place.W >= 120 && entry.Place.H >= 80 {
+			x, y, width, height = entry.Place.X, entry.Place.Y, entry.Place.W, entry.Place.H
+		}
 	} else if keptWindowID.MatchString(id) {
 		x, y, width, height = detachedBounds(a.detachedEntry(id))
 	} else if id != "main" {
@@ -61,6 +67,7 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 		}
 	}
 	w.hwnd = createWindow(0, windowClass, "Server Panel", wsOverlappedWindow, x, y, width, height, 0)
+	w.wanted = [4]int32{x, y, width, height}
 	// Recompute the frame now that the proc is in charge of WM_NCCALCSIZE.
 	procSetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpFrameChanged)
 	return w
@@ -437,6 +444,10 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		dpi := dpiOf(hwnd)
 		info.MinTrackSize.X = int32(minWidthDIP * dpi / 96)
 		info.MinTrackSize.Y = int32(minHeightDIP * dpi / 96)
+		if w != nil && w.mini() {
+			info.MinTrackSize.X = int32(miniMinW * dpi / 96)
+			info.MinTrackSize.Y = int32(miniMinH * dpi / 96)
+		}
 		return 0
 	}
 	if w == nil {
@@ -482,6 +493,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 }
 
 func (a *App) removeWindow(w *Window) {
+	a.stopEditsOf(w)
 	delete(a.windows, w.hwnd)
 	for index, item := range a.order {
 		if item == w {

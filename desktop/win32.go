@@ -96,6 +96,8 @@ const (
 	wmGetMinMaxInfo    = 0x0024
 	wmCopyData         = 0x004A
 	wmPowerBroadcast   = 0x0218
+	wmMouseActivate    = 0x0021
+	maNoActivate       = 3
 	pbtResumeSuspend   = 0x0007
 	pbtResumeAutomatic = 0x0012
 	copyDataQuit       = 2

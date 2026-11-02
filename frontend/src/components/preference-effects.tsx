@@ -7,7 +7,7 @@ import { desktopPost, isDesktop } from "@/lib/desktop";
 import { inQuietHours, loadPreferences, usePreferences } from "@/lib/preferences";
 
 /** A firing alert as the monitoring API returns it. */
-export type FiringAlert = { ID: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
+export type FiringAlert = { ID: string; HostID?: string; RuleName?: string; HostName?: string; Metric?: string; Severity?: string; CurrentValue?: number; Threshold?: number; MountPoint?: string };
 
 /** Firing alerts, refreshed every minute (the bell's count and desktop alerts). Undefined until first read. */
 export function useFiringAlerts() {
@@ -111,15 +111,20 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
     const previous = seen.current;
     seen.current = ids;
     if (!previous) return; // the first read only learns what is already firing
-    const fresh = alerts.filter((item) => !previous.has(item.ID));
+    let fresh = alerts.filter((item) => !previous.has(item.ID));
     // The client has its own switch for notifications, in its settings.
-    if (!fresh.length || (!preferences.desktopAlerts && !isDesktop()) || inQuietHours(preferences)) return;
+    if (!fresh.length || (!preferences.desktopAlerts && !isDesktop())) return;
+    // Quiet hours hold back everything but, if the person wants, critical alerts.
+    if (inQuietHours(preferences)) {
+      fresh = preferences.quietLetCritical ? fresh.filter((item) => item.Severity === "critical") : [];
+      if (!fresh.length) return;
+    }
     if (preferences.alertSound) beep();
     if (!isDesktop() && (typeof Notification === "undefined" || Notification.permission !== "granted")) return;
     if (isDesktop() && fresh.length > 1) {
       const names = fresh.slice(0, 3).map((item) => [item.HostName, item.RuleName || item.Metric].filter(Boolean).join(" ")).join("、");
       const worst = fresh.some((item) => item.Severity === "critical") ? "critical" : "warning";
-      desktopPost({ t: "notify", title: tx("{n} 条新告警", "{n} new alerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts" });
+      desktopPost({ t: "notify", title: tx("{n} 条新告警", "{n} new alerts", { n: fresh.length }), body: names, severity: worst, path: "/alerts", tag: "alerts:many" });
       return;
     }
     for (const item of fresh.slice(0, 3)) {
@@ -127,7 +132,7 @@ export function PreferenceEffects({ alerts, onNavigate }: { alerts?: FiringAlert
       const title = tx("告警：", "Alert: ") + (item.RuleName || item.Metric || "");
       const body = [item.HostName, item.MountPoint, item.Metric && `${item.Metric} ${value}`, typeof item.Threshold === "number" ? tx(`阈值 ${item.Threshold}`, `threshold ${item.Threshold}`) : ""].filter(Boolean).join(" · ");
       if (isDesktop()) {
-        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts" });
+        desktopPost({ t: "notify", title, body, severity: item.Severity || "warning", path: "/alerts", tag: `alert:${[item.RuleName || item.Metric, item.HostName, item.MountPoint].filter(Boolean).join("|") || item.ID}` });
         continue;
       }
       const notice = new Notification(title, {

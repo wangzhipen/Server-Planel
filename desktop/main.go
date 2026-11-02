@@ -63,6 +63,9 @@ type App struct {
 	paletteBack      *paletteReturn
 	downloads        map[string]*download
 	finished         map[string]string
+	cardWindow       *Card
+	edits            map[string]*localEdit
+	locked           bool
 }
 
 var (
@@ -208,7 +211,12 @@ func (a *App) run(background bool, args []string) {
 	if link := deepLinkFrom(args); link != "" {
 		ui(func() { a.handleLink(link) })
 	}
+	a.locked = a.config.Lock.Locked
 	a.updater.start()
+	a.watchNetwork()
+	a.watchAway()
+	a.scheduleJumpList()
+	go cleanEdits()
 	if a.config.RolledBack != "" {
 		a.tray.balloon("Server Panel", fmt.Sprintf(a.t("新版本 %s 没能正常启动，已自动退回 %s。", "The new version %s did not start properly, so the client went back to %s."), a.config.RolledBack, Version), niifWarning)
 		a.config.RolledBack = ""
@@ -236,6 +244,12 @@ func (a *App) openWindow(panel *Panel, path, id string, show bool) *Window {
 	window := newWindow(a, panel, path, id, show)
 	a.windows[window.hwnd] = window
 	a.order = append(a.order, window)
+	// While it was being created the window was nobody's, and got the full
+	// window's minimum size; the mini monitor is smaller than that.
+	if window.mini() {
+		b := window.wanted
+		procSetWindowPos.Call(window.hwnd, 0, uintptr(b[0]), uintptr(b[1]), uintptr(b[2]), uintptr(b[3]), swpNoZOrder|swpNoActivate)
+	}
 	window.start()
 	return window
 }
@@ -251,7 +265,7 @@ func (a *App) primary() *Window {
 // reporter says whether w speaks for its panel. Every window watches the same
 // alerts, and one event must not raise one notification per window.
 func (a *App) reporter(w *Window) bool {
-	for _, window := range a.order {
+	for _, window := range a.fullWindows() {
 		if window.panel != nil && w.panel != nil && window.panel.ID == w.panel.ID {
 			return window == w
 		}
@@ -432,6 +446,9 @@ func afterFunc1500(fn func()) {
 // handleLink opens a serverpanel://open?panel=<origin>&path=/hosts/x link. The
 // origin must already be configured: a link can never add a server.
 func (a *App) handleLink(link string) {
+	if a.handleAction(link) {
+		return
+	}
 	origin, path, ok := parseDeepLink(link)
 	if !ok {
 		a.showMain()
@@ -449,9 +466,9 @@ func (a *App) handleLink(link string) {
 		return
 	}
 	window := a.focused()
-	if window == nil || window.panel == nil || window.panel.ID != panel.ID {
+	if window == nil || window.mini() || window.panel == nil || window.panel.ID != panel.ID {
 		window = nil
-		for _, candidate := range a.order {
+		for _, candidate := range a.fullWindows() {
 			if candidate.panel != nil && candidate.panel.ID == panel.ID {
 				window = candidate
 				break
@@ -472,7 +489,7 @@ func newWindowID() string { return fmt.Sprintf("w%d", time.Now().UnixNano()) }
 var detachedID = regexp.MustCompile(`^d[0-9a-z]{1,32}$`)
 
 // A second panel's window has a name too, and returns after a restart like the others.
-var keptWindowID = regexp.MustCompile(`^[dp][0-9a-z]{1,32}$`)
+var keptWindowID = regexp.MustCompile(`^([dp][0-9a-z]{1,32}|m[0-9]{1,32})$`)
 
 const detachedLimit = 8
 
@@ -500,7 +517,7 @@ func (a *App) openDetached(panel *Panel, path, id string) {
 // panelHome is the panel's full window: where its moved-out pages go back to.
 func (a *App) panelHome(id string) *Window {
 	for _, window := range a.order {
-		if window.panelID == id && !window.detached() {
+		if window.panelID == id && !window.detached() && !window.mini() {
 			return window
 		}
 	}
@@ -632,10 +649,7 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	case wmPowerBroadcast:
 		// Connections did not survive the sleep: check them now, not at the next poll.
 		if (wp == pbtResumeSuspend || wp == pbtResumeAutomatic) && app != nil {
-			logf("resumed from sleep")
-			for _, window := range app.order {
-				window.emit(map[string]any{"t": "resume"})
-			}
+			app.reconnectAll("resumed from sleep")
 		}
 		return 1
 	case wmUITask:
@@ -676,6 +690,11 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			}
 		})
 		return 1
+	case wmWTSSessionChange:
+		if app != nil {
+			app.onSessionChange(wp)
+		}
+		return 0
 	case wmQueryEndSession:
 		return 1
 	case wmEndSession:

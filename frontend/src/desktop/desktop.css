@@ -641,3 +641,10 @@ html[data-desktop] .dt-page [class*="rounded-2xl"].border { box-shadow: 0 1px 3p
 
 .dt-fullscreen.workbench-frame .dt-main { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
 .dt-fullscreen.workbench-frame::before { display: none; }
+
+/* The notification card's window is only as big as its notices. */
+html[data-card],
+html[data-card] body { background: transparent; overflow: hidden; }
+
+/* The mini monitor is narrower than the page's usual minimum. */
+html[data-mini] body { min-width: 0; }
