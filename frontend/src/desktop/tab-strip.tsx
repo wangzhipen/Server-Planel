@@ -22,9 +22,9 @@ export function popOutTab(path: string, actions: DesktopActions) {
   actions.close(path);
 }
 
-/** Sends a tab back to the main window; a window left with nothing closes. */
-export function returnTab(path: string, alone: boolean, actions: DesktopActions) {
-  desktopPost({ t: "adopt", path: appRelativePath(announceHandoff(path, "main")) });
+/** Sends a tab back to its panel's full window; a window left with nothing closes. */
+export function returnTab(path: string, alone: boolean, actions: DesktopActions, target: string) {
+  desktopPost({ t: "adopt", path: appRelativePath(announceHandoff(path, target || "main")) });
   if (alone) desktopPost({ t: "close" });
   else actions.close(path);
 }
@@ -36,7 +36,7 @@ export function canPopOut(path: string, tabCount: number) {
 
 export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; active: string; split: string; actions: DesktopActions }) {
   const { tx } = useI18n();
-  const { canAdopt } = useNativeState();
+  const { canAdopt, adoptTo } = useNativeState();
   const box = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
 
@@ -100,7 +100,7 @@ export function TabStrip({ tabs, active, split, actions }: { tabs: StripTab[]; a
     const alone = tabs.length < 2;
     return [
       { label: tx("移到独立窗口", "Move to its own window"), hint: "Ctrl+Shift+D", disabled: !canPopOut(path, tabs.length), onSelect: () => popOutTab(path, actions) },
-      ...(isDetachedWindow() && canAdopt ? [{ label: tx("移回主窗口", "Move back to main window"), onSelect: () => returnTab(path, alone, actions) }] : []),
+      ...(isDetachedWindow() && canAdopt ? [{ label: tx("移回主窗口", "Move back to main window"), onSelect: () => returnTab(path, alone, actions, adoptTo) }] : []),
       { label: split === path ? tx("取消并排显示", "Stop showing side by side") : tx("与当前页并排显示", "Show side by side"), disabled: path === active && !split, onSelect: () => actions.splitWith(path) },
       { label: tx("复制页面链接", "Copy page link"), onSelect: () => actions.copyLink(path) },
       { separator: true },

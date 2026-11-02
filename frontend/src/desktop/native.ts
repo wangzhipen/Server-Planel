@@ -15,6 +15,7 @@ export type NativeState = {
   detached: boolean;
   pinned: boolean;
   canAdopt: boolean;
+  adoptTo: string;
   update: UpdateState;
   settings: ClientSettings;
 };
@@ -28,6 +29,7 @@ const initial: NativeState = {
   detached: false,
   pinned: false,
   canAdopt: false,
+  adoptTo: "main",
   update: { state: "idle" },
   settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyFailed: [], zoom: 1 },
 };

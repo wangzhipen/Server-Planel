@@ -173,6 +173,51 @@ func TestTrayHostPathNamesTheHostAndModule(t *testing.T) {
 	}
 }
 
+func TestTrayAddsPanelsUpAndForgetsClosedOnes(t *testing.T) {
+	tray := &Tray{}
+	tray.report("a").alerts = 2
+	tray.report("a").hosts = []trayHost{{ID: "h1", Online: true}}
+	tray.report("b").alerts = 3
+	tray.report("b").hosts = []trayHost{{ID: "h2"}}
+	tray.report("b").down = true
+	tray.sum()
+	if tray.alerts != 5 || !tray.panelDown || len(tray.hosts) != 2 || tray.onlineHosts() != 1 {
+		t.Fatalf("alerts %d down %v hosts %d", tray.alerts, tray.panelDown, len(tray.hosts))
+	}
+	if tray.hosts[1].panel != "b" {
+		t.Fatalf("host's panel: %q", tray.hosts[1].panel)
+	}
+	if tray.firstWithAlerts() != "a" {
+		t.Fatalf("first with alerts: %q", tray.firstWithAlerts())
+	}
+	// A second report from a panel replaces that panel's numbers only.
+	tray.report("a").alerts = 0
+	tray.sum()
+	if tray.alerts != 3 || tray.firstWithAlerts() != "b" {
+		t.Fatalf("after a's alerts cleared: %d %q", tray.alerts, tray.firstWithAlerts())
+	}
+	kept := tray.reports[:0:0]
+	for _, report := range tray.reports {
+		if report.panel == "a" {
+			kept = append(kept, report)
+		}
+	}
+	tray.reports = kept
+	tray.sum()
+	if tray.alerts != 0 || tray.panelDown || len(tray.hosts) != 1 {
+		t.Fatalf("after b closed: %d %v %d", tray.alerts, tray.panelDown, len(tray.hosts))
+	}
+}
+
+func TestPanelLabelPrefersTheName(t *testing.T) {
+	if got := (&Panel{URL: "https://a.example:8080"}).label(); got != "a.example:8080" {
+		t.Fatal(got)
+	}
+	if got := (&Panel{Name: "office", URL: "http://a"}).label(); got != "office" {
+		t.Fatal(got)
+	}
+}
+
 func TestBadgeMarksTheCornerAndKeepsTheRest(t *testing.T) {
 	source, err := icoPNG(appIcoData, 32)
 	if err != nil {

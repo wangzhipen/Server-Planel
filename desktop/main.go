@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -426,6 +427,9 @@ func newWindowID() string { return fmt.Sprintf("w%d", time.Now().UnixNano()) }
 // A page that moved to its own window names it, so it can leave a note for it.
 var detachedID = regexp.MustCompile(`^d[0-9a-z]{1,32}$`)
 
+// A second panel's window has a name too, and returns after a restart like the others.
+var keptWindowID = regexp.MustCompile(`^[dp][0-9a-z]{1,32}$`)
+
 const detachedLimit = 8
 
 func (a *App) detachedEntry(id string) *DetachedWindow {
@@ -447,6 +451,48 @@ func (a *App) openDetached(panel *Panel, path, id string) {
 	a.config.Detached = append(a.config.Detached, DetachedWindow{ID: id, Panel: panel.ID, Path: path})
 	a.config.save()
 	a.openWindow(panel, path, id, true)
+}
+
+// panelHome is the panel's full window: where its moved-out pages go back to.
+func (a *App) panelHome(id string) *Window {
+	for _, window := range a.order {
+		if window.panelID == id && !window.detached() {
+			return window
+		}
+	}
+	return nil
+}
+
+// showPanel brings up the panel's window, opening one beside the others if it
+// has none. An empty id means whichever panel the client is on.
+func (a *App) showPanel(id string) *Window {
+	a.restoreDetached()
+	panel := a.config.panel(id)
+	if panel == nil {
+		a.showMain()
+		return a.primary()
+	}
+	if window := a.panelHome(id); window != nil {
+		window.bringToFront()
+		return window
+	}
+	windowID := "p" + strconv.FormatInt(time.Now().UnixMilli(), 36)
+	if len(a.config.Detached) < detachedLimit {
+		a.config.Detached = append(a.config.Detached, DetachedWindow{ID: windowID, Panel: panel.ID, Path: "/"})
+		a.config.save()
+	} else {
+		windowID = newWindowID()
+	}
+	return a.openWindow(panel, "/", windowID, true)
+}
+
+// syncTrayPanels keeps the tray to the panels that have a window.
+func (a *App) syncTrayPanels() {
+	open := map[string]bool{}
+	for _, window := range a.order {
+		open[window.panelID] = true
+	}
+	a.tray.keepPanels(open)
 }
 
 func (a *App) forgetDetached(id string) {
@@ -475,7 +521,7 @@ func (a *App) restoreDetached() {
 				panel = &a.config.Panels[index]
 			}
 		}
-		if panel == nil || !validPanelPath(entry.Path) || !detachedID.MatchString(entry.ID) {
+		if panel == nil || !validPanelPath(entry.Path) || !keptWindowID.MatchString(entry.ID) {
 			a.forgetDetached(entry.ID)
 			continue
 		}

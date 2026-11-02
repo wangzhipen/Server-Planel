@@ -114,9 +114,9 @@ export function isDetachedWindow() {
   return /^d[0-9a-z]+$/.test(window.__SP_DESKTOP__?.windowId || "");
 }
 
-/** The main window and moved-out pages come back with the tabs they had. */
+/** The main window, moved-out pages and other panels' windows come back with the tabs they had. */
 export function loadDesktopTabs(): { paths: string[]; active: string } | null {
-  if (!isDesktop() || (window.__SP_DESKTOP__?.windowId !== "main" && !isDetachedWindow())) return null;
+  if (!isDesktop() || !/^(main|[dp][0-9a-z]+)$/.test(window.__SP_DESKTOP__?.windowId || "")) return null;
   if (window.__SP_DESKTOP__?.windowId === "main") forgetPlainWindowTabs();
   try {
     const stored = JSON.parse(window.localStorage.getItem(tabsKey()) || "null") as { paths?: unknown; active?: unknown } | null;

@@ -160,6 +160,10 @@ function PanelSwitcher({ panelName, onOpenSettings }: { panelName: string; onOpe
       const host = panel.url.replace(/^https?:\/\//, "");
       return { label: panel.name || host, sub: panel.name ? host : undefined, checked: panel.current, onSelect: () => { if (!panel.current) desktopPost({ t: "switchPanel", id: panel.id }); } };
     }),
+    ...panels.filter((panel) => !panel.current).map<MenuEntry>((panel) => ({
+      label: tx("在新窗口打开 {name}", "Open {name} in a window", { name: panel.name || panel.url.replace(/^https?:\/\//, "") }),
+      onSelect: () => desktopPost({ t: "openPanel", id: panel.id }),
+    })),
     { separator: true },
     { label: tx("连接其他面板…", "Connect to another panel…"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
     { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
@@ -463,7 +467,7 @@ export function MainLayout({
         {native.detached
           ? <>
               <button type="button" className={cn("dt-bar-button", native.pinned && "dt-bar-button-on")} aria-pressed={native.pinned} title={native.pinned ? tx("取消置顶", "Stop keeping on top") : tx("保持在其他窗口之上", "Keep on top of other windows")} aria-label={tx("窗口置顶", "Keep on top")} onClick={() => desktopPost({ t: "pin", on: !native.pinned })}>{native.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}</button>
-              {native.canAdopt && <button type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions)}><PanelTopClose className="h-4 w-4" /></button>}
+              {native.canAdopt && <button type="button" className="dt-bar-button" title={tx("移回主窗口", "Move back to main window")} aria-label={tx("移回主窗口", "Move back to main window")} onClick={() => returnTab(activePath, tabs.length < 2, actions, native.adoptTo)}><PanelTopClose className="h-4 w-4" /></button>}
             </>
           : <button type="button" className="dt-search" title={tx("搜索页面和操作（Ctrl+K）", "Search pages and actions (Ctrl+K)")} onClick={() => window.dispatchEvent(new Event("server-panel:command-palette"))}>
               <Search className="h-3.5 w-3.5" /><span>{tx("搜索", "Search")}</span><kbd>Ctrl K</kbd>

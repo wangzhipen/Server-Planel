@@ -22,6 +22,7 @@ const (
 // Window is one top-level window. The whole client area is one WebView showing
 // the client's interface from the local gateway; the title bar is part of it.
 type Window struct {
+	pageTitle  string
 	upload     *float64 // share of the page's uploads that has gone, while it has any
 	app        *App
 	id         string
@@ -51,7 +52,7 @@ func newWindow(a *App, panel *Panel, path, id string, show bool) *Window {
 	placement := a.config.Window
 	if id == "main" && placement != nil && placement.W >= 400 && placement.H >= 300 {
 		x, y, width, height = placement.X, placement.Y, placement.W, placement.H
-	} else if w.detached() {
+	} else if keptWindowID.MatchString(id) {
 		x, y, width, height = detachedBounds(a.detachedEntry(id))
 	} else if id != "main" {
 		if primary := a.primary(); primary != nil {
@@ -215,7 +216,29 @@ func (w *Window) switchPanel(panel *Panel) {
 		w.app.config.Current = panel.ID
 		w.app.config.save()
 	}
+	for index := range w.app.config.Detached {
+		if w.app.config.Detached[index].ID == w.id && w.app.config.Detached[index].Panel != panel.ID {
+			w.app.config.Detached[index].Panel = panel.ID
+			w.app.config.save()
+		}
+	}
+	w.app.syncTrayPanels()
+	w.pageTitle = ""
+	w.applyTitle()
 	w.load("")
+}
+
+// applyTitle names the window for the taskbar. With several panels it also says
+// which panel, or two windows on the same page could not be told apart.
+func (w *Window) applyTitle() {
+	title := "Server Panel"
+	if len(w.app.config.Panels) > 1 && w.panel != nil {
+		title = w.panel.label() + " - " + title
+	}
+	if w.pageTitle != "" {
+		title = w.pageTitle + " - " + title
+	}
+	procSetWindowTextW.Call(w.hwnd, up(title))
 }
 
 // navigate takes the running interface to a page.
@@ -448,6 +471,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		app.removeWindow(w)
 		if !app.quitting {
 			app.forgetDetached(w.id)
+			app.syncTrayPanels()
 			app.quitIfOnlyHiddenMainLeft()
 		}
 	}

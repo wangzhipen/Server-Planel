@@ -58,6 +58,11 @@ func (w *Window) pushState() {
 		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "current": w.panel != nil && w.panel.ID == panel.ID})
 	}
 	foreground, _, _ := procGetForegroundWindow.Call()
+	home := a.panelHome(w.panelID)
+	adoptTo := ""
+	if home != nil {
+		adoptTo = home.id
+	}
 	w.emit(map[string]any{
 		"t":         "state",
 		"maximized": isZoomed(w.hwnd),
@@ -66,7 +71,8 @@ func (w *Window) pushState() {
 		"windows":   len(a.order),
 		"detached":  w.detached(),
 		"pinned":    w.top,
-		"canAdopt":  a.primary() != nil && a.primary() != w && a.primary().panelID == w.panelID,
+		"canAdopt":  home != nil && home != w,
+		"adoptTo":   adoptTo,
 		"update":    a.updater.status(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
@@ -129,13 +135,11 @@ func (w *Window) onMessage(message, source string) {
 	switch m.T {
 	case "ready":
 		w.ready = true
+		w.applyTitle()
 		w.pushState()
 	case "title":
-		title := "Server Panel"
-		if m.Title != "" {
-			title = m.Title + " - " + title
-		}
-		procSetWindowTextW.Call(w.hwnd, up(title))
+		w.pageTitle = m.Title
+		w.applyTitle()
 	case "drag":
 		procReleaseCapture.Call()
 		procPostMessageW.Call(w.hwnd, wmNCLButtonDown, htCaption, 0)
@@ -198,7 +202,7 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "alerts":
 		if a.reporter(w) {
-			a.tray.setAlerts(m.Count)
+			a.tray.setAlerts(w.panelID, m.Count)
 		}
 	case "saveFile":
 		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size)
@@ -213,8 +217,8 @@ func (w *Window) onMessage(message, source string) {
 		}
 		a.showTaskbarProgress(w)
 	case "trayStatus":
-		if w == a.primary() {
-			a.tray.setStatus(m.Hosts, m.PanelDown)
+		if a.reporter(w) {
+			a.tray.setStatus(w.panelID, m.Hosts, m.PanelDown)
 		}
 	case "external":
 		if strings.HasPrefix(m.URL, "http://") || strings.HasPrefix(m.URL, "https://") {
@@ -249,13 +253,13 @@ func (w *Window) onMessage(message, source string) {
 		}
 		w.pushState()
 	case "adopt":
-		// A page going back to the main window, which may be hidden.
-		main := a.primary()
-		if main != nil && main != w && main.panelID == w.panelID && validPanelPath(m.Path) {
+		// A page going back to its panel's full window, which may be hidden.
+		home := a.panelHome(w.panelID)
+		if home != nil && home != w && validPanelPath(m.Path) {
 			path := m.Path
 			ui(func() {
-				main.bringToFront()
-				main.emit(map[string]any{"t": "adopt", "path": path})
+				home.bringToFront()
+				home.emit(map[string]any{"t": "adopt", "path": path})
 			})
 		}
 	case "newWindow":
@@ -276,9 +280,16 @@ func (w *Window) onMessage(message, source string) {
 	case "showConnect":
 		w.showConnect()
 	case "cancelConnect":
-		if panel := a.config.currentPanel(); panel != nil {
-			w.switchPanel(panel)
+		// Back to what this window had, which only the main one keeps as current.
+		panel := a.config.panel(w.panelID)
+		if panel == nil {
+			panel = a.config.currentPanel()
 		}
+		w.switchPanel(panel)
+	case "openPanel":
+		// A view can't be created from inside this one's callback.
+		id := m.ID
+		ui(func() { a.showPanel(id) })
 	case "switchPanel":
 		if panel := a.config.panel(m.ID); panel != nil {
 			w.switchPanel(panel)
@@ -372,12 +383,15 @@ func (a *App) tryAddPanel(input, name, pin string, force bool, done func(map[str
 				panel.CertPin = pin
 				a.dropGateway(id)
 			}
-			a.config.Current = id
+			if w == nil {
+				a.config.Current = id
+			}
 			a.config.save()
 			done(map[string]any{"ok": true})
 			if w != nil {
 				w.switchPanel(a.config.panel(id))
 			}
+			a.panelsChanged()
 		})
 	}()
 }
@@ -441,21 +455,38 @@ func (a *App) removePanel(id string) {
 	}
 	a.dropGateway(id)
 	a.config.save()
-	for _, window := range a.order {
+	for _, window := range append([]*Window(nil), a.order...) {
 		// Pointers into the old slice are gone; re-resolve them all.
 		if window.panel != nil {
 			if window.panelID == id {
+				// Only the main window has somewhere else to go.
+				if window.id != "main" {
+					window.panel = nil
+					procPostMessageW.Call(window.hwnd, wmClose, 0, 0)
+					continue
+				}
 				if current := a.config.currentPanel(); current != nil {
 					window.switchPanel(current)
 				} else {
 					window.showConnect()
 				}
-			} else {
-				window.panel = a.config.panel(window.panelID)
 			}
 		}
+	}
+	a.panelsChanged()
+}
+
+// panelsChanged is for after the list changes: windows hold pointers into the old
+// list, and their menus and titles depend on what is in it.
+func (a *App) panelsChanged() {
+	for _, window := range a.order {
+		if window.panel != nil {
+			window.panel = a.config.panel(window.panelID)
+		}
+		window.applyTitle()
 		window.pushState()
 	}
+	a.syncTrayPanels()
 }
 
 // showSystemMenu is the system menu of a right-click on the title bar.
@@ -478,4 +509,3 @@ func (w *Window) toScreen(x, y float64) point {
 	scale := float64(dpiOf(w.hwnd)) / 96 * w.app.config.Zoom
 	return point{X: r.X + int32(x*scale), Y: r.Y + int32(y*scale)}
 }
-

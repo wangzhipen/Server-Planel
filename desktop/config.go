@@ -152,6 +152,14 @@ func (c *Config) panel(id string) *Panel {
 	return nil
 }
 
+// label is how the panel is called wherever several are in view.
+func (p *Panel) label() string {
+	if p.Name != "" {
+		return p.Name
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(p.URL, "https://"), "http://")
+}
+
 func (c *Config) currentPanel() *Panel {
 	if p := c.panel(c.Current); p != nil {
 		return p

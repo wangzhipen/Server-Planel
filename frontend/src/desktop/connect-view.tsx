@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Layers, Loader2, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Layers, Loader2, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
@@ -15,6 +15,30 @@ export function PlainTitleBar({ title }: { title: string }) {
       <div className="flex-1 self-stretch" {...dragHandlers()} />
       <WindowControls />
     </div>
+  );
+}
+
+/** The panels this client knows, to switch to or remove. */
+export function PanelList({ children }: { children?: ReactNode }) {
+  const { tx } = useI18n();
+  const { panels } = useNativeState();
+  const [removing, setRemoving] = useState("");
+  return (
+    <ul className="divide-y rounded-lg border">
+      {panels.map((panel) => (
+        <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[13px] font-medium">{panel.name || panel.url.replace(/^https?:\/\//, "")}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
+            {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
+          </div>
+          {!panel.current && <Button type="button" size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
+          {removing === panel.id
+            ? <Button type="button" size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{tx("确认移除并退出登录", "Remove and sign out")}</Button>
+            : <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("移除", "Remove")} title={tx("移除", "Remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
+        </li>
+      ))}
+      {children}
+    </ul>
   );
 }
 
@@ -54,6 +78,7 @@ export function ConnectView() {
         <form className="dt-card" onSubmit={submit}>
           <h1 className="text-lg font-semibold tracking-tight">{tx("连接面板", "Connect to a panel")}</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">{tx("输入服务器面板的地址，之后在这里登录和管理你的服务器。", "Enter your Server Panel's address. You sign in and manage your servers from here.")}</p>
+          {panels.length > 0 && <div className="mt-4 max-h-44 overflow-y-auto"><PanelList /></div>}
           <label className="dt-field mt-5">
             <span>{tx("面板地址", "Panel address")}</span>
             <input ref={input} value={address} spellCheck={false} autoCapitalize="none" placeholder="1.2.3.4:8080" onChange={(event) => { setAddress(event.target.value); setResult(null); }} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Languages, Loader2, Moon, QrCode, RefreshCw, Sun, WifiOff } from "lucide-react";
+import { ArrowLeft, ChevronsUpDown, Languages, Loader2, Moon, QrCode, RefreshCw, Sun, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/themes/theme-provider";
@@ -7,6 +7,7 @@ import { desktopPost } from "@/lib/desktop";
 import { setPanelPalette } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { PlainTitleBar } from "@/desktop/connect-view";
+import { useNativeState } from "@/desktop/native";
 
 // The client's own sign-in. The account checks stay the panel's: this posts the
 // same form its login page does and reads the answer from the page it renders,
@@ -67,6 +68,8 @@ function parsePanelInfo(page: Document, fallbackName: string): PanelInfo {
 export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const { tx, language, setLanguage } = useI18n();
   const { theme, toggleTheme } = useTheme();
+  const { panels } = useNativeState();
+  const otherPanels = panels.length > 1;
   const address = panel.url.replace(/^https?:\/\//, "");
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true });
@@ -136,7 +139,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
               <p className="mt-1 text-[13px] text-muted-foreground">{stage.certificate ? tx("为了安全已拒绝连接。如果证书是你自己换的，请移除这个面板后重新连接。", "The connection was refused for safety. If you replaced it yourself, remove this panel and connect again.") : tx("{address} 没有响应。恢复后这里会自动继续。", "{address} is not answering. This continues by itself when it is back.", { address })}</p>
               <div className="mt-4 flex justify-center gap-2">
                 <Button variant="outline" onClick={() => void load()}><RefreshCw className="h-4 w-4" />{tx("重试", "Retry")}</Button>
-                <Button variant="ghost" onClick={() => desktopPost({ t: "showConnect" })}>{tx("连接其他面板", "Connect to another panel")}</Button>
+                <Button variant="ghost" onClick={() => desktopPost({ t: "showConnect" })}>{otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}</Button>
               </div>
             </div>
           )}
@@ -152,7 +155,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
           {stage.kind === "mfa" && <MfaForm stage={stage} error={error} setError={setError} onSubmit={submit} onBack={() => { setError(""); setStage({ kind: "password" }); }} />}
         </div>
         <footer className="dt-login-footer">
-          <button type="button" onClick={() => desktopPost({ t: "showConnect" })} title={tx("连接其他面板", "Connect to another panel")}>{address}</button>
+          <button type="button" onClick={() => desktopPost({ t: "showConnect" })} title={otherPanels ? tx("切换或移除面板", "Switch or remove panels") : tx("连接其他面板", "Connect to another panel")}>{address}{otherPanels && <ChevronsUpDown className="ml-1 inline h-3 w-3" />}</button>
           {!panel.url.startsWith("https://") && <span className="text-amber-600 dark:text-amber-400">{tx("HTTP 未加密", "HTTP, not encrypted")}</span>}
           {info.contact && <span>{tx("联系管理员：{contact}", "Contact: {contact}", { contact: info.contact })}</span>}
           {info.icp && <span>{info.icp}</span>}

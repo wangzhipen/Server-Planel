@@ -22,6 +22,7 @@ type Tray struct {
 	hinted         bool
 	clickPath      string
 	clickWindow    *Window
+	reports        []*trayReport
 }
 
 // trayHost is one host as the page last reported it.
@@ -29,6 +30,15 @@ type trayHost struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	panel  string
+}
+
+// trayReport is what one panel's window last said about that panel.
+type trayReport struct {
+	panel  string
+	hosts  []trayHost
+	down   bool
+	alerts int
 }
 
 const (
@@ -94,10 +104,13 @@ func (t *Tray) data() notifyIconData {
 }
 
 func (t *Tray) tip() string {
-	if t.panelDown {
+	if t.panelDown && len(t.reports) < 2 {
 		return app.t("Server Panel · 面板连不上", "Server Panel · panel unreachable")
 	}
 	tip := "Server Panel"
+	if t.panelDown {
+		tip += app.t(" · 有面板连不上", " · a panel is unreachable")
+	}
 	if len(t.hosts) > 0 {
 		tip += fmt.Sprintf(app.t(" · 主机 %d/%d 在线", " · %d/%d hosts online"), t.onlineHosts(), len(t.hosts))
 	}
@@ -142,17 +155,66 @@ func (t *Tray) refresh() {
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&data)))
 }
 
-func (t *Tray) setAlerts(count int) {
-	if count == t.alerts {
-		return
+func (t *Tray) report(panel string) *trayReport {
+	for _, report := range t.reports {
+		if report.panel == panel {
+			return report
+		}
 	}
-	t.alerts = count
+	report := &trayReport{panel: panel}
+	t.reports = append(t.reports, report)
+	return report
+}
+
+// sum adds the panels up. Each panel reports for itself, so one panel's numbers
+// never replace another's.
+func (t *Tray) sum() {
+	t.hosts, t.alerts, t.panelDown = nil, 0, false
+	for _, report := range t.reports {
+		t.alerts += report.alerts
+		t.panelDown = t.panelDown || report.down
+		for _, host := range report.hosts {
+			host.panel = report.panel
+			t.hosts = append(t.hosts, host)
+		}
+	}
+}
+
+func (t *Tray) setAlerts(panel string, count int) {
+	t.report(panel).alerts = count
+	t.sum()
 	t.refresh()
 }
 
-func (t *Tray) setStatus(hosts []trayHost, panelDown bool) {
-	t.hosts, t.panelDown = hosts, panelDown
+func (t *Tray) setStatus(panel string, hosts []trayHost, panelDown bool) {
+	report := t.report(panel)
+	report.hosts, report.down = hosts, panelDown
+	t.sum()
 	t.refresh()
+}
+
+// keepPanels drops what panels without a window said: nothing is watching them
+// any more, so those numbers would only go stale.
+func (t *Tray) keepPanels(open map[string]bool) {
+	kept := t.reports[:0:0]
+	for _, report := range t.reports {
+		if open[report.panel] {
+			kept = append(kept, report)
+		}
+	}
+	t.reports = kept
+	t.sum()
+	t.refresh()
+}
+
+// firstWithAlerts is the panel "view alerts" should open.
+func (t *Tray) firstWithAlerts() string {
+	for _, report := range t.reports {
+		if report.alerts > 0 {
+			return report.panel
+		}
+	}
+	return ""
 }
 
 func (t *Tray) balloon(title, body string, flags uint32) {
@@ -179,6 +241,10 @@ func (t *Tray) hintOnce() {
 func (a *App) notify(w *Window, title, body, severity, path string) {
 	if !a.config.Notify {
 		return
+	}
+	// With several panels open, say which one this is about.
+	if len(a.tray.reports) > 1 && w.panel != nil {
+		title = w.panel.label() + " · " + title
 	}
 	flags := uint32(niifInfo)
 	switch severity {
@@ -233,7 +299,14 @@ func (t *Tray) showMenu() {
 	}
 	if len(hosts) > 0 {
 		procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+		group := ""
 		for index, host := range hosts {
+			if len(t.reports) > 1 && host.panel != group {
+				group = host.panel
+				if panel := app.config.panel(group); panel != nil {
+					procAppendMenuW.Call(menu, mfString|mfGrayed, 0, up(panel.label()))
+				}
+			}
 			sub, _, _ := procCreatePopupMenu.Call()
 			for action, item := range trayActions {
 				flags := uintptr(mfString)
@@ -264,8 +337,7 @@ func (t *Tray) showMenu() {
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmReturnCmd|tpmRightButton|tpmBottomAlign, uintptr(cursor.X), uintptr(cursor.Y), 0, t.hwnd, 0)
 	procPostMessageW.Call(t.hwnd, 0, 0, 0)
 	if path := trayHostPath(hosts, int(cmd)); path != "" {
-		app.showMain()
-		if window := app.primary(); window != nil {
+		if window := app.showPanel(hosts[(int(cmd)-trayHostFirst)/trayHostActions].panel); window != nil {
 			window.navigate(path)
 		}
 		return
@@ -279,8 +351,7 @@ func (t *Tray) showMenu() {
 			window.navigate("/hosts")
 		}
 	case trayAlerts:
-		app.showMain()
-		if window := app.primary(); window != nil {
+		if window := app.showPanel(t.firstWithAlerts()); window != nil {
 			window.navigate("/alerts")
 		}
 	case trayNewWindow:

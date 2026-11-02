@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus } from "lucide-react";
+import { PanelList } from "@/desktop/connect-view";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
@@ -76,8 +77,7 @@ export function updateText(update: { state: string; version?: string }, tx: (zh:
 
 export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { tx } = useI18n();
-  const { panels, settings, update } = useNativeState();
-  const [removing, setRemoving] = useState("");
+  const { settings, update } = useNativeState();
   const version = window.__SP_DESKTOP__?.version || "";
   const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
   return (
@@ -89,21 +89,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
         </DialogHeader>
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto pr-1">
           <h3 className="dt-section-title">{tx("面板", "Panels")}</h3>
-          <ul className="divide-y rounded-lg border">
-            {panels.map((panel) => (
-              <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-medium">{panel.name || panel.url.replace(/^https?:\/\//, "")}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
-                  {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
-                </div>
-                {!panel.current && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
-                {removing === panel.id
-                  ? <Button size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{tx("确认移除并退出登录", "Remove and sign out")}</Button>
-                  : <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("移除", "Remove")} title={tx("移除", "Remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
-              </li>
-            ))}
+          <PanelList>
             <li><button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-[13px] text-muted-foreground hover:text-foreground" onClick={() => desktopPost({ t: "showConnect" })}><Plus className="h-4 w-4" />{tx("连接其他面板", "Connect to another panel")}</button></li>
-          </ul>
+          </PanelList>
 
           <h3 className="dt-section-title">{tx("窗口", "Window")}</h3>
           <div className="divide-y">
