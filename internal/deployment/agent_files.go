@@ -6,8 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path"
 	"strings"
@@ -420,31 +423,109 @@ func (w *AgentFileWorkspace) DownloadVerified(ctx context.Context, user hosts.Us
 }
 
 func (w *AgentFileWorkspace) download(ctx context.Context, user hosts.User, hostID, remotePath, destination string, requireDigest bool) (size int64, checksum string, err error) {
-	err = w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
-		payload, marshalErr := json.Marshal(protocol.FileRequest{Action: "download", Path: remotePath, Offset: 0, Length: 64 * 1024})
-		if marshalErr != nil {
-			return marshalErr
+	file, err := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return 0, "", err
+	}
+	defer file.Close()
+	transfer := &agentDownload{remotePath: remotePath, file: file, requireDigest: requireDigest, hash: sha256.New()}
+	err = transfer.run(ctx, func(segment func(downloadLink) error) error {
+		return w.withChannel(ctx, user, hostID, func(channel *agenttunnel.Channel, sessionID string) error {
+			return segment(downloadLink{send: channel.Send, receive: channel.Receive, sessionID: sessionID})
+		})
+	})
+	if err != nil {
+		return 0, "", err
+	}
+	if err = file.Sync(); err != nil {
+		return 0, "", err
+	}
+	return transfer.offset, hex.EncodeToString(transfer.hash.Sum(nil)), nil
+}
+
+// A dropped Agent connection should not cost what already arrived: the Agent
+// reconnects within seconds and sends the rest. These bound how long it may stay
+// away without any new data arriving.
+var (
+	downloadResumeWait   = 3 * time.Second
+	downloadResumeBudget = 3 * time.Minute
+)
+
+// downloadStopped marks a failure that asking again cannot fix.
+type downloadStopped struct{ err error }
+
+func (e downloadStopped) Error() string { return e.err.Error() }
+func (e downloadStopped) Unwrap() error { return e.err }
+
+type downloadLink struct {
+	send      func(protocol.TunnelFrame) error
+	receive   func(context.Context) (protocol.TunnelFrame, error)
+	sessionID string
+}
+
+type agentDownload struct {
+	remotePath    string
+	file          *os.File
+	requireDigest bool
+	hash          hash.Hash
+	offset        int64
+	source        string // size and time of the source when the download began
+}
+
+func (d *agentDownload) run(ctx context.Context, open func(func(downloadLink) error) error) error {
+	seen, lastProgress := d.offset, time.Now()
+	for {
+		err := open(d.segment(ctx))
+		if err == nil {
+			return nil
 		}
-		if sendErr := channel.Send(protocol.TunnelFrame{Type: "data", SessionID: sessionID, Purpose: string(agentsession.File), Payload: payload}); sendErr != nil {
-			return sendErr
+		var stopped downloadStopped
+		if ctx.Err() != nil || errors.As(err, &stopped) || errors.Is(err, hosts.ErrDenied) || d.offset == 0 {
+			return err
 		}
-		file, openErr := os.OpenFile(destination, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
-		if openErr != nil {
-			return openErr
+		if d.offset > seen {
+			seen, lastProgress = d.offset, time.Now()
 		}
-		defer file.Close()
-		hash := sha256.New()
+		if time.Since(lastProgress) > downloadResumeBudget {
+			return err
+		}
+		log.Printf("file download of %s cut at %d bytes, resuming: %v", d.remotePath, d.offset, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(downloadResumeWait):
+		}
+	}
+}
+
+func (d *agentDownload) segment(ctx context.Context) func(downloadLink) error {
+	return func(link downloadLink) error {
+		if err := d.checkSource(ctx, link); err != nil {
+			return err
+		}
+		payload, err := json.Marshal(protocol.FileRequest{Action: "download", Path: d.remotePath, Offset: d.offset, Length: 64 * 1024})
+		if err != nil {
+			return downloadStopped{err}
+		}
+		if err := link.send(protocol.TunnelFrame{Type: "data", SessionID: link.sessionID, Purpose: string(agentsession.File), Payload: payload}); err != nil {
+			return err
+		}
+		// The Agent's sequence and final checksum cover this request only.
+		part := sha256.New()
+		start := d.offset
 		var sequence uint64
-		var offset int64
 		for {
-			frame, receiveErr := receiveDownloadFrame(ctx, channel.Receive, 5*time.Minute)
-			if receiveErr != nil {
-				return receiveErr
+			frame, err := receiveDownloadFrame(ctx, link.receive, 5*time.Minute)
+			if err != nil {
+				return err
 			}
 			if frame.Type == "error" {
-				return errors.New("file download failed")
+				return downloadStopped{errors.New("file download failed: " + frame.Error)}
 			}
-			if frame.Type != "data" || frame.SessionID != sessionID {
+			if frame.Type == "closed" {
+				return errors.New("file download session closed")
+			}
+			if frame.Type != "data" || frame.SessionID != link.sessionID {
 				continue
 			}
 			var message struct {
@@ -456,37 +537,74 @@ func (w *AgentFileWorkspace) download(ctx context.Context, user hosts.User, host
 				Data     json.RawMessage `json:"data"`
 			}
 			if json.Unmarshal(frame.Payload, &message) != nil {
-				return ErrExecutorUnavailable
+				return downloadStopped{ErrExecutorUnavailable}
 			}
 			if message.Action == "download.finalize" {
-				if message.Sequence != sequence || ((requireDigest || message.Checksum != "") && (message.Size != offset || message.Checksum != hex.EncodeToString(hash.Sum(nil)))) {
-					return errors.New("file download final sequence is invalid")
+				if message.Sequence != sequence || ((d.requireDigest || message.Checksum != "") && (message.Size != d.offset-start || message.Checksum != hex.EncodeToString(part.Sum(nil)))) {
+					return downloadStopped{errors.New("file download final sequence is invalid")}
 				}
-				if err = file.Sync(); err != nil {
-					return err
-				}
-				size, checksum = offset, hex.EncodeToString(hash.Sum(nil))
 				return nil
 			}
-			if message.Action != "download.chunk" || message.Sequence != sequence || message.Offset != offset {
-				return errors.New("file download sequence is invalid")
+			if message.Action != "download.chunk" || message.Sequence != sequence || message.Offset != d.offset {
+				return downloadStopped{errors.New("file download sequence is invalid")}
 			}
 			var data []byte
 			if json.Unmarshal(message.Data, &data) != nil || len(data) == 0 || len(data) > 64*1024 {
-				return errors.New("file download chunk is invalid")
+				return downloadStopped{errors.New("file download chunk is invalid")}
 			}
-			if offset+int64(len(data)) > 256<<20 {
-				return errors.New("file download exceeds maximum size")
+			if d.offset+int64(len(data)) > 256<<20 {
+				return downloadStopped{errors.New("file download exceeds maximum size")}
 			}
-			if _, err = file.Write(data); err != nil {
-				return err
+			if _, err := d.file.Write(data); err != nil {
+				return downloadStopped{err}
 			}
-			_, _ = hash.Write(data)
+			_, _ = d.hash.Write(data)
+			_, _ = part.Write(data)
 			sequence++
-			offset += int64(len(data))
+			d.offset += int64(len(data))
 		}
-	})
-	return size, checksum, err
+	}
+}
+
+// checkSource refuses to join two versions of a file: pieces read before and
+// after a change would pass every per-request check.
+func (d *agentDownload) checkSource(ctx context.Context, link downloadLink) error {
+	payload, err := json.Marshal(protocol.FileRequest{Action: "stat", Path: d.remotePath})
+	if err != nil {
+		return downloadStopped{err}
+	}
+	if err := link.send(protocol.TunnelFrame{Type: "data", SessionID: link.sessionID, Purpose: string(agentsession.File), Payload: payload}); err != nil {
+		return err
+	}
+	for {
+		frame, err := receiveDownloadFrame(ctx, link.receive, 5*time.Minute)
+		if err != nil {
+			return err
+		}
+		if frame.Type == "closed" {
+			return errors.New("file download session closed")
+		}
+		if frame.Type == "error" {
+			// The download request reports a missing file better on a first try.
+			if d.offset == 0 {
+				return nil
+			}
+			return downloadStopped{errors.New("file download source is gone: " + frame.Error)}
+		}
+		if frame.Type != "data" || frame.SessionID != link.sessionID {
+			continue
+		}
+		var entry protocol.FileEntry
+		if json.Unmarshal(frame.Payload, &entry) != nil {
+			return downloadStopped{ErrExecutorUnavailable}
+		}
+		current := fmt.Sprintf("%d %s", entry.Size, entry.ModifiedAt)
+		if d.offset > 0 && current != d.source {
+			return downloadStopped{errors.New("file download source changed while resuming")}
+		}
+		d.source = current
+		return nil
+	}
 }
 
 func sendFileRequest(ctx context.Context, channel *agenttunnel.Channel, sessionID string, request protocol.FileRequest) error {

@@ -4,6 +4,7 @@ package main
 
 import (
 	_ "embed"
+	"runtime/debug"
 	"strings"
 	"unsafe"
 
@@ -90,7 +91,7 @@ func (w *Window) start() {
 	view.SetErrorCallback(func(err error) {
 		// Tearing the view down reports errors that mean nothing.
 		if !a.quitting && !w.closing {
-			logf("webview: %v", err)
+			logf("webview: %v\n%s", err, debug.Stack())
 		}
 	})
 	view.MessageCallback = func(message string, sender *edge.ICoreWebView2, args *edge.ICoreWebView2WebMessageReceivedEventArgs) {
@@ -98,6 +99,7 @@ func (w *Window) start() {
 		w.onMessage(message, source)
 	}
 	view.Embed(w.hwnd)
+	view.SurviveErrors = true
 	bg := a.config.Theme.BgRGB
 	view.SetBackgroundColour(bg[0], bg[1], bg[2], 255)
 	w.view = view
@@ -270,6 +272,7 @@ func (w *Window) setFullscreen(on bool) {
 
 func (w *Window) requestClose() {
 	a := w.app
+	logf("close requested: action %q, %d windows, quitting %v", a.config.CloseAction, len(a.order), a.quitting)
 	if a.quitting {
 		procDestroyWindow.Call(w.hwnd)
 		return
@@ -385,6 +388,7 @@ func windowProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		w.requestClose()
 		return 0
 	case wmDestroy:
+		logf("window destroyed: closing %v, quitting %v", w.closing, app.quitting)
 		w.savePlacement()
 		app.removeWindow(w)
 	}

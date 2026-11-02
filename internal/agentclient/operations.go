@@ -1281,6 +1281,13 @@ func (o *Operations) download(id, path string, request protocol.FileRequest, sen
 			_ = send(protocol.TunnelFrame{Type: "data", SessionID: id, Payload: protocolPayload(map[string]any{"action": "download.finalize", "sequence": sequence, "size": offset - request.Offset, "checksum": hex.EncodeToString(digest.Sum(nil))})})
 			return
 		}
+		// The panel stopped listening: the rest would only fill the tunnel.
+		o.mu.Lock()
+		_, open := o.fileSessions[id]
+		o.mu.Unlock()
+		if !open {
+			return
+		}
 		if int64(len(buf)) > remaining {
 			buf = buf[:int(remaining)]
 		}

@@ -158,6 +158,29 @@ func TestAgentDownloadRejectsTruncatedSourceInsteadOfFinalizing(t *testing.T) {
 	}
 }
 
+func TestAgentDownloadStopsWhenTheSessionCloses(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "big.bin")
+	if err := os.WriteFile(path, make([]byte, 640<<10), 0600); err != nil {
+		t.Fatal(err)
+	}
+	op := NewOperations(fileaccess.Policy{AllowedRoots: []string{root}})
+	op.fileSessions["file"] = struct{}{}
+	chunks := 0
+	op.Handle(context.Background(), protocol.TunnelFrame{Type: "data", SessionID: "file", Payload: payload(protocol.FileRequest{Action: "download", Path: path, Length: 64 << 10})}, func(protocol.TunnelFrame) error {
+		chunks++
+		if chunks == 2 {
+			op.mu.Lock()
+			delete(op.fileSessions, "file")
+			op.mu.Unlock()
+		}
+		return nil
+	})
+	if chunks != 2 {
+		t.Fatalf("sent %d frames, want the Agent to stop after the close", chunks)
+	}
+}
+
 func TestAgentUploadCannotTruncateAnExistingTarget(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "existing.txt")

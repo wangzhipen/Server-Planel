@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,6 +25,13 @@ const (
 	downloadTicketKeepFailed   = 2 * time.Minute
 )
 
+// A client that stops asking is gone, and the file it wanted would keep taking
+// the host's connection for nothing. Variables so tests need not wait.
+var (
+	downloadTicketLease      = 5 * time.Minute
+	downloadTicketLeaseCheck = 30 * time.Second
+)
+
 type downloadTicket struct {
 	id     string
 	owner  string
@@ -33,7 +41,8 @@ type downloadTicket struct {
 	cancel context.CancelFunc
 	expiry *time.Timer
 
-	state    string // preparing, ready or failed
+	lastAsked time.Time
+	state     string // preparing, ready or failed
 	size     int64
 	checksum string
 	status   int
@@ -82,18 +91,41 @@ func (h *FileDownloadHandler) dropTicket(ticket *downloadTicket) {
 	if present && ticket.expiry != nil {
 		ticket.expiry.Stop()
 	}
+	// While preparing, the goroutine still owns the file and the slot.
+	settled := ticket.state != "preparing"
 	h.tickets.mu.Unlock()
 	if !present {
 		return
 	}
 	ticket.cancel()
-	// While preparing, the goroutine still owns the file and the slot.
-	if ticket.settled() {
+	if settled {
 		h.releaseTicket(ticket)
 	}
 }
 
-func (t *downloadTicket) settled() bool { return t.state != "preparing" }
+// watchTicketLease drops a ticket nobody has asked about for too long.
+func (h *FileDownloadHandler) watchTicketLease(ctx context.Context, ticket *downloadTicket) {
+	check := time.NewTicker(downloadTicketLeaseCheck)
+	defer check.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-check.C:
+		}
+		h.tickets.mu.Lock()
+		preparing, abandoned := ticket.state == "preparing", time.Since(ticket.lastAsked) > downloadTicketLease
+		h.tickets.mu.Unlock()
+		if !preparing {
+			return
+		}
+		if abandoned {
+			log.Printf("file download on %s abandoned by its client, cancelling", ticket.hostID)
+			h.dropTicket(ticket)
+			return
+		}
+	}
+}
 
 func (h *FileDownloadHandler) releaseTicket(ticket *downloadTicket) {
 	_ = os.Remove(ticket.file)
@@ -141,7 +173,7 @@ func (h *FileDownloadHandler) CreateTicket(c *gin.Context) {
 	}
 	_ = file.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), downloadTicketPrepareLimit)
-	ticket := &downloadTicket{id: uuid.NewString(), owner: actor.ID, hostID: c.Param("hostId"), remote: input.Path, file: file.Name(), cancel: cancel, state: "preparing"}
+	ticket := &downloadTicket{id: uuid.NewString(), owner: actor.ID, hostID: c.Param("hostId"), remote: input.Path, file: file.Name(), cancel: cancel, state: "preparing", lastAsked: time.Now()}
 	h.tickets.mu.Lock()
 	if h.tickets.items == nil {
 		h.tickets.items = map[string]*downloadTicket{}
@@ -149,6 +181,7 @@ func (h *FileDownloadHandler) CreateTicket(c *gin.Context) {
 	h.tickets.items[ticket.id] = ticket
 	h.tickets.mu.Unlock()
 	go h.prepareTicket(ctx, actor, ticket)
+	go h.watchTicketLease(ctx, ticket)
 	c.JSON(http.StatusOK, gin.H{"success": true, "ticket": ticket.id})
 }
 
@@ -156,6 +189,9 @@ func (h *FileDownloadHandler) prepareTicket(ctx context.Context, actor hosts.Use
 	size, checksum, err := h.Download(ctx, actor, ticket.hostID, ticket.remote, ticket.file)
 	if err == nil && (size < 0 || size > 256<<20 || len(checksum) != 64) {
 		err = errors.New("file download result is invalid")
+	}
+	if err != nil && ctx.Err() == nil {
+		log.Printf("file download on %s failed: %v", ticket.hostID, err)
 	}
 	h.tickets.mu.Lock()
 	defer h.tickets.mu.Unlock()
@@ -187,6 +223,7 @@ func (h *FileDownloadHandler) TicketStatus(c *gin.Context) {
 		return
 	}
 	h.tickets.mu.Lock()
+	ticket.lastAsked = time.Now()
 	state, size, status, message := ticket.state, ticket.size, ticket.status, ticket.message
 	h.tickets.mu.Unlock()
 	received := size

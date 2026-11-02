@@ -207,6 +207,7 @@ func (a *App) run(background bool, args []string) {
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
 	}
 	a.tray.remove()
+	logf("exit")
 }
 
 // openWindow makes a top-level window showing one panel. path may be empty.
@@ -288,6 +289,7 @@ func (a *App) quit() {
 			}
 		}
 	}
+	logf("quit: %d windows", len(a.order))
 	a.quitting = true
 	if window := a.primary(); window != nil {
 		window.savePlacement()
@@ -301,6 +303,7 @@ func (a *App) quit() {
 
 // relaunch restarts the process, to run a freshly installed update.
 func (a *App) relaunch() {
+	logf("relaunch")
 	a.quitting = true
 	if window := a.primary(); window != nil {
 		window.savePlacement()
@@ -497,6 +500,7 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 1
 	case wmEndSession:
 		if wp != 0 && app != nil {
+			logf("windows is ending the session")
 			if window := app.primary(); window != nil {
 				window.savePlacement()
 			}

@@ -153,6 +153,31 @@ func TestDownloadTicketCancelStopsPreparationAndFreesTheSlot(t *testing.T) {
 	}
 }
 
+func TestDownloadTicketNobodyAsksAboutIsCancelled(t *testing.T) {
+	lease, check := downloadTicketLease, downloadTicketLeaseCheck
+	downloadTicketLease, downloadTicketLeaseCheck = 20*time.Millisecond, 5*time.Millisecond
+	defer func() { downloadTicketLease, downloadTicketLeaseCheck = lease, check }()
+	stopped := make(chan struct{})
+	h, root := ticketHandler(t, func(ctx context.Context, _ hosts.User, _, _, _ string) (int64, string, error) {
+		<-ctx.Done()
+		close(stopped)
+		return 0, "", ctx.Err()
+	})
+	s := httptest.NewServer(ticketGateway(h, "member"))
+	defer s.Close()
+	base := s.URL + "/api/v8/hosts/h1/files/download/tickets"
+	_, out := ticketCall(t, http.MethodPost, base, `{"path":"/a"}`)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("abandoned download kept running")
+	}
+	stagingEmpty(t, root)
+	if status, _ := ticketCall(t, http.MethodGet, base+"/"+out["ticket"].(string), ""); status != http.StatusNotFound {
+		t.Fatalf("after lease: %d", status)
+	}
+}
+
 func TestDownloadTicketReportsFailureAndDeniedAccess(t *testing.T) {
 	h, _ := ticketHandler(t, func(context.Context, hosts.User, string, string, string) (int64, string, error) {
 		return 0, "", hosts.ErrDenied
