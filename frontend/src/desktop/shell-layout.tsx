@@ -324,6 +324,12 @@ export function MainLayout({
 
   useNativeEvent("navigate", (event) => { if (typeof event.path === "string") actions.navigate(event.path); });
   useNativeEvent("adopt", (event) => { if (typeof event.path === "string") actions.openTab(event.path); });
+  useNativeEvent("palette", (event) => actions.newTab(event.toggle === true));
+  useEffect(() => {
+    const closed = (event: Event) => desktopPost({ t: "paletteClosed", on: (event as CustomEvent<{ chosen?: boolean }>).detail?.chosen === true });
+    window.addEventListener("server-panel:command-palette-closed", closed);
+    return () => window.removeEventListener("server-panel:command-palette-closed", closed);
+  }, []);
   useNativeEvent("windowGone", (event) => { if (typeof event.id === "string") forgetDesktopTabs(event.id); });
   useNativeEvent("requestClose", () => actions.requestClose());
   useNativeEvent("closeAsk", () => setCloseAsk(true));

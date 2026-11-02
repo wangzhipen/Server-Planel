@@ -70,7 +70,8 @@ func (w *Window) pushState() {
 		"update":    a.updater.status(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
-			"hotkey": a.config.Hotkey, "zoom": a.config.Zoom,
+			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
+			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
 		},
 	})
 }
@@ -236,6 +237,17 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "pin":
 		w.setTop(m.On)
+	case "paletteClosed":
+		chosen := m.On
+		ui(func() { a.paletteClosed(chosen) })
+	case "hotkeyRecording":
+		// While a new shortcut is being pressed, the old one must not fire.
+		if m.On {
+			a.unregisterHotkeys()
+		} else {
+			a.applyHotkeys()
+		}
+		w.pushState()
 	case "adopt":
 		// A page going back to the main window, which may be hidden.
 		main := a.primary()
@@ -317,12 +329,12 @@ func (a *App) onSetting(key string, value any) {
 	case "hotkey":
 		if on, ok := value.(bool); ok {
 			a.config.Hotkey = on
-			if on {
-				procRegisterHotKey.Call(a.agent, 1, modControl|modAlt|modNoRepeat, 'P')
-			} else {
-				unregisterHotkey(a.agent)
-			}
+			a.applyHotkeys()
 		}
+	case "hotkeyShow":
+		a.setHotkey(&a.config.HotkeyShow, a.config.HotkeyPalette, value)
+	case "hotkeyPalette":
+		a.setHotkey(&a.config.HotkeyPalette, a.config.HotkeyShow, value)
 	case "zoom":
 		if zoom, ok := value.(float64); ok && zoom >= 0.75 && zoom <= 1.5 {
 			a.config.Zoom = zoom
@@ -467,6 +479,3 @@ func (w *Window) toScreen(x, y float64) point {
 	return point{X: r.X + int32(x*scale), Y: r.Y + int32(y*scale)}
 }
 
-var procUnregisterHotKey = user32.NewProc("UnregisterHotKey")
-
-func unregisterHotkey(hwnd uintptr) { procUnregisterHotKey.Call(hwnd, 1) }

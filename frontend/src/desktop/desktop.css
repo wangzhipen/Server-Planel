@@ -204,7 +204,9 @@ html[data-desktop] [data-testid="ai-floating-launcher"] { display: none; }
 .dt-search kbd { font: inherit; font-size: 10.5px; opacity: 0.75; }
 
 .dt-bar-tools { display: flex; align-items: center; padding-right: 4px; }
-.dt-bar-tools button { width: 34px; height: 34px; }
+.dt-bar-tools > * > button { width: 34px; height: 34px; }
+/* The bell's panel opens inside the title bar but is not part of its look. */
+.dt-bar-tools [role="dialog"] { color: hsl(var(--foreground)); user-select: text; }
 
 .dt-controls { display: flex; flex-shrink: 0; }
 .dt-controls button {

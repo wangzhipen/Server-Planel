@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
+import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
 import { useNativeState, type ClientSettings } from "@/desktop/native";
 
@@ -29,6 +30,39 @@ function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange:
 
 const set = (key: keyof ClientSettings, value: unknown) => desktopPost({ t: "set", key, value });
 
+function HotkeyInput({ value, other, label, failed, onChange }: { value: string; other: string; label: string; failed: boolean; onChange: (value: string) => void }) {
+  const { tx } = useI18n();
+  const [recording, setRecording] = useState(false);
+  const [refused, setRefused] = useState(false);
+  const record = (on: boolean) => {
+    setRecording(on);
+    setRefused(false);
+    desktopPost({ t: "hotkeyRecording", on });
+  };
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className={cn("h-8 min-w-36 rounded-md border bg-background px-2.5 text-xs", recording && "border-primary", failed && !recording && "border-destructive text-destructive")}
+      onClick={() => record(!recording)}
+      onBlur={() => { if (recording) record(false); }}
+      onKeyDown={(event) => {
+        if (!recording) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === "Escape") { record(false); return; }
+        const pressed = hotkeyFromEvent(event);
+        if (pressed === "") return;
+        if (pressed === null || pressed === other) { setRefused(true); return; }
+        record(false);
+        onChange(pressed);
+      }}
+    >
+      {!recording ? value : refused ? tx("换一个组合键", "Try another") : tx("按下组合键…", "Press keys…")}
+    </button>
+  );
+}
+
 export function updateText(update: { state: string; version?: string }, tx: (zh: string, en: string, values?: Record<string, string | number>) => string) {
   switch (update.state) {
     case "checking": return tx("正在检查更新…", "Checking for updates…");
@@ -48,7 +82,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
   const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="top-[calc(50%+29px)] max-h-[calc(100dvh-74px)] max-w-xl">
         <DialogHeader>
           <DialogTitle>{tx("客户端设置", "Client settings")}</DialogTitle>
           <DialogDescription>{tx("只影响这台电脑上的客户端，面板本身的设置在「设置」页。", "These apply to the client on this computer; the panel's own settings are on the Settings page.")}</DialogDescription>
@@ -85,7 +119,12 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
             </Row>
             <Row label={tx("开机时启动", "Start with Windows")} hint={tx("在托盘中运行，继续接收告警", "Runs in the tray and keeps receiving alerts")}><Toggle on={settings.autostart} label={tx("开机时启动", "Start with Windows")} onChange={(on) => set("autostart", on)} /></Row>
             <Row label={tx("告警系统通知", "System notifications for alerts")}><Toggle on={settings.notify} label={tx("告警系统通知", "System notifications for alerts")} onChange={(on) => set("notify", on)} /></Row>
-            <Row label={tx("全局快捷键", "Global shortcut")} hint={tx("Ctrl+Alt+P 随时显示或隐藏客户端", "Ctrl+Alt+P shows or hides the client from anywhere")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcut")} onChange={(on) => set("hotkey", on)} /></Row>
+            <Row label={tx("全局快捷键", "Global shortcuts")} hint={tx("在任何程序里都能使用", "Work from any program")}><Toggle on={settings.hotkey} label={tx("全局快捷键", "Global shortcuts")} onChange={(on) => set("hotkey", on)} /></Row>
+            {settings.hotkey && <>
+              <Row label={tx("快速搜索", "Quick search")} hint={tx("打开搜索跳到页面或服务器，按 Esc 回到原来的程序", "Opens search to jump to a page or server; Esc goes back to where you were")}><HotkeyInput value={settings.hotkeyPalette} other={settings.hotkeyShow} failed={settings.hotkeyFailed.includes(settings.hotkeyPalette)} label={tx("快速搜索快捷键", "Quick search shortcut")} onChange={(value) => set("hotkeyPalette", value)} /></Row>
+              <Row label={tx("显示或隐藏客户端", "Show or hide the client")}><HotkeyInput value={settings.hotkeyShow} other={settings.hotkeyPalette} failed={settings.hotkeyFailed.includes(settings.hotkeyShow)} label={tx("显示或隐藏客户端的快捷键", "Show or hide shortcut")} onChange={(value) => set("hotkeyShow", value)} /></Row>
+              {settings.hotkeyFailed.length > 0 && <p role="alert" className="pb-2 text-xs text-destructive">{tx("{keys} 已被其他程序占用，暂时不可用。点击它换一个组合键。", "{keys} is taken by another program and won't work. Click it to choose another.", { keys: settings.hotkeyFailed.join("、") })}</p>}
+            </>}
           </div>
 
           <h3 className="dt-section-title">{tx("关于", "About")}</h3>

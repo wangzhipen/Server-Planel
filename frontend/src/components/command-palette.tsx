@@ -7,6 +7,7 @@ import { APP_ROUTES } from "@/app/routes";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { askAI } from "@/lib/ask-ai";
+import { recentFirst, readRecentChoices, rememberChoice } from "@/lib/palette-recent";
 
 type Item = { id: string; group: string; label: string; hint?: string; keywords: string; icon: ReactNode; path: string };
 
@@ -23,6 +24,8 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const chosenRef = useRef(false);
+  const [recent, setRecent] = useState<string[]>([]);
   const hosts = useV8Query((signal) => v8Api.listHosts({ signal }), [], { passSignal: true, dedupKey: "hosts-list" });
 
   useEffect(() => {
@@ -34,7 +37,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
         setOpen((value) => !value);
       }
     };
-    const onOpen = () => setOpen(true);
+    const onOpen = (event: Event) => setOpen((value) => (event as CustomEvent<{ toggle?: boolean } | null>).detail?.toggle ? !value : true);
     window.addEventListener("keydown", onKey);
     window.addEventListener("server-panel:command-palette", onOpen);
     return () => {
@@ -43,8 +46,9 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     };
   }, []);
   useEffect(() => {
-    if (open) { setQuery(""); setIndex(0); return; }
-    window.dispatchEvent(new Event("server-panel:command-palette-closed"));
+    if (open) { setQuery(""); setIndex(0); setRecent(readRecentChoices()); return; }
+    window.dispatchEvent(new CustomEvent("server-panel:command-palette-closed", { detail: { chosen: chosenRef.current } }));
+    chosenRef.current = false;
   }, [open]);
 
   const items = useMemo<Item[]>(() => {
@@ -74,7 +78,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
 
   const filtered = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return items.filter((item) => !item.id.includes(":terminal") && !item.id.includes(":files")).slice(0, 40);
+    if (!words.length) return recentFirst(items, recent, tx("最近使用", "Recent"), (item) => !item.id.includes(":terminal") && !item.id.includes(":files")).slice(0, 40);
     const matches = items.filter((item) => {
       const text = `${item.label} ${item.hint || ""} ${item.keywords}`.toLowerCase();
       return words.every((word) => text.includes(word));
@@ -82,9 +86,9 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
     // A question goes to the AI: first when nothing matches or it reads like
     // a sentence, last otherwise.
     const ask: Item = { id: "ask-ai", group: tx("问 AI", "Ask AI"), label: tx("问 AI：{q}", "Ask AI: {q}", { q: query.trim() }), hint: currentHostId() ? tx("针对当前主机", "about this host") : undefined, keywords: "", icon: <Sparkles />, path: "" };
-    const sentence = query.trim().length >= 8 || /[?？吗么呢怎为何]/.test(query);
+    const sentence = query.trim().length >= 24 || /[?？吗么呢怎为何]/.test(query);
     return !matches.length || sentence ? [ask, ...matches] : [...matches, ask];
-  }, [items, query, tx]);
+  }, [items, query, recent, tx]);
 
   useEffect(() => { setIndex(0); }, [query]);
   useEffect(() => {
@@ -93,11 +97,13 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
 
   function choose(item: Item | undefined) {
     if (!item) return;
+    chosenRef.current = true;
     setOpen(false);
     if (item.id === "ask-ai") {
       askAI({ prompt: query.trim(), hostId: currentHostId() });
       return;
     }
+    rememberChoice(item.id);
     onNavigate(item.path);
   }
 
@@ -126,7 +132,7 @@ export function CommandPalette({ onNavigate }: { onNavigate: (path: string) => v
             const header = item.group !== lastGroup ? item.group : "";
             lastGroup = item.group;
             return (
-              <li key={item.id}>
+              <li key={`${item.group}:${item.id}`}>
                 {header && <p className="px-2.5 pb-1 pt-2 text-xs font-medium text-muted-foreground">{header}</p>}
                 <button
                   type="button"

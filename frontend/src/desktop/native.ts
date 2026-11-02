@@ -6,7 +6,7 @@ import { desktopPost } from "@/lib/desktop";
 
 export type NativePanel = { id: string; name: string; url: string; current: boolean };
 export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
-export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; zoom: number };
+export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number };
 export type NativeState = {
   maximized: boolean;
   focused: boolean;
@@ -29,7 +29,7 @@ const initial: NativeState = {
   pinned: false,
   canAdopt: false,
   update: { state: "idle" },
-  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, zoom: 1 },
+  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyFailed: [], zoom: 1 },
 };
 
 let state = initial;

@@ -51,19 +51,21 @@ type Placement struct {
 // Config is the client's settings on disk. It never holds a credential: the
 // login is kept apart, sealed to this Windows account (see Gateway).
 type Config struct {
-	Panels      []Panel          `json:"panels"`
-	Current     string           `json:"current"`
-	HomePort    int              `json:"homePort,omitempty"`
-	SaveDir     string           `json:"saveDir,omitempty"`
-	CloseAction string           `json:"closeAction"` // ask, tray or quit
-	Autostart   bool             `json:"autostart"`
-	Notify      bool             `json:"notify"`
-	Hotkey      bool             `json:"hotkey"`
-	Zoom        float64          `json:"zoom"`
-	Lang        string           `json:"lang"`
-	Theme       Theme            `json:"theme"`
-	Window      *Placement       `json:"window,omitempty"`
-	Detached    []DetachedWindow `json:"detached,omitempty"`
+	Panels        []Panel          `json:"panels"`
+	Current       string           `json:"current"`
+	HomePort      int              `json:"homePort,omitempty"`
+	SaveDir       string           `json:"saveDir,omitempty"`
+	CloseAction   string           `json:"closeAction"` // ask, tray or quit
+	Autostart     bool             `json:"autostart"`
+	Notify        bool             `json:"notify"`
+	Hotkey        bool             `json:"hotkey"`
+	HotkeyShow    string           `json:"hotkeyShow,omitempty"`
+	HotkeyPalette string           `json:"hotkeyPalette,omitempty"`
+	Zoom          float64          `json:"zoom"`
+	Lang          string           `json:"lang"`
+	Theme         Theme            `json:"theme"`
+	Window        *Placement       `json:"window,omitempty"`
+	Detached      []DetachedWindow `json:"detached,omitempty"`
 }
 
 var (
@@ -103,6 +105,12 @@ func loadConfig() *Config {
 		if json.Unmarshal(raw, config) != nil {
 			logf("config unreadable, starting clean")
 		}
+	}
+	if _, _, ok := parseHotkey(config.HotkeyShow); !ok {
+		config.HotkeyShow = defaultShowHotkey
+	}
+	if _, _, ok := parseHotkey(config.HotkeyPalette); !ok || config.HotkeyPalette == config.HotkeyShow {
+		config.HotkeyPalette = defaultPaletteHotkey
 	}
 	if config.Zoom < 0.5 || config.Zoom > 2 {
 		config.Zoom = 1

@@ -6,7 +6,7 @@ export type DesktopActions = {
   activate(path: string): void;
   close(path: string): void;
   reorder(source: string, target: string): void;
-  newTab(): void;
+  newTab(toggle?: boolean): void;
   toggleSplit(): void;
   splitWith(path: string): void;
   navigate(path: string): void;

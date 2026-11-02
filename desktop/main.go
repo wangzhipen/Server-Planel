@@ -54,6 +54,8 @@ type App struct {
 	updater          *Updater
 	quitting         bool
 	detachedRestored bool
+	hotkeyFailed     []string
+	paletteBack      *paletteReturn
 	downloads        map[string]*download
 	finished         map[string]string
 }
@@ -185,11 +187,7 @@ func (a *App) run(background bool, args []string) {
 	registerClass(windowClass, csDblClks, wndProcCB, a.icon, 0)
 	registerClass(agentClass, 0, agtProcCB, a.icon, 0)
 	a.agent = createWindow(0, agentClass, "Server Panel Agent", 0, 0, 0, 0, 0, 0)
-	if a.config.Hotkey {
-		// Ctrl+Alt+P brings the client back from anywhere; a clash with another
-		// program just leaves the shortcut unavailable.
-		procRegisterHotKey.Call(a.agent, 1, modControl|modAlt|modNoRepeat, 'P')
-	}
+	a.applyHotkeys()
 	a.tray = newTray(a.agent, a.icon)
 	a.updater = newUpdater()
 
@@ -555,7 +553,11 @@ func agentProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case wmHotkey:
 		if app != nil {
-			app.toggleMain()
+			if wp == hotkeyPaletteID {
+				app.quickPalette()
+			} else {
+				app.toggleMain()
+			}
 		}
 		return 0
 	case wmTray:

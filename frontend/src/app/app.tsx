@@ -534,9 +534,9 @@ function AppContent() {
     activate: activateTab,
     close: (path) => { if (openPaths.length > 1 || path !== appPath("/")) closeTab(path); },
     reorder: (source, target) => setOpenPaths((current) => reorderWorkbenchPaths(current, source, target)),
-    newTab: () => {
+    newTab: (toggle = false) => {
       newTabIntent.current = true;
-      window.dispatchEvent(new Event("server-panel:command-palette"));
+      window.dispatchEvent(new CustomEvent("server-panel:command-palette", { detail: { toggle } }));
     },
     toggleSplit,
     splitWith: (path) => setSplitPath((current) => current === path ? "" : path),
