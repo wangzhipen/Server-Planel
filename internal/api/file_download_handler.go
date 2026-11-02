@@ -29,6 +29,7 @@ type FileDownloadHandler struct {
 	Download FileDownloadFunc
 	TempDir  string
 	slots    chan struct{}
+	tickets  downloadTickets
 }
 
 func NewFileDownloadHandler(download FileDownloadFunc) *FileDownloadHandler {
@@ -84,7 +85,14 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		c.AbortWithStatus(http.StatusBadGateway)
 		return
 	}
-	reader, err := os.Open(file.Name())
+	h.serveStaged(c, file.Name(), c.Query("path"), size, checksum)
+}
+
+// serveStaged checks a staged file once more and sends it.
+func (h *FileDownloadHandler) serveStaged(c *gin.Context, name, remote string, size int64, checksum string) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Hour)
+	defer cancel()
+	reader, err := os.Open(name)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
@@ -104,7 +112,7 @@ func (h *FileDownloadHandler) Serve(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
-	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(strings.ReplaceAll(c.Query("path"), "\\", "/"))}))
+	c.Header("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(strings.ReplaceAll(remote, "\\", "/"))}))
 	c.Header("Content-Type", "application/octet-stream")
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-SHA256", checksum)

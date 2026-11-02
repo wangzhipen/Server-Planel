@@ -15,6 +15,7 @@ var (
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	ole32    = windows.NewLazySystemDLL("ole32.dll")
+	comdlg32 = windows.NewLazySystemDLL("comdlg32.dll")
 
 	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
@@ -79,6 +80,7 @@ var (
 	procShellNotifyIconW         = shell32.NewProc("Shell_NotifyIconW")
 	procShellExecuteW            = shell32.NewProc("ShellExecuteW")
 	procCoCreateInstance         = ole32.NewProc("CoCreateInstance")
+	procGetSaveFileNameW         = comdlg32.NewProc("GetSaveFileNameW")
 	procCoInitializeEx           = ole32.NewProc("CoInitializeEx")
 )
 

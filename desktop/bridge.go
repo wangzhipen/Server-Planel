@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os/exec"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unsafe"
@@ -78,6 +79,12 @@ var resizeEdges = map[string]uintptr{
 }
 
 func (w *Window) onMessage(message, source string) {
+	// One bad message must not take every window and download with it.
+	defer func() {
+		if failure := recover(); failure != nil {
+			logf("message handler: %v\n%s", failure, debug.Stack())
+		}
+	}()
 	if !w.trustedSource(source) {
 		return
 	}
@@ -106,6 +113,9 @@ func (w *Window) onMessage(message, source string) {
 		Y         float64    `json:"y"`
 		Hosts     []trayHost `json:"hosts"`
 		PanelDown bool       `json:"panelDown"`
+		Progress  *float64   `json:"progress"`
+		Host      string     `json:"host"`
+		Size      int64      `json:"size"`
 	}
 	if json.Unmarshal([]byte(message), &m) != nil {
 		return
@@ -185,6 +195,18 @@ func (w *Window) onMessage(message, source string) {
 		if a.reporter(w) {
 			a.tray.setAlerts(m.Count)
 		}
+	case "saveFile":
+		a.saveFile(w, m.ID, m.Host, m.Path, m.Name, m.Size)
+	case "saveCancel":
+		a.cancelDownload(m.ID)
+	case "saveReveal":
+		a.revealDownload(m.ID)
+	case "uploadProgress":
+		w.upload = nil
+		if m.Progress != nil && *m.Progress >= 0 && *m.Progress <= 1 {
+			w.upload = m.Progress
+		}
+		a.showTaskbarProgress(w)
 	case "trayStatus":
 		if w == a.primary() {
 			a.tray.setStatus(m.Hosts, m.PanelDown)

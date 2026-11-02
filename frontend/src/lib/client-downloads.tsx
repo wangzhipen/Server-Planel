@@ -1,0 +1,107 @@
+import { useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { onNativeEvent } from "@/desktop/native";
+import { useI18n } from "@/i18n";
+import { desktopPost } from "@/lib/desktop";
+import { formatBytes } from "@/lib/formatters";
+
+// Downloads the Windows client saves itself. They belong to the window, not a
+// tab: closing the file page does not stop one, and opening it again shows it.
+
+export type ClientDownload = {
+  id: string;
+  name: string;
+  state: "preparing" | "receiving" | "done" | "failed" | "cancelled";
+  bytes: number;
+  total: number;
+  error?: string;
+  dest?: string;
+};
+
+let items: ClientDownload[] = [];
+let listening = false;
+const listeners = new Set<() => void>();
+let sequence = 0;
+
+function publish(next: ClientDownload[]) {
+  items = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function applyDownloadEvent(current: ClientDownload[], event: Record<string, unknown>): ClientDownload[] {
+  const id = String(event.id || "");
+  if (event.state === "dismissed") return current.filter((item) => item.id !== id);
+  const next: ClientDownload = {
+    id,
+    name: String(event.name || ""),
+    state: event.state as ClientDownload["state"],
+    bytes: Number(event.bytes) || 0,
+    total: Number(event.total) || 0,
+    error: event.error ? String(event.error) : undefined,
+    dest: event.dest ? String(event.dest) : undefined,
+  };
+  return current.some((item) => item.id === id) ? current.map((item) => (item.id === id ? next : item)) : [...current, next];
+}
+
+function listen() {
+  if (listening) return;
+  listening = true;
+  onNativeEvent((event) => { if (event.t === "saveFile") publish(applyDownloadEvent(items, event)); });
+}
+
+/** Asks where to save, and downloads there. */
+export function saveWithClient(host: string, path: string, name: string, size?: number) {
+  listen();
+  sequence += 1;
+  desktopPost({ t: "saveFile", id: `${Date.now()}-${sequence}`, host, path, name, size: size ?? 0 });
+}
+
+export function useClientDownloads() {
+  return useSyncExternalStore(
+    (listener) => {
+      listen();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => items,
+  );
+}
+
+/** Share of the known bytes received; "…" until a size is known. */
+export function downloadPercent(downloads: ClientDownload[]) {
+  const total = downloads.reduce((sum, item) => sum + Math.max(0, item.total), 0);
+  if (total <= 0) return "…";
+  return `${Math.floor((downloads.reduce((sum, item) => sum + item.bytes, 0) / total) * 100)}%`;
+}
+
+export function ClientDownloads() {
+  const { tx } = useI18n();
+  const downloads = useClientDownloads();
+  if (!downloads.length) return null;
+  const stateText = (item: ClientDownload) => {
+    switch (item.state) {
+      case "preparing": return tx("面板正在从主机读取 {done}{total}", "The panel is reading it from the host: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
+      case "receiving": return tx("正在保存到这台电脑 {done}{total}", "Saving to this computer: {done}{total}", { done: formatBytes(item.bytes), total: item.total > 0 ? ` / ${formatBytes(item.total)}` : "" });
+      case "done": return tx("已保存并通过校验：{dest}", "Saved and verified: {dest}", { dest: item.dest || "" });
+      case "cancelled": return tx("已取消", "Cancelled");
+      default: return item.error || tx("下载失败", "Download failed");
+    }
+  };
+  const running = (item: ClientDownload) => item.state === "preparing" || item.state === "receiving";
+  return (
+    <section aria-label={tx("下载", "Downloads")} className="space-y-1 rounded-lg border p-2 text-sm">
+      {downloads.map((item) => (
+        <div key={item.id} className="flex min-w-0 items-center gap-2" role="status">
+          <span className="min-w-0 flex-1 truncate" title={item.dest || item.name}>
+            <span className="font-medium">{item.name}</span>
+            <span className={item.state === "failed" ? "ml-2 text-destructive" : "ml-2 text-muted-foreground"}>{stateText(item)}</span>
+          </span>
+          {item.state === "done" && <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveReveal", id: item.id })}>{tx("打开文件夹", "Show in folder")}</Button>}
+          {running(item)
+            ? <Button size="sm" variant="ghost" onClick={() => desktopPost({ t: "saveCancel", id: item.id })}>{tx("取消", "Cancel")}</Button>
+            : <Button size="sm" variant="ghost" onClick={() => publish(items.filter((other) => other.id !== item.id))}>{tx("关闭", "Close")}</Button>}
+        </div>
+      ))}
+    </section>
+  );
+}

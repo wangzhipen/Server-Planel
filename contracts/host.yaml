@@ -6,6 +6,27 @@ routes:
     path: /api/v8/hosts/{hostId}/files/download
     response: binary
     permission: host-access
+  - name: hosts.files.download.ticket.create
+    method: POST
+    path: /api/v8/hosts/{hostId}/files/download/tickets
+    request: V8FileDownloadRequest
+    response: V8FileDownloadTicket
+    permission: host-access
+  - name: hosts.files.download.ticket.status
+    method: GET
+    path: /api/v8/hosts/{hostId}/files/download/tickets/{ticket}
+    response: V8FileDownloadStatus
+    permission: host-access
+  - name: hosts.files.download.ticket.delete
+    method: DELETE
+    path: /api/v8/hosts/{hostId}/files/download/tickets/{ticket}
+    response: V8Result
+    permission: host-access
+  - name: hosts.files.download.ticket.content
+    method: GET
+    path: /api/v8/hosts/{hostId}/files/download/tickets/{ticket}/content
+    response: binary
+    permission: host-access
   - name: hosts.list
     method: GET
     path: /api/v8/hosts
@@ -183,6 +204,21 @@ schema:
     fields:
       success: boolean
       host: V8Host
+  V8FileDownloadRequest:
+    fields:
+      path: string
+  V8FileDownloadTicket:
+    fields:
+      success: boolean
+      ticket: string
+  V8FileDownloadStatus:
+    fields:
+      success: boolean
+      state: string
+      received: integer
+      size: integer
+      status: integer
+      message: string
   V8HostConfirmRequest:
     fields:
       confirm: boolean

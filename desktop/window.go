@@ -21,6 +21,7 @@ const (
 // Window is one top-level window. The whole client area is one WebView showing
 // the client's interface from the local gateway; the title bar is part of it.
 type Window struct {
+	upload     *float64 // share of the page's uploads that has gone, while it has any
 	app        *App
 	id         string
 	hwnd       uintptr

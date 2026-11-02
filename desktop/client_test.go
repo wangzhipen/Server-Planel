@@ -4,14 +4,24 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestNormalizePanelURLKeepsOnlyTheOrigin(t *testing.T) {
@@ -191,5 +201,220 @@ func TestBadgeMarksTheCornerAndKeepsTheRest(t *testing.T) {
 func TestWindowsAcceptsTheBadgedIcon(t *testing.T) {
 	if loadBadgedIcon() == 0 {
 		t.Fatal("no icon handle")
+	}
+}
+
+func TestCleanFileNameIsSafeOnWindows(t *testing.T) {
+	for name, want := range map[string]string{
+		"report.tar.gz": "report.tar.gz",
+		"a/b\\c:d?.txt": "a_b_c_d_.txt",
+		"name. ":        "name",
+		"CON.txt":       "downloadCON.txt",
+		"":              "download",
+		"日志 2026.log":   "日志 2026.log",
+	} {
+		if got := cleanFileName(name); got != want {
+			t.Fatalf("%q: %q, want %q", name, got, want)
+		}
+	}
+}
+
+func serveDownload(handler http.HandlerFunc) (*http.Client, *http.Request, func()) {
+	server := httptest.NewServer(handler)
+	request, _ := http.NewRequest(http.MethodGet, server.URL, nil)
+	return server.Client(), request, server.Close
+}
+
+func TestFetchToFileMovesAFinishedFileIntoPlace(t *testing.T) {
+	body := []byte("the whole file")
+	sum := sha256.Sum256(body)
+	client, request, stop := serveDownload(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Content-SHA256", hex.EncodeToString(sum[:]))
+		w.Write(body)
+	})
+	defer stop()
+	dest := filepath.Join(t.TempDir(), "out.bin")
+	var last int64
+	if err := fetchToFile(context.Background(), client, request, dest, time.Minute, func(done, _ int64) { last = done }); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(dest)
+	if string(got) != string(body) || last != int64(len(body)) {
+		t.Fatalf("saved %q, progress %d", got, last)
+	}
+	if _, err := os.Stat(dest + ".part"); err == nil {
+		t.Fatal("partial file left behind")
+	}
+}
+
+func TestFetchToFileFailureKeepsTheFileAlreadyThere(t *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
+		"checksum": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Content-SHA256", strings.Repeat("0", 64))
+			w.Write([]byte("wrong"))
+		},
+		"denied": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) },
+		"cut short": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			w.Write([]byte("short"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client, request, stop := serveDownload(handler)
+			defer stop()
+			dest := filepath.Join(t.TempDir(), "out.bin")
+			os.WriteFile(dest, []byte("older"), 0o600)
+			if err := fetchToFile(context.Background(), client, request, dest, time.Minute, func(_, _ int64) {}); err == nil {
+				t.Fatal("no error")
+			}
+			if got, _ := os.ReadFile(dest); string(got) != "older" {
+				t.Fatalf("file replaced with %q", got)
+			}
+			if _, err := os.Stat(dest + ".part"); err == nil {
+				t.Fatal("partial file left behind")
+			}
+		})
+	}
+}
+
+func TestFetchToFileGivesUpOnAStalledServer(t *testing.T) {
+	release := make(chan struct{})
+	client, request, stop := serveDownload(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.Write([]byte("some"))
+		w.(http.Flusher).Flush()
+		<-release
+	})
+	defer stop()
+	defer close(release)
+	dest := filepath.Join(t.TempDir(), "out.bin")
+	err := fetchToFile(context.Background(), client, request, dest, 50*time.Millisecond, func(_, _ int64) {})
+	var known *downloadError
+	if !errors.As(err, &known) {
+		t.Fatalf("got %v", err)
+	}
+	if _, statErr := os.Stat(dest + ".part"); statErr == nil {
+		t.Fatal("partial file left behind")
+	}
+}
+
+func TestTaskbarSummaryAddsUpTransfers(t *testing.T) {
+	if state, _, _ := taskbarSummary(nil, -1); state != tbpfNoProgress {
+		t.Fatalf("idle: %d", state)
+	}
+	if state, _, _ := taskbarSummary([]*download{{total: -1}}, -1); state != tbpfIndeterminate {
+		t.Fatalf("size unknown: %d", state)
+	}
+	state, done, total := taskbarSummary([]*download{{stage: "preparing", done: 5, total: 10}}, -1)
+	if state != tbpfNormal || done*4 != total {
+		t.Fatalf("preparing: %d %d %d", state, done, total)
+	}
+	state, done, total = taskbarSummary([]*download{{stage: "receiving", done: 5, total: 10}}, -1)
+	if state != tbpfNormal || done*4 != total*3 {
+		t.Fatalf("receiving: %d %d %d", state, done, total)
+	}
+	if state, done, total = taskbarSummary(nil, 0.5); state != tbpfNormal || done*2 != total {
+		t.Fatalf("upload: %d %d %d", state, done, total)
+	}
+}
+
+// fakePanel answers the ticket routes the way the panel does.
+func fakePanel(t *testing.T, states []string, deleted *bool) *httptest.Server {
+	t.Helper()
+	body := []byte("prepared file")
+	polls := 0
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost:
+			json.NewEncoder(w).Encode(map[string]any{"ticket": "t1"})
+		case r.Method == http.MethodDelete:
+			*deleted = true
+		case strings.HasSuffix(r.URL.Path, "/content"):
+			w.Write(body)
+		default:
+			state := states[min(polls, len(states)-1)]
+			polls++
+			if state == "gone" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if state == "down" {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			answer := map[string]any{"state": state, "received": polls}
+			if state == "failed" {
+				answer["status"] = http.StatusForbidden
+			}
+			json.NewEncoder(w).Encode(answer)
+		}
+	}))
+}
+
+func ticketSourceFor(server *httptest.Server) *ticketSource {
+	return &ticketSource{base: server.URL + "/tickets", cookie: &http.Cookie{Name: "c", Value: "v"}, client: server.Client(), pause: time.Millisecond, patience: time.Minute}
+}
+
+func TestDownloadWaitsThroughAPanelRestartThenSaves(t *testing.T) {
+	deleted := false
+	server := fakePanel(t, []string{"preparing", "down", "preparing", "ready"}, &deleted)
+	defer server.Close()
+	dest := filepath.Join(t.TempDir(), "out.bin")
+	var seen int64
+	err := ticketSourceFor(server).save(context.Background(), "/a", dest, func(done, _ int64) { seen = done }, func(_, _ int64) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "prepared file" {
+		t.Fatalf("saved %q", got)
+	}
+	if seen == 0 || !deleted {
+		t.Fatalf("progress %d, panel copy released %v", seen, deleted)
+	}
+}
+
+func TestDownloadReportsWhatThePanelFound(t *testing.T) {
+	for _, state := range []string{"failed", "gone"} {
+		deleted := false
+		server := fakePanel(t, []string{state}, &deleted)
+		dest := filepath.Join(t.TempDir(), "out.bin")
+		err := ticketSourceFor(server).save(context.Background(), "/a", dest, func(_, _ int64) {}, func(_, _ int64) {})
+		server.Close()
+		var known *downloadError
+		if !errors.As(err, &known) {
+			t.Fatalf("%s: %v", state, err)
+		}
+		if _, statErr := os.Stat(dest); statErr == nil {
+			t.Fatalf("%s: file created", state)
+		}
+	}
+}
+
+func TestDownloadGivesUpWhenThePanelStaysAway(t *testing.T) {
+	deleted := false
+	server := fakePanel(t, []string{"down"}, &deleted)
+	defer server.Close()
+	source := ticketSourceFor(server)
+	source.patience = 5 * time.Millisecond
+	if err := source.save(context.Background(), "/a", filepath.Join(t.TempDir(), "o"), func(_, _ int64) {}, func(_, _ int64) {}); err == nil {
+		t.Fatal("no error")
+	}
+}
+
+func TestCancellingADownloadReleasesThePanelCopy(t *testing.T) {
+	deleted := false
+	server := fakePanel(t, []string{"preparing"}, &deleted)
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	err := ticketSourceFor(server).save(ctx, "/a", filepath.Join(t.TempDir(), "o"), func(_, _ int64) { cancel() }, func(_, _ int64) {})
+	if !errors.Is(err, context.Canceled) || !deleted {
+		t.Fatalf("%v, released %v", err, deleted)
+	}
+}
+
+func TestWindowsOffersTaskbarProgress(t *testing.T) {
+	windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
+	if !loadTaskbar() {
+		t.Fatal("no taskbar list")
 	}
 }

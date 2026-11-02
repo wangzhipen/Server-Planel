@@ -60,6 +60,12 @@ export function useNativeState() {
   );
 }
 
+/** For code outside React: every event from the program, until the returned function runs. */
+export function onNativeEvent(listener: (event: NativeEvent) => void) {
+  eventListeners.add(listener);
+  return () => { eventListeners.delete(listener); };
+}
+
 /** Runs handler for events of one type from the program. */
 export function useNativeEvent(type: string, handler: (event: NativeEvent) => void) {
   useEffect(() => {

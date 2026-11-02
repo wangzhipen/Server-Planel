@@ -25,6 +25,7 @@ import { useTheme } from "@/themes/theme-provider";
 import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
 import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
 import { hostChanges } from "@/desktop/host-notices";
+import { downloadPercent, useClientDownloads } from "@/lib/client-downloads";
 import { inQuietHours, loadPreferences } from "@/lib/preferences";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { isTerminalTarget, useNativeEvent, useNativeState } from "@/desktop/native";
@@ -334,6 +335,15 @@ export function MainLayout({
     window.dispatchEvent(new Event(CONNECTION_BACK_EVENT));
   };
   useNativeEvent("resume", () => reconnectNow.current());
+  // Dropped files only mean something where a page takes them; never let one replace the page.
+  useEffect(() => {
+    const keep = (event: DragEvent) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); };
+    window.addEventListener("dragover", keep);
+    window.addEventListener("drop", keep);
+    return () => { window.removeEventListener("dragover", keep); window.removeEventListener("drop", keep); };
+  }, []);
+  const downloads = useClientDownloads();
+  const downloading = downloads.filter((item) => item.state === "preparing" || item.state === "receiving");
   const [windowShown, setWindowShown] = useState(true);
   useNativeEvent("windowShown", (message) => setWindowShown(message.shown !== false));
   useEffect(() => {
@@ -535,6 +545,7 @@ export function MainLayout({
         {native.update.state === "ready"
           ? <button type="button" className="dt-status-item dt-status-update" onClick={() => desktopPost({ t: "applyUpdate" })}><Download className="h-3 w-3" />{tx("重启以更新到 {version}", "Restart to update to {version}", { version: native.update.version || "" })}</button>
           : native.update.state === "downloading" && <span className="dt-status-item">{updateText(native.update, tx)}</span>}
+        {downloading.length > 0 && <span className="dt-status-item" title={downloading.map((item) => item.name).join(", ")}><Download className="h-3 w-3" />{tx("下载 {n} 个 · {p}", "{n} downloading · {p}", { n: downloading.length, p: downloadPercent(downloading) })}</span>}
         <button type="button" className={cn("dt-status-item", dockOpen && "dt-status-on")} aria-pressed={dockOpen} data-testid="workbench-toggle-tasks" onClick={() => setDockOpen((value) => !value)}><ListTodo className="h-3 w-3" />{tx("任务与传输", "Tasks and transfers")}</button>
         <button type="button" className={cn("dt-status-item", aiOpen && "dt-status-on")} aria-pressed={aiOpen} onClick={() => setAiOpen((value) => !value)}><Sparkles className="h-3 w-3" />{tx("AI 助手", "AI assistant")}</button>
         <button type="button" className="dt-status-item" title={tx("客户端设置", "Client settings")} onClick={() => setSettingsOpen(true)}>v{boot?.version}</button>

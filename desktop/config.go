@@ -45,6 +45,7 @@ type Config struct {
 	Panels      []Panel    `json:"panels"`
 	Current     string     `json:"current"`
 	HomePort    int        `json:"homePort,omitempty"`
+	SaveDir     string     `json:"saveDir,omitempty"`
 	CloseAction string     `json:"closeAction"` // ask, tray or quit
 	Autostart   bool       `json:"autostart"`
 	Notify      bool       `json:"notify"`

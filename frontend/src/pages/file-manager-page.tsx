@@ -8,7 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
+  type ChangeEvent, type DragEvent,
 } from "react";
 import {
   Archive,
@@ -71,6 +71,9 @@ import { errorMessage } from "@/errors";
 import { ErrorNotice } from "@/components/error-notice";
 import { HostAvailabilityNotice } from "@/components/host-availability-notice";
 import { formatBytes, formatRate, formatTimestamp } from "@/lib/formatters";
+import { isDesktop, desktopPost } from "@/lib/desktop";
+import { cn } from "@/lib/utils";
+import { ClientDownloads, saveWithClient } from "@/lib/client-downloads";
 import {
   hostAvailabilityMessage,
   resolveHostAvailability,
@@ -271,6 +274,16 @@ export function FileManagerPage({
   const editorRef = useRef<FileEditor | null>(null);
   const editorInputRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  // The taskbar shows the same progress when the window is behind others.
+  const uploadShare = useMemo(() => {
+    const active = uploads.filter((item) => item.status === "uploading" || item.status === "pending");
+    const total = active.reduce((sum, item) => sum + item.size, 0);
+    return active.length && total > 0 ? active.reduce((sum, item) => sum + item.uploaded, 0) / total : null;
+  }, [uploads]);
+  useEffect(() => { desktopPost({ t: "uploadProgress", progress: uploadShare }); }, [uploadShare]);
+  useEffect(() => () => desktopPost({ t: "uploadProgress", progress: null }), []);
   const routeScope = useWorkspaceRoute();
   const operationRef = useRef<symbol | null>(null);
   const queueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -311,7 +324,6 @@ export function FileManagerPage({
   const [renameName, setRenameName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [uploads, setUploads] = useState<UploadItem[]>([]);
   const uploadFilesRef = useRef(new Map<string, File>());
   const uploadCancelRef = useRef(false);
   const retryRef = useRef<(() => void) | null>(null);
@@ -861,6 +873,18 @@ export function FileManagerPage({
   }
   function upload(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files || []); event.target.value = "";
+    startUpload(files);
+  }
+  const dropEnabled = Boolean(socket && path) && !busy && !listing;
+  function dropFiles(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    setDropping(false);
+    if (!dropEnabled) { setError(localize("现在不能上传：等当前操作结束，或确认已连接到主机", "Cannot upload right now: wait for the current action to finish, or check the host connection")); return; }
+    const items = Array.from(event.dataTransfer.items || []) as DataTransferItem[];
+    if (items.some((item) => item.webkitGetAsEntry?.()?.isDirectory)) { setError(localize("暂不支持拖入文件夹，请先压缩或逐个拖入文件；没有上传任何内容", "Folders cannot be dropped yet. Compress it or drop its files; nothing was uploaded")); return; }
+    startUpload(Array.from(event.dataTransfer.files));
+  }
+  function startUpload(files: File[]) {
     if (!files.length || operationRef.current) return;
     const conflicts = files.filter((f) => entries.some((e) => e.name === f.name));
     if (files.some((f) => fileNameError(f.name)) || conflicts.some((f) => entries.some((e) => e.name === f.name && e.directory))) { setError(localize("上传名称不合法或与目录冲突，请更名后重试", "An upload name is invalid or clashes with a directory; rename and retry")); return; }
@@ -960,6 +984,10 @@ export function FileManagerPage({
   }
   async function download(entry: Entry) {
     if (!entry.path || operationRef.current) return;
+    if (isDesktop() && (entry.size ?? 0) <= 256 * 1024 * 1024) {
+      saveWithClient(host.hostId, entry.path, entry.name || "download", entry.size);
+      return;
+    }
     if ((entry.size ?? 0) > 256 * 1024 * 1024) {
       setError(localize("当前受控下载最多支持 256 MiB；此文件超过上限，请使用产品支持的其他传输方式。", "Managed downloads support up to 256 MiB; this file is larger. Use another supported transfer method."));
       return;
@@ -1134,7 +1162,14 @@ export function FileManagerPage({
   const uploadItems = [...uploads, ...recoveredTransfers];
   const fileUnavailable = !socket ? localize("请先连接文件会话", "Connect a file session first") : busy ? localize("当前操作尚未完成", "The current operation has not finished") : listing ? localize("正在读取目录", "Reading directory") : undefined;
   return (
-    <div className="space-y-3" data-testid="file-manager">
+    <div
+      className={cn("space-y-3", dropping && "rounded-lg outline-dashed outline-2 outline-offset-4 outline-primary")}
+      data-testid="file-manager"
+      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = dropEnabled ? "copy" : "none"; setDropping(true); } }}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
+      onDrop={dropFiles}
+    >
+      {dropping && <p role="status" className="rounded-md bg-primary/10 px-3 py-1.5 text-sm text-primary">{dropEnabled ? localize("松开上传到 {path}", "Drop to upload to {path}", { path }) : localize("现在不能上传", "Cannot upload right now")}</p>}
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         {!compact && !embedded && <div>
           <p className="text-2xl font-semibold tracking-tight">
@@ -1494,8 +1529,9 @@ export function FileManagerPage({
           )}
         </CardContent>
       </Card>
-      <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB，超过 8 MiB 交由浏览器下载管理。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB; files over 8 MiB go through the browser's download manager.")}</p>
+      <p className="text-xs text-muted-foreground">{localize("文本编辑支持完整 UTF-8 文件（小于 256 KiB）；", "Text editing supports complete UTF-8 files (under 256 KiB); ")}{fileCapabilities.chmod === true ? localize("支持所选对象的三位普通权限修改，不递归、不改变所有权或特殊权限位。", "three-digit permission changes are supported for the selected item, without recursion, ownership or special bits.") : fileCapabilities.chmod === false ? localize("当前连接不支持受控权限修改。", "this connection does not support permission changes.") : localize("权限修改能力尚未确认。", "permission change support is not confirmed yet.")}{localize("重命名仅改同目录名称，移动使用完整目标路径；不会覆盖现有目标。下载上限为 256 MiB。", "Rename changes the name in place; move takes a full target path. Existing targets are never overwritten. Downloads are limited to 256 MiB.")}</p>
       {busy && <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{localize("正在执行并等待真实响应…", "Running and waiting for the actual response…")}</p>}
+      <ClientDownloads />
       {downloadProgress && <section className="rounded-lg border p-3 text-sm" role="status"><p>{downloadProgress.name} · {downloadProgress.stage}</p>{!downloadProgress.native && <p>{formatBytes(downloadProgress.bytes)}{downloadProgress.total !== undefined ? ` / ${formatBytes(downloadProgress.total)}` : localize("（总大小未知）", " (total size unknown)")}</p>}{downloadRef.current && <Button size="sm" variant="outline" onClick={cancelDownload}>{localize("取消下载", "Cancel download")}</Button>}</section>}
       {deleteResults.length > 0 && <section className="rounded-lg border p-3" aria-label={localize("逐项操作结果", "Per-item results")}><div className="mb-1 flex items-center justify-between text-xs text-muted-foreground"><span>{localize("逐项结果", "Per-item results")}</span><button type="button" className="hover:text-foreground" onClick={() => setDeleteResults([])}>{localize("关闭", "Close")}</button></div>{deleteResults.map((result, index) => <p key={index} className={result.success ? "text-sm" : "text-sm text-destructive"}>{result.item.name}：{result.success ? (resultVerb === "copy" ? localize("已复制", "Copied") : resultVerb === "move" ? localize("已移动", "Moved") : localize("已删除", "Deleted")) : localize("失败 · {error}", "Failed · {error}", { error: String(result.error) })}</p>)}</section>}
       <Dialog open={Boolean(creation)} onOpenChange={(open) => { if (!open && !busy) setCreation(null); }}><DialogContent><DialogHeader><DialogTitle>{creation === "directory" ? localize("新建目录", "New folder") : localize("新建文件", "New file")}</DialogTitle><DialogDescription>{localize("在当前目录创建，名称不能包含路径分隔符。", "Created in the current directory; the name cannot contain path separators.")}</DialogDescription></DialogHeader><input aria-label={localize("新建名称", "New name")} autoFocus value={newName} onChange={(event) => { setNewName(event.target.value); setNameError(""); }} aria-invalid={Boolean(nameError)} aria-describedby="file-name-error" className="h-10 rounded-md border bg-background px-3" onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void createEntry(); } }} /><p id="file-name-error" role="alert" className="text-sm text-destructive">{nameError}</p><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setCreation(null)}>{localize("取消", "Cancel")}</Button><Button loading={busy} loadingLabel={localize("正在创建", "Creating")} onClick={() => void createEntry()}>{localize("创建", "Create")}</Button></DialogFooter></DialogContent></Dialog>

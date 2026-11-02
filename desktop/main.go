@@ -52,6 +52,8 @@ type App struct {
 	mutex     windows.Handle
 	updater   *Updater
 	quitting  bool
+	downloads map[string]*download
+	finished  map[string]string
 }
 
 var (
@@ -130,7 +132,7 @@ func main() {
 		return
 	}
 
-	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, debugPort: *debugPort, mutex: mutex}
+	app = &App{config: config, windows: map[uintptr]*Window{}, gateways: map[string]*Gateway{}, downloads: map[string]*download{}, finished: map[string]string{}, debugPort: *debugPort, mutex: mutex}
 	app.run(*background, flag.Args())
 }
 
@@ -265,6 +267,27 @@ func (a *App) toggleMain() {
 
 // quit leaves for real, whatever the close setting says.
 func (a *App) quit() {
+	if count := len(a.downloads); count > 0 {
+		text := fmt.Sprintf(a.t("还有 %d 个下载没有完成，退出会取消它们。仍要退出吗？", "%d downloads are still running and quitting cancels them. Quit anyway?"), count)
+		if messageBox(0, text, "Server Panel", mbYesNo|mbIconWarn) != idYes {
+			return
+		}
+		for _, d := range a.downloads {
+			d.cancel()
+		}
+		// The cancelled downloads remove their partial files; give them a moment.
+		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			remaining := false
+			for _, d := range a.downloads {
+				if _, err := os.Stat(d.dest + ".part"); err == nil {
+					remaining = true
+				}
+			}
+			if !remaining {
+				break
+			}
+		}
+	}
 	a.quitting = true
 	if window := a.primary(); window != nil {
 		window.savePlacement()

@@ -277,7 +277,7 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 		}
 		return 0, "", errors.New("file download transport unavailable")
 	})
-	gateway.API().GET("/hosts/:hostId/files/download", fileDownloads.Serve)
+	fileDownloads.RegisterRoutes(gateway.API())
 
 	v8api.RegisterWorkflowRoutes(gateway.API(), v8api.NewWorkflowHandler(s.services.TaskCenter, s.services.Transfers, s.services.TransferCoordinator, s.services.Auth, s.services.Hosts, s.services.Audit, s.services.Settings))
 	systemHandler := v8api.NewSystemHandler(s.services.Settings, s.services.Auth, s.services.AI, s.services.NotifyChannels, s.services.PortMap, s.services.Audit, func() map[string]any {

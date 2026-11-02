@@ -1,0 +1,539 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// A download the server has started sending but then stops feeding ends here.
+// Preparing a file before the first byte has no such limit: it can take minutes.
+const downloadStallLimit = 2 * time.Minute
+
+type download struct {
+	id     string
+	window *Window
+	name   string
+	dest   string
+	cancel context.CancelFunc
+	stage  string // preparing on the panel, then receiving here
+	done   int64
+	total  int64
+}
+
+// downloadError is what went wrong, in words the person can act on.
+type downloadError struct{ zh, en string }
+
+func (e *downloadError) Error() string { return e.en }
+
+func statusError(status int) error {
+	switch status {
+	case http.StatusUnauthorized:
+		return &downloadError{"登录已过期，请重新登录后再下载", "Your login has expired. Sign in again and retry."}
+	case http.StatusForbidden:
+		return &downloadError{"没有下载这个文件的权限", "You do not have access to this file."}
+	case http.StatusTooManyRequests:
+		return &downloadError{"面板正在处理其他下载，请等它们完成后重试", "The panel is busy with other downloads. Retry when they finish."}
+	case http.StatusInsufficientStorage:
+		return &downloadError{"面板服务器的暂存空间不足", "The panel server is short of staging space."}
+	case http.StatusNotFound:
+		return &downloadError{"这次下载已失效（面板可能重启过），请重新下载", "This download is gone; the panel may have restarted. Download again."}
+	}
+	return &downloadError{fmt.Sprintf("面板没能准备这个文件（HTTP %d），请检查主机连接和路径", status), fmt.Sprintf("The panel could not prepare this file (HTTP %d). Check the host connection and path.", status)}
+}
+
+// cleanFileName makes a name from a server safe to offer as a Windows file name.
+func cleanFileName(name string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '_'
+		}
+		return r
+	}, name)
+	clean = strings.TrimRight(strings.TrimSpace(clean), ". ")
+	base := strings.ToUpper(strings.SplitN(clean, ".", 2)[0])
+	switch base {
+	case "", "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return "download" + strings.TrimLeft(clean, "._")
+	}
+	return clean
+}
+
+// fetchToFile saves a response beside dest and moves it into place only once all
+// of it has arrived and matches what the server says it sent. Nothing partial is
+// ever left under the chosen name, and a file already there survives a failure.
+func fetchToFile(ctx context.Context, client *http.Client, request *http.Request, dest string, stall time.Duration, progress func(done, total int64)) (err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	response, err := client.Do(request.WithContext(ctx))
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return statusError(response.StatusCode)
+	}
+	part := dest + ".part"
+	file, err := os.Create(part)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			file.Close()
+			os.Remove(part)
+		}
+	}()
+	stalled := &downloadError{"连接中断：长时间没有收到数据", "The connection stalled: no data for a long time."}
+	watchdog := time.AfterFunc(stall, func() { cancel(stalled) })
+	defer watchdog.Stop()
+	digest := sha256.New()
+	buffer := make([]byte, 256<<10)
+	var done int64
+	progress(0, response.ContentLength)
+	for {
+		count, readErr := response.Body.Read(buffer)
+		if count > 0 {
+			watchdog.Reset(stall)
+			if _, err = file.Write(buffer[:count]); err != nil {
+				return err
+			}
+			digest.Write(buffer[:count])
+			done += int64(count)
+			progress(done, response.ContentLength)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				return cause
+			}
+			return readErr
+		}
+	}
+	if response.ContentLength >= 0 && done != response.ContentLength {
+		return &downloadError{"连接中断：文件没有收全", "The connection broke before the whole file arrived."}
+	}
+	if want := response.Header.Get("X-Content-SHA256"); want != "" && !strings.EqualFold(want, hex.EncodeToString(digest.Sum(nil))) {
+		return &downloadError{"文件校验不一致，已丢弃，请重试", "The file failed its checksum and was discarded. Retry."}
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(part, dest)
+}
+
+func (a *App) describeDownloadError(err error) string {
+	var known *downloadError
+	switch {
+	case errors.As(err, &known):
+		return a.t(known.zh, known.en)
+	case errors.Is(err, windows.ERROR_DISK_FULL), errors.Is(err, windows.ERROR_HANDLE_DISK_FULL):
+		return a.t("这台电脑的磁盘空间不足", "This computer is out of disk space.")
+	case errors.Is(err, os.ErrPermission), errors.Is(err, windows.ERROR_SHARING_VIOLATION):
+		return a.t("不能写入这个位置，或文件正被其他程序占用", "Cannot write there, or another program has the file open.")
+	}
+	return a.t("连接中断，请确认面板可用后重试", "The connection broke. Check the panel and retry.")
+}
+
+func (a *App) emitDownload(d *download, state, message string) {
+	if a.windows[d.window.hwnd] != d.window {
+		return
+	}
+	d.window.emit(map[string]any{"t": "saveFile", "id": d.id, "state": state, "name": d.name, "stage": d.stage, "bytes": d.done, "total": d.total, "error": message, "dest": d.dest})
+}
+
+// saveFile asks where to save, then has the panel prepare the file and fetches
+// it through this panel's gateway, so the page never sees the path it goes to.
+func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
+	refuse := func(message string) {
+		w.emit(map[string]any{"t": "saveFile", "id": id, "state": "failed", "name": name, "error": message})
+	}
+	if id == "" || hostID == "" || remote == "" || w.panel == nil || a.downloads[id] != nil {
+		refuse(a.t("这个下载请求不被接受", "This download request is not accepted."))
+		return
+	}
+	gateway, err := a.gatewayFor(w.panel)
+	if err != nil {
+		logf("download gateway: %v", err)
+		refuse(a.describeDownloadError(err))
+		return
+	}
+	dest, chosen := a.askSavePath(w, cleanFileName(name))
+	if !chosen {
+		w.emit(map[string]any{"t": "saveFile", "id": id, "state": "dismissed", "name": name})
+		return
+	}
+	a.config.SaveDir = filepath.Dir(dest)
+	a.config.save()
+	ctx, cancel := context.WithCancel(context.Background())
+	if size <= 0 {
+		size = -1
+	}
+	d := &download{id: id, window: w, name: filepath.Base(dest), dest: dest, cancel: cancel, stage: "preparing", total: size}
+	a.downloads[id] = d
+	a.emitDownload(d, "preparing", "")
+	a.showTaskbarProgress(w)
+	source := &ticketSource{
+		base:     gateway.origin + "/api/v8/hosts/" + url.PathEscape(hostID) + "/files/download/tickets",
+		cookie:   &http.Cookie{Name: gateway.cookieName, Value: gateway.secret},
+		client:   &http.Client{Transport: &http.Transport{DisableCompression: true}},
+		pause:    1500 * time.Millisecond,
+		patience: 90 * time.Second,
+	}
+	go func() {
+		defer source.client.CloseIdleConnections()
+		report := func(stage string) func(done, total int64) {
+			last := time.Time{}
+			return func(done, total int64) {
+				if now := time.Now(); done != total && now.Sub(last) < 200*time.Millisecond {
+					return
+				} else {
+					last = now
+				}
+				if total <= 0 {
+					total = size
+				}
+				ui(func() {
+					d.stage, d.done, d.total = stage, done, total
+					a.emitDownload(d, stage, "")
+					a.showTaskbarProgress(w)
+				})
+			}
+		}
+		err := source.save(ctx, remote, dest, report("preparing"), report("receiving"))
+		cancelled := ctx.Err() != nil && errors.Is(err, context.Canceled)
+		cancel()
+		ui(func() { a.finishDownload(d, err, cancelled) })
+	}()
+}
+
+// ticketSource is one panel's two-step download: prepare, then fetch.
+type ticketSource struct {
+	base     string
+	cookie   *http.Cookie
+	client   *http.Client
+	pause    time.Duration
+	patience time.Duration // how long the panel may stay unreachable, as in a restart
+}
+
+func (s *ticketSource) call(ctx context.Context, method, target string, body any, out any) (int, error) {
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		reader = bytes.NewReader(raw)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, target, reader)
+	if err != nil {
+		return 0, err
+	}
+	request.AddCookie(s.cookie)
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	response, err := s.client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusOK && out != nil {
+		return response.StatusCode, json.NewDecoder(response.Body).Decode(out)
+	}
+	return response.StatusCode, nil
+}
+
+// waitReady watches a ticket until the file is on the panel.
+func (s *ticketSource) waitReady(ctx context.Context, target string, progress func(done, total int64)) error {
+	lastAnswer := time.Now()
+	for {
+		var answer struct {
+			State    string `json:"state"`
+			Received int64  `json:"received"`
+			Size     int64  `json:"size"`
+			Status   int    `json:"status"`
+		}
+		status, err := s.call(ctx, http.MethodGet, target, nil, &answer)
+		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case err != nil || status == http.StatusBadGateway || status == http.StatusServiceUnavailable:
+			if time.Since(lastAnswer) > s.patience {
+				if err == nil {
+					err = statusError(status)
+				}
+				return err
+			}
+		case status != http.StatusOK:
+			return statusError(status)
+		case answer.State == "ready":
+			return nil
+		case answer.State == "failed":
+			return statusError(answer.Status)
+		default:
+			lastAnswer = time.Now()
+			progress(answer.Received, 0)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(s.pause):
+		}
+	}
+}
+
+func (s *ticketSource) save(ctx context.Context, remote, dest string, preparing, receiving func(done, total int64)) error {
+	var created struct {
+		Ticket string `json:"ticket"`
+	}
+	status, err := s.call(ctx, http.MethodPost, s.base, map[string]string{"path": remote}, &created)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK || created.Ticket == "" {
+		return statusError(status)
+	}
+	target := s.base + "/" + url.PathEscape(created.Ticket)
+	// Cancelled or finished alike, the panel's copy is no longer needed.
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = s.call(cleanup, http.MethodDelete, target, nil, nil)
+	}()
+	if err = s.waitReady(ctx, target, preparing); err != nil {
+		return err
+	}
+	request, err := http.NewRequest(http.MethodGet, target+"/content", nil)
+	if err != nil {
+		return err
+	}
+	request.AddCookie(s.cookie)
+	return fetchToFile(ctx, s.client, request, dest, downloadStallLimit, receiving)
+}
+
+func (a *App) finishDownload(d *download, err error, cancelled bool) {
+	delete(a.downloads, d.id)
+	window := d.window
+	foreground, _, _ := procGetForegroundWindow.Call()
+	_, watching := a.windows[foreground]
+	switch {
+	case cancelled:
+		logf("download cancelled: %s", d.name)
+		a.emitDownload(d, "cancelled", "")
+	case err != nil:
+		logf("download failed: %s: %v", d.name, err)
+		message := a.describeDownloadError(err)
+		a.emitDownload(d, "failed", message)
+		if !watching {
+			a.notify(a.notifyWindow(window), a.t("下载失败：", "Download failed: ")+d.name, message, "error", "")
+		}
+	default:
+		logf("download saved: %s", d.name)
+		a.finished[d.id] = d.dest
+		a.emitDownload(d, "done", "")
+		if !watching {
+			a.notify(a.notifyWindow(window), a.t("下载完成：", "Download finished: ")+d.name, d.dest, "info", "")
+		}
+	}
+	a.showTaskbarProgress(window)
+}
+
+// notifyWindow is the window that started something, or the main one if it has closed.
+func (a *App) notifyWindow(w *Window) *Window {
+	if a.windows[w.hwnd] == w {
+		return w
+	}
+	return a.primary()
+}
+
+func (a *App) cancelDownload(id string) {
+	if d := a.downloads[id]; d != nil {
+		d.cancel()
+	}
+}
+
+// revealDownload shows a saved file in Explorer. Only a file this program saved
+// can be named, by its id: the page cannot point Explorer anywhere else.
+func (a *App) revealDownload(id string) {
+	dest, ok := a.finished[id]
+	if !ok {
+		return
+	}
+	if _, err := os.Stat(dest); err != nil {
+		shellOpen(filepath.Dir(dest))
+		return
+	}
+	procShellExecuteW.Call(0, up("open"), up("explorer.exe"), up(`/select,"`+dest+`"`), 0, swShowNormal)
+}
+
+type openFileName struct {
+	StructSize    uint32
+	Owner         uintptr
+	Instance      uintptr
+	Filter        *uint16
+	CustomFilter  *uint16
+	MaxCustFilter uint32
+	FilterIndex   uint32
+	File          *uint16
+	MaxFile       uint32
+	FileTitle     *uint16
+	MaxFileTitle  uint32
+	InitialDir    *uint16
+	Title         *uint16
+	Flags         uint32
+	FileOffset    uint16
+	FileExtension uint16
+	DefExt        *uint16
+	CustData      uintptr
+	Hook          uintptr
+	TemplateName  *uint16
+	Reserved      uintptr
+	Reserved2     uint32
+	FlagsEx       uint32
+}
+
+const (
+	ofnOverwritePrompt = 0x00000002
+	ofnHideReadOnly    = 0x00000004
+	ofnNoChangeDir     = 0x00000008
+	ofnPathMustExist   = 0x00000800
+	ofnExplorer        = 0x00080000
+)
+
+// askSavePath runs the system's save dialog, which also asks before overwriting.
+func (a *App) askSavePath(w *Window, name string) (string, bool) {
+	buffer := make([]uint16, 32768)
+	suggested, err := windows.UTF16FromString(name)
+	if err != nil || len(suggested) > len(buffer) {
+		suggested = []uint16{0}
+	}
+	copy(buffer, suggested)
+	filter := utf16.Encode([]rune(a.t("所有文件", "All files") + "\x00*.*\x00\x00"))
+	dialog := openFileName{
+		Owner:   w.hwnd,
+		Filter:  &filter[0],
+		File:    &buffer[0],
+		MaxFile: uint32(len(buffer)),
+		Flags:   ofnOverwritePrompt | ofnHideReadOnly | ofnNoChangeDir | ofnPathMustExist | ofnExplorer,
+	}
+	dialog.StructSize = uint32(unsafe.Sizeof(dialog))
+	if a.config.SaveDir != "" {
+		dialog.InitialDir, _ = windows.UTF16PtrFromString(a.config.SaveDir)
+	}
+	saved, _, _ := procGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&dialog)))
+	if saved == 0 {
+		return "", false
+	}
+	return windows.UTF16ToString(buffer), true
+}
+
+// ITaskbarList3, called only on the UI thread.
+var (
+	taskbarClass = windows.GUID{Data1: 0x56FDF344, Data2: 0xFD6D, Data3: 0x11D0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
+	taskbarIface = windows.GUID{Data1: 0xEA1AFB91, Data2: 0x9E28, Data3: 0x4B86, Data4: [8]byte{0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF}}
+	taskbarList  uintptr
+	taskbarTried bool
+)
+
+const (
+	tbpfNoProgress    = 0
+	tbpfIndeterminate = 1
+	tbpfNormal        = 2
+
+	taskbarHrInit           = 3
+	taskbarSetProgressValue = 9
+	taskbarSetProgressState = 10
+)
+
+func taskbarCall(method int, args ...uintptr) {
+	table := *(*uintptr)(unsafe.Pointer(taskbarList))
+	function := *(*uintptr)(unsafe.Pointer(table + uintptr(method)*unsafe.Sizeof(uintptr(0))))
+	syscall.SyscallN(function, append([]uintptr{taskbarList}, args...)...)
+}
+
+func loadTaskbar() bool {
+	if !taskbarTried {
+		taskbarTried = true
+		const clsctxInprocServer = 1
+		result, _, _ := procCoCreateInstance.Call(uintptr(unsafe.Pointer(&taskbarClass)), 0, clsctxInprocServer, uintptr(unsafe.Pointer(&taskbarIface)), uintptr(unsafe.Pointer(&taskbarList)))
+		if int32(result) < 0 || taskbarList == 0 {
+			logf("taskbar progress unavailable: 0x%x", uint32(result))
+			taskbarList = 0
+		} else {
+			taskbarCall(taskbarHrInit)
+		}
+	}
+	return taskbarList != 0
+}
+
+// taskbarSummary adds up what a window is transferring. A download counts half
+// for reaching the panel and half for reaching this computer.
+func taskbarSummary(downloads []*download, upload float64) (state int, done, total uint64) {
+	const scale = 1 << 20
+	anyUnknown := false
+	for _, d := range downloads {
+		if d.total <= 0 {
+			anyUnknown = true
+			continue
+		}
+		share := min(float64(d.done)/float64(d.total), 1) / 2
+		if d.stage == "receiving" {
+			share += 0.5
+		}
+		done += uint64(share * scale)
+		total += scale
+	}
+	if upload >= 0 {
+		done += uint64(upload * scale)
+		total += scale
+	}
+	switch {
+	case total > 0:
+		return tbpfNormal, done, total
+	case anyUnknown:
+		return tbpfIndeterminate, 0, 0
+	}
+	return tbpfNoProgress, 0, 0
+}
+
+func (a *App) showTaskbarProgress(w *Window) {
+	if a.windows[w.hwnd] != w || !loadTaskbar() {
+		return
+	}
+	var mine []*download
+	for _, d := range a.downloads {
+		if d.window == w {
+			mine = append(mine, d)
+		}
+	}
+	upload := -1.0
+	if w.upload != nil {
+		upload = *w.upload
+	}
+	state, done, total := taskbarSummary(mine, upload)
+	taskbarCall(taskbarSetProgressState, w.hwnd, uintptr(state))
+	if state == tbpfNormal {
+		taskbarCall(taskbarSetProgressValue, w.hwnd, uintptr(done), uintptr(total))
+	}
+}
