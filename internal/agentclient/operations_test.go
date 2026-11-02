@@ -583,3 +583,34 @@ func TestLinuxReadOnlyHostOperationsDoNotRequireSudo(t *testing.T) {
 		t.Fatalf("service mutation did not remain behind the bounded helper: command=%q args=%#v err=%v", command, args, err)
 	}
 }
+
+func TestOperationsDirSizeCountsTheFolderTree(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "site", "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, size := range map[string]int{"site/index.html": 100, "site/logs/a.log": 250} {
+		if err := os.WriteFile(filepath.Join(root, name), make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	op := NewOperations(fileaccess.Policy{AllowedRoots: []string{root}})
+	frames := make(chan protocol.TunnelFrame, 4)
+	send := func(frame protocol.TunnelFrame) error { frames <- frame; return nil }
+	ctx := context.Background()
+	op.Handle(ctx, protocol.TunnelFrame{Type: "open", SessionID: "file-size", Purpose: "file"}, send)
+	op.Handle(ctx, protocol.TunnelFrame{Type: "data", SessionID: "file-size", Payload: payload(protocol.FileRequest{Action: "dirsize", Path: filepath.Join(root, "site")})}, send)
+	var last protocol.TunnelFrame
+	for len(frames) > 0 {
+		last = <-frames
+	}
+	var result struct {
+		Success bool  `json:"success"`
+		Size    int64 `json:"size"`
+		Files   int64 `json:"files"`
+		Partial bool  `json:"partial"`
+	}
+	if err := json.Unmarshal(last.Payload, &result); err != nil || !result.Success || result.Size != 350 || result.Files != 2 || result.Partial {
+		t.Fatalf("frame=%+v result=%+v err=%v", last, result, err)
+	}
+}
