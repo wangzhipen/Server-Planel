@@ -62,6 +62,8 @@ if [ -f "$BACKUP_DIR/server-panel.service" ]; then
   install -o root -g root -m 644 "$BACKUP_DIR/server-panel.service" /etc/systemd/system/server-panel.service
 fi
 systemctl daemon-reload
+# Read by the panel at start: it raises an alert about the rolled-back upgrade.
+printf 'RELEASE=%s\nPREVIOUS=%s\nAT=%s\n' "$(basename "$(value REL_DIR)")" "$(basename "$PREV_LINK")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /var/lib/server-panel/upgrade-rolled-back || true
 rm -f "$MARKER"
 # --no-block: this unit is ordered before the panel, so waiting for the
 # panel to start from inside it would deadlock.

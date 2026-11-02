@@ -86,8 +86,14 @@ func (s Store) List() ([]Bundle, error) {
 }
 
 // Last returns the most recent run's outcome, or false when none ran yet.
-func (s Store) Last() (Status, bool) {
-	raw, err := os.ReadFile(filepath.Join(s.dir(), "last.json"))
+func (s Store) Last() (Status, bool) { return s.status("last.json") }
+
+// Drill returns the most recent restore drill (a weekly trial restore of a
+// scheduled bundle), or false when none ran yet.
+func (s Store) Drill() (Status, bool) { return s.status("drill.json") }
+
+func (s Store) status(name string) (Status, bool) {
+	raw, err := os.ReadFile(filepath.Join(s.dir(), name))
 	if err != nil {
 		return Status{}, false
 	}

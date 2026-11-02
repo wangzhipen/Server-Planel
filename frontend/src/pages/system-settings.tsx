@@ -497,7 +497,7 @@ export function UpgradeCheckCard() {
 /* ---------------- Panel data backup ---------------- */
 
 interface PanelBundle { name: string; size: number; createdAt: string; version?: string; reason?: string }
-interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string } }
+interface PanelBackupState { scheduled: boolean; pending: boolean; bundles: PanelBundle[]; last?: { ok: boolean; time: string; reason: string; file: string; message: string }; drill?: { ok: boolean; time: string; file: string; message: string } }
 
 const panelBackupApi = {
   list: () => v8Api.call<PanelBackupState & { success: boolean }>("GET", "/api/v8/settings/panel-backups"),
@@ -550,6 +550,11 @@ export function PanelBackupCard() {
           {state.last && <p className={`text-sm ${state.last.ok ? "text-muted-foreground" : "text-destructive"}`}>
             {state.last.ok ? tx("最近一次备份成功：{time}（{reason}）", "Last backup succeeded: {time} ({reason})", { time: formatTimestamp(state.last.time), reason: reasonLabel(state.last.reason) })
               : tx("最近一次备份失败：{time}，原因：{message}。可查看 journalctl -u server-panel-backup。", "Last backup failed at {time}: {message}. See journalctl -u server-panel-backup.", { time: formatTimestamp(state.last.time), message: state.last.message })}
+          </p>}
+          {state.scheduled && <p className={`text-sm ${state.drill && !state.drill.ok ? "text-destructive" : "text-muted-foreground"}`}>
+            {!state.drill ? tx("每周会自动把一份每日备份恢复到临时数据库做演练，确认备份真的能用；第一次演练在下一次每日备份后进行。", "Once a week a daily backup is restored into a throwaway database to prove it works; the first drill runs after the next daily backup.")
+              : state.drill.ok ? tx("最近一次恢复演练通过：{time}（{file}）。每周自动演练一次。", "Last restore drill passed: {time} ({file}). A drill runs every week.", { time: formatTimestamp(state.drill.time), file: state.drill.file })
+              : tx("最近一次恢复演练失败：{time}，{file} 无法恢复：{message}", "Last restore drill failed at {time}: {file} could not be restored: {message}", { time: formatTimestamp(state.drill.time), file: state.drill.file, message: state.drill.message })}
           </p>}
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={busy !== "" || state.pending || !state.scheduled} onClick={() => {

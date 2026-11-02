@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,8 @@ func newAlertHub(services Services) *alerthub.Hub {
 	if services.Database != nil {
 		hub.Start(context.Background())
 		go reconcileAlertHub(hub, services.Alerts, services.K8s)
+		go reportRolledBackUpgrade(context.Background(), hub, os.Getenv("PANEL_DATA_DIR"))
+		go watchPanelBackups(hub, panelBackupStore())
 	}
 	return hub
 }

@@ -112,3 +112,23 @@ done
 
 status true "备份完成（$(du -h "$OUT/$NAME" | cut -f1)）" "$NAME"
 echo "panel backup written: $OUT/$NAME"
+
+# Restore drill: once a week a scheduled bundle is restored into a throwaway
+# database (panel-restore.sh --verify-only), so a backup that cannot be
+# restored is found before it is needed. drill.json is what the panel shows
+# and alerts on; nothing on the panel changes.
+if [ "$REASON" = scheduled ] && [ -z "$(find "$OUT/drill.json" -mmin -$((6 * 24 * 60)) 2>/dev/null)" ]; then
+  RESTORE="$BASE/current/deploy/panel-restore.sh"
+  if [ -x "$RESTORE" ]; then
+    if output=$("$RESTORE" --verify-only "$OUT/$NAME" 2>&1); then
+      drill_ok=true; drill_message="恢复演练通过"
+    else
+      drill_ok=false; drill_message=$(printf '%s' "$output" | tail -n 3)
+    fi
+    printf '{"ok":%s,"time":"%s","file":"%s","message":"%s"}\n' "$drill_ok" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(json "$NAME")" "$(json "$drill_message")" > "$OUT/drill.json.tmp"
+    chown root:server-panel "$OUT/drill.json.tmp"
+    chmod 640 "$OUT/drill.json.tmp"
+    mv -f "$OUT/drill.json.tmp" "$OUT/drill.json"
+    echo "restore drill: $drill_ok"
+  fi
+fi

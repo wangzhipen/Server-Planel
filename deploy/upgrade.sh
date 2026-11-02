@@ -421,6 +421,9 @@ rollback_release() {
   if [ "$PANEL_SERVICE_UNIT_WAS_PRESENT" = 1 ]; then
     install -o root -g root -m 644 "$BACKUP_DIR/server-panel.service" "$PANEL_SERVICE_UNIT_PATH"
   fi
+  # The panel reads this note when it starts and raises an alert, so a
+  # rolled-back upgrade is not mistaken for a successful one.
+  printf 'RELEASE=%s\nPREVIOUS=%s\nAT=%s\n' "$RELEASE" "$(basename "${PREV_LINK:-none}")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$DATA/upgrade-rolled-back" || true
   # A hardening drop-in introduced by this upgrade must not outlive it.
   if [ "${LEGACY_HARDENING_CREATED:-0}" = 1 ] && [ -n "${LEGACY_HARDENING_DROPIN:-}" ]; then
     rm -f -- "$LEGACY_HARDENING_DROPIN"

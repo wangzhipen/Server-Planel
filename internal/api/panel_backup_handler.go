@@ -128,6 +128,9 @@ func (h *PanelBackupHandler) List(c *gin.Context) {
 	if last, ok := h.Store.Last(); ok {
 		answer["last"] = last
 	}
+	if drill, ok := h.Store.Drill(); ok {
+		answer["drill"] = drill
+	}
 	c.JSON(http.StatusOK, answer)
 }
 
