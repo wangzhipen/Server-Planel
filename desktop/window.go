@@ -201,8 +201,9 @@ func followMonitorScale(view *edge.Chromium) {
 	}
 }
 
+// A minimized window still gets activated, and the view refuses focus then.
 func (w *Window) focusContent() {
-	if w.view != nil {
+	if w.view != nil && !isIconic(w.hwnd) {
 		w.view.Focus()
 	}
 }
