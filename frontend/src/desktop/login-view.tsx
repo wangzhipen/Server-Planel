@@ -7,6 +7,7 @@ import { desktopPost } from "@/lib/desktop";
 import { setPanelPalette } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { PlainTitleBar } from "@/desktop/connect-view";
+import { AuthLayout, panelTitle } from "@/desktop/panel-identity";
 import { useNativeState } from "@/desktop/native";
 
 // The client's own sign-in. The account checks stay the panel's: this posts the
@@ -70,6 +71,9 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const { theme, toggleTheme } = useTheme();
   const { panels, lastKnown } = useNativeState();
   const otherPanels = panels.length > 1;
+  const own = panels.find((item) => item.current);
+  // A name the user gave wins over the one the panel calls itself.
+  const shown = own?.name ? panelTitle(own) : "";
   const address = panel.url.replace(/^https?:\/\//, "");
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true });
@@ -130,8 +134,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
 
   return (
     <div className="dt-shell">
-      <PlainTitleBar title={info.name} />
-      <main className="dt-center">
+      <PlainTitleBar title={shown || info.name} />
+      <AuthLayout panel={{ name: shown || info.name, url: panel.url, icon: own?.icon }}>
         <div className="dt-card">
           {stage.kind === "loading" && <div className="grid h-52 place-items-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
           {stage.kind === "offline" && (
@@ -173,7 +177,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
           <button type="button" aria-label={tx("切换语言", "Change language")} onClick={() => setLanguage(language === "zh-CN" ? "en-US" : "zh-CN")}><Languages className="mr-1 inline h-3.5 w-3.5" />{tx("English", "中文")}</button>
           <button type="button" aria-label={theme === "light" ? tx("切换到深色", "Switch to dark") : tx("切换到浅色", "Switch to light")} onClick={toggleTheme}>{theme === "light" ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}</button>
         </footer>
-      </main>
+      </AuthLayout>
     </div>
   );
 }

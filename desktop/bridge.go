@@ -56,7 +56,7 @@ func (w *Window) pushState() {
 	a := w.app
 	panels := make([]map[string]any, 0, len(a.config.Panels))
 	for _, panel := range a.config.Panels {
-		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "current": w.panel != nil && w.panel.ID == panel.ID})
+		panels = append(panels, map[string]any{"id": panel.ID, "name": panel.Name, "url": panel.URL, "icon": panel.Icon, "current": w.panel != nil && w.panel.ID == panel.ID})
 	}
 	foreground, _, _ := procGetForegroundWindow.Call()
 	home := a.panelHome(w.panelID)
@@ -106,6 +106,7 @@ func (w *Window) onMessage(message, source string) {
 		Path      string     `json:"path"`
 		URL       string     `json:"url"`
 		Name      string     `json:"name"`
+		Icon      string     `json:"icon"`
 		ID        string     `json:"id"`
 		Title     string     `json:"title"`
 		Body      string     `json:"body"`
@@ -302,6 +303,17 @@ func (w *Window) onMessage(message, source string) {
 		}
 	case "removePanel":
 		a.removePanel(m.ID)
+	case "panelEdit":
+		if panel := a.config.panel(m.ID); panel != nil {
+			panel.Name = cleanPanelName(m.Name)
+			if validPanelIcon(m.Icon) {
+				panel.Icon = m.Icon
+			} else {
+				logf("panel icon refused: %d bytes", len(m.Icon))
+			}
+			a.config.save()
+			a.panelsChanged()
+		}
 	case "set":
 		a.onSetting(m.Key, m.Value)
 		w.pushState()

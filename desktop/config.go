@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"unicode"
 )
 
 // Panel is one server the client can connect to. Port is its local gateway's;
@@ -22,6 +24,8 @@ type Panel struct {
 	URL     string `json:"url"`
 	Port    int    `json:"port,omitempty"`
 	CertPin string `json:"certPin,omitempty"`
+	// Icon is a small picture the user chose, as a data URL.
+	Icon string `json:"icon,omitempty"`
 	// What the panel last said about its hosts, for when it can't be asked.
 	LastHosts []trayHost `json:"lastHosts,omitempty"`
 	LastSeen  int64      `json:"lastSeen,omitempty"`
@@ -161,6 +165,35 @@ func (c *Config) panel(id string) *Panel {
 }
 
 // label is how the panel is called wherever several are in view.
+const maxPanelIcon = 48 << 10
+
+// validPanelIcon accepts what the page's own resizing produces and nothing else:
+// a data URL small enough for the state pushed to every window.
+func validPanelIcon(icon string) bool {
+	if icon == "" {
+		return true
+	}
+	if len(icon) > maxPanelIcon {
+		return false
+	}
+	for _, prefix := range []string{"data:image/png;base64,", "data:image/webp;base64,"} {
+		if strings.HasPrefix(icon, prefix) {
+			data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(icon, prefix))
+			return err == nil && len(data) > 0
+		}
+	}
+	return false
+}
+
+func cleanPanelName(name string) string {
+	name = strings.Join(strings.FieldsFunc(name, func(char rune) bool { return unicode.IsControl(char) }), " ")
+	name = strings.TrimSpace(name)
+	if runes := []rune(name); len(runes) > 40 {
+		name = string(runes[:40])
+	}
+	return name
+}
+
 func (p *Panel) label() string {
 	if p.Name != "" {
 		return p.Name

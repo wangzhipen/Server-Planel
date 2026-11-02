@@ -490,3 +490,22 @@ func TestBetaChannelFollowsWhicheverIsNewer(t *testing.T) {
 		t.Fatal("beta stands alone when stable can't be read")
 	}
 }
+
+func TestPanelIdentityValues(t *testing.T) {
+	for _, good := range []string{"", "data:image/png;base64,iVBORw0KGgo=", "data:image/webp;base64,UklGRg=="} {
+		if !validPanelIcon(good) {
+			t.Errorf("refused %q", good)
+		}
+	}
+	for _, bad := range []string{"http://x/a.png", "data:image/svg+xml;base64,PHN2Zz4=", "data:text/html;base64,PGI+", "data:image/png;base64,***", "data:image/png;base64,", "data:image/png;base64," + strings.Repeat("A", maxPanelIcon)} {
+		if validPanelIcon(bad) {
+			t.Errorf("accepted %.60q", bad)
+		}
+	}
+	if got := cleanPanelName("  家里\n的\t服务器 "); got != "家里 的 服务器" {
+		t.Errorf("%q", got)
+	}
+	if got := cleanPanelName(strings.Repeat("名", 50)); len([]rune(got)) != 40 {
+		t.Errorf("%q", got)
+	}
+}

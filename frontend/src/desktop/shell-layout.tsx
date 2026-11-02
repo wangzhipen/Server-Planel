@@ -1,7 +1,7 @@
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
-  ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
+  ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
 import { APP_ROUTES, aiContextFromPath, appRelativePath, type RouteKey } from "@/app/routes";
 import { v8Api } from "@/api/v8";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 import { useTheme } from "@/themes/theme-provider";
 import { ClientSettingsDialog, CloseAskDialog, updateText } from "@/desktop/client-dialogs";
+import { PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
 import { settleHealth, type HealthStreak } from "@/desktop/health-streak";
 import { hostChanges } from "@/desktop/host-notices";
 import { downloadPercent, useClientDownloads } from "@/lib/client-downloads";
@@ -160,16 +161,19 @@ function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelNa
   const { tx } = useI18n();
   const { panels } = useNativeState();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const current = panels.find((panel) => panel.current);
   const entries: MenuEntry[] = [
     ...panels.map<MenuEntry>((panel) => {
       const host = panel.url.replace(/^https?:\/\//, "");
-      return { label: panel.name || host, sub: panel.name ? host : undefined, checked: panel.current, onSelect: () => { if (!panel.current) desktopPost({ t: "switchPanel", id: panel.id }); } };
+      return { label: panel.name || host, sub: panel.name ? host : undefined, icon: panel.icon ? <PanelMark icon={panel.icon} size={16} /> : undefined, checked: panel.current, onSelect: () => { if (!panel.current) desktopPost({ t: "switchPanel", id: panel.id }); } };
     }),
     ...panels.filter((panel) => !panel.current).map<MenuEntry>((panel) => ({
       label: tx("在新窗口打开 {name}", "Open {name} in a window", { name: panel.name || panel.url.replace(/^https?:\/\//, "") }),
       onSelect: () => desktopPost({ t: "openPanel", id: panel.id }),
     })),
     { separator: true },
+    ...(current ? [{ label: tx("名称和图标…", "Name and picture…"), icon: <Pencil className="h-3.5 w-3.5" />, onSelect: () => setEditing(true) }] : []),
     { label: tx("连接其他面板…", "Connect to another panel…"), icon: <Plus className="h-3.5 w-3.5" />, onSelect: () => desktopPost({ t: "showConnect" }) },
     { label: tx("新建窗口", "New window"), hint: "Ctrl+Shift+N", onSelect: () => desktopPost({ t: "newWindow" }) },
     { separator: true },
@@ -180,9 +184,10 @@ function PanelSwitcher({ panelName, onOpenSettings, onOpenShortcuts }: { panelNa
   return (
     <>
       <button type="button" className="dt-brand" title={tx("切换面板、新建窗口和客户端设置", "Switch panel, new window and client settings")} aria-haspopup="menu" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setMenu({ x: box.left + 4, y: box.bottom + 2 }); }}>
-        <span className="dt-brand-mark"><Layers className="h-3.5 w-3.5" strokeWidth={2.4} /></span>
-        <span className="dt-brand-name">{panelName}</span>
+        <PanelMark icon={current?.icon} />
+        <span className="dt-brand-name">{current ? panelTitle(current) : panelName}</span>
       </button>
+      <PanelIdentityDialog panel={editing && current ? current : null} onClose={() => setEditing(false)} />
       {menu && <Menu x={menu.x} y={menu.y} width={280} entries={entries} onClose={() => setMenu(null)} />}
     </>
   );

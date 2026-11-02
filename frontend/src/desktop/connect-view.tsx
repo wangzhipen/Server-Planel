@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Layers, Loader2, ShieldAlert, Trash2 } from "lucide-react";
+import { Layers, Loader2, Pencil, ShieldAlert, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
 import { useNativeEvent, useNativeState } from "@/desktop/native";
 import { ResizeGrips, WindowControls, dragHandlers } from "@/desktop/window-controls";
+import { AuthLayout, PanelIdentityDialog, PanelMark, panelTitle } from "@/desktop/panel-identity";
 
 /** The bar of a window that has no workspace yet: sign-in and connect. */
 export function PlainTitleBar({ title }: { title: string }) {
@@ -23,15 +24,19 @@ export function PanelList({ children }: { children?: ReactNode }) {
   const { tx } = useI18n();
   const { panels } = useNativeState();
   const [removing, setRemoving] = useState("");
+  const [editing, setEditing] = useState("");
   return (
     <ul className="divide-y rounded-lg border">
+      <PanelIdentityDialog panel={panels.find((panel) => panel.id === editing) || null} onClose={() => setEditing("")} />
       {panels.map((panel) => (
         <li key={panel.id} className="flex items-center gap-3 px-3 py-2">
+          <PanelMark icon={panel.icon} size={28} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium">{panel.name || panel.url.replace(/^https?:\/\//, "")}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
+            <p className="truncate text-[13px] font-medium">{panelTitle(panel)}{panel.current && <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-[11px] font-normal text-accent-foreground">{tx("当前", "Current")}</span>}</p>
             {panel.name && <p className="truncate text-xs text-muted-foreground">{panel.url}</p>}
           </div>
           {!panel.current && <Button type="button" size="sm" variant="ghost" onClick={() => desktopPost({ t: "switchPanel", id: panel.id })}>{tx("切换", "Switch")}</Button>}
+          <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("名称和图标", "Name and picture")} title={tx("名称和图标", "Name and picture")} onClick={() => setEditing(panel.id)}><Pencil className="h-3.5 w-3.5" /></Button>
           {removing === panel.id
             ? <Button type="button" size="sm" variant="destructive" onClick={() => { desktopPost({ t: "removePanel", id: panel.id }); setRemoving(""); }}>{tx("确认移除并退出登录", "Remove and sign out")}</Button>
             : <Button type="button" size="icon" variant="ghost" className="h-8 w-8" aria-label={tx("移除", "Remove")} title={tx("移除", "Remove")} onClick={() => setRemoving(panel.id)}><Trash2 className="h-4 w-4" /></Button>}
@@ -74,7 +79,7 @@ export function ConnectView() {
   return (
     <div className="dt-shell">
       <PlainTitleBar title="Server Panel" />
-      <main className="dt-center">
+      <AuthLayout>
         <form className="dt-card" onSubmit={submit}>
           <h1 className="text-lg font-semibold tracking-tight">{tx("连接面板", "Connect to a panel")}</h1>
           <p className="mt-1 text-[13px] text-muted-foreground">{tx("输入服务器面板的地址，之后在这里登录和管理你的服务器。", "Enter your Server Panel's address. You sign in and manage your servers from here.")}</p>
@@ -102,7 +107,7 @@ export function ConnectView() {
             <Button type="submit" disabled={busy || !address.trim()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}{busy ? tx("正在连接…", "Connecting…") : tx("连接", "Connect")}</Button>
           </div>
         </form>
-      </main>
+      </AuthLayout>
     </div>
   );
 }
