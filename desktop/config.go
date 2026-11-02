@@ -78,6 +78,7 @@ type Config struct {
 	HotkeyShow    string           `json:"hotkeyShow,omitempty"`
 	HotkeyPalette string           `json:"hotkeyPalette,omitempty"`
 	UpdateChannel string           `json:"updateChannel,omitempty"` // empty is stable, or beta
+	Proxy         string           `json:"proxy,omitempty"`         // empty is direct, "system", or a proxy URL
 	SkipVersion   string           `json:"skipVersion,omitempty"`   // gone back from, so not taken again
 	RolledBack    string           `json:"rolledBack,omitempty"`    // not yet told to the user
 	PrevVersion   string           `json:"prevVersion,omitempty"`

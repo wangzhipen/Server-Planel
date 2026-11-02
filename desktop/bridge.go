@@ -5,7 +5,7 @@ package main
 import (
 	"crypto/tls"
 	"encoding/json"
-	"net"
+	"errors"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -85,7 +85,7 @@ func (w *Window) pushState() {
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
 			"hotkeyFailed": a.hotkeyFailed, "zoom": a.config.Zoom,
-			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(),
+			"updateChannel": channelName(a.config.UpdateChannel), "prevVersion": prevVersion(), "proxy": a.config.Proxy,
 		},
 	})
 }
@@ -390,6 +390,15 @@ func (a *App) onSetting(key string, value any) {
 		a.setHotkey(&a.config.HotkeyShow, a.config.HotkeyPalette, value)
 	case "hotkeyPalette":
 		a.setHotkey(&a.config.HotkeyPalette, a.config.HotkeyShow, value)
+	case "proxy":
+		if text, ok := value.(string); ok && validProxySetting(strings.TrimSpace(text)) {
+			a.config.Proxy = strings.TrimSpace(text)
+			setProxySetting(a.config.Proxy)
+			// Open connections went the old way; new ones go the new way.
+			for _, gateway := range a.gateways {
+				gateway.route.Load().transport.CloseIdleConnections()
+			}
+		}
 	case "zoom":
 		if zoom, ok := value.(float64); ok && zoom >= 0.75 && zoom <= 1.5 {
 			a.config.Zoom = zoom
@@ -751,26 +760,29 @@ func probePanel(origin, pin string) (code, fingerprint string) {
 }
 
 // peerFingerprint reads the certificate only to show it, so it is not verified.
+// It goes the way the panel's own requests do, through the proxy if there is one.
 func peerFingerprint(origin string) string {
-	parsed, err := url.Parse(origin)
-	if err != nil {
-		return ""
+	seen := ""
+	transport := &http.Transport{
+		Proxy:               panelProxy,
+		TLSHandshakeTimeout: 5 * time.Second,
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12, VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) > 0 {
+				seen = certFingerprint(state.PeerCertificates[0])
+			}
+			// Seen is all that was wanted; nothing is sent to an unchecked server.
+			return errFingerprintRead
+		}},
 	}
-	address := parsed.Host
-	if _, _, err := net.SplitHostPort(address); err != nil {
-		address = net.JoinHostPort(address, "443")
+	defer transport.CloseIdleConnections()
+	client := http.Client{Transport: transport, Timeout: 8 * time.Second}
+	if response, err := client.Get(origin + "/"); err == nil {
+		response.Body.Close()
 	}
-	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", address, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
-	if err != nil {
-		return ""
-	}
-	defer connection.Close()
-	certificates := connection.ConnectionState().PeerCertificates
-	if len(certificates) == 0 {
-		return ""
-	}
-	return certFingerprint(certificates[0])
+	return seen
 }
+
+var errFingerprintRead = errors.New("certificate read")
 
 func (a *App) removePanel(id string) {
 	next := a.config.Panels[:0:0]

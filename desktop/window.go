@@ -267,11 +267,14 @@ func followMonitorScale(view *edge.Chromium) {
 	}
 }
 
-// A minimized window still gets activated, and the view refuses focus then.
+// A window still gets activated while minimized, hidden or disabled by a dialog
+// of its own (saving a file), and the view refuses focus then. Asking anyway only
+// fills the log with errors that mean nothing.
 func (w *Window) focusContent() {
-	if w.view != nil && !isIconic(w.hwnd) {
-		w.view.Focus()
+	if w.view == nil || isIconic(w.hwnd) || !isVisible(w.hwnd) || !isEnabled(w.hwnd) {
+		return
 	}
+	w.view.Focus()
 }
 
 func (w *Window) bringToFront() {

@@ -111,6 +111,7 @@ func (g *Gateway) dialPanel(target string) (*websocket.Conn, error) {
 		scheme = "wss"
 	}
 	dialer := websocket.Dialer{
+		Proxy:            panelProxy,
 		NetDialContext:   route.transport.DialContext,
 		TLSClientConfig:  route.transport.TLSClientConfig,
 		HandshakeTimeout: 20 * time.Second,

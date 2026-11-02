@@ -8,6 +8,7 @@ import { desktopPost } from "@/lib/desktop";
 import { hotkeyFromEvent } from "@/lib/hotkey";
 import { cn } from "@/lib/utils";
 import { useNativeEvent, useNativeState, type ClientSettings } from "@/desktop/native";
+import { isProxyAddress } from "@/desktop/panel-connection";
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -61,6 +62,43 @@ function HotkeyInput({ value, other, label, failed, onChange }: { value: string;
     >
       {!recording ? value : refused ? tx("换一个组合键", "Try another") : tx("按下组合键…", "Press keys…")}
     </button>
+  );
+}
+
+/** How the client reaches its panels: directly, the way Windows is set, or through one proxy. */
+function ProxyRow({ value }: { value: string }) {
+  const { tx } = useI18n();
+  const saved = value === "" ? "none" : value === "system" ? "system" : "manual";
+  const [mode, setMode] = useState<"none" | "system" | "manual">(saved);
+  const [address, setAddress] = useState(saved === "manual" ? value : "");
+  const [wrong, setWrong] = useState(false);
+  const choose = (next: typeof mode) => {
+    setMode(next);
+    setWrong(false);
+    if (next !== "manual") set("proxy", next === "system" ? "system" : "");
+  };
+  const save = () => {
+    const text = address.trim();
+    if (!isProxyAddress(text)) return setWrong(true);
+    setWrong(false);
+    set("proxy", text);
+  };
+  const choices = [["none", tx("不使用", "None")], ["system", tx("跟随系统", "System")], ["manual", tx("手动", "Manual")]] as const;
+  return (
+    <div>
+      <Row label={tx("代理", "Proxy")} hint={tx("只影响客户端连接面板（页面、终端、更新），不支持 PAC 脚本和需要密码的代理", "Only for the client's connections to panels (pages, terminals, updates); PAC scripts and proxies needing a password are not supported")}>
+        <div className="dt-segments" role="radiogroup" aria-label={tx("代理", "Proxy")}>
+          {choices.map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={mode === key} className={cn(mode === key && "dt-segment-on")} onClick={() => choose(key)}>{label}</button>)}
+        </div>
+      </Row>
+      {mode === "manual" && (
+        <form className="flex items-center gap-2 pb-2.5" onSubmit={(event) => { event.preventDefault(); save(); }}>
+          <input aria-label={tx("代理地址", "Proxy address")} value={address} spellCheck={false} placeholder="http://10.0.0.1:3128" className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 font-mono text-[13px]" onChange={(event) => { setAddress(event.target.value); setWrong(false); }} />
+          <Button size="sm" variant="outline" type="submit" disabled={address.trim() === value}>{address.trim() === value && value ? tx("已保存", "Saved") : tx("保存", "Save")}</Button>
+        </form>
+      )}
+      {wrong && <p role="alert" className="-mt-1 pb-2.5 text-xs text-destructive">{tx("请填 http://、https:// 或 socks5:// 开头的地址和端口，不带账号密码", "Enter an address and port starting with http://, https:// or socks5://, without a user name or password")}</p>}
+    </div>
   );
 }
 
@@ -132,6 +170,9 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
               {settings.hotkeyFailed.length > 0 && <p role="alert" className="pb-2 text-xs text-destructive">{tx("{keys} 已被其他程序占用，暂时不可用。点击它换一个组合键。", "{keys} is taken by another program and won't work. Click it to choose another.", { keys: settings.hotkeyFailed.join("、") })}</p>}
             </>}
           </div>
+
+          <h3 className="dt-section-title">{tx("网络", "Network")}</h3>
+          <ProxyRow value={settings.proxy} />
 
           <h3 className="dt-section-title">{tx("关于", "About")}</h3>
           <Row label={`Server Panel ${version}`} hint={updateText(update, tx)}>

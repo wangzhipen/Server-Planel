@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comparePanel, formatFingerprint, isPlainHttp, isPrivateAddress } from "@/desktop/panel-connection";
+import { comparePanel, formatFingerprint, isPlainHttp, isPrivateAddress, isProxyAddress } from "@/desktop/panel-connection";
 
 describe("isPrivateAddress", () => {
   it.each(["http://10.0.0.5:8080", "http://192.168.1.10", "http://172.16.0.1", "http://172.31.255.1", "http://100.100.1.1", "http://127.0.0.1:8080", "http://panel", "https://panel.lan", "https://panel.corp.internal", "http://[fd00::1]:8080", "http://[fe80::1]"])("%s is private", (url) => {
@@ -39,5 +39,14 @@ describe("comparePanel", () => {
     expect(comparePanel({ version: "v1.1.0", contract: "x" }, client).kind).toBe("different");
     expect(comparePanel({ version: "v1.1.0-abc-r270", contract: "x" }, { version: "2.0.0", contract: "c" }).kind).toBe("different");
     expect(comparePanel({ version: "v1.1.0-abc-r276", contract: "x" }, client).kind).toBe("different");
+  });
+});
+
+describe("isProxyAddress", () => {
+  it("takes the addresses the client accepts", () => {
+    for (const ok of ["http://10.0.0.1:3128", "https://p.lan", "socks5://proxy.lan:1080", "http://p:1/"]) expect(isProxyAddress(ok)).toBe(true);
+  });
+  it("refuses passwords, paths and other schemes", () => {
+    for (const bad of ["http://user:pass@p:1", "ftp://p:1", "p:3128", "http://p:1/path", "http://p:1?x=1", "", "system"]) expect(isProxyAddress(bad)).toBe(false);
   });
 });

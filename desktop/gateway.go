@@ -19,6 +19,7 @@ import (
 	"hash/crc32"
 	"hash/fnv"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -73,6 +74,8 @@ type Gateway struct {
 	keys    map[string]time.Time
 	cookies map[string]sessionCookie
 	relays  map[string]*termRelay
+	// checking is the panel check under way, which every window asking meanwhile shares.
+	checking *panelCheck
 }
 
 // startGateway listens on the preferred port, or on the first free one this
@@ -153,11 +156,12 @@ func randomToken() string {
 	return hex.EncodeToString(raw)
 }
 
-// newPanelTransport talks to the panel directly. A panel with a certificate the
+// newPanelTransport talks to the panel, through the proxy the person chose if any. A panel with a certificate the
 // system does not trust works only once its fingerprint was accepted on the
 // connect screen; the pin then replaces, and only then replaces, normal checks.
 func newPanelTransport(pin string) *http.Transport {
 	transport := &http.Transport{
+		Proxy:                 panelProxy,
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ExpectContinueTimeout: time.Second,
@@ -435,7 +439,38 @@ func (g *Gateway) serveHealth(writer http.ResponseWriter, request *http.Request)
 	writer.Header().Set("Cache-Control", "no-store")
 	result := map[string]any{"online": false, "session": g.hasSession()}
 	if g.hasPanel {
-		ctx, cancel := context.WithTimeout(request.Context(), 5*time.Second)
+		check := g.checkPanel()
+		select {
+		case <-check.done:
+			maps.Copy(result, check.result)
+		case <-request.Context().Done():
+			return
+		}
+	}
+	_ = json.NewEncoder(writer).Encode(result)
+}
+
+type panelCheck struct {
+	done   chan struct{}
+	result map[string]any
+}
+
+// panelHealthTimeout is how long the panel gets to answer before it counts as
+// down. Slow links (a phone's hotspot) take several seconds and still work.
+const panelHealthTimeout = 10 * time.Second
+
+// checkPanel asks the panel once for every window: each window polls, and
+// separate checks would count one outage several times over.
+func (g *Gateway) checkPanel() *panelCheck {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.checking != nil {
+		return g.checking
+	}
+	check := &panelCheck{done: make(chan struct{}), result: map[string]any{}}
+	g.checking = check
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), panelHealthTimeout)
 		defer cancel()
 		route := g.route.Load()
 		probe, _ := http.NewRequestWithContext(ctx, http.MethodGet, route.url+"/health", nil)
@@ -444,16 +479,20 @@ func (g *Gateway) serveHealth(writer http.ResponseWriter, request *http.Request)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			response.Body.Close()
-			result["online"] = response.StatusCode < 500
-			result["latencyMs"] = time.Since(started).Milliseconds()
+			check.result["online"] = response.StatusCode < 500
+			check.result["latencyMs"] = time.Since(started).Milliseconds()
 			g.missed.Store(0)
 		} else if isCertError(err) {
-			result["code"] = "certificate"
-		} else if request.Context().Err() == nil && g.missed.Add(1) >= missedChecksToMove && g.onDown != nil {
+			check.result["code"] = "certificate"
+		} else if g.missed.Add(1) >= missedChecksToMove && g.onDown != nil {
 			g.onDown()
 		}
-	}
-	_ = json.NewEncoder(writer).Encode(result)
+		g.mu.Lock()
+		g.checking = nil
+		g.mu.Unlock()
+		close(check.done)
+	}()
+	return check
 }
 
 // ---- the interface ----

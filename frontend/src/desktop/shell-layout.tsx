@@ -534,11 +534,13 @@ export function MainLayout({
                   ? tx("面板暂时连不上。页面显示的是 {time} 时的数据，恢复后继续更新。", "The panel cannot be reached right now. Pages show what they had at {time} and carry on when it is back.", { time: new Date(health.lastOnline).toLocaleTimeString() })
                   : native.lastKnown
                     ? tx("面板暂时连不上。上次连上是 {time}，恢复后继续。", "The panel cannot be reached right now. It was last reached at {time}; this carries on when it is back.", { time: new Date(native.lastKnown.at * 1000).toLocaleString() })
-                    : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}</span>
+                    : tx("面板暂时连不上，打开的页面和标签都保留着，恢复后继续。", "The panel cannot be reached right now. Your pages and tabs stay as they are and carry on when it is back.")}
+                {health.code !== "certificate" && native.settings.proxy && tx(" 客户端正经过代理连接，代理不通时也会这样。", " The client connects through a proxy; this also happens when the proxy is down.")}</span>
               {health.code === "certificate"
                 ? <button type="button" className="dt-link shrink-0" onClick={() => setCheckingCert(true)}>{tx("核对新证书", "Check the new certificate")}</button>
                 : <button type="button" className="dt-link shrink-0" onClick={() => void health.check()}>{tx("立即重试", "Try now")}</button>}
               {currentPanel && <button type="button" className="dt-link shrink-0" onClick={() => setEditingAddress(true)}>{tx("更改地址", "Change address")}</button>}
+              {health.code !== "certificate" && native.settings.proxy && <button type="button" className="dt-link shrink-0" onClick={() => setSettingsOpen(true)}>{tx("代理设置", "Proxy settings")}</button>}
             </div>
           )}
           <PanelCompatNotice />

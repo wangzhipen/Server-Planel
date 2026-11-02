@@ -36,6 +36,7 @@ var (
 	procIsZoomed                 = user32.NewProc("IsZoomed")
 	procIsIconic                 = user32.NewProc("IsIconic")
 	procIsWindowVisible          = user32.NewProc("IsWindowVisible")
+	procIsWindowEnabled          = user32.NewProc("IsWindowEnabled")
 	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	procGetForegroundWindow      = user32.NewProc("GetForegroundWindow")
 	procGetDpiForWindow          = user32.NewProc("GetDpiForWindow")
@@ -399,6 +400,11 @@ func isIconic(hwnd uintptr) bool {
 
 func isVisible(hwnd uintptr) bool {
 	r, _, _ := procIsWindowVisible.Call(hwnd)
+	return r != 0
+}
+
+func isEnabled(hwnd uintptr) bool {
+	r, _, _ := procIsWindowEnabled.Call(hwnd)
 	return r != 0
 }
 

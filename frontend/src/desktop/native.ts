@@ -6,7 +6,7 @@ import { desktopPost } from "@/lib/desktop";
 
 export type NativePanel = { id: string; name: string; url: string; icon?: string; addresses?: string[]; pinned?: boolean; current: boolean };
 export type UpdateState = { state: "idle" | "checking" | "latest" | "downloading" | "ready" | "failed"; version?: string };
-export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string };
+export type ClientSettings = { closeAction: "ask" | "tray" | "quit"; autostart: boolean; notify: boolean; hotkey: boolean; hotkeyShow: string; hotkeyPalette: string; hotkeyFailed: string[]; zoom: number; updateChannel: "stable" | "beta"; prevVersion: string; proxy: string };
 /** What the panel last said about its hosts, for when it can't be asked. */
 export type LastKnown = { at: number; hosts?: Array<{ id: string; name: string; online: boolean }> };
 export type NativeState = {
@@ -34,7 +34,7 @@ const initial: NativeState = {
   canAdopt: false,
   adoptTo: "main",
   update: { state: "idle" },
-  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "" },
+  settings: { closeAction: "ask", autostart: false, notify: true, hotkey: true, hotkeyShow: "Ctrl+Alt+P", hotkeyPalette: "Ctrl+Alt+K", hotkeyFailed: [], zoom: 1, updateChannel: "stable", prevVersion: "", proxy: "" },
 };
 
 let state = initial;

@@ -1,6 +1,17 @@
 // What the client tells someone about how it reaches a panel. Pure, so it can be
 // tested without one.
 
+/** A proxy the client accepts: http, https or socks5, with no password, path or query. */
+export function isProxyAddress(text: string): boolean {
+  try {
+    const parsed = new URL(text);
+    return ["http:", "https:", "socks5:"].includes(parsed.protocol) && parsed.hostname !== "" && !parsed.username && !parsed.password
+      && (parsed.pathname === "" || parsed.pathname === "/") && !parsed.search && !parsed.hash;
+  } catch {
+    return false;
+  }
+}
+
 export function isPlainHttp(url: string) {
   return url.startsWith("http://");
 }

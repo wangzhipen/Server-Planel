@@ -124,6 +124,23 @@ func panelVersionLine(address diagnosticsAddress) string {
 	return fmt.Sprintf("  panel version %s, api %s", response.Header.Get("X-Serverpanel-Version"), response.Header.Get("X-Api-Version"))
 }
 
+// proxyKind says how the panel is reached without naming the proxy.
+func proxyKind(setting string) string {
+	switch setting {
+	case "":
+		return "none"
+	case "system":
+		if server, _ := windowsProxy(); server != "" {
+			return "system (Windows has one set)"
+		}
+		return "system (Windows has none set)"
+	}
+	if parsed, err := url.Parse(setting); err == nil {
+		return parsed.Scheme + " proxy"
+	}
+	return "set"
+}
+
 func diagnosticsFileName(now time.Time) string {
 	return "ServerPanel-diagnostics-" + now.Format("20060102-150405") + ".zip"
 }
@@ -185,7 +202,7 @@ func (a *App) exportDiagnostics(w *Window) {
 	webview, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString("")
 	var lines strings.Builder
 	fmt.Fprintf(&lines, "Server Panel %s\nWindows %s, %s\nWebView2 %s\nCreated %s\n", Version, windowsVersion(), runtime.GOARCH, webview, time.Now().Format(time.RFC3339))
-	fmt.Fprintf(&lines, "Language %s, zoom %.2f, update channel %s, windows open %d\nUpdate state %v\n", a.config.Lang, a.config.Zoom, channelName(a.config.UpdateChannel), len(a.order), a.updater.status()["state"])
+	fmt.Fprintf(&lines, "Language %s, zoom %.2f, update channel %s, windows open %d\nUpdate state %v\nProxy %s\n", a.config.Lang, a.config.Zoom, channelName(a.config.UpdateChannel), len(a.order), a.updater.status()["state"], proxyKind(a.config.Proxy))
 	names := map[string]string{}
 	panels := []diagnosticsPanel{}
 	for panelIndex, panel := range a.config.Panels {

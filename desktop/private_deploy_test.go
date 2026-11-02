@@ -5,11 +5,14 @@ package main
 import (
 	"archive/zip"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -154,6 +157,107 @@ func TestGatewayMovesAddressKeepingTheLogin(t *testing.T) {
 	}
 	if got := ask(); got != "second sid=abc" {
 		t.Fatalf("after: %q", got)
+	}
+}
+
+// Several windows asking at once is one check, so one outage is one miss.
+func TestPanelCheckIsSharedBetweenWindows(t *testing.T) {
+	var asked atomic.Int32
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked.Add(1)
+		<-release
+	}))
+	defer server.Close()
+	gateway, err := startGateway(&Panel{ID: "p-shared", URL: server.URL}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gateway.close()
+	first, second := gateway.checkPanel(), gateway.checkPanel()
+	if first != second {
+		t.Fatal("two checks under way")
+	}
+	close(release)
+	<-first.done
+	if asked.Load() != 1 || first.result["online"] != true {
+		t.Fatalf("asked %d times, result %v", asked.Load(), first.result)
+	}
+	if gateway.checkPanel() == first {
+		t.Fatal("a finished check was reused")
+	}
+}
+
+func TestProxySettingsAccepted(t *testing.T) {
+	for _, ok := range []string{"", "system", "http://10.0.0.1:3128", "socks5://proxy.lan:1080", "https://p.lan"} {
+		if !validProxySetting(ok) {
+			t.Errorf("%q refused", ok)
+		}
+	}
+	for _, bad := range []string{"http://user:pass@p:1", "ftp://p:1", "p:3128", "http://p:1/path", "http://", "direct"} {
+		if validProxySetting(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestWindowsProxySettingIsRead(t *testing.T) {
+	at := func(raw string) *url.URL { parsed, _ := url.Parse(raw); return parsed }
+	cases := []struct{ server, bypass, target, want string }{
+		{"10.0.0.1:3128", "", "http://panel.example.com", "http://10.0.0.1:3128"},
+		{"", "", "http://panel.example.com", ""},
+		{"10.0.0.1:3128", "*.corp.lan;<local>", "https://panel.corp.lan", ""},
+		{"10.0.0.1:3128", "*.corp.lan;<local>", "http://panel:8080", ""},
+		{"10.0.0.1:3128", "10.1.*", "http://10.1.2.3:8080", ""},
+		{"10.0.0.1:3128", "", "http://127.0.0.1:8080", ""},
+		{"http=h:1;https=s:2", "", "https://x.com", "http://s:2"},
+		{"http=h:1;https=s:2", "", "ws://x.com", "http://h:1"},
+		{"socks=k:9", "", "https://x.com", "socks5://k:9"},
+	}
+	for _, c := range cases {
+		got := ""
+		if proxy := pickWindowsProxy(c.server, c.bypass, at(c.target)); proxy != nil {
+			got = proxy.String()
+		}
+		if got != c.want {
+			t.Errorf("%s with %q/%q: got %q", c.target, c.server, c.bypass, got)
+		}
+	}
+}
+
+// A chosen proxy carries the panel's requests, and the certificate is read through it.
+func TestPanelRequestsGoThroughTheChosenProxy(t *testing.T) {
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) { writer.Header().Set("X-Api-Version", "v8") }))
+	defer panel.Close()
+	var tunnels atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodConnect {
+			http.Error(writer, "only CONNECT", http.StatusMethodNotAllowed)
+			return
+		}
+		tunnels.Add(1)
+		upstream, err := net.Dial("tcp", request.Host)
+		if err != nil {
+			http.Error(writer, err.Error(), http.StatusBadGateway)
+			return
+		}
+		client, _, _ := writer.(http.Hijacker).Hijack()
+		_, _ = client.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+		go func() { _, _ = io.Copy(upstream, client) }()
+		_, _ = io.Copy(client, upstream)
+	}))
+	defer proxy.Close()
+	setProxySetting(proxy.URL)
+	defer setProxySetting("")
+	code, fingerprint := probePanel(panel.URL, "")
+	if code != "certificate" || fingerprint == "" {
+		t.Fatalf("got %q %q", code, fingerprint)
+	}
+	if code, _ := probePanel(panel.URL, fingerprint); code != "" {
+		t.Fatalf("with the pin: %q", code)
+	}
+	if tunnels.Load() < 3 {
+		t.Fatalf("only %d connections went through the proxy", tunnels.Load())
 	}
 }
 

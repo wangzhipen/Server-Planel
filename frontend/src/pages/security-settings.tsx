@@ -75,7 +75,7 @@ export function SecuritySection() {
         <CardContent className="grid gap-4 md:grid-cols-3">
           <NumberField label={tx("失败多少次后锁定", "Lock after failures")} hint={tx("0 表示不锁定", "0 = never lock")} value={policy.maxFailedLogins} min={0} max={100} onChange={(v) => set("maxFailedLogins", v)} />
           <NumberField label={tx("锁定时长（分钟）", "Lock duration (minutes)")} hint="1–1440" value={policy.lockoutMinutes} min={1} max={1440} onChange={(v) => set("lockoutMinutes", v)} />
-          <NumberField label={tx("会话有效期（分钟）", "Session lifetime (minutes)")} hint={tx("登录后多久需要重新登录，5–43200", "How long a sign-in lasts, 5–43200")} value={policy.sessionTimeoutMinutes} min={5} max={43200} onChange={(v) => set("sessionTimeoutMinutes", v)} />
+          <NumberField label={tx("会话有效期（分钟）", "Session lifetime (minutes)")} hint={tx("多久没有操作后需要重新登录，5–43200", "How long without activity before signing in again, 5–43200")} value={policy.sessionTimeoutMinutes} min={5} max={43200} onChange={(v) => set("sessionTimeoutMinutes", v)} />
           <label className="flex items-center gap-2 text-sm md:col-span-3"><input type="checkbox" checked={policy.requireMfaForAdmins} onChange={(e) => set("requireMfaForAdmins", e.target.checked)} />{tx("管理员必须开启两步验证（未开启的管理员登录后会先被引导完成设置）", "Administrators must use two-factor authentication (those without it are guided through setup after sign-in)")}</label>
         </CardContent>
       </Card>

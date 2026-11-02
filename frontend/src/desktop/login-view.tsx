@@ -82,6 +82,8 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
   const [checkingCert, setCheckingCert] = useState(false);
   const [editing, setEditing] = useState(false);
   const [foreignApi, setForeignApi] = useState("");
+  // The client still holds a login the panel no longer accepts: it expired.
+  const expired = Boolean(window.__SP_DESKTOP__?.session);
   const [stage, setStage] = useState<Stage>({ kind: "loading" });
   const [info, setInfo] = useState<PanelInfo>({ name: panel.name || address, notice: "", noticeWarn: false, contact: "", icp: "", qr: false, remember: true });
   const [error, setError] = useState("");
@@ -170,6 +172,7 @@ export function LoginView({ panel }: { panel: { name: string; url: string } }) {
             </div>
           )}
           {foreignApi && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className="dt-notice dt-notice-warn">{tx("这个面板的接口版本是 {api}，这个客户端需要 v8，很多功能可能用不了。请把面板和客户端升级到同一版本。", "This panel's API is {api} and this client needs v8, so much of it may not work. Upgrade both to the same version.", { api: foreignApi })}</p>}
+          {expired && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className="dt-notice">{tx("上次的登录已过期：面板设置了一段时间没有操作就自动退出，电脑睡眠也算在内。管理员可以在「设置 → 安全」里调整会话有效期。", "Your last sign-in expired: the panel signs you out after a while without activity, and sleep counts too. An administrator can change the session lifetime under Settings → Security.")}</p>}
           {(stage.kind === "password" || stage.kind === "qr") && <PlainHttpNotice url={panelUrl} />}
           {info.notice && (stage.kind === "password" || stage.kind === "qr") && <p role="note" className={cn("dt-notice", info.noticeWarn && "dt-notice-warn")}>{info.notice}</p>}
           {(stage.kind === "password" || stage.kind === "qr") && info.qr && (

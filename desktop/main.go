@@ -135,6 +135,10 @@ func main() {
 	}
 
 	config := loadConfig()
+	if !validProxySetting(config.Proxy) {
+		config.Proxy = ""
+	}
+	setProxySetting(config.Proxy)
 	if version, _ := webviewloader.GetAvailableCoreWebView2BrowserVersionString(""); version == "" {
 		if messageBox(0, text(config.Lang, "运行面板需要 Microsoft Edge WebView2 组件，这台电脑还没有安装。现在打开下载页面吗？", "Microsoft Edge WebView2 is needed to run the panel and is not installed. Open the download page?"), "Server Panel", mbYesNo|mbIconInfo) == idYes {
 			shellOpen("https://developer.microsoft.com/microsoft-edge/webview2/")
