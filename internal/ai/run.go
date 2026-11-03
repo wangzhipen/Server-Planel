@@ -16,9 +16,9 @@ import (
 // from the last event seen. Only an explicit cancel stops the work.
 
 const (
-	runMaxDuration = 30 * time.Minute
+	runMaxDuration = 2 * time.Hour
 	runRetention   = 10 * time.Minute
-	runMaxBytes    = 4 << 20
+	runMaxBytes    = 8 << 20
 	runMaxPerUser  = 4
 	runPingEvery   = 15 * time.Second
 )

@@ -22,6 +22,11 @@ import (
 
 const editBackupRoot = "/var/backups/server-panel/ai-edits"
 
+// editBackupFallback holds backups when the account the edits run as cannot
+// write under /var/backups (an Agent or SSH login that is not root): a file
+// it may edit must not be refused just for want of a backup directory.
+const editBackupFallback = "/tmp/server-panel-ai-edits"
+
 var (
 	errEditPath     = errors.New("path must be an absolute file path")
 	errEditRefused  = errors.New("this file cannot be read or edited by the AI (keys, password hashes and kernel/device paths are excluded)")
@@ -277,9 +282,17 @@ func (d *Deps) configEdit(ctx context.Context, call ai.LocalCall) (any, error) {
 	result := map[string]any{"hostId": plan.hostID, "path": plan.file, "created": !plan.before.Exists, "diff": maskSecrets(plan.diff)}
 	backup := ""
 	if plan.before.Exists {
-		backup = editBackupRoot + "/" + time.Now().Format("20060102-150405") + plan.file
-		target := "'" + strings.ReplaceAll(backup, "'", `'"'"'`) + "'"
-		out, err := run("mkdir -p \"$(dirname "+target+")\" && chmod 700 "+editBackupRoot+" && cp -p -- "+quoted+" "+target, 30*time.Second)
+		stamp := time.Now().Format("20060102-150405")
+		var out hostexec.Result
+		var err error
+		for _, root := range []string{editBackupRoot, editBackupFallback} {
+			backup = root + "/" + stamp + plan.file
+			target := "'" + strings.ReplaceAll(backup, "'", `'"'"'`) + "'"
+			out, err = run("mkdir -p \"$(dirname "+target+")\" && chmod 700 "+root+" && cp -p -- "+quoted+" "+target, 30*time.Second)
+			if err == nil && out.ExitCode == 0 {
+				break
+			}
+		}
 		if err != nil || out.ExitCode != 0 {
 			return nil, fmt.Errorf("backup failed, nothing was changed: %s", strings.TrimSpace(truncate(out.Output, 300)))
 		}

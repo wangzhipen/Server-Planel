@@ -22,10 +22,14 @@ var errRestoreBackup = errors.New("backup must be a config_edit backup of this f
 // restoreSource checks that backup is one config_edit wrote for file.
 func restoreSource(file, backup string) (string, error) {
 	backup = path.Clean(strings.TrimSpace(backup))
-	if !strings.HasPrefix(backup, editBackupRoot+"/") || !strings.HasSuffix(backup, file) || strings.Contains(backup, "..") {
+	root := editBackupRoot
+	if strings.HasPrefix(backup, editBackupFallback+"/") {
+		root = editBackupFallback
+	}
+	if !strings.HasPrefix(backup, root+"/") || !strings.HasSuffix(backup, file) || strings.Contains(backup, "..") {
 		return "", errRestoreBackup
 	}
-	stamp := strings.TrimSuffix(strings.TrimPrefix(backup, editBackupRoot+"/"), file)
+	stamp := strings.TrimSuffix(strings.TrimPrefix(backup, root+"/"), file)
 	if len(stamp) != len("20060102-150405") {
 		return "", errRestoreBackup
 	}

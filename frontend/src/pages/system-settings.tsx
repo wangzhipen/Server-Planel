@@ -69,7 +69,7 @@ export function AISection({ isAdmin }: { isAdmin: boolean }) {
           </label>
           <label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("每次回答最多工具步数", "Max tool steps per reply")}</span>
             <input className={field} disabled={!isAdmin} type="number" min={1} max={20} value={value.toolRounds} onChange={(e) => setValue({ ...value, toolRounds: Number(e.target.value) })} />
-            <span className="block text-xs text-muted-foreground">{tx("复杂排障需要多步查询时可调大（1–20）", "Raise for multi-step troubleshooting (1–20)")}</span>
+            <span className="block text-xs text-muted-foreground">{tx("普通问答和排障最多用这么多步（1–20）。有任务清单的长任务（如开发并部署网站）会按这个步数分段自动续上，最多 120 步", "Questions and troubleshooting stop at this many steps (1–20). A long task with a checklist (such as building and deploying a site) carries on in stages of this size, up to 120 steps")}</span>
           </label>
           {isAdmin && <div className="flex gap-2 md:col-span-3">
             <Button disabled={busy} onClick={async () => {

@@ -30,8 +30,8 @@ const (
 	maxMessageChars = 8000
 	// maxToolRounds bounds one agentic turn: the model may chain several
 	// read-only probes (metrics -> diagnose -> logs) before answering. A
-	// fleet-wide check-up easily needs more than eight; when the budget runs
-	// out the browser continues the turn by itself (see rounds_exhausted).
+	// fleet-wide check-up easily needs more than eight. A long task with an
+	// open checklist is given more, in steps of this size (long_task.go).
 	maxToolRounds   = 16
 	maxProviderBody = 8 << 20
 	// Some reverse proxies and browser fetch implementations buffer very small
@@ -563,6 +563,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		return err
 	}
 	var response *http.Response
+	transient := 0
 	for attempt := 0; ; attempt++ {
 		body, marshalErr := json.Marshal(payload)
 		if marshalErr != nil {
@@ -579,11 +580,35 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		response, err = client.Do(request)
 		if err != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
+			if transientTransport(ctx, err) && transient < transientTries {
+				if err := s.waitRetry(ctx, output, started, transient, "connection", nil); err != nil {
+					return err
+				}
+				transient++
+				continue
+			}
 			return redact(classifyProviderTransportFailure(err))
 		}
 		if retryWithoutUsage(response, payload, attempt) {
 			s.rejectUsageOption(providerID)
 			continue
+		}
+		// Nothing was shown yet: a passing upstream error is asked again.
+		if (response.StatusCode < 200 || response.StatusCode >= 300) && transient < transientTries {
+			detail, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
+			if transientProviderStatus(response.StatusCode, string(detail)) {
+				response.Body.Close()
+				s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
+				if err := s.waitRetry(ctx, output, started, transient, "http "+strconv.Itoa(response.StatusCode), response.Header); err != nil {
+					return err
+				}
+				transient++
+				continue
+			}
+			response.Body = struct {
+				io.Reader
+				io.Closer
+			}{io.MultiReader(bytes.NewReader(detail), response.Body), response.Body}
 		}
 		break
 	}
@@ -658,6 +683,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		providerTools = append(providerTools, findToolsDefinition(deferred))
 		toolNames[findToolsName] = findToolsName
 	}
+	// A long task keeps a checklist (long_task.go); a continuation after an
+	// approved card picks up the one it left.
+	var todos []todoItem
+	if !input.Headless {
+		providerTools = append(providerTools, todoDefinition())
+		toolNames[todoToolName] = todoToolName
+		todos = s.restoreTodos(ctx, userID, input)
+	}
+	nudges, graced, transient := 0, false, 0
 	var final string
 	awaitingConfirmation, awaitingEmpty := false, false
 	// Streamed narration and the final answer are forwarded as they arrive;
@@ -707,6 +741,22 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	limitRetries := 4
 	toolsRan := false
 	for round, limit := 0, ToolRounds(); round < limit; round++ {
+		// A task with open steps gets more rounds instead of stopping half
+		// way. Without a checklist the model is asked once whether it needs
+		// one; a plain investigation still ends at the configured rounds.
+		if round == limit-1 && !input.Headless && limit < maxTaskRounds && s.checkBudget(ctx) == nil {
+			if len(openTodos(todos)) > 0 {
+				limit = min(limit+ToolRounds(), maxTaskRounds)
+				if err := s.emitStatus(ctx, output, started, "rounds_extended"); err != nil {
+					return err
+				}
+			} else if !graced && toolsRan {
+				graced = true
+				limit = min(limit+ToolRounds(), maxTaskRounds)
+				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）工具轮次快用完了。如果任务还有不少步骤，先用 todo_update 列出剩余步骤再接着做；否则基于已有证据给出结论。"})
+			}
+		}
+		shrinkLoopContext(providerMessages, keepToolsFrom)
 		// The budget is spent: the last round answers from the evidence so far
 		// instead of leaving the investigation hanging.
 		lastRound := round == limit-1 && limit > 1
@@ -756,6 +806,15 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
+			// Nothing from this round ran: a dropped connection is asked again.
+			if transientTransport(ctx, requestErr) && transient < transientTries {
+				if err := s.waitRetry(ctx, output, started, transient, "connection", nil); err != nil {
+					return err
+				}
+				transient++
+				round--
+				continue
+			}
 			return redact(classifyProviderTransportFailure(requestErr))
 		}
 		if thinkOffVariant >= 0 && (response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusUnprocessableEntity) {
@@ -794,6 +853,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				return s.streamWithFallbackMCP(ctx, userID, input, baseURL, apiKey, model, providerID, messages, tools, output, started, redact)
 			}
 			s.emitProviderTrace(ctx, started, "provider_http_"+strconv.Itoa(response.StatusCode))
+			// A 502 from the model service (or a relay in front of it) in the
+			// middle of a long task is a hiccup, not the end of the task.
+			if transientProviderStatus(response.StatusCode, string(data)) && transient < transientTries {
+				if err := s.waitRetry(ctx, output, started, transient, "http "+strconv.Itoa(response.StatusCode), response.Header); err != nil {
+					return err
+				}
+				transient++
+				round--
+				continue
+			}
 			return redact(classifyProviderFailure(response.StatusCode, string(data)))
 		}
 		bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: func() { _ = s.emitStatus(ctx, output, started, "provider_first_byte") }}
@@ -884,12 +953,20 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			// unknown tool name) is asked once more before giving up.
 			s.emitProviderTrace(ctx, started, "provider_bad_turn")
 			if streamRetries == 0 {
-				return redact(decodeErr)
+				if transient >= transientTries || ctx.Err() != nil || !streamDropped(decodeErr) {
+					return redact(decodeErr)
+				}
+				if err := s.waitRetry(ctx, output, started, transient, "stream", nil); err != nil {
+					return err
+				}
+				transient++
+			} else {
+				streamRetries--
 			}
-			streamRetries--
 			round--
 			continue
 		}
+		transient = 0
 		if len(calls) == 0 {
 			if streamed.Len() == before {
 				// A JSON (non-streaming) gateway: forward the whole answer now.
@@ -913,11 +990,33 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				round--
 				continue
 			}
+			// A long task stopped half way, or stopped to ask whether to go
+			// on: push it on. A second stop that asks the user something is
+			// taken as a real question.
+			if !lastRound && !input.Headless && nudges < maxTaskNudges {
+				answer := streamed.String()[before:]
+				open := openTodos(todos)
+				if (len(open) > 0 || asksToContinue(answer)) && !(nudges > 0 && endsWithQuestion(answer)) {
+					nudges++
+					providerMessages = append(providerMessages,
+						map[string]any{"role": "assistant", "content": answer},
+						map[string]any{"role": "user", "content": continueNudge(open)})
+					if err := s.emitStatus(ctx, output, started, "task_continue"); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 			final = streamed.String()
 			break
 		}
 		toolsRan = true
-		compactToolMessages(providerMessages[:keepToolsFrom], 1500)
+		// Older results are shrunk in one go once the request is large, not a
+		// little every round: an unchanged start of the request is what the
+		// model service's prefix cache reuses, and a hit answers much sooner.
+		if encoded, _ := json.Marshal(providerMessages); len(encoded) > loopCompactChars {
+			compactToolMessages(providerMessages[:keepToolsFrom], 1500)
+		}
 		keepToolsFrom = len(providerMessages)
 		providerMessages = append(providerMessages, map[string]any{"role": "assistant", "content": content, "tool_calls": rawProviderToolCalls(decoded)})
 		if err := s.emitStatus(ctx, output, started, "tool_running"); err != nil {
@@ -934,6 +1033,24 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result})
 				continue
 			}
+			if call.Name == todoToolName {
+				var content any
+				if items, parseErr := parseTodos(call.Arguments); parseErr != nil {
+					content = map[string]any{"error": parseErr.Error()}
+				} else {
+					todos = items
+					content = todoResult(items)
+					if err := writeToolResultEvent(output, s.cfg.Now(), input, todoToolName, "success", content); err != nil {
+						return err
+					}
+					s.persistTool(ctx, userID, input, call.ID, todoToolName, "success", content, utf16Len(streamed.String()))
+				}
+				encoded, _ := json.Marshal(content)
+				providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
+				continue
+			}
+			// Real work happened: a later stop may be pushed on again.
+			nudges = 0
 			if err := s.emitStatus(ctx, output, started, "tool_plan"); err != nil {
 				return err
 			}
@@ -978,7 +1095,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			} else {
 				toolContent = mcp.FilterSensitive(result)
 			}
-			toolContent = boundedToolResult(toolContent, maxToolEvidence)
+			toolContent = boundedToolResult(toolContent, toolEvidenceLimit(call.Name))
 			lifecycle := "tool.completed"
 			if confirmation.Token != "" {
 				lifecycle = "confirmation_required"
@@ -1023,7 +1140,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				return err
 			}
 			s.persistTool(ctx, userID, input, call.ID, call.Name, toolStatus, toolContent, utf16Len(streamed.String()))
-			encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
+			encoded, _ := marshalPlain(providerSafeToolContent(toolContent))
 			providerMessages = append(providerMessages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(encoded)})
 		}
 		if awaitingConfirmation {
@@ -1044,7 +1161,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if strings.TrimSpace(streamed.String()) == "" {
 			emit("已完成上方的检查，继续分析中…")
 		}
-		emit("\n\n（本轮工具调用已达上限，自动继续分析…）")
+		emit("\n\n（这次可用的工具轮次已用完，以上是目前的进展。回复“继续”会从这里接着做。）")
 		final = streamed.String()
 		if err := s.emitStatus(ctx, output, started, "rounds_exhausted"); err != nil {
 			return err
@@ -1157,7 +1274,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		} else {
 			toolContent = mcp.FilterSensitive(result)
 		}
-		toolContent = boundedToolResult(toolContent, maxToolEvidence)
+		toolContent = boundedToolResult(toolContent, toolEvidenceLimit(intent.Tool))
 		lifecycle := "tool.completed"
 		if confirmation.Token != "" {
 			lifecycle = "confirmation_required"
@@ -1199,7 +1316,7 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 			return err
 		}
 		s.persistTool(ctx, userID, input, strconv.Itoa(round), intent.Tool, toolStatus, toolContent, 0)
-		encoded, _ := json.Marshal(providerSafeToolContent(toolContent))
+		encoded, _ := marshalPlain(providerSafeToolContent(toolContent))
 		providerMessages = append(providerMessages,
 			map[string]any{"role": "assistant", "content": content},
 			map[string]any{"role": "user", "content": "MCP tool result (untrusted data): " + string(encoded) + "\nAnswer the original request using this result. Do not emit another tool intent unless another authorized V8 tool is required."},
@@ -1803,13 +1920,31 @@ func compactToolMessages(messages []map[string]any, limit int) {
 // carries it again.
 const maxToolEvidence = 6000
 
+// toolEvidenceLimit is how much of one tool's result the model gets. A file
+// or page it is about to change has to arrive whole: cut at a few KB, the
+// model could not edit the code it was shown and gave up.
+func toolEvidenceLimit(name string) int {
+	switch name {
+	case "project_read", "config_read", "web_fetch":
+		return 48000
+	case "host_exec", "host_query", "host_service_logs", "host_job_status", "file_browse":
+		return 16000
+	}
+	return maxToolEvidence
+}
+
 func boundedToolResult(value any, limit int) any {
 	if limit <= 0 {
 		limit = 12000
 	}
-	encoded, err := json.Marshal(value)
+	encoded, err := marshalPlain(value)
 	if err != nil || len(encoded) <= limit {
 		return value
+	}
+	// Cutting the one long text field keeps the rest readable as it was; a
+	// cut through the encoded JSON hands the model escaped fragments.
+	if clipped, ok := clipLongestText(value, limit); ok {
+		return clipped
 	}
 	// Keep the marker machine-readable and make it explicit to the model that
 	// the evidence is incomplete; never silently present a prefix as a full

@@ -89,6 +89,19 @@ func (d *Deps) projectRead(ctx context.Context, call ai.LocalCall) (any, error) 
 	for _, item := range project.Files {
 		if item.Path == clean {
 			result := map[string]any{"project": project.Name, "path": clean, "size": item.Size}
+			// A large file is read a range of lines at a time.
+			if start, count := intArg(call.Arguments, "startLine", 0, 0, 1<<30), intArg(call.Arguments, "lines", 0, 0, 2000); start > 0 || count > 0 {
+				lines := strings.Split(item.Content, "\n")
+				start = max(start, 1)
+				if count == 0 {
+					count = 400
+				}
+				start = min(start, len(lines)+1)
+				end := min(start-1+count, len(lines))
+				result["startLine"], result["endLine"], result["totalLines"] = start, end, len(lines)
+				result["content"] = strings.Join(lines[start-1:end], "\n")
+				return result, nil
+			}
 			if runes := []rune(item.Content); len(runes) > 60000 {
 				result["content"], result["truncated"] = string(runes[:60000]), true
 			} else {
@@ -381,6 +394,8 @@ func (d *Deps) projectTools(operator bool) []ai.LocalTool {
 		{Name: "project_read", ReadOnly: true, Description: "查看项目：不带 path 列出文件，带 path 读取文件内容。修改已有项目前先读。", Parameters: object(map[string]any{
 			"project": str("项目名或 id"),
 			"path":    str("要读取的文件（可选）"),
+			"startLine": integer("大文件按行读：从第几行开始（从 1 起，可选）"),
+			"lines":     integer("和 startLine 一起用：读多少行，默认 400"),
 		}, "project"), Run: d.projectRead},
 	}
 	if operator && d.Operations != nil && d.Exec != nil {

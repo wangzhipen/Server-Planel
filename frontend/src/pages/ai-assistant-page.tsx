@@ -8,6 +8,9 @@ import {
   FastForward,
   Check,
   ChevronDown,
+  Circle,
+  CircleCheck,
+  ListChecks,
   ChevronRight,
   Copy,
   FileDown,
@@ -195,6 +198,7 @@ export function toolLabel(name: string, tx: Tx) {
     "file.mkdir": ["新建目录", "Create directory"],
     "file.move": ["移动文件", "Move file"],
     "host.info": ["主机信息", "Host info"],
+    todo_update: ["任务进度", "Task progress"],
     "linux.host.info": ["主机信息", "Host info"],
     "linux.disk.usage": ["磁盘用量", "Disk usage"],
     "linux.log.read": ["读取日志", "Read log"],
@@ -299,6 +303,9 @@ function statusLabel(status: string, tx: Tx) {
     tool_execute: ["执行工具", "Running a tool"],
     verify: ["校验结果", "Verifying"],
     generating: ["正在回答", "Writing"],
+    provider_retry: ["模型服务暂时出错，正在自动重试", "The model service hiccupped; retrying"],
+    rounds_extended: ["任务较长，继续执行", "Long task, carrying on"],
+    task_continue: ["继续执行剩余步骤", "Carrying on with the remaining steps"],
   };
   const label = labels[status];
   return label ? tx(label[0], label[1]) : tx("处理中", "Working");
@@ -549,6 +556,34 @@ export function undoTargets(tool: ToolCall): UndoTarget[] {
   return [];
 }
 
+/** The long-task checklist the model keeps (todo_update). */
+function TaskChecklist({ tool, tx, live }: { tool: ToolCall; tx: Tx; live: boolean }) {
+  const data = record(tool.result);
+  const items = (Array.isArray(data.items) ? data.items : []).map((item) => record(item));
+  const done = items.filter((item) => item.status === "done" || item.status === "skipped").length;
+  return (
+    <div className="w-full max-w-2xl rounded-xl border border-border/70 bg-muted/30 px-3 py-2.5 text-xs">
+      <div className="flex items-center gap-2">
+        <ListChecks className="h-3.5 w-3.5 shrink-0 text-primary" />
+        <span className="font-medium">{tx("任务进度", "Task progress")}</span>
+        <span className="ml-auto text-muted-foreground">{tx("{done}/{total} 已完成", "{done}/{total} done", { done, total: items.length })}</span>
+      </div>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-border/60"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }} /></div>
+      <ol className="mt-2 space-y-1">
+        {items.map((item, index) => {
+          const status = String(item.status || "pending");
+          return (
+            <li key={index} className="flex items-start gap-2">
+              {status === "done" ? <CircleCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" /> : status === "in_progress" && live ? <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" /> : <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
+              <span className={cn("min-w-0 break-words", status === "done" ? "text-muted-foreground" : status === "skipped" ? "text-muted-foreground line-through" : status === "in_progress" ? "font-medium text-foreground" : "text-foreground/80")}>{String(item.title || "")}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk, busy }: { onAsk?: (text: string) => void; tool: ToolCall; hostName: (id?: string) => string; tx: Tx; now: number; onConfirm: (tool: ToolCall) => void; onReject: (tool: ToolCall) => void; onUndo?: (tool: ToolCall, targets: UndoTarget[]) => void; busy: boolean }) {
   const undo = onUndo ? undoTargets(tool) : [];
   const [open, setOpen] = useState(false);
@@ -609,7 +644,7 @@ function ToolCard({ tool, hostName, tx, now, onConfirm, onReject, onUndo, onAsk,
 /** A read that finished normally: nothing to decide, so runs of them fold. */
 function isQuietRead(item?: ChatItem) {
   const tool = item?.tool;
-  return Boolean(item?.role === "tool" && tool && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
+  return Boolean(item?.role === "tool" && tool && tool.toolName !== "todo_update" && tool.status === "success" && !tool.resolution && record(tool.result).autoApproved !== true);
 }
 
 /** Several checks in a row, folded to one line the reader can open. */
@@ -1947,8 +1982,21 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const greeting = { morning: tx("早上好", "Good morning"), noon: tx("中午好", "Good afternoon"), afternoon: tx("下午好", "Good afternoon"), evening: tx("晚上好", "Good evening") }[greetingPart()];
   const lastAssistantKey = [...items].reverse().find((item) => item.role === "assistant")?.key;
   const waitingCards = items.filter((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution && cardToken(item.tool)).map((item) => item.tool as ToolCall);
-  const renderCard = (item: ChatItem) => item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
+  const renderCard = (item: ChatItem) => item.tool?.toolName === "todo_update" ? <TaskChecklist tool={item.tool} tx={tx} live={sending && item.key === lastChecklistKey} /> : item.tool ? <ToolCard tool={item.tool} hostName={hostName} tx={tx} now={now} onConfirm={(tool) => void confirmTools([tool])} onReject={(tool) => void rejectTool(tool)} onUndo={(tool, targets) => void undoChanges(tool, targets)} onAsk={(text) => void send(text)} busy={actionBusy || sending} /> : null;
   const empty = !items.length;
+  // A task updates its checklist many times; each turn shows only the latest.
+  const supersededChecklists = new Set<string>();
+  const lastChecklistKey = [...items].reverse().find((item) => item.tool?.toolName === "todo_update")?.key;
+  {
+    let latest = "";
+    for (const item of items) {
+      if (item.role === "user") latest = "";
+      else if (item.tool?.toolName === "todo_update") {
+        if (latest) supersededChecklists.add(latest);
+        latest = item.key;
+      }
+    }
+  }
 
   const sidebar = (
     <aside className={cn("flex min-h-0 w-64 shrink-0 flex-col border-r border-border/70", overlay ? "absolute inset-y-0 left-0 z-20 max-w-[85%] bg-card shadow-elev3" : "bg-muted/20")}>
@@ -2080,6 +2128,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         const inTurn = (other?: ChatItem) => other?.role === "assistant" || other?.role === "tool";
         const tight = inTurn(previous) && inTurn(item) ? "!mt-3" : "";
         if (isQuietRead(item) && isQuietRead(previous)) return null;
+        if (item.tool?.toolName === "todo_update" && supersededChecklists.has(item.key)) return null;
         if (isQuietRead(item) && isQuietRead(items[index + 1])) {
           let stop = index + 1;
           while (isQuietRead(items[stop])) stop += 1;

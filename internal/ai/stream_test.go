@@ -444,7 +444,7 @@ func TestStreamRetryWithSameRequestIDDoesNotDuplicateFailedUserTurn(t *testing.T
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
 		providerCalls++
 		if providerCalls == 1 {
-			writer.WriteHeader(http.StatusServiceUnavailable)
+			writer.WriteHeader(http.StatusNotImplemented)
 			_, _ = io.WriteString(writer, `{"error":"private provider detail"}`)
 			return
 		}
