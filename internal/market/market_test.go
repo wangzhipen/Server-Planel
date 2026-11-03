@@ -76,14 +76,22 @@ func TestGeneratedScriptsParse(t *testing.T) {
 	if err != nil {
 		t.Skip("sh not available")
 	}
+	shells := []string{sh}
+	// Installers also run through Bash on Linux. Its parser treats quotes in
+	// parameter expansions differently from POSIX-mode sh (including Git sh).
+	if bash, err := exec.LookPath("bash"); err == nil {
+		shells = append(shells, bash)
+	}
 	dir := t.TempDir()
 	write := func(name, body string) {
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := exec.Command(sh, "-n", path).CombinedOutput(); err != nil {
-			t.Fatalf("%s does not parse: %v\n%s", name, err, out)
+		for _, shell := range shells {
+			if out, err := exec.Command(shell, "-n", path).CombinedOutput(); err != nil {
+				t.Fatalf("%s does not parse with %s: %v\n%s", name, shell, err, out)
+			}
 		}
 	}
 	job := "0f0e1d2c-aaaa-bbbb-cccc-000011112222"

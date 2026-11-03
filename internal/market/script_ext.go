@@ -98,7 +98,7 @@ PULLED=no
 for H in docker.m.daocloud.io/ dockerproxy.net/ -; do [ "$H" = - ] && H=""
   case "$H" in *daocloud*) G=ghcr.m.daocloud.io/;; *) G=ghcr.io/;; esac
   set_env SP_HUB "$H"; set_env SP_GHCR "$G"
-  info "pulling images via ${H:-Docker Hub (with the daemon's registry mirrors)}"
+  info "pulling images via ${H:-Docker Hub (with daemon registry mirrors)}"
   ( cd "$PREFIX" && $TO $DC -p "$PROJ" pull ) > "$WORK/pull.log" 2>&1 &
   pp=$!; ps_=0; while kill -0 $pp 2>/dev/null; do sleep 3; ps_=$((ps_ + 3)); [ $((ps_ % 30)) = 0 ] && info "... ${ps_}s"; done
   if wait $pp; then PULLED=yes; SP_HUB=$H; SP_GHCR=$G; break; fi
