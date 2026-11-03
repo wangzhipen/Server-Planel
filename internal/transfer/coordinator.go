@@ -102,6 +102,10 @@ func (c *Coordinator) Run(parent context.Context, user hosts.User, id string) (e
 	if t.UserID != user.ID {
 		return fmt.Errorf("transfer access denied: task owner %q, caller %q", t.UserID, user.ID)
 	}
+	if err := c.service.Authorize(parent, t); err != nil {
+		_ = c.mark(id, Failed)
+		return err
+	}
 	ctx, stop := context.WithCancel(parent)
 	c.mu.Lock()
 	c.cancels[id] = stop

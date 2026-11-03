@@ -16,6 +16,20 @@ var ErrInvalidTransition = errors.New("invalid transfer state transition")
 type Authorizer interface {
 	AuthorizeTransfer(context.Context, string, string, string) error
 }
+
+type AuthorizerFunc func(context.Context, string, string, string) error
+
+func (f AuthorizerFunc) AuthorizeTransfer(ctx context.Context, user, source, destination string) error {
+	return f(ctx, user, source, destination)
+}
+
+func (s *Service) Authorize(ctx context.Context, task Task) error {
+	if s.auth == nil {
+		return nil
+	}
+	return s.auth.AuthorizeTransfer(ctx, task.UserID, task.SourceHostID, task.DestinationHostID)
+}
+
 type Store interface {
 	Create(context.Context, Task) (Task, error)
 	Get(context.Context, string) (Task, error)
@@ -44,10 +58,8 @@ func New(auth Authorizer) *Service {
 }
 func NewWithStore(auth Authorizer, store Store) *Service { s := New(auth); s.store = store; return s }
 func (s *Service) Create(ctx context.Context, t Task) (Task, error) {
-	if s.auth != nil {
-		if err := s.auth.AuthorizeTransfer(ctx, t.UserID, t.SourceHostID, t.DestinationHostID); err != nil {
-			return Task{}, err
-		}
+	if err := s.Authorize(ctx, t); err != nil {
+		return Task{}, err
 	}
 	if t.ID == "" {
 		t.ID = uuid.NewString()
@@ -265,12 +277,21 @@ func validTransition(from, to Status) bool {
 	}
 }
 
-func (s *Service) Start(id string) (Task, error) { return s.Update(id, Running, -1, "") }
+func (s *Service) Start(id string) (Task, error) {
+	task, err := s.Get(context.Background(), id)
+	if err != nil {
+		return Task{}, err
+	}
+	if err := s.Authorize(context.Background(), task); err != nil {
+		return Task{}, err
+	}
+	return s.Update(id, Running, -1, "")
+}
 func (s *Service) Progress(id string, bytes int64) (Task, error) {
 	return s.Update(id, Running, bytes, "")
 }
 func (s *Service) Pause(id string) (Task, error)  { return s.Update(id, Paused, -1, "") }
-func (s *Service) Resume(id string) (Task, error) { return s.Update(id, Running, -1, "") }
+func (s *Service) Resume(id string) (Task, error) { return s.Start(id) }
 func (s *Service) Cancel(id string) (Task, error) { return s.Update(id, Cancelled, -1, "") }
 func (s *Service) Fail(id string) (Task, error)   { return s.Update(id, Failed, -1, "") }
 

@@ -87,6 +87,7 @@ type runtime struct {
 	mu                               sync.Mutex
 	lastError                        string
 	lastAt                           *time.Time
+	tcp                              map[net.Conn]context.CancelFunc
 }
 
 type Service struct {
@@ -95,10 +96,11 @@ type Service struct {
 	Dial  Dialer
 	// DialUDP opens a datagram channel through the Agent tunnel; UDP rules
 	// are only accepted when it is set and only for Agent hosts.
-	DialUDP  Dialer
-	MinPort  int
-	MaxPort  int
-	BindHost string
+	DialUDP     Dialer
+	MinPort     int
+	MaxPort     int
+	BindHost    string
+	idleTimeout time.Duration
 
 	mu      sync.Mutex
 	rangeMu sync.RWMutex
@@ -355,8 +357,11 @@ func (s *Service) SetEnabled(user hosts.User, id string, enabled bool) (Status, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	item.mu.Lock()
 	item.rule.Enabled = enabled
-	if enabled && item.listener == nil {
+	listening := item.listener != nil || item.packet != nil
+	item.mu.Unlock()
+	if enabled && !listening {
 		s.listen(item)
 	}
 	if !enabled {
@@ -509,6 +514,10 @@ func (s *Service) stop(item *runtime) {
 	item.mu.Lock()
 	ln, pc := item.listener, item.packet
 	item.listener, item.packet = nil, nil
+	for client, cancel := range item.tcp {
+		cancel()
+		_ = client.Close()
+	}
 	item.mu.Unlock()
 	if ln != nil {
 		_ = ln.Close()
@@ -552,11 +561,33 @@ func (s *Service) serve(item *runtime, ln net.Listener) {
 			_ = client.Close()
 			continue
 		}
-		go s.relay(item, client)
+		item.mu.Lock()
+		if item.listener != ln || len(item.tcp) >= tcpMaxFlows {
+			item.mu.Unlock()
+			item.rejected.Add(1)
+			_ = client.Close()
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if item.tcp == nil {
+			item.tcp = map[net.Conn]context.CancelFunc{}
+		}
+		item.tcp[client] = cancel
+		item.mu.Unlock()
+		go s.relay(ctx, item, client, cancel)
 	}
 }
 
-func (s *Service) relay(item *runtime, client net.Conn) {
+const tcpMaxFlows = 128
+const tcpIdleTimeout = 5 * time.Minute
+
+func (s *Service) relay(ctx context.Context, item *runtime, client net.Conn, cancel context.CancelFunc) {
+	defer func() {
+		cancel()
+		item.mu.Lock()
+		delete(item.tcp, client)
+		item.mu.Unlock()
+	}()
 	defer client.Close()
 	item.total.Add(1)
 	item.active.Add(1)
@@ -569,7 +600,7 @@ func (s *Service) relay(item *runtime, client net.Conn) {
 	host, err := s.Hosts.AuthorizeHost(hosts.User{ID: item.rule.CreatedBy, Role: "admin"}, hostID)
 	var upstream net.Conn
 	if err == nil {
-		upstream, err = s.dial(context.Background(), item, host)
+		upstream, err = s.dial(ctx, item, host)
 	}
 	if err != nil {
 		item.mu.Lock()
@@ -579,13 +610,59 @@ func (s *Service) relay(item *runtime, client net.Conn) {
 		return
 	}
 	defer upstream.Close()
+	// Cancellation closes both directions, including a dial that completed
+	// concurrently with disable/delete. It is scoped to this rule's flow.
+	stop := context.AfterFunc(ctx, func() { _ = upstream.Close(); _ = client.Close() })
+	defer stop()
+	if ctx.Err() != nil {
+		return
+	}
 	item.mu.Lock()
 	item.lastError = ""
 	item.mu.Unlock()
 	done := make(chan struct{}, 2)
-	go func() { n, _ := io.Copy(upstream, client); item.in.Add(n); done <- struct{}{} }()
-	go func() { n, _ := io.Copy(client, upstream); item.out.Add(n); done <- struct{}{} }()
+	var lastActivity atomic.Int64
+	idleTimeout := s.idleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = tcpIdleTimeout
+	}
+	touch := func() { lastActivity.Store(time.Now().UnixNano()) }
+	touch()
+	// Agent tunnel connections cannot extend an already pending Receive by
+	// SetDeadline. Track both directions and cancel only when neither moves.
+	go func() {
+		timer := time.NewTimer(idleTimeout)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				remaining := idleTimeout - time.Since(time.Unix(0, lastActivity.Load()))
+				if remaining <= 0 {
+					cancel()
+					return
+				}
+				timer.Reset(remaining)
+			}
+		}
+	}()
+	go func() { n, _ := io.Copy(upstream, activityReader{client, touch}); item.in.Add(n); done <- struct{}{} }()
+	go func() { n, _ := io.Copy(client, activityReader{upstream, touch}); item.out.Add(n); done <- struct{}{} }()
 	<-done
+}
+
+type activityReader struct {
+	io.Reader
+	touch func()
+}
+
+func (r activityReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.touch()
+	}
+	return n, err
 }
 
 const (

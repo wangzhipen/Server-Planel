@@ -173,6 +173,7 @@ func sqlGrantLevel(database *sql.DB, placeholder func(int) string) GrantLevelFun
 	}
 	return func(userID, hostID string) (Level, error) {
 		best := LevelNone
+		modernGrant := false
 		now := time.Now()
 		for _, query := range []string{direct, group} {
 			rows, err := database.Query(query, userID, hostID)
@@ -186,6 +187,7 @@ func sqlGrantLevel(database *sql.DB, placeholder func(int) string) GrantLevelFun
 				return LevelNone, err
 			}
 			for rows.Next() {
+				modernGrant = true
 				var level sql.NullString
 				var expires any
 				if err := rows.Scan(&level, &expires); err != nil {
@@ -203,9 +205,15 @@ func sqlGrantLevel(database *sql.DB, placeholder func(int) string) GrantLevelFun
 					best = value
 				}
 			}
+			rowErr := rows.Err()
 			rows.Close()
+			if rowErr != nil {
+				return LevelNone, rowErr
+			}
 		}
-		if best != LevelNone {
+		// An expired or restrictive modern grant must never revive a stale
+		// legacy operate grant. Legacy fallback is only for unmigrated users.
+		if modernGrant {
 			return best, nil
 		}
 		var one int

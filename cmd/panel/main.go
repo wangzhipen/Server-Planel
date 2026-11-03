@@ -46,9 +46,6 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/hostexec"
 	"github.com/dapenginfo/server-panel-v4/internal/hostmeta"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
-	"github.com/dapenginfo/server-panel-v4/internal/panellog"
-	"github.com/dapenginfo/server-panel-v4/internal/runbook"
-	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/inventory"
 	"github.com/dapenginfo/server-panel-v4/internal/k8s"
 	"github.com/dapenginfo/server-panel-v4/internal/license"
@@ -60,12 +57,14 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/notification"
 	hostoperations "github.com/dapenginfo/server-panel-v4/internal/operations"
 	"github.com/dapenginfo/server-panel-v4/internal/panelhost"
+	"github.com/dapenginfo/server-panel-v4/internal/panellog"
 	"github.com/dapenginfo/server-panel-v4/internal/paneltls"
 	"github.com/dapenginfo/server-panel-v4/internal/plugin"
 	"github.com/dapenginfo/server-panel-v4/internal/portmap"
 	"github.com/dapenginfo/server-panel-v4/internal/postgres"
 	"github.com/dapenginfo/server-panel-v4/internal/probe"
 	"github.com/dapenginfo/server-panel-v4/internal/remote"
+	"github.com/dapenginfo/server-panel-v4/internal/runbook"
 	"github.com/dapenginfo/server-panel-v4/internal/runtimecontract"
 	"github.com/dapenginfo/server-panel-v4/internal/security"
 	dockerv8service "github.com/dapenginfo/server-panel-v4/internal/service/docker"
@@ -75,6 +74,7 @@ import (
 	"github.com/dapenginfo/server-panel-v4/internal/software"
 	"github.com/dapenginfo/server-panel-v4/internal/taskcenter"
 	"github.com/dapenginfo/server-panel-v4/internal/terminal"
+	"github.com/dapenginfo/server-panel-v4/internal/termrec"
 	"github.com/dapenginfo/server-panel-v4/internal/transfer"
 	"github.com/dapenginfo/server-panel-v4/internal/vmlab"
 	"github.com/dapenginfo/server-panel-v4/internal/web"
@@ -278,7 +278,27 @@ func main() {
 	}
 	agentArtifactFiles := &deployment.AgentFileWorkspace{Sessions: agentSessions, Tunnel: agentTunnel}
 	softwareService := software.NewService(hostResolver, software.NewPostgresStore(database), &software.RouterExecutor{Direct: &software.DirectExecutor{Direct: directResolver, SSH: connectionPool, HostKey: hostKeyCallback, Artifacts: artifactResolver, ArtifactCache: artifactCache}, Agent: &software.AgentExecutor{Sessions: agentSessions, Tunnel: agentTunnel, Artifacts: artifactResolver, ArtifactCache: artifactCache, ArtifactFiles: agentArtifactFiles}, Agents: agents})
-	transferService := transfer.NewWithStore(nil, transfer.NewPostgresRepository(database))
+	transferService := transfer.NewWithStore(transfer.AuthorizerFunc(func(ctx context.Context, userID, source, destination string) error {
+		user, err := authService.User(ctx, userID)
+		if err != nil {
+			return err
+		}
+		if user.MustChangePassword || user.MFASetupRequired {
+			return auth.ErrUnauthorized
+		}
+		actor := hosts.User{ID: user.ID, Role: user.Role}
+		if source != "" {
+			if _, err := hostResolver.AuthorizeLevel(actor, source, hosts.LevelView); err != nil {
+				return err
+			}
+		}
+		if destination != "" {
+			if _, err := hostResolver.AuthorizeLevel(actor, destination, hosts.LevelOperate); err != nil {
+				return err
+			}
+		}
+		return nil
+	}), transfer.NewPostgresRepository(database))
 	transferService.TaskCenter = taskCenterService
 	if err := transferService.RecoverInterrupted(context.Background()); err != nil {
 		log.Printf("recover V4 transfers: %v", err)
@@ -350,6 +370,10 @@ func main() {
 	taskCenterService.RetrySource = func(ctx context.Context, previous, reserved taskcenter.Task) (taskcenter.Task, error) {
 		switch previous.Source {
 		case taskcenter.SourceTransfer:
+			user, err := authService.User(ctx, previous.UserID)
+			if err != nil {
+				return taskcenter.Task{}, err
+			}
 			original, err := transferService.Get(ctx, previous.SourceID)
 			if err != nil {
 				return taskcenter.Task{}, err
@@ -359,8 +383,8 @@ func main() {
 			if err != nil {
 				return taskcenter.Task{}, err
 			}
-			go transferCoordinator.Run(context.Background(), hosts.User{ID: created.UserID, Role: "admin"}, created.ID)
-			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, "admin", created.ID); getErr == nil {
+			go transferCoordinator.Run(context.Background(), hosts.User{ID: user.ID, Role: user.Role}, created.ID)
+			if mirrored, getErr := taskCenterService.Get(ctx, created.UserID, user.Role, created.ID); getErr == nil {
 				return mirrored, nil
 			}
 			return taskCenterService.Create(ctx, taskcenter.Task{ID: created.ID, UserID: created.UserID, Source: taskcenter.SourceTransfer, SourceID: created.ID, HostID: created.SourceHostID, Name: "文件传输 " + created.SourcePath, RetryOf: previous.ID, Attempt: previous.Attempt + 1})

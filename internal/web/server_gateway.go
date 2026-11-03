@@ -72,6 +72,8 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 				restricted := ""
 				if user.MustChangePassword {
 					restricted = "password"
+				} else if user.MFASetupRequired {
+					restricted = "mfa"
 				}
 				return v8server.Principal{ID: user.ID, Username: user.Username, Role: user.Role, Restricted: restricted}, nil
 			}

@@ -202,7 +202,7 @@ func (h *WorkflowHandler) CreateTransfer(c *gin.Context) {
 	}
 	task := transfer.Task{UserID: principal.ID, SourceType: input.SourceType, SourceHostID: input.SourceHostId, SourcePath: input.SourcePath, DestinationType: input.DestinationType, DestinationHostID: input.DestinationHostId, DestinationPath: input.DestinationPath, Checksum: input.Checksum}
 	task.Size = int64(input.Size)
-	if (task.SourceHostID != "" && !h.hostAllowed(actor, task.SourceHostID)) || (task.DestinationHostID != "" && !h.hostAllowed(actor, task.DestinationHostID)) {
+	if !h.transferAllowed(actor, task) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
@@ -226,7 +226,7 @@ func (h *WorkflowHandler) transferAction(c *gin.Context, action string) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "transfer not found"})
 		return
 	}
-	if (item.SourceHostID != "" && !h.hostAllowed(actor, item.SourceHostID)) || (item.DestinationHostID != "" && !h.hostAllowed(actor, item.DestinationHostID)) {
+	if action != "cancel" && !h.transferAllowed(actor, item) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "host access denied"})
 		return
 	}
@@ -629,6 +629,23 @@ func (h *WorkflowHandler) Features(c *gin.Context) {
 
 func (h *WorkflowHandler) hostAllowed(actor hosts.User, hostID string) bool {
 	return h.hosts != nil && func() bool { _, err := h.hosts.AuthorizeHost(actor, hostID); return err == nil }()
+}
+
+func (h *WorkflowHandler) transferAllowed(actor hosts.User, task transfer.Task) bool {
+	if h.hosts == nil {
+		return false
+	}
+	if task.SourceHostID != "" {
+		if _, err := h.hosts.AuthorizeLevel(actor, task.SourceHostID, hosts.LevelView); err != nil {
+			return false
+		}
+	}
+	if task.DestinationHostID != "" {
+		if _, err := h.hosts.AuthorizeLevel(actor, task.DestinationHostID, hosts.LevelOperate); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // Admins can inspect durable task history after a host has been removed. The

@@ -28,6 +28,7 @@ type hostPolicyCache struct {
 	mu     sync.Mutex
 	values map[string]string
 	loaded time.Time
+	failed bool
 }
 
 // HostPolicies returns the hosts whose AI access is not "full".
@@ -41,7 +42,17 @@ func (s *Service) HostPolicies(ctx context.Context) map[string]string {
 		return copyPolicies(s.hostPolicy.values)
 	}
 	values := map[string]string{}
-	_ = s.Setting(ctx, hostPolicyKey, &values)
+	if err := s.Setting(ctx, hostPolicyKey, &values); err != nil || !validPolicies(values) {
+		// Retain the last known configuration for display/recovery, but deny
+		// access until the persisted policy can be read and validated again.
+		s.hostPolicy.failed = true
+		s.hostPolicy.loaded = time.Now()
+		if s.hostPolicy.values == nil {
+			s.hostPolicy.values = map[string]string{}
+		}
+		return copyPolicies(s.hostPolicy.values)
+	}
+	s.hostPolicy.failed = false
 	s.hostPolicy.values, s.hostPolicy.loaded = cleanPolicies(values), time.Now()
 	return copyPolicies(s.hostPolicy.values)
 }
@@ -54,20 +65,48 @@ func (s *Service) SetHostPolicies(ctx context.Context, values map[string]string)
 	}
 	s.hostPolicy.mu.Lock()
 	s.hostPolicy.values, s.hostPolicy.loaded = cleaned, time.Now()
+	s.hostPolicy.failed = false
 	s.hostPolicy.mu.Unlock()
 	return copyPolicies(cleaned), nil
 }
 
 // HostAIAccess is the access level for one host.
 func (s *Service) HostAIAccess(ctx context.Context, hostID string) string {
+	if s == nil {
+		return HostAIOff
+	}
 	hostID = strings.TrimSpace(hostID)
 	if hostID == "" {
 		return HostAIFull
 	}
-	if value, ok := s.HostPolicies(ctx)[hostID]; ok {
+	policies := s.HostPolicies(ctx)
+	s.hostPolicy.mu.Lock()
+	failed := s.hostPolicy.failed
+	s.hostPolicy.mu.Unlock()
+	if failed {
+		return HostAIOff
+	}
+	if value, ok := policies[hostID]; ok {
 		return value
 	}
 	return HostAIFull
+}
+
+func validPolicies(values map[string]string) bool {
+	if values == nil {
+		return false
+	}
+	for host, value := range values {
+		if strings.TrimSpace(host) == "" {
+			return false
+		}
+		switch value {
+		case HostAIFull, HostAIReadOnly, HostAIOff:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // CheckHostAccess refuses a tool call that reaches a host the AI may not

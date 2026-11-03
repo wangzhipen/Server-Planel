@@ -173,8 +173,19 @@ func (s *sqliteStore) grantHost(ctx context.Context, userID, hostID string) erro
 }
 
 func (s *sqliteStore) revokeHost(ctx context.Context, userID, hostID string) error {
-	_, err := s.database.ExecContext(ctx, `DELETE FROM user_host_permissions WHERE user_id=? AND host_id=?`, userID, hostID)
-	return err
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	// Remove the migration source too: otherwise fallback or the next
+	// legacy-grant migration would restore the access just revoked.
+	for _, table := range []string{"user_host_access", "user_host_permissions"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE user_id=? AND host_id=?", userID, hostID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *sqliteStore) listUserHosts(ctx context.Context, userID string) ([]string, error) {

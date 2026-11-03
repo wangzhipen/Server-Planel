@@ -125,7 +125,7 @@ func (s *Service) CurrentUser(ctx context.Context, token string) (User, error) {
 		return User{}, ErrUnauthorized
 	}
 	s.touch(ctx, token)
-	return s.decorate(ctx, user), nil
+	return s.authenticatedUser(ctx, user)
 }
 
 // User returns the current persisted identity for source adapters that need
@@ -139,7 +139,7 @@ func (s *Service) User(ctx context.Context, id string) (User, error) {
 	if err != nil || !user.Enabled {
 		return User{}, ErrUnauthorized
 	}
-	return user, nil
+	return s.authenticatedUser(ctx, user)
 }
 func (s *Service) Session(ctx context.Context, token string) (Session, error) {
 	session, err := s.store.Session(ctx, tokenKey(token))

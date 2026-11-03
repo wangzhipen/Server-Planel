@@ -325,18 +325,29 @@ func (s *Service) issueSession(ctx context.Context, user User, policy Policy, cl
 
 // decorate fills the policy-derived flags of an authenticated user.
 func (s *Service) decorate(ctx context.Context, user User) User {
+	decorated, err := s.authenticatedUser(ctx, user)
+	if err != nil {
+		user.MustChangePassword = true
+		return user
+	}
+	return decorated
+}
+
+func (s *Service) authenticatedUser(ctx context.Context, user User) (User, error) {
 	accounts, err := s.accounts()
 	if err != nil {
-		return user
+		// Memory/custom stores without account-policy support retain their
+		// existing contract. A supported store failing to read is different.
+		return user, nil
 	}
 	flags, err := accounts.accountFlags(ctx, user.ID)
 	if err != nil {
-		return user
+		return User{}, ErrUnauthorized
 	}
 	policy := s.cachedPolicy(ctx)
 	user.MustChangePassword = flags.MustChangePassword || passwordExpired(policy, flags.PasswordChangedAt, s.now())
 	user.MFASetupRequired = policy.RequireMFAForAdmins && user.Role == RoleAdmin && !flags.MFAEnabled
-	return user
+	return user, nil
 }
 
 func passwordExpired(policy Policy, changed, now time.Time) bool {
