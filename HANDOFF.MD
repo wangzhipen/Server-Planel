@@ -78,5 +78,8 @@
 - R11 已加入真实浏览器 HostsPage/查询 hook 和 loopback HTTP→service→SQLite 的隔离门禁，接入 Integration/Full。记录真实请求、取消、旧响应、React 提交/耗时/堆、后端并发/分配/RSS/I/O。明确不把静态计划或隔离数据写成真实 Agent 压测，详细边界见 docs/acceptance/2026-11-04-measured-performance.md。
 - U01 三宽度390/768/1440实际页面刷新503回归：保留10/100/500条记录且显示错误；不声称原始偶发现象所有触发条件已找到。
 - 发布坑：只用 MSYS2_ENV_CONV_EXCL=VITE_APP_BASE_PATH;VITE_ASSET_BASE 保护环境变量；不要设置 MSYS_NO_PATHCONV=1，否则桌面签名工具收到 /c/Users/... 无法读密钥。失败包不部署，使用新 staging 目录恢复，不删除活动锁。
-- 浏览器验收旧脚本宽泛匹配“登录”会误点“账号登录”页签；需精确按钮名称并等待 /app 路由。React 路由必须等 main 实际挂载，不能在 domcontentloaded 立即取空 body 判失败。HTTP 验收采用独立浏览器可选直连参数，不修改全局代理；HTTPS 不再关闭证书验证。
-- R11 门禁和以上验收脚本补强本轮待提交；完整19项实际验收仍未关闭，特别是异地目标/SFTP/轮换、K8s与AppCenter故障恢复、旧Agent升级后的千表CRUD、大镜像I/O、全工作区性能。
+- 浏览器验收旧脚本宽泛匹配“登录”会误点“账号登录”页签；需精确按钮名称并等待 /app 路由。React 路由必须等实际内容挂载：桌面用 data-active-pane=true，移动端用 main，不能在 domcontentloaded 立即取空 body 判失败。HTTP 验收采用独立浏览器可选直连参数，不修改全局代理；HTTPS 不再关闭证书验证。
+- r291 已实际发布：v1.1.0-a7c056bd-r291，commit a7c056bd9b6a34e2de44bc78c33d9dbf493f0d04；源提交已推送 Gitee。升级校验/入口302、认证 runtime/health、schema27正常。新增门禁只在开发/验收运行；前端 hash 与 r290 相同，产品 UI 无更改。
+- 最新 Chrome 独立验收实际32项 PASS_REAL，证据 build/r291-browser/summary.json；覆盖账号登录/退出、运行身份、各模块页面渲染、监控实时状态、AI浮窗、浏览器存储键和768/1280/1366/1920宽度。只是基础读操作验收，不能写成数据库CRUD、K8s变更、灾备恢复或远程桌面实际全部功能验收。
+- 脚本另外两个误判已修：监控默认在“看板”，需点击“实时”再检查对应状态；AI浮窗可能已打开，不能盲点切换关闭；退出要等待登录路由。最新工具修正与部署记录单独提交，未改产品行为。
+- r291 健康读回 panel cgroup MemoryCurrent=67407872（约64.3MiB），可用内存521MiB；点测不能代替压测。完整19项实际验收仍未关闭，特别是异地目标/SFTP/轮换、远端对象删除持续检测、K8s与AppCenter故障恢复、旧Agent升级后的千表CRUD、大镜像I/O、全工作区性能。

@@ -210,14 +210,16 @@ try {
         }
         try {
           const monitorResponse = await page.goto(route(`${appBasePath}/hosts/${encodeURIComponent(acceptanceAgentHostId)}/monitor`), { waitUntil: "domcontentloaded", timeout: 15000 });
-          await page.getByText(/数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i).first().waitFor({ state: "visible", timeout: 5000 });
-          const monitorText = (await page.locator("body").innerText()).toLowerCase();
-          const stateVisible = /数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i.test(monitorText);
+          await page.getByRole("button", { name: /^(实时|Realtime|Live)$/i }).click();
+          const qualityPattern = /数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)|^(实时采集中|数据延迟|采集失败|暂无监控数据|Live|Delayed|Collection failed|No monitoring data yet)/i;
+          await page.getByText(qualityPattern).first().waitFor({ state: "visible", timeout: 10000 });
+          const stateVisible = await page.getByText(qualityPattern).first().isVisible();
           const monitorStatus = monitorResponse?.status() ?? 0;
           record("MONITORING_AGENT_STATE", monitorStatus >= 200 && monitorStatus < 500 && stateVisible ? "PASS_REAL" : "FAIL",
             `HTTP ${monitorStatus || "no response"}; ${stateVisible ? "explicit realtime/stale/degraded/no-data state rendered." : "no explicit data-quality state rendered."}`,
             stateVisible ? "" : "MONITORING_QUALITY_NOT_VISIBLE");
         } catch {
+          await screenshotOnFailure(page, "monitoring-state");
           record("MONITORING_AGENT_STATE", "FAIL", "The current Agent host monitoring state could not be verified in the browser.", "MONITORING_QUALITY_NOT_VISIBLE");
         }
 
@@ -285,7 +287,7 @@ try {
         }
         if (await logout.isVisible().catch(() => false)) {
           await logout.click();
-          await page.waitForTimeout(200);
+          await page.waitForURL((url) => url.pathname.startsWith("/login"), { timeout: 15000 }).catch(() => {});
           const loggedOut = await page.locator('input[type="password"]').first().isVisible().catch(() => false);
           record("BROWSER_LOGOUT", loggedOut ? "PASS_REAL" : "FAIL", loggedOut ? "Session logout returned to the login form." : "Logout did not return to the login state.", loggedOut ? "" : "LOGOUT_NOT_CONFIRMED");
         } else {
