@@ -70,6 +70,19 @@ func (b *fakeBucket) Remove(_ context.Context, name string) error {
 
 func (b *fakeBucket) Check(context.Context) error { return b.fail }
 
+func (b *fakeBucket) ObjectSize(_ context.Context, name string) (int64, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.fail != nil {
+		return 0, b.fail
+	}
+	data, exists := b.objects[name]
+	if !exists {
+		return 0, os.ErrNotExist
+	}
+	return int64(len(data)), nil
+}
+
 type plainSealer struct{}
 
 func (plainSealer) EncryptSecret(v string) (string, error) { return "sealed:" + v, nil }

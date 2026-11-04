@@ -25,6 +25,11 @@ type Store interface {
 	Check(ctx context.Context) error
 }
 
+// Inspector checks object metadata without transferring its contents.
+type Inspector interface {
+	ObjectSize(context.Context, string) (int64, error)
+}
+
 // Abort drops a write started by Create, leaving nothing behind. Writers
 // from both stores support it; a plain Close after a failed write would
 // otherwise finish a truncated object.

@@ -14,7 +14,7 @@ func (m *memoryOffsiteStore) SwapCopy(_ context.Context, old, next OffsiteCopy) 
 	if !ok || current.State != old.State || !current.UpdatedAt.Equal(old.UpdatedAt) || current.Attempts != old.Attempts {
 		return false, nil
 	}
-	if next.State == CopyUploading && !next.UpdatedAt.Equal(old.UpdatedAt) && current.NextAttemptAt != nil && current.NextAttemptAt.After(next.UpdatedAt) {
+	if (next.State == CopyUploading || next.State == CopyDeleting) && !next.UpdatedAt.Equal(old.UpdatedAt) && current.NextAttemptAt != nil && current.NextAttemptAt.After(next.UpdatedAt) {
 		return false, nil
 	}
 	m.copies[old.ID] = next
@@ -31,7 +31,7 @@ func (m *memoryOffsiteStore) EnsureCopy(_ context.Context, item OffsiteCopy) (Of
 }
 func (s *sqlOffsiteStore) SwapCopy(ctx context.Context, old, next OffsiteCopy) (bool, error) {
 	query := `UPDATE v88_backup_offsite_copies SET state=$1,size=$2,attempts=$3,error=$4,updated_at=$5,uploaded_at=$6,next_attempt_at=$7 WHERE id=$8 AND state=$9 AND updated_at=$10 AND attempts=$11`
-	if next.State == CopyUploading && !next.UpdatedAt.Equal(old.UpdatedAt) {
+	if (next.State == CopyUploading || next.State == CopyDeleting) && !next.UpdatedAt.Equal(old.UpdatedAt) {
 		query += ` AND (next_attempt_at IS NULL OR next_attempt_at <= $5)`
 	}
 	result, err := s.db.ExecContext(ctx, query, next.State, next.Size, next.Attempts, next.Error, next.UpdatedAt.UTC(), nullTime(next.UploadedAt), nullTime(next.NextAttemptAt), old.ID, old.State, old.UpdatedAt.UTC(), old.Attempts)

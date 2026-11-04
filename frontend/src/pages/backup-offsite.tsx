@@ -52,7 +52,7 @@ export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsite
 const emptyDraft: V8BackupOffsiteTargetInput = { name: "", kind: "s3", encrypt: true, scope: "all", panelBackups: true, keepDays: 0, enabled: true, pathStyle: false, port: 22 };
 
 function copyState(state: string, tx: (zh: string, en: string) => string) {
-  return ({ pending: tx("等待上传", "Waiting"), uploading: tx("上传中", "Uploading"), uploaded: tx("已上传", "Uploaded"), failed: tx("失败", "Failed") } as Record<string, string>)[state] || state;
+  return ({ pending: tx("等待上传", "Waiting"), uploading: tx("上传中", "Uploading"), deleting: tx("清理中", "Cleaning up"), uploaded: tx("已上传", "Uploaded"), failed: tx("失败", "Failed") } as Record<string, string>)[state] || state;
 }
 
 function copyVariant(state: string) {
@@ -189,12 +189,12 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
       <CardContent>
         {copyItems.length ? <ul className="divide-y rounded-xl border">{copyItems.slice(0, 50).map((item) => <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
           <div className="min-w-0 flex-1 basis-60">
-            <div className="flex flex-wrap items-center gap-2"><span className="truncate font-medium" title={item.remoteKey}>{item.kind === "panel" ? tx("面板灾备包", "Panel bundle") : item.name}</span><Badge variant={copyVariant(item.state)}>{copyState(item.state, tx)}</Badge></div>
+            <div className="flex flex-wrap items-center gap-2"><span className="truncate font-medium" title={item.remoteKey}>{item.kind === "panel" ? tx("面板灾备包", "Panel bundle") : item.name}</span><Badge variant={item.state === "uploaded" && item.error ? "warning" : copyVariant(item.state)}>{item.state === "uploaded" && item.error ? tx("远端复核未通过", "Remote verification failed") : copyState(item.state, tx)}</Badge></div>
             <p className="truncate text-xs text-muted-foreground">{targetName(item.targetId)} · {item.remoteKey}{item.size ? ` · ${formatBytes(item.size)}` : ""} · {formatTimestamp(item.uploadedAt || item.updatedAt)}</p>
             {item.error && <p className="break-all text-xs text-destructive">{item.error}{item.nextAttemptAt ? ` · ${tx("下次重试", "next retry")} ${formatTimestamp(item.nextAttemptAt)}` : ""}</p>}
           </div>
           <div className="flex gap-1">
-            {item.state !== "uploaded" && <Button size="sm" variant="ghost" onClick={() => void retry(item)} disabled={acting === item.id}><RefreshCw className="h-3.5 w-3.5" />{tx("重试", "Retry")}</Button>}
+            {(item.state !== "uploaded" || item.error) && <Button size="sm" variant="ghost" onClick={() => void retry(item)} disabled={acting === item.id || item.state === "uploading" || item.state === "deleting"}><RefreshCw className="h-3.5 w-3.5" />{tx("重试", "Retry")}</Button>}
             {item.state === "uploaded" && item.kind === "artifact" && <Button size="sm" variant="ghost" onClick={() => void fetchBack(item)} disabled={acting === item.id}><Download className="h-3.5 w-3.5" />{tx("取回", "Fetch")}</Button>}
           </div>
         </li>)}</ul> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("暂无复制记录", "No copies yet")}</p>}

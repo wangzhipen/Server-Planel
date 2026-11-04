@@ -12,6 +12,17 @@
 - 根因是 frontend/src/api/terminal.ts 对已经解码的TunnelFrame.payload再次JSON.parse：数字/null/布尔等合法JSON文本变成非字符串后丢弃，引用文本也会被改写。终端输出必须按原始文本传给xterm，不可根据正文是否像JSON猜编码。
 - 修复前12个对应字符回归失败；修复后18个终端测试通过，保留Direct SSH output envelope和非字符串帧边界。旧测试中自行JSON.stringify(payload)的双重编码不是实际Agent协议，已改为真实字符串帧。
 - 优先单独发布终端修复；R09远端复核及清理认领等改动仍在工作树，不能用工作树前端生成混进本次发布。使用deploy/build-release.sh从已提交快照构建，随后deploy_delta.sh部署。
+- 终端修复0943b98e已推送并实际部署v1.1.0-0943b98e-r292；前端84文件345测试通过。生产Chrome/web03复测numericInput/numericOutput均1234567890且renderedDigits=true，截图与JSON在build/terminal-after-r292。已退出本次测试新建的shell，没有重置用户已有终端。
+- 已迁移本项目两批C盘历史产物共20815文件，合计约2.27GiB，C盘原目录均不存在；新位置均在build/reports。构建临时目录也可用build/tmp（GOTMPDIR/TMP/TEMP），不要再把报告写回Codex默认C盘目录。
+
+## R09 后台复核和清理协调（本批待发布）
+
+- objstore.Inspector：S3只HEAD、SFTP只Lstat，检查存在/普通文件/字节数，不读取备份正文。Offsite后台每10分钟到期复核、失败2分钟复核；全轮最多20对象/30秒，每目标最多4对象，目标轮转避免长期饥饿。HTTP Summary不做网络请求。
+- 复核复用持久化UpdatedAt/NextAttemptAt及CAS所有权；在途、超过30分钟未确认、出现复核错误的副本不计保护；上传超过24小时仍按既定新鲜度排除。错误不会清空原上传时间/对象键，后续复核恢复可消警，手工重传可用。
+- 协调修复：远端清理必须先认领CopyDeleting再Remove，旧快照不能先删除后发现CAS失败；清理租约到期可在重启后继续，失败保留租约和错误。前端使用原有Badge主题显示复核失败/清理中，并禁止在上传/清理时点重试；无UI框架改动。
+- 定向备份/对象存储/API/web/应用中心测试均通过；新增SQLite关闭重开、复核/清理认领、旧快照保护、清理重启、远端删除/恢复/不可达、HEAD无正文回归。
+- 新增真实loopback SSH/SFTP客户端传输：创建/读写/元数据/删除、断线不发布半成品、加密口令轮换后重建Offsite仍能取回旧/新副本。服务端使用内存文件系统，不得写成生产真实异地灾备完成。
+- 当前复核只证明存在与字节数；同尺寸内容损坏仍由取回时的完整SHA256/认证解密检查拦截。生产尚无异地目标，不能把隔离测试替代实际目标/断电灾备验收。
 
 ## 2026-11-04：19 项审查问题修复
 

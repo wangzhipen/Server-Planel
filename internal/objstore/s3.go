@@ -263,6 +263,18 @@ func (t S3) Open(ctx context.Context, name string) (io.ReadCloser, error) {
 	return response.Body, nil
 }
 
+func (t S3) ObjectSize(ctx context.Context, name string) (int64, error) {
+	response, err := t.do(ctx, http.MethodHead, t.key(name), nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	if response.ContentLength < 0 {
+		return 0, fmt.Errorf("S3 object size is unavailable")
+	}
+	return response.ContentLength, nil
+}
+
 // remove deletes an object (missing objects are fine).
 func (t S3) Remove(ctx context.Context, name string) error {
 	response, err := t.do(ctx, http.MethodDelete, t.key(name), nil, nil)

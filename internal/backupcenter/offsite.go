@@ -42,11 +42,12 @@ type Offsite struct {
 	// open builds the store for a target; tests replace it.
 	open func(OffsiteTarget, offsiteSecret) (objstore.Store, error)
 
-	mu          sync.Mutex
-	wake        chan struct{}
-	running     bool
-	configLocks map[string]*offsiteConfigLock
-	freeBytes   func(string) (int64, bool)
+	mu                 sync.Mutex
+	wake               chan struct{}
+	running            bool
+	configLocks        map[string]*offsiteConfigLock
+	freeBytes          func(string) (int64, bool)
+	verificationOffset int
 }
 
 const (
@@ -55,6 +56,7 @@ const (
 
 	CopyPending   = "pending"
 	CopyUploading = "uploading"
+	CopyDeleting  = "deleting"
 	CopyUploaded  = "uploaded"
 	CopyFailed    = "failed"
 
@@ -515,7 +517,7 @@ func (o *Offsite) CopyArtifact(ctx context.Context, actor hosts.User, artifactID
 	}
 	for _, existing := range copies {
 		if existing.Kind == copyArtifact && existing.Ref == item.ID {
-			if existing.State == CopyFailed {
+			if existing.State == CopyFailed || (existing.State == CopyUploaded && existing.Error != "") {
 				return o.RetryCopy(ctx, actor, existing.ID)
 			}
 			return existing, nil
@@ -542,10 +544,10 @@ func (o *Offsite) RetryCopy(ctx context.Context, actor hosts.User, copyID string
 	if err != nil {
 		return OffsiteCopy{}, err
 	}
-	if item.State == CopyUploaded {
+	if item.State == CopyUploaded && item.Error == "" {
 		return item, nil
 	}
-	if item.State == CopyUploading {
+	if item.State == CopyUploading || item.State == CopyDeleting {
 		return OffsiteCopy{}, fmt.Errorf("%w: upload is active; wait for its lease to expire", ErrInvalid)
 	}
 	previous := item
@@ -750,7 +752,11 @@ func (o *Offsite) Summary(ctx context.Context) OffsiteSummary {
 		}
 		switch item.State {
 		case CopyUploaded:
-			if item.UploadedAt == nil || o.now().Sub(*item.UploadedAt) > 24*time.Hour {
+			if item.Error != "" {
+				summary.Failed++
+				continue
+			}
+			if item.UploadedAt == nil || o.now().Sub(*item.UploadedAt) > 24*time.Hour || o.now().Sub(item.UpdatedAt) > offsiteVerificationMaxAge || item.NextAttemptAt != nil {
 				continue
 			}
 			summary.Uploaded++
@@ -892,6 +898,16 @@ func (o *Offsite) Pass(ctx context.Context) {
 	for _, bundle := range bundles {
 		bundleSet[bundle.Name] = true
 	}
+	verificationContext, stopVerification := context.WithTimeout(ctx, 30*time.Second)
+	defer stopVerification()
+	verification := &offsiteVerificationBudget{ctx: verificationContext, remaining: 20}
+	// Rotate the starting target so large or failing targets cannot indefinitely
+	// consume the entire metadata budget before later targets get a turn.
+	o.mu.Lock()
+	start := o.verificationOffset % len(targets)
+	o.verificationOffset = (start + 1) % len(targets)
+	o.mu.Unlock()
+	targets = append(append([]OffsiteTarget(nil), targets[start:]...), targets[:start]...)
 	for _, target := range targets {
 		if ctx.Err() != nil {
 			return
@@ -899,11 +915,11 @@ func (o *Offsite) Pass(ctx context.Context) {
 		if !target.Enabled {
 			continue
 		}
-		o.passTarget(ctx, target, artifacts, byID, bundles, bundleSet)
+		o.passTarget(ctx, target, artifacts, byID, bundles, bundleSet, verification)
 	}
 }
 
-func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifacts []Artifact, byID map[string]Artifact, bundles []panelbackup.Bundle, bundleSet map[string]bool) {
+func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifacts []Artifact, byID map[string]Artifact, bundles []panelbackup.Bundle, bundleSet map[string]bool, verification *offsiteVerificationBudget) {
 	copies, err := o.Store.ListCopies(ctx, target.ID)
 	if err != nil {
 		return
@@ -965,12 +981,13 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 		}
 		return store
 	}
+	o.verifyRemoteCopies(copies, openStore, verification)
 	now := o.now()
 	for _, item := range copies {
 		if ctx.Err() != nil {
 			return
 		}
-		if item.State == CopyUploading && item.NextAttemptAt != nil && item.NextAttemptAt.After(now) {
+		if (item.State == CopyUploading || item.State == CopyDeleting) && item.NextAttemptAt != nil && item.NextAttemptAt.After(now) {
 			continue
 		}
 		// Retention: a copy whose source is gone goes too, unless the target
@@ -981,10 +998,33 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 			if keep {
 				continue
 			}
-			if item.State == CopyUploaded {
-				if s := openStore(); s == nil || s.Remove(ctx, item.RemoteKey) != nil {
+			if item.State == CopyUploaded || item.State == CopyDeleting {
+				// Claim BEFORE removing a remote object. A stale retention
+				// snapshot must never delete a concurrently repaired copy.
+				claimed := item
+				expiry := now.Add(offsiteLease)
+				claimed.State, claimed.UpdatedAt, claimed.NextAttemptAt = CopyDeleting, now, &expiry
+				if ok, err := o.Store.SwapCopy(ctx, item, claimed); err != nil || !ok {
 					continue
 				}
+				removeCtx, stop := context.WithTimeout(ctx, 15*time.Second)
+				s := openStore()
+				var removeErr error
+				if s == nil {
+					removeErr = ErrUnavailable
+				} else {
+					removeErr = s.Remove(removeCtx, item.RemoteKey)
+				}
+				stop()
+				if removeErr != nil {
+					failed := claimed
+					failed.Error, failed.UpdatedAt = "remote cleanup failed: "+removeErr.Error(), o.now()
+					finishCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+					_, _ = o.Store.SwapCopy(finishCtx, claimed, failed)
+					finish()
+					continue
+				} // persisted lease resumes after interruption
+				item = claimed
 			}
 			_, _ = o.Store.DeleteCopyIf(ctx, item)
 			continue

@@ -339,6 +339,26 @@ func (t SFTP) Open(ctx context.Context, name string) (io.ReadCloser, error) {
 	return sftpReader{File: handle, conn: conn}, nil
 }
 
+func (t SFTP) ObjectSize(ctx context.Context, name string) (int64, error) {
+	file, err := t.file(name)
+	if err != nil {
+		return 0, err
+	}
+	conn, err := t.connect(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+	info, err := conn.sftp.Lstat(file)
+	if err != nil {
+		return 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("remote object is not a regular file")
+	}
+	return info.Size(), nil
+}
+
 func (t SFTP) Remove(ctx context.Context, name string) error {
 	file, err := t.file(name)
 	if err != nil {
