@@ -47,3 +47,13 @@
 
 - R05补充复核：人工失败重试统一CAS；清理条件删除且排除uploading；续租10秒截止，发布前重新持有租约。SFTP无POSIX覆盖时仅复用字节大小与SHA256均相等的已有对象。
 - CUA浏览器恢复调用返回browser.user unavailable，尚未完成本批真实页面验收。不得把后台API或构建结果代替浏览器验收。
+
+
+## r288 生产读回（2026-11-04 11:33 SGT）
+
+- 实际生产 /health: v1.1.0-d81ffb2e-r288，commit d81ffb2ee41a174954c1ce0cb206ad4e2ee0aef3，schema27，status ok、database/mcp true；发布器 upgrade complete 与入口HTTP302确认。
+- Go全量 go test -p4 -count=1 -timeout12m ./... 本次exit0，未跳过嵌入资产检查。后端定向go vet通过，前端84文件331测试及构建通过。
+- 生产offsite targets/copies实际200，当前无目标/无副本，summary准确给no_offsite/零上传/未保护；这不等于真实SFTP/轮换/断线恢复验收。
+- WordPress实装失败原因Agent离线。仅本次新建测试安装执行卸载purge，任务 e430028a-f5e4-4755-880a-d71bd1ad5519 实际success100%，消息确认已卸载并删除数据；不计为含数据库安装通过。
+- 浏览器重新绑定已有标签页后恢复，r287主机列表实际加载5台；r288后完整浏览器场景仍待继续。
+- 现有13项已有修复源码，不代表13项全部生产验收通过；剩余R17/R16/R10/R18/R11/R12和U01未修，下一步从R17继续。尚不可报19项完成。
