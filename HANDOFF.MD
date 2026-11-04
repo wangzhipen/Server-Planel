@@ -34,6 +34,14 @@
 - web03 MySQL现有root密码未知，一次请求级连接探测失败后停止；不能将旧.125凭据默认为当前.126或实验机凭据，更不能猜密码/读取保险库绕过授权。
 - R15补充已复现并修复：BackupCenter先Quiesce再RestoreConfiguration，旧实现调用拒绝stopped的UpdateConfig导致恢复失败。新内部恢复路径要求admin/主机授权、stopped、无活动动作，持有共享操作锁；只接受模板公开字段，原子ReplaceConfig，保留Vault和秘密引用，不启动部署。普通UpdateConfig停止限制保持。停止恢复、秘密/未知字段拒绝、非管理员、锁冲突和运行中拒绝回归通过；应用/备份相关包及vet通过。此补充须独立发布，不能混记已在r294。
 
+## r294 / r295 实际发布与验收
+
+- 886f2f7f（镜像源/实际I/O门禁）已部署r294；4170f801（静默配置恢复）已部署r295，两提交已推送Gitee。r295实际health/runtime版本一致、schema27、DB/MCP健康；前端哈希仍87130c6e，未变UI。点测面板MemoryCurrent约45.5MiB、可用525MiB，仅为点测。
+- web03仅本测试主机Agent升级到r294+616f716a27，Agent与Docker broker/软件helper重启完成、在线；r295显示Agent代码指纹相同无需再次升级。Agent升级/面板发版应串行，避免活动下载的目标版本/校验清单在发版时变化。
+- r295 Chrome基础验收32项PASS_REAL，build/remaining-r295-browser-final/summary.json；首次漏传release manifest导致身份比对失败是工具配置错误，已按实际发布包清单重跑，不能忽略失败直接报过。基础页面检查不等于深层写入/恢复完成。
+- r295终端实际数字输入、收到回显和渲染均通过，build/terminal-echo-r295-checked/result.json；冷启动连同输入约13.7s。前两轮加载超时未计成功；独立HTTP下载xterm.js约8.1s/35KiB每秒。专项工具补domcontentloaded导航、加载时序、失败截图/模块时序；60s诊断等待不等于性能预算放宽。
+- 验收脚本多次重新登录触发后端15次/10分钟限流（429），不要重启/改安全设置绕过；长任务应在同一会话轮询。当前WordPress验收助手仅登录一次、复用会话，结束只清理本次375be609-e002-42f1-88af-fc96032122c4的资源。
+
 ## 2026-11-04：19 项审查问题修复
 
 - 范围：按仓库外 `panel-readonly-review/repair-plan.md` 顺序实施 R14、R02、R01、R03、R04、R19、R08、R13、R15、R06、R05、R07、R09、R17、R16、R10、R18、R11、R12，另跟踪 U01。
