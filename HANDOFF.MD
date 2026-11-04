@@ -50,6 +50,14 @@
 - 根因：中央状态机要求running→cancelling→cancelled，软件取消仍同步running，未持久镜像取消意图，最终cancelled转移被拒；旧progress快照也可能倒退。修复按权威软件记录读取状态、持久镜像cancelRequested、正确使用cancelling，恢复遗漏中间态；冲突最多重读3次。中央源取消回调承认cancelling，不再错误返回409。中央同步失败也继续取消本软件任务的本地worker。
 - 实际SQLite回归先红（中央仍running/CancelRequested=false），后绿；覆盖停止前取消、运行中取消、旧快照和进程丢失中间态。变更仅影响软件源同步及该源取消确认，不放宽TaskCenter公共状态机；正常进度多一次本地有界读取，不新增定时器/网络请求。待发布r296及短任务实际取消验收。
 
+## r296 最终读回（2026-11-05 SGT）
+
+- 52363fbb已推送并实际部署v1.1.0-52363fbb-r296，schema27，DB/MCP健康，前端哈希87130c6e不变。以下r284–r295段落为历史快照，不能用旧的待发布状态覆盖本节结果。
+- Chrome基础32项PASS_REAL，build/remaining-r296-browser/summary.json；终端独立新shell数字输入/回显/显示通过，build/terminal-echo-r296/result.json。内存点测MemoryCurrent=48742400（46.5MiB）、可用540MiB，仅点测。
+- 新取消缺陷真实验收两路均通过：任务中心ffcdd94a-e875-42e3-8859-6101355397d7、软件模块7c1e435e-5fed-470e-8e74-18a88619189e均在下载阶段取消；native/central均cancelled且CancelRequested=true。清理任务a61c668f-0943-4a48-87ea-fe0d296b48fa及054b63f1-381d-4a16-b4ee-4ef41675a588均success，实验主机安装清单前后仅k3s/nodejs。证据build/remaining-cancel-r296.json及任务页截图。
+- 完整WordPress安装仍未通过：此前镜像分层下载未在本次有界窗口完成，已取消并purge；旧测试历史中央failed/nativecancelled是修复前证据，未强改历史记录。没有清理共享Docker镜像缓存。
+- 仍须明确保留的实际验收：用户无异地目标；千表CRUD缺独立数据库凭据；K8s/AppCenter完整故障恢复、PostgreSQL/组授权/MFA完整权限矩阵和全部工作区/多Agent长时间容量未证明。回归/32个读页面检查不能冒充这些验收完成。
+
 ## 2026-11-04：19 项审查问题修复
 
 - 范围：按仓库外 `panel-readonly-review/repair-plan.md` 顺序实施 R14、R02、R01、R03、R04、R19、R08、R13、R15、R06、R05、R07、R09、R17、R16、R10、R18、R11、R12，另跟踪 U01。

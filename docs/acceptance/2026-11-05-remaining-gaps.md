@@ -2,7 +2,7 @@
 
 ## 已提交和实际发布
 
-生产版本：`v1.1.0-4170f801-r295`。代码已推送Gitee的`feature/v1.1-development`。
+生产版本：`v1.1.0-52363fbb-r296`。代码已推送Gitee的`feature/v1.1-development`。
 
 | 本轮变更 | 提交 | 检查与结果 |
 |---|---|---|
@@ -28,4 +28,12 @@
 
 WordPress仅使用独立web03的本次安装资源。镜像源已实际优先选择dockerproxy.net并进入分层下载；等待上限后仍未下载完成，取消并purge。本次卸载任务c6dd46de-bbcc-4260-ad26-589e12ba3f7f成功100%，已安装清单恢复仅k3s/nodejs。未通过完整多容器安装验收。
 
-收尾发现并修复取消状态分歧：native软件记录cancelled，中央却failed。根因是漏掉cancelling状态与取消意图，中央公共状态机拒绝running直接进入cancelled。新增SQLite回归复现，修复保留中央状态机、用权威源记录和有界冲突重读同步，覆盖旧快照和恢复遗漏中间态。待r296实际部署和短任务取消验证后补最终结果。
+收尾发现并修复取消状态分歧：native软件记录cancelled，中央却failed。根因是漏掉cancelling状态与取消意图，中央公共状态机拒绝running直接进入cancelled。新增SQLite回归复现，修复保留中央状态机、用权威源记录和有界冲突重读同步，覆盖旧快照和恢复遗漏中间态。
+
+## r296 最终实际验收
+
+取消协调修复提交`52363fbb`已部署。分别通过任务中心和软件模块取消独立web03的本次WordPress安装：任务均已进入下载阶段；两路native/central最终均cancelled，取消标记均true；随后两次purge均success100%。原有k3s/nodejs清单前后一致。见`build/remaining-cancel-r296.json`及任务页截图。修复前的历史失败任务不强改状态。
+
+r296 Chrome基础32项再次全部通过；终端实际数字输入/回显/显示通过。`build/remaining-r296-browser/summary.json`、`build/terminal-echo-r296/result.json`、`build/remaining-r296-production-health.log`为最终读回。面板内存点测46.5MiB，可用540MiB；前端资源哈希仍与r293相同。
+
+这些证据没有关闭上述缺少真实目标或完整矩阵的验收项；完整多容器安装也仍未通过。
