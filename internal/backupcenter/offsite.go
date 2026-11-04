@@ -1017,7 +1017,9 @@ func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsi
 				renewed := claimed
 				expiry := o.now().Add(offsiteLease)
 				renewed.NextAttemptAt = &expiry
-				ok, err := o.Store.SwapCopy(transferCtx, claimed, renewed)
+				renewCtx, stop := context.WithTimeout(transferCtx, 10*time.Second)
+				ok, err := o.Store.SwapCopy(renewCtx, claimed, renewed)
+				stop()
 				if err != nil || !ok {
 					cancel()
 					return
@@ -1025,7 +1027,21 @@ func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsi
 			}
 		}
 	}()
-	size, err := o.send(transferCtx, target, secret, store, item, byID)
+	size, err := o.send(transferCtx, target, secret, store, item, byID, func() error {
+		publishCtx, stop := context.WithTimeout(transferCtx, 10*time.Second)
+		defer stop()
+		renewed := claimed
+		expiry := o.now().Add(offsiteLease)
+		renewed.NextAttemptAt = &expiry
+		ok, err := o.Store.SwapCopy(publishCtx, claimed, renewed)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New("offsite upload lease lost before publication")
+		}
+		return nil
+	})
 	cancel()
 	<-done
 	finalCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -1052,7 +1068,7 @@ func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsi
 	_, _ = o.Store.SwapCopy(finalCtx, claimed, item)
 }
 
-func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsiteSecret, store objstore.Store, item OffsiteCopy, byID map[string]Artifact) (int64, error) {
+func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsiteSecret, store objstore.Store, item OffsiteCopy, byID map[string]Artifact, beforePublish ...func() error) (int64, error) {
 	var path string
 	var err error
 	switch item.Kind {
@@ -1102,6 +1118,11 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 	if err := ctx.Err(); err != nil {
 		_ = objstore.Abort(writer, err)
 		return 0, err
+	}
+	for _, check := range beforePublish {
+		if err := check(); err != nil {
+			return 0, errors.Join(err, objstore.Abort(writer, err))
+		}
 	}
 	if err := writer.Close(); err != nil {
 		return 0, err
