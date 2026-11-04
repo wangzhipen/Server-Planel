@@ -12,6 +12,7 @@
     "product:copy:check": "node ../scripts/check-v8-product-copy.mjs",
     "performance:gate": "node scripts/v8-performance-gate.mjs",
     "acceptance:browser": "node ../acceptance/browser/run-browser-acceptance.mjs",
+    "acceptance:terminal": "node ../acceptance/browser/run-terminal-echo.mjs",
     "preview": "vite preview",
     "typecheck": "tsc -b --pretty false",
     "test": "vitest run"

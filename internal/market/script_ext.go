@@ -38,6 +38,20 @@ pick_port(){ p=$2; prev=$(eval "printf '%s' \"\${$1:-}\""); [ -n "$prev" ] && p=
 set_env(){ f="$PREFIX/.env"; grep -v "^$1=" "$f" > "$f.tmp" 2>/dev/null; printf '%s=%s\n' "$1" "$2" >> "$f.tmp"; mv -f "$f.tmp" "$f"; chmod 600 "$f"; }
 cred(){ umask 077; printf '%s\n' "$*" >> "$DATA/credentials.txt"; umask 022; }
 project_states(){ docker ps -a --filter "label=com.docker.compose.project=$PROJ" --format '{{.Names}} {{.State}}' 2>/dev/null; }
+# Registry probes are ordering hints, not permission to discard a source:
+# Docker's daemon may use a proxy or mirror the shell cannot reach directly.
+registry_order(){
+  _SP_READY=""; _SP_LATE=""; _SP_SEEN=" "
+  for _SP_R in ${SP_HUB:-} docker.m.daocloud.io/ dockerproxy.net/; do
+    case "$_SP_R" in docker.m.daocloud.io/|dockerproxy.net/) ;; *) continue;; esac
+    case "$_SP_SEEN" in *" $_SP_R "*) continue;; esac
+    _SP_SEEN="$_SP_SEEN$_SP_R "
+    if ! command -v curl >/dev/null 2>&1; then _SP_READY="$_SP_READY $_SP_R"; continue; fi
+    _SP_CODE=$(curl --connect-timeout 3 --max-time 8 --retry 0 -sS -o /dev/null -w '%{http_code}' "https://${_SP_R%/}/v2/" 2>/dev/null) || _SP_CODE=000
+    case "$_SP_CODE" in 200|401) _SP_READY="$_SP_READY $_SP_R";; *) _SP_LATE="$_SP_LATE $_SP_R";; esac
+  done
+  printf '%s\n' "$_SP_READY - $_SP_LATE"
+}
 `
 
 func composeInstallScript(e Entry, line Line, version, job string) string {
@@ -93,14 +107,27 @@ SP_DATA="$DATA"; SP_HUB=${SP_HUB:-}; SP_GHCR=${SP_GHCR:-ghcr.io/}
 	}
 	b.WriteString(`info "compose file: $PREFIX/docker-compose.yml"
 stage downloading
-TO=""; command -v timeout >/dev/null 2>&1 && TO="timeout 1800"
+TO=""; command -v timeout >/dev/null 2>&1 && TO="timeout -k 10 1800"
 PULLED=no
-for H in docker.m.daocloud.io/ dockerproxy.net/ -; do [ "$H" = - ] && H=""
+REGISTRIES=$(registry_order)
+info "registry order: $REGISTRIES"
+for H in $REGISTRIES; do [ "$H" = - ] && H=""
   case "$H" in *daocloud*) G=ghcr.m.daocloud.io/;; *) G=ghcr.io/;; esac
   set_env SP_HUB "$H"; set_env SP_GHCR "$G"
   info "pulling images via ${H:-Docker Hub (with daemon registry mirrors)}"
-  ( cd "$PREFIX" && $TO $DC -p "$PROJ" pull ) > "$WORK/pull.log" 2>&1 &
-  pp=$!; ps_=0; while kill -0 $pp 2>/dev/null; do sleep 3; ps_=$((ps_ + 3)); [ $((ps_ % 30)) = 0 ] && info "... ${ps_}s"; done
+  ( cd "$PREFIX" && exec $TO $DC -p "$PROJ" pull ) > "$WORK/pull.log" 2>&1 &
+  pp=$!; ps_=0; _SP_LAST=-1; _SP_IDLE=0
+  while kill -0 $pp 2>/dev/null; do
+    sleep 3; ps_=$((ps_ + 3))
+    _SP_BYTES=$(wc -c < "$WORK/pull.log" 2>/dev/null) || _SP_BYTES=0
+    if [ "$_SP_BYTES" = "$_SP_LAST" ]; then _SP_IDLE=$((_SP_IDLE + 3)); else _SP_IDLE=0; _SP_LAST=$_SP_BYTES; fi
+    if [ "$_SP_IDLE" -ge 90 ]; then
+      warn "registry made no progress for 90s; switching source"
+      kill -TERM "$pp" 2>/dev/null || true
+      break
+    fi
+    [ $((ps_ % 30)) = 0 ] && info "... ${ps_}s"
+  done
   if wait $pp; then PULLED=yes; SP_HUB=$H; SP_GHCR=$G; break; fi
   tail -n 5 "$WORK/pull.log"; warn "pull via ${H:-Docker Hub} failed, trying the next registry"
 done

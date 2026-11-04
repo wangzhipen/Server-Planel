@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -18,11 +19,14 @@ import (
 	hostrepository "github.com/dapenginfo/server-panel-v4/internal/repository/host"
 	v8server "github.com/dapenginfo/server-panel-v4/internal/server"
 	hostservice "github.com/dapenginfo/server-panel-v4/internal/service/host"
+	"github.com/dapenginfo/server-panel-v4/internal/testfixture/processmetrics"
 	"github.com/gin-gonic/gin"
 	_ "modernc.org/sqlite"
 )
 
-type gateResources struct{ RSS, ReadBytes, WriteBytes uint64 }
+func performanceGateEnabled() bool { return os.Getenv("PANEL_PERFORMANCE_GATE") == "1" }
+
+var readGateResources = processmetrics.Read
 
 // Real gateway -> service -> SQLite execution over loopback HTTP. Opt-in so
 // ordinary unit tests stay cheap and measurements are not taken in parallel
