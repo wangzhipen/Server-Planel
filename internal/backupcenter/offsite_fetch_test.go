@@ -72,3 +72,28 @@ func TestOffsiteCoverageRequiresRecentCompletedPanelCopy(t *testing.T) {
 		t.Fatal("disabled target claimed coverage", s)
 	}
 }
+
+func TestOffsiteKnownCorruptCopyIsExcludedFromCoverage(t *testing.T) {
+	o, bucket, root, _ := newOffsiteFixture(t)
+	ctx := context.Background()
+	target, err := o.SaveTarget(ctx, offsiteAdmin, OffsiteTargetInput{OffsiteTarget: OffsiteTarget{Name: "corrupt", Kind: OffsiteS3, Endpoint: "https://s3.example.com", Bucket: "b", AccessKey: "a", Enabled: true}, SecretKey: "secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := writeArtifact(t, o.Center, root, "corrupt", []byte("backup"), target.CreatedAt.Add(time.Second))
+	o.Pass(ctx)
+	copies, _ := o.Copies(ctx, target.ID)
+	if len(copies) != 1 {
+		t.Fatal(copies)
+	}
+	bucket.objects[copies[0].RemoteKey] = []byte("broken")
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.FetchArtifact(ctx, offsiteAdmin, copies[0].ID); !errors.Is(err, ErrChecksum) {
+		t.Fatal(err)
+	}
+	if s := o.Summary(ctx); s.Uploaded != 0 || s.Failed != 1 {
+		t.Fatal("known corrupt object counted", s)
+	}
+}

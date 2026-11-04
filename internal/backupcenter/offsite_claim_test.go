@@ -56,3 +56,32 @@ func TestOffsiteStaleSnapshotCannotStealRenewedLease(t *testing.T) {
 		t.Fatalf("renewed lease stolen: %v %v", ok, err)
 	}
 }
+
+func TestOffsiteObsoleteFailedSnapshotCannotResetOrDeleteActiveUpload(t *testing.T) {
+	ctx := context.Background()
+	s := NewMemoryOffsiteStore()
+	stamp := time.Now().UTC()
+	old := OffsiteCopy{ID: "retry", State: CopyFailed, UpdatedAt: stamp}
+	_ = s.SaveCopy(ctx, old)
+	pending := old
+	pending.State = CopyPending
+	pending.UpdatedAt = stamp.Add(time.Second)
+	if ok, _ := s.SwapCopy(ctx, old, pending); !ok {
+		t.Fatal("reset failed")
+	}
+	active := pending
+	active.State = CopyUploading
+	active.UpdatedAt = stamp.Add(2 * time.Second)
+	if ok, _ := s.SwapCopy(ctx, pending, active); !ok {
+		t.Fatal("claim failed")
+	}
+	if ok, _ := s.SwapCopy(ctx, old, pending); ok {
+		t.Fatal("obsolete retry reset active upload")
+	}
+	if ok, _ := s.DeleteCopyIf(ctx, old); ok {
+		t.Fatal("obsolete cleanup removed active upload")
+	}
+	if ok, _ := s.DeleteCopyIf(ctx, active); ok {
+		t.Fatal("cleanup removed current active upload")
+	}
+}
