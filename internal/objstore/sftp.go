@@ -161,6 +161,10 @@ func (t SFTP) dial(ctx context.Context, check ssh.HostKeyCallback) (*sftpConn, e
 		return nil, fmt.Errorf("cannot reach %s: %w", address, err)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
+	// A peer sending an occasional banner byte must not extend the handshake
+	// budget. This also bounds SFTP subsystem initialization after SSH login.
+	handshake := time.AfterFunc(sftpTimeout, func() { _ = raw.Close() })
+	defer handshake.Stop()
 	defer func() {
 		if !success {
 			stop()
@@ -200,11 +204,13 @@ func (t SFTP) file(name string) (string, error) {
 // sftpWriter writes to a temporary name and renames it on Close, so a cut
 // upload never looks like a finished copy.
 type sftpWriter struct {
-	conn  *sftpConn
-	file  *sftp.File
-	temp  string
-	final string
-	err   error
+	target SFTP
+	conn   *sftpConn
+	file   *sftp.File
+	temp   string
+	final  string
+	err    error
+	closed bool
 }
 
 func (w *sftpWriter) Write(data []byte) (int, error) {
@@ -227,6 +233,10 @@ func (w *sftpWriter) Abort(cause error) error {
 }
 
 func (w *sftpWriter) Close() error {
+	if w.closed {
+		return w.err
+	}
+	w.closed = true
 	defer w.conn.Close()
 	closeErr := w.file.Close()
 	if w.err == nil {
@@ -240,7 +250,20 @@ func (w *sftpWriter) Close() error {
 		}
 	}
 	if w.err != nil {
-		_ = w.conn.sftp.Remove(w.temp)
+		if err := w.conn.sftp.Remove(w.temp); err != nil && !errors.Is(err, os.ErrNotExist) {
+			// Cancellation closes the transfer transport. Clean only our own
+			// temporary object over a fresh, independently bounded connection.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cleanup, cleanupErr := w.target.connect(ctx)
+			if cleanupErr == nil {
+				cleanupErr = cleanup.sftp.Remove(w.temp)
+				cleanup.Close()
+			}
+			if cleanupErr != nil && !errors.Is(cleanupErr, os.ErrNotExist) {
+				w.err = errors.Join(w.err, fmt.Errorf("SFTP temporary object cleanup pending (%s): %w", w.temp, cleanupErr))
+			}
+		}
 	}
 	return w.err
 }
@@ -264,7 +287,7 @@ func (t SFTP) Create(ctx context.Context, name string) (io.WriteCloser, error) {
 		conn.Close()
 		return nil, fmt.Errorf("cannot write %s on the SFTP server: %w", temp, err)
 	}
-	return &sftpWriter{conn: conn, file: file, temp: temp, final: final}, nil
+	return &sftpWriter{target: t, conn: conn, file: file, temp: temp, final: final}, nil
 }
 
 type sftpReader struct {

@@ -19,6 +19,8 @@ type OffsiteStore interface {
 	DeleteTarget(ctx context.Context, id string) error
 	ListCopies(ctx context.Context, targetID string) ([]OffsiteCopy, error)
 	SaveCopy(ctx context.Context, item OffsiteCopy) error
+	EnsureCopy(ctx context.Context, item OffsiteCopy) (OffsiteCopy, error)
+	SwapCopy(ctx context.Context, previous, next OffsiteCopy) (bool, error)
 	DeleteCopy(ctx context.Context, id string) error
 }
 

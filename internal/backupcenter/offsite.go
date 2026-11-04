@@ -46,6 +46,7 @@ type Offsite struct {
 	wake        chan struct{}
 	running     bool
 	configLocks map[string]*offsiteConfigLock
+	freeBytes   func(string) (int64, bool)
 }
 
 const (
@@ -62,6 +63,7 @@ const (
 
 	offsiteMaxAttempts = 8
 	offsiteInterval    = 2 * time.Minute
+	offsiteLease       = 2 * time.Minute
 )
 
 type offsiteConfigLock struct {
@@ -514,17 +516,14 @@ func (o *Offsite) CopyArtifact(ctx context.Context, actor hosts.User, artifactID
 	for _, existing := range copies {
 		if existing.Kind == copyArtifact && existing.Ref == item.ID {
 			if existing.State == CopyFailed {
-				existing.State, existing.Attempts, existing.Error, existing.NextAttemptAt, existing.UpdatedAt = CopyPending, 0, "", nil, o.now()
-				if err := o.Store.SaveCopy(ctx, existing); err != nil {
-					return OffsiteCopy{}, err
-				}
-				o.Wake()
+				return o.RetryCopy(ctx, actor, existing.ID)
 			}
 			return existing, nil
 		}
 	}
 	created := o.newCopy(target, copyArtifact, item.ID, artifactRemoteKey(item, target.Encrypt), item.Name)
-	if err := o.Store.SaveCopy(ctx, created); err != nil {
+	created, err = o.Store.EnsureCopy(ctx, created)
+	if err != nil {
 		return OffsiteCopy{}, err
 	}
 	o.Wake()
@@ -546,9 +545,15 @@ func (o *Offsite) RetryCopy(ctx context.Context, actor hosts.User, copyID string
 	if item.State == CopyUploaded {
 		return item, nil
 	}
+	if item.State == CopyUploading {
+		return OffsiteCopy{}, fmt.Errorf("%w: upload is active; wait for its lease to expire", ErrInvalid)
+	}
+	previous := item
 	item.State, item.Attempts, item.Error, item.NextAttemptAt, item.UpdatedAt = CopyPending, 0, "", nil, o.now()
-	if err := o.Store.SaveCopy(ctx, item); err != nil {
+	if ok, err := o.Store.SwapCopy(ctx, previous, item); err != nil {
 		return OffsiteCopy{}, err
+	} else if !ok {
+		return OffsiteCopy{}, fmt.Errorf("%w: copy changed; reload before retrying", ErrInvalid)
 	}
 	o.Wake()
 	return item, nil
@@ -598,11 +603,31 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 	if err != nil {
 		return Artifact{}, err
 	}
+	// Serialize admission for this storage volume so concurrent downloads do
+	// not each reserve the same free bytes. Independent targets still proceed.
+	release, err := o.lockTarget(ctx, "fetch-storage:"+artifact.StorageID)
+	if err != nil {
+		return Artifact{}, err
+	}
+	defer release()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Artifact{}, err
+	}
+	free := o.freeBytes
+	if free == nil {
+		free = storageFreeBytes
+	}
 	if _, err := os.Stat(path); err == nil {
 		if sum, _, err := sha256FileContext(ctx, path); err == nil && sum == artifact.Checksum {
 			return artifact, nil
 		}
 	}
+	if available, known := free(filepath.Dir(path)); !known || artifact.Size < 0 || available < backupReserve || artifact.Size > available-backupReserve {
+		return Artifact{}, errBackupDiskFull
+	}
+	ctx, stopDiskWatch := watchBackupDisk(ctx, filepath.Dir(path))
+	defer stopDiskWatch()
+
 	target, sealed, err := o.Store.GetTarget(ctx, item.TargetID)
 	if err != nil {
 		return Artifact{}, err
@@ -623,11 +648,13 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return Artifact{}, err
 	}
-	temp := path + ".fetch"
-	file, err := os.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	file, err := os.CreateTemp(filepath.Dir(path), ".offsite-fetch-*")
 	if err != nil {
 		return Artifact{}, err
 	}
+	temp := file.Name()
+	defer os.Remove(temp)
+	guardedWriter := &offsiteFetchWriter{ctx: ctx, file: file, dir: filepath.Dir(path), free: free, limit: artifact.Size}
 	if item.Encrypted {
 		var passphrase string
 		passphrase, err = copyPassphrase(secret, item)
@@ -635,13 +662,16 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 			passphrase, err = passphraseOverride, nil
 		}
 		if err == nil {
-			err = panelbackup.Decrypt(file, &contextReader{ctx: ctx, reader: source}, passphrase)
+			err = panelbackup.Decrypt(guardedWriter, &contextReader{ctx: ctx, reader: source}, passphrase)
 			if errors.Is(err, panelbackup.ErrPassphrase) {
 				err = ErrOffsitePassphrase
 			}
 		}
 	} else {
-		_, err = io.Copy(file, &contextReader{ctx: ctx, reader: source})
+		_, err = io.Copy(guardedWriter, &contextReader{ctx: ctx, reader: source})
+	}
+	if err == nil {
+		err = file.Sync()
 	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
@@ -654,6 +684,9 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 	}
 	if err != nil {
 		_ = os.Remove(temp)
+		return Artifact{}, err
+	}
+	if err := ctx.Err(); err != nil {
 		return Artifact{}, err
 	}
 	if err := os.Rename(temp, path); err != nil {
@@ -670,12 +703,25 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 // Summary is the 3-2-1 view: is there a copy away from this machine.
 func (o *Offsite) Summary(ctx context.Context) OffsiteSummary {
 	summary := OffsiteSummary{Warnings: []string{}}
+	active := map[string]bool{}
+	latestPanel := ""
+	if o != nil && o.Panel != nil {
+		if bundles, err := o.Panel.List(); err == nil {
+			var newest time.Time
+			for _, b := range bundles {
+				if b.CreatedAt.After(newest) {
+					newest, latestPanel = b.CreatedAt, b.Name
+				}
+			}
+		}
+	}
 	if o.ready() != nil {
 		summary.Warnings = append(summary.Warnings, "no_offsite")
 		return summary
 	}
 	targets, err := o.Store.ListTargets(ctx)
 	if err != nil {
+		summary.Warnings = append(summary.Warnings, "status_unavailable")
 		return summary
 	}
 	for _, target := range targets {
@@ -683,18 +729,28 @@ func (o *Offsite) Summary(ctx context.Context) OffsiteSummary {
 			continue
 		}
 		summary.Targets++
-		if target.PanelBackups {
-			summary.PanelCovered = true
-		}
+		active[target.ID] = target.LastError == ""
 		if target.LastError != "" {
 			summary.Warnings = append(summary.Warnings, "target_error:"+target.Name)
 		}
 	}
-	copies, _ := o.Store.ListCopies(ctx, "")
+	copies, listErr := o.Store.ListCopies(ctx, "")
+	if listErr != nil {
+		summary.Warnings = append(summary.Warnings, "status_unavailable")
+	}
 	for _, item := range copies {
+		if !active[item.TargetID] {
+			continue
+		}
 		switch item.State {
 		case CopyUploaded:
+			if item.UploadedAt == nil || o.now().Sub(*item.UploadedAt) > 24*time.Hour {
+				continue
+			}
 			summary.Uploaded++
+			if item.Kind == copyPanel && latestPanel != "" && item.Ref == latestPanel {
+				summary.PanelCovered = true
+			}
 			if item.UploadedAt != nil && (summary.LastUploadAt == nil || item.UploadedAt.After(*summary.LastUploadAt)) {
 				value := *item.UploadedAt
 				summary.LastUploadAt = &value
@@ -710,6 +766,9 @@ func (o *Offsite) Summary(ctx context.Context) OffsiteSummary {
 	} else if !summary.PanelCovered {
 		summary.Warnings = append(summary.Warnings, "panel_not_offsite")
 	}
+	if summary.Targets > 0 && summary.Uploaded == 0 {
+		summary.Warnings = append(summary.Warnings, "no_recent_copy")
+	}
 	if summary.Failed > 0 {
 		summary.Warnings = append(summary.Warnings, "copies_failed")
 	}
@@ -721,7 +780,7 @@ func (o *Offsite) newCopy(target OffsiteTarget, kind, ref, key, name string) Off
 	if target.Encrypt && target.EncryptionKeyID != "" {
 		key = "keys/" + target.EncryptionKeyID + "/" + key
 	}
-	return OffsiteCopy{ID: "copy-" + uuid.NewString(), TargetID: target.ID, Kind: kind, Ref: ref, Name: name, RemoteKey: key, Encrypted: target.Encrypt, State: CopyPending, CreatedAt: now, UpdatedAt: now}
+	return OffsiteCopy{ID: "copy-" + uuid.NewSHA1(uuid.NameSpaceOID, []byte(target.ID+"\x00"+kind+"\x00"+ref)).String(), TargetID: target.ID, Kind: kind, Ref: ref, Name: name, RemoteKey: key, Encrypted: target.Encrypt, State: CopyPending, CreatedAt: now, UpdatedAt: now}
 }
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -865,8 +924,8 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 			continue
 		}
 		created := o.newCopy(target, copyArtifact, item.ID, artifactRemoteKey(item, target.Encrypt), item.Name)
-		if o.Store.SaveCopy(ctx, created) == nil {
-			copies = append(copies, created)
+		if saved, err := o.Store.EnsureCopy(ctx, created); err == nil {
+			copies = append(copies, saved)
 		}
 	}
 	if target.PanelBackups {
@@ -875,8 +934,8 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 				continue
 			}
 			created := o.newCopy(target, copyPanel, bundle.Name, panelRemoteKey(bundle.Name, target.Encrypt), bundle.Name)
-			if o.Store.SaveCopy(ctx, created) == nil {
-				copies = append(copies, created)
+			if saved, err := o.Store.EnsureCopy(ctx, created); err == nil {
+				copies = append(copies, saved)
 			}
 		}
 	}
@@ -905,6 +964,9 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 		if ctx.Err() != nil {
 			return
 		}
+		if item.State == CopyUploading && item.NextAttemptAt != nil && item.NextAttemptAt.After(now) {
+			continue
+		}
 		// Retention: a copy whose source is gone goes too, unless the target
 		// keeps copies for a number of days and they have not passed yet.
 		sourceGone := (item.Kind == copyArtifact && byID[item.Ref].ID == "") || (item.Kind == copyPanel && !bundleSet[item.Ref])
@@ -921,7 +983,7 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 			_ = o.Store.DeleteCopy(ctx, item.ID)
 			continue
 		}
-		if item.State != CopyPending || (item.NextAttemptAt != nil && item.NextAttemptAt.After(now)) {
+		if (item.State != CopyPending && item.State != CopyUploading) || (item.NextAttemptAt != nil && item.NextAttemptAt.After(now)) {
 			continue
 		}
 		s := openStore()
@@ -933,14 +995,46 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 }
 
 func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsiteSecret, store objstore.Store, item OffsiteCopy, byID map[string]Artifact) {
-	item.State, item.UpdatedAt = CopyUploading, o.now()
-	_ = o.Store.SaveCopy(ctx, item)
-	size, err := o.send(ctx, target, secret, store, item, byID)
+	previous := item
+	claim := o.now().Truncate(time.Microsecond)
+	expires := claim.Add(offsiteLease)
+	item.State, item.UpdatedAt, item.NextAttemptAt = CopyUploading, claim, &expires
+	if ok, err := o.Store.SwapCopy(ctx, previous, item); err != nil || !ok {
+		return
+	}
+	claimed := item
+	transferCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(offsiteLease / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-transferCtx.Done():
+				return
+			case <-ticker.C:
+				renewed := claimed
+				expiry := o.now().Add(offsiteLease)
+				renewed.NextAttemptAt = &expiry
+				ok, err := o.Store.SwapCopy(transferCtx, claimed, renewed)
+				if err != nil || !ok {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	size, err := o.send(transferCtx, target, secret, store, item, byID)
+	cancel()
+	<-done
+	finalCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer finish()
 	now := o.now()
 	item.UpdatedAt = now
 	if err == nil {
 		item.State, item.Size, item.Error, item.UploadedAt, item.NextAttemptAt = CopyUploaded, size, "", &now, nil
-		_ = o.Store.SaveCopy(ctx, item)
+		_, _ = o.Store.SwapCopy(finalCtx, claimed, item)
 		return
 	}
 	item.Attempts++
@@ -955,7 +1049,7 @@ func (o *Offsite) upload(ctx context.Context, target OffsiteTarget, secret offsi
 		next := now.Add(min(delay, 6*time.Hour))
 		item.State, item.NextAttemptAt = CopyPending, &next
 	}
-	_ = o.Store.SaveCopy(ctx, item)
+	_, _ = o.Store.SwapCopy(finalCtx, claimed, item)
 }
 
 func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsiteSecret, store objstore.Store, item OffsiteCopy, byID map[string]Artifact) (int64, error) {
@@ -996,14 +1090,16 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 	if item.Encrypted {
 		passphrase, keyErr := copyPassphrase(secret, item)
 		if keyErr != nil {
-			_ = objstore.Abort(writer, ErrInvalid)
-			return 0, keyErr
+			return 0, errors.Join(keyErr, objstore.Abort(writer, ErrInvalid))
 		}
 		err = panelbackup.Encrypt(counter, source, passphrase)
 	} else {
 		_, err = io.Copy(counter, source)
 	}
 	if err != nil {
+		return 0, errors.Join(err, objstore.Abort(writer, err))
+	}
+	if err := ctx.Err(); err != nil {
 		_ = objstore.Abort(writer, err)
 		return 0, err
 	}

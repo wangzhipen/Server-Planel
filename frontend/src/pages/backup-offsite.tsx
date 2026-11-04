@@ -32,12 +32,14 @@ export function OffsiteHint({ summary, onNavigate }: { summary?: V8BackupOffsite
   const panel = warnings.includes("panel_not_offsite");
   const failed = warnings.includes("copies_failed");
   const targetErrors = warnings.filter((item) => item.startsWith("target_error:")).map((item) => item.slice("target_error:".length));
-  if (!none && !panel && !failed && !targetErrors.length) {
+  if (!warnings.length && summary.uploaded > 0 && summary.panelCovered) {
     return <Card className="border-success/30 bg-success/5"><CardContent className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm"><CloudUpload className="h-4 w-4 text-success" />{tx("异地副本 {n} 份，最近一次 {time}", "{n} offsite copies, last {time}", { n: summary.uploaded, time: formatTimestamp(summary.lastUploadAt) })}</CardContent></Card>;
   }
   return <Card className="border-warning/40 bg-warning/10"><CardContent className="flex flex-col gap-3 px-4 py-3 text-sm md:flex-row md:items-center">
     <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
     <div className="min-w-0 flex-1 space-y-1">
+      {warnings.includes("status_unavailable") && <p>{tx("无法读取异地备份状态，请稍后重试。", "Offsite backup status is unavailable; try again.")}</p>}
+      {warnings.includes("no_recent_copy") && <p>{tx("尚无最近 24 小时内成功上传到可用目标的副本。", "No copy has been uploaded to an available target in the last 24 hours.")}</p>}
       {none && <p>{tx("备份只保存在面板服务器上：服务器损坏或被入侵时，备份会和它一起丢失。建议添加一个异地存储（对象存储或另一台机器）。", "Backups exist only on the panel server: if it fails or is compromised, they go with it. Add offsite storage (an object store or another machine).")}</p>}
       {panel && <p>{tx("面板自身的灾备包还没有异地副本：重装面板时需要它恢复所有配置。", "The panel's own recovery bundles have no offsite copy yet; reinstalling the panel needs them.")}</p>}
       {failed && <p>{tx("有异地复制失败，请查看「存储」页的复制记录。", "Some offsite copies failed; see the copy list on the Storage page.")}</p>}
