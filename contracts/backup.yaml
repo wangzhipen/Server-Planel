@@ -171,9 +171,13 @@ routes:
   - name: backups.offsite.copy.fetch
     method: POST
     path: /api/v8/backups/offsite/copies/{copyId}/fetch
+    request: V8BackupOffsiteFetchInput
     response: V8BackupArtifactResult
     permission: authenticated
 schema:
+  V8BackupOffsiteFetchInput:
+    fields:
+      passphrase: string?
   V8BackupOverview:
     fields:
       success: boolean
@@ -406,6 +410,7 @@ schema:
       enabled: boolean
       hasSecret: boolean
       hasPassphrase: boolean
+      encryptionKeyId: string?
       lastCheckAt: string?
       lastError: string?
       createdAt: string

@@ -66,6 +66,8 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
   const [draft, setDraft] = useState<V8BackupOffsiteTargetInput | undefined>();
   const [saving, setSaving] = useState(false);
   const [acting, setActing] = useState("");
+  const [recoveryCopy, setRecoveryCopy] = useState<V8BackupOffsiteCopy>();
+  const [oldPassphrase, setOldPassphrase] = useState("");
   const items = targets.data?.targets || [];
   const copyItems = copies.data?.copies || [];
   const targetName = (id: string) => items.find((item) => item.id === id)?.name || id;
@@ -128,13 +130,19 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
     }
   }
 
-  async function fetchBack(item: V8BackupOffsiteCopy) {
+  async function fetchBack(item: V8BackupOffsiteCopy, passphrase?: string) {
     setActing(item.id);
     try {
-      await v8Api.call("POST", `${base}/copies/${encodeURIComponent(item.id)}/fetch`);
+      await v8Api.call("POST", `${base}/copies/${encodeURIComponent(item.id)}/fetch`, passphrase ? { passphrase } : undefined);
+      setRecoveryCopy(undefined);
+      setOldPassphrase("");
       toast(tx("已从异地取回", "Fetched back"), tx("校验通过，归档可以恢复了", "Checksum matches; the archive can be restored"));
       reload();
     } catch (error) {
+      if ((error as { body?: { code?: string } })?.body?.code === "OFFSITE_PASSPHRASE_REQUIRED") {
+        setRecoveryCopy(item);
+        setOldPassphrase("");
+      }
       toast(tx("取回失败", "Fetch failed"), errorMessage(error, t));
     } finally {
       setActing("");
@@ -190,6 +198,14 @@ export function OffsiteTargets({ refresh, reload, policies }: { refresh: number;
         </li>)}</ul> : <p className="py-6 text-center text-sm text-muted-foreground">{tx("暂无复制记录", "No copies yet")}</p>}
       </CardContent>
     </Card>
+
+    <Dialog open={Boolean(recoveryCopy)} onOpenChange={(open) => { if (!open && !acting) { setRecoveryCopy(undefined); setOldPassphrase(""); } }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>{tx("使用旧口令取回", "Fetch with a historical passphrase")}</DialogTitle><DialogDescription>{recoveryCopy?.name}</DialogDescription></DialogHeader>
+        <DialogBody><label className="space-y-1 text-sm"><span className="text-muted-foreground">{tx("备份加密时的口令", "Passphrase used for this backup")}</span><input className={inputClass} type="password" value={oldPassphrase} onChange={(event) => setOldPassphrase(event.target.value)} autoComplete="off" /></label></DialogBody>
+        <DialogFooter><Button variant="outline" disabled={Boolean(acting)} onClick={() => { setRecoveryCopy(undefined); setOldPassphrase(""); }}>{tx("取消", "Cancel")}</Button><Button disabled={!oldPassphrase || Boolean(acting)} onClick={() => recoveryCopy && void fetchBack(recoveryCopy, oldPassphrase)}>{tx("取回", "Fetch")}</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <Dialog open={Boolean(draft)} onOpenChange={(open) => { if (!open && !saving) setDraft(undefined); }}>
       <DialogContent className="max-w-xl">

@@ -42,9 +42,10 @@ type Offsite struct {
 	// open builds the store for a target; tests replace it.
 	open func(OffsiteTarget, offsiteSecret) (objstore.Store, error)
 
-	mu      sync.Mutex
-	wake    chan struct{}
-	running bool
+	mu          sync.Mutex
+	wake        chan struct{}
+	running     bool
+	configLocks map[string]*offsiteConfigLock
 }
 
 const (
@@ -62,6 +63,43 @@ const (
 	offsiteMaxAttempts = 8
 	offsiteInterval    = 2 * time.Minute
 )
+
+type offsiteConfigLock struct {
+	gate chan struct{}
+	refs int
+}
+
+func (o *Offsite) lockTarget(ctx context.Context, id string) (func(), error) {
+	if id == "" {
+		id = "new-" + uuid.NewString()
+	}
+	o.mu.Lock()
+	if o.configLocks == nil {
+		o.configLocks = map[string]*offsiteConfigLock{}
+	}
+	lock := o.configLocks[id]
+	if lock == nil {
+		lock = &offsiteConfigLock{gate: make(chan struct{}, 1)}
+		o.configLocks[id] = lock
+	}
+	lock.refs++
+	o.mu.Unlock()
+	releaseRef := func() {
+		o.mu.Lock()
+		lock.refs--
+		if lock.refs == 0 {
+			delete(o.configLocks, id)
+		}
+		o.mu.Unlock()
+	}
+	select {
+	case lock.gate <- struct{}{}:
+		return func() { <-lock.gate; releaseRef() }, nil
+	case <-ctx.Done():
+		releaseRef()
+		return nil, ctx.Err()
+	}
+}
 
 // OffsiteTarget is where copies go. Secrets are never returned; HasSecret and
 // HasPassphrase say whether they are set.
@@ -90,14 +128,15 @@ type OffsiteTarget struct {
 	PanelBackups bool     `json:"panelBackups"`
 	// KeepDays keeps copies that long even after the local backup is gone;
 	// 0 mirrors the local retention.
-	KeepDays      int        `json:"keepDays"`
-	Enabled       bool       `json:"enabled"`
-	HasSecret     bool       `json:"hasSecret"`
-	HasPassphrase bool       `json:"hasPassphrase"`
-	LastCheckAt   *time.Time `json:"lastCheckAt,omitempty"`
-	LastError     string     `json:"lastError,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	KeepDays        int        `json:"keepDays"`
+	Enabled         bool       `json:"enabled"`
+	HasSecret       bool       `json:"hasSecret"`
+	HasPassphrase   bool       `json:"hasPassphrase"`
+	EncryptionKeyID string     `json:"encryptionKeyId,omitempty"`
+	LastCheckAt     *time.Time `json:"lastCheckAt,omitempty"`
+	LastError       string     `json:"lastError,omitempty"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	UpdatedAt       time.Time  `json:"updatedAt"`
 }
 
 // OffsiteTargetInput is a create or change request. Empty secrets keep the
@@ -111,10 +150,13 @@ type OffsiteTargetInput struct {
 }
 
 type offsiteSecret struct {
-	SecretKey  string `json:"secretKey,omitempty"`
-	Password   string `json:"password,omitempty"`
-	PrivateKey string `json:"privateKey,omitempty"`
-	Passphrase string `json:"passphrase,omitempty"`
+	SecretKey        string            `json:"secretKey,omitempty"`
+	Password         string            `json:"password,omitempty"`
+	PrivateKey       string            `json:"privateKey,omitempty"`
+	Passphrase       string            `json:"passphrase,omitempty"`
+	CurrentKey       string            `json:"currentKey,omitempty"`
+	LegacyPassphrase string            `json:"legacyPassphrase,omitempty"`
+	Keys             map[string]string `json:"keys,omitempty"`
 }
 
 // OffsiteCopy is one object at a target.
@@ -194,7 +236,7 @@ func (o *Offsite) secret(sealed string) (offsiteSecret, error) {
 }
 
 func (o *Offsite) seal(secret offsiteSecret) (string, error) {
-	if secret == (offsiteSecret{}) {
+	if secret.SecretKey == "" && secret.Password == "" && secret.PrivateKey == "" && secret.Passphrase == "" && secret.LegacyPassphrase == "" && len(secret.Keys) == 0 {
 		return "", nil
 	}
 	if o.Sealer == nil {
@@ -209,6 +251,8 @@ func (o *Offsite) seal(secret offsiteSecret) (string, error) {
 
 var targetName = regexp.MustCompile(`^[\p{L}\p{N} ._-]{1,64}$`)
 
+var ErrOffsitePassphrase = errors.New("the historical passphrase is needed, or the encrypted copy is damaged")
+
 // SaveTarget validates the settings by writing a test object before saving.
 // An SFTP server's key is pinned the first time (and again when the host
 // changes).
@@ -219,6 +263,11 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 	if err := requireAdmin(actor); err != nil {
 		return OffsiteTarget{}, err
 	}
+	unlock, err := o.lockTarget(ctx, input.ID)
+	if err != nil {
+		return OffsiteTarget{}, err
+	}
+	defer unlock()
 	target := input.OffsiteTarget
 	target.Name = strings.TrimSpace(target.Name)
 	if !targetName.MatchString(target.Name) {
@@ -254,8 +303,20 @@ func (o *Offsite) SaveTarget(ctx context.Context, actor hosts.User, input Offsit
 		if len(input.Passphrase) < 8 {
 			return OffsiteTarget{}, panelbackup.ErrWeak
 		}
-		secret.Passphrase = input.Passphrase
+		if secret.CurrentKey == "" && secret.LegacyPassphrase == "" {
+			secret.LegacyPassphrase = secret.Passphrase
+		}
+		if input.Passphrase != secret.Passphrase || secret.CurrentKey == "" {
+			if secret.Keys == nil {
+				secret.Keys = map[string]string{}
+			}
+			secret.CurrentKey = uuid.NewString()
+			secret.Keys[secret.CurrentKey] = input.Passphrase
+			secret.Passphrase = input.Passphrase
+		}
 	}
+	// The object key identifies its encryption version without a schema change.
+	target.EncryptionKeyID = secret.CurrentKey
 	switch target.Kind {
 	case OffsiteS3:
 		target.Endpoint, target.Bucket = strings.TrimSpace(target.Endpoint), strings.TrimSpace(target.Bucket)
@@ -323,6 +384,11 @@ func (o *Offsite) TestTarget(ctx context.Context, actor hosts.User, id string) (
 	if err := requireAdmin(actor); err != nil {
 		return OffsiteTarget{}, err
 	}
+	unlock, err := o.lockTarget(ctx, id)
+	if err != nil {
+		return OffsiteTarget{}, err
+	}
+	defer unlock()
 	target, sealed, err := o.Store.GetTarget(ctx, id)
 	if err != nil {
 		return OffsiteTarget{}, err
@@ -357,6 +423,11 @@ func (o *Offsite) DeleteTarget(ctx context.Context, actor hosts.User, id string,
 	if err := requireAdmin(actor); err != nil {
 		return err
 	}
+	unlock, err := o.lockTarget(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	target, sealed, err := o.Store.GetTarget(ctx, id)
 	if err != nil {
 		return err
@@ -499,10 +570,17 @@ func (o *Offsite) findCopy(ctx context.Context, id string) (OffsiteCopy, error) 
 // FetchArtifact brings a backup whose local file is gone back from a copy,
 // checking it against the recorded checksum before it replaces anything.
 func (o *Offsite) FetchArtifact(ctx context.Context, actor hosts.User, copyID string) (Artifact, error) {
+	return o.FetchArtifactWithPassphrase(ctx, actor, copyID, "")
+}
+
+func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.User, copyID, passphraseOverride string) (Artifact, error) {
 	if err := o.ready(); err != nil {
 		return Artifact{}, err
 	}
 	if !actorCanWrite(actor) {
+		return Artifact{}, ErrRestoreNotAllowed
+	}
+	if passphraseOverride != "" && actor.Role != "admin" {
 		return Artifact{}, ErrRestoreNotAllowed
 	}
 	item, err := o.findCopy(ctx, copyID)
@@ -551,7 +629,17 @@ func (o *Offsite) FetchArtifact(ctx context.Context, actor hosts.User, copyID st
 		return Artifact{}, err
 	}
 	if item.Encrypted {
-		err = panelbackup.Decrypt(file, &contextReader{ctx: ctx, reader: source}, secret.Passphrase)
+		var passphrase string
+		passphrase, err = copyPassphrase(secret, item)
+		if passphraseOverride != "" {
+			passphrase, err = passphraseOverride, nil
+		}
+		if err == nil {
+			err = panelbackup.Decrypt(file, &contextReader{ctx: ctx, reader: source}, passphrase)
+			if errors.Is(err, panelbackup.ErrPassphrase) {
+				err = ErrOffsitePassphrase
+			}
+		}
 	} else {
 		_, err = io.Copy(file, &contextReader{ctx: ctx, reader: source})
 	}
@@ -630,6 +718,9 @@ func (o *Offsite) Summary(ctx context.Context) OffsiteSummary {
 
 func (o *Offsite) newCopy(target OffsiteTarget, kind, ref, key, name string) OffsiteCopy {
 	now := o.now()
+	if target.Encrypt && target.EncryptionKeyID != "" {
+		key = "keys/" + target.EncryptionKeyID + "/" + key
+	}
 	return OffsiteCopy{ID: "copy-" + uuid.NewString(), TargetID: target.ID, Kind: kind, Ref: ref, Name: name, RemoteKey: key, Encrypted: target.Encrypt, State: CopyPending, CreatedAt: now, UpdatedAt: now}
 }
 
@@ -903,11 +994,12 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 	counter := &countingWriter{w: writer}
 	source := &contextReader{ctx: ctx, reader: file}
 	if item.Encrypted {
-		if secret.Passphrase == "" {
+		passphrase, keyErr := copyPassphrase(secret, item)
+		if keyErr != nil {
 			_ = objstore.Abort(writer, ErrInvalid)
-			return 0, fmt.Errorf("%w: the target has no passphrase", ErrInvalid)
+			return 0, keyErr
 		}
-		err = panelbackup.Encrypt(counter, source, secret.Passphrase)
+		err = panelbackup.Encrypt(counter, source, passphrase)
 	} else {
 		_, err = io.Copy(counter, source)
 	}
@@ -924,6 +1016,23 @@ func (o *Offsite) send(ctx context.Context, target OffsiteTarget, secret offsite
 type countingWriter struct {
 	w io.Writer
 	n int64
+}
+
+func copyPassphrase(secret offsiteSecret, item OffsiteCopy) (string, error) {
+	if strings.HasPrefix(item.RemoteKey, "keys/") {
+		id, _, ok := strings.Cut(strings.TrimPrefix(item.RemoteKey, "keys/"), "/")
+		if ok && secret.Keys[id] != "" {
+			return secret.Keys[id], nil
+		}
+		return "", ErrOffsitePassphrase
+	}
+	if secret.LegacyPassphrase != "" {
+		return secret.LegacyPassphrase, nil
+	}
+	if secret.CurrentKey == "" && secret.Passphrase != "" {
+		return secret.Passphrase, nil
+	}
+	return "", ErrOffsitePassphrase
 }
 
 func (c *countingWriter) Write(p []byte) (int, error) {

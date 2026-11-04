@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"strings"
 	"sync"
 	"time"
@@ -127,7 +128,27 @@ func (s *Service) CreateApplication(ctx context.Context, actor hosts.User, deplo
 	return s.create(ctx, actor, deploymentID, hostID, applicationInstanceID, confirm)
 }
 
-func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, hostID, applicationInstanceID string, confirm bool) (Task, error) {
+// CreateApplicationReserved lets the application journal persist a task ID
+// before creation. Retrying this exact owner/instance/deployment is idempotent.
+func (s *Service) CreateApplicationReserved(ctx context.Context, actor hosts.User, deploymentID, hostID, instanceID, taskID string, confirm bool) (Task, error) {
+	if !isAdmin(actor) || !confirm || !safeDeploymentIdentifier(instanceID) {
+		return Task{}, ErrPermissionDenied
+	}
+	if _, err := uuid.Parse(taskID); err != nil {
+		return Task{}, ErrInvalidTask
+	}
+	if previous, err := s.Get(ctx, actor, taskID); err == nil {
+		if previous.UserID != actor.ID || previous.HostID != hostID || previous.ApplicationInstanceID != instanceID || previous.DeploymentID != deploymentID {
+			return Task{}, ErrPermissionDenied
+		}
+		return previous, s.mirrorTask(ctx, previous)
+	} else if !errors.Is(err, ErrTaskNotFound) {
+		return Task{}, err
+	}
+	return s.create(ctx, actor, deploymentID, hostID, instanceID, confirm, taskID)
+}
+
+func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, hostID, applicationInstanceID string, confirm bool, reservedID ...string) (Task, error) {
 	if !isAdmin(actor) {
 		s.record(ctx, actor, "deployment.create", hostID, "failed")
 		return Task{}, ErrPermissionDenied
@@ -157,6 +178,9 @@ func (s *Service) create(ctx context.Context, actor hosts.User, deploymentID, ho
 	preState := initialPreState(manifest)
 	preState.ConnectionMode = connectionMode
 	task := Task{UserID: actor.ID, DeploymentID: manifest.ID, DeploymentName: manifest.Name, ApplicationInstanceID: applicationInstanceID, HostID: hostID, Manifest: manifest, Status: Pending, Phase: "queued", Progress: 0, RollbackAvailable: true, PreState: preState, RollbackSteps: rollbackPlan(manifest, ""), AppliedSteps: []AppliedStep{}, CreatedAt: now, UpdatedAt: now}
+	if len(reservedID) > 0 {
+		task.ID = reservedID[0]
+	}
 	created, err := s.Store.Create(ctx, task)
 	if err == nil {
 		if mirrorErr := s.mirrorTask(ctx, created); mirrorErr != nil {

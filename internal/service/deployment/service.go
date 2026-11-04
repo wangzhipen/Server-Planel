@@ -5,6 +5,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 
 	core "github.com/dapenginfo/server-panel-v4/internal/deployment"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -49,6 +50,10 @@ func (s *Service) CreateApplication(ctx context.Context, actor hosts.User, id, h
 	return s.runtime.CreateApplication(ctx, actor, id, hostID, applicationInstanceID, confirm)
 }
 
+func (s *Service) CreateApplicationReserved(ctx context.Context, actor hosts.User, id, hostID, instanceID, taskID string, confirm bool) (core.Task, error) {
+	return s.runtime.CreateApplicationReserved(ctx, actor, id, hostID, instanceID, taskID, confirm)
+}
+
 func (s *Service) List(ctx context.Context, actor hosts.User) ([]core.Task, error) {
 	return s.runtime.List(ctx, actor)
 }
@@ -73,6 +78,9 @@ func (s *Service) Cancel(ctx context.Context, actor hosts.User, id string) (core
 	if s.tasks != nil && actor.Role == "admin" {
 		item, err := s.tasks.Cancel(ctx, actor.ID, actor.Role, id)
 		if err != nil {
+			if errors.Is(err, taskcenter.ErrNotFound) {
+				return s.runtime.Cancel(ctx, actor, id)
+			}
 			return core.Task{}, err
 		}
 		// The deployment adapter performs the source cancellation. Read the

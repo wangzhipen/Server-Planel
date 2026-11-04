@@ -4,6 +4,8 @@
 // TestChineseServerMessagesHaveEnglish keeps this list complete.
 
 export const SERVER_MESSAGES: Array<[string, string]> = [
+  ["应用配置更新尚未恢复，请等待恢复完成后重试", "Configuration recovery is pending; wait for recovery before retrying"],
+  ["%w: 请先启动应用再更新运行配置", "$1: Start the application before updating its runtime configuration"],
   ["Compose 示例应用", "Compose sample app"],
   ["已是最新版本", "Already on the latest version"],
   ["没有可回滚的旧版本；修改配置请再次编辑配置", "There is no earlier version to roll back to; edit the configuration again to change it"],

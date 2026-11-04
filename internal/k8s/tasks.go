@@ -316,7 +316,7 @@ func (s *Service) runTask(task Task) {
 					return
 				}
 				task.State, task.Error = "rolledBack", err.Error()
-				t.logf("已回退，原来的负载和数据没有改动")
+				t.logf("已回退到操作前的状态")
 				return
 			}
 			fail(fmt.Errorf("%v（已过不可回退的步骤，修复问题后可以继续）", err))

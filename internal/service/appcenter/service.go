@@ -104,6 +104,7 @@ type Service struct {
 	Applier        ConfigApplier
 	Audit          audit.Recorder
 	Now            func() time.Time
+	ResolveUser    func(context.Context, string) (hosts.User, error)
 	operationMu    sync.Mutex
 	operations     map[string]struct{}
 	operationOwner string
@@ -118,38 +119,56 @@ func (s *Service) acquireOperation(ctx context.Context, id, operation string) (f
 	if s == nil || strings.TrimSpace(id) == "" {
 		return func() {}, coreapp.ErrInvalidConfiguration
 	}
-	if store, ok := s.Instances.(coreapp.OperationLeaseStore); ok {
-		s.operationMu.Lock()
-		owner := strings.TrimSpace(s.operationOwner)
-		if owner == "" {
-			owner = "panel-" + uuid.NewString()
-			s.operationOwner = owner
-		}
+	s.operationMu.Lock()
+	if s.operations == nil {
+		s.operations = map[string]struct{}{}
+	}
+	if _, busy := s.operations[id]; busy {
 		s.operationMu.Unlock()
+		return nil, coreapp.ErrConflict
+	}
+	s.operations[id] = struct{}{}
+	if s.operationOwner == "" {
+		s.operationOwner = "panel-" + uuid.NewString()
+	}
+	owner := s.operationOwner
+	s.operationMu.Unlock()
+	releaseLocal := func() { s.operationMu.Lock(); delete(s.operations, id); s.operationMu.Unlock() }
+	if operation != "config-recover" {
+		pending, err := s.loadConfigRecovery(ctx, id)
+		if err != nil {
+			releaseLocal()
+			return nil, err
+		}
+		if pending != nil {
+			releaseLocal()
+			return nil, coreapp.ErrConflict
+		}
+	}
+	if store, ok := s.Instances.(coreapp.OperationLeaseStore); ok {
 		ttl := s.operationTTL
 		if ttl <= 0 {
 			ttl = 30 * time.Minute
 		}
 		version, err := store.ClaimOperation(ctx, id, owner, operation, s.now().UTC(), ttl)
 		if err != nil {
+			releaseLocal()
 			return nil, err
 		}
-		return func() { _ = store.ReleaseOperation(context.Background(), id, owner, version) }, nil
+		if operation != "config-recover" {
+			pending, checkErr := s.loadConfigRecovery(ctx, id)
+			if checkErr != nil || pending != nil {
+				_ = store.ReleaseOperation(context.WithoutCancel(ctx), id, owner, version)
+				releaseLocal()
+				if checkErr != nil {
+					return nil, checkErr
+				}
+				return nil, coreapp.ErrConflict
+			}
+		}
+		return func() { defer releaseLocal(); _ = store.ReleaseOperation(context.Background(), id, owner, version) }, nil
 	}
-	s.operationMu.Lock()
-	defer s.operationMu.Unlock()
-	if s.operations == nil {
-		s.operations = map[string]struct{}{}
-	}
-	if _, exists := s.operations[id]; exists {
-		return nil, coreapp.ErrConflict
-	}
-	s.operations[id] = struct{}{}
-	return func() {
-		s.operationMu.Lock()
-		delete(s.operations, id)
-		s.operationMu.Unlock()
-	}, nil
+	return releaseLocal, nil
 }
 
 // ComposePayload implements the Deployment Engine's declarative rendering
@@ -757,6 +776,21 @@ func (s *Service) ListInstances(ctx context.Context, actor hosts.User, hostID, s
 				continue
 			}
 		}
+		if journal, recoveryErr := s.loadConfigRecovery(ctx, item.ID); recoveryErr != nil || journal != nil {
+			if recoveryErr == nil {
+				item, recoveryErr = s.reconcileConfiguration(ctx, actor, item)
+			}
+			if recoveryErr != nil {
+				item.Status = coreapp.InstanceDegraded
+				item.Health = coreapp.AppHealth{Status: "unhealthy", Reason: errConfigRecovery.Error()}
+			}
+			item, err = s.hydrateConfiguration(ctx, item)
+			if err != nil {
+				return nil, err
+			}
+			result = append(result, item)
+			continue
+		}
 		item, err = s.hydrateConfiguration(ctx, item)
 		if err != nil {
 			return nil, err
@@ -790,6 +824,15 @@ func (s *Service) GetInstance(ctx context.Context, actor hosts.User, id string) 
 	}
 	if err = s.authorize(actor, item.HostID); err != nil {
 		return coreapp.AppInstance{}, err
+	}
+	if journal, err := s.loadConfigRecovery(ctx, item.ID); err != nil {
+		return item, err
+	} else if journal != nil {
+		item, err = s.reconcileConfiguration(ctx, actor, item)
+		if err != nil {
+			return item, err
+		}
+		return s.hydrateConfiguration(ctx, item)
 	}
 	if item.DeploymentTaskID != "" {
 		item, err = s.syncTask(ctx, actor, item)
@@ -850,6 +893,10 @@ func (s *Service) checkRunningHealth(ctx context.Context, failures map[string]in
 	}
 	actor := hosts.User{ID: "panel-health", Role: "admin"}
 	for _, item := range items {
+		item, recoveryErr := s.reconcileConfiguration(ctx, actor, item)
+		if recoveryErr != nil {
+			continue
+		}
 		recovering := item.Status == coreapp.InstanceDegraded && strings.HasPrefix(item.Health.Reason, runningHealthFailed)
 		if item.Status != coreapp.InstanceRunning && !recovering {
 			delete(failures, item.ID)
@@ -1139,11 +1186,13 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 	if err != nil {
 		return coreapp.AppInstance{}, err
 	}
+	if item.Status == coreapp.InstanceStopped {
+		return item, fmt.Errorf("%w: 请先启动应用再更新运行配置", coreapp.ErrConflict)
+	}
 	brokerManaged := isBrokerManagedProject(item)
 	if err = s.ensureNoActiveAppAction(ctx, actor, item, nil); err != nil {
 		return coreapp.AppInstance{}, err
 	}
-	previousItem := item
 	template, err := s.GetTemplate(ctx, item.TemplateID)
 	if err != nil {
 		return coreapp.AppInstance{}, err
@@ -1240,101 +1289,7 @@ func (s *Service) UpdateConfig(ctx context.Context, actor hosts.User, id string,
 			previousSecrets[key] = value
 		}
 	}
-	restoreConfig := func() error {
-		var restoreErr error
-		for key := range publicValues {
-			if value, exists := previousConfig.Values[key]; exists {
-				if err := s.Instances.SaveConfig(ctx, item.ID, key, value, false); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-			} else {
-				if err := s.Instances.DeleteConfig(ctx, item.ID, key); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-			}
-		}
-		for key := range secretValues {
-			if value, exists := previousSecrets[key]; exists {
-				if err := s.Vault.Put(ctx, item.ID, key, value); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-				if err := s.Instances.SaveConfig(ctx, item.ID, key, nil, true); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-			} else {
-				if err := s.Vault.DeleteKey(ctx, item.ID, key); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-				if err := s.Instances.DeleteConfig(ctx, item.ID, key); err != nil {
-					restoreErr = errors.Join(restoreErr, err)
-				}
-			}
-		}
-		return restoreErr
-	}
-	restoreInstance := func() error {
-		_, err := s.Instances.Update(ctx, previousItem)
-		return err
-	}
-	for key, value := range publicValues {
-		if err = s.Instances.SaveConfig(ctx, item.ID, key, value, false); err != nil {
-			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
-		}
-	}
-	for key, value := range secretValues {
-		if err = s.Vault.Put(ctx, item.ID, key, value); err != nil {
-			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
-		}
-		if err = s.Instances.SaveConfig(ctx, item.ID, key, nil, true); err != nil {
-			return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
-		}
-	}
-	nextConfiguration := previousConfig
-	if nextConfiguration.Values == nil {
-		nextConfiguration.Values = map[string]any{}
-	}
-	for key, value := range publicValues {
-		nextConfiguration.Values[key] = value
-	}
-	nextConfiguration.SecretKeys = append([]string(nil), previousConfig.SecretKeys...)
-	for key := range secretValues {
-		if !containsString(nextConfiguration.SecretKeys, key) {
-			nextConfiguration.SecretKeys = append(nextConfiguration.SecretKeys, key)
-		}
-	}
-	item.Configuration = nextConfiguration
-	item.Ports, item.Volumes = ports, volumes
-	var task coredeployment.Task
-	if s.Applier != nil {
-		task, err = s.Applier.ApplyConfiguration(ctx, actor, item, publicValues, secretValues)
-	} else {
-		task, err = s.createDeploymentTask(ctx, actor, template.CurrentVersion().DeploymentID, item.HostID, item.ID)
-	}
-	if err != nil {
-		return coreapp.AppInstance{}, errors.Join(err, restoreConfig())
-	}
-	item.Status, item.DeploymentTaskID, item.UpdatedAt = coreapp.InstanceUpdating, task.ID, s.now().UTC().Format(time.RFC3339Nano)
-	item, err = s.Instances.Update(ctx, item)
-	if err != nil {
-		restoreErr := restoreConfig()
-		s.cancelTask(ctx, actor, task.ID)
-		return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
-	}
-	if s.Applier == nil {
-		if _, err = s.Deployment.Start(ctx, actor, task.ID); err != nil {
-			restoreErr := restoreConfig()
-			s.cancelTask(ctx, actor, task.ID)
-			return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
-		}
-	}
-	_, err = s.Instances.AddDeployment(ctx, coreapp.AppDeployment{InstanceID: item.ID, TaskID: task.ID, Operation: "update_config", FromVersion: item.TemplateVersion, ToVersion: item.TemplateVersion, Status: string(task.Status), CreatedAt: item.UpdatedAt, UpdatedAt: item.UpdatedAt})
-	if err != nil {
-		restoreErr := restoreConfig()
-		s.cancelTask(ctx, actor, task.ID)
-		return coreapp.AppInstance{}, errors.Join(err, restoreErr, restoreInstance())
-	}
-	s.record(ctx, actor, "app.update_config", item.ID, item.HostID, "success")
-	return item, nil
+	return s.applyConfigurationUpdate(ctx, actor, item, previousConfig, previousSecrets, publicValues, secretValues, ports, volumes, template)
 }
 
 func (s *Service) Upgrade(ctx context.Context, actor hosts.User, id string, confirm bool) (coreapp.AppInstance, coreapp.AppDeployment, error) {
@@ -2199,6 +2154,8 @@ func (s *Service) record(ctx context.Context, actor hosts.User, action, target, 
 }
 
 func (s *Service) cancelTask(ctx context.Context, actor hosts.User, taskID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
 	if canceller, ok := s.Deployment.(DeploymentCanceller); ok && taskID != "" {
 		if _, err := canceller.Cancel(ctx, actor, taskID); err != nil {
 			s.record(ctx, actor, "app.task_cancel", taskID, "", "failed")

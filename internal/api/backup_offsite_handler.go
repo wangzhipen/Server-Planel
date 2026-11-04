@@ -2,8 +2,10 @@ package api
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
+	generated "github.com/dapenginfo/server-panel-v4/internal/api/generated"
 	"github.com/dapenginfo/server-panel-v4/internal/backupcenter"
 	"github.com/gin-gonic/gin"
 )
@@ -20,6 +22,10 @@ func (h *BackupHandler) offsite(c *gin.Context) (*backupcenter.Offsite, bool) {
 // (an S3 or SSH error) is what the user needs to fix the settings, and it
 // never contains the stored secrets.
 func writeOffsiteError(c *gin.Context, err error) {
+	if errors.Is(err, backupcenter.ErrOffsitePassphrase) {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"success": false, "code": "OFFSITE_PASSPHRASE_REQUIRED", "message": err.Error()})
+		return
+	}
 	if errors.Is(err, backupcenter.ErrInvalid) || errors.Is(err, backupcenter.ErrChecksum) {
 		status := http.StatusBadRequest
 		if errors.Is(err, backupcenter.ErrChecksum) {
@@ -172,7 +178,15 @@ func (h *BackupHandler) FetchOffsiteCopy(c *gin.Context) {
 	if !ok {
 		return
 	}
-	item, err := offsite.FetchArtifact(c.Request.Context(), actor, c.Param("copyId"))
+	var input generated.V8BackupOffsiteFetchInput
+	if c.Request.ContentLength != 0 {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+		if err := c.ShouldBindJSON(&input); err != nil && !errors.Is(err, io.EOF) {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid fetch request"})
+			return
+		}
+	}
+	item, err := offsite.FetchArtifactWithPassphrase(c.Request.Context(), actor, c.Param("copyId"), input.Passphrase)
 	if err != nil {
 		writeOffsiteError(c, err)
 		return

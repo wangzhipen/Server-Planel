@@ -112,31 +112,33 @@ func NewPostgresOffsiteStore(db *sql.DB) OffsiteStore { return &sqlOffsiteStore{
 // offsiteConfig is the non-secret part of a target, kept as JSON so new
 // settings do not need schema changes.
 type offsiteConfig struct {
-	Endpoint     string   `json:"endpoint,omitempty"`
-	Region       string   `json:"region,omitempty"`
-	Bucket       string   `json:"bucket,omitempty"`
-	Prefix       string   `json:"prefix,omitempty"`
-	PathStyle    bool     `json:"pathStyle,omitempty"`
-	AccessKey    string   `json:"accessKey,omitempty"`
-	Host         string   `json:"host,omitempty"`
-	Port         int      `json:"port,omitempty"`
-	Username     string   `json:"username,omitempty"`
-	Path         string   `json:"path,omitempty"`
-	HostKey      string   `json:"hostKey,omitempty"`
-	Encrypt      bool     `json:"encrypt"`
-	Scope        string   `json:"scope,omitempty"`
-	PolicyIDs    []string `json:"policyIds,omitempty"`
-	PanelBackups bool     `json:"panelBackups,omitempty"`
-	KeepDays     int      `json:"keepDays,omitempty"`
-	HasSecret    bool     `json:"hasSecret,omitempty"`
-	HasPass      bool     `json:"hasPassphrase,omitempty"`
+	EncryptionKeyID string   `json:"encryptionKeyId,omitempty"`
+	Endpoint        string   `json:"endpoint,omitempty"`
+	Region          string   `json:"region,omitempty"`
+	Bucket          string   `json:"bucket,omitempty"`
+	Prefix          string   `json:"prefix,omitempty"`
+	PathStyle       bool     `json:"pathStyle,omitempty"`
+	AccessKey       string   `json:"accessKey,omitempty"`
+	Host            string   `json:"host,omitempty"`
+	Port            int      `json:"port,omitempty"`
+	Username        string   `json:"username,omitempty"`
+	Path            string   `json:"path,omitempty"`
+	HostKey         string   `json:"hostKey,omitempty"`
+	Encrypt         bool     `json:"encrypt"`
+	Scope           string   `json:"scope,omitempty"`
+	PolicyIDs       []string `json:"policyIds,omitempty"`
+	PanelBackups    bool     `json:"panelBackups,omitempty"`
+	KeepDays        int      `json:"keepDays,omitempty"`
+	HasSecret       bool     `json:"hasSecret,omitempty"`
+	HasPass         bool     `json:"hasPassphrase,omitempty"`
 }
 
 func configOf(t OffsiteTarget) offsiteConfig {
-	return offsiteConfig{Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
+	return offsiteConfig{EncryptionKeyID: t.EncryptionKeyID, Endpoint: t.Endpoint, Region: t.Region, Bucket: t.Bucket, Prefix: t.Prefix, PathStyle: t.PathStyle, AccessKey: t.AccessKey, Host: t.Host, Port: t.Port, Username: t.Username, Path: t.Path, HostKey: t.HostKey, Encrypt: t.Encrypt, Scope: t.Scope, PolicyIDs: t.PolicyIDs, PanelBackups: t.PanelBackups, KeepDays: t.KeepDays, HasSecret: t.HasSecret, HasPass: t.HasPassphrase}
 }
 
 func (c offsiteConfig) apply(t *OffsiteTarget) {
+	t.EncryptionKeyID = c.EncryptionKeyID
 	t.Endpoint, t.Region, t.Bucket, t.Prefix, t.PathStyle, t.AccessKey = c.Endpoint, c.Region, c.Bucket, c.Prefix, c.PathStyle, c.AccessKey
 	t.Host, t.Port, t.Username, t.Path, t.HostKey = c.Host, c.Port, c.Username, c.Path, c.HostKey
 	t.Encrypt, t.Scope, t.PolicyIDs, t.PanelBackups, t.KeepDays = c.Encrypt, c.Scope, c.PolicyIDs, c.PanelBackups, c.KeepDays

@@ -50,6 +50,9 @@ func (v *memorySecretVault) Keys(_ context.Context, instanceID string) ([]string
 	defer v.mu.RUnlock()
 	result := make([]string, 0, len(v.data[instanceID]))
 	for key := range v.data[instanceID] {
+		if key == ConfigRecoveryKey {
+			continue
+		}
 		result = append(result, key)
 	}
 	sort.Strings(result)
@@ -110,6 +113,9 @@ func (v *SQLiteSecretVault) Keys(ctx context.Context, instanceID string) ([]stri
 		var key string
 		if err := rows.Scan(&key); err != nil {
 			return nil, err
+		}
+		if key == ConfigRecoveryKey {
+			continue
 		}
 		result = append(result, key)
 	}

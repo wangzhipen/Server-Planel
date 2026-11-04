@@ -411,6 +411,19 @@ func NewServer(services Services) *Server {
 	if services.AppCenter == nil {
 		services.AppCenter = appcenterv8service.NewService(appTemplates, appInstances, appVault, services.Hosts, nil, nil, services.Audit)
 	}
+	if services.AppCenter.ResolveUser == nil && services.Auth != nil {
+		authService := services.Auth
+		services.AppCenter.ResolveUser = func(ctx context.Context, id string) (hosts.User, error) {
+			user, err := authService.User(ctx, id)
+			if err != nil {
+				return hosts.User{}, err
+			}
+			if user.MustChangePassword || user.MFASetupRequired {
+				return hosts.User{}, auth.ErrUnauthorized
+			}
+			return hosts.User{ID: user.ID, Role: user.Role}, nil
+		}
+	}
 	fileWorkspace := &deploymentruntime.AgentFileWorkspace{Sessions: services.AgentSessions, Tunnel: services.AgentTunnel}
 	composeRoots := append([]string(nil), services.DockerComposeRoots...)
 	if len(composeRoots) == 0 {

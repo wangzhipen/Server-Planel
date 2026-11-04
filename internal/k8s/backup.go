@@ -971,30 +971,60 @@ func cleanForBackup(object map[string]any) map[string]any {
 // quiesce scales the namespace's Deployments and StatefulSets to zero and
 // remembers their replicas.
 func (b *backupRun) quiesce(ctx context.Context, t *taskContext, namespace string) error {
-	if t.task.Data["quiesced"] != "" {
-		return nil
-	}
 	saved := map[string]int{}
-	for _, name := range []string{"deployments", "statefulsets"} {
-		resource, _ := LookupResource(name)
-		var items list
-		if err := t.client.Do(ctx, Request{Path: resource.Path(namespace, ""), As: t.as}, &items); err != nil {
-			return translate(err)
+	if data := t.task.Data["quiesced"]; data != "" {
+		if err := json.Unmarshal([]byte(data), &saved); err != nil {
+			return fmt.Errorf("invalid workload recovery journal: %w", err)
 		}
-		for _, item := range items.Items {
-			replicas := intOf(dig(item, "spec", "replicas"), 1)
-			if replicas == 0 {
-				continue
+	} else {
+		for _, name := range []string{"deployments", "statefulsets"} {
+			resource, _ := LookupResource(name)
+			var items list
+			if err := t.client.Do(ctx, Request{Path: resource.Path(namespace, ""), As: t.as}, &items); err != nil {
+				return translate(err)
 			}
-			key := name + "/" + str(item, "metadata", "name")
-			saved[key] = replicas
-			if err := scaleTo(ctx, t, resource, namespace, str(item, "metadata", "name"), 0); err != nil {
-				return err
+			for _, item := range items.Items {
+				replicas := intOf(dig(item, "spec", "replicas"), 1)
+				if replicas == 0 {
+					continue
+				}
+				key := name + "/" + str(item, "metadata", "name")
+				saved[key] = replicas
 			}
+		}
+		data, _ := json.Marshal(saved)
+		if t.task.Data == nil {
+			t.task.Data = map[string]string{}
+		}
+		t.task.Data["quiesced"] = string(data)
+		t.task.Data["quiescedNamespace"] = namespace
+		// Save every original replica count before the first external write.
+		if t.service == nil || t.service.Store.DB == nil {
+			delete(t.task.Data, "quiesced")
+			delete(t.task.Data, "quiescedNamespace")
+			return errors.New("workload recovery journal storage unavailable")
+		}
+		if err := t.service.Store.saveTask(ctx, *t.task); err != nil {
+			delete(t.task.Data, "quiesced")
+			delete(t.task.Data, "quiescedNamespace")
+			return fmt.Errorf("save workload recovery journal: %w", err)
 		}
 	}
-	data, _ := json.Marshal(saved)
-	t.task.Data["quiesced"] = string(data)
+	keys := make([]string, 0, len(saved))
+	for key := range saved {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		kind, name, _ := strings.Cut(key, "/")
+		resource, ok := LookupResource(kind)
+		if !ok || name == "" {
+			return errors.New("invalid workload recovery journal entry")
+		}
+		if err := scaleTo(ctx, t, resource, namespace, name, 0); err != nil {
+			return err
+		}
+	}
 	t.logf("已暂停 %d 个负载", len(saved))
 	return waitFor(ctx, 5*time.Minute, func() (bool, error) {
 		var pods list
@@ -1011,8 +1041,17 @@ func (b *backupRun) quiesce(ctx context.Context, t *taskContext, namespace strin
 }
 
 func (b *backupRun) resume(ctx context.Context, t *taskContext, namespace string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
 	var saved map[string]int
-	if json.Unmarshal([]byte(t.task.Data["quiesced"]), &saved) != nil || len(saved) == 0 {
+	journal := t.task.Data["quiesced"]
+	if journal == "" {
+		return nil
+	}
+	if err := json.Unmarshal([]byte(journal), &saved); err != nil {
+		return fmt.Errorf("invalid workload recovery journal: %w", err)
+	}
+	if len(saved) == 0 {
 		return nil
 	}
 	var failed error
@@ -1025,6 +1064,10 @@ func (b *backupRun) resume(ctx context.Context, t *taskContext, namespace string
 	}
 	if failed == nil {
 		delete(t.task.Data, "quiesced")
+		if err := t.service.Store.saveTask(ctx, *t.task); err != nil {
+			t.task.Data["quiesced"] = journal
+			return fmt.Errorf("save workload recovery completion: %w", err)
+		}
 		t.logf("已恢复 %d 个负载的副本数", len(saved))
 	}
 	return failed
@@ -1036,11 +1079,23 @@ func scaleTo(ctx context.Context, t *taskContext, resource Resource, namespace, 
 }
 
 func (b *backupRun) rollback(ctx context.Context, t *taskContext) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancel()
+	namespace := t.task.Data["quiescedNamespace"]
+	var resumeErr error
+	if namespace != "" {
+		resumeErr = b.resume(ctx, t, namespace)
+	}
 	backup, err := t.service.Store.backup(ctx, b.params.BackupID)
 	if err != nil {
-		return nil
+		return errors.Join(err, resumeErr)
 	}
-	resumeErr := b.resume(ctx, t, backup.Namespace)
+	if namespace == "" {
+		resumeErr = b.resume(ctx, t, backup.Namespace)
+	}
+	if resumeErr != nil {
+		return resumeErr
+	}
 	if store, err := t.service.storeFor(ctx, backup); err == nil {
 		_ = store.remove(ctx, backupFiles(backup))
 	}

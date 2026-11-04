@@ -10,8 +10,11 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -83,13 +86,44 @@ func (t SFTP) Fingerprint(ctx context.Context) (string, error) {
 }
 
 type sftpConn struct {
-	ssh  *ssh.Client
-	sftp *sftp.Client
+	ssh    *ssh.Client
+	sftp   *sftp.Client
+	raw    net.Conn
+	cancel context.CancelFunc
+	stop   func() bool
+	once   sync.Once
 }
 
 func (c *sftpConn) Close() {
-	c.sftp.Close()
-	c.ssh.Close()
+	c.once.Do(func() {
+		c.cancel()
+		c.stop()
+		_ = c.raw.Close()
+		_ = c.sftp.Close()
+		_ = c.ssh.Close()
+	})
+}
+
+type sftpTransport struct {
+	net.Conn
+	ctx  context.Context
+	idle atomic.Int64
+}
+
+func (c *sftpTransport) deadline() time.Time {
+	d := time.Now().Add(time.Duration(c.idle.Load()))
+	if until, ok := c.ctx.Deadline(); ok && until.Before(d) {
+		return until
+	}
+	return d
+}
+func (c *sftpTransport) Read(p []byte) (int, error) {
+	_ = c.Conn.SetReadDeadline(c.deadline())
+	return c.Conn.Read(p)
+}
+func (c *sftpTransport) Write(p []byte) (int, error) {
+	_ = c.Conn.SetWriteDeadline(c.deadline())
+	return c.Conn.Write(p)
 }
 
 func (t SFTP) connect(ctx context.Context) (*sftpConn, error) {
@@ -106,6 +140,13 @@ func (t SFTP) connect(ctx context.Context) (*sftpConn, error) {
 }
 
 func (t SFTP) dial(ctx context.Context, check ssh.HostKeyCallback) (*sftpConn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	success := false
+	defer func() {
+		if !success {
+			cancel()
+		}
+	}()
 	address, err := t.address()
 	if err != nil {
 		return nil, err
@@ -119,18 +160,29 @@ func (t SFTP) dial(ctx context.Context, check ssh.HostKeyCallback) (*sftpConn, e
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s: %w", address, err)
 	}
-	conn, channels, requests, err := ssh.NewClientConn(raw, address, config)
+	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
+	defer func() {
+		if !success {
+			stop()
+			_ = raw.Close()
+		}
+	}()
+	transport := &sftpTransport{Conn: raw, ctx: ctx}
+	transport.idle.Store(int64(sftpTimeout))
+	conn, channels, requests, err := ssh.NewClientConn(transport, address, config)
 	if err != nil {
 		raw.Close()
 		return nil, fmt.Errorf("SSH login to %s failed: %w", address, err)
 	}
+	transport.idle.Store(int64(time.Minute))
 	client := ssh.NewClient(conn, channels, requests)
 	files, err := sftp.NewClient(client)
 	if err != nil {
 		client.Close()
 		return nil, fmt.Errorf("the server does not offer SFTP: %w", err)
 	}
-	return &sftpConn{ssh: client, sftp: files}, nil
+	success = true
+	return &sftpConn{ssh: client, sftp: files, raw: raw, cancel: cancel, stop: stop}, nil
 }
 
 func (t SFTP) file(name string) (string, error) {
@@ -181,8 +233,11 @@ func (w *sftpWriter) Close() error {
 		w.err = closeErr
 	}
 	if w.err == nil {
-		_ = w.conn.sftp.Remove(w.final)
-		w.err = w.conn.sftp.Rename(w.temp, w.final)
+		if _, ok := w.conn.sftp.HasExtension("posix-rename@openssh.com"); ok {
+			w.err = w.conn.sftp.PosixRename(w.temp, w.final)
+		} else {
+			w.err = w.conn.sftp.Rename(w.temp, w.final)
+		}
 	}
 	if w.err != nil {
 		_ = w.conn.sftp.Remove(w.temp)
@@ -203,7 +258,7 @@ func (t SFTP) Create(ctx context.Context, name string) (io.WriteCloser, error) {
 		conn.Close()
 		return nil, fmt.Errorf("cannot create %s on the SFTP server: %w", path.Dir(final), err)
 	}
-	temp := final + ".part"
+	temp := final + ".part-" + uuid.NewString()
 	file, err := conn.sftp.OpenFile(temp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY)
 	if err != nil {
 		conn.Close()
