@@ -362,7 +362,7 @@ func main() {
 			return taskcenter.Task{}, nil
 		}
 		updated, err := taskCenterService.Get(ctx, item.UserID, "admin", item.ID)
-		if err == nil && updated.Status == taskcenter.Cancelled {
+		if err == nil && (updated.Status == taskcenter.Cancelled || updated.Status == taskcenter.Cancelling) {
 			return updated, nil
 		}
 		return taskcenter.Task{}, nil

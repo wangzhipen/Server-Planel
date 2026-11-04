@@ -18,6 +18,9 @@ const output = path.resolve(repo, process.env.PANEL_TERMINAL_ACCEPTANCE_OUTPUT |
 const relative = path.relative(repo, output);
 if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative)) throw Error("Acceptance output must stay in the project directory");
 await fs.mkdir(output, { recursive: true });
+const temporary = path.join(repo, "build", "tmp", "browser");
+await fs.mkdir(temporary, { recursive: true });
+for (const key of ["TEMP", "TMP", "TMPDIR"]) process.env[key] = temporary;
 const executablePath = process.env.PANEL_ACCEPTANCE_BROWSER_PATH || (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "");
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}), ...(process.env.PANEL_ACCEPTANCE_NO_PROXY === "1" ? { args: ["--no-proxy-server"] } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });

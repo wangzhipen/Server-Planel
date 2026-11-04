@@ -325,8 +325,48 @@ func (s *Service) syncLifecycle(ctx context.Context, task Task) error {
 	if s == nil || s.TaskCenter == nil {
 		return nil
 	}
-	_, err := s.TaskCenter.UpdateFields(ctx, task.UserID, "admin", task.ID, softwareLifecycleStatus(task.Status), task.Progress, task.Message, task.ErrorMessage)
-	return err
+	// Source state can advance while an older progress callback is waiting.
+	// Read the durable source again on a bounded transition conflict; never
+	// regress cancellation or convert an acknowledged cancellation to failed.
+	for attempt := 0; attempt < 3; attempt++ {
+		current, err := s.Store.Get(ctx, task.ID)
+		if err != nil {
+			return err
+		}
+		status := softwareLifecycleStatus(current.Status)
+		if current.Status == Running && current.CancelRequested {
+			status = taskcenter.Cancelling
+		}
+		if current.CancelRequested {
+			central, err := s.TaskCenter.Get(ctx, current.UserID, "admin", current.ID)
+			if err != nil {
+				return err
+			}
+			if !central.Terminal() && !central.CancelRequested {
+				if _, err = s.TaskCenter.RequestCancel(ctx, current.UserID, "admin", current.ID); err != nil {
+					if errors.Is(err, taskcenter.ErrInvalidTransition) {
+						continue
+					}
+					return err
+				}
+			}
+			// Recovery may find the source already cancelled before intent was
+			// mirrored. Preserve Task Center's required intermediate state.
+			if status == taskcenter.Cancelled && central.Status == taskcenter.Running {
+				if _, err = s.TaskCenter.UpdateFields(ctx, current.UserID, "admin", current.ID, taskcenter.Cancelling, current.Progress, current.Message, ""); err != nil {
+					if errors.Is(err, taskcenter.ErrInvalidTransition) {
+						continue
+					}
+					return err
+				}
+			}
+		}
+		_, err = s.TaskCenter.UpdateFields(ctx, current.UserID, "admin", current.ID, status, current.Progress, current.Message, current.ErrorMessage)
+		if !errors.Is(err, taskcenter.ErrInvalidTransition) {
+			return err
+		}
+	}
+	return taskcenter.ErrInvalidTransition
 }
 
 func (s *Service) failLifecycle(ctx context.Context, task Task, message string) {
@@ -546,7 +586,7 @@ func (s *Service) Cancel(ctx context.Context, user hosts.User, id string) (Task,
 	if err == nil {
 		err = s.syncLifecycle(ctx, task)
 	}
-	if err == nil && running {
+	if task.CancelRequested && running {
 		s.mu.Lock()
 		if stop := s.running[id]; stop != nil {
 			stop()

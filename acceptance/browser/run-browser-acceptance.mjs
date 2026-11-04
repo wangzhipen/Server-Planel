@@ -12,9 +12,14 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(require.resolve("playwright", { paths: [path.resolve("frontend")] }));
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const temporary = path.join(repo, "build", "tmp", "browser");
+await fs.mkdir(temporary, { recursive: true });
+for (const key of ["TEMP", "TMP", "TMPDIR"]) process.env[key] = temporary;
+const { chromium } = require(require.resolve("playwright", { paths: [path.join(repo, "frontend")] }));
 
 const args = process.argv.slice(2);
 function arg(name, fallback = "") {
@@ -31,7 +36,7 @@ try {
 } catch {
   baseURL = "";
 }
-const outputDir = path.resolve(arg("--output", path.join("acceptance-results", "browser")));
+const outputDir = path.resolve(arg("--output", path.join(repo, "build", "browser-acceptance")));
 const appBasePath = (process.env.PANEL_ACCEPTANCE_APP_BASE_PATH || "/app").replace(/\/$/, "");
 const expectedManifestPath = process.env.PANEL_ACCEPTANCE_RELEASE_MANIFEST || "";
 const acceptanceAgentHostId = process.env.PANEL_ACCEPTANCE_AGENT_HOST_ID || "host-7c863366-a9c8-49f2-95a8-d8b6dabb8a16";

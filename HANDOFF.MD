@@ -41,6 +41,14 @@
 - r295 Chrome基础验收32项PASS_REAL，build/remaining-r295-browser-final/summary.json；首次漏传release manifest导致身份比对失败是工具配置错误，已按实际发布包清单重跑，不能忽略失败直接报过。基础页面检查不等于深层写入/恢复完成。
 - r295终端实际数字输入、收到回显和渲染均通过，build/terminal-echo-r295-checked/result.json；冷启动连同输入约13.7s。前两轮加载超时未计成功；独立HTTP下载xterm.js约8.1s/35KiB每秒。专项工具补domcontentloaded导航、加载时序、失败截图/模块时序；60s诊断等待不等于性能预算放宽。
 - 验收脚本多次重新登录触发后端15次/10分钟限流（429），不要重启/改安全设置绕过；长任务应在同一会话轮询。当前WordPress验收助手仅登录一次、复用会话，结束只清理本次375be609-e002-42f1-88af-fc96032122c4的资源。
+- 补充服务层真实SQLite恢复测试：通过触发器让公开字段写入失败，验证整笔回滚和秘密引用保留；随后成功恢复，关闭/重开数据库并重建服务，停止状态/恢复值/秘密引用仍正确。build/restore-config-sql.log通过；不等于远端磁盘恢复实测。
+- 浏览器验收脚本把TEMP/TMP/TMPDIR设为本项目build/tmp/browser；需要先mkdir，Playwright不会自动创建缺失的临时目录根。默认报告也改到build/browser-acceptance，依赖从脚本位置解析，支持从frontend调用npm验收命令；不改系统环境变量。
+
+## R14补充：软件取消与任务中心终态冲突
+
+- 实际WordPress375be609-e002-42f1-88af-fc96032122c4在验收等待上限后取消，native软件记录cancelled/TASK_CANCELLED，中央任务却failed/任务中心状态同步失败。卸载purge任务c6dd46de-bbcc-4260-ad26-589e12ba3f7f成功100%，已安装清单恢复仅k3s/nodejs。
+- 根因：中央状态机要求running→cancelling→cancelled，软件取消仍同步running，未持久镜像取消意图，最终cancelled转移被拒；旧progress快照也可能倒退。修复按权威软件记录读取状态、持久镜像cancelRequested、正确使用cancelling，恢复遗漏中间态；冲突最多重读3次。中央源取消回调承认cancelling，不再错误返回409。中央同步失败也继续取消本软件任务的本地worker。
+- 实际SQLite回归先红（中央仍running/CancelRequested=false），后绿；覆盖停止前取消、运行中取消、旧快照和进程丢失中间态。变更仅影响软件源同步及该源取消确认，不放宽TaskCenter公共状态机；正常进度多一次本地有界读取，不新增定时器/网络请求。待发布r296及短任务实际取消验收。
 
 ## 2026-11-04：19 项审查问题修复
 
