@@ -196,12 +196,13 @@ type registeredConnector struct {
 }
 
 type Registry struct {
-	db         *sql.DB
-	mu         sync.RWMutex
-	connectors map[string]registeredConnector
-	tools      map[string]string
-	now        func() time.Time
-	initErr    error
+	PendingPlugin func(context.Context) (string, error)
+	db            *sql.DB
+	mu            sync.RWMutex
+	connectors    map[string]registeredConnector
+	tools         map[string]string
+	now           func() time.Time
+	initErr       error
 }
 
 func NewRegistry(db *sql.DB) *Registry {
@@ -356,7 +357,9 @@ func (r *Registry) Install(ctx context.Context, manifest Manifest) (ConnectorVie
 		return ConnectorView{}, err
 	}
 	manifest = normalizeManifest(manifest)
-	r.mu.Lock()
+	if err := r.lockMetadata(ctx); err != nil {
+		return ConnectorView{}, err
+	}
 	defer r.mu.Unlock()
 	if _, exists := r.connectors[manifest.ID]; exists {
 		return ConnectorView{}, ErrConnectorExists
@@ -411,7 +414,9 @@ func (r *Registry) Bind(id string, connector Connector) error {
 
 func (r *Registry) SetEnabled(ctx context.Context, id string, enabled bool) (ConnectorView, error) {
 	id = normalizeID(id)
-	r.mu.Lock()
+	if err := r.lockMetadata(ctx); err != nil {
+		return ConnectorView{}, err
+	}
 	defer r.mu.Unlock()
 	item, ok := r.connectors[id]
 	if !ok {
@@ -456,7 +461,9 @@ func (r *Registry) Update(ctx context.Context, id, version string) (ConnectorVie
 
 func (r *Registry) Remove(ctx context.Context, id string) error {
 	id = normalizeID(id)
-	r.mu.Lock()
+	if err := r.lockMetadata(ctx); err != nil {
+		return err
+	}
 	defer r.mu.Unlock()
 	if _, ok := r.connectors[id]; !ok {
 		return ErrConnectorMissing
@@ -487,6 +494,14 @@ func (r *Registry) List(_ context.Context) []ConnectorView {
 }
 
 func (r *Registry) Tool(name string) (ToolDefinition, Connector, error) {
+	pending := ""
+	if r.PendingPlugin != nil {
+		var err error
+		pending, err = r.PendingPlugin(context.Background())
+		if err != nil {
+			return ToolDefinition{}, nil, ErrConnectorDegraded
+		}
+	}
 	name = strings.ToLower(strings.TrimSpace(name))
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -495,6 +510,9 @@ func (r *Registry) Tool(name string) (ToolDefinition, Connector, error) {
 		return ToolDefinition{}, nil, ErrToolMissing
 	}
 	item := r.connectors[connectorID]
+	if pending != "" && pending == connectorID {
+		return ToolDefinition{}, nil, ErrConnectorDegraded
+	}
 	if item.status != "enabled" {
 		return ToolDefinition{}, nil, ErrDisabled
 	}
@@ -506,12 +524,20 @@ func (r *Registry) Tool(name string) (ToolDefinition, Connector, error) {
 	return ToolDefinition{}, nil, ErrToolMissing
 }
 
-func (r *Registry) Tools(_ context.Context) []ToolDefinition {
+func (r *Registry) Tools(ctx context.Context) []ToolDefinition {
+	pending := ""
+	if r.PendingPlugin != nil {
+		var err error
+		pending, err = r.PendingPlugin(ctx)
+		if err != nil {
+			return nil
+		}
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	items := make([]ToolDefinition, 0, len(r.tools))
 	for _, item := range r.connectors {
-		if item.status != "enabled" {
+		if item.manifest.ID == pending || item.status != "enabled" {
 			continue
 		}
 		items = append(items, item.manifest.Tools...)
@@ -1261,4 +1287,28 @@ func persistConnector(ctx context.Context, db *sql.DB, manifest Manifest, status
 	}
 	_, err = db.ExecContext(ctx, `INSERT INTO mcp_connectors (id,name,version,type,status,manifest,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`, manifest.ID, manifest.Name, manifest.Version, manifest.Type, status, string(data), stamp.Format(time.RFC3339Nano), stamp.Format(time.RFC3339Nano))
 	return err
+}
+
+func (r *Registry) lockMetadata(ctx context.Context) error {
+	bounded, stop := context.WithTimeout(ctx, 8*time.Second)
+	defer stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := bounded.Err(); err != nil {
+			return err
+		}
+		if r.mu.TryLock() {
+			if err := bounded.Err(); err != nil {
+				r.mu.Unlock()
+				return err
+			}
+			return nil
+		}
+		select {
+		case <-bounded.Done():
+			return bounded.Err()
+		case <-ticker.C:
+		}
+	}
 }

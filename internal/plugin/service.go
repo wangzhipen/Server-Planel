@@ -61,10 +61,12 @@ type ContractRoute struct {
 }
 
 type Service struct {
-	db    *sql.DB
-	mu    sync.RWMutex
-	items map[string]Plugin
-	now   func() time.Time
+	journal      *LifecycleJournal
+	journalReady bool
+	db           *sql.DB
+	mu           sync.RWMutex
+	items        map[string]Plugin
+	now          func() time.Time
 }
 
 func NewService(db *sql.DB) *Service {
@@ -106,7 +108,11 @@ func (s *Service) List(ctx context.Context) ([]Plugin, error) {
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Plugin, error) {
-	for _, item := range mustList(s.List(ctx)) {
+	items, err := s.List(ctx)
+	if err != nil {
+		return Plugin{}, err
+	}
+	for _, item := range items {
 		if item.ID == strings.ToLower(strings.TrimSpace(id)) {
 			return item, nil
 		}

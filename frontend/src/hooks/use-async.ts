@@ -411,12 +411,7 @@ export function useAsync<T>(
           inFlight.delete(entry.key);
         if (!gate.isCurrent(request.token) || isAbort(error, entry.signal))
           return;
-        setState({
-          status: "error",
-          loading: false,
-          refreshing: false,
-          error: asError(error),
-        });
+        setState((current) => readFailureState(current, asError(error)));
       });
     return () => {
       gate.invalidate();
@@ -503,4 +498,10 @@ export function useAsync<T>(
 
   const reload = useCallback(() => setReloadToken((value) => value + 1), []);
   return { ...state, reload };
+}
+
+/** A failed refresh must not discard a valid result for the same identity.
+ * Namespace/host changes reset state separately before starting the read. */
+export function readFailureState<T>(current: AsyncState<T>, error: Error): AsyncState<T> {
+ return { ...current, status: current.data === undefined ? "error" : "success", loading:false, refreshing:false, error };
 }

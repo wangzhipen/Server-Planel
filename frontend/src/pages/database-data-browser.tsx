@@ -13,7 +13,7 @@ import { formatBytes } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
 type Column = { name: string; type: string; primary: boolean; nullable: boolean; generated: boolean; autoIncrement: boolean; hasDefault: boolean };
-type Data = { columns?: Column[]; tables?: string[]; records?: (string | null)[][]; hasMore?: boolean; insertId?: string };
+type Data = { columns?: Column[]; tables?: string[]; records?: (string | null)[][]; hasMore?: boolean; total?: number; insertId?: string };
 type Draft = Record<string, { mode: "value" | "null" | "default"; value: string }>;
 type TableStats = { engine: string; rows: number; data: number; index: number; collation: string };
 type Kind = "number" | "bool" | "date" | "json" | "binary" | "text";
@@ -66,7 +66,12 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   const [tables, setTables] = useState<string[]>([]);
   const [stats, setStats] = useState<Map<string, TableStats>>(new Map());
   const [tableSearch, setTableSearch] = useState("");
-  const visibleTables = tables.filter((name) => name.toLocaleLowerCase().includes(tableSearch.trim().toLocaleLowerCase()));
+  const visibleTables = tables;
+ const [tableMode,setTableMode]=useState("contains");
+ const [tableOffset,setTableOffset]=useState(0);
+ const [tableTotal,setTableTotal]=useState(0);
+ const [tablesMore,setTablesMore]=useState(false);
+ const tableRequest=useRef<AbortController>();
   const [table, setTable] = useState("");
   const [view, setView] = useState<"data" | "structure">("data");
   const [data, setData] = useState<Data>({});
@@ -96,7 +101,15 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   }
   function reloadTables(signal?: AbortSignal) {
     setBusy(true);
-    call("tables", {}, signal).then((result) => { if (!signal?.aborted) setTables(result.tables || []); }).catch((e) => { if (!signal?.aborted) setError(dataError(e, tx)); }).finally(() => { if (!signal?.aborted) setBusy(false); });
+    tableRequest.current?.abort();
+    const controller=new AbortController(); tableRequest.current=controller;
+    const abort=()=>controller.abort();signal?.addEventListener("abort",abort,{once:true});
+    call("tables", { tableSearch:tableSearch.trim(),tableMatch:tableMode,limit:100,offset:tableOffset }, controller.signal)
+      .then((result)=>{if(tableRequest.current===controller&&!controller.signal.aborted){setTables(result.tables||[]);setTableTotal(result.total||0);setTablesMore(Boolean(result.hasMore));setError("");}})
+      .catch((e)=>{if(tableRequest.current===controller&&!controller.signal.aborted)setError(dataError(e,tx));})
+      .finally(()=>{signal?.removeEventListener("abort",abort);if(tableRequest.current===controller&&!controller.signal.aborted)setBusy(false);});
+    if(tableSearch||tableOffset) return;
+
     // Sizes and row estimates come from information_schema; optional.
     const query = `?engine=${engine}&credentialId=${encodeURIComponent(credentialId)}&port=${port}&database=${encodeURIComponent(database)}`;
     v8Api.getDatabaseOps(hostId, "tables", { query, signal }).then((response) => {
@@ -110,9 +123,9 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   }
   useEffect(() => {
     const controller = new AbortController();
-    reloadTables(controller.signal);
-    return () => controller.abort();
-  }, [hostId, database, engine, port, credentialId]);
+    const timer=window.setTimeout(()=>reloadTables(controller.signal),250);
+    return () => {window.clearTimeout(timer);controller.abort();tableRequest.current?.abort();};
+  }, [hostId, database, engine, port, credentialId, tableSearch, tableMode, tableOffset]);
   async function load() {
     if (!table) return;
     request.current?.abort();
@@ -177,8 +190,14 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
     <aside className="flex min-h-0 flex-col rounded-xl border bg-card lg:max-h-[calc(100vh-14rem)]">
       <div className="flex items-center gap-2 border-b p-2">
         <Search className="ml-1 h-4 w-4 shrink-0 text-muted-foreground" />
-        <input aria-label={tx("搜索数据表", "Search tables")} className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" value={tableSearch} onChange={(e) => setTableSearch(e.target.value)} placeholder={tx("搜索表名", "Search tables")} />
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{visibleTables.length}/{tables.length}</span>
+        <input aria-label={tx("搜索数据表", "Search tables")} className="h-8 min-w-0 flex-1 bg-transparent text-sm outline-none" value={tableSearch} onChange={(e) => {setTableSearch(e.target.value);setTableOffset(0);}} placeholder={tx("搜索表名", "Search tables")} />
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{tableTotal}</span>
+      </div>
+      <div className="flex items-center gap-1 border-b p-2">
+        <Button variant={tableMode==="exact"?"secondary":"ghost"} size="sm" onClick={()=>{setTableMode(tableMode==="exact"?"contains":"exact");setTableOffset(0);}}>{tx("精确匹配","Exact match")}</Button>
+        <Button variant="ghost" size="icon" aria-label={tx("上一页数据表","Previous tables")} disabled={busy||tableOffset===0} onClick={()=>setTableOffset(Math.max(0,tableOffset-100))}><ChevronLeft className="h-4 w-4"/></Button>
+        <span className="text-xs tabular-nums">{Math.floor(tableOffset/100)+1}</span>
+        <Button variant="ghost" size="icon" aria-label={tx("下一页数据表","Next tables")} disabled={busy||!tablesMore} onClick={()=>setTableOffset(tableOffset+100)}><ChevronRight className="h-4 w-4"/></Button>
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto p-1 max-lg:max-h-48">
         {visibleTables.map((name) => (

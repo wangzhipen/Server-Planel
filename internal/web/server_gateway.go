@@ -236,7 +236,21 @@ func (s *Server) newV8Gateway() *v8server.Gateway {
 	v8api.RegisterDockerRoutes(gateway.API(), v8api.NewDockerHandler(dockerv8service.NewService(s.services.DockerController, s.services.Hosts, s.services.TaskCenter, s.services.Audit)))
 	mcpService := mcpv8service.NewService(s.services.MCPRegistry, s.services.MCP)
 	v8api.RegisterMCPRoutes(gateway.API(), v8api.NewMCPHandler(mcpService))
-	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)))
+	pluginService := pluginv8service.NewService(s.services.Plugins, mcpService, s.services.Audit)
+	pluginService.StartReconciliation(s.runtimeShutdown)
+	s.services.MCPRegistry.PendingPlugin = func(ctx context.Context) (string, error) {
+		bounded, stop := context.WithTimeout(ctx, 500*time.Millisecond)
+		defer stop()
+		j, err := s.services.Plugins.Lifecycle(bounded)
+		if err != nil {
+			return "", err
+		}
+		if j != nil {
+			return j.PluginID, nil
+		}
+		return "", nil
+	}
+	v8api.RegisterPluginRoutes(gateway.API(), v8api.NewPluginHandler(pluginService))
 	v8api.RegisterDeploymentRoutes(gateway.API(), v8api.NewDeploymentHandler(s.services.Deployment))
 	v8api.RegisterAppCenterRoutes(gateway.API(), v8api.NewAppCenterHandler(s.services.AppCenter))
 	v8api.RegisterBackupRoutes(gateway.API(), v8api.NewBackupHandler(s.services.BackupCenter))

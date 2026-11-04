@@ -132,6 +132,8 @@ schema:
       port: integer?
       database: string
       table: string?
+      tableSearch: string?
+      tableMatch: string?
       limit: integer?
       offset: integer?
       filters: object?

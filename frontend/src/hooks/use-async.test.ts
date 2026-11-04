@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { asyncCacheKeysForTests, cacheResponseForTests, createRequestGate, invalidateAsyncCache, isRateLimitedError, runBounded, setAsyncCacheNamespace } from "./use-async";
+import { asyncCacheKeysForTests, cacheResponseForTests, createRequestGate, invalidateAsyncCache, isRateLimitedError, runBounded, readFailureState, setAsyncCacheNamespace } from "./use-async";
 
 describe("request gate", () => {
   it("invalidates an older request when a newer request starts", () => {
@@ -94,4 +94,11 @@ describe("response cache", () => {
     expect(asyncCacheKeysForTests().cached).toEqual(["bob:hosts-list"]);
     expect(events).toContain("server-panel:async-cache-invalidated");
   });
+});
+
+it("keeps same-user host data through a failed background refresh",()=>{
+ const data={hosts:[{id:"host-a"}]};const error=new Error("network timeout");
+ const state=readFailureState({data,status:"refreshing",loading:false,refreshing:true},error);
+ expect(state.data).toBe(data);expect(state.error).toBe(error);expect(state.refreshing).toBe(false);
+ expect(readFailureState({status:"loading",loading:true,refreshing:false},error).status).toBe("error");
 });

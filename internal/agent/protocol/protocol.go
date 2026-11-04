@@ -359,15 +359,17 @@ type DatabaseRequest struct {
 	BackupPath      string `json:"backupPath,omitempty"`
 	ExpectedSHA256  string `json:"expectedSha256,omitempty"`
 	// Target is the table name or thread id of an operations action.
-	Target   string             `json:"target,omitempty"`
-	Confirm  bool               `json:"confirm,omitempty"`
-	Table    string             `json:"table,omitempty"`
-	Limit    int                `json:"limit,omitempty"`
-	Offset   int                `json:"offset,omitempty"`
-	Filters  map[string]*string `json:"filters,omitempty"`
-	Values   map[string]*string `json:"values,omitempty"`
-	Key      map[string]*string `json:"key,omitempty"`
-	Original map[string]*string `json:"original,omitempty"`
+	Target      string             `json:"target,omitempty"`
+	Confirm     bool               `json:"confirm,omitempty"`
+	Table       string             `json:"table,omitempty"`
+	TableSearch string             `json:"tableSearch,omitempty"`
+	TableMatch  string             `json:"tableMatch,omitempty"`
+	Limit       int                `json:"limit,omitempty"`
+	Offset      int                `json:"offset,omitempty"`
+	Filters     map[string]*string `json:"filters,omitempty"`
+	Values      map[string]*string `json:"values,omitempty"`
+	Key         map[string]*string `json:"key,omitempty"`
+	Original    map[string]*string `json:"original,omitempty"`
 }
 
 type DatabaseColumn struct {
@@ -405,6 +407,7 @@ type DatabaseResponse struct {
 	Columns      []DatabaseColumn     `json:"columns,omitempty"`
 	Records      [][]*string          `json:"records,omitempty"`
 	HasMore      bool                 `json:"hasMore,omitempty"`
+	Total        int                  `json:"total,omitempty"`
 	AffectedRows int                  `json:"affectedRows,omitempty"`
 	InsertID     string               `json:"insertId,omitempty"`
 	Error        string               `json:"error,omitempty"`

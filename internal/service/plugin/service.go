@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/dapenginfo/server-panel-v4/internal/audit"
 	"github.com/dapenginfo/server-panel-v4/internal/hosts"
@@ -33,9 +34,10 @@ type Contract struct {
 }
 
 type Service struct {
-	registry *pluginregistry.Service
-	mcp      MCPRegistry
-	audit    audit.Recorder
+	lifecycleMu sync.Mutex
+	registry    *pluginregistry.Service
+	mcp         MCPRegistry
+	audit       audit.Recorder
 }
 
 func NewService(registry *pluginregistry.Service, mcpRegistry MCPRegistry, recorder audit.Recorder) *Service {
@@ -46,12 +48,18 @@ func (s *Service) List(ctx context.Context) ([]pluginregistry.Plugin, error) {
 	if s == nil || s.registry == nil {
 		return nil, ErrUnavailable
 	}
+	if err := s.reconcileRead(ctx); err != nil {
+		return nil, err
+	}
 	return s.registry.List(ctx)
 }
 
 func (s *Service) Get(ctx context.Context, id string) (pluginregistry.Plugin, error) {
 	if s == nil || s.registry == nil {
 		return pluginregistry.Plugin{}, ErrUnavailable
+	}
+	if err := s.reconcileRead(ctx); err != nil {
+		return pluginregistry.Plugin{}, err
 	}
 	return s.registry.Get(ctx, id)
 }
@@ -68,7 +76,7 @@ func (s *Service) Contract(ctx context.Context, id string) (Contract, error) {
 	return Contract{Plugin: item, FrontendRoute: firstRoute(value.Routes), FrontendEntry: value.UIEntry, BackendEnabled: item.Backend, Tools: append([]pluginregistry.ToolManifest(nil), item.MCPTools...)}, nil
 }
 
-func (s *Service) Install(ctx context.Context, actor hosts.User, manifest pluginregistry.Manifest) (pluginregistry.Plugin, error) {
+func (s *Service) installUnsafe(ctx context.Context, actor hosts.User, manifest pluginregistry.Manifest) (pluginregistry.Plugin, error) {
 	if !s.admin(actor) {
 		s.record(ctx, actor, "plugin.install", manifest.Name, "failed")
 		return pluginregistry.Plugin{}, ErrPermissionDenied
@@ -92,7 +100,7 @@ func (s *Service) Install(ctx context.Context, actor hosts.User, manifest plugin
 	return item, nil
 }
 
-func (s *Service) SetEnabled(ctx context.Context, actor hosts.User, id string, enabled bool) (pluginregistry.Plugin, error) {
+func (s *Service) setEnabledUnsafe(ctx context.Context, actor hosts.User, id string, enabled bool) (pluginregistry.Plugin, error) {
 	if !s.admin(actor) {
 		s.record(ctx, actor, lifecycleAction(enabled), id, "failed")
 		return pluginregistry.Plugin{}, ErrPermissionDenied
@@ -112,12 +120,12 @@ func (s *Service) SetEnabled(ctx context.Context, actor hosts.User, id string, e
 	return item, nil
 }
 
-func (s *Service) Uninstall(ctx context.Context, actor hosts.User, id string) error {
+func (s *Service) uninstallUnsafe(ctx context.Context, actor hosts.User, id string) error {
 	if !s.admin(actor) {
 		s.record(ctx, actor, "plugin.uninstall", id, "failed")
 		return ErrPermissionDenied
 	}
-	item, err := s.Get(ctx, id)
+	item, err := s.registry.Get(ctx, id)
 	if err != nil {
 		s.record(ctx, actor, "plugin.uninstall", id, "failed")
 		return err

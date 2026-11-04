@@ -20,6 +20,8 @@ const technicalWhitelist = [
   /^common\.(runtime|v8Api)$/,
 ];
 
+const exceptions=JSON.parse(readFileSync(path.join(root,"scripts","v8-product-copy-exceptions.json"),"utf8"));
+
 const dictionaries = [
   ["zh-CN", path.join(frontend, "src", "i18n", "zh-CN.ts"), "zhCN"],
   ["en-US", path.join(frontend, "src", "i18n", "en-US.ts"), "enUS"],
@@ -34,22 +36,27 @@ function loadDictionary(file, exportName) {
   return import(`data:text/javascript;charset=utf-8,${encodeURIComponent(output)}`).then((module) => module[exportName]);
 }
 
-function walk(value, prefix, result) {
+function walk(value, prefix, result, language) {
   if (typeof value === "string") {
+    const exception=exceptions[prefix];
+    if(exception?.values?.[language]!==undefined){
+      if(!exception.reason || exception.values[language]!==value)result.push({key:prefix,value:"Exception changed; review its exact text and reason"});
+      return;
+    }
     if (!technicalWhitelist.some((pattern) => pattern.test(prefix)) && blocker.test(value)) {
       result.push({ key: prefix, value });
     }
     return;
   }
   if (!value || typeof value !== "object") return;
-  for (const [key, child] of Object.entries(value)) walk(child, prefix ? `${prefix}.${key}` : key, result);
+  for (const [key, child] of Object.entries(value)) walk(child, prefix ? `${prefix}.${key}` : key, result, language);
 }
 
 const violations = [];
 for (const [language, file, exportName] of dictionaries) {
   const dictionary = await loadDictionary(file, exportName);
   const values = [];
-  walk(dictionary, "", values);
+  walk(dictionary, "", values, language);
   for (const item of values) violations.push({ language, ...item });
 }
 

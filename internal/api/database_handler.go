@@ -106,6 +106,7 @@ func (h *DatabaseHandler) Data(c *gin.Context) {
 	}
 	defer cleanup()
 	request.Table, request.Limit, request.Offset = input.Table, input.Limit, input.Offset
+	request.TableSearch, request.TableMatch = input.TableSearch, input.TableMatch
 	for _, pair := range []struct {
 		source any
 		target *map[string]*string

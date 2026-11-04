@@ -647,7 +647,7 @@ export const zhCN = {
     hostTotal: "主机总数",
     hostOnline: "在线主机",
     hostOffline: "离线主机",
-    agentReady: "Agent 就绪",
+    agentReady: "连接就绪",
     activeTransfers: "传输中任务",
     appsTitle: "已安装应用",
     appsDescription: "从总览直接查看应用运行情况。",
@@ -680,7 +680,7 @@ export const zhCN = {
   },
   hosts: {
     title: "主机工作区",
-    description: "查看 Agent、系统信息与服务能力。",
+    description: "查看主机连接、系统信息与服务能力。",
     diagnose: "AI 诊断",
     refresh: "刷新主机",
     listTitle: "主机列表",
@@ -1084,7 +1084,7 @@ export const zhCN = {
     selectService: "选择服务",
     description: "统一查看服务状态、日志和受保护的生命周期操作。",
     directory: "服务目录",
-    capabilityCount: "{count} 项 Agent 能力",
+    capabilityCount: "{count} 项服务能力",
     dataUnavailable: "服务数据暂不可用：{message}",
     confirmTitle: "确认服务操作",
     confirmDescription:
@@ -1094,7 +1094,7 @@ export const zhCN = {
     wrapLogs: "切换自动换行",
     logLimit: "仅渲染最近 {count} 行，避免超长日志阻塞页面。",
     stateAndLogs:
-      "服务状态与日志来自 Agent；变更动作只通过现有 操作和审计边界。",
+      "查看主机上的服务状态与日志；所有变更均记录审计。",
     operationSubmitted: "服务操作已提交",
     operationSubmittedDescription:
       "{service} · {action} 已通过权限检查并写入审计。",
@@ -1106,11 +1106,11 @@ export const zhCN = {
     repairBroker: "修复 Docker 支持组件",
     upgradeBroker: "升级 Docker 支持组件",
     title: "软件清单",
-    description: "展示 Agent 发现的软件、版本与来源。",
+    description: "查看主机软件、版本与来源。",
     discovered: "发现软件",
     listTitle: "软件清单",
     descriptionDetail:
-      "版本可能由 Agent 本机可执行文件报告；缺失时保持为空，不推测版本。",
+      "版本由主机上的可执行文件报告；无法读取时保持为空。",
     dataUnavailable: "软件能力暂不可用：{message}",
     agentInventory: "主机软件清单",
   },
@@ -1212,7 +1212,7 @@ export const zhCN = {
     confirm: "确认并创建任务",
     confirmTitle: "确认危险部署操作",
     confirmDescription:
-      "部署会通过 Agent 修改目标主机状态，并在失败时尝试自动回滚。是否继续？",
+      "部署会修改目标主机，并在失败时尝试自动回滚。是否继续？",
     tasks: "部署任务",
     noTasks: "暂无部署任务。",
     logs: "执行日志",
@@ -1220,7 +1220,7 @@ export const zhCN = {
     start: "开始执行",
     rollback: "回滚",
     rollbackTitle: "确认回滚",
-    rollbackDescription: "将通过 Agent 执行声明式回滚。是否确认？",
+    rollbackDescription: "将在目标主机执行回滚。是否确认？",
     taskCreated: "部署任务已创建",
     taskStarted: "部署任务已开始",
     taskCreatedStartFailed: "任务已创建，但启动失败；可在任务列表中重试启动。",
@@ -1244,7 +1244,7 @@ export const zhCN = {
     retryConfirm: "确认重新执行该部署任务？系统会创建全新的隔离任务。",
     prerequisite: "前置依赖",
     prerequisiteInstallable:
-      "缺少 Docker Compose，但可通过 Agent 安装兼容版本。",
+      "缺少 Docker Compose，可安装兼容版本。",
     preState: "部署前状态",
     appliedSteps: "已执行步骤",
     rollbackSteps: "回滚步骤",
@@ -1324,7 +1324,7 @@ export const zhCN = {
     noCapability: "该主机暂未声明此能力。",
     agentCronUnavailable: "当前主机连接未提供定时任务能力；请确认连接版本，或切换到 SSH 直连。",
     agentWebsiteUnavailable: "当前主机连接未提供网站能力；请确认连接版本，或切换到 SSH 直连。",
-    offlineHint: "主机离线或 Agent 尚未连接。",
+    offlineHint: "主机离线或主机连接尚未就绪。",
     hostNotReady: "主机离线或尚未完成能力检查。",
     currentMetric: "实时指标",
     historyRange: "历史范围",
@@ -1466,7 +1466,7 @@ export const zhCN = {
     saving: "保存中…",
     requestTimeout: "请求超时。",
     uploadProgress: "上传进度",
-    uploadAckDescription: "每个分片等待 Agent 确认后继续，失败时可重试。",
+    uploadAckDescription: "每个分片确认接收后继续传输，失败时可重试。",
     cancelUpload: "取消上传",
     uploaded: "已完成",
     cancelled: "已取消",
@@ -1653,7 +1653,7 @@ export const zhCN = {
     transferTask: "传输任务",
     createTransfer: "创建传输任务",
     transferAccessDescription:
-      "在两台已接入 Agent 的主机之间复制文件，经面板中转，两台主机无需互相能访问。支持断点续传，完成后自动校验内容。",
+      "在两台已接入的主机之间复制文件，经面板中转，无需主机之间互相可达。支持断点续传和内容校验。",
     sourceHost: "来源主机",
     destinationHost: "目标主机",
     sourcePath: "来源路径",
@@ -1686,7 +1686,7 @@ export const zhCN = {
       "将向 PID {pid} 发送受控 TERM 信号，操作会经过权限检查并写入审计。",
     portDescription: "查看监听端口和当前连接，不执行端口变更。",
     normalizedByAdapter:
-      "端口信息经由 Agent 或直连从主机读取。",
+      "端口信息从目标主机读取。",
     connections: "连接",
     cronDescription:
       "管理受限定时任务；修改前由服务端校验 Cron 字段、命令和权限。",
@@ -1787,7 +1787,7 @@ export const zhCN = {
     deleteFilesDescription:
       "将删除 {count} 个文件或目录，服务端仍会检查路径和权限。",
     softwareDescription:
-      "软件清单、版本选择和受控安装任务统一使用 Agent/直连能力。",
+      "查看软件清单、选择版本并执行安装任务。",
     softwareCatalog: "软件目录",
     softwareCatalogDescription:
       "从主机的系统软件源安装，安装前需要管理员确认。",

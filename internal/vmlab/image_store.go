@@ -32,10 +32,14 @@ type DownloadProgress struct {
 }
 
 type ImageStore struct {
-	Layout   DataLayout
-	Client   *http.Client
-	approved map[string]Image
-	mu       sync.Mutex
+	Layout      DataLayout
+	Client      *http.Client
+	approved    map[string]Image
+	mu          sync.Mutex
+	verifyMu    sync.Mutex
+	verified    map[string]imageVerification
+	checking    map[string]bool
+	verifySlots chan struct{}
 }
 
 func NewImageStore(layout DataLayout, client *http.Client) *ImageStore {
@@ -73,13 +77,13 @@ func (s *ImageStore) List() []Image {
 			images[index] = approved
 		}
 		if path, err := s.imagePath(images[index].ID); err == nil {
-			if verified, verifyErr := verifyImageFile(path, images[index].SHA256); verifyErr == nil && verified && isImportedReadOnlyBase(path) {
+			if s.cachedOrSchedule(path, images[index].SHA256) && isImportedReadOnlyBase(path) {
 				images[index].Cached, images[index].Verified, images[index].Imported = true, true, true
 			}
 		}
 		if !images[index].Verified {
 			partial := filepath.Join(s.Layout.Root, "downloads", images[index].ID+".qcow2.part")
-			if verified, verifyErr := verifyImageFile(partial, images[index].SHA256); verifyErr == nil && verified {
+			if s.cachedOrSchedule(partial, images[index].SHA256) {
 				images[index].Cached, images[index].Verified = true, true
 			}
 		}
@@ -87,7 +91,14 @@ func (s *ImageStore) List() []Image {
 	return images
 }
 
-func (s *ImageStore) Download(ctx context.Context, imageID string, report func(DownloadProgress)) (string, error) {
+func (s *ImageStore) Download(ctx context.Context, imageID string, report func(DownloadProgress)) (result string, resultErr error) {
+	defer func() {
+		if resultErr == nil && result != "" {
+			if image, ok := s.approved[imageID]; ok {
+				s.recordVerified(result, image.SHA256)
+			}
+		}
+	}()
 	if s == nil || s.Client == nil || s.Layout.Root == "" {
 		return "", ErrUnavailable
 	}
@@ -311,6 +322,9 @@ func copyImage(ctx context.Context, destination io.Writer, source io.Reader, has
 }
 
 func verifyImageFile(path, expectedHash string) (bool, error) {
+	return verifyImageFileContext(context.Background(), path, expectedHash)
+}
+func verifyImageFileContext(ctx context.Context, path, expectedHash string) (bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return false, err
@@ -324,7 +338,7 @@ func verifyImageFile(path, expectedHash string) (bool, error) {
 	}
 	defer file.Close()
 	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
+	if _, err := io.Copy(hasher, &imageContextReader{ctx: ctx, reader: file}); err != nil {
 		return false, err
 	}
 	if hex.EncodeToString(hasher.Sum(nil)) != expectedHash {

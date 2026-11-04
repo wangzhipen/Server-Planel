@@ -467,7 +467,7 @@ export const enUS: TranslationTree = {
     hostOffline: "The host is offline. Check the host status.",
     hostOfflineDirect: "The host is offline. Check SSH networking and credentials.",
     hostOfflineAgent: "The host is offline. Check the host connection or server network.",
-    agentOffline: "The Agent is disconnected. Check its status.",
+    agentOffline: "The host connection is unavailable. Check its status.",
     directSSHUnavailable: "The direct connection is unavailable. Check the address, port and credentials.",
     dockerMissingWindows: "Docker was not found on this Windows host. Install Docker Desktop (with WSL 2) on Home / Pro, or Docker Engine (Mirantis Container Runtime or the official dockerd zip) on Windows Server; the Agent detects it automatically, then refresh this page to manage containers and Compose.",
     capabilityUnavailable: "The selected host does not provide the “{capability}” capability.",
@@ -608,7 +608,7 @@ export const enUS: TranslationTree = {
     notFound: "The requested data does not exist.",
     server: "The server is temporarily unavailable.",
     hostOffline: "The host is offline. Check the host connection.",
-    agent: "The Agent is unavailable. Check its status.",
+    agent: "The host connection is unavailable. Check its status.",
     ai: "The AI service is unavailable. Check the service configuration.",
     providerAuth: "AI service authentication failed. Check the API key.",
     providerQuota: "The AI service quota is unavailable. Check the account balance.",
@@ -727,7 +727,7 @@ export const enUS: TranslationTree = {
   },
   hosts: {
     title: "Host workspace",
-    description: "View the Agent, system information and service capabilities.",
+    description: "View host connections, system information and services.",
     diagnose: "AI diagnostics",
     refresh: "Refresh hosts",
     listTitle: "Host list",
@@ -1148,7 +1148,7 @@ export const enUS: TranslationTree = {
     description:
       "View service status, logs and protected lifecycle operations.",
     directory: "Service directory",
-    capabilityCount: "{count} Agent capabilities",
+    capabilityCount: "{count} service capabilities",
     dataUnavailable: "Service data unavailable: {message}",
     confirmTitle: "Confirm service action",
     confirmDescription:
@@ -1159,7 +1159,7 @@ export const enUS: TranslationTree = {
     logLimit:
       "Only the latest {count} lines are rendered to keep long logs responsive.",
     stateAndLogs:
-      "Service status and logs come from the Agent; changes use the existing operations and audit boundary.",
+      "View service status and logs from the host; all changes are audited.",
     operationSubmitted: "Service action submitted",
     operationSubmittedDescription:
       "{action} for {service} passed permission checks and was audited.",
@@ -1171,7 +1171,7 @@ export const enUS: TranslationTree = {
     repairBroker: "Repair Docker support component",
     upgradeBroker: "Upgrade Docker support component",
     title: "Software inventory",
-    description: "Show software, versions and sources discovered by the Agent.",
+    description: "View software, versions and sources on the host.",
     discovered: "Discovered software",
     listTitle: "Software inventory",
     descriptionDetail:
@@ -1284,7 +1284,7 @@ export const enUS: TranslationTree = {
     confirm: "Confirm and create task",
     confirmTitle: "Confirm dangerous deployment",
     confirmDescription:
-      "The deployment changes the target host through the Agent and attempts rollback on failure. Continue?",
+      "The deployment changes the target host and attempts rollback on failure. Continue?",
     tasks: "Deployment tasks",
     noTasks: "No deployment tasks.",
     logs: "Execution logs",
@@ -1292,7 +1292,7 @@ export const enUS: TranslationTree = {
     start: "Start execution",
     rollback: "Rollback",
     rollbackTitle: "Confirm rollback",
-    rollbackDescription: "Rollback will run through the Agent. Continue?",
+    rollbackDescription: "Rollback will run on the target host. Continue?",
     taskCreated: "Deployment task created",
     taskStarted: "Deployment task started",
     taskCreatedStartFailed:
@@ -1320,7 +1320,7 @@ export const enUS: TranslationTree = {
       "Retry this deployment task? A new isolated task will be created.",
     prerequisite: "Prerequisites",
     prerequisiteInstallable:
-      "Docker Compose is missing, but a compatible version can be installed through the Agent.",
+      "Docker Compose is missing; a compatible version can be installed.",
     preState: "Pre-deployment state",
     appliedSteps: "Applied steps",
     rollbackSteps: "Rollback steps",
@@ -1403,7 +1403,7 @@ export const enUS: TranslationTree = {
     noCapability: "This host has not declared this capability.",
     agentCronUnavailable: "This Linux Agent has not declared Cron support; check the Agent version or use a direct connection.",
     agentWebsiteUnavailable: "This Linux Agent has not declared website support; check the Agent version or use a direct connection.",
-    offlineHint: "The host is offline or its Agent is not connected.",
+    offlineHint: "The host is offline or its connection is unavailable.",
     hostNotReady: "The host is offline or capability checks are incomplete.",
     currentMetric: "Realtime metrics",
     historyRange: "History range",
@@ -1553,7 +1553,7 @@ export const enUS: TranslationTree = {
     requestTimeout: "The request timed out.",
     uploadProgress: "Upload progress",
     uploadAckDescription:
-      "Each chunk waits for the Agent to acknowledge it before continuing; failed items can be retried.",
+      "Each chunk is acknowledged before transmission continues; failed items can be retried.",
     cancelUpload: "Cancel upload",
     uploaded: "Completed",
     cancelled: "Cancelled",
@@ -1745,7 +1745,7 @@ export const enUS: TranslationTree = {
     transferTask: "Transfer task",
     createTransfer: "Create transfer task",
     transferAccessDescription:
-      "Copy files between two Agent hosts through the panel; the hosts don't need to reach each other. Resumable, and the content is verified when done.",
+      "Copy files between connected hosts through the panel. The hosts do not need to reach each other. Supports resuming and content verification.",
     sourceHost: "Source host",
     destinationHost: "Destination host",
     sourcePath: "Source path",
@@ -1774,7 +1774,7 @@ export const enUS: TranslationTree = {
     updatedAt: "Updated",
     transferProgress: "Transfer progress",
     operationDescription:
-      "Controlled operation results come from the target host's Agent or direct connection.",
+      "Operation results are returned by the target host.",
     startTime: "Started",
     duration: "Duration",
     terminateDescription:
@@ -1782,7 +1782,7 @@ export const enUS: TranslationTree = {
     portDescription:
       "View listening ports and active connections without changing ports.",
     normalizedByAdapter:
-      "Ports are read from the host through the Agent or a direct connection.",
+      "Ports are read from the target host.",
     connections: "Connections",
     cronDescription:
       "Manage controlled scheduled tasks; the server validates Cron fields, commands and permissions before changes.",
@@ -1892,7 +1892,7 @@ export const enUS: TranslationTree = {
     deleteFilesDescription:
       "This deletes {count} file(s) or directory entries; the server still checks path and permissions.",
     softwareDescription:
-      "Software inventory, versions and installs go through the Agent or a direct connection.",
+      "View software inventory, select versions and run installation tasks.",
     softwareCatalog: "Software catalog",
     softwareCatalogDescription:
       "Installs from the host's system repositories; an administrator confirms first.",

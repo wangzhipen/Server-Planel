@@ -14,6 +14,7 @@ import (
 )
 
 const RowsCapability = "database.rows"
+const TablesCapability = "database.tables.paged"
 
 var (
 	ErrAuthentication  = errors.New("database authentication failed")
@@ -79,6 +80,9 @@ func RowWrite(action string) bool {
 	return action == "data_insert" || action == "data_update" || action == "data_delete"
 }
 func validateRows(r protocol.DatabaseRequest) error {
+	if len(r.TableSearch) > 128 || !utf8.ValidString(r.TableSearch) || (r.TableMatch != "" && r.TableMatch != "contains" && r.TableMatch != "exact") {
+		return ErrInvalid
+	}
 	if (r.Engine != "mysql" && r.Engine != "mariadb") || !SafeIdentifier(r.Database) || r.Action != "data_tables" && !SafeIdentifier(r.Table) || r.Limit < 0 || r.Limit > 100 || r.Offset < 0 || r.Offset > 1000000 {
 		return ErrInvalid
 	}
@@ -168,7 +172,27 @@ func ExecuteRows(r protocol.DatabaseRequest, run func(string) (string, error)) (
 		return response, err
 	}
 	if r.Action == "data_tables" {
-		out, err := run("SELECT JSON_ARRAY(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA=" + hexValue(&r.Database) + " AND TABLE_TYPE='BASE TABLE' ORDER BY TABLE_NAME LIMIT 1000")
+		where := "TABLE_SCHEMA=" + hexValue(&r.Database) + " AND TABLE_TYPE='BASE TABLE'"
+		if r.TableSearch != "" {
+			if r.TableMatch == "exact" {
+				where += " AND BINARY TABLE_NAME=" + hexValue(&r.TableSearch)
+			} else {
+				where += " AND LOCATE(LOWER(" + hexValue(&r.TableSearch) + "),LOWER(TABLE_NAME))>0"
+			}
+		}
+		count, err := run("SELECT COUNT(*) FROM information_schema.TABLES WHERE " + where)
+		if err != nil {
+			return response, err
+		}
+		response.Total, err = strconv.Atoi(strings.TrimSpace(count))
+		if err != nil || response.Total < 0 {
+			return response, ErrInvalid
+		}
+		limit := r.Limit
+		if limit == 0 {
+			limit = 100
+		}
+		out, err := run("SELECT JSON_ARRAY(TABLE_NAME) FROM information_schema.TABLES WHERE " + where + " ORDER BY BINARY TABLE_NAME LIMIT " + strconv.Itoa(limit+1) + " OFFSET " + strconv.Itoa(r.Offset))
 		if err != nil {
 			return response, err
 		}
@@ -182,6 +206,10 @@ func ExecuteRows(r protocol.DatabaseRequest, run func(string) (string, error)) (
 				return response, ErrResultTooLarge
 			}
 			response.Tables = append(response.Tables, row[0])
+		}
+		if len(response.Tables) > limit {
+			response.HasMore = true
+			response.Tables = response.Tables[:limit]
 		}
 		return response, nil
 	}

@@ -37,11 +37,14 @@ func TestPluginServiceProtectsLifecycleAndRegistersReadOnlyMCPMetadata(t *testin
 	if err != nil || item.Status != "installed" {
 		t.Fatalf("install item=%#v err=%v", item, err)
 	}
-	if len(mcpRegistry.Tools(context.Background())) != 1 {
+	if len(mcpRegistry.Tools(context.Background())) != 0 {
 		t.Fatalf("MCP tools=%#v", mcpRegistry.Tools(context.Background()))
 	}
 	if _, err := service.SetEnabled(context.Background(), admin, item.ID, true); err != nil {
 		t.Fatal(err)
+	}
+	if len(mcpRegistry.Tools(context.Background())) != 1 {
+		t.Fatal("enabled plugin tools unavailable")
 	}
 	if item, err = service.Get(context.Background(), item.ID); err != nil || item.Status != "enabled" {
 		t.Fatalf("enabled item=%#v err=%v", item, err)

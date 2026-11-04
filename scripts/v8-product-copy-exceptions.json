@@ -1,0 +1,115 @@
+{
+  "hostAvailability.dockerMissingWindows": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "这台 Windows 主机未检测到 Docker。家庭版 / 专业版请安装 Docker Desktop（需启用 WSL 2），Windows Server 请安装 Docker Engine（Mirantis Container Runtime 或 dockerd 官方压缩包）；安装完成后 Agent 会自动识别，刷新本页即可管理容器与 Compose。",
+      "en-US": "Docker was not found on this Windows host. Install Docker Desktop (with WSL 2) on Home / Pro, or Docker Engine (Mirantis Container Runtime or the official dockerd zip) on Windows Server; the Agent detects it automatically, then refresh this page to manage containers and Compose."
+    }
+  },
+  "hosts.reenrollAgent": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "重新注册 Agent",
+      "en-US": "Re-enroll Agent"
+    }
+  },
+  "hosts.agentEnrollmentCredentialImpact": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "签发后，该主机当前 Agent 凭据会立即失效，主机将保持离线，直到 Agent 使用新令牌完成重新注册。请先确认你能更新目标主机上的 Agent 配置。",
+      "en-US": "Issuing the token immediately invalidates this host's current Agent credential. The host remains offline until its Agent re-enrolls with the new token. Confirm that you can update the Agent configuration on the target host first."
+    }
+  },
+  "hosts.agentEnrollmentIssued": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent 注册令牌已签发",
+      "en-US": "Agent registration token issued"
+    }
+  },
+  "hosts.agentEnrollmentIssuedHint": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "令牌将在约 {minutes} 分钟后过期。请立即在目标主机完成 Agent 重新注册。",
+      "en-US": "The token expires in about {minutes} minutes. Re-enroll the Agent on the target host now."
+    }
+  },
+  "hosts.agentEnrollmentFailed": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent 注册令牌签发失败",
+      "en-US": "Could not issue Agent registration token"
+    }
+  },
+  "hosts.agentId": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent ID",
+      "en-US": "Agent ID"
+    }
+  },
+  "hosts.agentEndpoint": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent 接入地址",
+      "en-US": "Agent endpoint"
+    }
+  },
+  "hosts.agentMode": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent（推荐）",
+      "en-US": "Agent (recommended)"
+    }
+  },
+  "deployments.safeBoundary": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "所有命令都经由 Agent 执行，不会让面板直接通过 SSH 连接。",
+      "en-US": "All commands run through the Agent; the panel does not connect over SSH for them."
+    }
+  },
+  "core.agentConfig": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "zh-CN": "Agent 配置",
+      "en-US": "Agent configuration"
+    }
+  },
+  "common.agent": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "Agent"
+    }
+  },
+  "software.agentInventory": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "Agent inventory"
+    }
+  },
+  "deployments.agentOnly": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "Agent-connected hosts only"
+    }
+  },
+  "core.agentState": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "Agent status"
+    }
+  },
+  "core.agentCronUnavailable": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "This Linux Agent has not declared Cron support; check the Agent version or use a direct connection."
+    }
+  },
+  "core.agentWebsiteUnavailable": {
+    "reason": "Names the actual connection component, enrollment credential boundary, or official product; operators need the exact term.",
+    "values": {
+      "en-US": "This Linux Agent has not declared website support; check the Agent version or use a direct connection."
+    }
+  }
+}

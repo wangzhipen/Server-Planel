@@ -88,7 +88,7 @@ func InventoryCapabilities() []string {
 		if _, err := exec.LookPath(pair[0]); err == nil {
 			if _, dumpErr := exec.LookPath(pair[1]); dumpErr == nil && !containsCapability(capabilities, "database_management") {
 				capabilities = append(capabilities, "database_management")
-				capabilities = append(capabilities, "database.rows")
+				capabilities = append(capabilities, "database.rows", "database.tables.paged")
 			}
 		}
 	}
