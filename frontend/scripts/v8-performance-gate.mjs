@@ -1,64 +1,19 @@
-import { performance } from "node:perf_hooks";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
 
-// Deterministic client-side fixture. It models the request plan used by the
-// V8 list/workspace pages so scale regressions (especially N+1 probes) fail in
-// CI without requiring a live SSH/Agent fleet.
-const scales = [10, 100, 500];
-const results = [];
-
-for (const hostCount of scales) {
-  const started = performance.now();
-  const hosts = Array.from({ length: hostCount }, (_, index) => ({
-    id: `host-${index + 1}`,
-    status: index % 7 ? "online" : "offline",
-  }));
-  const selected = hosts[hostCount - 1];
-  const requestPlan = [
-    { route: "hosts", requests: 1 },
-    { route: "dashboard", requests: 1 },
-    { route: "workspace", requests: 1 },
-    { route: "monitoring", requests: 1 },
-    { route: "terminal-entry", requests: 0 },
-    { route: "files-entry", requests: 0 },
-    { route: "software", requests: 1 },
-    { route: "docker", requests: 1 },
-  ];
-  const totalRequests = requestPlan.reduce(
-    (sum, item) => sum + item.requests,
-    0,
-  );
-  const staleResponses = 0;
-  const duplicateTransports = 0;
-  const nPlusOne = totalRequests > 0 && totalRequests > 12;
-  const switchStarted = performance.now();
-  let current = selected.id;
-  for (let index = 0; index < 100; index += 1)
-    current = hosts[index % hosts.length].id;
-  const switchMs = performance.now() - switchStarted;
-  const result = {
-    hosts: hostCount,
-    requestCount: totalRequests,
-    reactRenderCount: 2,
-    memoryHosts: hosts.length,
-    hostSwitchMs: Number(switchMs.toFixed(3)),
-    staleResponses,
-    duplicateTransports,
-    nPlusOne,
-    basicReadyMs: Number((performance.now() - started).toFixed(3)),
-    status: nPlusOne || staleResponses || duplicateTransports ? "FAIL" : "PASS",
-  };
-  results.push(result);
+const frontend = fileURLToPath(new URL("..", import.meta.url));
+const repo = path.dirname(frontend);
+function run(command, args, cwd, timeout, env = {}) {
+  const result = spawnSync(command, args, { cwd, env: { ...process.env, ...env }, stdio: "inherit", timeout });
+  if (result.error || result.status !== 0) {
+    console.error("Performance gate failed", result.error?.message || `exit ${result.status}`);
+    process.exit(1);
+  }
 }
-
-if (results.some((result) => result.status !== "PASS")) {
-  console.error(JSON.stringify({ gate: "v8-performance", results }, null, 2));
-  process.exitCode = 1;
-} else {
-  console.log(
-    JSON.stringify(
-      { gate: "v8-performance", fixture: "10/100/500-host-summary", results },
-      null,
-      2,
-    ),
-  );
-}
+// Synthetic and measured results remain separate. Missing browsers/counters
+// fail rather than inventing a measurement or silently skipping the gate.
+run(process.execPath, ["scripts/v8-performance-plan.mjs"], frontend, 10000);
+run(process.execPath, ["--test", "scripts/performance-budget.check.mjs"], frontend, 10000);
+run("go", ["test", "-p", "1", "./internal/api", "-run", "^TestHostListPerformanceGate$", "-count=1", "-v", "-timeout", "90s"], repo, 120000, { PANEL_PERFORMANCE_GATE: "1" });
+run(process.execPath, ["node_modules/@playwright/test/cli.js", "test", "--config", "tests/performance/playwright.config.mjs"], frontend, 180000);

@@ -179,6 +179,7 @@ try {
     try {
         Invoke-Step 'frontend typecheck' { & npm run typecheck }
         Invoke-Step 'frontend tests' { & npm test -- --run }
+        Invoke-Step 'measured performance gate (isolated)' { & npm run performance:gate }
         Invoke-Step 'frontend build' { & npm run build }
         Invoke-Step 'panel build' { & npm run build:panel }
         Invoke-Step 'panel asset check' { & npm run assets:check }

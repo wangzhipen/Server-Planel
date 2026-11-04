@@ -110,13 +110,14 @@ try {
   } else {
     let executablePath = browserPath();
     try {
-      browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+      browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}),
+        ...(process.env.PANEL_ACCEPTANCE_NO_PROXY === "1" ? { args: ["--no-proxy-server"] } : {}) });
       record("BROWSER_LAUNCH", "PASS_REAL", `Playwright Chromium launched using ${executablePath || "managed browser"}.`);
     } catch (error) {
       record("BROWSER_LAUNCH", "ENV_LIMITATION", "Playwright or a usable system browser could not be launched.", "BROWSER_LAUNCH_FAILED");
     }
     if (browser) {
-      context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1920, height: 1080 } });
+      context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
       page = await context.newPage();
       page.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text().slice(0, 240)); });
       page.on("pageerror", (error) => consoleErrors.push(String(error).slice(0, 240)));
@@ -132,7 +133,7 @@ try {
         if (rootResponse && rootResponse.status() < 500) record("BROWSER_PANEL_OPEN", "PASS_REAL", `Panel opened at configured acceptance URL; HTTP ${rootResponse.status()}.`);
         else record("BROWSER_PANEL_OPEN", "FAIL", "Panel returned a server error while opening the configured acceptance URL.", "PANEL_OPEN_5XX");
       } catch (error) {
-        record("BROWSER_PANEL_OPEN", "FAIL", "Configured acceptance Panel URL could not be opened.", "PANEL_OPEN_FAILED");
+        record("BROWSER_PANEL_OPEN", "FAIL", "Configured acceptance Panel URL could not be opened: " + String(error?.message || error).split("\n")[0], "PANEL_OPEN_FAILED");
       }
 
       let loggedIn = false;
@@ -155,10 +156,11 @@ try {
           const userField = page.locator('input[name="username"], input[autocomplete="username"], input[type="email"], input:not([type])').first();
           await userField.fill(username);
           await passwordField.fill(password);
-          await page.locator('button[type="submit"], button').filter({ hasText: /sign in|login|登录|登陆/i }).first().click();
-          await page.waitForLoadState("domcontentloaded").catch(() => {});
-          await page.waitForTimeout(250);
-          loggedIn = !(await page.locator('input[type="password"]').first().isVisible().catch(() => false));
+          await page.getByRole("button", { name: /^(sign in|log in|login|登录|登陆)$/i }).click();
+          await page.waitForURL((url) => url.pathname === appBasePath || url.pathname.startsWith(appBasePath + "/"), { timeout: 15000 }).catch(() => {});
+          const loginPath = new URL(page.url()).pathname;
+          loggedIn = (loginPath === appBasePath || loginPath.startsWith(appBasePath + "/")) && !(await page.locator('input[type="password"]').first().isVisible().catch(() => false));
+          if (!loggedIn) await screenshotOnFailure(page, "login-failed");
           record("BROWSER_LOGIN", loggedIn ? "PASS_REAL" : "FAIL", loggedIn ? "Fresh authenticated browser session established." : "Login submission did not leave the login form.", loggedIn ? "" : "LOGIN_REJECTED");
         }
       } catch (error) {
@@ -197,8 +199,9 @@ try {
         for (const [id, pathname] of expectedRoutes) {
           try {
             const response = await page.goto(route(`${appBasePath}${pathname}`), { waitUntil: "domcontentloaded", timeout: 15000 });
+            await page.waitForFunction(() => Boolean(document.querySelector('[data-active-pane="true"], main')?.textContent?.trim()), null, { timeout: 15000 });
             const bodyText = (await page.locator("body").innerText().catch(() => "")).trim();
-            const usable = Boolean(response && response.status() < 500 && bodyText.length > 0);
+            const usable = Boolean(response && response.status() >= 200 && response.status() < 400 && !new URL(page.url()).pathname.startsWith("/login") && bodyText.length > 0);
             record(id, usable ? "PASS_REAL" : "FAIL", usable ? `Real route rendered with HTTP ${response.status()}.` : "Route returned no usable DOM or a server error.", usable ? "" : "ROUTE_NOT_USABLE");
           } catch (error) {
             record(id, "FAIL", "Real route navigation failed.", "ROUTE_NAVIGATION_FAILED");
@@ -206,7 +209,7 @@ try {
           }
         }
         try {
-          const monitorResponse = await page.goto(route(`${appBasePath}/monitor?hostId=${encodeURIComponent(acceptanceAgentHostId)}`), { waitUntil: "domcontentloaded", timeout: 15000 });
+          const monitorResponse = await page.goto(route(`${appBasePath}/hosts/${encodeURIComponent(acceptanceAgentHostId)}/monitor`), { waitUntil: "domcontentloaded", timeout: 15000 });
           await page.getByText(/数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i).first().waitFor({ state: "visible", timeout: 5000 });
           const monitorText = (await page.locator("body").innerText()).toLowerCase();
           const stateVisible = /数据\s*：\s*(实时|已过期|已降级|暂无)|data\s*:\s*(available|stale|degraded|none)/i.test(monitorText);
@@ -227,7 +230,8 @@ try {
         }
         if (await aiButton.isVisible().catch(() => false)) {
           const before = page.url();
-          await aiButton.click();
+          const existingAI = page.locator('[role="dialog"][aria-label*="AI"]').first();
+          if (!(await existingAI.isVisible().catch(() => false))) await aiButton.click();
           // React mounts the global overlay on the next render tick. Wait for
           // the semantic dialog instead of sampling immediately; otherwise a
           // healthy click is reported as a false negative on slower hosts.

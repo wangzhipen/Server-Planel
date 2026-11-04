@@ -70,3 +70,13 @@
 - R11实际性能门禁尚未实现；完整19项生产验收尚未关闭。本轮按用户“先把代码提交上去”暂停后续开发和部署。
 - 登录故障核实：代理全局+TUN时TCP立即EOF；同机切DIRECT时/health与/login均200，生产server-panel/nginx均active，仍r288。Mihomo DIRECT探测成功，证明本次已观测失败来自所选代理路径。普通Windows New-NetRoute被访问权限拒绝，未生效；后改合法Mihomo API给生产IP添加TUN route-exclude-address、Windows系统代理例外，保留global/TUN/system proxy开启。持久Merge.yaml与verge.yaml已备份；随后现有生产账号登录及受保护offsite接口200。浏览器完整登录尚待复验，不把API结果混成浏览器验收。
 - 后台SSH隧道曾被自动审批拒绝，随后使用单次只读SSH检查完成诊断，没有建立该隧道。
+
+## 2026-11-04：r290 落地与 R11 缺口补齐
+
+- r290 实际发布完成，版本 v1.1.0-d483c63d-r290；HTTP302、认证 runtime 200、schema27 读回一致。生产插件测试仅创建 repair-r290-*，安装/启用/停用/详情读回通过并已删除本次资源。
+- 本轮 Go 全量 `go test -p4 -count=1 -timeout12m ./...` exit0（AI 包约296秒不是卡死）；前端84文件333测试及 typecheck 通过。
+- R11 已加入真实浏览器 HostsPage/查询 hook 和 loopback HTTP→service→SQLite 的隔离门禁，接入 Integration/Full。记录真实请求、取消、旧响应、React 提交/耗时/堆、后端并发/分配/RSS/I/O。明确不把静态计划或隔离数据写成真实 Agent 压测，详细边界见 docs/acceptance/2026-11-04-measured-performance.md。
+- U01 三宽度390/768/1440实际页面刷新503回归：保留10/100/500条记录且显示错误；不声称原始偶发现象所有触发条件已找到。
+- 发布坑：只用 MSYS2_ENV_CONV_EXCL=VITE_APP_BASE_PATH;VITE_ASSET_BASE 保护环境变量；不要设置 MSYS_NO_PATHCONV=1，否则桌面签名工具收到 /c/Users/... 无法读密钥。失败包不部署，使用新 staging 目录恢复，不删除活动锁。
+- 浏览器验收旧脚本宽泛匹配“登录”会误点“账号登录”页签；需精确按钮名称并等待 /app 路由。React 路由必须等 main 实际挂载，不能在 domcontentloaded 立即取空 body 判失败。HTTP 验收采用独立浏览器可选直连参数，不修改全局代理；HTTPS 不再关闭证书验证。
+- R11 门禁和以上验收脚本补强本轮待提交；完整19项实际验收仍未关闭，特别是异地目标/SFTP/轮换、K8s与AppCenter故障恢复、旧Agent升级后的千表CRUD、大镜像I/O、全工作区性能。
