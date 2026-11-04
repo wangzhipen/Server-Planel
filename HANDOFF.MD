@@ -32,7 +32,7 @@
 - R14实际WordPress实装发现不可达镜像源优先且可等待30分钟。仅本次任务8f9aeadf-cc6a-4c0f-9c30-08e7b84b21e9已取消；清理任务d7150c87-5e4d-4656-b656-936c0fd4556a成功100%。软件任务取消必须使用/api/v8/software/tasks/{id}/cancel。
 - 新修复保留原有白名单镜像源/daemon回退；有界探测只调整顺序；90秒拉取无进度切换，正常下载保留30分钟上限。实际生成Bash脚本6个场景及子进程退出回归通过，待发布并升级独立web03 Agent后再次实际安装。不得用生产业务主机/物理主机做安装测试。
 - web03 MySQL现有root密码未知，一次请求级连接探测失败后停止；不能将旧.125凭据默认为当前.126或实验机凭据，更不能猜密码/读取保险库绕过授权。
-- 后续需处理的协调风险：BackupCenter先Quiesce再RestoreConfiguration，而后者调用拒绝stopped的UpdateConfig。不能直接删停止限制或让恢复中途启动；需单独建立不启动的配置恢复路径及回归。
+- R15补充已复现并修复：BackupCenter先Quiesce再RestoreConfiguration，旧实现调用拒绝stopped的UpdateConfig导致恢复失败。新内部恢复路径要求admin/主机授权、stopped、无活动动作，持有共享操作锁；只接受模板公开字段，原子ReplaceConfig，保留Vault和秘密引用，不启动部署。普通UpdateConfig停止限制保持。停止恢复、秘密/未知字段拒绝、非管理员、锁冲突和运行中拒绝回归通过；应用/备份相关包及vet通过。此补充须独立发布，不能混记已在r294。
 
 ## 2026-11-04：19 项审查问题修复
 

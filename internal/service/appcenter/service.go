@@ -973,18 +973,6 @@ func (s *Service) verifyHealthForInstance(ctx context.Context, actor hosts.User,
 	return updated, err
 }
 
-// RestoreConfiguration is the application-facing restore seam used by
-// Backup Center. It deliberately accepts public values only; secret values
-// remain in the vault and are never serialized into backup artifacts.
-func (s *Service) RestoreConfiguration(ctx context.Context, actor hosts.User, id string, values map[string]any) error {
-	copyValues := map[string]any{}
-	for key, value := range values {
-		copyValues[key] = value
-	}
-	_, err := s.UpdateConfig(ctx, actor, id, ConfigUpdateInput{Values: copyValues, Confirm: true})
-	return err
-}
-
 // Quiesce stops a running application before a consistency-sensitive backup
 // or restore and returns a closure that resumes it. Stopped instances remain
 // stopped, so a backup never changes their lifecycle state unexpectedly.
