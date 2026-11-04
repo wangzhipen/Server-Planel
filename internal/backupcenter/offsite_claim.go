@@ -57,3 +57,22 @@ func (s *sqlOffsiteStore) EnsureCopy(ctx context.Context, c OffsiteCopy) (Offsit
 	}
 	return OffsiteCopy{}, sql.ErrNoRows
 }
+
+func (m *memoryOffsiteStore) DeleteCopyIf(_ context.Context, old OffsiteCopy) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current, ok := m.copies[old.ID]
+	if !ok || current.State != old.State || !current.UpdatedAt.Equal(old.UpdatedAt) || current.State == CopyUploading {
+		return false, nil
+	}
+	delete(m.copies, old.ID)
+	return true, nil
+}
+func (s *sqlOffsiteStore) DeleteCopyIf(ctx context.Context, old OffsiteCopy) (bool, error) {
+	result, err := s.db.ExecContext(ctx, `DELETE FROM v88_backup_offsite_copies WHERE id=$1 AND state=$2 AND updated_at=$3 AND state<>$4`, old.ID, old.State, old.UpdatedAt.UTC(), CopyUploading)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
+}

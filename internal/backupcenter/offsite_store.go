@@ -22,6 +22,7 @@ type OffsiteStore interface {
 	EnsureCopy(ctx context.Context, item OffsiteCopy) (OffsiteCopy, error)
 	SwapCopy(ctx context.Context, previous, next OffsiteCopy) (bool, error)
 	DeleteCopy(ctx context.Context, id string) error
+	DeleteCopyIf(ctx context.Context, item OffsiteCopy) (bool, error)
 }
 
 // ---- memory ----

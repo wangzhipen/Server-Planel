@@ -642,6 +642,9 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 	}
 	source, err := store.Open(ctx, item.RemoteKey)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			o.invalidateCopy(ctx, item, err)
+		}
 		return Artifact{}, fmt.Errorf("could not read %s from the target: %w", item.RemoteKey, err)
 	}
 	defer source.Close()
@@ -683,6 +686,9 @@ func (o *Offsite) FetchArtifactWithPassphrase(ctx context.Context, actor hosts.U
 		}
 	}
 	if err != nil {
+		if errors.Is(err, ErrChecksum) {
+			o.invalidateCopy(ctx, item, err)
+		}
 		_ = os.Remove(temp)
 		return Artifact{}, err
 	}
@@ -970,7 +976,7 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 		// Retention: a copy whose source is gone goes too, unless the target
 		// keeps copies for a number of days and they have not passed yet.
 		sourceGone := (item.Kind == copyArtifact && byID[item.Ref].ID == "") || (item.Kind == copyPanel && !bundleSet[item.Ref])
-		if sourceGone {
+		if sourceGone && item.State != CopyUploading {
 			keep := item.State == CopyUploaded && target.KeepDays > 0 && item.UploadedAt != nil && now.Sub(*item.UploadedAt) < time.Duration(target.KeepDays)*24*time.Hour
 			if keep {
 				continue
@@ -980,7 +986,7 @@ func (o *Offsite) passTarget(ctx context.Context, target OffsiteTarget, artifact
 					continue
 				}
 			}
-			_ = o.Store.DeleteCopy(ctx, item.ID)
+			_, _ = o.Store.DeleteCopyIf(ctx, item)
 			continue
 		}
 		if (item.State != CopyPending && item.State != CopyUploading) || (item.NextAttemptAt != nil && item.NextAttemptAt.After(now)) {
@@ -1172,4 +1178,15 @@ func (s *Service) artifactFile(ctx context.Context, item Artifact) (string, erro
 		return "", err
 	}
 	return path, nil
+}
+
+func (o *Offsite) invalidateCopy(ctx context.Context, item OffsiteCopy, cause error) {
+	bounded, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer stop()
+	previous := item
+	item.State = CopyFailed
+	item.Error = cause.Error()
+	item.UpdatedAt = o.now()
+	item.NextAttemptAt = nil
+	_, _ = o.Store.SwapCopy(bounded, previous, item)
 }

@@ -1,9 +1,12 @@
 package objstore
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net"
 	"os"
@@ -204,13 +207,15 @@ func (t SFTP) file(name string) (string, error) {
 // sftpWriter writes to a temporary name and renames it on Close, so a cut
 // upload never looks like a finished copy.
 type sftpWriter struct {
-	target SFTP
-	conn   *sftpConn
-	file   *sftp.File
-	temp   string
-	final  string
-	err    error
-	closed bool
+	digest  hash.Hash
+	written int64
+	target  SFTP
+	conn    *sftpConn
+	file    *sftp.File
+	temp    string
+	final   string
+	err     error
+	closed  bool
 }
 
 func (w *sftpWriter) Write(data []byte) (int, error) {
@@ -218,6 +223,10 @@ func (w *sftpWriter) Write(data []byte) (int, error) {
 		return 0, w.err
 	}
 	n, err := w.file.Write(data)
+	if n > 0 {
+		_, _ = w.digest.Write(data[:n])
+		w.written += int64(n)
+	}
 	if err != nil {
 		w.err = err
 	}
@@ -247,6 +256,18 @@ func (w *sftpWriter) Close() error {
 			w.err = w.conn.sftp.PosixRename(w.temp, w.final)
 		} else {
 			w.err = w.conn.sftp.Rename(w.temp, w.final)
+			if w.err != nil {
+				// An earlier attempt may have published before its local acknowledgement
+				// was persisted. Reuse only a byte-identical existing immutable object.
+				if existing, err := w.conn.sftp.Open(w.final); err == nil {
+					sum := sha256.New()
+					n, readErr := io.Copy(sum, io.LimitReader(existing, w.written+1))
+					_ = existing.Close()
+					if readErr == nil && n == w.written && bytes.Equal(sum.Sum(nil), w.digest.Sum(nil)) {
+						w.err = w.conn.sftp.Remove(w.temp)
+					}
+				}
+			}
 		}
 	}
 	if w.err != nil {
@@ -287,7 +308,7 @@ func (t SFTP) Create(ctx context.Context, name string) (io.WriteCloser, error) {
 		conn.Close()
 		return nil, fmt.Errorf("cannot write %s on the SFTP server: %w", temp, err)
 	}
-	return &sftpWriter{target: t, conn: conn, file: file, temp: temp, final: final}, nil
+	return &sftpWriter{digest: sha256.New(), target: t, conn: conn, file: file, temp: temp, final: final}, nil
 }
 
 type sftpReader struct {
