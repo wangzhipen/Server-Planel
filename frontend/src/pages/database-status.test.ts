@@ -10,3 +10,9 @@ describe("database service status", () => {
     expect(parseDatabaseEngines("service postgresql unknown\n").postgresql.state).toBe("missing");
   });
 });
+
+it("accepts versioned and custom process-backed database units", () => {
+ expect(parseDatabaseEngines("service postgresql unknown\nservice postgresql-16 active\n").postgresql.state).toBe("running");
+ expect(parseDatabaseEngines("service mysql unknown\nservice mysql active\n").mysql.state).toBe("running");
+ expect(parseDatabaseEngines("service postgresql@16-main inactive\n").postgresql.state).toBe("stopped");
+});

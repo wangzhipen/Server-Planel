@@ -668,7 +668,7 @@ func unixCommand(request protocol.OperationRequest) (string, error) {
 			// Tarball and hosting-panel (BaoTa) installs keep their binaries off
 			// PATH, and the server version comes from the running mysqld, not
 			// the client ("mysql Ver 15.1" is a client protocol number).
-			command = databaseSearchPath + "for service in mysqld mysql mariadb postgresql redis redis-server; do printf 'service %s %s\\n' \"$service\" \"$(systemctl is-active \"$service\" 2>/dev/null || true)\"; done; " +
+			command = databaseSearchPath + databaseServiceStatusScript +
 				"v=$( { b=$(readlink -f /proc/$(pgrep -xo 'mysqld|mariadbd')/exe 2>/dev/null) && [ -x \"$b\" ] && \"$b\" --version; } 2>/dev/null || mysqld --version 2>/dev/null || mariadbd --version 2>/dev/null || mysql --version 2>/dev/null) && printf 'version mysql %s\\n' \"$v\"; v=$(psql --version 2>/dev/null) && printf 'version postgresql %s\\n' \"$v\"; v=$(redis-server --version 2>/dev/null) && printf 'version redis %s\\n' \"$v\"; true"
 		case "redis_status":
 			// Read-only, unauthenticated probes only. Redis instances that require
@@ -947,3 +947,18 @@ func powershellQuote(value string) string { return "'" + strings.ReplaceAll(valu
 // databaseSearchPath appends the usual off-PATH database install directories
 // (upstream tarballs, BaoTa, panel-installed packages) to PATH.
 const databaseSearchPath = `for d in /usr/local/mysql/bin /usr/local/mysql-*/bin /usr/local/mariadb/bin /www/server/mysql/bin /opt/server-panel/software/mysql*/bin /opt/server-panel/software/mariadb*/bin /usr/local/pgsql/bin /www/server/pgsql/bin /usr/pgsql-*/bin /www/server/redis/src; do [ -d "$d" ] && PATH="$PATH:$d"; done; export PATH; `
+
+// Discover loaded versioned units and real database processes. A missing
+// conventional unit is not evidence that a custom installation is stopped.
+const databaseServiceStatusScript = `units="mysqld mysql mariadb postgresql redis redis-server"
+extra=$(systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '$1 ~ /^(postgresql|mysql|mysqld|mariadb|redis)[@.-]/ {print $1}')
+for service in $units $extra; do
+ load=$(systemctl show "$service" -p LoadState --value 2>/dev/null)
+ if [ "$load" = loaded ]; then state=$(systemctl is-active "$service" 2>/dev/null || true); else state=unknown; fi
+ service=${service%.service}
+ printf 'service %s %s\n' "$service" "$state"
+done
+pgrep -x 'mysqld|mariadbd' >/dev/null 2>&1 && printf 'service mysql active\n'
+pgrep -x postgres >/dev/null 2>&1 && printf 'service postgresql active\n'
+pgrep -x redis-server >/dev/null 2>&1 && printf 'service redis active\n'
+true; `

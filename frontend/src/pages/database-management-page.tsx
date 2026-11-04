@@ -54,7 +54,7 @@ export function parseDatabaseEngines(output: string): DatabaseEngines {
     if (version) versions[version[1]] = version[2].trim();
   }
   const engine = (names: string[], version: string): EngineState => {
-    const states = names.map((name) => units[name]).filter(Boolean);
+    const states = Object.entries(units).filter(([name]) => names.some((prefix) => name === prefix || name.startsWith(`${prefix}-`) || name.startsWith(`${prefix}@`))).map(([, state]) => state);
     if (states.includes("active")) return { state: "running", version };
     if (states.some((value) => ["inactive", "failed", "activating", "deactivating"].includes(value))) return { state: "stopped", version };
     return { state: version ? "unknown" : "missing", version };
@@ -377,8 +377,8 @@ export function DatabaseManagementPage({
       {!ready && <HostAvailabilityNotice state={availabilityState} message={message} />}
 
       <section className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(220px,1fr))]">
-        <EngineCard name="MySQL / MariaDB" engine={engines?.mysql} loading={status.loading} />
-        <EngineCard name="PostgreSQL" engine={engines?.postgresql} loading={status.loading} />
+        <EngineCard name="MySQL / MariaDB" engine={connected && engine === "mysql" ? { state: "running", version: engines?.mysql.version || "" } : engines?.mysql} loading={status.loading} />
+        <EngineCard name="PostgreSQL" engine={connected && engine === "postgresql" ? { state: "running", version: engines?.postgresql.version || "" } : engines?.postgresql} loading={status.loading} />
         <EngineCard name="Redis" engine={engines?.redis} loading={status.loading} />
       </section>
 
