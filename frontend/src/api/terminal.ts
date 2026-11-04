@@ -21,12 +21,8 @@ export function terminalOutputFromFrame(value: unknown): string | undefined {
     return frame.data;
   if (frame.type !== "data" || typeof frame.payload !== "string")
     return undefined;
-  try {
-    const payload = JSON.parse(frame.payload) as unknown;
-    return typeof payload === "string" ? payload : undefined;
-  } catch {
-    // json.RawMessage is embedded directly in the Agent envelope. Once the
-    // browser decodes that envelope, ordinary PTY text is already a string.
-    return frame.payload;
-  }
+  // The WebSocket envelope has already been decoded by the caller. PTY text
+  // is opaque: parsing it again drops digits/JSON literals and changes quotes
+  // or escape sequences printed by the shell.
+  return frame.payload;
 }

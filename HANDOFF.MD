@@ -1,5 +1,18 @@
 # 修复交接记录
 
+## 项目产物目录约定（2026-11-04 用户明确要求）
+
+- 报告、可视化 HTML、截图、验收日志和临时脚本写入本项目 D 盘目录，不再使用 C:/Users/root/.codex/visualizations。
+- 可视化报告统一放 build/reports；验收产物放 build 下专用目录；需要版本管理的说明文档仍放 docs。build 已被 Git 忽略，禁止把含敏感运行信息的旧验收脚本批量提交。
+- 当前审查报告已从 C 盘迁至 build/reports/panel-readonly-review；2026-10-18 历史产物迁至 build/reports/panel-history-20261018。以后读取修复计划使用新位置，不再依赖旧 C 盘链接。
+
+## 2026-11-04：终端纯数字输入不可见（优先修复）
+
+- 用户确认普通命令行输入123也不显示。生产Chrome/web03实际复现：numericInput=1234567890、numericOutput=1234567890、renderedDigits=false；证据 build/terminal-before/result.json 和 terminal.png。
+- 根因是 frontend/src/api/terminal.ts 对已经解码的TunnelFrame.payload再次JSON.parse：数字/null/布尔等合法JSON文本变成非字符串后丢弃，引用文本也会被改写。终端输出必须按原始文本传给xterm，不可根据正文是否像JSON猜编码。
+- 修复前12个对应字符回归失败；修复后18个终端测试通过，保留Direct SSH output envelope和非字符串帧边界。旧测试中自行JSON.stringify(payload)的双重编码不是实际Agent协议，已改为真实字符串帧。
+- 优先单独发布终端修复；R09远端复核及清理认领等改动仍在工作树，不能用工作树前端生成混进本次发布。使用deploy/build-release.sh从已提交快照构建，随后deploy_delta.sh部署。
+
 ## 2026-11-04：19 项审查问题修复
 
 - 范围：按仓库外 `panel-readonly-review/repair-plan.md` 顺序实施 R14、R02、R01、R03、R04、R19、R08、R13、R15、R06、R05、R07、R09、R17、R16、R10、R18、R11、R12，另跟踪 U01。

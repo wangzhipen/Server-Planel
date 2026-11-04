@@ -6,6 +6,9 @@ import {
 import { v8FileURL, v8TerminalURL } from "@/api/v8";
 
 describe("WebShellInputOutputTest", () => {
+  it.each(["1", "0", "123", "-12", "1.5", "1e3", "true", "false", "null", '"quoted"', '{"status":"ok"}', "[1,2]"])("preserves literal PTY output %s", (payload) => {
+    expect(terminalOutputFromFrame({ type: "data", payload })).toBe(payload);
+  });
   it("terminates a form command for the interactive PTY", () => {
     expect(normalizeTerminalInput("echo v86-terminal-ok")).toBe(
       "echo v86-terminal-ok\n",
@@ -21,7 +24,7 @@ describe("WebShellInputOutputTest", () => {
     expect(
       terminalOutputFromFrame({
         type: "data",
-        payload: JSON.stringify("v86-terminal-ok\r\n"),
+        payload: "v86-terminal-ok\r\n",
       }),
     ).toBe("v86-terminal-ok\r\n");
     expect(
@@ -40,7 +43,7 @@ describe("WebShellInputOutputTest", () => {
     expect(
       terminalOutputFromFrame({
         type: "data",
-        payload: JSON.stringify({ status: "ok" }),
+        payload: { status: "ok" },
       }),
     ).toBeUndefined();
   });
