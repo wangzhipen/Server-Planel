@@ -348,6 +348,9 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
       } catch {
         /* a malformed tool row is skipped rather than shown as raw JSON */
       }
+    } else if (role === "user" && content.startsWith("[scope-change] ")) {
+      for (const item of items) if (item.tool?.status === "confirmation_required" && !item.tool.resolution) item.tool = { ...item.tool, resolution: "expired" };
+      items.push({ key: nextKey(), role: "note", content: content.slice("[scope-change] ".length) });
     } else if (role === "user" && content.startsWith(autoNotePrefix)) {
       for (const block of content.split(/\n\n(?=\[操作结果\] )/)) {
         const note = block.slice(autoNotePrefix.length).split("\n", 1)[0];
@@ -1204,6 +1207,8 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const hosts = useV8Query("hosts-list", (signal) => v8Api.listHosts({ signal }), [], { passSignal: true });
   const conversations = useV8Query("ai-conversations", (signal) => loadAllConversations(signal), [], { passSignal: true });
   const [scopeHost, setScopeHost] = useState(sourceHost);
+  const [scopeChanging, setScopeChanging] = useState(false);
+  const scopeChangeRef = useRef(false);
   const memories = useV8Query(`ai-memory:${scopeHost || "all"}`, (signal) => v8Api.listAIMemory({ signal, query: { hostId: scopeHost || undefined, limit: 50 } }), [scopeHost], { passSignal: true, cacheTtlMs: 5000 });
   const providerOptions = useMemo(() => {
     const items = [...(providers.data?.providers || []), ...(providers.data?.managed || [])] as Array<Record<string, unknown>>;
@@ -1426,10 +1431,28 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     window.setTimeout(() => inputRef.current?.focus(), 0);
   }
 
-  function changeScope(hostId: string) {
-    if (hostId === scopeHost) return;
-    setScopeHost(hostId);
-    newConversation();
+  async function changeScope(hostId: string) {
+    if (hostId === scopeHost || sending || scopeChangeRef.current) return;
+    if (!conversationId) { setScopeHost(hostId); return; }
+    scopeChangeRef.current = true;
+    setScopeChanging(true);
+    const id = conversationId;
+    const opening = openRef.current;
+    try {
+      await v8Api.call("PATCH", `/api/v8/ai/conversations/${encodeURIComponent(id)}`, { hostId });
+      if (opening !== openRef.current) return;
+      // Keep the transcript, draft and attachments. Historical confirmations
+      // remain pinned to their original targets and are not offered again.
+      setScopeHost(hostId);
+      setCaseState(null);
+      setItems((current) => [...current.map((item) => item.tool?.status === "confirmation_required" && !item.tool.resolution ? { ...item, tool: { ...item.tool, resolution: "expired" as const } } : item), { key: nextKey(), role: "note", content: tx("已切换到 {name}", "Switched to {name}", { name: hostId ? hostName(hostId) : tx("全部主机", "All hosts") }) }]);
+      conversations.reload();
+    } catch (error) {
+      if (opening === openRef.current) toast(tx("切换主机失败", "Could not switch host"), errorMessage(error, t));
+    } finally {
+      scopeChangeRef.current = false;
+      setScopeChanging(false);
+    }
   }
 
   // "Ask AI" from another page: start a fresh conversation on that host,
@@ -1813,7 +1836,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   async function send(text: string, options: { regenerate?: boolean; confirm?: V8AIConfirm[] } = {}) {
     const confirming = options.confirm?.length ? options.confirm : undefined;
     const content = text.trim() || (images.length && !confirming && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
-    if ((!content && !confirming) || sending) return;
+    if ((!content && !confirming) || sending || scopeChangeRef.current) return;
     const attached = confirming || options.regenerate ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
@@ -2117,12 +2140,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           <button type="button" onClick={toggleAutonomy} aria-pressed={autonomy === "auto"} title={autonomy === "auto" ? tx("自动执行：修改操作不再逐个确认，全部记入审计；高危操作（L3）仍然需要你确认。点击改回逐个确认", "Automatic: changes run without asking and are audited; high-risk (L3) actions still ask you. Click to approve each change") : tx("逐个确认：每个修改操作都等你确认。点击改为自动执行（高危操作仍会确认）", "Approve each: every change waits for you. Click to run changes automatically (high-risk actions still ask)")} className={cn("inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs transition-colors", autonomy === "auto" ? "bg-warning/10 text-warning hover:bg-warning/15" : "text-muted-foreground hover:bg-muted")}>
             {autonomy === "auto" ? <FastForward className="h-3.5 w-3.5" /> : <ShieldCheck className="h-3.5 w-3.5" />}{!overlay && (autonomy === "auto" ? tx("自动执行", "Automatic") : tx("逐个确认", "Approve each"))}
           </button>
-          <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending} compact={overlay} tx={tx} />
+          <ScopePicker hosts={hostList} value={scopeHost} onChange={changeScope} disabled={sending || scopeChanging} compact={overlay} tx={tx} />
           <div className="ml-auto">
             {sending ? (
               <Button type="button" size="icon" variant="outline" className="h-8 w-8 rounded-lg" onClick={stopTurn} aria-label={tx("停止", "Stop")} title={tx("停止，包括正在执行的命令", "Stop, including any running command")}><Square className="h-3.5 w-3.5 fill-current" /></Button>
             ) : (
-              <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={(!input.trim() && !images.length) || noProvider} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
+              <Button type="submit" size="icon" className="h-8 w-8 rounded-lg" disabled={(!input.trim() && !images.length) || noProvider || scopeChanging} aria-label={tx("发送", "Send")} title={tx("发送（Enter），换行（Shift+Enter）", "Send (Enter); new line (Shift+Enter)")}><ArrowUp className="h-4 w-4" /></Button>
             )}
           </div>
         </div>

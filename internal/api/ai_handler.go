@@ -273,14 +273,14 @@ func (h *AIHandler) UpdateConversation(c *gin.Context) {
 		return
 	}
 	var input struct {
-		Title  string `json:"title"`
-		HostID string `json:"hostId"`
+		Title  string  `json:"title"`
+		HostID *string `json:"hostId"`
 	}
 	if err := c.ShouldBindJSON(&input); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid AI conversation request"})
 		return
 	}
-	conversation, err := h.service.UpdateConversation(c.Request.Context(), actor, c.Param("conversationId"), input.Title, input.HostID)
+	conversation, err := h.service.PatchConversation(c.Request.Context(), actor, c.Param("conversationId"), input.Title, input.HostID)
 	if err != nil {
 		writeAIServiceError(c, err)
 		return

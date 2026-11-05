@@ -124,6 +124,9 @@ func (s *Service) restoreTodos(ctx context.Context, userID string, input ChatReq
 		return nil
 	}
 	for index := len(rows) - 1; index >= 0; index-- {
+		if strings.HasPrefix(rows[index].Content, conversationScopeNote) {
+			return nil
+		}
 		if rows[index].Role != "tool" {
 			continue
 		}

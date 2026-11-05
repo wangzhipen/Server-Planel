@@ -372,3 +372,31 @@ func (s *Service) SaveMemory(ctx context.Context, actor hosts.User, hostID, key,
 	}
 	return engine.SaveMemory(ctx, actor.ID, hostID, key, content)
 }
+
+// PatchConversation authorizes the new host before changing a conversation.
+func (s *Service) PatchConversation(ctx context.Context, actor hosts.User, id, title string, hostID *string) (core.Conversation, error) {
+	if s == nil || s.engine == nil {
+		return core.Conversation{}, core.ErrUnavailable
+	}
+	if hostID == nil {
+		return s.UpdateConversation(ctx, actor, id, title, "")
+	}
+	label := "全部主机"
+	if strings.TrimSpace(*hostID) != "" {
+		if s.access == nil {
+			return core.Conversation{}, core.ErrUnavailable
+		}
+		host, err := s.access.AuthorizeHost(actor, strings.TrimSpace(*hostID))
+		if err != nil {
+			return core.Conversation{}, err
+		}
+		label = host.Name
+	}
+	patcher, ok := s.engine.(interface {
+		PatchConversation(context.Context, string, string, string, *string, string) (core.Conversation, error)
+	})
+	if !ok {
+		return core.Conversation{}, core.ErrUnavailable
+	}
+	return patcher.PatchConversation(ctx, actor.ID, id, title, hostID, label)
+}

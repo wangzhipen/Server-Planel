@@ -432,27 +432,76 @@ func (s *Service) GetConversation(ctx context.Context, userID, id string) (Conve
 }
 
 func (s *Service) UpdateConversation(ctx context.Context, userID, id, title, hostID string) (Conversation, error) {
+	var target *string
+	if hostID != "" {
+		target = &hostID
+	}
+	return s.PatchConversation(ctx, userID, id, title, target, hostID)
+}
+
+const conversationScopeNote = "[scope-change] "
+
+// PatchConversation distinguishes an omitted host from explicitly selecting
+// all hosts. Scope and its boundary note are persisted atomically.
+func (s *Service) PatchConversation(ctx context.Context, userID, id, title string, hostID *string, hostName string) (Conversation, error) {
 	if err := s.ready(); err != nil {
 		return Conversation{}, err
 	}
-	item, err := s.GetConversation(ctx, userID, id)
+	current, err := s.GetConversation(ctx, userID, id)
 	if err != nil {
 		return Conversation{}, err
 	}
-	if strings.TrimSpace(title) != "" {
-		item.Title = strings.TrimSpace(title)
-	}
-	if hostID != "" {
-		item.DefaultHostID = strings.TrimSpace(hostID)
-	}
-	if item.Title == "" || len(item.Title) > 160 || len(item.DefaultHostID) > 128 {
+	title = strings.TrimSpace(title)
+	if title != "" && len(title) > 160 {
 		return Conversation{}, ErrInvalid
 	}
-	item.UpdatedAt = s.cfg.Now().UTC()
-	if err := updateConversation(ctx, s.db, userID, item); err != nil {
+	target := current.DefaultHostID
+	if hostID != nil {
+		target = strings.TrimSpace(*hostID)
+		if len(target) > 128 {
+			return Conversation{}, ErrInvalid
+		}
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
 		return Conversation{}, err
 	}
-	return item, nil
+	defer tx.Rollback()
+	now := s.cfg.Now().UTC()
+	// Lock and re-read the actual scope; concurrent rename must not revert it.
+	if _, err = tx.ExecContext(ctx, `UPDATE ai_conversations SET updated_at=? WHERE id=? AND user_id=?`, formatTime(now), id, userID); err != nil {
+		return Conversation{}, err
+	}
+	var previous string
+	if err = tx.QueryRowContext(ctx, `SELECT default_host_id FROM ai_conversations WHERE id=? AND user_id=?`, id, userID).Scan(&previous); err != nil {
+		return Conversation{}, ErrNotFound
+	}
+	if hostID != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE ai_conversations SET default_host_id=? WHERE id=? AND user_id=?`, target, id, userID); err != nil {
+			return Conversation{}, err
+		}
+	}
+	if title != "" {
+		if _, err = tx.ExecContext(ctx, `UPDATE ai_conversations SET title=? WHERE id=? AND user_id=?`, title, id, userID); err != nil {
+			return Conversation{}, err
+		}
+	}
+	if hostID != nil && target != previous {
+		if strings.TrimSpace(hostName) == "" {
+			hostName = target
+		}
+		if target == "" {
+			hostName = "全部主机"
+		}
+		note := conversationScopeNote + "已切换到 " + hostName + "。先前消息属于之前的主机范围，后续操作以当前主机为准。"
+		if _, err = tx.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?)`, uuidString(), id, "user", note, "", "", target, "ai.scope-change", formatTime(now)); err != nil {
+			return Conversation{}, err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		return Conversation{}, err
+	}
+	return s.GetConversation(ctx, userID, id)
 }
 
 func (s *Service) DeleteConversation(ctx context.Context, userID, id string) error {

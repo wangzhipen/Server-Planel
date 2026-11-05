@@ -48,3 +48,9 @@ describe("assistant transcript", () => {
     expect(displayText("a < b 和 <html> 不受影响")).toBe("a < b 和 <html> 不受影响");
   });
 });
+it("keeps transcript and expires historical confirmations at a persisted host boundary",()=>{
+ const items=transcriptFromMessages([{role:"user",content:"old question"},card("old-host action"),{role:"user",content:"[scope-change] 已切换到 web02"},{role:"user",content:"new question"}]);
+ expect(items.find(item=>item.tool)?.tool?.resolution).toBe("expired");
+ expect(items.filter(item=>item.role==="user").map(item=>item.content)).toEqual(["old question","new question"]);
+ expect(items.some(item=>item.role==="note"&&item.content.includes("web02"))).toBe(true);
+});

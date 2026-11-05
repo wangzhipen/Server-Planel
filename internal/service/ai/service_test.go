@@ -163,3 +163,10 @@ func TestServiceKeepsProviderAndToolLoopEngineBehindV8Seam(t *testing.T) {
 		t.Fatalf("fallback capability was not preserved: %#v known=%t err=%v", report, known, err)
 	}
 }
+func TestConversationScopePatchRejectsUnauthorizedHost(t *testing.T) {
+	service := NewService(fakeEngine{}, nil, denyingHostAccess{})
+	host := "denied"
+	if _, err := service.PatchConversation(context.Background(), hosts.User{ID: "member-1", Role: "member"}, "c1", "", &host); err != hosts.ErrDenied {
+		t.Fatalf("unauthorized scope: %v", err)
+	}
+}

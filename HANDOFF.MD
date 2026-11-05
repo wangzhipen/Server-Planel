@@ -1,5 +1,11 @@
 # 修复交接记录
 
+## 2026-11-05：已有AI对话切换主机
+
+- 根因changeScope直接调用newConversation，清空items和conversationId；后台原有主机绑定也会拒绝直接换hostId。改为同一会话PATCH范围，显式空字符串清除到全部主机，保持历史/草稿/附件，失败保持原上下文；权限沿用HostAccessResolver。
+- 切换边界在事务内写入[scope-change]记录，回放时旧待确认卡片失效；长任务restoreTodos不得越过范围边界恢复旧主机清单。新增接口通过可选PatchConversation能力兼容原Engine接口，rename省略hostId不覆盖范围。
+- 前端协议标记必须ASCII，不能把中文内部前缀塞入UI源码以绕过双语文案门禁；UI仍用现有note和ScopePicker样式。生产验证结果见后续本节补记，当前尚未部署。
+
 ## 2026-11-05：AI 18项修复与生产r299验收
 
 - 18项已修复并部署，主体3868c460、边界56f0d28f、最终补丁5e0e6b0d；生产v1.1.0-5e0e6b0d-r299/schema28/签名桌面2.0.299。详细矩阵和范围docs/acceptance/2026-11-05-ai-repair.md。前端364测试、后端19相关包、生产基础32项及定向7组通过；有模拟分支/PG隔离/未执行项目，不能统称全部生产业务或原生Windows通过。
