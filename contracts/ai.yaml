@@ -99,6 +99,17 @@ routes:
     request: V8AITestCapability
     response: V8AICapabilityResult
     permission: admin
+  - name: ai.provider.reasoning
+    method: GET
+    path: /api/v8/ai/providers/{providerId}/reasoning
+    response: V8AIReasoningCapability
+    permission: authenticated
+  - name: ai.provider.reasoning.test
+    method: POST
+    path: /api/v8/ai/providers/{providerId}/reasoning/test
+    request: V8AITestCapability
+    response: V8AIReasoningCapability
+    permission: admin
   - name: ai.provider.capability.override
     method: GET
     path: /api/v8/ai/providers/{providerId}/capability-override
@@ -441,6 +452,7 @@ schema:
       contextType: string
       reasoning: boolean
       mode: string?
+      reasoningEffort: string?
       memory: boolean?
       autonomy: string?
       confirmActions: object[]?
@@ -609,3 +621,8 @@ schema:
     fields:
       success: boolean
       report: object?
+
+  V8AIReasoningCapability:
+    fields:
+      success: boolean
+      capability: object

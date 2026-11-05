@@ -1,5 +1,26 @@
 # 修复交接记录
 
+## 2026-11-06：推理程度与延迟优化开发
+
+- 新增默认/low/medium/high/xhigh，按provider+model实测能力开放；必须额外用非法effort值作负对照，接受非法值的网关不能记为支持。超时、401/429、HTTP200错误对象均不标支持。检测最多5次短请求、全局单并发、预算/用量/审计，缓存包括接入地址和密钥变化，7天过期。
+- contractgen一次进程仍持有旧的generated路由，新增路由后首次api-contract.js可能过期；再编译运行contractgen、manifestgen，contractgate通过后才构建。UI双语门禁不识别三元素标签元组；标签存[中文,English]二元素对，不加白名单。
+- AI全包回归约300秒，不能因为暂时没输出就误判卡死。低强度实测短提示更快只是小样本；不能承诺920f575b的132秒任务按相同比例缩短。当前详细状态docs/acceptance/2026-11-06-ai-reasoning-latency.md。
+
+## 2026-11-06：GPT-6.1延迟继续排查
+
+- 920f575b五轮provider_ttfb到provider_first_byte分别0/1/0/0/1ms；末轮body首字节到first_delta814ms，不支持面板在拿到响应后再缓冲几十秒的解释，但不能排除上游发头之前缓冲。
+- 原retryTransport overlay fixture首回EOF次回200，确实调用两次并退避700ms，该层无trace emitter；retries=0不能证明底层无重试，也不能因此推定本请求确有重试。发送后EOF/reset重发还存在重复推理/计费风险，不能把“无响应”等同“未上传请求”。
+- 原prefaceHold会暂存<=80字符开场，遇tool丢弃；前几轮无可见文字不证明无生成文字。最后tool_choice=none仍带tools，schema成本待量化。2项隔离行为测试通过仅为诊断证据，非性能修复通过。
+- 已更新docs/acceptance/2026-11-05-ai-latency-920f575b.md及build/reports/ai-latency-920f575b-20261105.html。Chrome离线报告检查5轮/3表/5链接、折叠操作与pageerror0通过。无产品源码/UI/生产改动、无计费模型调用。
+
+## 2026-11-05：920f575b/GPT-6.1延迟只读排查
+
+- 生产r300请求920f575b-c9a6-4d15-a53d-608eefe11c3c：gpt-6.1-terra/fast，总132.027秒，5轮上游首字节等待123.639秒（93.65%），16工具，首文字131.515秒。上下文0.404秒，不能笼统归因面板初始化慢。
+- 源码TraitsForModel只识别gpt-5等effort家族，gpt-6.1-terra/sol为ThinkingNone；原函数overlay探针确认fast原生工具基础payload只有max_tokens8192/stream=true，未带reasoning_effort。动态think_switch内存状态未捕获，不能说已还原本次全部字段，也不能盲套第三方别名参数。未修改代码/模型配置/代理/超时，未新增计费模型调用。
+- trace toolMs=11ms漏掉prefetchReads之前的真实执行；按批次区间实际5.160秒。prefetchReads已同轮6并发；thinkingMs=0不能证明上游没有隐藏思考。provider_connect是Do前状态，不是TCP完成；缺少GotConn/ConnectDone/WroteRequest等细粒度数据。
+- 生产进程代理变量未设置；当前接入api.lingyunapi.xyz根路径HTTPS三次首字节0.635–0.684秒，但不是同输入聊天POST A/B，不能完全排除网络/连接池，也不能区分网关排队/输入处理/计算。滚动300trace不同工作量不能用来武断比较terra/sol快慢。
+- 报告docs/acceptance/2026-11-05-ai-latency-920f575b.md，HTML build/reports/ai-latency-920f575b-20261105.html；仅存脱敏元数据，不保存实际问题、命令参数、工具正文或密钥。后续优化先验证网关具体参数，再减少轮次/量化schema预算与真实连接时序。
+
 ## 2026-11-05：已有AI对话切换主机
 
 - 根因changeScope直接调用newConversation，清空items和conversationId；后台原有主机绑定也会拒绝直接换hostId。改为同一会话PATCH范围，显式空字符串清除到全部主机，保持历史/草稿/附件，失败保持原上下文；权限沿用HostAccessResolver。

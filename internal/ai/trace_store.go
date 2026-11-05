@@ -15,29 +15,32 @@ import (
 // timings and redacted failure reasons only, never prompts or output.
 
 type TraceStage struct {
-	Stage     string `json:"stage"`
-	ElapsedMS int64  `json:"elapsedMs"`
-	Detail    string `json:"detail,omitempty"`
+	Stage           string `json:"stage"`
+	ElapsedMS       int64  `json:"elapsedMs"`
+	Detail          string `json:"detail,omitempty"`
+	RequestBytes    int    `json:"requestBytes,omitempty"`
+	ToolSchemaBytes int    `json:"toolSchemaBytes,omitempty"`
 }
 
 type RequestTrace struct {
-	RequestID      string       `json:"requestId"`
-	UserID         string       `json:"userId,omitempty"`
-	ConversationID string       `json:"conversationId,omitempty"`
-	ProviderID     string       `json:"providerId,omitempty"`
-	Model          string       `json:"model,omitempty"`
-	Mode           string       `json:"mode,omitempty"`
-	StartedAt      time.Time    `json:"startedAt"`
-	Outcome        string       `json:"outcome"` // running | success | failed | canceled
-	Detail         string       `json:"detail,omitempty"`
-	TotalMS        int64        `json:"totalMs"`
-	ThinkingMS     int64        `json:"thinkingMs"`
-	ToolMS         int64        `json:"toolMs"`
-	ProviderWaitMS int64        `json:"providerWaitMs"`
-	Rounds         int          `json:"rounds"`
-	Tools          int          `json:"tools"`
-	Retries        int          `json:"retries"`
-	Stages         []TraceStage `json:"stages,omitempty"`
+	RequestID       string       `json:"requestId"`
+	UserID          string       `json:"userId,omitempty"`
+	ConversationID  string       `json:"conversationId,omitempty"`
+	ProviderID      string       `json:"providerId,omitempty"`
+	Model           string       `json:"model,omitempty"`
+	ReasoningEffort string       `json:"reasoningEffort,omitempty"`
+	Mode            string       `json:"mode,omitempty"`
+	StartedAt       time.Time    `json:"startedAt"`
+	Outcome         string       `json:"outcome"` // running | success | failed | canceled
+	Detail          string       `json:"detail,omitempty"`
+	TotalMS         int64        `json:"totalMs"`
+	ThinkingMS      int64        `json:"thinkingMs"`
+	ToolMS          int64        `json:"toolMs"`
+	ProviderWaitMS  int64        `json:"providerWaitMs"`
+	Rounds          int          `json:"rounds"`
+	Tools           int          `json:"tools"`
+	Retries         int          `json:"retries"`
+	Stages          []TraceStage `json:"stages,omitempty"`
 }
 
 const (
@@ -67,6 +70,9 @@ func (s *Service) annotateTrace(requestID string, input ChatRequest) {
 	s.traces.mu.Lock()
 	defer s.traces.mu.Unlock()
 	trace := s.traces.open(requestID, s.cfg.Now())
+	if validReasoningEffort(input.ReasoningEffort) {
+		trace.ReasoningEffort = input.ReasoningEffort
+	}
 	trace.UserID, trace.ConversationID, trace.ProviderID, trace.Model, trace.Mode = input.UserID, input.ConversationID, input.ProviderID, input.Model, input.Mode
 }
 
@@ -94,7 +100,7 @@ func (s *Service) recordTrace(event TraceEvent) {
 	s.traces.mu.Lock()
 	trace := s.traces.open(event.RequestID, s.cfg.Now())
 	if len(trace.Stages) < maxTraceStages {
-		trace.Stages = append(trace.Stages, TraceStage{Stage: event.Stage, ElapsedMS: event.ElapsedMS, Detail: event.Detail})
+		trace.Stages = append(trace.Stages, TraceStage{Stage: event.Stage, ElapsedMS: event.ElapsedMS, Detail: event.Detail, RequestBytes: event.RequestBytes, ToolSchemaBytes: event.ToolSchemaBytes})
 	}
 	if event.Detail != "" {
 		trace.Detail = event.Detail
@@ -121,6 +127,8 @@ func (s *Service) recordTrace(event TraceEvent) {
 
 // summarizeTrace works out where the time went from the stage sequence.
 func summarizeTrace(trace *RequestTrace) {
+	trace.ThinkingMS, trace.ToolMS, trace.ProviderWaitMS = 0, 0, 0
+	trace.Rounds, trace.Tools, trace.Retries = 0, 0, 0
 	var reasoningAt, toolAt, requestAt int64 = -1, -1, -1
 	for _, stage := range trace.Stages {
 		at := stage.ElapsedMS
@@ -132,7 +140,7 @@ func summarizeTrace(trace *RequestTrace) {
 			trace.ThinkingMS += at - reasoningAt
 			reasoningAt = -1
 		}
-		if toolAt >= 0 && (stage.Stage == "provider_request" || stage.Stage == "tool_running" || stage.Stage == "completed" || stage.Stage == "done" || stage.Stage == "failed") {
+		if toolAt >= 0 && (stage.Stage == "provider_request" || stage.Stage == "tool_running" || stage.Stage == "completed" || stage.Stage == "done" || stage.Stage == "failed" || stage.Stage == "canceled" || stage.Stage == "error") {
 			trace.ToolMS += at - toolAt
 			toolAt = -1
 		}
@@ -143,6 +151,10 @@ func summarizeTrace(trace *RequestTrace) {
 			}
 		case "tool_execute":
 			trace.Tools++
+			if toolAt < 0 {
+				toolAt = at
+			}
+		case "tool_running":
 			toolAt = at
 		case "provider_request":
 			trace.Rounds++
@@ -152,7 +164,7 @@ func summarizeTrace(trace *RequestTrace) {
 				trace.ProviderWaitMS += at - requestAt
 				requestAt = -1
 			}
-		case "provider_cut_off", "provider_bad_turn", "provider_empty_turn":
+		case "provider_cut_off", "provider_bad_turn", "provider_empty_turn", "provider_transport_retry", "provider_retry":
 			trace.Retries++
 		}
 	}

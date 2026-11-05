@@ -71,7 +71,8 @@ type ChatRequest struct {
 	ContextType    string        `json:"contextType"`
 	Reasoning      bool          `json:"reasoning"`
 	// Mode is "fast", "standard" or "deep"; empty falls back to Reasoning.
-	Mode string `json:"mode,omitempty"`
+	Mode            string `json:"mode,omitempty"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 	// Memory turns long-term memory on (nil or true) or off for this turn.
 	Memory *bool `json:"memory,omitempty"`
 	// Images are screenshots (data URLs) attached to the last user message.
@@ -95,16 +96,17 @@ type ChatRequest struct {
 }
 
 var (
-	ErrUnavailable              = errorText("AI service unavailable")
-	ErrNotFound                 = errorText("AI conversation not found")
-	ErrInvalid                  = errorText("AI request is invalid")
-	ErrProviderUnavailable      = errorText("AI provider is unavailable")
-	ErrProviderAuth             = errorText("AI provider authentication failed")
-	ErrProviderQuota            = errorText("AI provider quota exceeded")
-	ErrProviderModel            = errorText("AI provider model unavailable")
-	ErrProviderTimeout          = errorText("AI provider request timed out")
-	ErrConversationHostMismatch = errorText("AI conversation is bound to a different host")
-	ErrDuplicateRequest         = errorText("AI request is already in progress")
+	ErrUnavailable                = errorText("AI service unavailable")
+	ErrNotFound                   = errorText("AI conversation not found")
+	ErrReasoningEffortUnavailable = errorText("AI reasoning effort is not verified for this provider and model")
+	ErrInvalid                    = errorText("AI request is invalid")
+	ErrProviderUnavailable        = errorText("AI provider is unavailable")
+	ErrProviderAuth               = errorText("AI provider authentication failed")
+	ErrProviderQuota              = errorText("AI provider quota exceeded")
+	ErrProviderModel              = errorText("AI provider model unavailable")
+	ErrProviderTimeout            = errorText("AI provider request timed out")
+	ErrConversationHostMismatch   = errorText("AI conversation is bound to a different host")
+	ErrDuplicateRequest           = errorText("AI request is already in progress")
 )
 
 type errorText string

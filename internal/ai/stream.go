@@ -270,7 +270,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -286,6 +286,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	if model == "" || len(model) > 160 {
 		return ErrInvalid
+	}
+	if err := s.ValidateReasoningEffort(ctx, providerID, model, input.ReasoningEffort); err != nil {
+		return err
 	}
 	// A failed turn still spent tokens on the rounds that did complete.
 	defer func() {
@@ -577,6 +580,9 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 	}
 	payload := map[string]any{"model": model, "stream": true, "messages": providerMessagesWithImages(messages, input)}
 	applyChatPayload(payload, model, input.Mode)
+	if err := s.applyReasoningEffort(ctx, payload, input, providerID, model); err != nil {
+		return err
+	}
 	s.addUsageOption(payload, providerID)
 	endpoint, err := providerEndpoint(baseURL, s.cfg.AllowHTTP, s.cfg.AllowPrivate)
 	if err != nil {
@@ -600,6 +606,7 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Accept", "text/event-stream")
+		s.traceProviderPayload(ctx, started, body, payload["tools"])
 		meterFrom(ctx).request(len(body))
 		response, err = client.Do(request)
 		if err != nil {
@@ -799,7 +806,16 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			}
 		}
 		payload := map[string]any{"model": model, "stream": true, "messages": providerMessages, "tools": providerTools, "tool_choice": toolChoice}
+		if lastRound {
+			// The final evidence-only answer cannot call tools. Do not make the
+			// provider ingest their schemas again just to disable them.
+			delete(payload, "tools")
+			delete(payload, "tool_choice")
+		}
 		applyChatPayload(payload, model, input.Mode)
+		if err := s.applyReasoningEffort(ctx, payload, input, providerID, model); err != nil {
+			return err
+		}
 		// A turn that plans several tool calls needs more room than a plain
 		// answer; after a cut-off the retry gets more again.
 		scaleOutputLimit(payload, 2*cutOffBoost)
@@ -808,7 +824,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		// Only deep mode reasons at length: operations work is mostly reading
 		// evidence and acting on it, and waiting on thought is what feels slow.
 		thinkOffVariant := -1
-		if input.Mode == ModeFast || input.Mode == ModeStandard {
+		if input.ReasoningEffort == "" && (input.Mode == ModeFast || input.Mode == ModeStandard) {
 			thinkOffVariant = s.applyThinkOff(payload, providerID, model)
 		}
 		roundReasoned = false
@@ -826,6 +842,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}
+		s.traceProviderPayload(ctx, started, body, payload["tools"])
 		meterFrom(ctx).request(len(body))
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
@@ -1241,6 +1258,9 @@ func (s *Service) streamWithFallbackMCP(ctx context.Context, userID string, inpu
 		}
 		payload := map[string]any{"model": model, "stream": false, "messages": providerMessages}
 		applyChatPayload(payload, model, input.Mode)
+		if err := s.applyReasoningEffort(ctx, payload, input, providerID, model); err != nil {
+			return err
+		}
 		if err := s.emitStatus(ctx, output, started, "provider_connect"); err != nil {
 			return err
 		}
@@ -1569,7 +1589,7 @@ func (r *firstByteReader) Read(p []byte) (int, error) {
 // fields. Keep the default sampling behavior for older OpenAI-compatible
 // providers while using the completion-token field expected by GPT-5 models.
 func applySamplingPayload(payload map[string]any, model string) {
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(model)), "gpt-5") {
+	if key := modelKey(model); strings.HasPrefix(key, "gpt-5") || strings.HasPrefix(key, "gpt-6.1") {
 		payload["max_completion_tokens"] = 900
 		return
 	}

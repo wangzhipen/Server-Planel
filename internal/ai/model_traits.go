@@ -83,7 +83,7 @@ func TraitsForModel(model string) ModelTraits {
 	switch {
 	case has("reasoner", "deepseek-r1", "qwq", "-thinking", "thinking-"), prefix("r1"):
 		return ModelTraits{Thinking: ThinkingAlways, Modes: []string{ModeStandard, ModeDeep}}
-	case prefix("o1", "o3", "o4", "gpt-5"):
+	case prefix("o1", "o3", "o4", "gpt-5", "gpt-6.1"):
 		return ModelTraits{Thinking: ThinkingEffort, Modes: []string{ModeFast, ModeStandard, ModeDeep}}
 	case prefix("qwen3", "qwen-plus", "qwen-turbo", "qwen-flash", "qwen-max-latest"):
 		return ModelTraits{Thinking: ThinkingToggle, Modes: []string{ModeFast, ModeStandard, ModeDeep}, switchStyle: "enable_thinking"}

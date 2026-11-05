@@ -2,7 +2,9 @@ package ai
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptrace"
@@ -39,9 +41,11 @@ type Config struct {
 // no prompt, provider key, host output, or tool payload; callers may use it to
 // correlate the user-visible stream with server-side latency diagnostics.
 type TraceEvent struct {
-	RequestID string
-	Stage     string
-	ElapsedMS int64
+	RequestID       string
+	Stage           string
+	ElapsedMS       int64
+	RequestBytes    int
+	ToolSchemaBytes int
 	// Detail is a short, redacted failure reason (never prompt or output).
 	Detail string
 }
@@ -85,21 +89,22 @@ type MCPBridge struct {
 }
 
 type Service struct {
-	db         *sql.DB
-	cfg        Config
-	store      *ProviderStore
-	memory     *MemoryStore
-	summary    *SummaryStore
-	hostPolicy hostPolicyCache
-	mcp        MCPBridge
-	inspection *InspectionEngine
-	local      LocalToolset
-	actions    actionStore
-	extReady   bool
-	usageOpt   sync.Map // provider ID -> false when stream_options is rejected
-	thinkOff   sync.Map // provider|model -> *thinkSwitch learned for that model
-	traces     *traceStore
-	initErr    error
+	reasoningProbeMu sync.Mutex
+	db               *sql.DB
+	cfg              Config
+	store            *ProviderStore
+	memory           *MemoryStore
+	summary          *SummaryStore
+	hostPolicy       hostPolicyCache
+	mcp              MCPBridge
+	inspection       *InspectionEngine
+	local            LocalToolset
+	actions          actionStore
+	extReady         bool
+	usageOpt         sync.Map // provider ID -> false when stream_options is rejected
+	thinkOff         sync.Map // provider|model -> *thinkSwitch learned for that model
+	traces           *traceStore
+	initErr          error
 	// schemaBootstrap is enabled only for the isolated SQLite/test
 	// constructor. Production PostgreSQL must be prepared by panel-migrate;
 	// request paths must never issue DDL.
@@ -275,11 +280,42 @@ func (s *Service) providerTraceContext(ctx context.Context, started time.Time) c
 		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: elapsed})
 	}
 	trace := &httptrace.ClientTrace{
-		DNSStart:             func(httptrace.DNSStartInfo) { emit("provider_dns") },
-		ConnectStart:         func(_, _ string) { emit("provider_connect") },
-		TLSHandshakeStart:    func() { emit("provider_tls") },
+		GetConn: func(string) { emit("provider_pool_wait") },
+		GotConn: func(info httptrace.GotConnInfo) {
+			if info.Reused {
+				emit("provider_connection_reused")
+			} else {
+				emit("provider_connection_ready")
+			}
+		},
+		DNSStart:     func(httptrace.DNSStartInfo) { emit("provider_dns") },
+		DNSDone:      func(httptrace.DNSDoneInfo) { emit("provider_dns_done") },
+		ConnectStart: func(_, _ string) { emit("provider_tcp_start") },
+		ConnectDone: func(_, _ string, err error) {
+			if err == nil {
+				emit("provider_tcp_done")
+			} else {
+				emit("provider_tcp_failed")
+			}
+		},
+		TLSHandshakeStart: func() { emit("provider_tls") },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err == nil {
+				emit("provider_tls_done")
+			} else {
+				emit("provider_tls_failed")
+			}
+		},
+		WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				emit("provider_request_sent")
+			} else {
+				emit("provider_write_failed")
+			}
+		},
 		GotFirstResponseByte: func() { emit("provider_ttfb") },
 	}
+	ctx = context.WithValue(ctx, providerRetryTraceKey{}, func() { emit("provider_transport_retry") })
 	return httptrace.WithClientTrace(ctx, trace)
 }
 
@@ -292,6 +328,20 @@ func (s *Service) emitProviderTrace(ctx context.Context, started time.Time, stag
 		elapsed = 0
 	}
 	s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: elapsed})
+}
+
+// Record sizes only. Never attach provider bodies or tool arguments to traces.
+func (s *Service) traceProviderPayload(ctx context.Context, started time.Time, body []byte, tools any) {
+	if s == nil || s.cfg.Trace == nil {
+		return
+	}
+	schemaBytes := 0
+	if tools != nil {
+		if schema, err := json.Marshal(tools); err == nil {
+			schemaBytes = len(schema)
+		}
+	}
+	s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_payload", ElapsedMS: time.Since(started).Milliseconds(), RequestBytes: len(body), ToolSchemaBytes: schemaBytes})
 }
 
 func (s *Service) ready() error {

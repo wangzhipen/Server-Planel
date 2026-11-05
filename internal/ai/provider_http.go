@@ -19,14 +19,14 @@ import (
 var providerTransport http.RoundTripper = &retryTransport{base: baseProviderTransport, attempts: 3}
 
 var baseProviderTransport = &http.Transport{
-	Proxy:                 providerProxy,
-	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-	ForceAttemptHTTP2:     true,
-	MaxIdleConns:          64,
-	MaxIdleConnsPerHost:   16,
-	MaxConnsPerHost:       32,
-	IdleConnTimeout:       90 * time.Second,
-	TLSHandshakeTimeout:   10 * time.Second,
+	Proxy:               providerProxy,
+	DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:   true,
+	MaxIdleConns:        64,
+	MaxIdleConnsPerHost: 16,
+	MaxConnsPerHost:     32,
+	IdleConnTimeout:     90 * time.Second,
+	TLSHandshakeTimeout: 10 * time.Second,
 	// Hosted reasoning models can take well over a minute before the first
 	// byte when a large tool catalogue is attached.
 	ResponseHeaderTimeout: 180 * time.Second,
@@ -61,6 +61,8 @@ type retryTransport struct {
 	attempts int
 }
 
+type providerRetryTraceKey struct{}
+
 func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	var lastErr error
 	for attempt := 0; attempt < t.attempts; attempt++ {
@@ -81,6 +83,9 @@ func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error
 			case <-request.Context().Done():
 				return nil, request.Context().Err()
 			case <-time.After(time.Duration(attempt) * 700 * time.Millisecond):
+			}
+			if emit, ok := request.Context().Value(providerRetryTraceKey{}).(func()); ok {
+				emit()
 			}
 		}
 		response, err := t.base.RoundTrip(current)

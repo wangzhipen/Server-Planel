@@ -39,6 +39,13 @@ export function waitLevel(ms: number): "normal" | "slow" | "stalled" {
   return "normal";
 }
 
+/** A long tool batch must not make a freshly started model round look stalled. */
+export function modelWaitState(status: string | undefined, now: number, statusAt?: number, startedAt?: number) {
+  const waitingModel = ["provider_request", "provider_connect", "provider_first_byte"].includes(status || "");
+  const phaseWait = Math.max(0, now - (statusAt ?? startedAt ?? now));
+  return { waitingModel, level: waitingModel ? waitLevel(phaseWait) : "normal" as const };
+}
+
 export type DateBucket = "today" | "yesterday" | "week" | "month" | "older";
 
 export function dateBucket(value: unknown, now = new Date()): DateBucket {

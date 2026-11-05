@@ -400,3 +400,38 @@ func (s *Service) PatchConversation(ctx context.Context, actor hosts.User, id, t
 	}
 	return patcher.PatchConversation(ctx, actor.ID, id, title, hostID, label)
 }
+
+type ReasoningEngine interface {
+	ReasoningCapability(context.Context, string, string) (core.ReasoningCapability, error)
+	TestReasoningCapabilities(context.Context, string, string, string) (core.ReasoningCapability, error)
+}
+
+func (s *Service) ReasoningCapability(ctx context.Context, provider, model string) (core.ReasoningCapability, error) {
+	if s == nil {
+		return core.ReasoningCapability{}, core.ErrUnavailable
+	}
+	engine, ok := s.engine.(ReasoningEngine)
+	if !ok {
+		return core.ReasoningCapability{}, core.ErrUnavailable
+	}
+	return engine.ReasoningCapability(ctx, provider, model)
+}
+func (s *Service) TestReasoningCapabilities(ctx context.Context, actor hosts.User, provider, model string) (core.ReasoningCapability, error) {
+	if actor.Role != "admin" {
+		return core.ReasoningCapability{}, hosts.ErrDenied
+	}
+	if s == nil {
+		return core.ReasoningCapability{}, core.ErrUnavailable
+	}
+	engine, ok := s.engine.(ReasoningEngine)
+	if !ok {
+		return core.ReasoningCapability{}, core.ErrUnavailable
+	}
+	report, err := engine.TestReasoningCapabilities(ctx, provider, model, actor.ID)
+	outcome := "success"
+	if err != nil {
+		outcome = "failed"
+	}
+	s.recordProviderAudit(ctx, actor, "provider.reasoning.test", provider, outcome, "AI reasoning parameter capability probe")
+	return report, err
+}

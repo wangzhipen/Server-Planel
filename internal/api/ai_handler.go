@@ -51,6 +51,8 @@ func RegisterAIRoutes(group *gin.RouterGroup, handler *AIHandler) {
 	group.POST(generated.GinPath("ai.diagnostic"), handler.Diagnostic)
 	group.GET(generated.GinPath("ai.provider.capability"), handler.Capability)
 	group.POST(generated.GinPath("ai.provider.capability.test"), handler.TestCapability)
+	group.GET(generated.GinPath("ai.provider.reasoning"), handler.ReasoningCapability)
+	group.POST(generated.GinPath("ai.provider.reasoning.test"), handler.TestReasoningCapability)
 	group.GET(generated.GinPath("ai.provider.capability.override"), handler.CapabilityOverride)
 	group.POST(generated.GinPath("ai.provider.capability.override.save"), handler.CapabilityOverride)
 	group.DELETE(generated.GinPath("ai.provider.capability.override.delete"), handler.CapabilityOverride)
@@ -657,6 +659,8 @@ func writeAIServiceError(c *gin.Context, err error) {
 	status := http.StatusInternalServerError
 	message := aiErrorMessage(err)
 	switch {
+	case errors.Is(err, core.ErrInvalid), errors.Is(err, core.ErrReasoningEffortUnavailable):
+		status, message = http.StatusBadRequest, aiErrorMessage(err)
 	case errors.Is(err, hosts.ErrDenied):
 		status, message = http.StatusForbidden, "host access denied"
 	case errors.Is(err, core.ErrProviderAuth):
@@ -748,6 +752,8 @@ func aiErrorMessage(err error) string {
 		return "AI provider model unavailable"
 	case errors.Is(err, core.ErrProviderTimeout):
 		return "AI provider request timed out"
+	case errors.Is(err, core.ErrReasoningEffortUnavailable):
+		return "所选推理程度尚未通过当前模型检测，请重新检测或选择默认"
 	case errors.Is(err, core.ErrInvalid):
 		return "AI request is invalid"
 	case errors.Is(err, core.ErrDuplicateRequest):
@@ -824,6 +830,8 @@ func aiErrorCode(err error) string {
 		return "AI_PROVIDER_UNAVAILABLE"
 	case errors.Is(err, core.ErrDuplicateRequest):
 		return "AI_DUPLICATE_REQUEST"
+	case errors.Is(err, core.ErrReasoningEffortUnavailable):
+		return "AI_REASONING_EFFORT_UNAVAILABLE"
 	case errors.Is(err, core.ErrInvalid):
 		return "AI_INVALID_REQUEST"
 	case errors.Is(err, core.ErrUnavailable):
@@ -912,4 +920,35 @@ func (h *AIHandler) RejectAction(c *gin.Context) {
 	}
 	_ = h.service.RecordDeclined(c.Request.Context(), actor, input.ConversationID, input.HostID, input.Note)
 	c.JSON(http.StatusOK, gin.H{"success": true})
+}
+
+func (h *AIHandler) ReasoningCapability(c *gin.Context) {
+	if _, ok := actorFromContext(c); !ok {
+		return
+	}
+	report, err := h.service.ReasoningCapability(c.Request.Context(), c.Param("providerId"), strings.TrimSpace(c.Query("model")))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "capability": report})
+}
+func (h *AIHandler) TestReasoningCapability(c *gin.Context) {
+	actor, ok := actorFromContext(c)
+	if !ok || !requireAdmin(c) {
+		return
+	}
+	var input struct {
+		Model string `json:"model"`
+	}
+	if c.ShouldBindJSON(&input) != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid reasoning capability request"})
+		return
+	}
+	report, err := h.service.TestReasoningCapabilities(c.Request.Context(), actor, c.Param("providerId"), strings.TrimSpace(input.Model))
+	if err != nil {
+		writeAIServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "capability": report})
 }

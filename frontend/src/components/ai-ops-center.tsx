@@ -796,12 +796,12 @@ function RunbooksTab({ onRun }: { onRun: () => void }) {
   );
 }
 
-type TraceStage = { stage: string; elapsedMs: number; detail?: string };
+type TraceStage = { stage: string; elapsedMs: number; detail?: string; requestBytes?: number; toolSchemaBytes?: number };
 type Trace = { requestId: string; conversationId?: string; providerId?: string; model?: string; mode?: string; startedAt: string; outcome: string; detail?: string; totalMs: number; thinkingMs: number; toolMs: number; providerWaitMs: number; rounds: number; tools: number; retries: number; stages?: TraceStage[] };
 
 const stageNames: Record<string, [string, string]> = {
   accepted: ["已接收", "Accepted"], context_prepare: ["准备上下文", "Preparing context"], memory_loading: ["读取记忆", "Loading memory"], provider_resolving: ["选择模型", "Selecting model"], collecting_context: ["收集面板数据", "Collecting panel data"], context_ready: ["上下文就绪", "Context ready"], capability_check: ["检查能力", "Checking capabilities"], tools_running: ["准备工具", "Preparing tools"],
-  provider_request: ["请求模型", "Model request"], provider_connect: ["连接模型", "Connecting"], provider_dns: ["解析域名", "DNS"], provider_tls: ["TLS 握手", "TLS"], provider_ttfb: ["模型首包", "First byte"], provider_first_byte: ["模型已响应", "Model responded"], reasoning: ["开始思考", "Thinking"], first_delta: ["开始输出", "Writing"], provider_first_token: ["首个字", "First token"],
+  provider_request: ["请求模型", "Model request"], provider_connect: ["等待模型响应", "Waiting for the model"], provider_pool_wait: ["获取连接", "Acquiring connection"], provider_connection_reused: ["复用连接", "Connection reused"], provider_connection_ready: ["连接就绪", "Connection ready"], provider_dns_done: ["解析完成", "DNS completed"], provider_tcp_start: ["TCP连接", "TCP connect"], provider_tcp_done: ["TCP就绪", "TCP ready"], provider_tcp_failed: ["TCP失败", "TCP failed"], provider_tls_done: ["TLS就绪", "TLS ready"], provider_tls_failed: ["TLS失败", "TLS failed"], provider_request_sent: ["请求已发送", "Request sent"], provider_write_failed: ["发送失败", "Write failed"], provider_transport_retry: ["连接重试", "Transport retry"], provider_payload: ["请求大小", "Request size"], provider_dns: ["解析域名", "DNS"], provider_tls: ["TLS 握手", "TLS"], provider_ttfb: ["模型首包", "First byte"], provider_first_byte: ["模型已响应", "Model responded"], reasoning: ["开始思考", "Thinking"], first_delta: ["开始输出", "Writing"], provider_first_token: ["首个字", "First token"],
   tool_preparing: ["准备调用工具", "Preparing tool call"], tool_running: ["调用工具", "Tool call"], tool_plan: ["规划工具", "Planning tool"], tool_execute: ["执行工具", "Running tool"], verify: ["校验结果", "Verifying"],
   provider_cut_off: ["输出被截断，重试", "Cut off; retried"], provider_bad_turn: ["回复损坏，重试", "Bad reply; retried"], provider_empty_turn: ["只有思考，重试", "Reasoning only; retried"], provider_fallback: ["切换备用模型", "Backup model"], rounds_exhausted: ["工具轮次用完", "Tool rounds used up"],
   summary_degraded: ["摘要更新失败", "Summary update failed"], summary_failed: ["模型摘要失败", "Model summary failed"], memory_degraded: ["记忆不可用", "Memory unavailable"], completed: ["完成", "Completed"], done: ["结束", "Done"], error: ["出错", "Error"], failed: ["失败", "Failed"], canceled: ["已取消", "Canceled"],
@@ -881,7 +881,7 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
                 <div key={label} className="rounded-lg border px-2.5 py-1.5"><p className="text-muted-foreground">{label}</p><p className="font-medium tabular-nums">{value}</p></div>
               ))}
             </div>
-            {trace.thinkingMs > trace.toolMs * 3 && trace.thinkingMs > 15000 && <p className="text-xs text-muted-foreground">{tx("这次大部分时间花在模型思考上。排查类任务可以改用「标准」模式：第一轮思考做规划，之后执行工具时不再长时间思考。", "Most of this request was the model thinking. For troubleshooting, Standard mode plans with thinking and then runs its tools without long reasoning.")}</p>}
+            {trace.thinkingMs > trace.toolMs * 3 && trace.thinkingMs > 15000 && <p className="text-xs text-muted-foreground">{tx("这次大部分时间花在模型思考上。排查类任务可尝试「快速」模式；实际响应还取决于所用模型和服务。", "Most of this request was the model thinking. For troubleshooting, try Fast mode; response time also depends on the model and service.")}</p>}
             <ol className="max-h-[360px] space-y-0.5 overflow-y-auto border-l pl-3 text-xs">
               {(trace.stages || []).map((stage, index) => {
                 const name = stageNames[stage.stage];
@@ -890,7 +890,7 @@ function TracesTab({ initialQuery = "" }: { initialQuery?: string }) {
                   <li key={index} className="relative flex gap-2">
                     <span className={cn("absolute -left-[17px] top-1.5 h-2 w-2 rounded-full", bad ? "bg-destructive" : "bg-primary/60")} />
                     <span className="w-14 shrink-0 tabular-nums text-muted-foreground">{seconds(stage.elapsedMs)}</span>
-                    <span className={cn("min-w-0", bad && "text-destructive")}>{name ? tx(name[0], name[1]) : stage.stage}{stage.detail ? ` — ${stage.detail}` : ""}</span>
+                    <span className={cn("min-w-0", bad && "text-destructive")}>{name ? tx(name[0], name[1]) : stage.stage}{stage.detail ? ` — ${stage.detail}` : ""}{stage.requestBytes ? ` · ${tx("请求 {n} KB", "Request {n} KB", { n: (stage.requestBytes / 1024).toFixed(1) })}` : ""}{stage.toolSchemaBytes ? ` · ${tx("工具定义 {n} KB", "Tool schemas {n} KB", { n: (stage.toolSchemaBytes / 1024).toFixed(1) })}` : ""}</span>
                   </li>
                 );
               })}

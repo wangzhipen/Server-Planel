@@ -51,13 +51,14 @@ import { AIMessageContent } from "@/components/ai-message";
 import { ProjectActions } from "@/components/ai-project";
 import { AIModelConfigDialog, type RosterModel } from "@/components/ai-model-config";
 import { AIUsageSidebar } from "@/components/ai-usage-panel";
+import { ReasoningEffortPicker, supportedReasoningEffort, type ReasoningEffort, type ReasoningCapability } from "@/components/reasoning-effort-picker";
 import { AIOpsCenter } from "@/components/ai-ops-center";
 import { useI18n } from "@/i18n";
 import { errorMessage } from "@/errors";
 import { type SSEMessage } from "@/lib/sse";
 import { cancelRun, followRun as watchRun, newRunId, RunUnreachable } from "@/lib/ai-run";
 import { formatTimestamp } from "@/lib/formatters";
-import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
+import { effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, modelWaitState, type ChatMode, type DateBucket, type ModelTraits } from "@/lib/ai-chat";
 import { cn } from "@/lib/utils";
 import { isDesktop } from "@/lib/desktop";
 import { appPath, hostIdFromPath, routeFromPath, type RouteKey } from "@/app/routes";
@@ -85,6 +86,8 @@ interface ChatItem {
   content: string;
   pending?: boolean;
   status?: string;
+  statusAt?: number;
+  modelRound?: number;
   tool?: ToolCall;
   reasoning?: string;
   startedAt?: number;
@@ -488,6 +491,7 @@ interface Prefs {
   providerId?: string;
   model?: string;
   mode?: ChatMode;
+  reasoningEfforts?: Record<string, ReasoningEffort | "">;
   memory?: boolean;
   sidebar?: boolean;
   autonomy?: "confirm" | "auto";
@@ -729,7 +733,7 @@ function ThinkingBlock({ item, tx, now }: { item: ChatItem; tx: Tx; now: number 
 /** What is happening before the first token arrives, with a live timer. */
 function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number }) {
   const waited = now - (item.startedAt || now);
-  const level = waitLevel(waited);
+  const { waitingModel, level } = modelWaitState(item.status, now, item.statusAt, item.startedAt);
   return (
     <div className="space-y-1.5" aria-live="polite">
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -737,14 +741,14 @@ function WaitingLine({ item, tx, now }: { item: ChatItem; tx: Tx; now: number })
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60" />
           <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
         </span>
-        <span className="ai-shimmer font-medium">{statusLabel(item.status || "accepted", tx)}</span>
+        <span className="ai-shimmer font-medium">{(item.modelRound || 0) > 1 && waitingModel ? tx("第 {n} 轮 · {status}", "Round {n} · {status}", { n: item.modelRound || 1, status: statusLabel(item.status || "accepted", tx) }) : statusLabel(item.status || "accepted", tx)}</span>
         <span className="num text-xs tabular-nums">{formatElapsed(waited)}</span>
       </div>
       {level !== "normal" && (
         <p className={cn("text-xs", level === "stalled" ? "text-warning" : "text-muted-foreground")}>
           {level === "slow"
             ? tx("模型首字响应较慢，仍在等待，请稍候…", "The model is slow to produce its first token; still waiting…")
-            : tx("已等待较久。可以继续等待，或点击「停止」后切换到「快速」模式或更快的模型。", "This is taking a while. Keep waiting, or stop and switch to Fast mode or a faster model.")}
+            : tx("本轮模型响应较慢，可继续等待，或停止后切换模型。", "This model round is taking a while. Keep waiting, or stop and switch models.")}
         </p>
       )}
     </div>
@@ -969,7 +973,7 @@ function AssistantMessage({ item, tx, now, last, busy, continued, turnEnd, turnT
 /* ---------- controls ---------- */
 
 const modeOptions: Array<{ mode: ChatMode; icon: ReactNode; zh: string; en: string; hint: [string, string] }> = [
-  { mode: "fast", icon: <Zap className="h-3.5 w-3.5" />, zh: "快速", en: "Fast", hint: ["关闭深度思考，回答更快更简短", "No extended thinking; quicker, shorter answers"] },
+  { mode: "fast", icon: <Zap className="h-3.5 w-3.5" />, zh: "快速", en: "Fast", hint: ["优先响应速度，支持时降低思考强度", "Prioritizes speed; lowers reasoning effort where supported"] },
   { mode: "standard", icon: <Sparkles className="h-3.5 w-3.5" />, zh: "标准", en: "Standard", hint: ["平衡速度与质量", "Balanced speed and quality"] },
   { mode: "deep", icon: <Brain className="h-3.5 w-3.5" />, zh: "深度思考", en: "Deep thinking", hint: ["先推理再回答，适合排查复杂问题", "Reasons before answering; for hard problems"] },
 ];
@@ -1229,6 +1233,12 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   const modelTraits = traitsFor(activeModel, models.data?.traits as Record<string, unknown> | undefined);
   const [chatMode, setChatMode] = useState<ChatMode>(prefs.mode || "standard");
   const activeMode = effectiveMode(chatMode, modelTraits);
+  const reasoningKey = `${activeProviderId}:${activeModel}`;
+  const [reasoningEfforts, setReasoningEfforts] = useState(prefs.reasoningEfforts || {});
+  const reasoningCapability = useV8Query(`ai-reasoning:${reasoningKey}`, (signal) => v8Api.call<{ capability: ReasoningCapability }>("GET", `/api/v8/ai/providers/${encodeURIComponent(activeProviderId)}/reasoning?model=${encodeURIComponent(activeModel)}`, undefined, { signal }), [activeProviderId, activeModel], { enabled: Boolean(activeProviderId && activeModel), passSignal: true, retry: 0, cacheTtlMs: 60_000 });
+  const currentReasoningCapability = reasoningCapability.data?.capability?.providerId === activeProviderId && reasoningCapability.data.capability.model === activeModel ? reasoningCapability.data.capability : undefined;
+  const activeReasoningEffort = supportedReasoningEffort(reasoningEfforts[reasoningKey], currentReasoningCapability);
+
   const [memoryOn, setMemoryOn] = useState(prefs.memory !== false);
   const [autonomy, setAutonomy] = useState<"confirm" | "auto">(prefs.autonomy === "auto" ? "auto" : "confirm");
   const [items, setItems] = useState<ChatItem[]>([]);
@@ -1724,7 +1734,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
           if (!pending.content.trim() && !pending.reasoning) return [...current.slice(0, index), card, ...current.slice(index)];
           const at = Date.now();
           const sealed: ChatItem = { ...pending, pending: false, finishedAt: at, reasoningEndAt: pending.reasoning && !pending.reasoningEndAt ? at : pending.reasoningEndAt };
-          const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
+          const next: ChatItem = { key: nextKey(), role: "assistant", content: "", reasoning: "", pending: true, status: "tool_running", statusAt: at, modelRound: pending.modelRound, startedAt: pending.startedAt, firstTokenAt: pending.firstTokenAt, model: pending.model };
           return [...current.slice(0, index), sealed, card, next, ...current.slice(index + 1)];
         });
         return;
@@ -1744,7 +1754,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         // Calling a tool is the end of the thinking, not more of it.
         if (value === "tool_preparing" || value === "tool_running") updatePending((item) => (item.reasoning && !item.reasoningEndAt ? { ...item, reasoningEndAt: Date.now() } : item));
         if (value === "completed" || value === "done" || value === "provider_resolving_done") return;
-        updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value }));
+        updatePending((item) => ({ ...item, status: item.content && value === "first_delta" ? "generating" : value, statusAt: Date.now(), modelRound: (item.modelRound || 0) + (value === "provider_request" ? 1 : 0) }));
       }
     };
     try {
@@ -1837,6 +1847,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
     const confirming = options.confirm?.length ? options.confirm : undefined;
     const content = text.trim() || (images.length && !confirming && !options.regenerate ? tx("请看这张截图", "Please look at this screenshot") : "");
     if ((!content && !confirming) || sending || scopeChangeRef.current) return;
+    if (reasoningEfforts[reasoningKey] && reasoningCapability.loading) { toast(tx("正在读取推理能力，请稍候", "Loading reasoning support; please wait")); return; }
     const attached = confirming || options.regenerate ? [] : images;
     if (!activeProviderId) {
       toast(tx("尚未配置 AI 接入", "No AI provider configured"), tx("请先在 系统设置 → AI 接入 中填写接口地址和 API Key。", "Add an endpoint and API key under Settings → AI."));
@@ -1876,7 +1887,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         if (!activeConversation) throw new Error(tx("无法创建会话", "Could not create a conversation"));
         setConversationId(activeConversation);
       }
-      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
+      const payload = { contextType: initialContext, conversationId: activeConversation, hostId: scopeHost || undefined, messages: outgoing, model: activeModel, providerId: activeProviderId, reasoning: activeMode === "deep", mode: activeMode, ...(activeReasoningEffort ? { reasoningEffort: activeReasoningEffort } : {}), memory: memoryOn, requestId, ...(autonomy === "auto" ? { autonomy } : {}), ...(confirming ? { confirmActions: confirming } : {}), ...(attached.length ? { images: attached } : {}), ...(options.regenerate ? { regenerate: true } : {}) } as V8AIChatRequest;
       // A gateway error before the answer starts is retried with the same
       // requestId: the panel attaches to the turn instead of starting another.
       let response: Response;
@@ -2130,6 +2141,7 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
         <div className="flex flex-wrap items-center gap-1 px-2 pb-2">
           <ModelPicker providers={providerOptions} providerId={activeProviderId} model={activeModel} models={modelOptions} roster={roster.data?.models || []} traits={models.data?.traits as Record<string, unknown> | undefined} loading={models.loading} onPick={pickModel} onRefresh={() => models.reload()} onConfigure={isAdmin ? () => setConfigOpen(true) : undefined} tx={tx} disabled={!provider} />
           <ModeSwitch mode={activeMode} traits={modelTraits} onChange={pickMode} tx={tx} compact={overlay} />
+          <ReasoningEffortPicker key={reasoningKey} providerId={activeProviderId} model={activeModel} value={activeReasoningEffort} capability={currentReasoningCapability} admin={isAdmin} disabled={sending || scopeChanging || !provider} tx={tx} onTested={() => reasoningCapability.reload()} onChange={(value) => { const next = { ...reasoningEfforts, [reasoningKey]: value }; setReasoningEfforts(next); writePrefs({ reasoningEfforts: next }); }} />
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
           <button type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 4} title={tx("附上截图（也可直接粘贴）。需要模型支持图片识别。", "Attach a screenshot (or paste one). The model must support images.")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-50">
             <ImagePlus className="h-3.5 w-3.5" />{!overlay && tx("截图", "Image")}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateBucket, effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel } from "./ai-chat";
+import { dateBucket, effectiveMode, formatElapsed, greetingPart, groupByDate, traitsFor, waitLevel, modelWaitState } from "./ai-chat";
 
 describe("ai chat helpers", () => {
   it("reads model traits and falls back to every mode", () => {
@@ -29,5 +29,17 @@ describe("ai chat helpers", () => {
     const groups = groupByDate([{ updatedAt: new Date(2026, 9, 13, 9).toISOString() }, { updatedAt: new Date(2025, 0, 1).toISOString() }, { updatedAt: new Date(2026, 9, 13, 8).toISOString() }], now);
     expect(groups.map((group) => [group.bucket, group.rows.length])).toEqual([["today", 2], ["older", 1]]);
     expect(greetingPart(now)).toBe("afternoon");
+  });
+});
+
+
+describe("model round waiting", () => {
+  it("does not blame the model while tools are running", () => {
+    expect(modelWaitState("tool_running", 100_000, 500, 0).level).toBe("normal");
+  });
+  it("starts the slow indicator again for each new model round", () => {
+    expect(modelWaitState("provider_connect", 100_000, 99_000, 0).level).toBe("normal");
+    expect(modelWaitState("provider_connect", 110_000, 99_000, 0).level).toBe("slow");
+    expect(modelWaitState("provider_connect", 130_000, 99_000, 0).level).toBe("stalled");
   });
 });
