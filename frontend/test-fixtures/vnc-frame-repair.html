@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>VNC frame regression</title></head><body><div id="display"></div><output id="frames">0</output><script type="module">
+import RFB from '@novnc/novnc';
+import { observeVNCFrame } from '../src/lib/vnc-frame';
+const rfb = new RFB(document.getElementById('display'), 'ws://127.0.0.1:5192');
+rfb.viewOnly = true;
+let frames = 0;
+observeVNCFrame(rfb, () => { document.getElementById('frames').textContent = String(++frames); });
+</script></body></html>

@@ -8,6 +8,7 @@ declare module "guacamole-common-js" {
     getHeight(): number;
     scale(value: number): void;
     flatten(): HTMLCanvasElement;
+    flush(callback: () => void): void;
     onresize: ((width: number, height: number) => void) | null;
     showCursor(shown: boolean): void;
   }
@@ -29,7 +30,7 @@ declare module "guacamole-common-js" {
   interface GuacKeyboard { onkeydown: ((keysym: number) => boolean | void) | null; onkeyup: ((keysym: number) => void) | null; reset(): void }
   interface GuacStringReader { ontext: ((text: string) => void) | null; onend: (() => void) | null }
   interface GuacStringWriter { sendText(text: string): void; sendEnd(): void }
-  interface GuacTunnel { onerror: ((status: GuacStatus) => void) | null }
+  interface GuacTunnel { onerror: ((status: GuacStatus) => void) | null; oninstruction: ((opcode: string, parameters: string[]) => void) | null }
   const Guacamole: {
     Client: new (tunnel: GuacTunnel) => GuacClient;
     WebSocketTunnel: new (url: string) => GuacTunnel;

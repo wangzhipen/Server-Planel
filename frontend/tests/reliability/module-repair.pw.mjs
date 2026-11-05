@@ -1,4 +1,68 @@
 import { test, expect } from "@playwright/test";
+import { createRequire } from "node:module";
+import path from "node:path";
+const require = createRequire(import.meta.url);
+const { wsServer: WebSocketServer } = require(path.join(path.dirname(require.resolve("playwright-core/package.json")), "lib/utilsBundle.js"));
+
+test("real Guacamole ignores size-only sync and waits for a rendered black frame", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 5193 });
+  let peer;
+  const instruction = (...parts) => parts.map(part => `${String(part).length}.${part}`).join(",") + ";";
+  server.on("connection", socket => { peer = socket; socket.send(instruction("", "12345678-1234-1234-1234-123456789012")); });
+  try {
+    await page.goto("/test-fixtures/rdp-frame-repair.html");
+    await expect.poll(() => Boolean(peer)).toBe(true);
+    peer.send(instruction("size", "0", "20", "20") + instruction("sync", "1"));
+    await expect(page.locator("#connected")).toHaveText("true");
+    await expect(page.locator("#frames")).toHaveText("0");
+    peer.send(instruction("rect", "0", "0", "0", "20", "20") + instruction("cfill", "12", "0", "0", "0", "0", "255") + instruction("sync", "2"));
+    await expect(page.locator("#frames")).toHaveText("1");
+    const pixels = await page.locator("canvas").evaluateAll(canvases => canvases.filter(c => c.width && c.height).map(c => [...c.getContext("2d").getImageData(0, 0, 1, 1).data]));
+    expect(pixels).toContainEqual([0, 0, 0, 255]);
+    expect(errors).toEqual([]);
+  } finally { for (const socket of server.clients) socket.terminate(); await new Promise(resolve => server.close(resolve)); }
+});
+
+test("real noVNC ignores resize-only updates and accepts a rendered black frame", async ({ page }) => {
+  page.on("pageerror", (error) => console.log("VNC fixture error:", error.message));
+  let peer, phase = 0, initialized = false;
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 5192 });
+  server.on("connection", (socket) => {
+    peer = socket;
+    socket.send(Buffer.from("RFB 003.008\n"));
+    socket.on("message", () => {
+      if (phase === 0) socket.send(Buffer.from([1, 1]));
+      if (phase === 1) socket.send(Buffer.from([0, 0, 0, 0]));
+      if (phase === 2) {
+        const init = Buffer.alloc(28);
+        init.writeUInt16BE(2, 0); init.writeUInt16BE(2, 2);
+        init[4] = 32; init[5] = 24; init[7] = 1;
+        for (const offset of [8, 10, 12]) init.writeUInt16BE(255, offset);
+        init[14] = 16; init[15] = 8; init.writeUInt32BE(4, 20); init.write("test", 24);
+        socket.send(init); initialized = true;
+      }
+      phase++;
+    });
+  });
+  try {
+  await page.goto("/test-fixtures/vnc-frame-repair.html");
+  await expect.poll(() => initialized).toBe(true);
+  const update = (encoding, pixels = 0) => {
+    const packet = Buffer.alloc(16 + pixels);
+    packet.writeUInt16BE(1, 2); packet.writeUInt16BE(2, 8); packet.writeUInt16BE(2, 10); packet.writeInt32BE(encoding, 12);
+    peer.send(packet);
+  };
+  update(-223);
+  await page.waitForTimeout(200);
+  await expect(page.locator("#frames")).toHaveText("0");
+  update(0, 16);
+  await expect(page.locator("#frames")).toHaveText("1");
+  const pixel = await page.locator("canvas").evaluate((canvas) => [...canvas.getContext("2d").getImageData(0, 0, 1, 1).data]);
+  expect(pixel).toEqual([0, 0, 0, 255]);
+  } finally { for (const socket of server.clients) socket.terminate(); await new Promise(resolve => server.close(resolve)); }
+});
 
 const json = (route, data, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(data) });
 async function intercept(page, handler) {

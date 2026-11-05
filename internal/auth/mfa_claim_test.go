@@ -43,7 +43,18 @@ func TestMFAChallengeHasOnlyOneConcurrentConsumer(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("first consumer did not enter")
 	}
-	_, _, duplicate := s.CompleteMFA(context.Background(), token, "287082", "192.0.2.1")
+	duplicateResult := make(chan error, 1)
+	go func() {
+		_, _, err := s.CompleteMFA(context.Background(), token, "287082", "192.0.2.1")
+		duplicateResult <- err
+	}()
+	var duplicate error
+	select {
+	case duplicate = <-duplicateResult:
+	case <-time.After(time.Second):
+		close(store.release)
+		t.Fatal("concurrent consumer reached credential verification instead of rejecting the claimed challenge")
+	}
 	close(store.release)
 	if err := <-finished; err != nil {
 		t.Fatal(err)

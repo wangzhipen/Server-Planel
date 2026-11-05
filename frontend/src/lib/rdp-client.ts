@@ -3,6 +3,7 @@
 // were sent with the desktop session request and never appear in this URL.
 
 import { textKeysyms } from "./keysyms";
+import { observeRDPFrame } from "./rdp-frame";
 
 export interface RDPHandle {
   disconnect(): void;
@@ -70,6 +71,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
   let viewOnly = false;
   let scaled = true;
   let closed = false;
+  const detachFrame = observeRDPFrame(tunnel, display, () => { if (!closed) options.onFirstFrame?.(); });
   let connected = false;
   let resizeTimer = 0;
   let lastSize = "";
@@ -171,6 +173,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     writer.sendEnd();
   };
   const finish = () => {
+    detachFrame();
     if (closed) return;
     closed = true;
     connected = false;
@@ -221,8 +224,7 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     const match = /^0\.,4\.ping,\d+\.(\d+);/.exec(event.data);
     if (match) { const sample = Date.now() - Number(match[1]); if (sample >= 0 && sample < 60_000) rtt = rtt === null ? sample : Math.round(rtt * 0.6 + sample * 0.4); }
   });
-  let firstFrame = false;
-  client.onsync = () => { frames++; if (!firstFrame && display.getWidth() > 0 && display.getHeight() > 0) { firstFrame = true; options.onFirstFrame?.(); } };
+  client.onsync = () => { frames++; };
   const statsTimer = window.setInterval(() => { if (connected) options.onStats?.({ rttMs: rtt, fps: frames }); frames = 0; }, 1000);
 
   const sendKeys = (keys: number[]) => {

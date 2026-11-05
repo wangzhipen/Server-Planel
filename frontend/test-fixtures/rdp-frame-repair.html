@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>RDP frame regression</title></head><body><div id="display" style="width:20px;height:20px"></div><output id="frames">0</output><output id="connected">false</output><script type="module">
+import { openRDP } from '../src/lib/rdp-client';
+let frames = 0;
+await openRDP({container: document.getElementById('display'), url: 'ws://127.0.0.1:5193', width: 20, height: 20,
+onConnected: () => { document.getElementById('connected').textContent = 'true'; },
+onFirstFrame: () => { document.getElementById('frames').textContent = String(++frames); },
+onClosed: () => {}, onError: (error) => { throw Error(error); }, onClipboard: () => {}});
+</script></body></html>
