@@ -40,5 +40,5 @@
 - 最终生产 Chrome 32 项全部 PASS_REAL：build/desktop-fix/production-browser-currenthost/summary.json，覆盖账号登录/退出、认证运行身份、基础模块页面、实时监控、AI 浮窗和响应式尺寸。不是完整 CRUD 或故障恢复验收。
 - 首两次基础回归因旧默认主机 ID、历史用户主机 ID 已失效，监控检查失败且有401/403；从实际 /api/v8/hosts 选当前 web03 后32项通过，未修改产品或放宽断言。失败证据保留在 production-browser 与 production-browser-checked。
 - 生产内存点测 MemoryCurrent=40878080（约39MiB），可用547MiB；仅为发布后点测，不是容量或长期负载结论。
-- Gitee HTTPS 推送连续 TLS 握手失败（schannel/OpenSSL、直连/现有代理均失败）；没有关闭证书校验或更改全局代理。提交已在本地，远端同步尚未完成。
+- 最初 Gitee HTTPS 推送在 TLS 握手阶段失败；后续已确认全局 TUN 仍把“直连”命令送入所选代理节点。临时对 Gitee 三个 IP 排除 TUN 后成功推送并核对远端，随后恢复原配置。源码、资源及本报告已同步；详情见 2026-11-05-gitee-tls.md。
 - 原生客户端实机验收仍受上述启动拒绝限制：9 项源码修复完成、已发布，不能表述为9项原生实机全覆盖通过。用户现有客户端需更新至2.0.297并重新打开才会使用新代码。
