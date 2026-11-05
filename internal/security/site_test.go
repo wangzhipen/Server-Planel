@@ -95,6 +95,8 @@ func TestPollTamperRecordsEventsAndAdvancesOffset(t *testing.T) {
 
 func TestSpeedTestFromPanelAndAdvice(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Keep the timing assertion above the Windows loopback clock resolution.
+		time.Sleep(5 * time.Millisecond)
 		if strings.HasSuffix(r.URL.Path, ".css") {
 			w.Header().Set("Content-Type", "text/css")
 			_, _ = w.Write([]byte(strings.Repeat("body{color:red}", 200)))

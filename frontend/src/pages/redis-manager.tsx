@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Database, Loader2, RefreshCw, Search, Trash2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
 import { Badge } from "@/components/ui/badge";
@@ -68,7 +68,16 @@ export function RedisManager({ hostId }: { hostId: string }) {
   const [slow, setSlow] = useState<SlowEntry[] | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => { setConn(readConn(hostId)); setInfo(null); setKeys([]); setSelected(""); setValue(null); }, [hostId]);
+  const scope = useRef({ hostId, conn });
+  if (scope.current.hostId !== hostId || scope.current.conn !== conn) scope.current = { hostId, conn };
+  const readSequence = useRef(0);
+  const scanSequence = useRef(0);
+  const valueTarget = useRef<{ scope: typeof scope.current; key: string } | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; readSequence.current++; scanSequence.current++; }; }, []);
+  const capture = () => { const current = scope.current; return () => mounted.current && scope.current === current; };
+
+  useEffect(() => { setConn(readConn(hostId)); setInfo(null); setKeys([]); setSelected(""); setValue(null); setDraft(null); setSlow(null); setConnecting(false); }, [hostId]);
 
   async function call<T>(action: string, extra: Record<string, unknown> = {}, target: Conn | null = conn) {
     const response = await v8Api.call<{ result: T }>("POST", `/api/v8/hosts/${encodeURIComponent(hostId)}/redis`, { action, conn: target, ...extra });
@@ -77,10 +86,13 @@ export function RedisManager({ hostId }: { hostId: string }) {
 
   async function loadInfo(target: Conn | null = conn) {
     if (!target) return;
+    const current = capture();
     setError("");
     try {
-      setInfo(await call<Info>("info", {}, target));
+      const result = await call<Info>("info", {}, target);
+      if (current()) setInfo(result);
     } catch (failure) {
+      if (!current()) return;
       setInfo(null);
       setError(errorMessage(failure, t));
     }
@@ -88,46 +100,59 @@ export function RedisManager({ hostId }: { hostId: string }) {
 
   async function scan(reset: boolean) {
     if (!conn) return;
+    const current = capture();
+    const scanId = ++scanSequence.current;
+    const active = () => current() && scanId === scanSequence.current;
     setScanning(true);
     try {
       const page = await call<{ cursor: string; keys: Key[] }>("scan", { cursor: reset ? "0" : cursor, pattern: pattern.trim() || "*", count: 500 });
+      if (!active()) return;
       setKeys((current) => (reset ? page.keys : [...current, ...page.keys.filter((key) => !current.some((item) => item.name === key.name))]));
       setCursor(page.cursor);
     } catch (failure) {
+      if (!active()) return;
       toast(tx("读取失败", "Load failed"), errorMessage(failure, t));
     } finally {
-      setScanning(false);
+      if (active()) setScanning(false);
     }
   }
 
   async function open(name: string) {
-    setSelected(name);
-    setValue(null);
-    setDraft(null);
+    const current = capture(), identity = scope.current;
+    const sequence = ++readSequence.current;
+    valueTarget.current = null;
+    setSelected(name); setValue(null); setDraft(null);
     try {
-      setValue(await call<Value>("get", { key: name }));
+      const result = await call<Value>("get", { key: name });
+      if (!current() || sequence !== readSequence.current) return;
+      valueTarget.current = { scope: identity, key: name };
+      setValue(result);
     } catch (failure) {
-      toast(tx("读取失败", "Load failed"), errorMessage(failure, t));
+      if (current() && sequence === readSequence.current) toast(tx("读取失败", "Load failed"), errorMessage(failure, t));
     }
   }
 
   async function edit(action: "delete" | "expire" | "set", extra: Record<string, unknown>, done: string) {
+    const target = valueTarget.current;
+    if (!target || target.scope !== scope.current || target.key !== selected) return;
+    const current = capture(), sequence = readSequence.current;
     try {
-      await call("" + action, { key: selected, confirm: true, ...extra });
-      toast(done, selected);
+      await call(action, { key: target.key, confirm: true, ...extra });
+      if (!current() || sequence !== readSequence.current) return;
+      toast(done, target.key);
       if (action === "delete") {
-        setKeys((current) => current.filter((key) => key.name !== selected));
-        setSelected("");
-        setValue(null);
-      } else {
-        await open(selected);
-      }
+        valueTarget.current = null;
+        setKeys((current) => current.filter((key) => key.name !== target.key));
+        setSelected(""); setValue(null); setDraft(null);
+      } else { await open(target.key); }
     } catch (failure) {
-      toast(tx("操作失败", "Action failed"), errorMessage(failure, t));
+      if (current() && sequence === readSequence.current) toast(tx("操作失败", "Action failed"), errorMessage(failure, t));
     }
   }
 
   useEffect(() => {
+    readSequence.current++; scanSequence.current++; valueTarget.current = null;
+    setSelected(""); setValue(null); setDraft(null); setKeys([]); setCursor("0"); setSlow(null); setInfo(null); setScanning(false);
     if (conn) {
       void loadInfo(conn);
       void scan(true);
@@ -135,12 +160,19 @@ export function RedisManager({ hostId }: { hostId: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn]);
 
+  async function loadSlow() {
+    const current = capture();
+    try { const result = await call<SlowEntry[]>("slowlog"); if (current()) setSlow(result); }
+    catch (failure) { if (current()) toast(tx("读取失败", "Load failed"), errorMessage(failure, t)); }
+  }
+
   async function connect() {
     const port = Number(form.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       toast(tx("端口无效", "Invalid port"));
       return;
     }
+    const current = capture();
     setConnecting(true);
     try {
       let credentialId = "";
@@ -160,20 +192,24 @@ export function RedisManager({ hostId }: { hostId: string }) {
         credentialId = stored?.credential?.id || id;
       }
       const next: Conn = { host: form.host.trim() || "127.0.0.1", port, db: 0, container: form.container.trim(), credentialId, ...(readOnly && form.password ? { password: form.password } : {}) };
+      if (!current()) return;
       await call<Info>("info", {}, next);
+      if (!current()) return;
       const remembered: Conn = { ...next };
       delete remembered.password;
       try { window.localStorage.setItem(storageKey(hostId), JSON.stringify(remembered)); } catch { /* per-browser convenience only */ }
       setForm({ ...form, password: "" });
       setConn(next);
     } catch (failure) {
+      if (!current()) return;
       toast(tx("连接失败", "Connection failed"), errorMessage(failure, t));
     } finally {
-      setConnecting(false);
+      if (current()) setConnecting(false);
     }
   }
 
   function disconnect() {
+    scope.current = { hostId, conn: null }; readSequence.current++; scanSequence.current++; valueTarget.current = null; setDraft(null); setSlow(null);
     try { window.localStorage.removeItem(storageKey(hostId)); } catch { /* ignore */ }
     setConn(null);
     setInfo(null);
@@ -232,10 +268,10 @@ export function RedisManager({ hostId }: { hostId: string }) {
         )}
         <div className="flex flex-wrap items-center gap-2">
           <span role="tablist" className="inline-flex gap-0.5 rounded-lg bg-muted p-0.5 text-sm">
-            {(["keys", "slow"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") call<SlowEntry[]>("slowlog").then(setSlow).catch((failure) => toast(tx("读取失败", "Load failed"), errorMessage(failure, t))); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : tx("慢查询", "Slow log")}</button>)}
+            {(["keys", "slow"] as const).map((value) => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => { setTab(value); if (value === "slow") void loadSlow(); }} className={`h-7 rounded-md px-3 ${tab === value ? "bg-card font-medium shadow-elev1" : "text-muted-foreground"}`}>{value === "keys" ? tx("键", "Keys") : tx("慢查询", "Slow log")}</button>)}
           </span>
           {tab === "keys" && <>
-            <select className={field} value={conn.db} onChange={(event) => setConn({ ...conn, db: Number(event.target.value) })} aria-label={tx("数据库", "Database")}>
+            <select className={field} value={conn.db} onChange={(event) => { const next = { ...conn, db: Number(event.target.value) }; scope.current = { hostId, conn: next }; readSequence.current++; valueTarget.current = null; setSelected(""); setValue(null); setDraft(null); setConn(next); }} aria-label={tx("数据库", "Database")}>
               {Array.from(new Set([0, conn.db, ...databases.map((name) => Number(name.slice(2)))])).sort((a, b) => a - b).map((db) => <option key={db} value={db}>db{db}{info?.keyspace[`db${db}`] !== undefined ? ` (${info.keyspace[`db${db}`]})` : ""}</option>)}
             </select>
             <input className={`${field} min-w-0 flex-1 font-mono`} value={pattern} onChange={(event) => setPattern(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void scan(true); }} placeholder="user:*" aria-label={tx("匹配模式", "Pattern")} />

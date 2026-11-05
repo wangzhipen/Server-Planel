@@ -1,3 +1,5 @@
+import { useV8Query } from "@/hooks/use-v8-query";
+import { useWorkbenchVisible } from "@/layouts/workbench-context";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, Lock, LockOpen, RefreshCw, ShieldCheck } from "lucide-react";
@@ -52,24 +54,21 @@ function dateText(value?: string) {
 
 /** Certificates of one host, refreshed on demand and while any is issuing. */
 export function useSiteCerts(hostId?: string) {
-  const [certs, setCerts] = useState<SiteCert[]>([]);
-  const load = useCallback(async () => {
-    if (!hostId) return setCerts([]);
-    try {
-      const response = await v8Api.call<{ success: boolean; certs: SiteCert[] }>("GET", `/api/v8/site-ssl/certs?hostId=${encodeURIComponent(hostId)}`);
-      setCerts(response.certs || []);
-    } catch {
-      setCerts([]);
-    }
-  }, [hostId]);
-  useEffect(() => { void load(); }, [load]);
+  const visible = useWorkbenchVisible();
+  const query = useV8Query(`site-certs:${hostId || "none"}`, async (signal) => {
+    if (!hostId) return [] as SiteCert[];
+    const response = await v8Api.call<{ success: boolean; certs: SiteCert[] }>("GET", `/api/v8/site-ssl/certs?hostId=${encodeURIComponent(hostId)}`, undefined, { signal });
+    if (!response.success) throw new Error("certificate list request failed");
+    return response.certs || [];
+  }, [hostId], { enabled: Boolean(hostId), passSignal: true, retry: 0 });
+  const certs = query.data || [];
   const issuing = certs.some((cert) => cert.state === "issuing");
   useEffect(() => {
-    if (!issuing) return;
-    const timer = window.setInterval(() => void load(), 3000);
+    if (!issuing || !visible) return;
+    const timer = window.setInterval(query.reload, 3000);
     return () => window.clearInterval(timer);
-  }, [issuing, load]);
-  return { certs, reload: load };
+  }, [issuing, visible, query.reload]);
+  return { certs, reload: query.reload, error: query.error };
 }
 
 /** Compact HTTPS state for the website list. */

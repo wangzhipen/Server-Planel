@@ -54,9 +54,15 @@ func (s *sqliteStore) countActiveAdmins(ctx context.Context) (int, error) {
 }
 
 func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (ManagedUser, error) {
+	tx, err := s.beginUserWrite(ctx, false)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	defer tx.Rollback()
+
 	var current ManagedUser
 	var enabled int
-	err := s.database.QueryRowContext(ctx, `SELECT id, username, role, status, last_login_at, created_at, enabled FROM users WHERE id=? AND deleted_at=''`, id).
+	err = tx.QueryRowContext(ctx, `SELECT id, username, role, status, last_login_at, created_at, enabled FROM users WHERE id=? AND deleted_at=''`, id).
 		Scan(&current.ID, &current.Username, &current.Role, &current.Status, &current.LastLoginAt, &current.CreatedAt, &enabled)
 	if err != nil {
 		return ManagedUser{}, ErrUserNotFound
@@ -73,7 +79,8 @@ func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (
 	}
 	// Last-admin protection on demotion or disable.
 	if current.Role == "admin" && (newRole != "admin" || newStatus != "active") {
-		count, err := s.countActiveAdmins(ctx)
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=1 AND status='active' AND deleted_at=''`).Scan(&count)
 		if err != nil {
 			return ManagedUser{}, err
 		}
@@ -85,7 +92,10 @@ func (s *sqliteStore) updateUser(ctx context.Context, id, role, status string) (
 	if newStatus != "active" {
 		enabledFlag = 0
 	}
-	if _, err := s.database.ExecContext(ctx, `UPDATE users SET role=?, status=?, enabled=?, updated_at=? WHERE id=?`, newRole, newStatus, enabledFlag, nowISO(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=?, status=?, enabled=?, updated_at=? WHERE id=?`, newRole, newStatus, enabledFlag, nowISO(), id); err != nil {
+		return ManagedUser{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return ManagedUser{}, err
 	}
 	current.Role, current.Status = newRole, newStatus
@@ -136,15 +146,22 @@ func (s *sqliteStore) resetAdminPassword(ctx context.Context, id, password, expi
 }
 
 func (s *sqliteStore) softDeleteUser(ctx context.Context, id string) error {
+	tx, err := s.beginUserWrite(ctx, false)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	var role string
 	var enabled int
 	var status string
-	err := s.database.QueryRowContext(ctx, `SELECT role, status, enabled FROM users WHERE id=? AND deleted_at=''`, id).Scan(&role, &status, &enabled)
+	err = tx.QueryRowContext(ctx, `SELECT role, status, enabled FROM users WHERE id=? AND deleted_at=''`, id).Scan(&role, &status, &enabled)
 	if err != nil {
 		return ErrUserNotFound
 	}
 	if role == "admin" && enabled == 1 && status == "active" {
-		count, err := s.countActiveAdmins(ctx)
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=1 AND status='active' AND deleted_at=''`).Scan(&count)
 		if err != nil {
 			return err
 		}
@@ -152,11 +169,6 @@ func (s *sqliteStore) softDeleteUser(ctx context.Context, id string) error {
 			return ErrLastAdmin
 		}
 	}
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at=?, enabled=0, updated_at=? WHERE id=?`, nowISO(), nowISO(), id); err != nil {
 		return err
 	}

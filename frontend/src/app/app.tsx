@@ -738,7 +738,7 @@ function HostContextReconciler({ pathname }: { pathname: string }) {
       selectedHostId,
       hosts.data.hosts.map((host) => host.id),
     );
-    if (next !== selectedHostId) setSelectedHostId(next);
+    if (next !== selectedHostId) setSelectedHostId(next, { syncUrl: false });
   }, [
     invalidateSelectedHost,
     requestedHostRoute,

@@ -197,7 +197,7 @@ func mysqlCommandFor(request protocol.DatabaseRequest, client, dump string) (str
 	case "status":
 		return client + args + " --execute=" + shellQuote("SELECT VERSION()"), nil
 	case "size":
-		return client + args + " --execute=" + shellQuote("SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema="+quoteString(request.Database)), nil
+		return client + args + " --database=" + shellQuote(request.Database) + " --execute=" + shellQuote("SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema="+quoteString(request.Database)), nil
 	case "list_databases":
 		return client + args + " --execute=" + shellQuote("SHOW DATABASES"), nil
 	case "create_database":

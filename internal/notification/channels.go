@@ -107,15 +107,19 @@ type Sealer struct {
 
 // Channels stores and dispatches external notifications.
 type Channels struct {
-	Store  SettingStore
-	Sealer Sealer
-	Client *http.Client
-	mu     sync.Mutex
-	slots  chan struct{}
+	Store      SettingStore
+	Sealer     Sealer
+	Client     *http.Client
+	mu         sync.Mutex
+	wake       chan struct{}
+	startOnce  sync.Once
+	active     map[string]bool
+	callbacks  map[string]func(string, string, error)
+	retryDelay func(int) time.Duration
 }
 
 func NewChannels(store SettingStore, sealer Sealer) *Channels {
-	return &Channels{Store: store, Sealer: sealer, slots: make(chan struct{}, 8)}
+	return &Channels{Store: store, Sealer: sealer, wake: make(chan struct{}, 1), active: map[string]bool{}, callbacks: map[string]func(string, string, error){}}
 }
 
 var errChannels = errors.New("notification channels unavailable")
@@ -358,42 +362,7 @@ func (c *Channels) httpClient() *http.Client {
 // to the channels it names) and returns how many it went to. It returns
 // immediately; delivery runs on a small bounded worker pool.
 func (c *Channels) Notify(message Message) int {
-	if c == nil || c.Store == nil {
-		return 0
-	}
-	items, err := c.load(context.Background())
-	if err != nil {
-		return 0
-	}
-	chosen := map[string]bool{}
-	for _, id := range message.Channels {
-		chosen[id] = true
-	}
-	sent := 0
-	for _, item := range items {
-		if !item.Enabled || len(chosen) > 0 && !chosen[item.ID] || len(chosen) == 0 && !subscribed(item, message.Kind) || !loudEnough(item, message.Level) {
-			continue
-		}
-		select {
-		case c.slots <- struct{}{}:
-			sent++
-			go func(item Channel) {
-				defer func() { <-c.slots }()
-				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer cancel()
-				err := c.send(ctx, item, message)
-				c.record(ctx, item.ID, err)
-				if message.Done != nil {
-					message.Done(item.ID, item.Name, err)
-				}
-			}(item)
-		default:
-			if message.Done != nil {
-				message.Done(item.ID, item.Name, errors.New("通知队列已满，本条未发送"))
-			}
-		}
-	}
-	return sent
+	return c.enqueue(message)
 }
 
 func subscribed(item Channel, kind string) bool {

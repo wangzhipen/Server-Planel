@@ -86,6 +86,7 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
   const [detail, setDetail] = useState<(string | null)[] | null>(null);
   const [editor, setEditor] = useState<{ row: (string | null)[] | null; draft: Draft } | null>(null);
   const generation = useRef(0);
+  const mutationEpoch = useRef(0);
   const alive = useRef(true);
   const request = useRef<AbortController>();
   useEffect(() => { alive.current = true; return () => { alive.current = false; request.current?.abort(); generation.current++; }; }, []);
@@ -154,12 +155,15 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
     finally { if (alive.current && !controller.signal.aborted) setBusy(false); }
   }
   async function mutate(action: "insert" | "update" | "delete", row: (string | null)[] | null, values = {} as Record<string, string | null>) {
+    const epoch = mutationEpoch.current;
+    const currentScope = () => alive.current && epoch === mutationEpoch.current;
     const label = action === "delete" ? tx("删除这条数据", "Delete this row") : action === "update" ? tx("保存这条数据", "Save this row") : tx("新增一条数据", "Insert a row");
     if (!await confirm(action === "insert" ? tx("确认向 {d}.{t} 新增一条数据？", "Insert a row into {d}.{t}?", { d: database, t: table }) : tx("确认{action}？仅操作当前选中记录，主键：{key}", "Confirm {action}? Only the selected row is affected. Key: {key}", { action: label, key: JSON.stringify(primary(row!)) }), { title: label, confirmLabel: tx("确认", "Confirm"), destructive: action === "delete" })) return;
+    if (!currentScope()) return;
     setBusy(true); setError("");
     try {
       const result = await call(action, { table, values, key: row ? primary(row) : {}, original: row ? snapshot(row) : {}, confirm: true });
-      if (!alive.current) return;
+      if (!currentScope()) return;
       setEditor(null); setDetail(null); toast(tx("操作完成", "Done"), label);
       const keys = columns.filter(c => c.primary);
       const inserted = Object.fromEntries(keys.map(c => [c.name, c.autoIncrement && result.insertId && result.insertId !== "0" ? result.insertId : values[c.name] ?? null]));
@@ -167,8 +171,8 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
         setFilters(inserted); setOffset(0); setFilterColumn(keys.length === 1 ? keys[0].name : ""); setFilterValue(keys.length === 1 ? String(inserted[keys[0].name]) : ""); setFilterNull(false);
       } else { await load(); }
     }
-    catch (e) { if (alive.current) { setError(dataError(e, tx)); toast(tx("操作失败", "Failed"), dataError(e, tx)); } }
-    finally { if (alive.current) setBusy(false); }
+    catch (e) { if (currentScope()) { setError(dataError(e, tx)); toast(tx("操作失败", "Failed"), dataError(e, tx)); } }
+    finally { if (currentScope()) setBusy(false); }
   }
   function save() {
     if (!editor) return;
@@ -182,7 +186,7 @@ export function DatabaseDataBrowser({ hostId, database, credentialId, port, engi
     if (!Object.keys(values).length) { toast(tx("没有需要保存的字段", "No fields to save")); return; }
     void mutate(editor.row ? "update" : "insert", editor.row, values);
   }
-  function chooseTable(name: string) { request.current?.abort(); generation.current++; setTable(name); setView("data"); setOffset(0); setFilters({}); setFilterColumn(""); setFilterValue(""); setFilterNull(false); setData({}); setDetail(null); setEditor(null); setError(""); setBusy(false); }
+  function chooseTable(name: string) { mutationEpoch.current++; request.current?.abort(); generation.current++; setTable(name); setView("data"); setOffset(0); setFilters({}); setFilterColumn(""); setFilterValue(""); setFilterNull(false); setData({}); setDetail(null); setEditor(null); setError(""); setBusy(false); }
   const tableStats = table ? stats.get(table) : undefined;
   const activeFilter = Object.keys(filters).length > 0;
 

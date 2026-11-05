@@ -284,13 +284,38 @@ func (e *RemoteDatabaseExecutor) VerifyRestore(ctx context.Context, actor hosts.
 	if err != nil {
 		return err
 	}
-	request := protocol.DatabaseRequest{Action: "status", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: targetDatabase}
-	if mode == "agent" {
-		_, err = e.agentDatabaseRequest(ctx, actor, cfg, request)
-	} else {
-		_, err = e.directDatabaseRequest(ctx, actor, cfg, request)
+	request := protocol.DatabaseRequest{Action: "list_databases", Engine: cfg.engine, Port: cfg.port, AdminUsername: cfg.username, AdminPassword: cfg.password, Database: targetDatabase}
+	invoke := func(r protocol.DatabaseRequest) (protocol.DatabaseResponse, error) {
+		if mode == "agent" {
+			return e.agentDatabaseRequest(ctx, actor, cfg, r)
+		}
+		return e.directDatabaseRequest(ctx, actor, cfg, r)
 	}
+	listed, err := invoke(request)
+	if err != nil {
+		return err
+	}
+	if !restoreDatabaseListed(listed, targetDatabase) {
+		return errors.New("restored target database is missing or inaccessible")
+	}
+	// A target-bound connection also fails if it vanished after the listing.
+	request.Action = "size"
+	_, err = invoke(request)
 	return err
+}
+
+func restoreDatabaseListed(response protocol.DatabaseResponse, target string) bool {
+	for _, name := range response.Databases {
+		if name.Name == target {
+			return true
+		}
+	}
+	for _, name := range strings.Split(strings.TrimSpace(response.Output), "\n") {
+		if strings.TrimSpace(name) == target {
+			return true
+		}
+	}
+	return false
 }
 
 // Direct SSH staging belongs to the authenticated login user. Do not require
@@ -453,6 +478,10 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 		database := request.Database
 		base := client + " --dbname=" + shellQuote(database)
 		switch action {
+		case "size":
+			return base + " --tuples-only --no-align --command=" + shellQuote("SELECT pg_database_size(current_database())"), nil
+		case "list_databases":
+			return client + " --dbname=postgres --tuples-only --no-align --command=" + shellQuote("SELECT datname FROM pg_database WHERE datistemplate=false ORDER BY datname"), nil
 		case "status":
 			return base + " --tuples-only --no-align --command=" + shellQuote("SELECT version()"), nil
 		case "backup":
@@ -473,6 +502,10 @@ func remoteDatabaseCommand(request protocol.DatabaseRequest) (string, error) {
 	client := clientName + " --protocol=tcp --host=127.0.0.1 --port=" + strconv.Itoa(request.Port) + " --user=" + shellQuote(request.AdminUsername)
 	dump := dumpName + " --protocol=tcp --host=127.0.0.1 --port=" + strconv.Itoa(request.Port) + " --user=" + shellQuote(request.AdminUsername)
 	switch action {
+	case "list_databases":
+		return client + " --batch --raw --skip-column-names --execute=" + shellQuote("SHOW DATABASES"), nil
+	case "size":
+		return client + " --database=" + shellQuote(request.Database) + " --batch --raw --skip-column-names --execute=" + shellQuote("SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()"), nil
 	case "status":
 		return client + " --batch --raw --skip-column-names --execute=" + shellQuote("SELECT VERSION()"), nil
 	case "backup":

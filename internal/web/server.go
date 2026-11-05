@@ -1504,3 +1504,10 @@ func certificateSHA1(pemText string) string {
 	sum := sha1.Sum(block.Bytes) //nolint:gosec // Windows certificate thumbprints are SHA-1 by definition
 	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
+
+// StartNotificationDelivery binds persistent notification delivery to the process lifecycle.
+func (s *Server) StartNotificationDelivery(ctx context.Context) {
+	if s != nil && s.services.NotifyChannels != nil {
+		s.services.NotifyChannels.Start(ctx)
+	}
+}

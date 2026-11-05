@@ -91,16 +91,19 @@ type runtime struct {
 }
 
 type Service struct {
+	ResolveUser func(context.Context, string) (hosts.User, error)
+
 	Path  string
 	Hosts *hosts.AccessResolver
 	Dial  Dialer
 	// DialUDP opens a datagram channel through the Agent tunnel; UDP rules
 	// are only accepted when it is set and only for Agent hosts.
-	DialUDP     Dialer
-	MinPort     int
-	MaxPort     int
-	BindHost    string
-	idleTimeout time.Duration
+	DialUDP        Dialer
+	MinPort        int
+	MaxPort        int
+	BindHost       string
+	idleTimeout    time.Duration
+	accessInterval time.Duration
 
 	mu      sync.Mutex
 	rangeMu sync.RWMutex
@@ -463,7 +466,10 @@ func (s *Service) dial(ctx context.Context, item *runtime, host hosts.Host) (net
 	defer cancel()
 	// Connections act as the administrator who created the rule; access is
 	// re-checked so a disabled host or revoked grant stops forwarding.
-	user := hosts.User{ID: rule.CreatedBy, Role: "admin"}
+	user, err := s.mappingUser(dialCtx, rule.CreatedBy)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := s.Hosts.AuthorizeHost(user, rule.HostID); err != nil {
 		return nil, err
 	}
@@ -597,7 +603,11 @@ func (s *Service) relay(ctx context.Context, item *runtime, client net.Conn, can
 	item.lastAt = &now
 	hostID := item.rule.HostID
 	item.mu.Unlock()
-	host, err := s.Hosts.AuthorizeHost(hosts.User{ID: item.rule.CreatedBy, Role: "admin"}, hostID)
+	actor, err := s.mappingUser(ctx, item.rule.CreatedBy)
+	var host hosts.Host
+	if err == nil {
+		host, err = s.Hosts.AuthorizeHost(actor, hostID)
+	}
 	var upstream net.Conn
 	if err == nil {
 		upstream, err = s.dial(ctx, item, host)
@@ -647,6 +657,7 @@ func (s *Service) relay(ctx context.Context, item *runtime, client net.Conn, can
 			}
 		}
 	}()
+	go s.watchMappingAccess(ctx, item, cancel)
 	go func() { n, _ := io.Copy(upstream, activityReader{client, touch}); item.in.Add(n); done <- struct{}{} }()
 	go func() { n, _ := io.Copy(client, activityReader{upstream, touch}); item.out.Add(n); done <- struct{}{} }()
 	<-done
@@ -740,10 +751,16 @@ func (s *Service) relayUDP(item *runtime, pc net.PacketConn, client net.Addr, fl
 	item.lastAt = &now
 	hostID := item.rule.HostID
 	item.mu.Unlock()
-	host, err := s.Hosts.AuthorizeHost(hosts.User{ID: item.rule.CreatedBy, Role: "admin"}, hostID)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	actor, err := s.mappingUser(ctx, item.rule.CreatedBy)
+	var host hosts.Host
+	if err == nil {
+		host, err = s.Hosts.AuthorizeHost(actor, hostID)
+	}
 	var upstream net.Conn
 	if err == nil {
-		upstream, err = s.dial(context.Background(), item, host)
+		upstream, err = s.dial(ctx, item, host)
 	}
 	if err != nil {
 		item.mu.Lock()
@@ -778,10 +795,17 @@ func (s *Service) relayUDP(item *runtime, pc net.PacketConn, client net.Addr, fl
 			}
 		}
 	}()
+	access := time.NewTicker(s.recheckInterval())
+	defer access.Stop()
 	idle := time.NewTicker(udpIdleTimeout / 4)
 	defer idle.Stop()
 	for {
 		select {
+		case <-access.C:
+			if !s.mappingAccess(item) {
+				s.revokeMapping(item)
+				return
+			}
 		case packet := <-flow.queue:
 			if _, err := upstream.Write(packet); err != nil {
 				return

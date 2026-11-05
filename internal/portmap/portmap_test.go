@@ -52,7 +52,8 @@ func newService(t *testing.T, upstream string, dialed *[]string) *Service {
 	resolver := hosts.NewAccessResolver(hosts.NewMemoryRepository(hosts.Host{ID: "host-1", Name: "web01", ConnectionMode: "agent", Enabled: true}), map[string][]string{})
 	port := freePort(t)
 	return &Service{
-		Path: filepath.Join(t.TempDir(), "port-mappings.json"), Hosts: resolver, MinPort: port, MaxPort: port + 20, BindHost: "127.0.0.1",
+		ResolveUser: func(_ context.Context, id string) (hosts.User, error) { return hosts.User{ID: id, Role: "admin"}, nil },
+		Path:        filepath.Join(t.TempDir(), "port-mappings.json"), Hosts: resolver, MinPort: port, MaxPort: port + 20, BindHost: "127.0.0.1",
 		Dial: func(ctx context.Context, user hosts.User, host hosts.Host, target string, lan bool) (net.Conn, error) {
 			*dialed = append(*dialed, target+"|"+strconv.FormatBool(lan)+"|"+user.ID)
 			return net.Dial("tcp", upstream)
@@ -117,7 +118,7 @@ func TestForwardingAllowlistTestAndPersistence(t *testing.T) {
 		}
 	}
 
-	reloaded := &Service{Path: service.Path, Hosts: service.Hosts, Dial: service.Dial, MinPort: service.MinPort, MaxPort: service.MaxPort, BindHost: "127.0.0.1"}
+	reloaded := &Service{ResolveUser: service.ResolveUser, Path: service.Path, Hosts: service.Hosts, Dial: service.Dial, MinPort: service.MinPort, MaxPort: service.MaxPort, BindHost: "127.0.0.1"}
 	service.mu.Lock()
 	for _, item := range service.rules {
 		service.stop(item)

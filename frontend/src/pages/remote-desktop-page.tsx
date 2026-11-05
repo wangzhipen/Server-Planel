@@ -1,3 +1,4 @@
+import { observeVNCFrame } from "@/lib/vnc-frame";
 import { uiLocale } from "@/lib/formatters";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, ClipboardPaste, Copy, Download, Eye, Keyboard, Loader2, Maximize2, Monitor, MousePointer2, RefreshCw, Scaling, Settings2, ShieldCheck, Square } from "lucide-react";
@@ -191,6 +192,7 @@ export function RemoteDesktopPage() {
     rdpRef.current?.setScaled(scaled);
     const rfb = rfbRef.current;
     if (!rfb) return;
+
     rfb.scaleViewport = scaled;
     rfb.clipViewport = !scaled;
   }, [scaled]);
@@ -208,10 +210,7 @@ export function RemoteDesktopPage() {
       const width = framebuffer?._fbWidth || canvas.width, height = framebuffer?._fbHeight || canvas.height;
       setCanvasSize((previous) => previous?.width === width && previous.height === height ? previous : { width, height });
       setPhase((value) => value === "connected" ? value : "receiving");
-      try {
-        const pixels = canvas.getContext("2d")?.getImageData(0, 0, Math.min(48, canvas.width), Math.min(48, canvas.height)).data;
-        if (pixels && Array.from(pixels).some((value) => value !== 0)) { framebufferReadyRef.current = true; if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current); setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started)); setPhase("connected"); }
-      } catch { /* canvas readback is optional */ }
+
     }, 100);
   }, []);
   const connectVNC = useCallback(async (created: { id: string; websocketPath?: string }, credential: { username: string; password: string; domain: string }, attempt: number, started: number) => {
@@ -219,6 +218,13 @@ export function RemoteDesktopPage() {
     target.replaceChildren(); const settings = qualitySettings(quality);
     if (!RFBConstructor) throw new Error(t("remoteDesktop.createFailed"));
     const rfb = new RFBConstructor(target, created.websocketPath ? new URL(created.websocketPath, window.location.origin).toString().replace(/^http/, "ws") : v8DesktopWebSocketURL(created.id), { credentials: credential.password ? credential : undefined });
+    observeVNCFrame(rfb, () => {
+      if (attemptRef.current !== attempt) return;
+      framebufferReadyRef.current = true;
+      if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
+      setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
+      setPhase("connected");
+    });
     rfb.scaleViewport = scaled; rfb.clipViewport = !scaled; rfb.resizeSession = false; rfb.showDotCursor = false; rfb.viewOnly = viewOnly; rfb.focusOnClick = true; rfb.qualityLevel = settings.qualityLevel; rfb.compressionLevel = settings.compressionLevel;
     rfb.addEventListener("connect", () => { if (attemptRef.current !== attempt) return; connectedOnceRef.current = true; retriesRef.current = 0; if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current); setConnection("connected"); setPhase("receiving"); watchCanvas(attempt, started); framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000); });
     rfb.addEventListener("credentialsrequired", () => { if (attemptRef.current === attempt) { setPhase("authenticating"); setMessage(t("remoteDesktop.credentialsRequired")); setSettingsOpen(true); } });
@@ -244,9 +250,16 @@ export function RemoteDesktopPage() {
         if (attemptRef.current !== attempt) return;
         if (connectTimeoutRef.current !== null) window.clearTimeout(connectTimeoutRef.current);
         connectedOnceRef.current = true; retriesRef.current = 0;
-        setConnection("connected"); setPhase("connected");
+        setConnection("connected"); setPhase("receiving");
+        framebufferTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || framebufferReadyRef.current) return; setMessage(t("remoteDesktop.framebufferTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 30_000);
         if (displayWidth && displayHeight) setCanvasSize({ width: displayWidth, height: displayHeight });
+      },
+      onFirstFrame: () => {
+        if (attemptRef.current !== attempt) return;
+        framebufferReadyRef.current = true;
+        if (framebufferTimeoutRef.current !== null) window.clearTimeout(framebufferTimeoutRef.current);
         setFirstVisibleMs((value) => value ?? Math.max(0, performance.now() - started));
+        setPhase("connected");
       },
       onClosed: () => { if (attemptRef.current !== attempt) return; stopTimers(); rdpRef.current = null; setBusy(false); setConnection((value) => value === "error" ? value : "closed"); setPhase((value) => value === "error" ? value : "idle"); const dropped = sessionRef.current; sessionRef.current = null; setSession(null); if (dropped) void v8Api.closeDesktopSession(dropped.id).catch(() => undefined); autoReconnect(); },
       onError: (text) => { if (attemptRef.current !== attempt) return; setMessage(tx(`RDP 连接失败：${text}`, `RDP connection failed: ${text}`)); setConnection("error"); setPhase("error"); },
@@ -255,12 +268,12 @@ export function RemoteDesktopPage() {
     });
     if (attemptRef.current !== attempt) { handle.disconnect(); return; }
     rdpRef.current = handle; handle.setViewOnly(viewOnly); handle.setScaled(scaled);
-    connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
+    if (!connectedOnceRef.current) connectTimeoutRef.current = window.setTimeout(() => { if (attemptRef.current !== attempt || connectedOnceRef.current) return; setMessage(t("remoteDesktop.greetingTimeout")); setConnection("error"); setPhase("error"); void closeSession(); }, 60_000);
   }, [autoReconnect, closeSession, quality, scaled, stopTimers, t, tx, viewOnly]);
 
   async function start(reuseCredential = false) {
     if (!readyToConnect) return;
-    setStats(null);
+    setStats(null); framebufferReadyRef.current = false;
     userClosedRef.current = false;
     if (!reuseCredential) { retriesRef.current = 0; connectedOnceRef.current = false; }
     const credential = reuseCredential ? lastCredentialRef.current : { username, password, domain };

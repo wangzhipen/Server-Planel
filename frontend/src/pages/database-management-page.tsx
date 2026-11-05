@@ -355,7 +355,7 @@ export function DatabaseManagementPage({
 
   const current = engines?.[engine];
   const postgresAvailable = engines?.postgresql && engines.postgresql.state !== "missing";
-  if (connected && dataDatabase) return <DatabaseDataBrowser key={`${hostId}:${engine}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />;
+  if (connected && dataDatabase) return <DatabaseDataBrowser key={`${hostId}:${engine}:${port}:${credentialId}:${dataDatabase}`} hostId={hostId} database={dataDatabase} credentialId={credentialId} port={port} engine={engine} onClose={() => setDataDatabase("")} />;
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">

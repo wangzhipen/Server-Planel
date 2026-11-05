@@ -1,3 +1,5 @@
+import { readDismissed, writeDismissed } from "@/lib/notification-storage";
+export { readDismissed } from "@/lib/notification-storage";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { AskAIButton } from "@/components/ask-ai-button";
 import { askPrompts } from "@/lib/ask-ai";
@@ -40,25 +42,6 @@ export type NotificationItem = {
   severity: "danger" | "warning" | "info";
   path: string;
 };
-
-const dismissedKey = "server-panel-dismissed-notifications";
-
-export function readDismissed(): Set<string> {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(dismissedKey) || "[]") as unknown;
-    return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function writeDismissed(ids: Set<string>) {
-  try {
-    window.localStorage.setItem(dismissedKey, JSON.stringify([...ids].slice(-500)));
-  } catch {
-    /* optional */
-  }
-}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -193,6 +176,9 @@ export function NotificationsPage({
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), []);
+  const userId = String(session.data?.user?.id || "");
+
   const snapshot = useV8Query((signal) => loadNotificationFeed(signal, t), [], { passSignal: true, dedupKey: "notifications" });
   useEffect(() => onInboxChanged(() => snapshot.reload()), [snapshot.reload]);
   const alerts = useMemo(() => snapshot.data?.alerts || [], [snapshot.data]);
@@ -209,9 +195,15 @@ export function NotificationsPage({
   }, [snapshot.data]);
   // Removed notifications stay hidden on this device until their source
   // reports a new problem (a new id) or the user restores them.
-  const [dismissed, setDismissed] = useState<Set<string>>(() => readDismissed());
-  const dismiss = (ids: string[]) => setDismissed((current) => { const next = new Set([...current, ...ids]); writeDismissed(next); inboxChanged(); return next; });
-  const restore = () => { writeDismissed(new Set()); setDismissed(new Set()); inboxChanged(); };
+  const [hidden, setHidden] = useState<{ userId: string; ids: Set<string> }>({ userId: "", ids: new Set() });
+  const dismissed = hidden.userId === userId ? hidden.ids : new Set<string>();
+  useEffect(() => {
+    mutationVersion.current++;
+    setHidden({ userId, ids: readDismissed(userId) });
+    setMutationError(null); setMutatingNotificationId(null); setMarkingAllRead(false);
+  }, [userId]);
+  const dismiss = (ids: string[]) => { if (!userId) return; const next = new Set([...dismissed, ...ids]); writeDismissed(userId, next); setHidden({ userId, ids: next }); inboxChanged(); };
+  const restore = () => { writeDismissed(userId, new Set()); setHidden({ userId, ids: new Set() }); inboxChanged(); };
   const hiddenCount = alerts.filter((alert) => dismissed.has(alert.id)).length;
   const shown = alerts.filter((alert) => !dismissed.has(alert.id));
   const readShown = shown.filter((alert) => readIds.has(alert.id));

@@ -234,6 +234,9 @@ func (s *Service) CompleteMFA(ctx context.Context, pendingToken, code, clientAdd
 		delete(s.pending, key)
 		ok = false
 	}
+	if ok {
+		delete(s.pending, key)
+	} // Claim this challenge before checking the code.
 	s.pendingMu.Unlock()
 	if !ok {
 		return Session{}, User{}, ErrUnauthorized
@@ -245,19 +248,20 @@ func (s *Service) CompleteMFA(ctx context.Context, pendingToken, code, clientAdd
 	secret, err := unseal(flags.SealedTOTP)
 	if err != nil || !verifyTOTP(secret, code, s.now()) {
 		policy := s.Policy(ctx)
-		s.pendingMu.Lock()
 		item.attempts++
-		if item.attempts >= 5 {
-			delete(s.pending, key)
-		} else {
-			s.pending[key] = item
-		}
-		s.pendingMu.Unlock()
 		if policy.MaxFailedLogins > 0 {
-			if locked, _ := accounts.recordLoginFailure(ctx, item.userID, policy.MaxFailedLogins, time.Duration(policy.LockoutMinutes)*time.Minute); locked {
-				s.dropPending(key)
+			locked, failureErr := accounts.recordLoginFailure(ctx, item.userID, policy.MaxFailedLogins, time.Duration(policy.LockoutMinutes)*time.Minute)
+			if failureErr != nil {
+				return Session{}, User{}, failureErr
+			}
+			if locked {
 				return Session{}, User{}, ErrLocked
 			}
+		}
+		if item.attempts < 5 && item.expires.After(s.now()) && ctx.Err() == nil {
+			s.pendingMu.Lock()
+			s.pending[key] = item
+			s.pendingMu.Unlock()
 		}
 		return Session{}, User{}, ErrInvalidCode
 	}

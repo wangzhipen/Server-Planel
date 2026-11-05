@@ -851,6 +851,10 @@ func main() {
 	// Intranet port forwarding: Panel listeners relay to host services over
 	// the Agent tunnel (Agent hosts) or SSH direct-tcpip (Direct SSH hosts).
 	portMapService := &portmap.Service{
+		ResolveUser: func(ctx context.Context, id string) (hosts.User, error) {
+			user, err := authService.User(ctx, id)
+			return hosts.User{ID: user.ID, Role: user.Role}, err
+		},
 		Path:     filepath.Join(dataDir, "port-mappings.json"),
 		Hosts:    hostResolver,
 		MinPort:  envInt("PANEL_PORTMAP_MIN_PORT", 20000),
@@ -929,6 +933,7 @@ func main() {
 	aiTools.K8s = k8sService
 	schedulerContext, schedulerCancel := context.WithCancel(context.Background())
 	defer schedulerCancel()
+	panelHandler.StartNotificationDelivery(schedulerContext)
 	monitorService.StartSampler(schedulerContext, hosts.User{ID: "monitoring-sampler", Role: "admin"}, 15*time.Second)
 	// The panel's own server is always a managed, monitored host (see
 	// internal/panelhost); only on Linux, where the local Agent installer runs.

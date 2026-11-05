@@ -27,6 +27,7 @@ export interface RDPOptions {
   /** fast, balanced (default) or best; see the bridge's guacd settings. */
   quality?: string;
   onConnected(width: number, height: number): void;
+  onFirstFrame?(): void;
   onClosed(): void;
   onError(message: string): void;
   onClipboard(text: string): void;
@@ -220,7 +221,8 @@ export async function openRDP(options: RDPOptions): Promise<RDPHandle> {
     const match = /^0\.,4\.ping,\d+\.(\d+);/.exec(event.data);
     if (match) { const sample = Date.now() - Number(match[1]); if (sample >= 0 && sample < 60_000) rtt = rtt === null ? sample : Math.round(rtt * 0.6 + sample * 0.4); }
   });
-  client.onsync = () => { frames++; };
+  let firstFrame = false;
+  client.onsync = () => { frames++; if (!firstFrame && display.getWidth() > 0 && display.getHeight() > 0) { firstFrame = true; options.onFirstFrame?.(); } };
   const statsTimer = window.setInterval(() => { if (connected) options.onStats?.({ rttMs: rtt, fps: frames }); frames = 0; }, 1000);
 
   const sendKeys = (keys: number[]) => {

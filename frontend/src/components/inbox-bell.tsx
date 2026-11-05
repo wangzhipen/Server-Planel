@@ -1,3 +1,4 @@
+import { notificationStorageKey } from "@/lib/notification-storage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, BellRing, CheckCheck, ChevronRight, Inbox, Loader2 } from "lucide-react";
 import { v8Api } from "@/api/v8";
@@ -15,11 +16,12 @@ type InboxAlert = { id: string; state: string; title: string; level: string; sou
 
 const levelDot: Record<string, string> = { critical: "bg-destructive", warning: "bg-warning", info: "bg-muted-foreground/50" };
 
-const unreadCountKey = "server-panel-inbox-unread";
 
-function lastUnreadCount() {
+
+function lastUnreadCount(userId: string) {
+  if (!userId) return 0;
   try {
-    return Number(window.sessionStorage.getItem(unreadCountKey)) || 0;
+    return Number(window.sessionStorage.getItem(notificationStorageKey(userId, "unread"))) || 0;
   } catch {
     return 0;
   }
@@ -34,13 +36,17 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
   const [open, setOpen] = useState(false);
   const [tick, setTick] = useState(0);
   const [clearing, setClearing] = useState(false);
-  const [dismissed, setDismissed] = useState(() => readDismissed());
+  const session = useV8Query("current-session", (signal) => v8Api.getCurrentSession({ signal }), []);
+  const userId = String(session.data?.user?.id || "");
+  const [hidden, setHidden] = useState<{userId: string; ids: Set<string>}>({userId:"", ids:new Set()});
+  const dismissed = hidden.userId === userId ? hidden.ids : new Set<string>();
+  useEffect(() => { setHidden({userId, ids: readDismissed(userId)}); }, [userId]);
   const root = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const timer = window.setInterval(() => setTick((value) => value + 1), 60_000);
-    const stop = onInboxChanged(() => { setDismissed(readDismissed()); setTick((value) => value + 1); });
+    const stop = onInboxChanged(() => { setHidden({userId, ids: readDismissed(userId)}); setTick((value) => value + 1); });
     return () => { window.clearInterval(timer); stop(); };
-  }, []);
+  }, [userId]);
   const alerts = useV8Query<InboxAlert[]>(
     (signal) => v8Api.call<{ events?: InboxAlert[] }>("GET", "/api/v8/alert-center/events?state=firing&topLevel=1&limit=50", undefined, { signal }).then((response) => (response.events || []).filter((event) => event.state === "firing" && !event.ackBy)),
     [],
@@ -69,14 +75,14 @@ export function InboxBell({ onNavigate }: { onNavigate: (path: string) => void }
   // The feed loads a few seconds after the page. Until then the last known
   // count stands in, so the badge does not jump on every page load.
   useEffect(() => {
-    if (!feed.data) return;
+    if (!feed.data || !userId) return;
     try {
-      window.sessionStorage.setItem(unreadCountKey, String(unread.length));
+      window.sessionStorage.setItem(notificationStorageKey(userId, "unread"), String(unread.length));
     } catch {
       /* the badge only starts from zero */
     }
-  }, [feed.data, unread.length]);
-  const total = unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount());
+  }, [feed.data, unread.length, userId]);
+  const total = unacked.length + waitingApprovals + (feed.data ? unread.length : lastUnreadCount(userId));
 
   // Close on a click outside or Escape; open again loads the latest.
   useEffect(() => {

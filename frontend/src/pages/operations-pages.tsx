@@ -1,3 +1,4 @@
+import { ErrorNotice } from "@/components/error-notice";
 import { PageBarActions } from "@/components/page-bar-actions";
 import { listenScope, normalizePortRow, parseNetworkStatus, primaryAddress, sortPorts } from "@/lib/host-network";
 import { useRemembered } from "@/lib/remembered";
@@ -2150,10 +2151,10 @@ export function ProductWebsitePage({
 
 /** Keeps the page's certificate list in step with the selected host. */
 function SiteCertsSync({ hostId, tick, listed, onCerts }: { hostId?: string; tick: number; listed: string; onCerts: (certs: SiteCert[]) => void }) {
-  const { certs, reload } = useSiteCerts(hostId);
+  const { certs, reload, error } = useSiteCerts(hostId);
   useEffect(() => { onCerts(certs); }, [certs, onCerts]);
   useEffect(() => { void reload(); }, [tick, listed, reload]);
-  return null;
+  return error ? <ErrorNotice error={error} onRetry={reload} /> : null;
 }
 
 function websiteFailure(message: string, tx: (zh: string, en: string) => string) {

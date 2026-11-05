@@ -180,9 +180,15 @@ func (s *postgresStore) countActiveAdmins(ctx context.Context) (int, error) {
 }
 
 func (s *postgresStore) updateUser(ctx context.Context, id, role, status string) (ManagedUser, error) {
+	tx, err := s.beginUserWrite(ctx, true)
+	if err != nil {
+		return ManagedUser{}, err
+	}
+	defer tx.Rollback()
+
 	var current ManagedUser
 	var enabled bool
-	err := s.database.QueryRowContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,''),enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&current.ID, &current.Username, &current.Role, &current.Status, &current.LastLoginAt, &current.CreatedAt, &enabled)
+	err = tx.QueryRowContext(ctx, `SELECT id,username,role,status,COALESCE(last_login_at::text,''),COALESCE(created_at::text,''),enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&current.ID, &current.Username, &current.Role, &current.Status, &current.LastLoginAt, &current.CreatedAt, &enabled)
 	if err != nil {
 		return ManagedUser{}, ErrUserNotFound
 	}
@@ -197,7 +203,8 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 		newStatus = status
 	}
 	if current.Role == "admin" && (newRole != "admin" || newStatus != "active") {
-		count, err := s.countActiveAdmins(ctx)
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=true AND status='active' AND deleted_at IS NULL`).Scan(&count)
 		if err != nil {
 			return ManagedUser{}, err
 		}
@@ -205,7 +212,10 @@ func (s *postgresStore) updateUser(ctx context.Context, id, role, status string)
 			return ManagedUser{}, ErrLastAdmin
 		}
 	}
-	if _, err := s.database.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4 WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE users SET role=$1,status=$2,enabled=$3,updated_at=$4 WHERE id=$5 AND deleted_at IS NULL`, newRole, newStatus, newStatus == "active", time.Now().UTC(), id); err != nil {
+		return ManagedUser{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return ManagedUser{}, err
 	}
 	current.Role, current.Status = newRole, newStatus
@@ -254,13 +264,20 @@ func (s *postgresStore) resetAdminPassword(ctx context.Context, id, password, ex
 }
 
 func (s *postgresStore) softDeleteUser(ctx context.Context, id string) error {
+	tx, err := s.beginUserWrite(ctx, true)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
 	var role, status string
 	var enabled bool
-	if err := s.database.QueryRowContext(ctx, `SELECT role,status,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&role, &status, &enabled); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT role,status,enabled FROM users WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&role, &status, &enabled); err != nil {
 		return ErrUserNotFound
 	}
 	if role == "admin" && enabled && status == "active" {
-		count, err := s.countActiveAdmins(ctx)
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role='admin' AND enabled=true AND status='active' AND deleted_at IS NULL`).Scan(&count)
 		if err != nil {
 			return err
 		}
@@ -268,11 +285,6 @@ func (s *postgresStore) softDeleteUser(ctx context.Context, id string) error {
 			return ErrLastAdmin
 		}
 	}
-	tx, err := s.database.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET deleted_at=$1,enabled=false,updated_at=$1 WHERE id=$2`, time.Now().UTC(), id); err != nil {
 		return err
 	}
