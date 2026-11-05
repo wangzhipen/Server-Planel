@@ -172,7 +172,7 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 						if json.Unmarshal(body, &decoded) == nil && len(decoded.Choices) > 0 && (len(decoded.Error) == 0 || string(decoded.Error) == "null") {
 							state = "accepted"
 						}
-					} else if (res.StatusCode == 400 || res.StatusCode == 422) && reasoningParameterError(body) {
+					} else if (res.StatusCode == 400 || res.StatusCode == 422) && reasoningProbeRejected(body, level == "__panel_invalid_effort__") {
 						state = "rejected"
 					}
 				}
@@ -212,4 +212,22 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 func reasoningParameterError(body []byte) bool {
 	normalized := strings.NewReplacer("_", "", " ", "", ".", "", "-", "").Replace(strings.ToLower(string(body)))
 	return strings.Contains(normalized, "reasoningeffort")
+}
+
+// Some gateways deliberately replace validation details with a generic error.
+// Only the invalid-value control may use that response: an otherwise identical
+// request with a valid level has already returned a well-formed completion.
+func reasoningProbeRejected(body []byte, invalidControl bool) bool {
+	if reasoningParameterError(body) {
+		return true
+	}
+	if !invalidControl {
+		return false
+	}
+	var decoded struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &decoded) == nil && decoded.Error.Type == "invalid_request_error"
 }

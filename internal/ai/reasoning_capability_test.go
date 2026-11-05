@@ -32,7 +32,7 @@ func reasoningFixture(t *testing.T, controlAccepted bool) (*Service, *int) {
 		case "__panel_invalid_effort__":
 			if !controlAccepted {
 				w.WriteHeader(422)
-				io.WriteString(w, `{"error":{"message":"Invalid reasoning effort"}}`)
+				io.WriteString(w, `{"error":{"message":"请求未被接受，请检查请求内容后重试","type":"invalid_request_error"}}`)
 				return
 			}
 			fallthrough
@@ -135,5 +135,15 @@ func TestReasoningParameterErrorFormats(t *testing.T) {
 		if reasoningParameterError([]byte(body)) {
 			t.Fatal(body)
 		}
+	}
+}
+
+func TestReasoningGenericErrorRequiresInvalidValueControl(t *testing.T) {
+	body := []byte(`{"error":{"message":"请求未被接受，请检查请求内容后重试","type":"invalid_request_error"}}`)
+	if !reasoningProbeRejected(body, true) || reasoningProbeRejected(body, false) {
+		t.Fatal("generic error was not bounded to the differential control")
+	}
+	if reasoningProbeRejected([]byte(`{"error":{"type":"authentication_error"}}`), true) {
+		t.Fatal("authentication is not parameter validation")
 	}
 }

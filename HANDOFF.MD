@@ -2,7 +2,7 @@
 
 ## 2026-11-06：推理程度与延迟优化开发
 
-- r301真实验收发现网关非法档位返回400但错误字段用空格/dot等格式，不能仅匹配reasoning_effort；r302补齐格式归一化并用probeVersion=2使旧未确定缓存失效。原r301未开放档位不可记为档位选择验收通过。
+- r301真实验收发现网关非法档位返回400但错误正文实际为泛化中文message/type=invalid_request_error，无字段名；不能仅匹配reasoning_effort。仅在相同payload合法值成功之后，对非法值负对照接受该JSON400，普通档位的泛化错误仍为未知；r302还补齐格式归一化并用probeVersion=2使旧未确定缓存失效。原r301未开放档位不可记为档位选择验收通过。
 - 新增默认/low/medium/high/xhigh，按provider+model实测能力开放；必须额外用非法effort值作负对照，接受非法值的网关不能记为支持。超时、401/429、HTTP200错误对象均不标支持。检测最多5次短请求、全局单并发、预算/用量/审计，缓存包括接入地址和密钥变化，7天过期。
 - contractgen一次进程仍持有旧的generated路由，新增路由后首次api-contract.js可能过期；再编译运行contractgen、manifestgen，contractgate通过后才构建。UI双语门禁不识别三元素标签元组；标签存[中文,English]二元素对，不加白名单。
 - AI全包回归约300秒，不能因为暂时没输出就误判卡死。低强度实测短提示更快只是小样本；不能承诺920f575b的132秒任务按相同比例缩短。当前详细状态docs/acceptance/2026-11-06-ai-reasoning-latency.md。
