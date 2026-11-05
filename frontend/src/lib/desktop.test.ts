@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DESKTOP_TAB_LIMIT, isStickyPath, openDesktopTab } from "./desktop";
+import { DESKTOP_TAB_LIMIT, desktopLoginTarget, isStickyPath, openDesktopTab } from "./desktop";
 
 describe("openDesktopTab", () => {
+  it("refuses a thirteenth live tab without evicting work", () => {
+    const full = Array.from({ length: DESKTOP_TAB_LIMIT }, (_, i) => `/app/hosts/${i}/terminal`);
+    expect(openDesktopTab(full, full[0], "/app/new", true)).toEqual(full);
+    expect(openDesktopTab(full, full[0], full[2], true)).toEqual(full);
+  });
   it("switches to a page that is already open", () => {
     expect(openDesktopTab(["/app/", "/app/hosts"], "/app/", "/app/hosts", false)).toEqual(["/app/", "/app/hosts"]);
   });
@@ -25,6 +30,19 @@ describe("openDesktopTab", () => {
     expect(next).toHaveLength(DESKTOP_TAB_LIMIT);
     expect(next).not.toContain("/app/plain");
     expect(next).toContain("/app/new");
+  });
+});
+
+describe("desktopLoginTarget", () => {
+  it("keeps mini role even when sign-out lost the query", () => {
+    expect(desktopLoginTarget("m123", "")).toBe("/app/__mini");
+    expect(desktopLoginTarget("m123", "?next=/app/hosts")).toBe("/app/__mini");
+    expect(desktopLoginTarget("main", "?next=/app/hosts/h/terminal")).toBe("/app/hosts/h/terminal");
+  });
+  it("rejects external and malformed return paths", () => {
+    for (const next of ["//evil.test", "https://evil.test", "/app/\\evil", "/app/\nfoo", "/login"]) {
+      expect(desktopLoginTarget("main", `?next=${encodeURIComponent(next)}`)).toBe("/app/");
+    }
   });
 });
 

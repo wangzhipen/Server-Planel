@@ -43,7 +43,7 @@ function start() {
   } else if (window.location.pathname === "/login") {
     renderRoot(standalone(<LoginView panel={boot.panel} />));
   } else if (!boot.session) {
-    window.location.replace("/login");
+    window.location.replace(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
     return;
   } else if (window.location.pathname === "/app/__mini") {
     document.documentElement.dataset.mini = "";

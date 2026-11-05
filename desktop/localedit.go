@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -78,6 +79,9 @@ func (a *App) openLocalEdit(w *Window, id, name, content string, choose bool) st
 	if len(content) > localEditLimit {
 		return "too large"
 	}
+	if !editableText([]byte(content)) {
+		return "encoding"
+	}
 	if a.edits == nil {
 		a.edits = map[string]*localEdit{}
 	}
@@ -89,7 +93,7 @@ func (a *App) openLocalEdit(w *Window, id, name, content string, choose bool) st
 		logf("local edit: %v", err)
 		return "cannot write"
 	}
-	file := filepath.Join(dir, safeFileName(name))
+	file := filepath.Join(dir, localEditName(name, choose))
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		logf("local edit: %v", err)
 		return "cannot write"
@@ -97,7 +101,10 @@ func (a *App) openLocalEdit(w *Window, id, name, content string, choose bool) st
 	edit := &localEdit{id: id, window: w, file: file, stop: make(chan struct{}), synced: contentHash([]byte(content))}
 	a.edits[id] = edit
 	go edit.watch(a)
-	openInEditor(file, choose)
+	if err := openInEditor(file, choose); err != nil {
+		a.stopLocalEdit(id)
+		return "cannot open editor"
+	}
 	return ""
 }
 
@@ -113,20 +120,40 @@ func validEditID(id string) bool {
 	return true
 }
 
-// openInEditor uses the program Windows has for the file's type, Notepad when
-// there is none, or asks which one when the person wants to choose.
-func openInEditor(file string, choose bool) {
+// Never invoke a remote file's open association: scripts and shortcuts can run.
+// An explicit choice is still available; the default is always a text editor.
+func localEditName(name string, choose bool) string {
+	name = safeFileName(name)
+	// Open With must also receive a text document, never an executable suffix.
 	if choose {
-		if err := exec.Command("rundll32.exe", "shell32.dll,OpenAs_RunDLL", file).Start(); err == nil {
-			return
+		name += ".txt"
+	}
+	return name
+}
+
+func editorCommand(file string, choose bool) *exec.Cmd {
+	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	if choose {
+		return exec.Command(filepath.Join(system, "rundll32.exe"), "shell32.dll,OpenAs_RunDLL", file)
+	}
+	return exec.Command(filepath.Join(system, "notepad.exe"), file)
+}
+
+func openInEditor(file string, choose bool) error {
+	if choose {
+		if err := editorCommand(file, true).Start(); err == nil {
+			return nil
 		}
 	}
-	r, _, _ := procShellExecuteW.Call(0, up("open"), up(file), 0, 0, swShowNormal)
-	if r <= 32 {
-		if err := exec.Command("notepad.exe", file).Start(); err != nil {
-			logf("local edit: open: %v", err)
-		}
+	if err := editorCommand(file, false).Start(); err != nil {
+		logf("local edit: open: %v", err)
+		return err
 	}
+	return nil
+}
+
+func editableText(content []byte) bool {
+	return utf8.Valid(content) && !bytes.ContainsRune(content, 0) && !bytes.ContainsRune(content, '\uFFFD')
 }
 
 // watch sends the page each save. A save counts once the file has held still
@@ -175,7 +202,7 @@ func (e *localEdit) watch(a *App) {
 		if same {
 			continue
 		}
-		if !utf8.Valid(content) {
+		if !editableText(content) {
 			ui(func() { e.tell(a, map[string]any{"error": "encoding"}) })
 			continue
 		}

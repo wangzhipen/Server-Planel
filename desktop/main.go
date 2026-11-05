@@ -65,6 +65,7 @@ type App struct {
 	finished         map[string]string
 	cardWindow       *Card
 	edits            map[string]*localEdit
+	detachPending    map[string]*Window
 	locked           bool
 }
 
@@ -503,15 +504,35 @@ func (a *App) detachedEntry(id string) *DetachedWindow {
 }
 
 // openDetached moves a page into a window of its own.
-func (a *App) openDetached(panel *Panel, path, id string) {
-	if panel == nil || len(a.config.Detached) >= detachedLimit || a.detachedEntry(id) != nil {
+func (a *App) openDetached(panel *Panel, path, id string) bool {
+	if panel == nil || len(a.config.Detached)+len(a.detachPending) >= detachedLimit || a.detachedEntry(id) != nil {
 		logf("detached window refused: %d open", len(a.config.Detached))
-		a.openWindow(panel, path, newWindowID(), true)
-		return
+		return false
 	}
 	a.config.Detached = append(a.config.Detached, DetachedWindow{ID: id, Panel: panel.ID, Path: path})
 	a.config.save()
 	a.openWindow(panel, path, id, true)
+	return true
+}
+
+// Reserve capacity before the source terminal hands off any shells. All access
+// is on the UI thread, including expiration. A refused request leaves it intact.
+func (a *App) prepareDetach(w *Window, id string) bool {
+	if w.panel == nil || !detachedID.MatchString(id) || a.detachedEntry(id) != nil || a.detachPending[id] != nil || len(a.config.Detached)+len(a.detachPending) >= detachedLimit {
+		return false
+	}
+	if a.detachPending == nil {
+		a.detachPending = map[string]*Window{}
+	}
+	a.detachPending[id] = w
+	time.AfterFunc(15*time.Second, func() {
+		ui(func() {
+			if a.detachPending[id] == w {
+				delete(a.detachPending, id)
+			}
+		})
+	})
+	return true
 }
 
 // panelHome is the panel's full window: where its moved-out pages go back to.
@@ -538,7 +559,7 @@ func (a *App) showPanel(id string) *Window {
 		return window
 	}
 	windowID := "p" + strconv.FormatInt(time.Now().UnixMilli(), 36)
-	if len(a.config.Detached) < detachedLimit {
+	if len(a.config.Detached)+len(a.detachPending) < detachedLimit {
 		a.config.Detached = append(a.config.Detached, DetachedWindow{ID: windowID, Panel: panel.ID, Path: "/"})
 		a.config.save()
 	} else {

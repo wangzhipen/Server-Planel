@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/components/ui/toast";
 import { localize, useI18n } from "@/i18n";
 import { desktopPost } from "@/lib/desktop";
-import { MAX_TEXT_BYTES } from "@/lib/file-experience";
+import { MAX_TEXT_BYTES, textReadError } from "@/lib/file-experience";
 import { FileChannel, toBase64 } from "@/lib/file-channel";
 import { onNativeEvent } from "@/desktop/native";
 
@@ -13,7 +13,7 @@ import { onNativeEvent } from "@/desktop/native";
 // over the version it was opened from. If the host's copy changed meanwhile,
 // the person decides.
 
-type Edit = { id: string; hostId: string; path: string; name: string; baseline: string; revision?: string; busy: boolean };
+type Edit = { id: string; hostId: string; path: string; name: string; baseline: string; revision?: string; busy: boolean; pending?: { content: string; overwrite: boolean } };
 type Conflict = { id: string; name: string; content: string };
 type Notice = { title: string; body?: string };
 
@@ -44,13 +44,17 @@ function tell(next: Notice) {
 async function readText(channel: FileChannel, path: string) {
   const read = await channel.request({ action: "read", path, offset: 0, length: MAX_TEXT_BYTES });
   if (typeof read.content !== "string" || read.eof === false) throw new Error("too large");
+  const problem = textReadError(read.content, new TextEncoder().encode(read.content).length, read.eof);
+  if (problem) throw new Error(problem);
   return { content: read.content, revision: typeof read.revision === "string" ? read.revision : undefined };
 }
 
 async function pushBack(edit: Edit, content: string, overwrite: boolean) {
-  if (edit.busy) return;
+  if (edit.busy) { edit.pending = { content, overwrite }; return; }
   edit.busy = true;
   try {
+    const problem = textReadError(content, new TextEncoder().encode(content).length, true);
+    if (problem) throw new Error(problem);
     const channel = channelFor(edit.hostId);
     const remote = await readText(channel, edit.path);
     if (!overwrite && remote.content !== edit.baseline) {
@@ -73,6 +77,16 @@ async function pushBack(edit: Edit, content: string, overwrite: boolean) {
     tell({ title: localize("没能保存回服务器：{name}", "Couldn't save back to the server: {name}").replace("{name}", edit.name), body: message.includes("FILE_CONFLICT") ? localize("服务器上的文件刚被改过，请再保存一次以比较", "The file on the server just changed; save again to compare") : message });
   } finally {
     edit.busy = false;
+    const pending = edit.pending;
+    delete edit.pending;
+    if (pending) {
+      if (conflict?.id === edit.id) {
+        conflict = { ...conflict, content: pending.content };
+        changed();
+      } else {
+        await pushBack(edit, pending.content, pending.overwrite);
+      }
+    }
   }
 }
 

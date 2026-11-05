@@ -337,7 +337,7 @@ function AppContent() {
     const expired = () => {
       if (leaving) return;
       leaving = true;
-      window.location.assign("/login");
+      window.location.assign(isDesktop() ? `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}` : "/login");
     };
     window.addEventListener("server-panel:session-expired", expired);
     return () => window.removeEventListener("server-panel:session-expired", expired);
@@ -350,7 +350,12 @@ function AppContent() {
     // the saved tabs, so a link to a specific page still opens that page.
     const start = browserPath();
     if (!saved) return null;
-    if (appRelativePath(start).split("?", 1)[0] !== "/") return { paths: openDesktopTab(saved.paths, saved.active, start, true), active: start };
+    if (appRelativePath(start).split("?", 1)[0] !== "/") {
+      const paths = openDesktopTab(saved.paths, saved.active, start, true);
+      if (paths.includes(start)) return { paths, active: start };
+      window.history.replaceState({}, "", saved.active);
+      return saved;
+    }
     window.history.replaceState({}, "", saved.active);
     return saved;
   });
@@ -445,8 +450,15 @@ function AppContent() {
       const previous = lastPathname.current;
       const newTab = pendingNewTab.current;
       pendingNewTab.current = false;
+      const opened = openDesktopTab(openPaths, previous, pathname, newTab);
+      if (!opened.includes(pathname)) {
+        window.history.replaceState({ panelPosition: historyPosition.current }, "", previous);
+        setPathname(previous);
+        window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+        return;
+      }
       lastPathname.current = pathname;
-      setOpenPaths((current) => openDesktopTab(current, previous, pathname, newTab));
+      setOpenPaths(opened);
       setVisitedPaths((current) => current.has(pathname) ? current : new Set([...current, pathname]));
       return;
     }
@@ -483,6 +495,10 @@ function AppContent() {
     if (nextPath === pathname) return;
     const newTab = newTabIntent.current;
     newTabIntent.current = false;
+    if (desktop && !openDesktopTab(openPaths, pathname, nextPath, newTab).includes(nextPath)) {
+      window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+      return;
+    }
     requestWorkspaceLeave(desktop ? "" : pathname, () => {
     pendingNewTab.current = newTab;
     setSplitPath((current) => focusWorkbenchPath(pathname, current, nextPath).splitPath);
@@ -494,6 +510,10 @@ function AppContent() {
 
   function activateTab(path: string) {
     if (path === pathname) return;
+    if (desktop && !openDesktopTab(openPaths, pathname, path, true).includes(path)) {
+      window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+      return;
+    }
     // In the client the page being left stays open in its tab, so nothing is lost.
     requestWorkspaceLeave(desktop ? "" : pathname, () => {
     if (!desktop) setOpenPaths((current) => recentWorkbenchPaths(current, path));
@@ -553,8 +573,13 @@ function AppContent() {
     },
     copyLink: (path) => { void copyText(panelOrigin() + path); },
     reopenClosed: () => {
-      const path = closedPaths.current.pop();
+      const path = closedPaths.current.at(-1);
       if (!path) return;
+      if (desktop && !openDesktopTab(openPaths, pathname, path, true).includes(path)) {
+        window.dispatchEvent(new Event("server-panel:desktop-tab-limit"));
+        return;
+      }
+      closedPaths.current.pop();
       newTabIntent.current = false;
       pendingNewTab.current = true;
       window.history.pushState({ panelPosition: ++historyPosition.current }, "", path);
@@ -629,6 +654,7 @@ function AppContent() {
         <HostContextReconciler pathname={pathname} />
         <ToastProvider>
           <HostAccessNotice />
+          <DesktopTabLimitNotice />
           <MainLayout
             activeRoute={route}
             activePath={pathname}
@@ -744,5 +770,16 @@ function HostAccessNotice() {
     return () =>
       window.removeEventListener("server-panel:host-invalid", listener);
   }, [t, toast]);
+  return null;
+}
+
+function DesktopTabLimitNotice() {
+  const { toast } = useToast();
+  const { tx } = useI18n();
+  useEffect(() => {
+    const show = () => toast(tx("标签已达上限，请先关闭一个标签", "Tab limit reached. Close a tab first."));
+    window.addEventListener("server-panel:desktop-tab-limit", show);
+    return () => window.removeEventListener("server-panel:desktop-tab-limit", show);
+  }, [toast, tx]);
   return null;
 }

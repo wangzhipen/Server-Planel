@@ -53,7 +53,7 @@ export function CertificateChangeDialog({ panel, open, onClose, onTrusted }: { p
   });
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="top-[calc(50%+29px)] max-w-lg">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{tx("核对面板的新证书", "Check the panel's new certificate")}</DialogTitle>
           <DialogDescription>{tx("如果证书不是你换的，可能有人在冒充面板，请不要继续。信任后登录和设置都会保留。", "If you didn't replace the certificate, someone may be impersonating the panel, so don't continue. Trusting it keeps your login and settings.")}</DialogDescription>

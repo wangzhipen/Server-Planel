@@ -12,6 +12,7 @@ export type LockSettings = { enabled: boolean; idleMinutes: number; withWindows:
 export type LastKnown = { at: number; hosts?: Array<{ id: string; name: string; online: boolean }> };
 export type NativeState = {
   maximized: boolean;
+  fullscreen: boolean;
   focused: boolean;
   panels: NativePanel[];
   windows: number;
@@ -31,6 +32,7 @@ export type NativeEvent = { t: string } & Record<string, unknown>;
 
 const initial: NativeState = {
   maximized: false,
+  fullscreen: false,
   focused: true,
   panels: [],
   windows: 1,

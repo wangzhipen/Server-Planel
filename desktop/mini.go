@@ -59,7 +59,7 @@ func (a *App) openMini(panel *Panel) {
 		}
 	}
 	id := "m" + strconv.FormatInt(time.Now().UnixMilli(), 10)
-	if len(a.config.Detached) < detachedLimit {
+	if len(a.config.Detached)+len(a.detachPending) < detachedLimit {
 		a.config.Detached = append(a.config.Detached, DetachedWindow{ID: id, Panel: panel.ID, Path: miniPath, Top: true})
 		a.config.save()
 	} else {

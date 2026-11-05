@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Menu, type MenuEntry } from "@/desktop/menu";
 import { useNativeState } from "@/desktop/native";
 import { dragHandlers } from "@/desktop/window-controls";
+import { moveTabToWindow } from "@/desktop/tab-transfer";
 
 export type StripTab = { path: string; title: string; host?: string; offline?: boolean };
 
@@ -17,9 +18,7 @@ const TEAR_DISTANCE = 44;
 
 /** Moves a tab to a window of its own, terminals with their shells running. */
 export function popOutTab(path: string, actions: DesktopActions) {
-  const id = `d${Date.now().toString(36)}`;
-  desktopPost({ t: "window", id, path: appRelativePath(announceHandoff(path, id)) });
-  actions.close(path);
+  moveTabToWindow(path, (moved) => actions.close(moved));
 }
 
 /** Sends a tab back to its panel's full window; a window left with nothing closes. */

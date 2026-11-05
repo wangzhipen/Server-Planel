@@ -11,7 +11,7 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
       title: tx("在任何程序里", "From any program"),
       keys: settings.hotkey
         ? [[settings.hotkeyShow, tx("显示或隐藏客户端", "Show or hide the client")], [settings.hotkeyPalette, tx("快速搜索", "Quick search")]]
-        : [[settings.hotkeyPalette, tx("快速搜索", "Quick search")]],
+        : [],
     },
     {
       title: tx("标签", "Tabs"),
@@ -39,13 +39,13 @@ export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenCha
   ];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[calc(50%+29px)] max-h-[calc(100dvh-74px)] max-w-xl">
+      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{tx("键盘快捷键", "Keyboard shortcuts")}</DialogTitle>
           <DialogDescription>{tx("光标在终端里时，Ctrl+T、Ctrl+W、Ctrl+B、Ctrl+R 交给终端；关闭标签用 Ctrl+Shift+W。", "While the cursor is in a terminal, Ctrl+T, Ctrl+W, Ctrl+B and Ctrl+R belong to it; close the tab with Ctrl+Shift+W.")}</DialogDescription>
         </DialogHeader>
         <div className="mt-2 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-          {groups.map((group) => (
+          {groups.filter((group) => group.keys.length > 0).map((group) => (
             <section key={group.title}>
               <h3 className="dt-section-title">{group.title}</h3>
               <dl className="divide-y rounded-lg border">

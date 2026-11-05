@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronsUpDown, Languages, Loader2, Moon, QrCode, RefreshCw,
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useTheme } from "@/themes/theme-provider";
-import { desktopPost } from "@/lib/desktop";
+import { desktopPost, desktopLoginTarget } from "@/lib/desktop";
 import { setPanelPalette } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 import { PlainTitleBar } from "@/desktop/connect-view";
@@ -51,7 +51,7 @@ function deviceHash() {
 }
 
 function enter() {
-  window.location.assign("/app/");
+  window.location.assign(desktopLoginTarget());
 }
 
 function parsePanelInfo(page: Document, fallbackName: string): PanelInfo {

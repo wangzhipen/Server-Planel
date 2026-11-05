@@ -6,6 +6,7 @@ export type HandoffSession = { relay: string; title: string };
 type Stored = { at: number; target: string; sessions: HandoffSession[] };
 
 export const TERMINAL_HANDOFF_EVENT = "server-panel:terminal-handoff";
+export const TERMINAL_HANDOFF_CANCEL_EVENT = "server-panel:terminal-handoff-cancel";
 export type HandoffRequest = { path: string; target: string; moved?: string };
 
 // The gateway ends a shell nobody has claimed after 60 seconds.
@@ -29,6 +30,10 @@ export function announceHandoff(path: string, target: string) {
   const request: HandoffRequest = { path, target };
   window.dispatchEvent(new CustomEvent(TERMINAL_HANDOFF_EVENT, { detail: request }));
   return request.moved || path;
+}
+
+export function cancelHandoff(path: string, target: string) {
+  window.dispatchEvent(new CustomEvent(TERMINAL_HANDOFF_CANCEL_EVENT, { detail: { path, target } }));
 }
 
 export function storeHandoff(hostId: string, target: string, sessions: HandoffSession[]) {

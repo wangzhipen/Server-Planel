@@ -70,19 +70,20 @@ func (w *Window) pushState() {
 		adoptTo = home.id
 	}
 	w.emit(map[string]any{
-		"t":         "state",
-		"maximized": isZoomed(w.hwnd),
-		"focused":   foreground == w.hwnd,
-		"panels":    panels,
-		"windows":   len(a.order),
-		"detached":  w.detached(),
-		"pinned":    w.top,
-		"canAdopt":  home != nil && home != w,
-		"adoptTo":   adoptTo,
-		"lastKnown": w.lastKnown(),
-		"update":    a.updater.status(),
-		"locked":    a.locked,
-		"mini":      w.mini(),
+		"t":          "state",
+		"maximized":  isZoomed(w.hwnd),
+		"fullscreen": w.fullscreen,
+		"focused":    foreground == w.hwnd,
+		"panels":     panels,
+		"windows":    len(a.order),
+		"detached":   w.detached(),
+		"pinned":     w.top,
+		"canAdopt":   home != nil && home != w,
+		"adoptTo":    adoptTo,
+		"lastKnown":  w.lastKnown(),
+		"update":     a.updater.status(),
+		"locked":     a.locked,
+		"mini":       w.mini(),
 		"settings": map[string]any{
 			"closeAction": a.config.CloseAction, "autostart": autostartEnabled(), "notify": a.config.Notify,
 			"hotkey": a.config.Hotkey, "hotkeyShow": a.config.HotkeyShow, "hotkeyPalette": a.config.HotkeyPalette,
@@ -261,6 +262,15 @@ func (w *Window) onMessage(message, source string) {
 			}
 			ui(func() { a.openDetached(panel, path, id) })
 		}
+	case "windowPrepare":
+		w.emit(map[string]any{"t": "windowPrepared", "id": m.ID, "ok": a.prepareDetach(w, m.ID)})
+	case "windowCommit":
+		ok := a.detachPending[m.ID] == w && w.panel != nil && validPanelPath(m.Path)
+		if ok {
+			delete(a.detachPending, m.ID)
+			ok = a.openDetached(w.panel, m.Path, m.ID)
+		}
+		w.emit(map[string]any{"t": "windowOpened", "id": m.ID, "ok": ok})
 	case "pin":
 		w.setTop(m.On)
 	case "paletteClosed":

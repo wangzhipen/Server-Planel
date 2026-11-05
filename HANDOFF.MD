@@ -1,5 +1,26 @@
 # 修复交接记录
 
+## 2026-11-05：桌面端 D01–D09 修复
+
+- 用户授权修复同日桌面审查9项。源码/范围/验证边界见 docs/acceptance/2026-11-05-desktop-repair.md；原审查报告保留历史发现，不能把其中“未修改代码”当作本轮状态。
+- 默认本机编辑必须明确启动文本编辑器，禁止用远端扩展名的open关联；Open With使用.txt副本。下载使用独立临时文件并拒绝同目标在途任务；忙碌保存只保留最新内容并串行校验/回传，不解除版本保护。
+- 独立窗口先预留ID和容量，再交接、创建确认后关闭源页；禁止满额随机换ID后仍关闭源终端。预留要同时协调其他面板窗口和mini。
+- Portal视口变量必须放html；原有useVisualViewport的内联变量也要减去桌面标题栏，不能只加CSS默认值。全屏0偏移；专属弹窗旧top偏移已改为共享定位。
+- 原生隔离启动本轮被自动审批拒绝“blocked by policy”，未绕过；只能报告已构建、Go真文件I/O和浏览器真实生产接口/模拟原生桥，不可冒充原生Windows完整验收。
+- 浏览器验收几何应对可见getByRole('dialog')取值；querySelector('[role=dialog]')会误取隐藏的其他弹窗，曾产生top196的错误结果。mini没有.dt-mini类，按实际“迷你监控”标题与路由断言；这两次是工具错误，不是新产品缺陷。
+- go vet默认有既有Win32 unsafe.Pointer告警，不能写成默认vet通过。报告/临时文件/构建输出均保持在项目D盘build内。
+
+## 2026-11-05 桌面端只读深度审查
+
+- 报告：docs/acceptance/2026-11-05-desktop-review.md；HTML在build/reports/desktop-review-20261105.html，证据在build/desktop-audit。审查基线3fa64367，真实UI用r296发布包提取的ServerPanel 2.0.296，不使用仓库旧2.0.0客户端。未修改产品代码/UI或部署。
+- 9项发现：D01本机编辑ShellExecute可执行脚本（源码/文件关联）；D02并发同目标下载共用.part，真Windows隔离复现返回成功却写成BBB111（期望AAA111）；D03编辑回传busy时丢最新保存；D04桌面编辑未校验NUL/U+FFFD；D05全sticky标签超12；D06独立窗口满8后回退新ID不匹配终端交接；D07快捷键关闭后帮助仍称可用；D08迷你窗口重登固定进入/app/而非/app/__mini，实际看到完整工作台；D09用户补图确认审计抽屉top0/z50与桌面46px/z75标题栏重叠。
+- 证据分级：D02为真本地HTTP+文件I/O（Go overlay不改源文件）；D03/04/05/06为原代码转译+mock函数复现；D01未执行脚本；D08为真实原生窗口。原Go测试通过、前端相关6文件50测试通过，36路由仅证明渲染/读取，不等于全部CRUD验收。
+- 桌面当前继承生产Sakura（樱粉）配色：primary 345 48% 50%、background 350 30% 96%、radius1.25rem，不能按默认stone假定生产颜色。标题实际微软雅黑。后续沿用共享token与组件。
+- 多窗口CDP需以实际boot.windowId选择main/mini，不能用第一个page；缩放后截图裁切、mobile-sheet动画中间态可能误判，须测量目标可见弹窗并等待动画结束。本次150%最终fits=true，不作为UI问题。
+- 生物识别、安装卸载/开机注册、原地更新/回滚、真实证书更换、上传或覆盖业务文件未执行。测试客户端用本项目D盘独立data-dir和TEMP，已退出；产品代码无改动。
+- 审查缓存清理被自动审批拒绝（blocked by policy），未绕过；独立WebView2缓存保留在build/desktop-audit/runtime/webview，未写回C盘。最终退出HTTP200跳转/login；表单异步加载，不能立即count=0就认定退出失败。
+- D09在build/desktop-audit/drawer-repro.mjs用真实AuditDetail/Drawer/WindowControls和桌面编译CSS复现，样本数据无业务写入，未操作用户正在使用的客户端。原样exit1：标题y24–46与标题栏y0–46重叠；只调z会遮住窗口控件；恢复z75并预留46px后标题y70–92。仅诊断CSS，产品未改。Portal在body，后续桌面偏移变量必须可被Portal继承；Web与全屏偏移需分别验证。Radix外部pointer-events禁用使elementFromPoint跳过视觉上更高的标题栏，不能只靠命中测试断言无遮挡。Docker/K8s/服务/用户等共享抽屉要联动回归。
+
 ## 项目产物目录约定（2026-11-04 用户明确要求）
 
 - 报告、可视化 HTML、截图、验收日志和临时脚本写入本项目 D 盘目录，不再使用 C:/Users/root/.codex/visualizations。

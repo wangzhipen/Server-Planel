@@ -91,11 +91,11 @@ func fetchToFile(ctx context.Context, client *http.Client, request *http.Request
 	if response.StatusCode != http.StatusOK {
 		return statusError(response.StatusCode)
 	}
-	part := dest + ".part"
-	file, err := os.Create(part)
+	file, err := os.CreateTemp(filepath.Dir(dest), ".panel-download-*.part")
 	if err != nil {
 		return err
 	}
+	part := file.Name()
 	defer func() {
 		if err != nil {
 			file.Close()
@@ -182,6 +182,12 @@ func (a *App) saveFile(w *Window, id, hostID, remote, name string, size int64) {
 	if !chosen {
 		w.emit(map[string]any{"t": "saveFile", "id": id, "state": "dismissed", "name": name})
 		return
+	}
+	for _, active := range a.downloads {
+		if strings.EqualFold(filepath.Clean(active.dest), filepath.Clean(dest)) {
+			refuse(a.t("这个位置已有下载正在进行，请等待完成或选择其他文件名", "A download to this location is already running. Wait or choose another name."))
+			return
+		}
 	}
 	a.config.SaveDir = filepath.Dir(dest)
 	a.config.save()

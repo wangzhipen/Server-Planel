@@ -10,6 +10,17 @@ html[data-desktop] body {
   cursor: default;
 }
 
+/* Portals live in body, outside .dt-shell. Reserve the native frame here so
+   every shared drawer/dialog sees the same content viewport. */
+html[data-desktop] {
+  --panel-frame-top: 46px;
+  --panel-viewport-top: var(--panel-frame-top);
+  --panel-viewport-height: calc(100dvh - var(--panel-frame-top));
+}
+html[data-desktop][data-desktop-fullscreen],
+html[data-desktop][data-mini],
+html[data-desktop][data-card] { --panel-frame-top: 0px; }
+
 html[data-desktop] ::-webkit-scrollbar { width: 10px; height: 10px; }
 html[data-desktop] ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;

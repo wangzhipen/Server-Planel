@@ -82,7 +82,15 @@ export function openDesktopTab(paths: readonly string[], active: string, next: s
   if (opened.length <= DESKTOP_TAB_LIMIT) return opened;
   const evict = opened.findIndex((path) => path !== next && path !== active && !isStickyPath(path));
   if (evict >= 0) opened.splice(evict, 1);
+  else return [...paths];
   return opened;
+}
+
+/** Keep the window's role across password, QR and MFA sign-in. */
+export function desktopLoginTarget(windowId = window.__SP_DESKTOP__?.windowId || "", search = window.location.search) {
+  if (/^m[0-9]+$/.test(windowId)) return "/app/__mini";
+  const next = new URLSearchParams(search).get("next") || "";
+  return next.startsWith("/app/") && !/[\\\r\n]/.test(next) ? next : "/app/";
 }
 
 const TABS_PREFIX = "server-panel-desktop-tabs:";

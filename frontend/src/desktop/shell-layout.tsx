@@ -1,5 +1,6 @@
 import { CONNECTION_BACK_EVENT } from "@/lib/network";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useToast } from "@/components/ui/toast";
 import {
   ExternalLink, PanelTopClose, Pin, PinOff, ArrowDownUp, ArrowLeft, ArrowRight, Bell, CircleUser, Download, Languages, Layers, ListTodo, LogOut, MonitorCog, Moon, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RefreshCw, Search, Sparkles, Sun, UserRound, WifiOff, X,
 } from "lucide-react";
@@ -220,6 +221,12 @@ export function MainLayout({
 }) {
   const actions = desktopActions as DesktopActions;
   const { t, tx, language } = useI18n();
+  const { toast } = useToast();
+  useEffect(() => {
+    const failed = () => toast(tx("无法移到独立窗口，请关闭其他独立窗口后重试", "Could not move the tab. Close another detached window and retry."));
+    window.addEventListener("server-panel:window-transfer-failed", failed);
+    return () => window.removeEventListener("server-panel:window-transfer-failed", failed);
+  }, [toast, tx]);
   const { selectedHostId } = useAppStore();
   const boot = window.__SP_DESKTOP__;
   const panelLabel = boot?.panel?.name || (boot?.panel?.url || "").replace(/^https?:\/\//, "") || "Server Panel";
@@ -413,6 +420,11 @@ export function MainLayout({
     wasOffline.current = !health.online;
   }, [health.known, health.online]);
   useNativeEvent("fullscreen", (event) => setFullscreen(Boolean(event.on)));
+  useEffect(() => setFullscreen(native.fullscreen), [native.fullscreen]);
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-desktop-fullscreen", fullscreen);
+    return () => document.documentElement.removeAttribute("data-desktop-fullscreen");
+  }, [fullscreen]);
 
   // Every shortcut lives here. While the terminal has the keyboard, the plain
   // Ctrl combinations are the shell's (Ctrl+W deletes a word there).

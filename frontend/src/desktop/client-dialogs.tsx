@@ -203,7 +203,7 @@ export function ClientSettingsDialog({ open, onOpenChange }: { open: boolean; on
   const closeChoices: Array<[ClientSettings["closeAction"], string]> = [["ask", tx("每次询问", "Ask each time")], ["tray", tx("隐藏到托盘", "Hide to tray")], ["quit", tx("退出程序", "Quit")]];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="top-[calc(50%+29px)] max-h-[calc(100dvh-74px)] max-w-xl">
+      <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{tx("客户端设置", "Client settings")}</DialogTitle>
           <DialogDescription>{tx("只影响这台电脑上的客户端，面板本身的设置在「设置」页。", "These apply to the client on this computer; the panel's own settings are on the Settings page.")}</DialogDescription>

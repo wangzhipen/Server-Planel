@@ -76,7 +76,7 @@ export function PanelIdentityDialog({ panel, onClose }: { panel: NativePanel | n
   };
   return (
     <Dialog open={!!panel} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="top-[calc(50%+29px)] max-h-[calc(100dvh-74px)] max-w-md overflow-y-auto">
+      <DialogContent className="max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tx("名称、图标和地址", "Name, picture and addresses")}</DialogTitle>
           <DialogDescription>{tx("只保存在这台电脑上，不影响面板本身。", "Kept on this computer only; the panel itself doesn't change.")}</DialogDescription>

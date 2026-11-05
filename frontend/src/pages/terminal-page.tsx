@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 import { BatchExecDialog, RecordingsDialog } from "@/pages/terminal-extras";
 import { isDesktop } from "@/lib/desktop";
-import { TERMINAL_HANDOFF_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
+import { TERMINAL_HANDOFF_EVENT, TERMINAL_HANDOFF_CANCEL_EVENT, handoffKey, newRelayId, saveLiveSessions, storeHandoff, takeHandoff, takeLiveSessions, type HandoffRequest } from "@/lib/terminal-handoff";
 
 import { v8Api, v8TerminalURL } from "@/api/v8";
 import { hasCapability } from "@/api/capabilities";
@@ -693,7 +693,17 @@ export function TerminalPage({
       request.moved = `/hosts/${encodeURIComponent(hostId)}/terminal`;
     };
     window.addEventListener(TERMINAL_HANDOFF_EVENT, onHandoff);
-    return () => window.removeEventListener(TERMINAL_HANDOFF_EVENT, onHandoff);
+    const onCancel = (event: Event) => {
+      const request = (event as CustomEvent<HandoffRequest>).detail;
+      if (pagePath !== request.path) return;
+      takeHandoff(hostId, request.target);
+      keepShells.current = false;
+    };
+    window.addEventListener(TERMINAL_HANDOFF_CANCEL_EVENT, onCancel);
+    return () => {
+      window.removeEventListener(TERMINAL_HANDOFF_EVENT, onHandoff);
+      window.removeEventListener(TERMINAL_HANDOFF_CANCEL_EVENT, onCancel);
+    };
   }, [desktop, hostId, pagePath]);
 
   // The page already open here picks up shells sent to this window.

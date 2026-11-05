@@ -509,3 +509,66 @@ func TestPanelIdentityValues(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestConcurrentDownloadsSameDestination(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	releaseFirst, releaseSecond := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		prefix, suffix, release := "AAA", "111", releaseFirst
+		if r.URL.Path == "/second" {
+			prefix, suffix, release = "BBB", "222", releaseSecond
+		}
+		sum := sha256.Sum256([]byte(prefix + suffix))
+		w.Header().Set("X-Content-SHA256", hex.EncodeToString(sum[:]))
+		w.Header().Set("Content-Length", "6")
+		_, _ = w.Write([]byte(prefix))
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+			_, _ = w.Write([]byte(suffix))
+		case <-r.Context().Done():
+		}
+	}))
+	defer server.Close()
+	dest := filepath.Join(t.TempDir(), "same.txt")
+	firstStarted, secondStarted := make(chan struct{}), make(chan struct{})
+	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+	run := func(route string, started chan struct{}, done chan error) {
+		r, _ := http.NewRequest("GET", server.URL+route, nil)
+		done <- fetchToFile(ctx, server.Client(), r, dest, time.Second*5, func(n, total int64) {
+			if n == 3 {
+				close(started)
+			}
+		})
+	}
+	go run("/first", firstStarted, firstDone)
+	select {
+	case <-firstStarted:
+	case <-ctx.Done():
+		t.Fatal("first timeout")
+	}
+	go run("/second", secondStarted, secondDone)
+	select {
+	case <-secondStarted:
+	case <-ctx.Done():
+		t.Fatal("second timeout")
+	}
+	close(releaseSecond)
+	secondErr := <-secondDone
+	secondContent, secondReadErr := os.ReadFile(dest)
+	if secondErr != nil || secondReadErr != nil || string(secondContent) != "BBB222" {
+		t.Errorf("second download: err=%v read=%v content=%q", secondErr, secondReadErr, secondContent)
+	}
+	close(releaseFirst)
+	firstErr := <-firstDone
+	content, readErr := os.ReadFile(dest)
+	t.Logf("first=%v second=%v final=%q read=%v", firstErr, secondErr, content, readErr)
+	if firstErr != nil || readErr != nil || string(content) != "AAA111" {
+		t.Fatalf("successful first download published another download's bytes: %q", content)
+	}
+	parts, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".panel-download-*.part"))
+	if len(parts) != 0 {
+		t.Fatalf("temporary downloads leaked: %v", parts)
+	}
+}

@@ -184,6 +184,9 @@ func (w *Window) start() {
 
 // load opens a page of this window's panel, or the connect screen without one.
 func (w *Window) load(path string) {
+	if w.mini() {
+		path = miniPath
+	}
 	if w.panel == nil {
 		w.showConnect()
 		return
