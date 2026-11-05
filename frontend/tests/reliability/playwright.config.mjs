@@ -1,4 +1,9 @@
 import { defineConfig } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const browserTemp = fileURLToPath(new URL("../../../build/tmp/browser/", import.meta.url));
+mkdirSync(browserTemp, { recursive: true });
+for (const key of ["TEMP", "TMP", "TMPDIR"]) process.env[key] = browserTemp;
 export default defineConfig({
   testDir: ".", testMatch: "module-repair.pw.mjs", workers: 1, retries: 0, timeout: 30000,
   reporter: [["list"], ["json", { outputFile: "../../../build/module-repair/browser-regressions.json" }]],

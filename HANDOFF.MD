@@ -276,3 +276,12 @@
 - 生产隔离PostgreSQL通知测试：加密队列关闭连接重开后12成功/13HTTP、峰值8，1次503重试；0外部接收人，独立schema及二进制已清理。生产通知页删除/恢复与面板+账号范围存储通过；未执行真实双账号切换。
 - 收尾发现RDP Client.onsync在display.flush完成前触发，且仅size/sync不是真实画面。补强为观察可见图层绘图指令并等待实际flush；不把光标负图层算桌面。真实Guacamole+原生WebSocket黑图像回归与noVNC同类回归通过，补强源码尚待r306部署。本次不能只改文档将RDP标为通过。
 - 真实Windows桌面新连接、原生MySQL完整备份恢复、SQL写入切表全矩阵、生产映射撤权和双账号切换仍未完整验收。相应修复的隔离测试不冒充这些实测。
+
+## 2026-11-06 r306 最终读回与交付
+
+- r306实际部署完成：v1.1.0-6889775c-r306，运行源码6889775c79ae521c0caf8aabd233bfaf3951d055已推送Gitee；health/ready、schema28、前端哈希1848abb6e00bf4101b3f94df24a267e0ec4a9bb093d14975b19c39742f8159b6一致。桌面签名更新入口实际2.0.306；不是已安装客户端升级成功证据。
+- 最终前端91文件372测试、typecheck、Chrome5项定向回归全部通过，含真实Guacamole与noVNC协议/绘图、Redis、切表、证书异步。浏览器profile临时目录与报告均在项目build。Go全量此前通过，后端业务未再修改，MFA测试补有界失败并复跑3次通过。
+- r306 Chrome重新检查36导航入口、15主机入口+K8s/VM复查、8全局路由，0 JS错误、1440/390无文档横向溢出。远程桌面主机子路由应是/hosts/:id/desktop；旧脚本remote-desktop后缀可能落默认页，本次改正并实读。K8s读取偶有加载等待，不以短等待字符数判空白；本次host复查真实集群内容已读取。
+- 最终内存约52.8MiB、TasksCurrent=9；20次loopback串行health P50=1.977ms、P95=7.169ms；仅点测不是容量/稳定P95承诺。虚拟机503为无KVM环境限制，未标功能通过。
+- 本轮13项修复源码已部署；原生Redis、隔离生产PostgreSQL并发/通知投递及生产通知页面验证通过，临时资源全部清理。原生MySQL完整恢复、原生SQL切表写矩阵、真实双账号切换、生产映射撤权、真实Windows新桌面连接仍未完整执行，不能将修复部署与这些业务验收混为一谈。
+- 完整记录docs/acceptance/2026-11-06-module-repair.md；HTML build/reports/module-repair-20261106.html，已验证1440/390布局和搜索筛选。原始日志在build/module-repair。r305原生数据验收记录保留，r306补强RDP后重新部署/验收，不因文档提交重建运行时。
