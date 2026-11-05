@@ -1,0 +1,143 @@
+package ai
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+)
+
+// This narrows only the schemas sent up front. Every allowed tool remains in
+// the deferred catalogue, and execution still goes through invokeTool.
+const initialToolSchemaBytes = 10 * 1024
+const initialToolCount = 16
+
+var baseRequestTools = map[string]bool{"list_hosts": true, "panel_overview": true, "host_query": true, "host_exec": true, "web_search": true, "web_fetch": true}
+
+type toolTopic struct {
+	words []string
+	names []string
+}
+
+var requestToolTopics = []toolTopic{
+	{[]string{"指标", "cpu", "内存", "磁盘", "负载", "监控", "metric", "monitor", "memory", "disk"}, []string{"host_metrics", "host_metrics_history"}},
+	{[]string{"排查", "诊断", "故障", "异常", "报错", "健康", "diagnos", "troubleshoot", "incident", "health"}, []string{"host_diagnose", "host_metrics", "host_service_logs", "recent_changes", "list_alerts", "config_read", "file_browse"}},
+	{[]string{"日志", "journal", "logs"}, []string{"host_service_logs"}},
+	{[]string{"文件", "目录", "配置", "file", "folder", "directory", "config"}, []string{"config_read", "config_edit", "config_restore", "file_browse", "file_manage"}},
+	{[]string{"服务", "重启", "启动", "停止", "systemd", "service", "restart"}, []string{"host_service_logs", "host_service_action", "plan_submit"}},
+	{[]string{"docker", "容器", "container"}, []string{"host_docker"}},
+	{[]string{"告警", "alert"}, []string{"list_alerts"}},
+	{[]string{"任务", "task", "job", "进度"}, []string{"list_tasks", "host_job_start", "host_job_status"}},
+	{[]string{"记住", "记忆", "remember", "memory"}, []string{"memory_save", "knowledge_search"}},
+	{[]string{"知识", "knowledge"}, []string{"knowledge_search"}},
+	{[]string{"联网", "搜索", "最新", "新闻", "查找", "search", "latest", "news", "http://", "https://"}, []string{"web_search", "web_fetch"}},
+	{[]string{"项目", "网站", "网页", "代码", "编程", "开发", "部署", "project", "website", "webpage", "code", "coding", "develop", "deploy"}, []string{"project_write", "project_read", "project_deploy", "plan_submit"}},
+}
+
+func selectRequestTools(tools []MCPTool, input ChatRequest) (initial, deferred []MCPTool) {
+	text := strings.ToLower(input.ContextType)
+	// Follow-ups retain the preceding intent. Do not scan tool output, credentials
+	// or the full historical transcript to choose a tool catalogue.
+	turns := 0
+	for i := len(input.Messages) - 1; i >= 0 && turns < 3; i-- {
+		if input.Messages[i].Role == "user" {
+			text += " " + requestToolIntent(input.Messages[i].Content)
+			turns++
+		}
+	}
+	wanted := map[string]bool{}
+	for _, topic := range requestToolTopics {
+		for _, word := range topic.words {
+			if strings.Contains(text, word) {
+				for _, name := range topic.names {
+					wanted[name] = true
+				}
+				break
+			}
+		}
+	}
+	type candidate struct {
+		tool  MCPTool
+		score int
+	}
+	ranked := make([]candidate, 0, len(tools))
+	for _, tool := range tools {
+		score := 0
+		if len(tools) <= 6 {
+			score = 10
+		}
+		if baseRequestTools[tool.Name] {
+			score = 100
+		}
+		if wanted[tool.Name] {
+			score = 200
+		}
+		if strings.Contains(text, strings.ToLower(tool.Name)) {
+			score = 300
+		}
+		ranked = append(ranked, candidate{tool, score})
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].score != ranked[j].score {
+			return ranked[i].score > ranked[j].score
+		}
+		return ranked[i].tool.Name < ranked[j].tool.Name
+	})
+	selected := map[string]bool{}
+	size := 0
+	for _, item := range ranked {
+		if item.score == 0 || len(initial) >= initialToolCount {
+			continue
+		}
+		encoded, err := json.Marshal(providerToolDefinition(item.tool))
+		if err != nil || size+len(encoded) > initialToolSchemaBytes {
+			continue
+		}
+		initial = append(initial, item.tool)
+		selected[item.tool.Name] = true
+		size += len(encoded)
+	}
+	for _, tool := range tools {
+		if !selected[tool.Name] {
+			deferred = append(deferred, tool)
+		}
+	}
+	// Stable order improves reuse of an unchanged catalogue and avoids map order
+	// changing the request prefix from one call to another.
+	sort.SliceStable(initial, func(i, j int) bool { return initial[i].Name < initial[j].Name })
+	sort.SliceStable(deferred, func(i, j int) bool { return deferred[i].Name < deferred[j].Name })
+	return initial, deferred
+}
+
+// Only known side-effect-free local reads may share one result in a batch.
+// host_exec, external tools and memory_save are deliberately excluded.
+func deduplicateRead(tool MCPTool) bool {
+	if tool.local == nil || !tool.local.ReadOnly || tool.local.NeedsConfirm != nil {
+		return false
+	}
+	switch tool.Name {
+	case "panel_overview", "list_hosts", "host_metrics", "host_metrics_history", "host_diagnose", "host_service_logs", "host_docker", "config_read", "file_browse", "recent_changes", "list_alerts", "list_tasks", "project_read":
+		return true
+	}
+	return false
+}
+
+// Negative instructions must not preload the very tools the user excluded.
+// This affects schema size only, never authorization or execution policy.
+func requestToolIntent(text string) string {
+	clauses := strings.FieldsFunc(strings.ToLower(clipText(text, 2000)), func(r rune) bool { return r == ',' || r == '，' || r == ';' || r == '；' || r == '。' || r == '\n' })
+	kept := []string{}
+	for _, clause := range clauses {
+		clause = strings.TrimSpace(clause)
+		negative := false
+		for _, prefix := range []string{"不要", "不调用", "不读取", "不执行", "不使用", "无需", "禁止", "do not ", "don't ", "never ", "without "} {
+			if strings.HasPrefix(clause, prefix) {
+				negative = true
+				break
+			}
+		}
+		if !negative {
+			kept = append(kept, clause)
+		}
+	}
+	return strings.Join(kept, " ")
+}

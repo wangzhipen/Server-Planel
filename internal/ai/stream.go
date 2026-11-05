@@ -704,7 +704,7 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 	for _, tool := range tools {
 		toolNames[providerFunctionName(tool.Name)] = tool.Name
 	}
-	everyday, deferred := splitTools(tools)
+	everyday, deferred := selectRequestTools(tools, input)
 	providerTools := make([]any, 0, len(everyday)+1)
 	for _, tool := range everyday {
 		providerTools = append(providerTools, providerToolDefinition(tool))

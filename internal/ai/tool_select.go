@@ -59,7 +59,7 @@ func findToolsDefinition(deferred []MCPTool) map[string]any {
 	sort.Strings(names)
 	return map[string]any{"type": "function", "function": map[string]any{
 		"name":        findToolsName,
-		"description": "加载其他工具后才能调用。可用分类：" + strings.Join(names, "、") + "。需要软件安装、K8s、安全中心、拨测、备份、端口映射、告警规则、定时任务、预案、Agent 升级或面板 API 时先调用它。",
+		"description": "加载当前列表之外的工具后才能调用。可用分类：" + strings.Join(names, "、") + "。找不到所需能力时，用工具名、分类或任务关键词加载；已加载的工具不必重复查找。",
 		"parameters": map[string]any{"type": "object", "properties": map[string]any{
 			"query": map[string]any{"type": "string", "description": "要找的能力，用分类名或关键词，如 security、k8s、备份"},
 		}, "required": []string{"query"}},
@@ -121,28 +121,67 @@ const maxParallelReads = 6
 func (s *Service) prefetchReads(ctx context.Context, userID string, input ChatRequest, calls []providerToolCall, tools []MCPTool) map[int]toolOutcome {
 	reads := []int{}
 	for index, call := range calls {
-		if call.Name != findToolsName && readsOnly(tools, call.Name, call.Arguments) {
-			reads = append(reads, index)
+		if call.Name == findToolsName || call.Name == todoToolName {
+			continue
 		}
+		// A later read may be a verification of this mutation. Do not move it
+		// ahead of the action/confirmation boundary, even when another read follows.
+		if !readsOnly(tools, call.Name, call.Arguments) || call.Name == "memory_save" || call.Name == "knowledge_save" {
+			break
+		}
+		reads = append(reads, index)
 	}
 	if len(reads) < 2 {
 		return nil
+	}
+	groups := [][]int{}
+	byKey := map[string]int{}
+	for _, index := range reads {
+		key := ""
+		for _, tool := range tools {
+			if tool.Name == calls[index].Name && deduplicateRead(tool) {
+				if encoded, err := json.Marshal(calls[index].Arguments); err == nil {
+					key = tool.Name + "\x00" + string(encoded)
+				}
+				break
+			}
+		}
+		if key != "" {
+			if group, ok := byKey[key]; ok {
+				groups[group] = append(groups[group], index)
+				continue
+			}
+			byKey[key] = len(groups)
+		}
+		groups = append(groups, []int{index})
 	}
 	outcomes := make(map[int]toolOutcome, len(reads))
 	var mu sync.Mutex
 	var wait sync.WaitGroup
 	slots := make(chan struct{}, maxParallelReads)
-	for _, index := range reads {
+	for _, group := range groups {
 		wait.Add(1)
-		go func(index int) {
+		go func(indices []int) {
 			defer wait.Done()
-			slots <- struct{}{}
+			select {
+			case slots <- struct{}{}:
+			case <-ctx.Done():
+				mu.Lock()
+				for _, i := range indices {
+					outcomes[i] = toolOutcome{err: ctx.Err()}
+				}
+				mu.Unlock()
+				return
+			}
 			defer func() { <-slots }()
+			index := indices[0]
 			value, err, confirmation := s.invokeTool(ctx, userID, input, calls[index].Name, calls[index].Arguments, tools)
 			mu.Lock()
-			outcomes[index] = toolOutcome{value: value, err: err, confirmation: confirmation}
+			for _, i := range indices {
+				outcomes[i] = toolOutcome{value: value, err: err, confirmation: confirmation}
+			}
 			mu.Unlock()
-		}(index)
+		}(group)
 	}
 	wait.Wait()
 	return outcomes
