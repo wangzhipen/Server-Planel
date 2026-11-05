@@ -32,7 +32,7 @@ func reasoningFixture(t *testing.T, controlAccepted bool) (*Service, *int) {
 		case "__panel_invalid_effort__":
 			if !controlAccepted {
 				w.WriteHeader(422)
-				io.WriteString(w, `{"error":{"message":"invalid reasoning_effort"}}`)
+				io.WriteString(w, `{"error":{"message":"Invalid reasoning effort"}}`)
 				return
 			}
 			fallthrough
@@ -122,5 +122,18 @@ func TestReasoningProbeRejectsConcurrentAndCanceledRequests(t *testing.T) {
 	_, err = s.TestReasoningCapabilities(ctx, "fixture", "test-model", "user-1")
 	if err == nil || *calls != 0 {
 		t.Fatal("canceled probe sent requests")
+	}
+}
+
+func TestReasoningParameterErrorFormats(t *testing.T) {
+	for _, body := range []string{`{"error":{"message":"Invalid reasoning effort"}}`, `{"error":{"param":"reasoning.effort"}}`, `{"error":"unsupported reasoning_effort"}`} {
+		if !reasoningParameterError([]byte(body)) {
+			t.Fatal(body)
+		}
+	}
+	for _, body := range []string{`{"error":"invalid API key"}`, `{"error":"model not found"}`, `{"error":"quota exceeded"}`} {
+		if reasoningParameterError([]byte(body)) {
+			t.Fatal(body)
+		}
 	}
 }

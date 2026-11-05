@@ -15,14 +15,15 @@ import (
 // The gateway's accepted wire parameters, not a claim about its hidden model.
 // Unknown transport/auth/quota failures never become 'unsupported'.
 type ReasoningCapability struct {
-	ProviderID string    `json:"providerId"`
-	Model      string    `json:"model"`
-	Validated  bool      `json:"validated"`
-	Known      bool      `json:"known"`
-	Supported  []string  `json:"supported"`
-	Rejected   []string  `json:"rejected"`
-	Unknown    []string  `json:"unknown"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	ProviderID   string    `json:"providerId"`
+	Model        string    `json:"model"`
+	Validated    bool      `json:"validated"`
+	Known        bool      `json:"known"`
+	Supported    []string  `json:"supported"`
+	Rejected     []string  `json:"rejected"`
+	Unknown      []string  `json:"unknown"`
+	ProbeVersion int       `json:"probeVersion"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 var reasoningLevels = []string{"low", "medium", "high", "xhigh"}
@@ -42,7 +43,7 @@ func reasoningCapabilityKey(provider, model, base, key string) string {
 }
 func (s *Service) reasoningCapabilityResolved(ctx context.Context, provider, model, base, key string) (ReasoningCapability, bool) {
 	report := ReasoningCapability{ProviderID: provider, Model: model, Supported: []string{}, Rejected: []string{}, Unknown: []string{}}
-	if s.Setting(ctx, reasoningCapabilityKey(provider, model, base, key), &report) != nil || !report.Known || s.cfg.Now().Sub(report.UpdatedAt) > 7*24*time.Hour {
+	if s.Setting(ctx, reasoningCapabilityKey(provider, model, base, key), &report) != nil || !report.Known || report.ProbeVersion != 2 || s.cfg.Now().Sub(report.UpdatedAt) > 7*24*time.Hour {
 		return ReasoningCapability{ProviderID: provider, Model: model, Supported: []string{}, Rejected: []string{}, Unknown: []string{}}, false
 	}
 	return report, true
@@ -124,7 +125,7 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 	if err != nil {
 		return ReasoningCapability{}, err
 	}
-	report := ReasoningCapability{ProviderID: provider, Model: model, Known: true, Supported: []string{}, Rejected: []string{}, Unknown: []string{}, UpdatedAt: s.cfg.Now().UTC()}
+	report := ReasoningCapability{ProviderID: provider, Model: model, Known: true, ProbeVersion: 2, Supported: []string{}, Rejected: []string{}, Unknown: []string{}, UpdatedAt: s.cfg.Now().UTC()}
 	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
 	defer cancel()
 	if err := s.checkBudget(ctx); err != nil {
@@ -171,7 +172,7 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 						if json.Unmarshal(body, &decoded) == nil && len(decoded.Choices) > 0 && (len(decoded.Error) == 0 || string(decoded.Error) == "null") {
 							state = "accepted"
 						}
-					} else if (res.StatusCode == 400 || res.StatusCode == 422) && strings.Contains(strings.ToLower(string(body)), "reasoning_effort") {
+					} else if (res.StatusCode == 400 || res.StatusCode == 422) && reasoningParameterError(body) {
 						state = "rejected"
 					}
 				}
@@ -204,4 +205,11 @@ func (s *Service) TestReasoningCapabilities(ctx context.Context, provider, model
 		return ReasoningCapability{}, err
 	}
 	return report, nil
+}
+
+// Compatible gateways use snake_case, dotted names or human-readable words.
+// A generic 400 is not enough: keep requiring an error about this parameter.
+func reasoningParameterError(body []byte) bool {
+	normalized := strings.NewReplacer("_", "", " ", "", ".", "", "-", "").Replace(strings.ToLower(string(body)))
+	return strings.Contains(normalized, "reasoningeffort")
 }
