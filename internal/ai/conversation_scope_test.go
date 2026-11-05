@@ -43,3 +43,26 @@ func TestConversationScopeSwitchPreservesHistoryAndSupportsAllHosts(t *testing.T
 		t.Fatal("rename changed host")
 	}
 }
+func TestScopeSwitchDoesNotResumePreviousHostChecklist(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	c, err := s.CreateConversation(ctx, "u1", "fixture", "h1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := `{"toolName":"` + todoToolName + `","result":{"items":[{"title":"old host task","status":"pending"}]}}`
+	if _, _, err := s.addMessageOnce(ctx, "u1", c.ID, Message{Role: "tool", Content: content, HostID: "h1"}); err != nil {
+		t.Fatal(err)
+	}
+	request := ChatRequest{ConversationID: c.ID, Messages: []ChatMessage{{Role: "user", Content: "继续"}}}
+	if len(s.restoreTodos(ctx, "u1", request)) != 1 {
+		t.Fatal("fixture did not restore checklist")
+	}
+	host := "h2"
+	if _, err := s.PatchConversation(ctx, "u1", c.ID, "", &host, "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.restoreTodos(ctx, "u1", request)) != 0 {
+		t.Fatal("old host checklist crossed scope boundary")
+	}
+}

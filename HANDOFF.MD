@@ -4,7 +4,8 @@
 
 - 根因changeScope直接调用newConversation，清空items和conversationId；后台原有主机绑定也会拒绝直接换hostId。改为同一会话PATCH范围，显式空字符串清除到全部主机，保持历史/草稿/附件，失败保持原上下文；权限沿用HostAccessResolver。
 - 切换边界在事务内写入[scope-change]记录，回放时旧待确认卡片失效；长任务restoreTodos不得越过范围边界恢复旧主机清单。新增接口通过可选PatchConversation能力兼容原Engine接口，rename省略hostId不覆盖范围。
-- 前端协议标记必须ASCII，不能把中文内部前缀塞入UI源码以绕过双语文案门禁；UI仍用现有note和ScopePicker样式。生产验证结果见后续本节补记，当前尚未部署。
+- 发布首次MSYS mv重命名缓存目录Permission denied时，先检查绝对路径在本项目build/cache/react内，原生Move-Item可完成同目录重命名；失败产物清理后重新构建校验，不能把构建失败当部署完成。
+- 前端协议标记必须ASCII，不能把中文内部前缀塞入UI源码以绕过双语文案门禁；UI仍用现有note和ScopePicker样式。生产a1017298/r300已部署，前端365测试和生产Chrome6项验收通过；记录docs/acceptance/2026-11-05-ai-host-scope.md。
 
 ## 2026-11-05：AI 18项修复与生产r299验收
 
