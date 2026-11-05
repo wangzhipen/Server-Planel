@@ -20,7 +20,7 @@ type toolTopic struct {
 
 var requestToolTopics = []toolTopic{
 	{[]string{"指标", "cpu", "内存", "磁盘", "负载", "监控", "metric", "monitor", "memory", "disk"}, []string{"host_metrics", "host_metrics_history"}},
-	{[]string{"排查", "诊断", "故障", "异常", "报错", "健康", "diagnos", "troubleshoot", "incident", "health"}, []string{"host_diagnose", "host_metrics", "host_service_logs", "recent_changes", "list_alerts", "config_read", "file_browse"}},
+	{[]string{"排查", "诊断", "故障", "异常", "报错", "健康", "diagnos", "troubleshoot", "incident", "health"}, []string{"host_diagnose"}},
 	{[]string{"日志", "journal", "logs"}, []string{"host_service_logs"}},
 	{[]string{"文件", "目录", "配置", "file", "folder", "directory", "config"}, []string{"config_read", "config_edit", "config_restore", "file_browse", "file_manage"}},
 	{[]string{"服务", "重启", "启动", "停止", "systemd", "service", "restart"}, []string{"host_service_logs", "host_service_action", "plan_submit"}},

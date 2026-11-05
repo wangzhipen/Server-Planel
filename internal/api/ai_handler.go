@@ -736,6 +736,10 @@ func aiErrorMessage(err error) string {
 		return "AI service unavailable"
 	}
 	switch {
+	case errors.Is(err, core.ErrProviderOutcomeUnknown):
+		return "模型请求已发送，但响应中断，结果尚未确定；已停止自动重发，避免重复推理"
+	case errors.Is(err, core.ErrProviderRetryBudget):
+		return "模型连续失败，已达到本轮自动重试上限，请稍后重试"
 	case errors.Is(err, hosts.ErrDenied):
 		return "host access denied"
 	case errors.Is(err, core.ErrProviderAuth):
@@ -812,6 +816,10 @@ func aiTurnFailure(err error) string {
 // retryable upstream failures from invalid input without parsing a message.
 func aiErrorCode(err error) string {
 	switch {
+	case errors.Is(err, core.ErrProviderOutcomeUnknown):
+		return "AI_PROVIDER_OUTCOME_UNKNOWN"
+	case errors.Is(err, core.ErrProviderRetryBudget):
+		return "AI_PROVIDER_RETRY_BUDGET"
 	case errors.Is(err, hosts.ErrDenied):
 		return "AI_HOST_ACCESS_DENIED"
 	case errors.Is(err, core.ErrProviderAuth):

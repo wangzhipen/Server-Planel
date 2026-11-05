@@ -76,7 +76,7 @@ func fallbackWorthy(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
-	for _, own := range []error{ErrInvalid, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff, ErrHostAIReadOnly, ErrUnavailable} {
+	for _, own := range []error{ErrProviderOutcomeUnknown, ErrReasoningEffortUnavailable, ErrInvalid, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff, ErrHostAIReadOnly, ErrUnavailable} {
 		if errors.Is(err, own) {
 			return false
 		}

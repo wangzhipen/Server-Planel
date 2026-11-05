@@ -96,6 +96,8 @@ type ChatRequest struct {
 }
 
 var (
+	ErrProviderOutcomeUnknown     = errorText("AI provider request was sent but its outcome is unknown")
+	ErrProviderRetryBudget        = errorText("AI provider retry budget exhausted")
 	ErrUnavailable                = errorText("AI service unavailable")
 	ErrNotFound                   = errorText("AI conversation not found")
 	ErrReasoningEffortUnavailable = errorText("AI reasoning effort is not verified for this provider and model")

@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestConversationScopeSwitchPreservesHistoryAndSupportsAllHosts(t *testing.T) {
@@ -12,7 +13,7 @@ func TestConversationScopeSwitchPreservesHistoryAndSupportsAllHosts(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddMessage(ctx, "u1", c.ID, Message{Role: "user", Content: "original question", HostID: "h1"}); err != nil {
+	if _, err := s.AddMessage(ctx, "u1", c.ID, Message{Role: "user", Content: "original question", HostID: "h1", CreatedAt: time.Now().UTC().Add(-time.Second)}); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"h2", ""} {

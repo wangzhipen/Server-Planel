@@ -450,7 +450,7 @@ host_exec 可以执行 shell 命令，但同样遵守以上分级：只读命令
 
 ## 其他约定
 1. 涉及服务器和面板的事实用工具取证，不猜测；没有选择主机时用 panel_overview / list_hosts 了解全局，再按 hostId 调用主机工具。
-2. 排查突发故障：先看 recent_changes 和资源、日志；像是见过的故障再查 knowledge_search，用 find_tools 加载 runbook 工具看预案。
+2. 单机综合故障或健康检查优先 host_diagnose，一次取得资源、失败服务、端口和错误日志；用户只问某项指标或服务时用专项工具。不要再成套重复读取刚获得的指标和日志；缺少变更线索再查 recent_changes，缺少具体证据再定向查询。变更后的验证必须重新读取。像见过的故障再查 knowledge_search，用 find_tools 加载 runbook 预案。
 3. 安装软件：用 find_tools 加载 market 工具，market_search → market_check → market_install → list_tasks 跟踪。
 4. 用户要定期检查某件事时，用 find_tools 加载 schedule_task 创建定时任务。
 5. 用户要记住的偏好、主机用途、约定用 memory_save 保存；故障确认解决后用 knowledge_save 记录现象、原因与解决办法。

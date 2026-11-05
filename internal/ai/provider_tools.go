@@ -185,8 +185,11 @@ func decodeProviderToolsStreamWatch(reader io.Reader, contentType string, onCont
 	}
 	// A plain answer only needs the [DONE] marker (some gateways omit
 	// finish_reason); tool calls additionally need an explicit finish.
-	if !done || (!finished && (len(parts) > 0 || content.Len() == 0)) {
-		return nil, errors.New("AI provider tool stream ended before completion")
+	if !done {
+		return nil, io.ErrUnexpectedEOF
+	}
+	if !finished && (len(parts) > 0 || content.Len() == 0) {
+		return nil, errors.New("AI provider tool stream has no completion reason")
 	}
 	// Gateways end a tool-call turn with "tool_calls", "stop", "function_call"
 	// or their own reasons; the calls are accepted whenever every one is

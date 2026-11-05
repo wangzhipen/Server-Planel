@@ -388,6 +388,12 @@ func classifyProviderFailure(status int, body string) error {
 // browser responses while preserving the actionable timeout distinction for
 // the gateway and SSE error mapping.
 func classifyProviderTransportFailure(err error) error {
+	if errors.Is(err, ErrProviderOutcomeUnknown) {
+		return ErrProviderOutcomeUnknown
+	}
+	if errors.Is(err, ErrProviderRetryBudget) {
+		return ErrProviderRetryBudget
+	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled
 	}

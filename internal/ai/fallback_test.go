@@ -9,6 +9,7 @@ import (
 )
 
 func TestStreamFallsBackToBackupModelWhenMainFailsBeforeOutput(t *testing.T) {
+	fastRetries(t)
 	var models []string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.Header.Get("Authorization"), "main-key") {
@@ -49,7 +50,7 @@ func TestStreamFallsBackToBackupModelWhenMainFailsBeforeOutput(t *testing.T) {
 	if strings.Contains(out, "main-key") || strings.Contains(out, "backup-key") {
 		t.Fatal("keys leaked")
 	}
-	if models[0] != "main" || models[len(models)-1] != "backup" {
+	if len(models) != 1+maxProviderRetries || models[0] != "main" || models[len(models)-1] != "backup" {
 		t.Fatalf("order = %v", models)
 	}
 }

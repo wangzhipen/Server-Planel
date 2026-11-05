@@ -41,11 +41,14 @@ type Config struct {
 // no prompt, provider key, host output, or tool payload; callers may use it to
 // correlate the user-visible stream with server-side latency diagnostics.
 type TraceEvent struct {
-	RequestID       string
-	Stage           string
-	ElapsedMS       int64
-	RequestBytes    int
-	ToolSchemaBytes int
+	ContextProfile      string
+	InitialSystemBytes  int
+	InitialHistoryBytes int
+	RequestID           string
+	Stage               string
+	ElapsedMS           int64
+	RequestBytes        int
+	ToolSchemaBytes     int
 	// Detail is a short, redacted failure reason (never prompt or output).
 	Detail string
 }
@@ -269,6 +272,8 @@ func (s *Service) providerClient() *http.Client {
 // URLs, credentials or payloads. The request ID remains the only correlation
 // value exposed to logs and metrics.
 func (s *Service) providerTraceContext(ctx context.Context, started time.Time) context.Context {
+	state := &providerAttempt{}
+	ctx = context.WithValue(ctx, providerAttemptKey{}, state)
 	if s == nil || s.cfg.Trace == nil {
 		return ctx
 	}
@@ -280,7 +285,7 @@ func (s *Service) providerTraceContext(ctx context.Context, started time.Time) c
 		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: stage, ElapsedMS: elapsed})
 	}
 	trace := &httptrace.ClientTrace{
-		GetConn: func(string) { emit("provider_pool_wait") },
+		WroteHeaders: func() { state.sent.Store(true) }, GetConn: func(string) { emit("provider_pool_wait") },
 		GotConn: func(info httptrace.GotConnInfo) {
 			if info.Reused {
 				emit("provider_connection_reused")
@@ -308,6 +313,7 @@ func (s *Service) providerTraceContext(ctx context.Context, started time.Time) c
 		},
 		WroteRequest: func(info httptrace.WroteRequestInfo) {
 			if info.Err == nil {
+				state.sent.Store(true)
 				emit("provider_request_sent")
 			} else {
 				emit("provider_write_failed")
@@ -341,7 +347,8 @@ func (s *Service) traceProviderPayload(ctx context.Context, started time.Time, b
 			schemaBytes = len(schema)
 		}
 	}
-	s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_payload", ElapsedMS: time.Since(started).Milliseconds(), RequestBytes: len(body), ToolSchemaBytes: schemaBytes})
+	sizes, _ := ctx.Value(initialContextKey{}).(initialContextSize)
+	s.cfg.Trace(ctx, TraceEvent{ContextProfile: sizes.Profile, InitialSystemBytes: sizes.System, InitialHistoryBytes: sizes.History, RequestID: requestID(ctx), Stage: "provider_payload", ElapsedMS: time.Since(started).Milliseconds(), RequestBytes: len(body), ToolSchemaBytes: schemaBytes})
 }
 
 func (s *Service) ready() error {

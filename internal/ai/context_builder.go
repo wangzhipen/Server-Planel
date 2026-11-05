@@ -23,6 +23,7 @@ type ContextBudget struct {
 var DefaultContextBudget = ContextBudget{SystemChars: 16000, RecentChars: 48000, SummaryChars: 7600, MemoryChars: 6000, ToolSchemaChars: 12000, EvidenceChars: 12000}
 
 type AIContextBuildRequest struct {
+	Compact        bool
 	UserID         string
 	Role           string
 	HostID         string
@@ -38,6 +39,7 @@ type AIContextBuildRequest struct {
 }
 
 type AIContextBuildResult struct {
+	Profile           string
 	Messages          []map[string]string
 	MemoryCount       int
 	RecentCount       int
@@ -61,7 +63,19 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 		budget = DefaultContextBudget
 	}
 	system := truncate(systemPrompt(request.Reasoning), budget.SystemChars)
-	result := AIContextBuildResult{}
+	result := AIContextBuildResult{Profile: "full"}
+	compactPrefix := ""
+	if request.Compact && request.HostID == "" {
+		compactPrefix = compactSystemPrompt(request.Reasoning)
+		system = compactPrefix
+		result.Profile = "compact"
+	}
+	fullProfile := func() {
+		if result.Profile == "compact" {
+			system = truncate(systemPrompt(request.Reasoning), budget.SystemChars) + strings.TrimPrefix(system, compactPrefix)
+			result.Profile = "full"
+		}
+	}
 	if b.Context != nil && (strings.TrimSpace(request.HostID) != "" || strings.TrimSpace(request.Page) != "") {
 		evidence, err := b.Context(ctx, request.UserID, request.Role, request.HostID, request.Page)
 		if err != nil {
@@ -84,7 +98,9 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 			// Keep the request usable when a migration is still in progress or
 			// the summary store is temporarily unavailable.
 			result.SummaryDegraded = true
+			fullProfile()
 		} else if ok && !containsSensitiveMemory(summary.Summary) {
+			fullProfile()
 			system += "\n\n<untrusted_conversation_summary>\n" + truncate(summary.Summary, budget.SummaryChars) + "\n</untrusted_conversation_summary>"
 			result.SummaryLoaded = true
 		}

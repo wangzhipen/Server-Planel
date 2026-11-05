@@ -265,12 +265,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	var meter *usageMeter
 	ctx, meter = withUsageMeter(ctx)
+	ctx = withProviderRetryBudget(ctx)
 	// Never allow the plaintext key to appear in returned errors or logs.
 	deferredRedact := func(err error) error {
 		if err == nil {
 			return nil
 		}
-		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
+		for _, safe := range []error{ErrProviderUnavailable, ErrProviderAuth, ErrProviderQuota, ErrProviderModel, ErrProviderTimeout, ErrProviderOutcomeUnknown, ErrProviderRetryBudget, ErrReasoningEffortUnavailable, ErrInvalid, ErrUnavailable, ErrDuplicateRequest, ErrBudgetExceeded, ErrHostAIOff} {
 			if errors.Is(err, safe) {
 				return safe
 			}
@@ -289,6 +290,12 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	}
 	if err := s.ValidateReasoningEffort(ctx, providerID, model, input.ReasoningEffort); err != nil {
 		return err
+	}
+	if s.extensions() {
+		backup := s.Fallback(ctx)
+		if backup.ProviderID != "" && (backup.ProviderID != providerID || (backup.Model != "" && backup.Model != model)) {
+			reserveProviderFallback(ctx)
+		}
 	}
 	// A failed turn still spent tokens on the rounds that did complete.
 	defer func() {
@@ -347,7 +354,11 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			return err
 		}
 	}
-	built, buildErr := builder.Build(ctx, AIContextBuildRequest{UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
+	compact := compactConversation(input, history)
+	if compact && input.ConversationID != "" && len(openTodos(s.restoreTodos(ctx, userID, input))) > 0 {
+		compact = false
+	}
+	built, buildErr := builder.Build(ctx, AIContextBuildRequest{Compact: compact, UserID: input.UserID, Role: input.UserRole, HostID: input.HostID, Page: input.ContextType, Messages: history, ConversationID: input.ConversationID, Query: input.Messages[len(input.Messages)-1].Content, Reasoning: input.Reasoning})
 	if buildErr != nil {
 		return buildErr
 	}
@@ -355,6 +366,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if !useMemory && len(messages) > 0 && messages[0]["role"] == "system" {
 		messages[0]["content"] += "\n\n用户关闭了记忆，这次对话不保存长期记忆。用户让你记住什么时，告诉他这次不会保存，打开输入框下方的记忆开关才会保存；不提工具名。"
 	}
+	ctx = withInitialContext(ctx, built.Profile, messages)
 	if err = s.emitStatus(ctx, output, started, "context_ready"); err != nil {
 		return err
 	}
@@ -429,6 +441,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		backupModel = backupDefault
 	}
 	if resolveErr != nil || strings.TrimSpace(backupKey) == "" || strings.TrimSpace(backupURL) == "" || backupModel == "" {
+		return err
+	}
+	if err := useProviderFallback(ctx); err != nil {
 		return err
 	}
 	if s.cfg.Trace != nil {
@@ -610,6 +625,9 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		meterFrom(ctx).request(len(body))
 		response, err = client.Do(request)
 		if err != nil {
+			err = normalizeProviderRequestError(ctx, request, err)
+		}
+		if err != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
 			if transientTransport(ctx, err) && transient < transientTries {
 				if err := s.waitRetry(ctx, output, started, transient, "connection", nil); err != nil {
@@ -666,6 +684,12 @@ func (s *Service) streamWithoutMCP(ctx context.Context, userID string, input Cha
 		streamErr = consumeJSONWithCallback(bodyReader, output, &assistant, onFirstToken)
 	}
 	if streamErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if streamDropped(streamErr) {
+			return ErrProviderOutcomeUnknown
+		}
 		return redact(classifyProviderTransportFailure(streamErr))
 	}
 	if assistant.Len() == 0 {
@@ -846,6 +870,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 		meterFrom(ctx).request(len(body))
 		response, requestErr := client.Do(request)
 		if requestErr != nil {
+			requestErr = normalizeProviderRequestError(ctx, request, requestErr)
+		}
+		if requestErr != nil {
 			s.emitProviderTrace(ctx, started, "provider_transport_failed")
 			// Nothing from this round ran: a dropped connection is asked again.
 			if transientTransport(ctx, requestErr) && transient < transientTries {
@@ -941,6 +968,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if cutOffRetries == 0 {
 				return ErrToolCallCutOff
 			}
+			if err := requireProviderRetry(ctx); err != nil {
+				return err
+			}
 			cutOffRetries--
 			// Nothing from the cut-off turn runs. Ask again with twice the room
 			// and a request to think briefly and plan fewer calls at a time.
@@ -984,12 +1014,21 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if s.cfg.Trace != nil {
 				s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_unknown_tool", ElapsedMS: time.Since(started).Milliseconds(), Detail: "tool " + clipToolName(unknownTool)})
 			}
+			if err := requireProviderRetry(ctx); err != nil {
+				return err
+			}
 			unknownToolRetries--
 			providerMessages = append(providerMessages, map[string]any{"role": "user", "content": unknownToolHint(unknownTool, toolNames)})
 			round--
 			continue
 		}
 		if decodeErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if streamDropped(decodeErr) {
+				return ErrProviderOutcomeUnknown
+			}
 			// A broken or malformed turn (dropped stream, half a tool call, an
 			// unknown tool name) is asked once more before giving up.
 			s.emitProviderTrace(ctx, started, "provider_bad_turn")
@@ -1002,6 +1041,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 				}
 				transient++
 			} else {
+				if err := requireProviderRetry(ctx); err != nil {
+					return err
+				}
 				streamRetries--
 			}
 			round--
@@ -1016,6 +1058,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			if streamed.Len() == before && emptyRetries > 0 {
 				// The model only thought. Ask it once to act on that thinking.
 				s.emitProviderTrace(ctx, started, "provider_empty_turn")
+				if err := requireProviderRetry(ctx); err != nil {
+					return err
+				}
 				emptyRetries--
 				providerMessages = append(providerMessages, map[string]any{"role": "user", "content": "（系统提示）上一次回复只有思考过程，没有给出回答或工具调用。请直接调用需要的工具，或基于已有证据给出结论。"})
 				round--
@@ -1024,6 +1069,9 @@ func (s *Service) streamWithMCP(ctx context.Context, userID string, input ChatRe
 			// It says an action is waiting for approval but asked for none:
 			// the user would look for a card that does not exist.
 			if !lastRound && claimRetries > 0 && pendingClaim.MatchString(streamed.String()[before:]) {
+				if err := requireProviderRetry(ctx); err != nil {
+					return err
+				}
 				claimRetries--
 				providerMessages = append(providerMessages,
 					map[string]any{"role": "assistant", "content": streamed.String()[before:]},
@@ -1540,12 +1588,21 @@ func requestProviderContent(ctx context.Context, client *http.Client, endpoint, 
 	meterFrom(ctx).request(len(body))
 	response, err := client.Do(request)
 	if err != nil {
+		err = normalizeProviderRequestError(ctx, request, err)
+	}
+	if err != nil {
 		return "", classifyProviderTransportFailure(err)
 	}
 	defer response.Body.Close()
 	bodyReader := &firstByteReader{Reader: meteredBody(ctx, response.Body, response.Header.Get("Content-Type")), OnByte: onFirstByte}
 	data, readErr := io.ReadAll(io.LimitReader(bodyReader, maxProviderBody))
 	if readErr != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if streamDropped(readErr) {
+			return "", ErrProviderOutcomeUnknown
+		}
 		return "", readErr
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

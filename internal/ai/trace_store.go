@@ -15,11 +15,14 @@ import (
 // timings and redacted failure reasons only, never prompts or output.
 
 type TraceStage struct {
-	Stage           string `json:"stage"`
-	ElapsedMS       int64  `json:"elapsedMs"`
-	Detail          string `json:"detail,omitempty"`
-	RequestBytes    int    `json:"requestBytes,omitempty"`
-	ToolSchemaBytes int    `json:"toolSchemaBytes,omitempty"`
+	ContextProfile      string `json:"contextProfile,omitempty"`
+	InitialSystemBytes  int    `json:"initialSystemBytes,omitempty"`
+	InitialHistoryBytes int    `json:"initialHistoryBytes,omitempty"`
+	Stage               string `json:"stage"`
+	ElapsedMS           int64  `json:"elapsedMs"`
+	Detail              string `json:"detail,omitempty"`
+	RequestBytes        int    `json:"requestBytes,omitempty"`
+	ToolSchemaBytes     int    `json:"toolSchemaBytes,omitempty"`
 }
 
 type RequestTrace struct {
@@ -100,7 +103,7 @@ func (s *Service) recordTrace(event TraceEvent) {
 	s.traces.mu.Lock()
 	trace := s.traces.open(event.RequestID, s.cfg.Now())
 	if len(trace.Stages) < maxTraceStages {
-		trace.Stages = append(trace.Stages, TraceStage{Stage: event.Stage, ElapsedMS: event.ElapsedMS, Detail: event.Detail, RequestBytes: event.RequestBytes, ToolSchemaBytes: event.ToolSchemaBytes})
+		trace.Stages = append(trace.Stages, TraceStage{ContextProfile: event.ContextProfile, InitialSystemBytes: event.InitialSystemBytes, InitialHistoryBytes: event.InitialHistoryBytes, Stage: event.Stage, ElapsedMS: event.ElapsedMS, Detail: event.Detail, RequestBytes: event.RequestBytes, ToolSchemaBytes: event.ToolSchemaBytes})
 	}
 	if event.Detail != "" {
 		trace.Detail = event.Detail

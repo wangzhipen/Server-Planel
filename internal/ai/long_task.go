@@ -231,7 +231,7 @@ func streamDropped(err error) bool {
 // transientTransport is a dropped or refused connection, not the user
 // stopping the turn.
 func transientTransport(ctx context.Context, err error) bool {
-	return err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled)
+	return err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrProviderOutcomeUnknown) && !errors.Is(err, ErrProviderRetryBudget)
 }
 
 // retryDelays is how long each retry waits; tests shorten it.
@@ -256,11 +256,15 @@ func retryDelay(attempt int, header http.Header) time.Duration {
 
 // waitRetry tells the browser why the turn is pausing, then waits.
 func (s *Service) waitRetry(ctx context.Context, output interface{ Write([]byte) (int, error) }, started time.Time, attempt int, reason string, header http.Header) error {
-	delay := retryDelay(attempt, header)
-	if s.cfg.Trace != nil {
-		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_retry", ElapsedMS: time.Since(started).Milliseconds(), Detail: fmt.Sprintf("%s, attempt %d, wait %s", reason, attempt+1, delay)})
+	if err := requireProviderRetry(ctx); err != nil {
+		return err
 	}
-	if err := writeEvent(output, streamEvent{Type: "status", Status: "provider_retry", RequestID: requestID(ctx), Result: map[string]any{"attempt": attempt + 1, "max": transientTries, "reason": reason, "waitSeconds": int(delay / time.Second)}}); err != nil {
+	delay := retryDelay(attempt, header)
+	progress, maximum := providerRetryProgress(ctx, attempt)
+	if s.cfg.Trace != nil {
+		s.cfg.Trace(ctx, TraceEvent{RequestID: requestID(ctx), Stage: "provider_retry", ElapsedMS: time.Since(started).Milliseconds(), Detail: fmt.Sprintf("%s, attempt %d, wait %s", reason, progress, delay)})
+	}
+	if err := writeEvent(output, streamEvent{Type: "status", Status: "provider_retry", RequestID: requestID(ctx), Result: map[string]any{"attempt": progress, "max": maximum, "reason": reason, "waitSeconds": int(delay / time.Second)}}); err != nil {
 		return err
 	}
 	timer := time.NewTimer(delay)

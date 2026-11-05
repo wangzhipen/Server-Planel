@@ -370,14 +370,15 @@ func TestConsumeSSERejectsInterruptedProviderStreamAndPreservesDelta(t *testing.
 }
 
 func TestStreamClassifiesProviderHTTPFailuresWithoutLeakingDetails(t *testing.T) {
+	fastRetries(t)
 	cases := []struct {
 		name string
 		code int
 		want error
 	}{
 		{name: "authentication", code: http.StatusUnauthorized, want: ErrProviderAuth},
-		{name: "rate limit", code: http.StatusTooManyRequests, want: ErrProviderQuota},
-		{name: "upstream failure", code: http.StatusBadGateway, want: ErrProviderUnavailable},
+		{name: "rate limit", code: http.StatusTooManyRequests, want: ErrProviderRetryBudget},
+		{name: "upstream failure", code: http.StatusBadGateway, want: ErrProviderRetryBudget},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -400,14 +401,17 @@ func TestStreamClassifiesProviderHTTPFailuresWithoutLeakingDetails(t *testing.T)
 }
 
 func TestStreamClassifiesProviderFirstByteTimeout(t *testing.T) {
+	fastRetries(t)
+	attempts := 0
 	client := &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		attempts++
 		<-request.Context().Done()
 		return nil, request.Context().Err()
 	}), Timeout: 30 * time.Millisecond}
 	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "key", AllowPrivate: true, HTTPClient: client})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "wait"}}}, &output)
-	if !errors.Is(err, ErrProviderTimeout) {
+	if !errors.Is(err, ErrProviderRetryBudget) || attempts != 1+maxProviderRetries {
 		t.Fatalf("first-byte timeout error=%v", err)
 	}
 }
@@ -428,7 +432,7 @@ func TestStreamMapsMidResponseDisconnectToSafeFailure(t *testing.T) {
 	service := NewService(streamTestDB(t), Config{ProviderID: "test", BaseURL: "https://192.0.2.1/v1", Model: "test-model", APIKey: "sk-private-provider-key", AllowPrivate: true, HTTPClient: client})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", Messages: []ChatMessage{{Role: "user", Content: "hello"}}}, &output)
-	if !errors.Is(err, ErrProviderUnavailable) {
+	if !errors.Is(err, ErrProviderOutcomeUnknown) {
 		t.Fatalf("disconnect error=%v", err)
 	}
 	if strings.Contains(err.Error(), "private provider detail") || strings.Contains(err.Error(), "sk-private-provider-key") {

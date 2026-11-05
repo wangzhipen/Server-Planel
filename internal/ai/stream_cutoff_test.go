@@ -80,7 +80,7 @@ func TestReasoningOnlyTurnIsAskedAgain(t *testing.T) {
 }
 
 // Complete tool calls are run whatever finish reason the gateway reports,
-// and a stream that breaks mid-turn is asked once more.
+// and an incomplete transport response stops without replay.
 func TestToolTurnToleratesGatewayQuirks(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -107,6 +107,12 @@ func TestToolTurnToleratesGatewayQuirks(t *testing.T) {
 			service := cutOffTestService(t, upstream.URL, func() { ran++ })
 			var output strings.Builder
 			err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "检查主机"}}}, &output)
+			if tc.name == "broken stream" {
+				if !errors.Is(err, ErrProviderOutcomeUnknown) || calls != 1 || ran != 0 {
+					t.Fatalf("broken stream replayed: err=%v calls=%d ran=%d", err, calls, ran)
+				}
+				return
+			}
 			if err != nil || ran != 1 || !strings.Contains(output.String(), `"type":"done"`) {
 				t.Fatalf("err=%v calls=%d ran=%d output=%q", err, calls, ran, output.String())
 			}

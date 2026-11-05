@@ -6,9 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -66,8 +68,14 @@ type providerRetryTraceKey struct{}
 func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	var lastErr error
 	for attempt := 0; attempt < t.attempts; attempt++ {
+		if err := request.Context().Err(); err != nil {
+			return nil, err
+		}
 		current := request
 		if attempt > 0 {
+			if err := requireProviderRetry(request.Context()); err != nil {
+				return nil, err
+			}
 			if request.Body != nil && request.GetBody == nil {
 				return nil, lastErr
 			}
@@ -88,9 +96,24 @@ func (t *retryTransport) RoundTrip(request *http.Request) (*http.Response, error
 				emit()
 			}
 		}
+		var sent atomic.Bool
+		current = current.Clone(httptrace.WithClientTrace(current.Context(), &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }, WroteRequest: func(info httptrace.WroteRequestInfo) {
+			if info.Err == nil {
+				sent.Store(true)
+			}
+		}}))
 		response, err := t.base.RoundTrip(current)
 		if err == nil {
 			return response, nil
+		}
+		if response != nil && response.Body != nil {
+			response.Body.Close()
+		}
+		if canceled := request.Context().Err(); canceled != nil {
+			return nil, canceled
+		}
+		if sent.Load() && request.Method != http.MethodGet && request.Method != http.MethodHead && request.Method != http.MethodOptions {
+			return nil, ErrProviderOutcomeUnknown
 		}
 		lastErr = err
 		if !retriableTransportError(request.Context(), err) {

@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -70,7 +71,7 @@ func TestBadGatewayGivesUpAfterRetries(t *testing.T) {
 	service := cutOffTestService(t, upstream.URL, func() {})
 	var output strings.Builder
 	err := service.Stream(context.Background(), "user-1", ChatRequest{ProviderID: "test", Model: "test-model", HostID: "host-1", UserRole: "member", Messages: []ChatMessage{{Role: "user", Content: "检查主机"}}}, &output)
-	if err == nil || calls != 2+transientTries {
+	if !errors.Is(err, ErrProviderRetryBudget) || calls != 2+maxProviderRetries {
 		t.Fatalf("err=%v calls=%d", err, calls)
 	}
 }
@@ -139,12 +140,12 @@ func TestLongTaskGetsMoreRounds(t *testing.T) {
 
 func TestAsksToContinue(t *testing.T) {
 	for text, want := range map[string]bool{
-		"第一阶段完成。需要我继续吗？":           true,
-		"前端已经写好，是否继续部署？":           true,
-		"请回复“继续”进入下一阶段。":           true,
+		"第一阶段完成。需要我继续吗？":                     true,
+		"前端已经写好，是否继续部署？":                     true,
+		"请回复“继续”进入下一阶段。":                     true,
 		"Shall I continue with the backend?": true,
-		"网站已上线，访问 http://1.2.3.4:8080": false,
-		"磁盘使用率 40%，没有问题。":            false,
+		"网站已上线，访问 http://1.2.3.4:8080":       false,
+		"磁盘使用率 40%，没有问题。":                    false,
 	} {
 		if got := asksToContinue(text); got != want {
 			t.Errorf("asksToContinue(%q)=%v", text, got)
