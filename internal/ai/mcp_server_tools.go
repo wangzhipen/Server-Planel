@@ -314,7 +314,7 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		_ = s.saveMCPApproval(context.Background(), approval)
 	}
 	token, role, err := s.approvalIdentity(ctx, approval.TokenID)
-	if err != nil || token.UserID != approval.UserID {
+	if err != nil || token.UserID != approval.UserID || role != approval.Role {
 		if err == nil {
 			err = ErrActionDenied
 		}

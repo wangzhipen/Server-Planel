@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,9 @@ type Run struct {
 	finishedAt time.Time
 	changed    chan struct{}
 	expiry     *time.Timer
+	viewers    int
+	retired    bool
+	afterView  func()
 }
 
 func (r *Run) ID() string { return r.id }
@@ -122,6 +126,44 @@ func (r *Run) read(from int) (frames [][]byte, next int, done bool, changed <-ch
 // Pump copies events to a viewer until the run ends or the viewer leaves.
 // Leaving returns the viewer's context error and the run keeps working.
 func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
+	r.mu.Lock()
+	if r.retired {
+		r.mu.Unlock()
+		return ErrRunNotFound
+	}
+	r.viewers++
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		r.viewers--
+		idle := r.viewers == 0
+		after := r.afterView
+		r.mu.Unlock()
+		if idle && after != nil {
+			after()
+		}
+	}()
+
+	var controller *http.ResponseController
+	if writer, ok := output.(http.ResponseWriter); ok {
+		controller = http.NewResponseController(writer)
+		defer controller.SetWriteDeadline(time.Time{})
+	}
+	prepareWrite := func() error {
+		if controller == nil {
+			return nil
+		}
+		deadline := time.Now().Add(30 * time.Second)
+		r.mu.Lock()
+		if r.done {
+			expires := r.finishedAt.Add(runRetention)
+			if expires.Before(deadline) {
+				deadline = expires
+			}
+		}
+		r.mu.Unlock()
+		return controller.SetWriteDeadline(deadline)
+	}
 	flush := func() {
 		if flusher, ok := output.(interface{ Flush() }); ok {
 			flusher.Flush()
@@ -132,12 +174,18 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 	for {
 		frames, next, done, changed := r.read(from)
 		for index, frame := range frames {
+			if err := prepareWrite(); err != nil {
+				return err
+			}
 			if _, err := fmt.Fprintf(output, "id: %d\n%s", next-len(frames)+index+1, frame); err != nil {
 				return err
 			}
 		}
 		if len(frames) > 0 {
 			// Some proxies hold small chunks back; pad after each batch.
+			if err := prepareWrite(); err != nil {
+				return err
+			}
 			if _, err := fmt.Fprintf(output, ": v8-flush%*s\n\n", streamFlushPaddingSize, ""); err != nil {
 				return err
 			}
@@ -148,6 +196,9 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 			// Nothing is written after a run finishes, and nothing will wake
 			// this loop again. A stream that closes without this is a dropped
 			// connection.
+			if err := prepareWrite(); err != nil {
+				return err
+			}
 			if _, err := io.WriteString(output, "data: [DONE]\n\n"); err != nil {
 				return err
 			}
@@ -157,6 +208,9 @@ func (r *Run) Pump(ctx context.Context, output io.Writer, from int) error {
 		select {
 		case <-changed:
 		case <-ping.C:
+			if err := prepareWrite(); err != nil {
+				return err
+			}
 			if _, err := io.WriteString(output, ": v8-ping\n\n"); err != nil {
 				return err
 			}
@@ -184,16 +238,23 @@ func (g *runRegistry) prune(now time.Time) {
 }
 
 // remove is called with the registry lock and releases retained payloads.
-func (g *runRegistry) remove(id string, run *Run) {
+func (g *runRegistry) remove(id string, run *Run) bool {
+	run.mu.Lock()
+	defer run.mu.Unlock()
+	// Existing slow viewers must drain the tail before its buffers disappear.
+	if run.viewers > 0 {
+		return false
+	}
 	delete(g.items, id)
 	if run.expiry != nil {
 		run.expiry.Stop()
 	}
-	run.mu.Lock()
+	run.retired = true
 	run.base += len(run.frames)
 	run.frames = nil
 	run.bytes = 0
-	run.mu.Unlock()
+	return true
+
 }
 
 // StartRun begins work in the background, or returns the run already using
@@ -214,7 +275,10 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 	}
 	s.runs.prune(time.Now())
 	if existing, ok := s.runs.items[runID]; ok {
-		if existing.userID != userID {
+		existing.mu.Lock()
+		expired := existing.done && time.Since(existing.finishedAt) > runRetention
+		existing.mu.Unlock()
+		if existing.userID != userID || expired {
 			return nil, ErrRunNotFound
 		}
 		return existing, nil
@@ -239,7 +303,7 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 		var oldest *Run
 		for _, r := range s.runs.items {
 			r.mu.Lock()
-			done := r.done
+			done := r.done && r.viewers == 0
 			r.mu.Unlock()
 			if done && (oldest == nil || r.startedAt.Before(oldest.startedAt)) {
 				oldest = r
@@ -248,10 +312,13 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 		if oldest == nil {
 			return nil, ErrRunBusy
 		}
-		s.runs.remove(oldest.id, oldest)
+		if !s.runs.remove(oldest.id, oldest) {
+			return nil, ErrRunBusy
+		}
 	}
 	runCtx, cancel := context.WithTimeout(WithRequestID(context.WithoutCancel(ctx), runID), runMaxDuration)
 	run := &Run{id: runID, userID: userID, conversationID: conversationID, startedAt: time.Now().UTC(), cancel: cancel, changed: make(chan struct{})}
+	run.afterView = func() { s.runs.mu.Lock(); defer s.runs.mu.Unlock(); s.runs.prune(time.Now()) }
 	s.runs.items[runID] = run
 	go func() {
 		defer cancel()
@@ -290,6 +357,12 @@ func (s *Service) FindRun(userID, runID string) (*Run, error) {
 	s.runs.prune(time.Now())
 	run, ok := s.runs.items[strings.TrimSpace(runID)]
 	if !ok || run.userID != userID {
+		return nil, ErrRunNotFound
+	}
+	run.mu.Lock()
+	expired := run.done && time.Since(run.finishedAt) > runRetention
+	run.mu.Unlock()
+	if expired {
 		return nil, ErrRunNotFound
 	}
 	return run, nil

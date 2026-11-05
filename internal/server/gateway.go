@@ -159,6 +159,8 @@ type timingResponseWriter struct {
 	committed bool
 }
 
+func (w *timingResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (w *timingResponseWriter) commit() {
 	if w.committed {
 		return

@@ -307,7 +307,7 @@ func (s *Service) approvalIdentity(ctx context.Context, id string) (MCPToken, st
 		return MCPToken{}, "", ErrUnavailable
 	}
 	role, err := s.cfg.ResolveUser(ctx, token.UserID)
-	if err != nil || role != "admin" {
+	if err != nil || (role != "admin" && role != "member") {
 		return MCPToken{}, "", ErrActionDenied
 	}
 	return token, role, nil

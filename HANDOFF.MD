@@ -5,6 +5,7 @@
 - 基线dad4d9a3，18项实现及回归见docs/acceptance/2026-11-05-ai-repair.md。用户明确未完成不能标通过；代码/隔离测试/部署/真实验收分别记录，当前尚未部署，不使用旧审查的“未改代码”描述本轮。
 - 变更schema28：ai_messages增加images_json默认[]，升级继续通过现有备份迁移流程；截图32MiB/会话、每请求4张。运行事件缓存全局4项/32MiB，过期定时器独立触发并随提前回收取消。
 - 新取消接口只在worker结束后stopped=true；10秒未结束返回202 stopped=false，前端不abort观看。不能把发出cancel当作工作已结束。
+- 审查补坑：缓存有慢viewer时不得清空尾部，写截止须通过Gin/ServerTiming Unwrap传到真实网络；StartRun同ID重试也检查过期。重复默认文字的regenerate图片须排除被替换末轮；扩展初始化失败也必须预算失败关闭。合法member审批与降权旧审批要分别测试。
 - UTF-8脚本须显式编码；本机python -X utf8会因已有site .pth编码报错，可用python -S -X utf8运行仅stdlib脚本。构建/报告全部在build/ai-repair。
 - 中文凭据过滤必须识别赋值/标签，不能因出现“密码”二字删除“root无密码登录被拒”这类正常报告事实；敏感旧记忆和摘要清理用memory_key（不是key）并在UPDATE比较原值。
 - PG隔离测试在生产主机随机ai_repair_ schema，克隆表结构不复制数据，finally删除。不能说这是生产API或真实Provider验收。新嵌入资源需manifestgen匹配后才能通过web资源门禁。

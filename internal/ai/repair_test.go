@@ -1,11 +1,13 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -401,5 +403,172 @@ func TestRepairScreenshotIsSentAcrossRealStreamTurns(t *testing.T) {
 		if !strings.Contains(body, image) {
 			t.Fatalf("turn %d omitted screenshot", i)
 		}
+	}
+}
+
+func TestRepairRepeatedScreenshotTextDuringRegenerate(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	conv, err := s.CreateConversation(ctx, "u1", "fixture", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := "data:image/png;base64,YQ=="
+	b := "data:image/png;base64,Yg=="
+	for i, img := range []string{a, b} {
+		if _, err := s.AddMessage(ctx, "u1", conv.ID, Message{Role: "user", Content: "look", Images: []string{img}, CreatedAt: time.Now().Add(time.Duration(i) * time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := ChatRequest{Regenerate: true, RequestID: "new-regenerate", ConversationID: conv.ID, Images: []string{b}, Messages: []ChatMessage{{Role: "user", Content: "look"}, {Role: "assistant", Content: "first answer"}, {Role: "user", Content: "look"}}}
+	if err := s.restoreConversationImages(ctx, "u1", &req); err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Messages[0].Images) != 1 || req.Messages[0].Images[0] != a {
+		t.Fatal("first screenshot replaced with latest screenshot while regenerating")
+	}
+}
+func TestRepairExtensionFailureCannotBypassBudget(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	_, _ = s.SetBudget(ctx, Budget{MonthlyTokens: 1})
+	_ = recordUsage(ctx, s.db, usageRecord{UserID: "u1", TotalTokens: sql.NullInt64{Int64: 2, Valid: true}, CreatedAt: time.Now()})
+	if err := s.checkBudget(ctx); err != ErrBudgetExceeded {
+		t.Fatal("fixture budget not exhausted")
+	}
+	s.SetExtensionsReady(false)
+	if err := s.checkBudget(ctx); err == nil {
+		t.Fatal("extension initialization failure bypassed exhausted budget")
+	}
+}
+
+type repairSlowWriter struct {
+	bytes.Buffer
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func (w *repairSlowWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.entered); <-w.release })
+	return w.Buffer.Write(p)
+}
+func TestRepairCompletedRunRetainsTailForSlowViewer(t *testing.T) {
+	s := &Service{}
+	tail := make(chan struct{})
+	workStarted := make(chan struct{})
+	run, err := s.StartRun(context.Background(), "viewer", "viewer", "", nil, func(_ context.Context, w io.Writer) error {
+		_, _ = io.WriteString(w, "data: first\n\n")
+		close(workStarted)
+		<-tail
+		_, _ = io.WriteString(w, "data: tail\n\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-workStarted
+	writer := &repairSlowWriter{entered: make(chan struct{}), release: make(chan struct{})}
+	finished := make(chan error, 1)
+	go func() { finished <- run.Pump(context.Background(), writer, 0) }()
+	<-writer.entered
+	close(tail)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := run.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	hold := make(chan struct{})
+	defer close(hold)
+	for i := 1; i < runMaxRegistry; i++ {
+		if _, err := s.StartRun(context.Background(), fmt.Sprint(i), fmt.Sprint(i), "", nil, func(context.Context, io.Writer) error { <-hold; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.StartRun(context.Background(), "extra", "extra", "", nil, func(context.Context, io.Writer) error { return nil }); err != ErrRunBusy {
+		t.Error("active viewer was evicted")
+	}
+	close(writer.release)
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(writer.String(), "data: tail") {
+		t.Fatal("slow viewer lost tail")
+	}
+	if _, err := s.StartRun(context.Background(), "after", "after", "", nil, func(context.Context, io.Writer) error { return nil }); err != nil {
+		t.Fatal("drained completed buffer not reclaimable", err)
+	}
+}
+func TestRepairMemberApprovalUsesCurrentRole(t *testing.T) {
+	s, _ := newTestService(t)
+	ctx := context.Background()
+	s.cfg.ResolveUser = func(context.Context, string) (string, error) { return "member", nil }
+	ran := make(chan string, 1)
+	s.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool {
+		return []LocalTool{{Name: "fixture_change", Run: func(_ context.Context, call LocalCall) (any, error) { ran <- call.Role; return "ok", nil }}}
+	})
+	token, _, err := s.CreateMCPToken(ctx, "u1", "fixture", "fixture", "operate", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.queueMCPApproval(ctx, MCPApproval{UserID: "u1", Role: "member", TokenID: token.ID, Tool: "fixture_change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DecideMCPApproval(ctx, a.ID, true, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case role := <-ran:
+		if role != "member" {
+			t.Fatal("role escalated")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("legitimate member approval blocked")
+	}
+	for i := 0; i < 100; i++ {
+		state, _ := s.MCPApprovalFor(ctx, token.ID, a.ID)
+		if state.Status == "done" {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("member result not persisted")
+}
+
+type repairDeadlineWriter struct {
+	net.Conn
+	headers   http.Header
+	deadlines int
+}
+
+func (w *repairDeadlineWriter) Header() http.Header { return w.headers }
+func (w *repairDeadlineWriter) WriteHeader(int)     {}
+func (w *repairDeadlineWriter) SetWriteDeadline(deadline time.Time) error {
+	if !deadline.IsZero() {
+		w.deadlines++
+		deadline = time.Now().Add(20 * time.Millisecond)
+	}
+	return w.Conn.SetWriteDeadline(deadline)
+}
+func TestRepairSlowNetworkReleasesViewer(t *testing.T) {
+	server, client := net.Pipe()
+	defer server.Close()
+	defer client.Close()
+	run := &Run{id: "network", changed: make(chan struct{}), done: true, finishedAt: time.Now()}
+	_, _ = run.Write([]byte("data: fixture\n\n"))
+	writer := &repairDeadlineWriter{Conn: server, headers: http.Header{}}
+	if err := run.Pump(context.Background(), writer, 0); err == nil {
+		t.Fatal("nonreading network viewer did not time out")
+	}
+	if writer.deadlines == 0 || run.viewers != 0 {
+		t.Fatal("viewer slot not released after write timeout")
+	}
+}
+func TestRepairExpiredRetryCannotAttachThroughStartRun(t *testing.T) {
+	old := &Run{id: "old", userID: "u", done: true, finishedAt: time.Now().Add(-2 * runRetention), viewers: 1}
+	s := &Service{}
+	s.runs.items = map[string]*Run{"old": old}
+	if _, err := s.StartRun(context.Background(), "u", "old", "", nil, func(context.Context, io.Writer) error { t.Error("expired retry restarted work"); return nil }); err != ErrRunNotFound {
+		t.Fatal("expired retry attached", err)
 	}
 }

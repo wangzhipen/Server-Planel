@@ -147,3 +147,27 @@ func TestRateLimiterPartitionsSharedAgentAddressByIdentity(t *testing.T) {
 		t.Fatal("shared source address incorrectly coupled distinct Agent identities")
 	}
 }
+func TestServerTimingPreservesResponseControllerDeadlines(t *testing.T) {
+	gateway := NewGateway(Config{Authenticate: func(context.Context, *http.Request) (Principal, error) {
+		return Principal{ID: "fixture", Role: "admin"}, nil
+	}, Authorize: func(context.Context, Principal, *http.Request) error { return nil }})
+	gateway.API().GET("/deadline-fixture", func(c *gin.Context) {
+		controller := http.NewResponseController(c.Writer)
+		if err := controller.SetWriteDeadline(time.Now().Add(time.Second)); err != nil {
+			c.String(http.StatusInternalServerError, "deadline unsupported")
+			return
+		}
+		defer controller.SetWriteDeadline(time.Time{})
+		c.String(http.StatusOK, "deadline supported")
+	})
+	server := httptest.NewServer(gateway)
+	defer server.Close()
+	response, err := http.Get(server.URL + "/api/v8/deadline-fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatal("response controller was blocked by middleware", response.StatusCode)
+	}
+}

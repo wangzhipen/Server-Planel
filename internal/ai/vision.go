@@ -103,7 +103,15 @@ func (s *Service) restoreConversationImages(ctx context.Context, userID string, 
 	if _, err := getConversation(ctx, s.db, userID, input.ConversationID); err != nil {
 		return ErrNotFound
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT content,images_json FROM ai_messages WHERE conversation_id=? AND role='user' AND id<>? ORDER BY created_at DESC,id DESC LIMIT 40`, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"))
+	replacedID := ""
+	if input.Regenerate {
+		var id, text string
+		err := s.db.QueryRowContext(ctx, `SELECT id,content FROM ai_messages WHERE conversation_id=? AND role='user' ORDER BY created_at DESC,id DESC LIMIT 1`, input.ConversationID).Scan(&id, &text)
+		if err == nil && text == input.Messages[len(input.Messages)-1].Content {
+			replacedID = id
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT content,images_json FROM ai_messages WHERE conversation_id=? AND role='user' AND id<>? AND id<>? ORDER BY created_at DESC,id DESC LIMIT 40`, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"), replacedID)
 	if err != nil {
 		return err
 	}

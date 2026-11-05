@@ -308,7 +308,7 @@ func (s *Service) monthTokens(ctx context.Context) int64 {
 
 func (s *Service) checkBudget(ctx context.Context) error {
 	if !s.extensions() {
-		return nil
+		return ErrUnavailable
 	}
 	var budget Budget
 	if err := s.Setting(ctx, "budget", &budget); err != nil {
