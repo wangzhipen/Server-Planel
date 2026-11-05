@@ -280,3 +280,58 @@ func TestRepairPostgres(t *testing.T) {
 		}
 	})
 }
+func TestRepairProductionContextReadOnly(t *testing.T) {
+	dsn := os.Getenv("PANEL_REPAIR_TEST_DATABASE_URL")
+	if dsn == "" || os.Getenv("PANEL_REPAIR_PUBLIC_CONTEXT_CHECK") != "1" {
+		t.Skip("explicit read-only production context check not requested")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid DSN")
+	}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal("connect failed")
+	}
+	defer pool.Close()
+	counts := map[string]int{}
+	bad := 0
+	for _, kind := range []string{"memory", "summary"} {
+		query := `SELECT memory_key,value FROM public.ai_memory_entries`
+		if kind == "summary" {
+			query = `SELECT '',summary FROM public.ai_conversation_summaries`
+		}
+		rows, err := pool.Query(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var key, value string
+			if err := rows.Scan(&key, &value); err != nil {
+				rows.Close()
+				t.Fatal(err)
+			}
+			counts[kind]++
+			if containsSensitiveMemory(key + " " + value) {
+				bad++
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var leftovers int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'ai_repair_%'`).Scan(&leftovers); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("memory rows=%d summary rows=%d sensitive remaining=%d isolated schemas remaining=%d", counts["memory"], counts["summary"], bad, leftovers)
+	if bad != 0 || leftovers != 0 {
+		t.Fatal("production context cleanup or isolated schema cleanup incomplete")
+	}
+}

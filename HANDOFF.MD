@@ -1,15 +1,15 @@
 # 修复交接记录
 
-## 2026-11-05：AI 18项修复进行中
+## 2026-11-05：AI 18项修复与生产r299验收
 
-- 基线dad4d9a3，18项实现及回归见docs/acceptance/2026-11-05-ai-repair.md。用户明确未完成不能标通过；代码/隔离测试/部署/真实验收分别记录，当前尚未部署，不使用旧审查的“未改代码”描述本轮。
-- 变更schema28：ai_messages增加images_json默认[]，升级继续通过现有备份迁移流程；截图32MiB/会话、每请求4张。运行事件缓存全局4项/32MiB，过期定时器独立触发并随提前回收取消。
-- 新取消接口只在worker结束后stopped=true；10秒未结束返回202 stopped=false，前端不abort观看。不能把发出cancel当作工作已结束。
-- 生产r298验收发现审计failureRecorder也包装Gin响应，不能只给ServerTiming加Unwrap。新增deadline会令不支持的Pump直接结束，模型已完成但UI重连。真实Gateway回归必须启用Audit callback，补两个wrapper的Unwrap后再发布；r298 AI流失败不能标通过。
-- 审查补坑：缓存有慢viewer时不得清空尾部，写截止须通过Gin/ServerTiming Unwrap传到真实网络；StartRun同ID重试也检查过期。重复默认文字的regenerate图片须排除被替换末轮；扩展初始化失败也必须预算失败关闭。合法member审批与降权旧审批要分别测试。
-- UTF-8脚本须显式编码；本机python -X utf8会因已有site .pth编码报错，可用python -S -X utf8运行仅stdlib脚本。构建/报告全部在build/ai-repair。
-- 中文凭据过滤必须识别赋值/标签，不能因出现“密码”二字删除“root无密码登录被拒”这类正常报告事实；敏感旧记忆和摘要清理用memory_key（不是key）并在UPDATE比较原值。
-- PG隔离测试在生产主机随机ai_repair_ schema，克隆表结构不复制数据，finally删除。不能说这是生产API或真实Provider验收。新嵌入资源需manifestgen匹配后才能通过web资源门禁。
+- 18项已修复并部署，主体3868c460、边界56f0d28f、最终补丁5e0e6b0d；生产v1.1.0-5e0e6b0d-r299/schema28/签名桌面2.0.299。详细矩阵和范围docs/acceptance/2026-11-05-ai-repair.md。前端364测试、后端19相关包、生产基础32项及定向7组通过；有模拟分支/PG隔离/未执行项目，不能统称全部生产业务或原生Windows通过。
+- r298验收真实发现AI流被审计failureRecorder阻断：ResponseController不仅需ServerTiming.Unwrap，也需failureRecorder.Unwrap。只测试Audit=nil不覆盖生产；新增启用Audit的真实HTTP/SSE完成回归后发r299。r298失败不计通过。
+- 图片脚本定位可见textarea所属form，不能抓隐藏浮窗input；图片前端压缩为JPEG，刷新后以API实际保存的数据比对，等待历史会话和模型加载完成。最终生产真实识色/刷新/追问通过，测试会话与令牌清理0。
+- 全局运行4项/32MiB事件buffer，慢viewer保留尾部；30秒真实网络写截止与完成保留期共同约束，过期StartRun重试也拒绝。独立回收用Go synctest虚拟时钟回归，不虚报墙钟长时压力。
+- 确认/审批都原子认领；审批执行重新校验当前token/role/scope，合法member保持成员身份；LastUsed CAS不覆盖新策略。预算扩展失败也关闭，不能只测损坏JSON。
+- 中文凭据过滤识别赋值，不误删“无密码登录被拒”。旧上下文分页清理使用memory_key，不是key；UPDATE比较旧值。生产只读复核10记忆/113摘要，敏感残留0；PG临时schema0，生产测试二进制已清理。
+- 生产HTTP浏览器测试须设既有PANEL_ACCEPTANCE_NO_PROXY=1；原系统代理路径曾502，不把代理失败说成生产服务宕机。未更改生产网络/全局Git/系统代理或TLS校验。
+- 本机python -X utf8会碰到已有site .pth编码错误；仅stdlib脚本可用python -S -X utf8。构建目标是cmd/panel-migrate，非cmd/migrate。报告/日志/临时产物继续放项目build/ai-repair。
 
 ## 2026-11-05：Gitee提交恢复与AI只读审查
 

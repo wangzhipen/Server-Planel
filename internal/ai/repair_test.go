@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -571,4 +572,93 @@ func TestRepairExpiredRetryCannotAttachThroughStartRun(t *testing.T) {
 	if _, err := s.StartRun(context.Background(), "u", "old", "", nil, func(context.Context, io.Writer) error { t.Error("expired retry restarted work"); return nil }); err != ErrRunNotFound {
 		t.Fatal("expired retry attached", err)
 	}
+}
+
+func TestRepairHeadlessRevalidatesActorBeforeProvider(t *testing.T) {
+	s, _ := newTestService(t)
+	s.cfg.ResolveUser = func(context.Context, string) (string, error) { return "", ErrActionDenied }
+	err := s.Stream(context.Background(), "disabled", ChatRequest{Headless: true, UserRole: "admin", Messages: []ChatMessage{{Role: "user", Content: "fixture"}}}, io.Discard)
+	if err != ErrActionDenied {
+		t.Fatal("disabled automation actor was not rejected", err)
+	}
+}
+func TestRepairApprovalRechecksChangedRestrictions(t *testing.T) {
+	for _, kind := range []string{"hosts", "tools", "clusters", "projects", "expired", "demoted", "disabled"} {
+		t.Run(kind, func(t *testing.T) {
+			s, _ := newTestService(t)
+			ctx := context.Background()
+			s.cfg.ResolveUser = func(context.Context, string) (string, error) { return "admin", nil }
+			var calls atomic.Int32
+			s.SetLocalTools(func(context.Context, string, string, string, string) []LocalTool {
+				return []LocalTool{{Name: "fixture_change", Run: func(context.Context, LocalCall) (any, error) { calls.Add(1); return "ok", nil }}}
+			})
+			token, _, err := s.CreateMCPToken(ctx, "u1", "fixture", "fixture", "operate", time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := s.queueMCPApproval(ctx, MCPApproval{UserID: "u1", Role: "admin", TokenID: token.ID, Tool: "fixture_change", HostIDs: []string{"h1"}, Arguments: map[string]any{"hostId": "h1", "clusterId": "c1", "namespace": "n1"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			policy := MCPTokenPolicy{}
+			switch kind {
+			case "hosts":
+				policy.Hosts = []string{"h2"}
+			case "tools":
+				policy.Tools = []string{"other"}
+			case "clusters":
+				policy.Clusters = []string{"c2"}
+			case "projects":
+				policy.Projects = []string{"n2"}
+			case "expired":
+				s.cfg.Now = func() time.Time { return time.Now().Add(2 * time.Second) }
+			case "demoted":
+				s.cfg.ResolveUser = func(context.Context, string) (string, error) { return "member", nil }
+			case "disabled":
+				s.cfg.ResolveUser = func(context.Context, string) (string, error) { return "", ErrActionDenied }
+			}
+			if _, err := s.UpdateMCPTokenPolicy(ctx, token.ID, policy); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.DecideMCPApproval(ctx, a.ID, true, "approver"); err != nil {
+				t.Fatal(err)
+			}
+			for i := 0; i < 100; i++ {
+				state, err := s.MCPApprovalFor(ctx, token.ID, a.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if state.Status == "failed" {
+					if calls.Load() != 0 {
+						t.Fatal("restricted approval executed")
+					}
+					return
+				}
+				time.Sleep(time.Millisecond)
+			}
+			t.Fatal("restricted approval did not fail")
+		})
+	}
+}
+
+func TestRepairRunTimerExpiresWithoutAnotherRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Service{}
+		run, err := s.StartRun(context.Background(), "fixture", "timer", "", nil, func(_ context.Context, w io.Writer) error {
+			_, err := io.WriteString(w, "data: fixture\n\n")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(runRetention + time.Second)
+		synctest.Wait()
+		// Use the original public run handle; FindRun would itself lazily prune
+		// and therefore could hide a broken independent timer.
+		var output bytes.Buffer
+		if err := run.Pump(context.Background(), &output, 0); err != ErrRunNotFound {
+			t.Fatal("payload survived independent retention timer", err)
+		}
+	})
 }
