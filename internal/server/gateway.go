@@ -355,6 +355,8 @@ type failureRecorder struct {
 	failed bytes.Buffer
 }
 
+func (r *failureRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
 func (r *failureRecorder) Write(data []byte) (int, error) {
 	if r.Status() >= http.StatusBadRequest && r.failed.Len() < 2048 {
 		r.failed.Write(data[:min(len(data), 2048-r.failed.Len())])

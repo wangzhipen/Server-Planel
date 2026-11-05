@@ -148,7 +148,7 @@ func TestRateLimiterPartitionsSharedAgentAddressByIdentity(t *testing.T) {
 	}
 }
 func TestServerTimingPreservesResponseControllerDeadlines(t *testing.T) {
-	gateway := NewGateway(Config{Authenticate: func(context.Context, *http.Request) (Principal, error) {
+	gateway := NewGateway(Config{Audit: func(context.Context, Principal, *http.Request, int) {}, Authenticate: func(context.Context, *http.Request) (Principal, error) {
 		return Principal{ID: "fixture", Role: "admin"}, nil
 	}, Authorize: func(context.Context, Principal, *http.Request) error { return nil }})
 	gateway.API().GET("/deadline-fixture", func(c *gin.Context) {
