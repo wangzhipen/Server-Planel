@@ -125,15 +125,20 @@ func (s *Service) ProjectApply(ctx context.Context, userID, name, title string, 
 			return Project{}, err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE ai_projects SET updated_at=updated_at WHERE id=?`, id); err != nil {
+		return Project{}, err
+	}
 	for _, change := range changes {
 		if err := applyProjectChange(ctx, tx, id, change); err != nil {
 			return Project{}, err
 		}
 	}
 	var count, total int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(LENGTH(content)), 0) FROM ai_project_files WHERE project_id=?`, id).Scan(&count, &total); err != nil {
+	// OCTET_LENGTH counts UTF-8 bytes in PostgreSQL and the bundled SQLite.
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(OCTET_LENGTH(content)),0) FROM ai_project_files WHERE project_id=?`, id).Scan(&count, &total); err != nil {
 		return Project{}, err
 	}
+
 	if count > maxProjectFiles {
 		return Project{}, fmt.Errorf("a project can have at most %d files", maxProjectFiles)
 	}

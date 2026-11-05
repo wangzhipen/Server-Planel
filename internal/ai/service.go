@@ -15,6 +15,8 @@ import (
 )
 
 type Config struct {
+	// ResolveUser returns the current enabled identity for background approvals.
+	ResolveUser  func(context.Context, string) (string, error)
 	ProviderID   string
 	ProviderName string
 	BaseURL      string

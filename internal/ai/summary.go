@@ -57,7 +57,7 @@ func (s *SummaryStore) Get(ctx context.Context, userID, conversationID string) (
 }
 
 func (s *SummaryStore) Upsert(ctx context.Context, item ConversationSummary) (ConversationSummary, error) {
-	if s == nil || s.DB == nil || strings.TrimSpace(item.UserID) == "" || strings.TrimSpace(item.ConversationID) == "" || strings.TrimSpace(item.Summary) == "" || len(item.Summary) > 8000 {
+	if s == nil || s.DB == nil || strings.TrimSpace(item.UserID) == "" || strings.TrimSpace(item.ConversationID) == "" || strings.TrimSpace(item.Summary) == "" || len(item.Summary) > 8000 || containsSensitiveMemory(item.Summary) {
 		return ConversationSummary{}, ErrInvalid
 	}
 	now := time.Now().UTC()
@@ -72,17 +72,12 @@ func (s *SummaryStore) Upsert(ctx context.Context, item ConversationSummary) (Co
 	if item.Version <= 0 {
 		item.Version = 1
 	}
-	result, err := s.DB.ExecContext(ctx, `UPDATE ai_conversation_summaries SET summary=?, version=?, updated_at=? WHERE user_id=? AND conversation_id=?`, item.Summary, item.Version, formatTime(now), item.UserID, item.ConversationID)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO ai_conversation_summaries (id,user_id,conversation_id,summary,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,conversation_id) DO UPDATE SET summary=excluded.summary,version=excluded.version,updated_at=excluded.updated_at WHERE excluded.version>ai_conversation_summaries.version`, item.ID, item.UserID, item.ConversationID, item.Summary, item.Version, formatTime(now), formatTime(now))
 	if err != nil {
 		return ConversationSummary{}, err
 	}
-	if count, _ := result.RowsAffected(); count == 0 {
-		_, err = s.DB.ExecContext(ctx, `INSERT INTO ai_conversation_summaries (id,user_id,conversation_id,summary,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`, item.ID, item.UserID, item.ConversationID, item.Summary, item.Version, formatTime(now), formatTime(now))
-		if err != nil && strings.Contains(strings.ToLower(err.Error()), "unique") {
-			_, err = s.DB.ExecContext(ctx, `UPDATE ai_conversation_summaries SET summary=?, version=?, updated_at=? WHERE user_id=? AND conversation_id=?`, item.Summary, item.Version, formatTime(now), item.UserID, item.ConversationID)
-		}
-	}
-	return item, err
+	current, _, err := s.Get(ctx, item.UserID, item.ConversationID)
+	return current, err
 }
 
 // BuildBoundedSummary retains the structured facts useful for a new window;

@@ -289,6 +289,9 @@ func (s *MemoryStore) Retrieve(ctx context.Context, query MemoryQuery) ([]Memory
 		if scanErr != nil {
 			return nil, scanErr
 		}
+		if containsSensitiveMemory(item.Key + " " + item.Value) {
+			continue
+		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -382,7 +385,7 @@ func defaultMemoryType(scope MemoryScope) MemoryType {
 	}
 }
 
-var sensitiveMemoryPattern = regexp.MustCompile(`(?i)(password|passwd|token|secret|private[ _-]?key|api[ _-]?key|authorization|cookie|session|ssh[ _-]?key|database[ _-]?password|recovery[ _-]?code|bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9]{16,}|eyj[a-z0-9_-]{20,})`)
+var sensitiveMemoryPattern = regexp.MustCompile(`(?i)((?:密码|口令|密钥|私钥|令牌|验证码|恢复码|授权码|访问凭证)["'“”]?\s*(?:是|为|[:：=]|[ \t]+\S+)|password|passwd|token|secret|private[ _-]?key|api[ _-]?key|authorization|cookie|session|ssh[ _-]?key|database[ _-]?password|recovery[ _-]?code|bearer\s+[a-z0-9._-]{12,}|sk-[a-z0-9]{16,}|eyj[a-z0-9_-]{20,})`)
 
 func containsSensitiveMemory(value string) bool { return sensitiveMemoryPattern.MatchString(value) }
 func nullableTime(value *time.Time) any {

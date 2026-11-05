@@ -10,12 +10,18 @@ export type SSEMessage = SSEEvent & { type: "event" | "done" };
 /** Standards-compatible SSE decoder: multiline data, comments, empty events and CRLF. */
 export class SSEDecoder {
   private buffer = "";
+  private trailingCR = false;
   private event = "";
   private data: string[] = [];
   private id: string | undefined;
   private retry: number | undefined;
 
   feed(chunk: string): SSEEvent[] {
+    if (this.trailingCR && chunk) {
+      if (chunk.startsWith("\n")) chunk = chunk.slice(1);
+      this.trailingCR = false;
+    }
+    if (chunk) this.trailingCR = chunk.endsWith("\r");
     this.buffer += chunk.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     const lines = this.buffer.split("\n");
     this.buffer = lines.pop() || "";

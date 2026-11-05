@@ -74,7 +74,10 @@ export async function followRun(options: FollowRunOptions): Promise<"done" | "go
 
 /** Stops a run on the panel, including the command it is waiting for. */
 export async function cancelRun(runId: string) {
-  await fetch(`/api/v8/ai/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => undefined);
+  const response = await fetch(`/api/v8/ai/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`Cancel failed (HTTP ${response.status})`);
+  const result = await response.json() as { stopped?: boolean };
+  if (result.stopped !== true) throw new Error("Cancellation requested; worker has not stopped yet");
 }
 
 export function newRunId() {

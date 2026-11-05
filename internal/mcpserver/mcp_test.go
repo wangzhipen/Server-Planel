@@ -23,7 +23,7 @@ func testService(t *testing.T) *ai.Service {
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
-	service := ai.NewService(db, ai.Config{})
+	service := ai.NewService(db, ai.Config{ResolveUser: func(context.Context, string) (string, error) { return "admin", nil }})
 	if err := service.Ready(); err != nil {
 		t.Fatal(err)
 	}

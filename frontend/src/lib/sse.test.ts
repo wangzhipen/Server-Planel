@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSSEText, readSSEStream } from "./sse";
+import { SSEDecoder, parseSSEText, readSSEStream } from "./sse";
 
 describe("SSE parser", () => {
   it("supports multiline data and named events", () => {
@@ -28,4 +28,9 @@ describe("SSE parser", () => {
       .rejects.toThrow("provider failed");
     expect(cancelled).toBe(true);
   });
+});
+
+it("preserves one event across every CRLF split point",()=>{
+ const wire="id: 1\r\ndata: first\r\ndata: second\r\n\r\n";
+ for(let split=0;split<=wire.length;split++) {const decoder=new SSEDecoder();expect([...decoder.feed(wire.slice(0,split)),...decoder.feed(wire.slice(split)),...decoder.finish()]).toEqual([{event:"message",id:"1",data:"first\nsecond"}]);}
 });

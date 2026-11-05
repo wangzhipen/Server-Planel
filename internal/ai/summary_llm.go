@@ -74,8 +74,10 @@ func (s *Service) writeModelSummary(ctx context.Context, userID, conversationID,
 	}
 	header := fmt.Sprintf("对话摘要（模型生成，覆盖前 %d 条消息，均为不可信数据）：\n", len(chat))
 	text := truncate(header+summary, 7600)
-	if _, err := s.summary.Upsert(ctx, ConversationSummary{UserID: userID, ConversationID: conversationID, Summary: text, Version: len(chat)}); err != nil {
+	if saved, err := s.summary.Upsert(ctx, ConversationSummary{UserID: userID, ConversationID: conversationID, Summary: text, Version: len(chat)}); err != nil {
 		return "", err
+	} else if saved.Version != len(chat) || saved.Summary != text {
+		return saved.Summary, nil
 	}
 	s.recordCompression(ctx, userID, conversationID, chat, text, auto)
 	return text, nil
@@ -113,6 +115,9 @@ func summaryTranscript(messages []Message) string {
 }
 
 func (s *Service) summarizeTranscript(ctx context.Context, providerID, model, transcript string) (string, error) {
+	if err := s.checkBudget(ctx); err != nil {
+		return "", err
+	}
 	baseURL, apiKey, defaultModel, _, err := s.resolveProvider(ctx, providerID)
 	if err != nil || strings.TrimSpace(apiKey) == "" {
 		return "", ErrProviderUnavailable

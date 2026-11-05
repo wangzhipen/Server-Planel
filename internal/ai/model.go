@@ -23,6 +23,7 @@ type Conversation struct {
 }
 
 type Message struct {
+	Images         []string  `json:"images,omitempty"`
 	ID             string    `json:"id"`
 	ConversationID string    `json:"conversationId"`
 	Role           string    `json:"role"`
@@ -44,8 +45,9 @@ type UsageSummary struct {
 }
 
 type ChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Images  []string `json:"-"` // restored server-side from the owned conversation
+	Role    string   `json:"role"`
+	Content string   `json:"content"`
 }
 
 // ChatConfirm names the card being approved and how to report it.

@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value text NOT NULL, 
 CREATE TABLE IF NOT EXISTS prometheus_configs (id text PRIMARY KEY, mode text NOT NULL, url text NOT NULL, config_json jsonb NOT NULL, enabled boolean NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS alert_rules (id text PRIMARY KEY, name text NOT NULL, host_id text NOT NULL REFERENCES hosts(id) ON DELETE CASCADE, metric text NOT NULL, operator text NOT NULL, threshold numeric NOT NULL, severity text NOT NULL, enabled boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL);
 CREATE TABLE IF NOT EXISTS schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL);
-INSERT INTO schema_version(version, applied_at) VALUES (27, now()) ON CONFLICT (version) DO NOTHING;
+ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS images_json text NOT NULL DEFAULT '[]';
+INSERT INTO schema_version(version, applied_at) VALUES (28, now()) ON CONFLICT (version) DO NOTHING;
 COMMIT;
 
 
@@ -647,6 +648,7 @@ CREATE TABLE IF NOT EXISTS alert_hub_silences (
  created_at timestamptz NOT NULL,
  updated_at timestamptz NOT NULL
 );
-INSERT INTO schema_version(version, applied_at) VALUES (27, now())
+ALTER TABLE ai_messages ADD COLUMN IF NOT EXISTS images_json text NOT NULL DEFAULT '[]';
+INSERT INTO schema_version(version, applied_at) VALUES (28, now())
 ON CONFLICT(version) DO UPDATE SET applied_at = EXCLUDED.applied_at;
 COMMIT;

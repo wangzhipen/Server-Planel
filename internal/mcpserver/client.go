@@ -76,8 +76,8 @@ type Client struct {
 	listings map[string]listing
 	// refreshing holds the listings under way, so a server is asked once.
 	refreshing map[string]chan struct{}
-	sessions map[string]string
-	nextID   atomic.Int64
+	sessions   map[string]string
+	nextID     atomic.Int64
 }
 
 const (
@@ -90,14 +90,18 @@ var (
 	ErrExternalNotFound = errors.New("MCP server not found")
 	// ErrExternalNotListed: the server has not answered yet.
 	ErrExternalNotListed = errors.New("MCP server tools are not listed yet")
-	headerName          = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+	headerName           = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 )
 
 func (c *Client) httpClient() *http.Client {
+	client := http.Client{Timeout: 60 * time.Second}
 	if c.HTTP != nil {
-		return c.HTTP
+		client = *c.HTTP
 	}
-	return &http.Client{Timeout: 60 * time.Second}
+	// No redirect is necessary for MCP. Refuse before any custom credential,
+	// session or payload can cross the configured endpoint boundary.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &client
 }
 
 func (c *Client) load(ctx context.Context) []External {
@@ -332,17 +336,22 @@ func (c *Client) tools(ctx context.Context, server External) (listing, error) {
 }
 
 func (c *Client) recordStatus(ctx context.Context, id string, count int, err error) {
-	items := c.load(ctx)
-	for index := range items {
-		if items[index].ID == id {
-			items[index].ToolCount = count
-			items[index].LastError = ""
-			if err != nil {
-				items[index].LastError = truncate(err.Error(), 300)
+	_ = c.AI.UpdateSetting(ctx, externalKey, func(raw json.RawMessage) (any, error) {
+		var items []External
+		if e := json.Unmarshal(raw, &items); e != nil {
+			return nil, e
+		}
+		for index := range items {
+			if items[index].ID == id {
+				items[index].ToolCount = count
+				items[index].LastError = ""
+				if err != nil {
+					items[index].LastError = truncate(err.Error(), 300)
+				}
 			}
 		}
-	}
-	_ = c.store(ctx, items)
+		return items, nil
+	})
 }
 
 func (c *Client) initialize(ctx context.Context, server External) (string, error) {
@@ -481,6 +490,9 @@ func (c *Client) rpc(ctx context.Context, server External, method string, params
 			return nil, errors.New("MCP server returned invalid JSON")
 		}
 	}
+	if string(message.ID) != fmt.Sprint(id) {
+		return nil, errors.New("MCP response id does not match request")
+	}
 	if message.Error != nil {
 		return nil, fmt.Errorf("MCP error %d: %s", message.Error.Code, message.Error.Message)
 	}
@@ -523,7 +535,7 @@ func (c *Client) Tools(ctx context.Context, role string) []ai.LocalTool {
 			}
 			server, toolName := server, tool.Name
 			out = append(out, ai.LocalTool{
-				Name:        ai.ExternalToolPrefix + slug + "__" + sanitize(tool.Name),
+				Name:        ai.ExternalToolPrefix + slug + "__" + toolSlug(tool.Name),
 				Description: "[外部 MCP：" + server.Name + "] " + truncate(tool.Description, 600),
 				Parameters:  schema,
 				ReadOnly:    readOnly,
@@ -533,7 +545,14 @@ func (c *Client) Tools(ctx context.Context, role string) []ai.LocalTool {
 					return "调用外部 MCP 工具：" + server.Name + " / " + toolName + "\n参数：" + truncate(string(encoded), 500)
 				},
 				Run: func(ctx context.Context, call ai.LocalCall) (any, error) {
-					return c.Call(ctx, server, toolName, call.Arguments)
+					current, err := c.currentServer(ctx, server.ID)
+					if err != nil {
+						return nil, err
+					}
+					if current.UpdatedAt != server.UpdatedAt || current.URL != server.URL || (!readOnly && (!current.AllowChanges || !strings.EqualFold(call.Role, "admin"))) {
+						return nil, errors.New("MCP configuration changed; refresh tools and confirm again")
+					}
+					return c.Call(ctx, current, toolName, call.Arguments)
 				},
 			})
 		}
@@ -614,4 +633,17 @@ func truncate(value string, limit int) string {
 		return value
 	}
 	return string(runes[:limit]) + "…"
+}
+
+func toolSlug(name string) string {
+	digest := sha256.Sum256([]byte(name))
+	return truncate(sanitize(name), 24) + "_" + hex.EncodeToString(digest[:8])
+}
+func (c *Client) currentServer(ctx context.Context, id string) (External, error) {
+	for _, server := range c.load(ctx) {
+		if server.ID == id && server.Enabled {
+			return server, nil
+		}
+	}
+	return External{}, ErrExternalNotFound
 }

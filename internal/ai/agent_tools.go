@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -142,18 +143,24 @@ func (s *Service) storeAction(ctx context.Context, action pendingAction) string 
 // rebuilt from the stored row and the actor's current toolset, so a tool the
 // actor lost access to in the meantime cannot run.
 func (s *Service) takeAction(ctx context.Context, token, userID, role string) (pendingAction, error) {
-	item, found, err := s.actions.take(token, userID)
-	if s.extensions() {
-		defer func() { _, _ = s.db.ExecContext(context.WithoutCancel(ctx), `DELETE FROM ai_pending_actions WHERE token_hash=? AND user_id=?`, hashToken(token), userID) }()
-	}
-	if found {
+	if !s.extensions() {
+		item, found, err := s.actions.take(token, userID)
+		if !found {
+			return pendingAction{}, ErrActionNotFound
+		}
 		return item, err
 	}
-	if !s.extensions() {
-		return pendingAction{}, ErrActionNotFound
-	}
+	// DELETE RETURNING is one atomic consumption on both SQLite and PostgreSQL.
+	// A warm memory entry must never bypass this claim.
+	s.actions.drop(token, userID)
 	var owner, storedRole, hostID, toolName, arguments, summary, risk, expires string
-	if err := s.db.QueryRowContext(ctx, `SELECT user_id,role,host_id,tool,arguments,summary,risk,expires_at FROM ai_pending_actions WHERE token_hash=?`, hashToken(token)).Scan(&owner, &storedRole, &hostID, &toolName, &arguments, &summary, &risk, &expires); err != nil {
+	if err := s.db.QueryRowContext(ctx, `DELETE FROM ai_pending_actions WHERE token_hash=? AND user_id=? RETURNING user_id,role,host_id,tool,arguments,summary,risk,expires_at`, hashToken(token), userID).Scan(&owner, &storedRole, &hostID, &toolName, &arguments, &summary, &risk, &expires); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			var other string
+			if s.db.QueryRowContext(ctx, `SELECT user_id FROM ai_pending_actions WHERE token_hash=?`, hashToken(token)).Scan(&other) == nil && other != userID {
+				return pendingAction{}, ErrActionDenied
+			}
+		}
 		return pendingAction{}, ErrActionNotFound
 	}
 	if owner != userID {

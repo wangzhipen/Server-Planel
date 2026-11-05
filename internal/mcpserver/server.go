@@ -425,6 +425,9 @@ func (c caller) call(ctx context.Context, name string, arguments map[string]any)
 	}
 	if async {
 		item := c.server.tasks.start(c.token.ID, name, run)
+		if item == nil {
+			return errorResult(errors.New("MCP task capacity reached; wait for an active task to finish")), nil
+		}
 		return toolResult(map[string]any{"ok": true, "summary": "已在后台开始，用 mcp_task_status 查询", "data": item.view()}, false), nil
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)

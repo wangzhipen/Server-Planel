@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dapenginfo/server-panel-v4/internal/ai"
 	"strings"
 	"sync"
 	"time"
@@ -101,6 +102,28 @@ func (s *taskStore) start(tokenID, tool string, run func(context.Context) (any, 
 	item := &task{id: uuid.NewString(), tokenID: tokenID, tool: tool, status: "running", started: time.Now(), stop: cancel}
 	s.mu.Lock()
 	s.prune()
+	if s.items == nil {
+		s.items = map[string]*task{}
+	}
+	if len(s.items) >= maxTasks {
+		oldestID := ""
+		var oldest time.Time
+		for id, t := range s.items {
+			t.mu.Lock()
+			done := t.status != "running"
+			at := t.finished
+			t.mu.Unlock()
+			if done && (oldestID == "" || at.Before(oldest)) {
+				oldestID, oldest = id, at
+			}
+		}
+		if oldestID == "" {
+			s.mu.Unlock()
+			cancel()
+			return nil
+		}
+		delete(s.items, oldestID)
+	}
 	s.items[item.id] = item
 	s.mu.Unlock()
 	go func() {
@@ -130,12 +153,7 @@ func (s *taskStore) prune() {
 			delete(s.items, id)
 		}
 	}
-	for id := range s.items {
-		if len(s.items) <= maxTasks {
-			break
-		}
-		delete(s.items, id)
-	}
+
 }
 
 func (s *taskStore) get(tokenID, id string) (*task, bool) {
@@ -172,6 +190,19 @@ func jsonContents(uri string, value any) map[string]any {
 }
 
 func (c caller) readResource(ctx context.Context, uri string) (map[string]any, error) {
+	resourceTool := ""
+	switch {
+	case uri == "panel://runbooks":
+		resourceTool = "runbook_list"
+	case uri == "panel://knowledge":
+		resourceTool = "knowledge_search"
+	case strings.HasPrefix(uri, "panel://reports"):
+		resourceTool = "reports"
+	}
+	if resourceTool != "" && !c.token.AllowsGlobalResource(resourceTool) {
+		return nil, ai.ErrToolNotExposed
+	}
+
 	viaTool := func(tool string, arguments map[string]any) (map[string]any, error) {
 		value, err := c.server.AI.CallServerToolFor(ctx, c.token, c.username, c.role, tool, arguments)
 		if err != nil {
@@ -247,7 +278,7 @@ func (c caller) prompts(ctx context.Context) []any {
 	for _, spec := range builtinPrompts {
 		list = append(list, map[string]any{"name": spec.name, "title": spec.title, "description": spec.description, "arguments": spec.arguments})
 	}
-	for _, runbook := range c.server.AI.Runbooks(ctx) {
+	for _, runbook := range c.allowedRunbooks(ctx) {
 		list = append(list, map[string]any{"name": "runbook:" + runbook.Name, "title": "预案：" + runbook.Name, "description": firstNonEmpty(runbook.Description, "Saved runbook"), "arguments": []map[string]any{{"name": "hostId", "description": "Host to run it on", "required": false}}})
 	}
 	return list
@@ -268,7 +299,7 @@ func (c caller) prompt(ctx context.Context, name string, arguments map[string]st
 		}
 	}
 	if runbookName, ok := strings.CutPrefix(name, "runbook:"); ok {
-		for _, runbook := range c.server.AI.Runbooks(ctx) {
+		for _, runbook := range c.allowedRunbooks(ctx) {
 			if runbook.Name == runbookName {
 				host := firstNonEmpty(arguments["hostId"], "（请先确认目标主机）")
 				result := message(fmt.Sprintf("按预案「%s」在主机 %s 上执行。逐步进行，每步说明结果；修改主机的步骤需要确认。\n\n预案步骤：\n%s", runbook.Name, host, runbook.Steps))
@@ -280,3 +311,9 @@ func (c caller) prompt(ctx context.Context, name string, arguments map[string]st
 	return nil, false
 }
 
+func (c caller) allowedRunbooks(ctx context.Context) []ai.Runbook {
+	if !c.token.AllowsGlobalResource("runbook_list") {
+		return nil
+	}
+	return c.server.AI.Runbooks(ctx)
+}

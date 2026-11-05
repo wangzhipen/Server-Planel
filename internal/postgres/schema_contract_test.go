@@ -252,8 +252,8 @@ func TestCredentialOwnershipIsSupportedByFreshAndUpgradedSchema(t *testing.T) {
 			t.Fatalf("credential owner schema is incomplete in %s", file)
 		}
 	}
-	if !strings.Contains(string(mustRead(t, "../../internal/migration/postgres_schema.sql")), "INSERT INTO schema_version(version, applied_at) VALUES (27, now())") {
-		t.Fatal("fresh schema does not advertise version 27")
+	if !strings.Contains(string(mustRead(t, "../../internal/migration/postgres_schema.sql")), "INSERT INTO schema_version(version, applied_at) VALUES (28, now())") {
+		t.Fatal("fresh schema does not advertise version 28")
 	}
 }
 

@@ -472,7 +472,10 @@ func main() {
 		return err == nil && added == 1
 	}
 	aiKnowledge := aiops.NewPostgresKnowledgeStore(database)
-	aiService := ai.NewPostgresService(database, ai.Config{ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Metric: func(name string, value float64, labels map[string]string, add bool) error {
+	aiService := ai.NewPostgresService(database, ai.Config{ResolveUser: func(ctx context.Context, id string) (string, error) {
+		user, err := authService.User(ctx, id)
+		return user.Role, err
+	}, ProviderID: env("PANEL_AI_PROVIDER_ID", "default"), ProviderName: env("PANEL_AI_PROVIDER_NAME", "AI Provider"), BaseURL: env("PANEL_AI_BASE_URL", ""), Model: env("PANEL_AI_MODEL", ""), APIKey: env("PANEL_AI_API_KEY", ""), Reasoning: env("PANEL_AI_REASONING", "false") == "true", Metric: func(name string, value float64, labels map[string]string, add bool) error {
 		if add {
 			return metricsRegistry.Add(name, value, labels)
 		}
@@ -780,6 +783,14 @@ func main() {
 	aiTools.Scheduled = aiAutomation
 	aiAutomation.Start(context.Background())
 	aiService.SetSummaryStore(ai.NewPostgresSummaryStore(database))
+	scrubCtx, scrubCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	scrubbed, scrubErr := aiService.ScrubSensitiveContext(scrubCtx)
+	scrubCancel()
+	if scrubErr != nil {
+		log.Printf("AI sensitive context cleanup incomplete: %v", scrubErr)
+	} else if scrubbed > 0 {
+		log.Printf("AI sensitive context entries scrubbed: %d", scrubbed)
+	}
 	aiSecretBox, aiSecretErr := ai.NewSecretBox(os.Getenv("PANEL_CREDENTIAL_ENCRYPTION_KEY"))
 	if aiSecretErr == nil {
 		aiService.SetProviderStore(ai.NewPostgresProviderStore(database, aiSecretBox))

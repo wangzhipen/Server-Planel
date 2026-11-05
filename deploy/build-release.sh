@@ -94,6 +94,7 @@ mkdir -p "$OUT_POSIX/web" "$OUT_POSIX/internal/migration"
 cp -a "$SOURCE_POSIX/web/." "$OUT_POSIX/web/"
 cp "$SOURCE_POSIX/internal/migration/postgres_schema.sql" "$OUT_POSIX/internal/migration/postgres_schema.sql"
 cp "$SOURCE_POSIX/internal/migration/postgres_26_to_27.sql" "$OUT_POSIX/internal/migration/postgres_26_to_27.sql"
+cp "$SOURCE_POSIX/internal/migration/postgres_27_to_28.sql" "$OUT_POSIX/internal/migration/postgres_27_to_28.sql"
 
 FRONTEND_HASH=$(sed -n 's/.*"assetHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")
 CONTRACT_HASH=$(sed -n 's/.*"apiContractHash": *"\([^"]*\)".*/\1/p' "$OUT_POSIX/web/static/frontend-manifest.json")

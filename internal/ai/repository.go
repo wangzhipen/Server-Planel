@@ -3,7 +3,9 @@ package ai
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 		conversation_id TEXT NOT NULL,
 		role TEXT NOT NULL CHECK (role IN ('user','assistant','tool')),
 		content TEXT NOT NULL,
+        images_json TEXT NOT NULL DEFAULT '[]',
 		model TEXT NOT NULL DEFAULT '',
 		provider_id TEXT NOT NULL DEFAULT '',
 		host_id TEXT NOT NULL DEFAULT '',
@@ -51,6 +54,9 @@ func ensureSchema(ctx context.Context, db *sql.DB) error {
 	);
 CREATE INDEX IF NOT EXISTS ai_usage_user_created ON ai_usage_records(user_id, created_at);`)
 	if err != nil {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `ALTER TABLE ai_messages ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 		return err
 	}
 	return ensureCapabilitySchema(ctx, db)
@@ -157,7 +163,32 @@ func addMessageIdempotent(ctx context.Context, db *sql.DB, userID, conversationI
 	if item.CreatedAt.IsZero() {
 		item.CreatedAt = time.Now().UTC()
 	}
-	result, err := db.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, item.ID, conversationID, item.Role, item.Content, item.Model, item.ProviderID, item.HostID, item.ContextType, formatTime(item.CreatedAt))
+	if !validImages(item.Images) || (len(item.Images) > 0 && item.Role != "user") {
+		return Message{}, false, ErrInvalid
+	}
+	images, _ := json.Marshal(item.Images)
+	if len(item.Images) == 0 {
+		images = []byte("[]")
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, false, err
+	}
+	defer tx.Rollback()
+	// Lock the conversation before checking the total, including on PostgreSQL.
+	if _, err = tx.ExecContext(ctx, `UPDATE ai_conversations SET updated_at=? WHERE id=? AND user_id=?`, formatTime(item.CreatedAt), conversationID, userID); err != nil {
+		return Message{}, false, err
+	}
+	if len(item.Images) > 0 {
+		var used int
+		if err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(LENGTH(images_json)),0) FROM ai_messages WHERE conversation_id=? AND id<>?`, conversationID, item.ID).Scan(&used); err != nil {
+			return Message{}, false, err
+		}
+		if used+len(images) > maxConversationImageBytes {
+			return Message{}, false, errorText("conversation screenshot capacity reached; start a new conversation")
+		}
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO ai_messages (id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at,images_json) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, item.ID, conversationID, item.Role, item.Content, item.Model, item.ProviderID, item.HostID, item.ContextType, formatTime(item.CreatedAt), string(images))
 	if err != nil {
 		return Message{}, false, err
 	}
@@ -166,16 +197,17 @@ func addMessageIdempotent(ctx context.Context, db *sql.DB, userID, conversationI
 		return Message{}, false, err
 	}
 	if inserted == 0 {
+		_ = tx.Rollback()
 		existing, lookupErr := getMessageByID(ctx, db, userID, conversationID, item.ID)
 		if lookupErr != nil {
 			return Message{}, false, ErrDuplicateRequest
 		}
-		if existing.Role != item.Role || existing.Content != item.Content {
+		if existing.Role != item.Role || existing.Content != item.Content || !slices.Equal(existing.Images, item.Images) {
 			return Message{}, false, ErrDuplicateRequest
 		}
 		return existing, false, nil
 	}
-	_, err = db.ExecContext(ctx, `UPDATE ai_conversations SET updated_at=? WHERE id=? AND user_id=?`, formatTime(item.CreatedAt), conversationID, userID)
+	err = tx.Commit()
 	if err != nil {
 		return Message{}, false, err
 	}
@@ -190,11 +222,12 @@ func getMessageByID(ctx context.Context, db *sql.DB, userID, conversationID, id 
 		return Message{}, err
 	}
 	var item Message
-	var created string
-	err := db.QueryRowContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE id=? AND conversation_id=?`, id, conversationID).Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created)
+	var created, images string
+	err := db.QueryRowContext(ctx, `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at,images_json FROM ai_messages WHERE id=? AND conversation_id=?`, id, conversationID).Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created, &images)
 	if err != nil {
 		return Message{}, err
 	}
+	_ = json.Unmarshal([]byte(images), &item.Images)
 	item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 	return item, nil
 }
@@ -213,13 +246,13 @@ func listMessages(ctx context.Context, db *sql.DB, userID, conversationID string
 	if limit < 1 || limit > 200 {
 		limit = 100
 	}
-	query := `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at,id LIMIT ? OFFSET ?`
+	query := `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at,images_json FROM ai_messages WHERE conversation_id=? ORDER BY created_at,id LIMIT ? OFFSET ?`
 	latest := offset == LatestMessages
 	if latest {
 		// The newest rows, returned oldest first. A long conversation has
 		// hundreds of tool rows; its first page is not what a reader (or the
 		// model's history) needs.
-		query = `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
+		query = `SELECT id,conversation_id,role,content,model,provider_id,host_id,context_type,created_at,images_json FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`
 		offset = 0
 	} else if offset < 0 {
 		offset = 0
@@ -232,10 +265,11 @@ func listMessages(ctx context.Context, db *sql.DB, userID, conversationID string
 	items := make([]Message, 0)
 	for rows.Next() {
 		var item Message
-		var created string
-		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created); err != nil {
+		var created, images string
+		if err := rows.Scan(&item.ID, &item.ConversationID, &item.Role, &item.Content, &item.Model, &item.ProviderID, &item.HostID, &item.ContextType, &created, &images); err != nil {
 			return nil, err
 		}
+		_ = json.Unmarshal([]byte(images), &item.Images)
 		item.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
 		items = append(items, item)
 	}

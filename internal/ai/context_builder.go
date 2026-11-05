@@ -84,7 +84,7 @@ func (b *AIContextBuilder) Build(ctx context.Context, request AIContextBuildRequ
 			// Keep the request usable when a migration is still in progress or
 			// the summary store is temporarily unavailable.
 			result.SummaryDegraded = true
-		} else if ok {
+		} else if ok && !containsSensitiveMemory(summary.Summary) {
 			system += "\n\n<untrusted_conversation_summary>\n" + truncate(summary.Summary, budget.SummaryChars) + "\n</untrusted_conversation_summary>"
 			result.SummaryLoaded = true
 		}
@@ -154,7 +154,12 @@ func boundedRecentMessages(messages []ChatMessage, budget int) []map[string]stri
 		if used+len(content) > budget {
 			break
 		}
-		out = append(out, map[string]string{"role": role, "content": content})
+		entry := map[string]string{"role": role, "content": content}
+		if role == "user" && len(messages[i].Images) > 0 {
+			encoded, _ := json.Marshal(messages[i].Images)
+			entry["images"] = string(encoded)
+		}
+		out = append(out, entry)
 		used += len(content)
 	}
 	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {

@@ -270,7 +270,7 @@ func (s *Service) MCPTokenUser(ctx context.Context, secret string) (MCPToken, er
 	if token.LastUsedAt == nil || now.Sub(*token.LastUsedAt) > time.Minute {
 		token.LastUsedAt = &now
 		if updated, err := json.Marshal(token); err == nil {
-			_, _ = s.db.ExecContext(ctx, `UPDATE ai_mcp_tokens SET data=? WHERE id=?`, string(updated), token.ID)
+			_, _ = s.db.ExecContext(ctx, `UPDATE ai_mcp_tokens SET data=? WHERE id=? AND data=?`, string(updated), token.ID, data)
 		}
 	}
 	return token, nil
@@ -287,3 +287,28 @@ type ExposedTool struct {
 
 // ExternalToolPrefix marks tools that come from an external MCP server.
 const ExternalToolPrefix = "ext_"
+
+// AllowsGlobalResource refuses unscoped resources for a token confined to
+// hosts, clusters, projects or an unrelated tool catalogue.
+func (p MCPTokenPolicy) AllowsGlobalResource(tool string) bool {
+	return len(p.Hosts) == 0 && len(p.Clusters) == 0 && len(p.Projects) == 0 && p.allowsTool(tool)
+}
+
+func (s *Service) approvalIdentity(ctx context.Context, id string) (MCPToken, string, error) {
+	var data string
+	if err := s.db.QueryRowContext(ctx, `SELECT data FROM ai_mcp_tokens WHERE id=?`, id).Scan(&data); err != nil {
+		return MCPToken{}, "", ErrTokenInvalid
+	}
+	var token MCPToken
+	if json.Unmarshal([]byte(data), &token) != nil || token.Scope != "operate" || (token.ExpiresAt != nil && !token.ExpiresAt.After(s.cfg.Now())) {
+		return MCPToken{}, "", ErrTokenInvalid
+	}
+	if s.cfg.ResolveUser == nil {
+		return MCPToken{}, "", ErrUnavailable
+	}
+	role, err := s.cfg.ResolveUser(ctx, token.UserID)
+	if err != nil || role != "admin" {
+		return MCPToken{}, "", ErrActionDenied
+	}
+	return token, role, nil
+}

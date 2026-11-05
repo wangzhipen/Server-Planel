@@ -1,13 +1,16 @@
 package ai
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 )
 
 const (
-	maxChatImages     = 4
-	maxChatImageBytes = 6 << 20 // per data URL, base64 included
+	maxChatImages             = 4
+	maxConversationImageBytes = 32 << 20
+	maxChatImageBytes         = 6 << 20 // per data URL, base64 included
 )
 
 var imageTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/webp": true, "image/gif": true}
@@ -59,13 +62,68 @@ func providerMessagesWithImages(messages []map[string]string, input ChatRequest)
 			last = index
 		}
 	}
-	if len(input.Images) == 0 || last < 0 {
-		return out
+	// Prefer recent screenshots; old attachments stay in the transcript but
+	// cannot expand one provider request beyond four images / 24MiB.
+	count := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i]["role"] != "user" {
+			continue
+		}
+		var images []string
+		_ = json.Unmarshal([]byte(messages[i]["images"]), &images)
+		if i == last && len(input.Images) > 0 {
+			images = input.Images
+		}
+		if len(images) == 0 || !validImages(images) {
+			continue
+		}
+		if count+len(images) > maxChatImages {
+			out[i]["content"] = messages[i]["content"] + "\n[历史截图未附带：超过本次图片数量限制]"
+			continue
+		}
+		parts := []any{map[string]any{"type": "text", "text": messages[i]["content"]}}
+		for _, img := range images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": img}})
+		}
+		out[i]["content"] = parts
+		count += len(images)
 	}
-	parts := []any{map[string]any{"type": "text", "text": messages[last]["content"]}}
-	for _, image := range input.Images {
-		parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]any{"url": image}})
-	}
-	out[last]["content"] = parts
 	return out
+}
+
+// Only owned, persisted images may enter historical context. The browser
+// sends text history, not repeated base64 data or another user's image IDs.
+func (s *Service) restoreConversationImages(ctx context.Context, userID string, input *ChatRequest) error {
+	for i := range input.Messages {
+		input.Messages[i].Images = nil
+	}
+	if input.ConversationID == "" || len(input.Messages) < 2 {
+		return nil
+	}
+	if _, err := getConversation(ctx, s.db, userID, input.ConversationID); err != nil {
+		return ErrNotFound
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT content,images_json FROM ai_messages WHERE conversation_id=? AND role='user' AND id<>? ORDER BY created_at DESC,id DESC LIMIT 40`, input.ConversationID, requestMessageID(userID, input.ConversationID, input.RequestID, "user"))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	next := len(input.Messages) - 2
+	for rows.Next() {
+		var text, encoded string
+		if err := rows.Scan(&text, &encoded); err != nil {
+			return err
+		}
+		for i := next; i >= 0; i-- {
+			if input.Messages[i].Role == "user" && input.Messages[i].Content == text {
+				var images []string
+				if json.Unmarshal([]byte(encoded), &images) == nil && validImages(images) {
+					input.Messages[i].Images = images
+				}
+				next = i - 1
+				break
+			}
+		}
+	}
+	return rows.Err()
 }

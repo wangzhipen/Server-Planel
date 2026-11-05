@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -309,8 +310,17 @@ func (s *Service) checkBudget(ctx context.Context) error {
 	if !s.extensions() {
 		return nil
 	}
-	budget := s.Budget(ctx)
-	if budget.MonthlyTokens > 0 && s.monthTokens(ctx) >= budget.MonthlyTokens {
+	var budget Budget
+	if err := s.Setting(ctx, "budget", &budget); err != nil {
+		return fmt.Errorf("AI budget unavailable: %w", err)
+	}
+	var total int64
+	if budget.MonthlyTokens > 0 {
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_records WHERE created_at >= ?`, formatTime(monthStart(s.cfg.Now()))).Scan(&total); err != nil {
+			return fmt.Errorf("AI usage unavailable: %w", err)
+		}
+	}
+	if budget.MonthlyTokens > 0 && total >= budget.MonthlyTokens {
 		return ErrBudgetExceeded
 	}
 	return nil

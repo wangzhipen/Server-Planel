@@ -218,3 +218,37 @@ func (s *Service) DeleteReport(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM ai_reports WHERE id=?`, id)
 	return err
 }
+
+// UpdateSetting retries a pure JSON mutation against the latest stored value.
+// The callback must have no side effects: competing writers may make it run again.
+func (s *Service) UpdateSetting(ctx context.Context, key string, change func(json.RawMessage) (any, error)) error {
+	if !s.extensions() {
+		return ErrUnavailable
+	}
+	for attempt := 0; attempt < 5; attempt++ {
+		var original string
+		if err := s.db.QueryRowContext(ctx, `SELECT value FROM ai_settings WHERE key=?`, key).Scan(&original); err != nil {
+			return err
+		}
+		next, err := change(json.RawMessage(original))
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		result, err := s.db.ExecContext(ctx, `UPDATE ai_settings SET value=? WHERE key=? AND value=?`, string(encoded), key, original)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 1 {
+			return nil
+		}
+	}
+	return ErrDuplicateRequest
+}

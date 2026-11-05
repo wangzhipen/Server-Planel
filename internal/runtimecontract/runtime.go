@@ -53,7 +53,7 @@ const (
 	APIContractVersion    = contract.Version
 	AgentProtocolVersion  = "v8"
 	MinAgentVersion       = "7.0.1"
-	CurrentSchemaVersion  = 27
+	CurrentSchemaVersion  = 28
 	RuntimeEventKeepalive = "runtime.ready"
 	// Canonical V8 event names. The broker keeps aliases only at the event
 	// translation boundary while all public API and client contracts stay V8.

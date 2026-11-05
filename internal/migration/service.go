@@ -20,7 +20,7 @@ const migrationName = "v3-core-to-v4"
 
 // CurrentSchemaVersion is the SQLite fixture/migration schema contract. It
 // advances only when an explicit compatible migration is added.
-const CurrentSchemaVersion = 27
+const CurrentSchemaVersion = 28
 
 type Result struct {
 	Migrated                               bool
@@ -567,6 +567,10 @@ SELECT id,user_id,'software',id,host_id,operation || ' ' || software,
 	if err = s.ensureV11Phase2Schema(ctx); err != nil {
 		return err
 	}
+	if _, err = s.database.ExecContext(ctx, `ALTER TABLE ai_messages ADD COLUMN images_json TEXT NOT NULL DEFAULT '[]'`); err != nil && !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+		return err
+	}
+	err = nil // an already-present compatible images column is not a migration failure
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if existingVersion.Valid {
 		if existingVersion.Int64 < CurrentSchemaVersion {

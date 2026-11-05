@@ -8,12 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,6 +174,13 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if !validImages(input.Images) {
 		return ErrInvalid
 	}
+	if input.Headless && s.cfg.ResolveUser != nil {
+		role, err := s.cfg.ResolveUser(ctx, userID)
+		if err != nil {
+			return ErrActionDenied
+		}
+		input.UserRole = role
+	}
 	input.Mode = NormalizeMode(input.Mode, input.Reasoning)
 	input.Reasoning = input.Mode == ModeDeep
 	useMemory := input.Memory == nil || *input.Memory
@@ -187,10 +194,24 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 		if err := s.validateConversationHost(ctx, userID, input.ConversationID, input.HostID); err != nil {
 			return err
 		}
+		if input.Regenerate && len(input.Images) == 0 {
+			recent, err := listMessages(ctx, s.db, userID, input.ConversationID, 40, LatestMessages)
+			if err != nil {
+				return err
+			}
+			for i := len(recent) - 1; i >= 0; i-- {
+				if recent[i].Role == "user" {
+					if recent[i].Content == lastUserMessage.Content {
+						input.Images = recent[i].Images
+					}
+					break
+				}
+			}
+		}
 		userMessageID := requestMessageID(userID, input.ConversationID, input.RequestID, "user")
 		existingUser, lookupErr := getMessageByID(ctx, s.db, userID, input.ConversationID, userMessageID)
 		if lookupErr == nil {
-			if existingUser.Role != "user" || existingUser.Content != lastUserMessage.Content || existingUser.HostID != input.HostID || existingUser.ContextType != input.ContextType {
+			if existingUser.Role != "user" || existingUser.Content != lastUserMessage.Content || !slices.Equal(existingUser.Images, input.Images) || existingUser.HostID != input.HostID || existingUser.ContextType != input.ContextType {
 				return ErrDuplicateRequest
 			}
 			priorUserMessage = &existingUser
@@ -313,6 +334,9 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 	if useMemory {
 		builder.Memory = s.memory
 	}
+	if err := s.restoreConversationImages(ctx, userID, &input); err != nil {
+		return err
+	}
 	history, dropped, saved := s.compressHistory(ctx, userID, input)
 	spent("history_ready")
 	if dropped > 0 {
@@ -338,7 +362,7 @@ func (s *Service) Stream(ctx context.Context, userID string, input ChatRequest, 
 			// leaving two copies of the turn for the transcript to guess at.
 			dropLastTurn(persistCtx, s.db, userID, input.ConversationID, lastUserMessage.Content)
 		}
-		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
+		_, inserted, persistErr := s.addMessageOnce(persistCtx, userID, input.ConversationID, Message{ID: requestMessageID(userID, input.ConversationID, input.RequestID, "user"), Role: "user", Content: lastUserMessage.Content, Images: input.Images, Model: model, ProviderID: providerID, HostID: input.HostID, ContextType: input.ContextType})
 		cancel()
 		if persistErr != nil {
 			return persistErr

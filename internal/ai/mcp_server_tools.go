@@ -1,10 +1,10 @@
 package ai
 
 import (
-	"log"
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -158,7 +158,7 @@ type MCPApproval struct {
 	Risk       string         `json:"risk"`
 	HostIDs    []string       `json:"hostIds,omitempty"`
 	K8sScope   *K8sScope      `json:"k8sScope,omitempty"`
-	Status    string         `json:"status"` // pending | running | done | failed | rejected | expired
+	Status     string         `json:"status"` // pending | running | done | failed | rejected | expired
 	Result     any            `json:"result,omitempty"`
 	Error      string         `json:"error,omitempty"`
 	CreatedAt  time.Time      `json:"createdAt"`
@@ -272,7 +272,14 @@ func (s *Service) MCPApprovalFor(ctx context.Context, tokenID, id string) (MCPAp
 // risk checked again at that moment.
 func (s *Service) DecideMCPApproval(ctx context.Context, id string, approve bool, decidedBy string) (MCPApproval, error) {
 	var approval MCPApproval
-	if err := s.Setting(ctx, mcpApprovalPrefix+strings.TrimSpace(id), &approval); err != nil || approval.ID == "" {
+	var original string
+	if !s.extensions() {
+		return MCPApproval{}, ErrUnavailable
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT value FROM ai_settings WHERE key=?`, mcpApprovalPrefix+strings.TrimSpace(id)).Scan(&original); err != nil {
+		return MCPApproval{}, ErrNotFound
+	}
+	if err := json.Unmarshal([]byte(original), &approval); err != nil || approval.ID == "" {
 		return MCPApproval{}, ErrNotFound
 	}
 	s.expire(ctx, &approval)
@@ -283,10 +290,10 @@ func (s *Service) DecideMCPApproval(ctx context.Context, id string, approve bool
 	approval.DecidedAt, approval.DecidedBy = &now, decidedBy
 	if !approve {
 		approval.Status = "rejected"
-		return approval, s.saveMCPApproval(ctx, approval)
+		return approval, s.claimMCPApproval(ctx, approval, original)
 	}
 	approval.Status = "running"
-	if err := s.saveMCPApproval(ctx, approval); err != nil {
+	if err := s.claimMCPApproval(ctx, approval, original); err != nil {
 		return MCPApproval{}, err
 	}
 	go s.runMCPApproval(approval)
@@ -306,6 +313,30 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		}
 		_ = s.saveMCPApproval(context.Background(), approval)
 	}
+	token, role, err := s.approvalIdentity(ctx, approval.TokenID)
+	if err != nil || token.UserID != approval.UserID {
+		if err == nil {
+			err = ErrActionDenied
+		}
+		finish(nil, err)
+		return
+	}
+	if !token.allowsTool(approval.Tool) || !token.allowsHosts(approval.HostIDs) {
+		finish(nil, ErrToolNotExposed)
+		return
+	}
+	// Re-evaluate the current token scope, never the approval-time snapshot.
+	scope := token.k8sScope(true)
+	if scope.bound() && !scope.AllowsCluster(stringArgument(approval.Arguments, "clusterId")) {
+		finish(nil, ErrClusterNotAllowed)
+		return
+	}
+	if len(scope.Projects) > 0 && !scope.AllowsNamespace(stringArgument(approval.Arguments, "namespace")) {
+		finish(nil, ErrClusterNotAllowed)
+		return
+	}
+	approval.Role = role
+	approval.K8sScope = &scope
 	if s.local == nil {
 		finish(nil, ErrUnavailable)
 		return
@@ -325,4 +356,23 @@ func (s *Service) runMCPApproval(approval MCPApproval) {
 		return
 	}
 	finish(nil, ErrToolNotExposed)
+}
+
+func (s *Service) claimMCPApproval(ctx context.Context, approval MCPApproval, original string) error {
+	updated, err := json.Marshal(approval)
+	if err != nil {
+		return err
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE ai_settings SET value=? WHERE key=? AND value=?`, string(updated), mcpApprovalPrefix+approval.ID, original)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return ErrApprovalClosed
+	}
+	return nil
 }

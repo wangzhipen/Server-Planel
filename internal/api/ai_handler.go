@@ -1,8 +1,8 @@
 package api
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -461,7 +461,18 @@ func (h *AIHandler) CancelRun(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "这次处理已结束"})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true})
+	run, err := h.service.FindRun(actor, c.Param("runId"))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "run state unavailable"})
+		return
+	}
+	waitCtx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+	if err = run.Wait(waitCtx); err != nil {
+		c.JSON(http.StatusAccepted, gin.H{"success": true, "stopped": false})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "stopped": true})
 }
 
 // Undo restores a file the assistant changed.

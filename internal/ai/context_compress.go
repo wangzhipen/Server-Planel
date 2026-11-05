@@ -69,7 +69,7 @@ func sentTokens(messages []ChatMessage) int {
 func asChat(messages []Message) []ChatMessage {
 	out := make([]ChatMessage, 0, len(messages))
 	for _, message := range messages {
-		out = append(out, ChatMessage{Role: message.Role, Content: message.Content})
+		out = append(out, ChatMessage{Role: message.Role, Content: message.Content, Images: message.Images})
 	}
 	return out
 }
@@ -114,7 +114,7 @@ func (s *Service) compressHistory(ctx context.Context, userID string, input Chat
 		return messages, 0, 0
 	}
 	summary, ok, err := s.summary.Get(ctx, userID, input.ConversationID)
-	if err != nil || !ok || !isModelSummary(summary) {
+	if err != nil || !ok || containsSensitiveMemory(summary.Summary) || !isModelSummary(summary) {
 		return messages, 0, 0 // no model summary yet: nothing replaces the history
 	}
 	var stored int

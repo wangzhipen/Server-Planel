@@ -20,6 +20,7 @@ const (
 	runRetention   = 10 * time.Minute
 	runMaxBytes    = 8 << 20
 	runMaxPerUser  = 4
+	runMaxRegistry = 4 // reserves at most 32MiB of event buffers across users
 	runPingEvery   = 15 * time.Second
 )
 
@@ -53,6 +54,7 @@ type Run struct {
 	done       bool
 	finishedAt time.Time
 	changed    chan struct{}
+	expiry     *time.Timer
 }
 
 func (r *Run) ID() string { return r.id }
@@ -73,6 +75,9 @@ func (r *Run) Write(p []byte) (int, error) {
 	}
 	if index := strings.Index(frame, "\n\n: v8-flush"); index >= 0 {
 		frame = frame[:index+2]
+	}
+	if len(frame) > runMaxBytes {
+		return 0, errors.New("AI event exceeds run buffer capacity")
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -173,9 +178,22 @@ func (g *runRegistry) prune(now time.Time) {
 		expired := run.done && now.Sub(run.finishedAt) > runRetention
 		run.mu.Unlock()
 		if expired {
-			delete(g.items, id)
+			g.remove(id, run)
 		}
 	}
+}
+
+// remove is called with the registry lock and releases retained payloads.
+func (g *runRegistry) remove(id string, run *Run) {
+	delete(g.items, id)
+	if run.expiry != nil {
+		run.expiry.Stop()
+	}
+	run.mu.Lock()
+	run.base += len(run.frames)
+	run.frames = nil
+	run.bytes = 0
+	run.mu.Unlock()
 }
 
 // StartRun begins work in the background, or returns the run already using
@@ -217,12 +235,39 @@ func (s *Service) StartRun(ctx context.Context, userID, runID, conversationID st
 	if active >= runMaxPerUser {
 		return nil, ErrRunBusy
 	}
+	if len(s.runs.items) >= runMaxRegistry {
+		var oldest *Run
+		for _, r := range s.runs.items {
+			r.mu.Lock()
+			done := r.done
+			r.mu.Unlock()
+			if done && (oldest == nil || r.startedAt.Before(oldest.startedAt)) {
+				oldest = r
+			}
+		}
+		if oldest == nil {
+			return nil, ErrRunBusy
+		}
+		s.runs.remove(oldest.id, oldest)
+	}
 	runCtx, cancel := context.WithTimeout(WithRequestID(context.WithoutCancel(ctx), runID), runMaxDuration)
 	run := &Run{id: runID, userID: userID, conversationID: conversationID, startedAt: time.Now().UTC(), cancel: cancel, changed: make(chan struct{})}
 	s.runs.items[runID] = run
 	go func() {
 		defer cancel()
-		defer run.finish()
+		defer func() {
+			s.runs.mu.Lock()
+			defer s.runs.mu.Unlock()
+			run.finish()
+			// Independent expiry: no future request is needed for reclamation.
+			run.expiry = time.AfterFunc(runRetention, func() {
+				s.runs.mu.Lock()
+				defer s.runs.mu.Unlock()
+				if s.runs.items[runID] == run {
+					s.runs.remove(runID, run)
+				}
+			})
+		}()
 		defer func() {
 			if recovered := recover(); recovered != nil && failure != nil {
 				_, _ = run.Write(failure(fmt.Errorf("AI run failed: %v", recovered)))
@@ -242,6 +287,7 @@ func (s *Service) FindRun(userID, runID string) (*Run, error) {
 	}
 	s.runs.mu.Lock()
 	defer s.runs.mu.Unlock()
+	s.runs.prune(time.Now())
 	run, ok := s.runs.items[strings.TrimSpace(runID)]
 	if !ok || run.userID != userID {
 		return nil, ErrRunNotFound
@@ -266,6 +312,7 @@ func (s *Service) ActiveRuns(userID, conversationID string) []RunView {
 	}
 	s.runs.mu.Lock()
 	defer s.runs.mu.Unlock()
+	s.runs.prune(time.Now())
 	views := []RunView{}
 	for _, run := range s.runs.items {
 		if run.userID != userID || (conversationID != "" && run.conversationID != conversationID) {
@@ -276,4 +323,22 @@ func (s *Service) ActiveRuns(userID, conversationID string) []RunView {
 		}
 	}
 	return views
+}
+
+// Wait returns only when the worker actually ends, not when cancellation is
+// merely requested. Uncooperative tools remain observable until they finish.
+func (r *Run) Wait(ctx context.Context) error {
+	for {
+		r.mu.Lock()
+		done, changed := r.done, r.changed
+		r.mu.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }

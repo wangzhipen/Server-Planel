@@ -282,6 +282,7 @@ export function toolLabel(name: string, tx: Tx) {
 
 function statusLabel(status: string, tx: Tx) {
   const labels: Record<string, [string, string]> = {
+    stopping: ["正在停止", "Stopping"],
     accepted: ["已发送", "Sent"],
     context_prepare: ["准备上下文", "Preparing context"],
     memory_loading: ["读取记忆", "Loading memory"],
@@ -354,7 +355,7 @@ export function transcriptFromMessages(rows: Array<Record<string, unknown>>): Ch
         items.push({ key: nextKey(), role: "note", content: note, silent: settled });
       }
     } else if (role === "user") {
-      items.push({ key: nextKey(), role: "user", content });
+      items.push({ key: nextKey(), role: "user", content, images: Array.isArray(row.images) ? row.images.filter((value): value is string => typeof value === "string" && value.startsWith("data:image/")) : undefined });
     } else if (role === "assistant") {
       const model = typeof row.model === "string" ? row.model : undefined;
       // The answer is stored once; tool rows remember where in it they ran,
@@ -1878,10 +1879,20 @@ export function AIAssistantPage({ mode = "page", initialContext = "ai", initialS
   }
 
   /** Stops the turn on the panel, including the command it is waiting for. */
-  function stopTurn() {
+  async function stopTurn() {
     const runId = runRef.current;
-    if (runId) void cancelRun(runId);
-    abortRef.current?.abort();
+    const controller = abortRef.current;
+    if (!runId || !controller) return;
+    try {
+      updatePending((item) => ({ ...item, status: "stopping" }));
+      await cancelRun(runId);
+      if (abortRef.current === controller) controller.abort();
+    } catch {
+      if (abortRef.current === controller) {
+        updatePending((item) => ({ ...item, status: "working" }));
+        toast(tx("停止尚未确认", "Stop not confirmed"), tx("无法确认后台已停止，连接将继续。请重试。", "The server has not confirmed cancellation. Keeping the connection; please retry."));
+      }
+    }
   }
 
   function regenerate() {
