@@ -2,6 +2,9 @@
 
 ## 2026-11-06：推理程度与延迟优化开发
 
+- 最终生产v1.1.0-c14f1192-r302已上线并推送Gitee。最终Chrome9项检查（含清理）通过、pageerror0、会话残留0；Terra四档接口校验通过且低/极高真实聊天通过，Sol仅low确认，其他三档未知保持禁用。详情docs/acceptance/2026-11-06-ai-reasoning-latency.md。
+- SSE验收不要用Playwright response.finished作为终态，fetch读done/取消时可能长挂；等会话选中与后端trace完成，再核对UI和持久消息。首轮answer missing来自脚本过早断言，对应后台trace成功；失败记录保留。
+- 全工具任务独立样本没有稳定提速，不能用短提示A/B宣称慢连接已解决。已测native schema约24.8KB/请求37.8–44.4KB，普通轮目录仍保留；连接复用获取/发送毫秒级，上游等待仍占主导。
 - r301真实验收发现网关非法档位返回400但错误正文实际为泛化中文message/type=invalid_request_error，无字段名；不能仅匹配reasoning_effort。仅在相同payload合法值成功之后，对非法值负对照接受该JSON400，普通档位的泛化错误仍为未知；r302还补齐格式归一化并用probeVersion=2使旧未确定缓存失效。原r301未开放档位不可记为档位选择验收通过。
 - 新增默认/low/medium/high/xhigh，按provider+model实测能力开放；必须额外用非法effort值作负对照，接受非法值的网关不能记为支持。超时、401/429、HTTP200错误对象均不标支持。检测最多5次短请求、全局单并发、预算/用量/审计，缓存包括接入地址和密钥变化，7天过期。
 - contractgen一次进程仍持有旧的generated路由，新增路由后首次api-contract.js可能过期；再编译运行contractgen、manifestgen，contractgate通过后才构建。UI双语门禁不识别三元素标签元组；标签存[中文,English]二元素对，不加白名单。
