@@ -18,10 +18,10 @@
 
 ## 验证记录
 
-- 桌面 Go 测试通过；前端全量 86 文件 / 357 测试及 TypeScript 检查通过。最终发布前追加检查记录见下方。
+- 桌面 Go 测试通过；前端全量 86 文件 / 357 测试、TypeScript 检查通过。Windows 客户端与两套前端发布构建成功。排除既有 Win32 unsafeptr 检查后的其余 go vet 检查通过。
 - 构建桌面 UI、Windows 客户端成功；不是用户旧版本可执行文件的验证。
 - build/desktop-fix/browser/result.json：真实生产账号登录/只读 API + 新构建桌面 UI；原生桥是受控模拟，不是原生 WebView2 验收。页面错误为 0。
-- build/desktop-fix/drawer.log：实际共享 AuditDetail/Drawer/CSS，标题由原来的 y24–46 改为 y70–92；没有注入修补 CSS。
+- build/desktop-fix/drawer-matrix.log：实际共享 AuditDetail/Drawer/CSS，标题由原来的 y24–46 改为 y70–92；没有注入修补 CSS。6 个矩阵场景通过：桌面浅色、1024×640 深色、682×426 逻辑视口、全屏、Web 桌面和 390px Web 移动端。682×426 是模拟缩放后的逻辑尺寸，不是原生 WebView2 150% 缩放实测。
 - 原生客户端隔离启动被自动审批拒绝，仅返回“blocked by policy”；没有绕过。Windows 实机启动、Notepad 交互、运行中 shell 实际迁移、Hello、自动更新后的重启仍未执行，不能宣称全部真实验收关闭。
 - go vet 默认报告既有 Win32 uintptr/unsafe.Pointer 告警；修复没有新增 unsafe 调用。单独记录，不把默认 vet 写为通过。
 
@@ -35,4 +35,10 @@
 
 ## 发布状态
 
-修复源码与回归已完成，r297 发布及生产读回记录待补。原生客户端实机验收仍受上述启动拒绝限制。
+- 源码提交 6004962c；面板资源提交 38d616f0。生产实际版本 v1.1.0-38d616f0-r297，schema27、DB/MCP 健康，HTTP8080 正常。build/desktop-fix/release-r297.log 保留发布/升级成功记录。
+- 新桌面版本 2.0.297 已在生产提供。实际下载 10151424 字节，SHA-256 与更新清单一致，Ed25519 签名用客户端内置信任公钥验证通过。证据 build/desktop-fix/production-artifact.json。下载校验不等于安装/自更新重启已验收。
+- 最终生产 Chrome 32 项全部 PASS_REAL：build/desktop-fix/production-browser-currenthost/summary.json，覆盖账号登录/退出、认证运行身份、基础模块页面、实时监控、AI 浮窗和响应式尺寸。不是完整 CRUD 或故障恢复验收。
+- 首两次基础回归因旧默认主机 ID、历史用户主机 ID 已失效，监控检查失败且有401/403；从实际 /api/v8/hosts 选当前 web03 后32项通过，未修改产品或放宽断言。失败证据保留在 production-browser 与 production-browser-checked。
+- 生产内存点测 MemoryCurrent=40878080（约39MiB），可用547MiB；仅为发布后点测，不是容量或长期负载结论。
+- Gitee HTTPS 推送连续 TLS 握手失败（schannel/OpenSSL、直连/现有代理均失败）；没有关闭证书校验或更改全局代理。提交已在本地，远端同步尚未完成。
+- 原生客户端实机验收仍受上述启动拒绝限制：9 项源码修复完成、已发布，不能表述为9项原生实机全覆盖通过。用户现有客户端需更新至2.0.297并重新打开才会使用新代码。
